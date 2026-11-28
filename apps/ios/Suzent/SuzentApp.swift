@@ -1074,7 +1074,7 @@ struct ContentView: View {
                         let hasLiveMessage = model.streaming || !model.liveParts.isEmpty
                         let idle = !model.busy && !hasLiveMessage && chat.isRunning != true
                         let lastUser = (chat.messages ?? []).lastIndex { $0.role == "user" }
-                        let canReplay = !chat.isRegent && idle && !(chat.models ?? []).isEmpty && lastUser != nil && model.device?.permissions.send == true && model.device?.permissions.manageChats == true
+                        let canReplay = !chat.isRegent && idle && (chat.model != nil || !(chat.models ?? []).isEmpty) && lastUser != nil && model.device?.permissions.send == true && model.device?.permissions.manageChats == true
                         ForEach(Array(messages.enumerated()), id: \.offset) { index, message in
                             MessageView(message: message, regent: chat.isRegent, isLatest: !hasLiveMessage && index == messages.count - 1, fallbackModel: chat.model,
                                 canRetry: canReplay && (message.messageIndex == lastUser || (index == messages.count - 1 && message.role == "assistant")),
@@ -1194,7 +1194,7 @@ struct ContentView: View {
                         Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
                     }.suzentFont(PresentationTokens.typeLabel, weight: .medium).foregroundStyle(Color.suzentMuted).frame(minHeight: 44)
                 }.buttonStyle(.plain)
-                .disabled(model.busy || model.streaming || (chat.models ?? []).isEmpty || model.device?.permissions.send != true)
+                .disabled(model.busy || model.streaming || (chat.model == nil && (chat.models ?? []).isEmpty) || model.device?.permissions.send != true)
                 Spacer(minLength: 8)
                 Color.clear.frame(width: actionWidth, height: 44)
             }.transition(.opacity) }

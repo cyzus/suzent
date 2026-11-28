@@ -807,10 +807,8 @@ import SuzentCore
                 if chat.models == nil { chat.models = selected?.models }
                 selected = chat
                 if chatVisible, foreground { await clearUnread(id, client: client) }
-                if chat.isRegent {
-                    if regentVisible && (chat.regent?.unread ?? 0) > 0 { try await client.markRead(id) }
-                    if current == generation && selected?.id == id && chat.isRunning == true && liveParts.isEmpty { observe(id, client: client) }
-                }
+                if chat.isRegent && regentVisible && (chat.regent?.unread ?? 0) > 0 { try await client.markRead(id) }
+                if current == generation && selected?.id == id && chat.isRunning == true { observe(id, client: client) }
             }
         } catch { if generation == current { handle(error) } }
     }
@@ -925,7 +923,8 @@ import SuzentCore
         draft = drafts[chat.id] ?? ""
         liveParts = []
         let current = generation
-        let request = Task { try await client.chat(chat.id) }
+        let needsModelOptions = selectedModel != nil
+        let request = Task { try await client.chat(chat.id, includeModels: needsModelOptions) }
         openingRequest = request
         defer { if current == generation { openingChatID = nil; openingRequest = nil } }
         do {
@@ -1310,10 +1309,10 @@ import SuzentCore
                         pendingApprovals = state.pending
                     }
                     if state.isRunning && !streaming { observe(id, client: client) }
-                    if !state.isRunning && !streaming && liveParts.isEmpty && (previousRunning || previousPending && state.pending.isEmpty) {
+                    if !state.isRunning && !streaming && (previousRunning || previousPending && state.pending.isEmpty) {
                         let saved = try await client.chat(id)
                         guard !Task.isCancelled, selected?.id == id, generation == current else { return }
-                        selected = saved; syncRunning(saved); liveParts = []
+                        if !streaming { selected = saved; syncRunning(saved); liveParts = [] }
                     }
                     previousRunning = state.isRunning; previousPending = !state.pending.isEmpty
                 } catch {
