@@ -255,7 +255,7 @@ public func presentMessages(_ messages: [ChatMessage], liveToolIds: Set<String> 
         } : rawParts
         let parts = normalizeParts(visibleParts)
         let localSources = rawParts.flatMap { $0.citationSources ?? [] }
-        let referencedIDs = Set(parts.flatMap { citationSourceIDs($0.text ?? "") })
+        let referencedIDs: Set<String> = indexedSources.isEmpty ? [] : Set(parts.flatMap { citationSourceIDs($0.text ?? "") })
         let nearbySources = referencedIDs.compactMap { id in
             indexedSources.filter { $0.1.id == id }.min { abs($0.0 - messageIndex) < abs($1.0 - messageIndex) }?.1
         }

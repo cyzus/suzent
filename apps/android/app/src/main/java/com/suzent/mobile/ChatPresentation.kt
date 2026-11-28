@@ -198,7 +198,7 @@ fun presentMessages(messages: List<ChatMessage>, liveToolIds: Set<String> = empt
         val parts = normalizeParts(visibleParts)
         if (parts.isEmpty() && message.files.isEmpty()) null else {
             val localSources = rawParts.flatMap { it.citationSources }
-            val referencedIds = parts.flatMap { citationSourceIds(it.text) }.toSet()
+            val referencedIds = if (indexedSources.isEmpty()) emptySet() else parts.flatMap { citationSourceIds(it.text) }.toSet()
             val nearbySources = referencedIds.mapNotNull { id ->
                 indexedSources.filter { it.second.id == id }.minByOrNull { kotlin.math.abs(it.first - messageIndex) }?.second
             }
