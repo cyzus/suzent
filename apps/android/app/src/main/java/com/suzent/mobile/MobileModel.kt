@@ -764,10 +764,8 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                 if (current == generation && selected?.id == id && !streaming) {
                     selected = if (poll && chat.model != null && chat.models.isEmpty()) chat.copy(models = selected?.models.orEmpty()) else chat
                     if (chatVisible && foreground) clearUnread(api, id)
-                    if (chat.isRegent) {
-                        if (regentVisible && (chat.regent?.unread ?: 0) > 0) api.markRead(id)
-                        if (current == generation && selected?.id == id && chat.running && liveParts.isEmpty()) observe(id)
-                    }
+                    if (chat.isRegent && regentVisible && (chat.regent?.unread ?: 0) > 0) api.markRead(id)
+                    if (current == generation && selected?.id == id && chat.running && !streaming) observe(id)
                 }
             }
         } catch (error: CancellationException) { throw error }
@@ -843,7 +841,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             try {
                 val api = client ?: return@launch
                 val current = openingGeneration
-                val saved = api.chat(chat.id)
+                val saved = api.chat(chat.id, includeModels = selectedModel != null)
                 if (current == generation && selected?.id == chat.id) {
                     selected = saved
                     restoreModel(saved)
@@ -1207,9 +1205,9 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                         pendingApprovals = state.pending
                     }
                     if (state.running && !streaming) observe(id)
-                    if (!state.running && !streaming && liveParts.isEmpty() && (previousRunning || previousPending && state.pending.isEmpty())) {
+                    if (!state.running && !streaming && (previousRunning || previousPending && state.pending.isEmpty())) {
                         val saved = api.chat(id)
-                        if (selected?.id == id && generation == current) { selected = saved; liveParts = emptyList() }
+                        if (selected?.id == id && generation == current && !streaming) { selected = saved; liveParts = emptyList() }
                     }
                     previousRunning = state.running; previousPending = state.pending.isNotEmpty()
                 } catch (failure: CancellationException) { throw failure }

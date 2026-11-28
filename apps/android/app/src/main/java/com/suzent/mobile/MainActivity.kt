@@ -1163,7 +1163,7 @@ private fun ColumnScope.Conversation(model: MobileModel) {
             val idle = !model.busy && !model.streaming && !chat.running
             val lastUser = chat.messages.indexOfLast { it.role == "user" }
             val newest = index == messages.lastIndex
-            val canReplay = !chat.isRegent && idle && chat.models.isNotEmpty() && lastUser >= 0 && model.device?.permissions?.send == true && model.device?.permissions?.manageChats == true
+            val canReplay = !chat.isRegent && idle && (chat.model != null || chat.models.isNotEmpty()) && lastUser >= 0 && model.device?.permissions?.send == true && model.device?.permissions?.manageChats == true
             CompositionLocalProvider(LocalRailScope provides railScope(chat.id, "m${message.messageIndex}")) {
             MessageView(message, regent = chat.isRegent, isLatest = newest && !model.streaming && model.liveParts.isEmpty(), fallbackModel = chat.model,
                 canRetry = canReplay && (message.messageIndex == lastUser || (newest && message.role == "assistant")),
@@ -1234,7 +1234,7 @@ private fun ColumnScope.Conversation(model: MobileModel) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) {
                 SuzentTextButton(onClick = { modelsExpanded = true; focus.clearFocus(); keyboard?.hide() },
-                    enabled = !model.busy && !model.streaming && chat.models.isNotEmpty() && model.device?.permissions?.send == true) {
+                    enabled = !model.busy && !model.streaming && (chat.model != null || chat.models.isNotEmpty()) && model.device?.permissions?.send == true) {
                     Text(model.selectedModel ?: chat.model ?: stringResource(R.string.desktop_model),
                         modifier = Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.MiddleEllipsis,
                         fontSize = PresentationTokens.typeLabel.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
