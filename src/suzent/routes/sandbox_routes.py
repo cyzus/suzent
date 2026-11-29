@@ -2,6 +2,8 @@
 Sandbox-related API routes.
 """
 
+import codecs
+import hashlib
 import re
 import json
 import shutil
@@ -13,7 +15,7 @@ from pathlib import Path
 from datetime import datetime, timezone
 from threading import Lock
 from starlette.requests import Request
-from starlette.responses import JSONResponse, FileResponse
+from starlette.responses import JSONResponse, FileResponse, Response
 
 
 from suzent.logger import get_logger
@@ -604,7 +606,21 @@ async def search_file_mentions(request: Request) -> JSONResponse:
         return JSONResponse({"error": str(e)}, status_code=500)
 
 
-async def read_sandbox_file(request: Request) -> JSONResponse:
+def _editor_encoding(raw: bytes) -> tuple[bytes, str]:
+    # UTF-32 LE shares its first two bytes with UTF-16 LE.
+    for bom, encoding in (
+        (codecs.BOM_UTF32_LE, "utf-32-le"),
+        (codecs.BOM_UTF32_BE, "utf-32-be"),
+        (codecs.BOM_UTF16_LE, "utf-16-le"),
+        (codecs.BOM_UTF16_BE, "utf-16-be"),
+        (codecs.BOM_UTF8, "utf-8"),
+    ):
+        if raw.startswith(bom):
+            return bom, encoding
+    return b"", "utf-8"
+
+
+async def read_sandbox_file(request: Request) -> Response:
     """Read file content from sandbox."""
     chat_id = request.query_params.get("chat_id")
     raw_path = request.query_params.get("path", "").strip()
@@ -631,6 +647,20 @@ async def read_sandbox_file(request: Request) -> JSONResponse:
 
         if not target_host_path.is_file():
             return JSONResponse({"error": "Not a file"}, status_code=400)
+
+        if request.query_params.get("editor") == "1":
+            raw = target_host_path.read_bytes()
+            revision = hashlib.sha256(raw).hexdigest()
+            if request.headers.get("if-none-match") == f'"{revision}"':
+                return Response(status_code=304)
+            try:
+                bom, encoding = _editor_encoding(raw)
+                text = raw[len(bom) :].decode(encoding)
+            except UnicodeDecodeError:
+                return JSONResponse({"unsupported_encoding": True})
+            if "\x00" in text:
+                return JSONResponse({"is_binary": True})
+            return JSONResponse({"content": text, "revision": revision})
 
         # Read content (text or base64)
         try:
@@ -682,6 +712,30 @@ async def write_sandbox_file(request: Request) -> JSONResponse:
             target_host_path = resolver.resolve(raw_path)
         except ValueError as ve:
             return JSONResponse({"error": str(ve)}, status_code=403)
+
+        if "expected_revision" in body:
+            if not isinstance(content, str) or not isinstance(
+                body["expected_revision"], str
+            ):
+                return JSONResponse(
+                    {"error": "Invalid text or revision"}, status_code=400
+                )
+            try:
+                with target_host_path.open("r+b") as stream:
+                    original = stream.read()
+                    if (
+                        hashlib.sha256(original).hexdigest()
+                        != body["expected_revision"]
+                    ):
+                        return JSONResponse({"error": "File changed"}, status_code=409)
+                    bom, encoding = _editor_encoding(original)
+                    updated = bom + content.encode(encoding)
+                    stream.seek(0)
+                    stream.write(updated)
+                    stream.truncate()
+            except FileNotFoundError:
+                return JSONResponse({"error": "File removed"}, status_code=409)
+            return JSONResponse({"revision": hashlib.sha256(updated).hexdigest()})
 
         # Ensure parent directory exists
         target_host_path.parent.mkdir(parents=True, exist_ok=True)

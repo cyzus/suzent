@@ -2,19 +2,19 @@ import { useSidebarExpansion } from './SidebarExpansionContext';
 import { FullscreenButton } from '../FullscreenButton';
 import { isImeComposing } from '../../lib/ime';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { getApiBase, getSandboxParams } from '../../lib/api';
+import { copyHostFilePath, getApiBase, getSandboxParams } from '../../lib/api';
 import { isWeb } from '../../lib/runtime';
 import { fileContextExtras } from '../../lib/fileContextActions';
 import { freshPointerPoint } from '../../lib/menuPlacement';
 import { useI18n } from '../../i18n';
-import { BrutalButton, BrutalIconButton } from '../BrutalButton';
+import { BrutalIconButton } from '../BrutalButton';
 import { RefreshButton } from '../RefreshButton';
 import { BrutalSegmentedTabs } from '../BrutalSegmentedTabs';
 import { useChatStore } from '../../hooks/useChatStore';
 import { ImageViewer } from '../ImageViewer';
 import { FilePreview } from './FilePreview';
 import { FileTreeContextMenu } from './FileTreeContextMenu';
-import { isBinaryServedFile, isImageFile, isMarkdownFile, isCodeFile } from '../../lib/fileUtils';
+import { isImageFile, isMarkdownFile, isCodeFile } from '../../lib/fileUtils';
 import {
   FolderIcon,
   FolderOpenIcon,
@@ -47,6 +47,7 @@ interface FileListResponse {
 interface SandboxFilesProps {
   onViewModeChange?: (isViewingFile: boolean) => void;
   externalFilePath?: string | null;
+  externalLine?: number;
   externalFileName?: string | null;
   // Bumps on every external open request so re-selecting the same file (after
   // navigating back to the list) re-triggers the preview.
@@ -206,6 +207,7 @@ export interface FilePreviewHeaderProps {
   expanded?: boolean;
   copied?: boolean;
   canMaximize?: boolean;
+  toolbarSlotRef?: React.Ref<HTMLDivElement>;
   onClose: () => void;
   onReveal: () => void;
   onCopyLocation: () => void;
@@ -217,24 +219,30 @@ export const FilePreviewHeader: React.FC<FilePreviewHeaderProps> = ({
   expanded = false,
   copied = false,
   canMaximize = false,
+  toolbarSlotRef,
   onClose,
   onReveal,
   onCopyLocation,
   onMaximize,
 }) => {
   const { t } = useI18n();
+  const iconButtonClass = 'shrink-0 !h-7 !w-7 !p-1 text-neutral-600 dark:text-zinc-300';
   return (
-    <div className="flex items-start gap-3 px-3 py-2 border-b-2 border-brutal-black bg-white dark:bg-zinc-800 shrink-0 sticky top-0 z-20">
-      <div className="flex-1 min-w-0 flex min-h-8 items-center px-1">
-        <span className="font-semibold text-xs truncate block font-mono text-neutral-700 dark:text-zinc-200">
+    <div className="flex items-center gap-1 px-3 py-1.5 border-b-2 border-brutal-black bg-white dark:bg-zinc-800 shrink-0 sticky top-0 z-20">
+      <div className="flex-1 min-w-0 pr-1 flex min-h-7 items-center">
+        <span
+          title={filename}
+          className="font-semibold text-xs truncate block font-mono text-neutral-800 dark:text-zinc-200"
+        >
           {filename}
         </span>
       </div>
+      <div ref={toolbarSlotRef} className="flex shrink-0 items-center gap-1 empty:hidden" />
       <BrutalIconButton
         type="button"
         onClick={onReveal}
         label={t('sandbox.contextMenu.reveal')}
-        className="shrink-0 self-start"
+        className={iconButtonClass}
       >
         <FolderOpenIcon className="h-4 w-4 stroke-2" />
       </BrutalIconButton>
@@ -242,7 +250,7 @@ export const FilePreviewHeader: React.FC<FilePreviewHeaderProps> = ({
         type="button"
         onClick={onCopyLocation}
         label={t(copied ? 'sandbox.locationCopied' : 'sandbox.copyLocation')}
-        className="shrink-0 self-start"
+        className={iconButtonClass}
       >
         {copied ? (
           <CheckIcon className="h-4 w-4 stroke-2" />
@@ -250,12 +258,14 @@ export const FilePreviewHeader: React.FC<FilePreviewHeaderProps> = ({
           <ClipboardDocumentIcon className="h-4 w-4 stroke-2" />
         )}
       </BrutalIconButton>
-      {canMaximize && onMaximize && <FullscreenButton expanded={expanded} onClick={onMaximize} />}
+      {canMaximize && onMaximize && (
+        <FullscreenButton expanded={expanded} onClick={onMaximize} className={iconButtonClass} />
+      )}
       <BrutalIconButton
         type="button"
         onClick={onClose}
         label={t('sandbox.closePreview')}
-        className="shrink-0 self-start"
+        className={iconButtonClass}
       >
         <XMarkIcon className="h-4 w-4 stroke-2" />
       </BrutalIconButton>
@@ -267,6 +277,7 @@ export const SandboxFiles: React.FC<SandboxFilesProps> = ({
   onViewModeChange,
   externalFilePath,
   externalFileName,
+  externalLine,
   externalFileNonce,
   onMaximize,
   onExternalFileClosed,
@@ -281,9 +292,7 @@ export const SandboxFiles: React.FC<SandboxFilesProps> = ({
   const [loadingDirs, setLoadingDirs] = useState<Set<string>>(new Set());
 
   const [selectedFile, setSelectedFile] = useState<string | null>(null);
-  const [previewRevision, setPreviewRevision] = useState(0);
-  const [fileContent, setFileContent] = useState<string | null>(null);
-  const [loadingFile, setLoadingFile] = useState(false);
+  const [previewToolbarSlot, setPreviewToolbarSlot] = useState<HTMLDivElement | null>(null);
   const [error, setError] = useState<string | null>(null);
   const uploadDirectoryRef = useRef(activeRoot);
   const [contextMenu, setContextMenu] = useState<{
@@ -333,8 +342,6 @@ export const SandboxFiles: React.FC<SandboxFilesProps> = ({
       setExpandedDirs(new Set([WORKSPACE_PATH]));
       setDirContents(new Map());
       setSelectedFile(null);
-      setFileContent(null);
-      setLoadingFile(false);
       setError(null);
       setContextMenu(null);
       fetchDirContents(WORKSPACE_PATH);
@@ -348,7 +355,6 @@ export const SandboxFiles: React.FC<SandboxFilesProps> = ({
       setExpandedDirs(new Set([nextRoot]));
       setDirContents(new Map());
       setSelectedFile(null);
-      setFileContent(null);
       setError(null);
       setContextMenu(null);
       fetchDirContents(nextRoot);
@@ -380,47 +386,6 @@ export const SandboxFiles: React.FC<SandboxFilesProps> = ({
     expandedDirs.forEach((dir) => fetchDirContents(dir));
   }, [expandedDirs, fetchDirContents]);
 
-  useEffect(() => {
-    if (!currentChatId || !selectedFile || isBinaryServedFile(selectedFile)) return;
-    const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout>;
-    const refresh = async (initial = false): Promise<void> => {
-      if (initial) setLoadingFile(true);
-      try {
-        const base = getApiBase();
-        const volumesParam = JSON.stringify(config.sandbox_volumes || []);
-        const response = await fetch(
-          `${base}/sandbox/read_file?chat_id=${currentChatId}&path=${encodeURIComponent(selectedFile)}&volumes=${encodeURIComponent(volumesParam)}`,
-          { signal: controller.signal }
-        );
-        if (controller.signal.aborted) return;
-        if (!response.ok) {
-          setError(`Server error: ${response.status}`);
-          return;
-        }
-        const data = await response.json();
-        if (controller.signal.aborted) return;
-        if (data.error) setError(data.error);
-        else {
-          setFileContent(data.content);
-          setError(null);
-        }
-      } catch {
-        if (!controller.signal.aborted) setError('Failed to fetch file content');
-      } finally {
-        if (!controller.signal.aborted) {
-          setLoadingFile(false);
-          timer = setTimeout(() => void refresh(), 5000);
-        }
-      }
-    };
-    void refresh(true);
-    return () => {
-      controller.abort();
-      clearTimeout(timer);
-    };
-  }, [currentChatId, selectedFile, config.sandbox_volumes, previewRevision]);
-
   // The external path while its preview is still the one shown; cleared once the user picks a file here.
   const externallyOpened = useRef<string | null>(null);
   const lastHandledExternalRef = useRef<{
@@ -433,9 +398,6 @@ export const SandboxFiles: React.FC<SandboxFilesProps> = ({
       externallyOpened.current = fromExternal ? path : null;
       setSelectedFile(path);
       setError(null);
-      setFileContent(null);
-      setLoadingFile(false);
-      setPreviewRevision((revision) => revision + 1);
       onViewModeChange?.(!isImageFile(path));
     },
     [onViewModeChange]
@@ -452,7 +414,6 @@ export const SandboxFiles: React.FC<SandboxFilesProps> = ({
     const opened = externallyOpened.current;
     externallyOpened.current = null;
     setSelectedFile(null);
-    setFileContent(null);
     setError(null);
     onViewModeChange?.(false);
     if (opened) onExternalFileClosed?.(opened);
@@ -525,17 +486,7 @@ export const SandboxFiles: React.FC<SandboxFilesProps> = ({
   const copyFileLocation = async (path: string): Promise<void> => {
     const failed = { kind: 'failed' as const, message: t('sandbox.contextMenu.copyFailed') };
     try {
-      const response = await fetch(`${getApiBase()}/system/host_path`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ path, chat_id: currentChatId }),
-      });
-      const data = response.ok ? await response.json() : null;
-      if (!data?.path || !navigator.clipboard) {
-        setPreviewAction(failed);
-        return;
-      }
-      await navigator.clipboard.writeText(data.path);
+      await copyHostFilePath(path, currentChatId, config.sandbox_volumes);
       setPreviewAction({ kind: 'copied' });
     } catch {
       setPreviewAction(failed);
@@ -683,6 +634,7 @@ export const SandboxFiles: React.FC<SandboxFilesProps> = ({
           expanded={sidebarExpansion?.expanded}
           copied={previewAction?.kind === 'copied'}
           canMaximize={Boolean(onMaximize || sidebarExpansion)}
+          toolbarSlotRef={setPreviewToolbarSlot}
           onClose={handleBack}
           onReveal={() => void revealPreviewedFile(selectedFile)}
           onCopyLocation={() => void copyFileLocation(selectedFile)}
@@ -698,29 +650,21 @@ export const SandboxFiles: React.FC<SandboxFilesProps> = ({
             {previewAction.message}
           </p>
         )}
-        <div
-          className={
-            sidebarExpansion?.expanded
-              ? 'min-h-0 flex-1 overflow-auto scrollbar-thin relative bg-white dark:bg-zinc-900'
-              : 'flex-1 overflow-auto p-4 relative bg-white dark:bg-zinc-900'
-          }
-        >
-          {loadingFile ? (
-            <div className="flex items-center justify-center h-full">
-              <div className="animate-spin w-8 h-8 border-4 border-brutal-black border-t-neutral-400 rounded-full"></div>
-            </div>
-          ) : error ? (
-            <div className="p-4 bg-red-100 border-2 border-brutal-black text-red-700 text-xs font-bold font-mono">
+        <div className="min-h-0 flex-1 overflow-auto scrollbar-thin relative bg-white dark:bg-zinc-900">
+          {error ? (
+            <div className="m-3 p-4 bg-red-100 border-2 border-brutal-black text-red-700 text-xs font-bold font-mono">
               {t('sandbox.errorPrefix')}
               {error}
             </div>
           ) : (
             <div className="h-full">
               <FilePreview
+                key={externallyOpened.current ? externalFileNonce : selectedFile}
+                line={externallyOpened.current === selectedFile ? externalLine : undefined}
                 filename={filename}
-                content={fileContent}
                 chatId={currentChatId}
                 path={selectedFile}
+                toolbarSlot={previewToolbarSlot}
               />
             </div>
           )}
@@ -768,22 +712,20 @@ export const SandboxFiles: React.FC<SandboxFilesProps> = ({
       >
         <div className="flex items-center gap-2">
           <RefreshButton onClick={handleRefresh} spinning={isRootLoading} />
-          <BrutalButton
+          <BrutalIconButton
             onClick={openRootInExplorer}
-            title={t('sandbox.openInExplorer')}
-            size="icon"
+            label={t('sandbox.openInExplorer')}
             disabled={isMountsRoot}
           >
             <ArrowTopRightOnSquareIcon className="w-4 h-4 stroke-2" />
-          </BrutalButton>
-          <BrutalButton
+          </BrutalIconButton>
+          <BrutalIconButton
             onClick={handleUploadClick}
-            title={t('sandbox.uploadFile')}
-            size="icon"
+            label={t('sandbox.uploadFile')}
             disabled={isMountsRoot}
           >
             <ArrowUpTrayIcon className="w-4 h-4 stroke-2" />
-          </BrutalButton>
+          </BrutalIconButton>
           <input
             type="file"
             id="sandbox-file-upload"
@@ -791,13 +733,7 @@ export const SandboxFiles: React.FC<SandboxFilesProps> = ({
             onChange={handleFileChange}
             multiple
           />
-          <div
-            className={
-              sidebarExpansion?.expanded
-                ? 'min-w-0 flex-1 px-2 py-1 font-mono text-[10px] text-neutral-500 dark:text-zinc-400'
-                : 'min-w-0 flex-1 border-2 border-brutal-black bg-neutral-100 px-2 py-1 font-mono text-[10px] font-bold uppercase tracking-wider text-brutal-black shadow-brutal-sm dark:bg-zinc-700 dark:text-white'
-            }
-          >
+          <div className="min-w-0 flex-1 px-2 py-1 font-mono text-[10px] text-neutral-500 dark:text-zinc-400">
             <span className="block truncate">{activeRoot}</span>
           </div>
         </div>
@@ -861,12 +797,7 @@ export const SandboxFiles: React.FC<SandboxFilesProps> = ({
           }
           onReveal={() => openPathInExplorer(contextMenu.path)}
           onCopyPath={() => {
-            const clipboard = navigator.clipboard;
-            if (!clipboard) {
-              setError(t('sandbox.contextMenu.copyFailed'));
-              return;
-            }
-            clipboard.writeText(contextMenu.path).catch(() => {
+            copyHostFilePath(contextMenu.path, currentChatId, config.sandbox_volumes).catch(() => {
               setError(t('sandbox.contextMenu.copyFailed'));
             });
           }}

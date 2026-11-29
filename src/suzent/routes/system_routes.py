@@ -125,7 +125,9 @@ async def list_host_files(request: Request) -> JSONResponse:
         return JSONResponse({"error": str(e)}, status_code=500)
 
 
-def _resolve_existing_path(path_str: str, chat_id: str | None) -> Path | None:
+def _resolve_existing_path(
+    path_str: str, chat_id: str | None, volumes: list[str] | None = None
+) -> Path | None:
     """Resolve a virtual or host path the chat may read to an existing host path.
 
     Uses the same resolver as the file preview, so project folders and the
@@ -135,9 +137,11 @@ def _resolve_existing_path(path_str: str, chat_id: str | None) -> Path | None:
         from suzent.routes.sandbox_routes import _get_resolver_for_request
 
         try:
-            resolved = _get_resolver_for_request(chat_id).resolve(path_str)
+            resolved = _get_resolver_for_request(
+                chat_id, override_volumes=volumes
+            ).resolve(path_str)
             if resolved and resolved.exists():
-                return resolved
+                return resolved.resolve()
         except Exception as e:
             logger.debug(f"Path resolution failed (falling back to raw path): {e}")
     candidate = Path(path_str).resolve()
@@ -153,7 +157,8 @@ async def host_path(request: Request) -> JSONResponse:
     path_str = str(data.get("path", "")).strip()
     if not path_str:
         return JSONResponse({"error": "Path is required"}, status_code=400)
-    path = _resolve_existing_path(path_str, data.get("chat_id"))
+    volumes = data.get("volumes") or None
+    path = _resolve_existing_path(path_str, data.get("chat_id"), volumes)
     if path is None:
         return JSONResponse({"error": "Path does not exist"}, status_code=404)
     return JSONResponse({"path": str(path)})

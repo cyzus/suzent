@@ -1,10 +1,12 @@
+import { getMonacoThemeName, makeBeforeMount } from './editorTheme';
+import { getLanguageForFile } from '../../lib/fileUtils';
 import React, { Suspense, lazy, useCallback, useMemo, useState } from 'react';
-import type { BeforeMount, DiffOnMount } from '@monaco-editor/react';
+import type { DiffOnMount } from '@monaco-editor/react';
 import { useOpenFile } from './openFileContext';
 import { PlainFileView } from './PlainFileView';
 import { useI18n } from '../../i18n';
 import { countChangedLines, fileToolPath, metadataLineCounts } from '../../lib/fileToolPreview';
-import { SCHEME_COLORS, type Scheme, useTheme } from '../../hooks/useTheme';
+import { useTheme } from '../../hooks/useTheme';
 
 // Monaco is bundled, not fetched from a CDN — see ./monacoEditors. Loading it
 // lazily keeps it out of the initial bundle: the chunk is pulled the first time
@@ -46,6 +48,8 @@ const EDITOR_OPTIONS = {
 // used to fill the whole box with unchanged code around it.
 const DIFF_EDITOR_OPTIONS = {
   ...EDITOR_OPTIONS,
+  renderSideBySide: true,
+  renderSideBySideInlineBreakpoint: 640,
   renderOverviewRuler: false,
   hideUnchangedRegions: {
     enabled: true,
@@ -56,87 +60,6 @@ const DIFF_EDITOR_OPTIONS = {
 } as const;
 
 const LOADING_FALLBACK = <div className="p-4 text-xs text-neutral-500">Loading viewer...</div>;
-
-const THEME_PREFIX = 'suzent-file-viewer';
-const REGISTERED_THEMES = new Set<string>();
-
-const stripHash = (color: string): string => color.replace(/^#/, '');
-
-const transparentize = (color: string, alphaHex: string): string =>
-  `${stripHash(color)}${alphaHex}`;
-
-const getMonacoThemeName = (theme: 'light' | 'dark', scheme: Scheme): string => {
-  return `${THEME_PREFIX}-${theme}-${scheme}`;
-};
-
-const makeBeforeMount = (): BeforeMount => {
-  return (monaco) => {
-    (['light', 'dark'] as const).forEach((themeNamePart) => {
-      (['warm', 'cold', 'green', 'ember'] as const).forEach((schemeNamePart) => {
-        const themeName = getMonacoThemeName(themeNamePart, schemeNamePart);
-        if (REGISTERED_THEMES.has(themeName)) return;
-
-        const accent = SCHEME_COLORS[schemeNamePart][themeNamePart];
-        const isDark = themeNamePart === 'dark';
-        const background = isDark ? '#1e1e1e' : '#ffffff';
-        const foreground = isDark ? '#e5e7eb' : '#111111';
-        const muted = isDark ? '#a1a1aa' : '#6b7280';
-        const gutter = isDark ? '#27272a' : '#f5f5f4';
-        const line = isDark ? '#2f3138' : '#eeeeec';
-        const selection = isDark ? transparentize(accent, '33') : transparentize(accent, '55');
-
-        monaco.editor.defineTheme(themeName, {
-          base: isDark ? 'vs-dark' : 'vs',
-          inherit: true,
-          rules: [
-            { token: '', foreground: stripHash(foreground) },
-            { token: 'comment', foreground: stripHash(muted), fontStyle: 'italic' },
-            { token: 'keyword', foreground: stripHash(foreground), fontStyle: 'bold' },
-            { token: 'number', foreground: isDark ? 'fbbf24' : '92400e' },
-            { token: 'string', foreground: isDark ? '86efac' : '166534' },
-            { token: 'type', foreground: stripHash(foreground), fontStyle: 'bold' },
-            { token: 'function', foreground: stripHash(foreground) },
-            { token: 'variable', foreground: stripHash(foreground) },
-            { token: 'tag', foreground: stripHash(foreground), fontStyle: 'bold' },
-            { token: 'attribute.name', foreground: stripHash(muted) },
-            { token: 'delimiter', foreground: stripHash(foreground) },
-            { token: 'strong', foreground: stripHash(foreground), fontStyle: 'bold' },
-            { token: 'emphasis', foreground: stripHash(foreground), fontStyle: 'italic' },
-            { token: 'markup.heading', foreground: stripHash(accent), fontStyle: 'bold' },
-            { token: 'markup.quote', foreground: stripHash(muted) },
-            { token: 'markup.list', foreground: stripHash(accent) },
-            { token: 'markup.inline.raw', foreground: stripHash(foreground) },
-          ],
-          colors: {
-            'editor.background': background,
-            'editor.foreground': foreground,
-            'editor.lineHighlightBackground': isDark ? '#ffffff08' : '#00000005',
-            'editor.selectionBackground': `#${selection}`,
-            'editor.inactiveSelectionBackground': isDark ? '#ffffff14' : '#00000012',
-            'editorCursor.foreground': accent,
-            'editorLineNumber.foreground': isDark ? '#71717a' : '#0e7490',
-            'editorLineNumber.activeForeground': accent,
-            'editorGutter.background': gutter,
-            'editorIndentGuide.background1': line,
-            'editorIndentGuide.activeBackground1': accent,
-            'editorWhitespace.foreground': isDark ? '#ffffff1f' : '#0000001f',
-            'scrollbar.shadow': '#00000000',
-            'scrollbarSlider.background': isDark ? '#ffffff2b' : '#0000002b',
-            'scrollbarSlider.hoverBackground': isDark ? '#ffffff45' : '#00000045',
-            'scrollbarSlider.activeBackground': isDark ? '#ffffff66' : '#00000066',
-            'diffEditor.insertedTextBackground': isDark ? '#22c55e26' : '#16a34a24',
-            'diffEditor.removedTextBackground': isDark ? '#ef444426' : '#dc262624',
-            'diffEditor.insertedLineBackground': isDark ? '#22c55e14' : '#16a34a12',
-            'diffEditor.removedLineBackground': isDark ? '#ef444414' : '#dc262612',
-            'diffEditor.diagonalFill': isDark ? '#71717a55' : '#a3a3a355',
-          },
-        });
-
-        REGISTERED_THEMES.add(themeName);
-      });
-    });
-  };
-};
 
 import type { ToolRendererProps } from './ToolCallBlock';
 export type FileDiffViewerProps = ToolRendererProps;
@@ -158,48 +81,6 @@ const FILE_TOOL_PREVIEW_CONFIG: Record<string, FileToolPreviewConfig | undefined
   write_file: {
     modifiedArg: 'content',
   },
-};
-
-const getLanguageFromPath = (filePath: string): string => {
-  const ext = filePath.split('.').pop()?.toLowerCase();
-  switch (ext) {
-    case 'py':
-      return 'python';
-    case 'ts':
-    case 'tsx':
-      return 'typescript';
-    case 'js':
-    case 'jsx':
-      return 'javascript';
-    case 'html':
-      return 'html';
-    case 'css':
-      return 'css';
-    case 'json':
-      return 'json';
-    case 'md':
-      return 'markdown';
-    case 'sh':
-    case 'bash':
-      return 'shell';
-    case 'yml':
-    case 'yaml':
-      return 'yaml';
-    case 'toml':
-      return 'toml';
-    case 'sql':
-      return 'sql';
-    case 'rs':
-      return 'rust';
-    case 'go':
-      return 'go';
-    case 'c':
-      return 'c';
-    case 'cpp':
-      return 'cpp';
-    default:
-      return 'plaintext';
-  }
 };
 
 const getStringProp = (
@@ -247,7 +128,7 @@ export const FileContentDiffViewer: React.FC<FileContentDiffViewerProps> = ({
   const { theme, scheme } = useTheme();
   const editorTheme = getMonacoThemeName(theme, scheme);
   const beforeMount = useMemo(() => makeBeforeMount(), []);
-  const language = getLanguageFromPath(filePath);
+  const language = getLanguageForFile(filePath);
   const lineCount = Math.max(original.split('\n').length, modified.split('\n').length);
   const maxHeight = embedded ? 360 : DIFF_MAX_HEIGHT;
   const estimatedHeight = Math.min(Math.max(lineCount * 19 + 16, 110), maxHeight);
@@ -442,7 +323,18 @@ export const FileDiffViewer: React.FC<FileDiffViewerProps> = ({
       addedLines={addedLines}
       removedLines={removedLines}
       onOpenFile={
-        openFile && filePath ? (shiftKey) => openFile(filePath, fileName, shiftKey) : undefined
+        openFile && filePath
+          ? (shiftKey) => {
+              let line: number | undefined;
+              if (typeof metadata?.old_content === 'string' && original !== modified) {
+                const before = original.split(/\r?\n/);
+                const after = modified.split(/\r?\n/);
+                const index = after.findIndex((value, i) => value !== before[i]);
+                line = index < 0 ? after.length : index + 1;
+              }
+              openFile(filePath, fileName, shiftKey, line);
+            }
+          : undefined
       }
     />
   );
