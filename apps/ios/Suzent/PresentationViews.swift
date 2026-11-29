@@ -1661,3 +1661,36 @@ struct FollowingChatScrollView<Content: View>: View {
         }
     }
 }
+
+/// A chat's "working now" mark: an ink block hopping clockwise round a yellow tile; it holds still under reduced motion.
+struct RunningMark: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Group {
+            if reduceMotion { tile(runningMarkFrame(seconds: 0), trail: false) }
+            else {
+                TimelineView(.periodic(from: .now, by: runningMarkStep)) { context in
+                    tile(runningMarkFrame(seconds: context.date.timeIntervalSinceReferenceDate), trail: true)
+                }
+            }
+        }
+        .accessibilityElement().accessibilityLabel(Text("Running"))
+    }
+
+    private func tile(_ frame: RunningMarkFrame, trail: Bool) -> some View {
+        Grid(horizontalSpacing: 1, verticalSpacing: 1) {
+            ForEach(0..<2, id: \.self) { row in
+                GridRow {
+                    ForEach(0..<2, id: \.self) { column in
+                        let cell = row * 2 + column
+                        Rectangle().fill(Color.black.opacity(cell == frame.lead ? 1 : trail && cell == frame.trail ? 0.35 : 0))
+                            .frame(width: 5.5, height: 5.5)
+                    }
+                }
+            }
+        }
+        .padding(3).frame(width: 18, height: 18)
+        .background(Color.suzentYellow).overlay(Rectangle().strokeBorder(Color.black, lineWidth: 1.5))
+    }
+}

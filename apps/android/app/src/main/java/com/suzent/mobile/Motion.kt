@@ -123,3 +123,16 @@ internal fun thinkingLabelFrame(seconds: Double): ThinkingLabelFrame {
         else -> ThinkingLabelFrame(sweep, 1.0, 1.0)
     }
 }
+
+/** Which cells of the running mark's 2×2 grid (row-major) are inked: the lead cell and the one it just left. */
+internal data class RunningMarkFrame(val lead: Int, val trail: Int)
+
+/** Seconds the running mark's block rests on each cell. */
+internal const val RUNNING_MARK_STEP = 0.18
+
+/** The list's running mark: an ink block that hops clockwise round a yellow tile, one cell per step, without easing. */
+internal fun runningMarkFrame(seconds: Double): RunningMarkFrame {
+    val path = listOf(0, 1, 3, 2)
+    val step = floor(cycle(seconds, RUNNING_MARK_STEP * path.size) * path.size).toInt() % path.size
+    return RunningMarkFrame(path[step], path[(step + path.size - 1) % path.size])
+}

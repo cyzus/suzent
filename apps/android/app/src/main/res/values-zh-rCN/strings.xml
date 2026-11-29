@@ -261,6 +261,7 @@
     <string name="desktop_checking">正在检查…</string>
     <string name="desktop_connected">已连接 · %1$s</string>
     <string name="desktop_current">当前桌面</string>
+    <string name="desktop_current_tag">当前</string>
     <string name="this_desktop">当前桌面</string>
     <string name="switch_to_desktop">切换到 %1$s</string>
     <string name="forget_this_desktop">忘记此桌面端</string>

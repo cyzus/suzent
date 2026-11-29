@@ -130,3 +130,21 @@ public func thinkingLabelFrame(seconds: Double) -> ThinkingLabelFrame {
     if u < 0.56 { return ThinkingLabelFrame(sweep: sweep, barStart: ((u - 0.36) / 0.2 * 6).rounded(.down) / 6, barEnd: 1) }
     return ThinkingLabelFrame(sweep: sweep, barStart: 1, barEnd: 1)
 }
+
+/// Which cells of the running mark's 2×2 grid (row-major) are inked: the lead cell and the one it just left.
+public struct RunningMarkFrame: Sendable, Equatable {
+    public let lead: Int
+    public let trail: Int
+
+    public init(lead: Int, trail: Int) { (self.lead, self.trail) = (lead, trail) }
+}
+
+/// The list's running mark: an ink block that hops clockwise round a yellow tile, one cell per step, without easing.
+public func runningMarkFrame(seconds: Double) -> RunningMarkFrame {
+    let path = [0, 1, 3, 2]
+    let step = Int((cycle(seconds, runningMarkStep * Double(path.count)) * Double(path.count)).rounded(.down)) % path.count
+    return RunningMarkFrame(lead: path[step], trail: path[(step + path.count - 1) % path.count])
+}
+
+/// Seconds the running mark's block rests on each cell.
+public let runningMarkStep = 0.18

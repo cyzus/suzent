@@ -43,6 +43,8 @@ import Testing
     #expect(activityRunningSurface("mystery") == "mono")
     #expect(abs(runningSurfaceFrame("mono", seconds: 1.35 * 0.25).wave - 0.25) < 1e-9)
     #expect(abs(runningSurfaceFrame("dots", seconds: 0.7).gridShift - 6) < 1e-9)
+    #expect([0.09, 0.27, 0.45, 0.63, 0.81].map { runningMarkFrame(seconds: $0).lead } == [0, 1, 3, 2, 0])
+    #expect(runningMarkFrame(seconds: 0.09).trail == 2)
     #expect(thinkingLabelFrame(seconds: 1.8 * 0.13) == ThinkingLabelFrame(sweep: 0.2, barStart: 0, barEnd: 0.5))
     #expect(thinkingLabelFrame(seconds: 1.8 * 0.3) == ThinkingLabelFrame(sweep: 0.2, barStart: 0, barEnd: 1))
     #expect(thinkingLabelFrame(seconds: 1.8 * 0.9).barStart == 1)

@@ -1573,21 +1573,29 @@ fun ReconnectIndicator(active: Boolean, stage: Int = 0) {
     }
 }
 
+/** A chat's "working now" mark: an ink block hopping clockwise round a yellow tile; it holds still under reduced motion. */
 @Composable
-fun StreamingPulse() {
+fun RunningMark(modifier: Modifier = Modifier) {
     val enabled = android.animation.ValueAnimator.areAnimatorsEnabled()
-    val phase = if (enabled) {
-        val transition = rememberInfiniteTransition(label = "streaming")
-        val value by transition.animateFloat(0f, (2 * Math.PI).toFloat(),
-            infiniteRepeatable(tween(1600, easing = LinearEasing)), label = "streaming phase")
-        value
-    } else 0f
-    Row(Modifier.width(18.dp).height(12.dp), horizontalArrangement = Arrangement.spacedBy(3.dp),
-        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-        repeat(3) { index ->
-            Box(Modifier.size(4.dp).graphicsLayer {
-                alpha = if (enabled) 0.3f + 0.7f * (sin(phase - index * 0.8f) + 1f) / 2f else 0.7f
-            }.background(suzentLink))
+    val seconds = if (enabled) {
+        val period = (RUNNING_MARK_STEP * 4 * 1000).toInt()
+        val transition = rememberInfiniteTransition(label = "running mark")
+        val value by transition.animateFloat(0f, period / 1000f,
+            infiniteRepeatable(tween(period, easing = LinearEasing)), label = "running mark time")
+        value.toDouble()
+    } else 0.0
+    val frame = runningMarkFrame(seconds)
+    val label = stringResource(R.string.task_running)
+    Box(modifier.size(18.dp).background(suzentYellow()).border(1.5.dp, Color.Black).padding(3.dp)
+        .semantics { contentDescription = label }) {
+        repeat(4) { cell ->
+            val ink = when (cell) { frame.lead -> 1f; frame.trail -> if (enabled) .35f else 0f; else -> 0f }
+            if (ink > 0f) Box(Modifier.align(when (cell) {
+                0 -> androidx.compose.ui.Alignment.TopStart
+                1 -> androidx.compose.ui.Alignment.TopEnd
+                2 -> androidx.compose.ui.Alignment.BottomStart
+                else -> androidx.compose.ui.Alignment.BottomEnd
+            }).size(5.5.dp).background(Color.Black.copy(alpha = ink)))
         }
     }
 }

@@ -6,6 +6,7 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -23,6 +24,7 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -171,11 +173,18 @@ fun RegentIdentity(working: Boolean = false, waiting: Int = 0, unread: Int = 0, 
             if (showStatus) Text(stringResource(if (working) R.string.regent_working else if (waiting > 0) R.string.regent_waiting else R.string.regent_scope),
                 fontSize = PresentationTokens.typeLabel.sp, color = if (waiting > 0 && !working) Color(0xFFF59E0B) else MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (unread > 0) {
-            val label = stringResource(R.string.regent_unread, unread)
-            Text("$unread", fontSize = PresentationTokens.typeLabel.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.background(suzentSelection).padding(6.dp).semantics { contentDescription = label })
-        }
+        if (unread > 0) RegentUnreadBadge(unread)
+    }
+}
+
+/** Regent's unread count: a square yellow tag with an ink border, pinned to the mark's corner. */
+@Composable
+fun RegentUnreadBadge(count: Int, modifier: Modifier = Modifier) {
+    val label = stringResource(R.string.regent_unread, count)
+    Box(modifier.heightIn(min = 20.dp).widthIn(min = 20.dp).background(suzentYellow()).border(1.5.dp, Color.Black)
+        .padding(horizontal = 4.dp).clearAndSetSemantics { contentDescription = label }, contentAlignment = Alignment.Center) {
+        Text(if (count > 99) "99+" else count.toString(), fontSize = 11.sp, lineHeight = 12.sp, fontWeight = FontWeight.Black,
+            color = Color.Black, maxLines = 1, style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"))
     }
 }
 
@@ -195,13 +204,8 @@ fun RegentHero(working: Boolean, waiting: Int, unread: Int, lastMessageAt: Strin
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Box {
             RegentMark(working, waiting > 0, 40.dp, lastMessageAt, coronation)
-            if (unread > 0) {
-                val label = stringResource(R.string.regent_unread, unread)
-                Text("$unread", fontSize = PresentationTokens.typeLabel.sp, fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.background,
-                    modifier = Modifier.align(Alignment.TopEnd).offset(x = 14.dp).background(MaterialTheme.colorScheme.onSurface)
-                        .padding(horizontal = 5.dp, vertical = 1.dp).semantics { contentDescription = label })
-            }
+            // The mark's top third is crown room, so the badge hangs off the head's corner, 20dp down.
+            if (unread > 0) RegentUnreadBadge(unread, Modifier.align(Alignment.TopEnd).offset(x = 12.dp, y = 8.dp))
         }
         Text(stringResource(R.string.regent_name), fontSize = 17.sp, fontWeight = FontWeight.Bold)
         Text(stringResource(if (working) R.string.regent_working else if (waiting > 0) R.string.regent_waiting else R.string.regent_scope),

@@ -34,6 +34,8 @@ class ActivityPresentationTest {
         assertEquals("mono", activityRunningSurface("mystery"))
         assertEquals(.25, runningSurfaceFrame("mono", 1.35 * .25).wave, 1e-9)
         assertEquals(6.0, runningSurfaceFrame("dots", .7).gridShift, 1e-9)
+        assertEquals(listOf(0, 1, 3, 2, 0), listOf(.09, .27, .45, .63, .81).map { runningMarkFrame(it).lead })
+        assertEquals(2, runningMarkFrame(.09).trail)
         assertEquals(ThinkingLabelFrame(.2, 0.0, .5), thinkingLabelFrame(1.8 * .13))
         assertEquals(ThinkingLabelFrame(.2, 0.0, 1.0), thinkingLabelFrame(1.8 * .3))
         assertEquals(1.0, thinkingLabelFrame(1.8 * .9).barStart, 1e-9)

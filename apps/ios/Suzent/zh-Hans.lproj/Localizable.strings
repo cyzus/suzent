@@ -279,11 +279,13 @@
 "Tasks" = "任务";
 "Desktops" = "桌面端";
 "This desktop" = "当前桌面端";
-"Connected · %@" = "已连接 · %@";
+"Connected" = "已连接";
 "%lld desktops" = "%lld 台桌面端";
 "Desktop: %@" = "桌面端：%@";
 "Pair another desktop" = "配对其他桌面端";
 "Other desktops" = "其他桌面端";
+"Paired desktops" = "已配对的桌面端";
+"Current" = "当前";
 "Checking…" = "正在检查…";
 "Forget" = "忘记";
 "Forget this desktop?" = "忘记此桌面端？";

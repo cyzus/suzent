@@ -170,7 +170,7 @@ struct RegentIdentity: View {
                         .suzentFont(PresentationTokens.typeLabel).foregroundStyle(waiting > 0 && !working ? Color.orange : Color.suzentMuted)
                 }
             }
-            if unread > 0 { Text("\(unread)").font(.caption.bold()).padding(6).background(Color.suzentSelection).accessibilityLabel(Text("\(unread) unread messages")) }
+            if unread > 0 { RegentUnreadBadge(count: unread) }
         }.foregroundStyle(Color.suzentText)
     }
 }
@@ -186,18 +186,29 @@ struct RegentHero: View {
     var body: some View {
         VStack(spacing: 6) {
             RegentMark(working: working, waiting: waiting > 0, size: 40, lastMessageAt: lastMessageAt, coronation: coronation)
+                // The mark's top third is crown room, so the badge hangs off the head's corner, 20pt down.
                 .overlay(alignment: .topTrailing) {
-                    if unread > 0 {
-                        Text("(unread)").font(.caption2.bold()).foregroundStyle(Color.suzentBackground)
-                            .padding(.horizontal, 5).padding(.vertical, 1).background(Color.suzentText).offset(x: 14)
-                            .accessibilityLabel(Text("(unread) unread messages"))
-                    }
+                    if unread > 0 { RegentUnreadBadge(count: unread).alignmentGuide(.top) { $0.height / 2 - 18 }.alignmentGuide(.trailing) { $0.width / 2 - 2 } }
                 }
             Text("Regent").suzentFont(17, weight: .bold)
             Text(working ? String(localized: "Regent is working") : waiting > 0 ? String(localized: "Needs your attention") : String(localized: "Across all your projects"))
                 .suzentFont(PresentationTokens.typeLabel).multilineTextAlignment(.center)
                 .foregroundStyle(waiting > 0 && !working ? Color.orange : Color.suzentMuted)
         }.foregroundStyle(Color.suzentText)
+    }
+}
+
+/// Regent's unread count: a square yellow tag with an ink border, pinned to the mark's corner.
+struct RegentUnreadBadge: View {
+    let count: Int
+
+    var body: some View {
+        Text(verbatim: count > 99 ? "99+" : String(count))
+            .font(.system(size: 11, weight: .heavy).monospacedDigit()).foregroundStyle(Color.black)
+            .padding(.horizontal, 4).frame(minWidth: 20, minHeight: 20)
+            .background(Color.suzentYellow).overlay(Rectangle().strokeBorder(Color.black, lineWidth: 1.5))
+            .fixedSize()
+            .accessibilityLabel(Text("\(count) unread messages"))
     }
 }
 
