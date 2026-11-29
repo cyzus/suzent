@@ -209,6 +209,19 @@ def test_voice_call_that_sent_nothing_leaves_no_chat(monkeypatch):
     assert app.state.fake_db.chats == {}
 
 
+def test_voice_call_abrupt_disconnect_leaves_no_chat(monkeypatch):
+    app = _app(monkeypatch, FakeSession())
+    with (
+        TestClient(app) as client,
+        client.websocket_connect(
+            "/ws/voice", headers={"origin": "tauri://localhost"}
+        ) as websocket,
+    ):
+        assert websocket.receive_json()["type"] == "ready"
+    assert len(app.state.fake_db.created) == 1
+    assert app.state.fake_db.chats == {}
+
+
 def test_voice_call_that_delegated_keeps_its_chat(monkeypatch):
     app = _app(monkeypatch, FakeSession())
 
