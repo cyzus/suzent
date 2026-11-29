@@ -115,8 +115,10 @@ struct RegentMark: View {
                 gem.addLine(to: CGPoint(x: 12, y: 9.8))
                 gem.addLine(to: CGPoint(x: 9.6, y: 7.4))
                 gem.closeSubpath()
-                let pulse = waiting && !working && !reduceMotion ? 0.75 + 0.25 * sin(t * 3) : 1
-                crownContext.fill(gem, with: .color((waiting && !working ? Color.orange : eyes).opacity(pulse)))
+                crownContext.fill(gem, with: .color(eyes))
+                if waiting && !working {
+                    crownContext.fill(gem, with: .color(Color.suzentYellow.opacity(reduceMotion ? 1 : regentGemPulse(seconds: t))))
+                }
                 if !waiting && pose.glint > 0 {
                     crownContext.fill(gem, with: .color(Color.suzentYellow.opacity(pose.glint)))
                 }
@@ -166,11 +168,10 @@ struct RegentIdentity: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Regent").suzentFont(14, weight: .semibold)
                 if showStatus {
-                    Text(working ? String(localized: "Regent is working") : waiting > 0 ? String(localized: "Needs your attention") : String(localized: "Across all your projects"))
-                        .suzentFont(PresentationTokens.typeLabel).foregroundStyle(waiting > 0 && !working ? Color.orange : Color.suzentMuted)
+                    RegentStatusLine(working: working, waiting: waiting)
                 }
             }
-            if unread > 0 { Text("\(unread)").font(.caption.bold()).padding(6).background(Color.suzentSelection).accessibilityLabel(Text("\(unread) unread messages")) }
+            if unread > 0 { RegentUnreadBadge(count: unread) }
         }.foregroundStyle(Color.suzentText)
     }
 }
@@ -185,19 +186,122 @@ struct RegentHero: View {
 
     var body: some View {
         VStack(spacing: 6) {
-            RegentMark(working: working, waiting: waiting > 0, size: 40, lastMessageAt: lastMessageAt, coronation: coronation)
-                .overlay(alignment: .topTrailing) {
-                    if unread > 0 {
-                        Text("(unread)").font(.caption2.bold()).foregroundStyle(Color.suzentBackground)
-                            .padding(.horizontal, 5).padding(.vertical, 1).background(Color.suzentText).offset(x: 14)
-                            .accessibilityLabel(Text("(unread) unread messages"))
-                    }
-                }
+            RegentStage(activity: RegentActivity(working: working, waiting: waiting > 0, unread: unread > 0),
+                        unread: unread, pressed: coronation == true)
             Text("Regent").suzentFont(17, weight: .bold)
-            Text(working ? String(localized: "Regent is working") : waiting > 0 ? String(localized: "Needs your attention") : String(localized: "Across all your projects"))
-                .suzentFont(PresentationTokens.typeLabel).multilineTextAlignment(.center)
-                .foregroundStyle(waiting > 0 && !working ? Color.orange : Color.suzentMuted)
+            RegentStatusLine(working: working, waiting: waiting).multilineTextAlignment(.center)
         }.foregroundStyle(Color.suzentText)
+    }
+}
+
+/// Regent's one-line status. Like desktop's waiting pill, what waits on you is a small yellow square, not coloured text.
+struct RegentStatusLine: View {
+    var working = false
+    var waiting = 0
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if waiting > 0 && !working {
+                Rectangle().fill(Color.suzentYellow).frame(width: 8, height: 8)
+                    .overlay(Rectangle().strokeBorder(Color.black.opacity(0.25), lineWidth: 1))
+                    .accessibilityHidden(true)
+            }
+            Text(working ? String(localized: "Regent is working") : waiting > 0 ? String(localized: "Needs your attention") : String(localized: "Across all your projects"))
+        }
+        .suzentFont(PresentationTokens.typeLabel).foregroundStyle(Color.suzentMuted)
+    }
+}
+
+/// The home Regent, crowned and acting out its state: the shared `RegentEngine` aims the head and simulates the crown,
+/// which only moves because the head does. A press tosses the crown; the unread badge sits where the crown can bump it.
+struct RegentStage: View {
+    let activity: RegentActivity
+    var unread = 0
+    var pressed = false
+    var size: CGFloat = 40
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var engine = RegentEngine()
+    private static let margin = 6.0
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: reduceMotion || scenePhase != .active)) { context in
+            // The wall clock, not the schedule date: a timeline coming back on screen can first replay a stale one.
+            let frame = engine.frame(activity, at: Date().timeIntervalSinceReferenceDate, reduced: reduceMotion, badge: unread > 0)
+            // Margins round the 24×36 mark leave room for nods, a sliding crown and the badge without clipping.
+            let unit = size / 24
+            Canvas { canvas, _ in
+                canvas.scaleBy(x: unit, y: unit)
+                canvas.translateBy(x: Self.margin, y: 0)
+                draw(frame, in: &canvas)
+            }
+            .frame(width: (24 + Self.margin * 2) * unit, height: 40 * unit)
+            .accessibilityHidden(true)
+            .overlay(alignment: .topLeading) {
+                if unread > 0 {
+                    RegentUnreadBadge(count: unread)
+                        .rotationEffect(.degrees(frame.badgeRotation))
+                        .position(x: (RegentGeometry.badgeCenter.x + Self.margin) * unit, y: RegentGeometry.badgeCenter.y * unit)
+                }
+            }
+        }
+        .onChange(of: pressed) { _, now in if now && !reduceMotion { engine.toss() } }
+        .onAppear { engine.rest() }
+    }
+
+    private func draw(_ frame: RegentFrame, in canvas: inout GraphicsContext) {
+        let ink = Color.suzentText, face = Color.suzentBackground
+        let squash = frame.squash
+        var head = canvas
+        head.translateBy(x: 12, y: 36)
+        head.rotate(by: .degrees(frame.head.rotation))
+        head.translateBy(x: 0, y: frame.head.dy + 0.4)
+        head.scaleBy(x: 0.86 * (1 + squash * 0.07), y: 0.86 * (1 - squash * 0.08))
+        head.translateBy(x: -12, y: -36)
+        head.fill(Path(roundedRect: CGRect(x: 0, y: 12, width: 24, height: 24), cornerRadius: 4), with: .color(ink))
+        let eyeHeight = max(0.35, 5 * frame.blink)
+        for x in [5.0, 14.0] {
+            let eye = CGRect(x: x + frame.head.gazeX, y: 20 + frame.head.gazeY + (5 - eyeHeight) / 2, width: 5, height: eyeHeight)
+            head.fill(Path(roundedRect: eye, cornerRadius: min(1.5, eyeHeight / 2)), with: .color(face))
+        }
+
+        var crown = canvas
+        crown.translateBy(x: 12, y: 36)
+        crown.rotate(by: .degrees(frame.crownRotation))
+        crown.translateBy(x: frame.crownSlide, y: frame.head.dy + frame.crownY)
+        crown.translateBy(x: 0, y: 15.5 - 36)
+        crown.scaleBy(x: 0.88 * (1 + squash * 0.1), y: 0.88 * (1 - squash * 0.22))
+        crown.rotate(by: .degrees(frame.crownSlide * 1.6))
+        crown.translateBy(x: -12, y: -9.8)
+        var band = Path()
+        band.move(to: CGPoint(x: 3, y: 5))
+        band.addQuadCurve(to: CGPoint(x: 21, y: 5), control: CGPoint(x: 12, y: 1.4))
+        band.addLine(to: CGPoint(x: 21, y: 8))
+        band.addQuadCurve(to: CGPoint(x: 3, y: 8), control: CGPoint(x: 12, y: 11.6))
+        band.closeSubpath()
+        crown.fill(band, with: .color(ink))
+        var gem = Path()
+        gem.move(to: CGPoint(x: 12, y: 5))
+        gem.addLine(to: CGPoint(x: 14.4, y: 7.4))
+        gem.addLine(to: CGPoint(x: 12, y: 9.8))
+        gem.addLine(to: CGPoint(x: 9.6, y: 7.4))
+        gem.closeSubpath()
+        crown.fill(gem, with: .color(face))
+        if frame.gemYellow > 0 { crown.fill(gem, with: .color(Color.suzentYellow.opacity(frame.gemYellow))) }
+    }
+}
+
+/// Regent's unread count: a square yellow tag with an ink border, pinned to the mark's corner.
+struct RegentUnreadBadge: View {
+    let count: Int
+
+    var body: some View {
+        Text(verbatim: count > 99 ? "99+" : String(count))
+            .font(.system(size: 11, weight: .heavy).monospacedDigit()).foregroundStyle(Color.black)
+            .padding(.horizontal, 4).frame(minWidth: 20, minHeight: 20)
+            .background(Color.suzentYellow).overlay(Rectangle().strokeBorder(Color.black, lineWidth: 1.5))
+            .fixedSize()
+            .accessibilityLabel(Text("\(count) unread messages"))
     }
 }
 

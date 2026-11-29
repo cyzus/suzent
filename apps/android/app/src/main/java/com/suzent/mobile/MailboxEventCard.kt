@@ -218,7 +218,7 @@ private fun MailboxConversationRow(target: Chat?, open: (Chat) -> Unit) {
                     color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        if (target?.running == true) Box(Modifier.padding(start = 8.dp)) { StreamingPulse() }
+        if (target?.running == true) Box(Modifier.padding(start = 8.dp)) { RunningMark() }
     }
     HorizontalDivider(thickness = 1.dp, color = suzentRowDivider.copy(alpha = .6f))
 }

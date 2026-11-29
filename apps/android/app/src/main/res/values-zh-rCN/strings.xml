@@ -261,6 +261,7 @@
     <string name="desktop_checking">正在检查…</string>
     <string name="desktop_connected">已连接 · %1$s</string>
     <string name="desktop_current">当前桌面</string>
+    <string name="desktop_current_tag">当前</string>
     <string name="this_desktop">当前桌面</string>
     <string name="switch_to_desktop">切换到 %1$s</string>
     <string name="forget_this_desktop">忘记此桌面端</string>
@@ -365,6 +366,7 @@
     <string name="regent_queue_question">等待你的回答</string>
     <string name="regent_queue_approval">等待审批</string>
     <string name="regent_queue_input">等待你的处理</string>
+    <string name="regent_queue_more">再显示 %1$d 个</string>
     <string name="mailbox_title">收件箱</string>
     <string name="mailbox_unsupported">请更新桌面端以使用手机收件箱。</string>
     <string name="mailbox_all">全部</string>

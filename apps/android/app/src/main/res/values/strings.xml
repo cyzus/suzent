@@ -262,6 +262,7 @@
     <string name="desktop_checking">Checking…</string>
     <string name="desktop_connected">Connected · %1$s</string>
     <string name="desktop_current">Current desktop</string>
+    <string name="desktop_current_tag">Current</string>
     <string name="this_desktop">This desktop</string>
     <string name="switch_to_desktop">Switch to %1$s</string>
     <string name="forget_this_desktop">Forget this desktop</string>
@@ -367,6 +368,7 @@
     <string name="regent_queue_question">Waiting for your answer</string>
     <string name="regent_queue_approval">Waiting for approval</string>
     <string name="regent_queue_input">Waiting for your input</string>
+    <string name="regent_queue_more">Show %1$d more</string>
     <string name="mailbox_title">Inbox</string>
     <string name="mailbox_unsupported">Update the desktop to use the mobile inbox.</string>
     <string name="mailbox_all">All</string>
