@@ -1213,7 +1213,8 @@ struct ContentView: View {
                 }
                 TextField("Message", text: $model.draft, axis: .vertical).lineLimit(composing ? 1...6 : 1...1).focused($composing)
                     .tint(Color.suzentLink)
-                    .suzentFont(PresentationTokens.typeChat).padding(.horizontal, 4).padding(.vertical, 12).frame(minHeight: 44).disabled(model.busy)
+                    // One line is exactly 44pt, the height of the buttons beside it, so the send button lines up with it.
+                    .suzentFont(PresentationTokens.typeChat).padding(.horizontal, 4).padding(.vertical, 10).frame(minHeight: 44).disabled(model.busy)
                 Color.clear.frame(width: actionWidth, height: 44)
             }
             if composing { HStack(spacing: 8) {

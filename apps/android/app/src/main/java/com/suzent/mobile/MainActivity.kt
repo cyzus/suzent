@@ -1214,6 +1214,9 @@ private fun ColumnScope.Conversation(model: MobileModel) {
         }
         }
         PendingAttachmentStrip(model)
+        // The two rows share a column with no spacing: the gap above the second row is inside it and closes with it,
+        // so a closed composer is exactly one 44dp row and the send button sits centred on it.
+        Column {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         if (!chat.isRegent && model.attachmentsSupported && model.device?.permissions?.send == true)
             SuzentIconButton(onClick = {
@@ -1226,15 +1229,16 @@ private fun ColumnScope.Conversation(model: MobileModel) {
                     tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         BasicTextField(value = model.draft, onValueChange = { model.draft = it }, enabled = !model.busy,
-            modifier = Modifier.weight(1f).heightIn(min = 44.dp).padding(horizontal = 4.dp, vertical = 12.dp), minLines = 1, maxLines = if (expanded) 6 else 1,
+            // One line is exactly 44dp, the height of the buttons beside it, so the send button lines up with it.
+            modifier = Modifier.weight(1f).padding(horizontal = 4.dp, vertical = 10.dp).heightIn(min = 24.dp), minLines = 1, maxLines = if (expanded) 6 else 1,
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Default),
             textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = PresentationTokens.typeChat.sp, color = MaterialTheme.colorScheme.onSurface),
             cursorBrush = androidx.compose.ui.graphics.SolidColor(suzentLink),
-            decorationBox = { inner -> Box { if (model.draft.isEmpty()) Text(stringResource(R.string.message), fontSize = PresentationTokens.typeChat.sp, color = MaterialTheme.colorScheme.onSurfaceVariant); inner() } })
+            decorationBox = { inner -> Box(Modifier.heightIn(min = 24.dp), contentAlignment = Alignment.CenterStart) { if (model.draft.isEmpty()) Text(stringResource(R.string.message), fontSize = PresentationTokens.typeChat.sp, color = MaterialTheme.colorScheme.onSurfaceVariant); inner() } })
         Spacer(Modifier.width(if (composerAction(model, chat) == ComposerAction.REDIRECT) 88.dp else 44.dp))
         }
         // Opens exactly as far as the keyboard has: one motion with the keyboard instead of a second animation of its own.
-        Row(Modifier.fillMaxWidth().keyboardReveal(), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().keyboardReveal().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) {
                 SuzentTextButton(onClick = { modelsExpanded = true; focus.clearFocus(); keyboard?.hide() },
                     enabled = !model.busy && !model.streaming && (chat.model != null || chat.models.isNotEmpty()) && model.device?.permissions?.send == true) {
@@ -1247,6 +1251,7 @@ private fun ColumnScope.Conversation(model: MobileModel) {
 
             }
             Spacer(Modifier.size(if (composerAction(model, chat) == ComposerAction.REDIRECT) 88.dp else 44.dp))
+        }
         }
     }
     // One persistent action stays at the animated panel's bottom edge in both layouts.
