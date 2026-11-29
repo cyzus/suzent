@@ -8,6 +8,8 @@ ask_question_tool can block waiting for a user response, and the
 
 import asyncio
 
+from suzent.core.chat_status import notify_chat_status_changed
+
 # Module-level dict — intentionally shared across requests (one event loop)
 _PENDING: dict[tuple[str, str], "asyncio.Future[dict]"] = {}
 
@@ -16,6 +18,14 @@ def create(chat_id: str, surface_id: str) -> "asyncio.Future[dict]":
     key = (chat_id, surface_id)
     future: asyncio.Future[dict] = asyncio.get_running_loop().create_future()
     _PENDING[key] = future
+    notify_chat_status_changed(chat_id)
+
+    def discard_if_current(done: asyncio.Future[dict]) -> None:
+        if _PENDING.get(key) is done:
+            del _PENDING[key]
+            notify_chat_status_changed(chat_id)
+
+    future.add_done_callback(discard_if_current)
     return future
 
 
@@ -32,6 +42,7 @@ def resolve(chat_id: str, surface_id: str, answer: dict) -> bool:
     future = _PENDING.pop((chat_id, surface_id), None)
     if future and not future.done():
         future.set_result(answer)
+        notify_chat_status_changed(chat_id)
         return True
     return False
 
@@ -40,8 +51,11 @@ def cancel(chat_id: str, surface_id: str) -> None:
     future = _PENDING.pop((chat_id, surface_id), None)
     if future and not future.done():
         future.cancel()
+        notify_chat_status_changed(chat_id)
 
 
 def chats_waiting() -> set[str]:
     """Chats with a question still open for the user."""
-    return {chat_id for (chat_id, _), future in _PENDING.items() if not future.done()}
+    return {
+        chat_id for (chat_id, _), future in list(_PENDING.items()) if not future.done()
+    }

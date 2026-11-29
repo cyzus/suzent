@@ -11,6 +11,7 @@ from starlette.responses import JSONResponse
 
 from suzent.config import CONFIG, PROJECT_DIR, USER_CONFIG_DIR
 from suzent.core.agent_serializer import deserialize_state
+from suzent.core.chat_status import notify_chat_status_changed
 from suzent.database import get_database
 from suzent.logger import get_logger
 from suzent.permissions.loader import (
@@ -139,7 +140,10 @@ async def get_chat_permission_state(request: Request) -> JSONResponse:
             return filtered
 
         async with _get_approval_lock(chat_id):
-            stored_pending = await asyncio.to_thread(_prune)
+            refreshed = await asyncio.to_thread(_prune)
+            if refreshed != stored_pending:
+                notify_chat_status_changed(chat_id)
+            stored_pending = refreshed
 
     pending: list[dict[str, Any]] = []
     for item in stored_pending:

@@ -24,6 +24,8 @@ export interface ChatStateRow {
 }
 
 export interface ChatStates {
+  approvalChatIds?: string[];
+  questionChatIds?: string[];
   chats: ChatStateRow[];
   counts: Record<ChatState, number>;
 }
