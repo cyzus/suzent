@@ -9,12 +9,11 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -1023,7 +1022,8 @@ private fun ColumnScope.Conversation(model: MobileModel) {
         sawStreaming = streamStep.second
     }
     var attachmentsExpanded by remember(chat.id) { mutableStateOf(false) }
-    val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    // The keyboard's target state, so the second row starts growing with the keyboard instead of after it.
+    @OptIn(ExperimentalLayoutApi::class) val keyboardVisible = WindowInsets.isImeVisible
     val expanded = keyboardVisible && !attachmentsExpanded
     val liveTools = model.liveParts.filter { it.type == "tool" }.map { it.toolCallId }.toSet()
     val prepared by produceState<PreparedMessages?>(null, chat.id, chat.messages, liveTools) {
@@ -1190,24 +1190,17 @@ private fun ColumnScope.Conversation(model: MobileModel) {
     if (model.pendingApprovals.isNotEmpty()) Box(Modifier.fillMaxWidth().heightIn(max = viewportHeight * .4f)
         .verticalScroll(rememberScrollState()).padding(horizontal = 12.dp).padding(top = 8.dp)) { ApprovalCards(model) }
     SuzentErrorHost(model)
-    val composerOutline = MaterialTheme.colorScheme.outline
-    val composerShadow = suzentShadow
-    val composerShape = androidx.compose.foundation.shape.RoundedCornerShape(PresentationTokens.radiusCard.dp)
-    Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).drawBehind {
-        val offset = PresentationTokens.shadowOffset.dp.toPx()
-        val radius = PresentationTokens.radiusCard.dp.toPx()
-        drawRoundRect(composerShadow, topLeft = androidx.compose.ui.geometry.Offset(offset, offset),
-            size = androidx.compose.ui.geometry.Size((size.width - offset).coerceAtLeast(0f), (size.height - offset).coerceAtLeast(0f)),
-            cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius, radius))
-    }.padding(end = PresentationTokens.shadowOffset.dp, bottom = PresentationTokens.shadowOffset.dp)) {
+    // A light frame, so the conversation above stays the focus; the send button keeps its own colour.
+    val composerShape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp)
+    Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+    // Each part that comes and goes animates its own height; sizing the whole panel as well chased the
+    // keyboard frame by frame and stuttered.
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, composerShape)
-        .border(PresentationTokens.borderWidth.dp, composerOutline, composerShape)
-        .animateContentSize(
-            animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
-            alignment = Alignment.BottomCenter
-        ).padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        .border(1.dp, suzentLine, composerShape)
+        .padding(horizontal = 10.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         QueuedMessages(model)
-        if (model.voice.active) {
+        AnimatedVisibility(model.voice.active, enter = expandVertically(composerMotion()) + fadeIn(), exit = shrinkVertically(composerMotion()) + fadeOut()) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             VoiceCubeView(model.voice.animationState, model.voice.working, model.voice.micLevel, Modifier.fillMaxWidth().height(112.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -1217,6 +1210,7 @@ private fun ColumnScope.Conversation(model: MobileModel) {
 
             }
         }
+        }
         PendingAttachmentStrip(model)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         if (!chat.isRegent && model.attachmentsSupported && model.device?.permissions?.send == true)
@@ -1224,7 +1218,10 @@ private fun ColumnScope.Conversation(model: MobileModel) {
                 attachmentsExpanded = !attachmentsExpanded
                 if (attachmentsExpanded) { focus.clearFocus(); keyboard?.hide() }
             }, label = stringResource(R.string.attach), enabled = !model.busy && model.attachments.size < MAX_ATTACHMENTS) {
-                Icon(painterResource(R.drawable.ic_attach), null)
+                // The plus turns into a close mark while the tray is open.
+                val turn by animateFloatAsState(if (attachmentsExpanded) 45f else 0f, composerMotion(), label = "attach turn")
+                Icon(painterResource(R.drawable.ic_attach), null, Modifier.graphicsLayer { rotationZ = turn },
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         BasicTextField(value = model.draft, onValueChange = { model.draft = it }, enabled = !model.busy,
             modifier = Modifier.weight(1f).heightIn(min = 44.dp).padding(horizontal = 4.dp, vertical = 12.dp), minLines = 1, maxLines = if (expanded) 6 else 1,
@@ -1235,8 +1232,8 @@ private fun ColumnScope.Conversation(model: MobileModel) {
         Spacer(Modifier.width(if (composerAction(model, chat) == ComposerAction.REDIRECT) 88.dp else 44.dp))
         }
         AnimatedVisibility(visible = expanded,
-            enter = fadeIn(tween(160, delayMillis = 40)),
-            exit = fadeOut(tween(90))) {
+            enter = expandVertically(composerMotion(), expandFrom = Alignment.Top) + fadeIn(tween(160, delayMillis = 60)),
+            exit = shrinkVertically(composerMotion(), shrinkTowards = Alignment.Top) + fadeOut(tween(90))) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) {
                 SuzentTextButton(onClick = { modelsExpanded = true; focus.clearFocus(); keyboard?.hide() },
@@ -1254,7 +1251,7 @@ private fun ColumnScope.Conversation(model: MobileModel) {
         }
     }
     // One persistent action stays at the animated panel's bottom edge in both layouts.
-    Box(Modifier.align(Alignment.BottomEnd).padding(10.dp)) {
+    Box(Modifier.align(Alignment.BottomEnd).padding(horizontal = 10.dp, vertical = 4.dp)) {
         SendAction(model, chat, startVoice)
     }
     }
@@ -1312,6 +1309,9 @@ private fun HistoryLoadingIndicator() {
         }
     }
 }
+
+/** The keyboard's own pace (about 250ms, decelerating), so the composer grows and shrinks alongside it. */
+private fun <T> composerMotion() = tween<T>(250, easing = androidx.compose.animation.core.FastOutSlowInEasing)
 
 private fun composerAction(model: MobileModel, chat: Chat) = ComposerAction.resolve(model.draft.isNotBlank() || model.attachments.isNotEmpty(),
     model.busy, model.streaming || chat.running, model.voice.active, model.voice.animationState == "connecting",

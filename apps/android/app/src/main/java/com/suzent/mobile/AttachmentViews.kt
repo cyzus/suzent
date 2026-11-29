@@ -19,6 +19,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -71,10 +72,11 @@ fun AttachmentPanel(model: MobileModel, close: () -> Unit) {
         else { pendingCamera = extension; permission.launch(Manifest.permission.CAMERA) }
     }
 
+    // A soft tray in the composer's style: a thin top line and rounded tiles rather than heavy boxes.
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
-        HorizontalDivider(thickness = PresentationTokens.borderWidth.dp, color = MaterialTheme.colorScheme.outline)
-        Row(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 20.dp, vertical = 24.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        HorizontalDivider(thickness = 1.dp, color = suzentLine)
+        Row(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 20.dp, vertical = 20.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             AttachmentOption(R.drawable.ic_attach_media, stringResource(R.string.attach_media), Modifier.weight(1f)) {
                 close(); media.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
             }
@@ -90,14 +92,14 @@ fun AttachmentPanel(model: MobileModel, close: () -> Unit) {
 
 @Composable
 private fun AttachmentOption(icon: Int, label: String, modifier: Modifier, onClick: () -> Unit) {
-    Column(modifier.clickable(role = Role.Button, onClick = onClick)
+    val tile = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
+    Column(modifier.clip(tile).clickable(role = Role.Button, onClick = onClick)
         .padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(Modifier.size(60.dp).background(MaterialTheme.colorScheme.surface)
-            .border(PresentationTokens.borderWidth.dp, MaterialTheme.colorScheme.outline), contentAlignment = Alignment.Center) {
-            Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(28.dp))
+        Box(Modifier.size(56.dp).background(suzentSelection, tile).border(1.dp, suzentLine, tile), contentAlignment = Alignment.Center) {
+            Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurface)
         }
-        Text(label, color = MaterialTheme.colorScheme.onSurface, fontSize = PresentationTokens.typeCaption.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = PresentationTokens.typeCaption.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
 }
 

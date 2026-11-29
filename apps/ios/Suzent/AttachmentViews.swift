@@ -121,8 +121,9 @@ struct AttachmentPanel: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Rectangle().fill(Color.suzentOutline).frame(height: PresentationTokens.borderWidth)
-                HStack(alignment: .top, spacing: 16) {
+            // A soft tray in the composer's style: a thin top line and rounded tiles rather than heavy boxes.
+            Rectangle().fill(Color.suzentLine).frame(height: 1)
+                HStack(alignment: .top, spacing: 12) {
                     attachmentOption("Photos and videos", icon: "photo", source: .photos)
                     if UIImagePickerController.isSourceTypeAvailable(.camera) {
                         attachmentOption("Camera", icon: "camera", source: .camera)
@@ -160,10 +161,11 @@ struct AttachmentPanel: View {
             }
         } label: {
             VStack(spacing: 8) {
-                Image(systemName: icon).font(.system(size: 28, weight: .regular))
-                    .frame(width: 60, height: 60).background(Color.suzentSurface)
-                    .overlay(Rectangle().strokeBorder(Color.suzentOutline, lineWidth: PresentationTokens.borderWidth))
-                Text(label).suzentFont(PresentationTokens.typeCaption).multilineTextAlignment(.center)
+                let tile = RoundedRectangle(cornerRadius: 14, style: .continuous)
+                Image(systemName: icon).font(.system(size: 24, weight: .regular))
+                    .frame(width: 56, height: 56).background(Color.suzentSelection, in: tile)
+                    .overlay(tile.strokeBorder(Color.suzentLine, lineWidth: 1))
+                Text(label).suzentFont(PresentationTokens.typeCaption).foregroundStyle(Color.suzentMuted).multilineTextAlignment(.center)
             }.frame(maxWidth: .infinity, minHeight: 80)
         }
         .buttonStyle(.plain).foregroundStyle(Color.suzentText)
