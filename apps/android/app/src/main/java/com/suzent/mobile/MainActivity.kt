@@ -1163,6 +1163,9 @@ private fun ColumnScope.Conversation(model: MobileModel) {
             HistoryLoadingIndicator()
         }
         if (!loadingHistory && chat.isRegent && messages.isEmpty() && !model.streaming) item { RegentGreeting() }
+        chat.forkedFromId?.let { source -> item(key = "fork-origin") { ForkOrigin(chat.forkedFromTitle.orEmpty()) {
+            model.open(model.chats.firstOrNull { it.id == source } ?: Chat(source, chat.forkedFromTitle.orEmpty(), false, emptyList()))
+        } } }
         itemsIndexed(messages, key = { index, _ -> "message-$index" }) { index, message ->
             val idle = !model.busy && !model.streaming && !chat.running
             val lastUser = chat.messages.indexOfLast { it.role == "user" }
@@ -1239,7 +1242,7 @@ private fun ColumnScope.Conversation(model: MobileModel) {
             Box(Modifier.weight(1f)) {
                 SuzentTextButton(onClick = { modelsExpanded = true; focus.clearFocus(); keyboard?.hide() },
                     enabled = !model.busy && !model.streaming && (chat.model != null || chat.models.isNotEmpty()) && model.device?.permissions?.send == true) {
-                    Text(model.selectedModel ?: chat.model ?: stringResource(R.string.desktop_model),
+                    Text(model.selectedModel ?: chat.model ?: chat.acpAgent ?: stringResource(R.string.desktop_model),
                         modifier = Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.MiddleEllipsis,
                         fontSize = PresentationTokens.typeLabel.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Icon(painterResource(R.drawable.ic_chevron_down), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1278,6 +1281,17 @@ private fun ColumnScope.Conversation(model: MobileModel) {
     ) { model.selectModel(it.ifEmpty { null }); modelsExpanded = false }
 
 }
+}
+
+/** Desktop's "Continued from" marker: this conversation was branched from another one. */
+@Composable
+private fun ForkOrigin(title: String, open: () -> Unit) {
+    SuzentTextButton(onClick = open, contentPadding = PaddingValues(vertical = 6.dp)) {
+        Icon(painterResource(R.drawable.ic_tool_arrow_down_on_square), contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.width(6.dp))
+        Text(if (title.isBlank()) stringResource(R.string.forked_from_untitled) else stringResource(R.string.forked_from, title),
+            fontSize = PresentationTokens.typeMeta.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
 }
 
 @Composable

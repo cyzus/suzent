@@ -27,7 +27,9 @@ data class MediaItem(val id: String, val kind: String, val name: String) {
 data class DisplayMessage(val role: String, val parts: List<MessagePart>, val citationSources: List<CitationSource> = emptyList(),
     val model: String? = null, val timestamp: String? = null, val messageIndex: Int = 0, val files: List<FileAttachment> = emptyList(), val reaction: String? = null, val workedSeconds: Int? = null, val firstMessageIndex: Int? = null,
     /** On a trigger row, the merged run it stands for; on a reply, the run it answers. */
-    val triggers: List<TriggerEntry> = emptyList()) {
+    val triggers: List<TriggerEntry> = emptyList(),
+    /** For a prompt someone else sent: who, through what, and the background the agent was shown with it. */
+    val sentBy: String? = null, val sentVia: String? = null, val context: String? = null) {
     val text: String get() = parts.filter { it.type == "text" }.joinToString("\n\n") { it.text }
 }
 
@@ -204,7 +206,10 @@ fun presentMessages(messages: List<ChatMessage>, liveToolIds: Set<String> = empt
             val nearbySources = referencedIds.mapNotNull { id ->
                 indexedSources.filter { it.second.id == id }.minByOrNull { kotlin.math.abs(it.first - messageIndex) }?.second
             }
-            DisplayMessage(message.role, parts, (localSources + nearbySources).distinctBy { it.id }, message.model, message.timestamp, messageIndex, message.files)
+            val regentRequest = if (message.role in listOf("system_triggered", "trigger")) regentRequestText(message.content) else null
+            if (regentRequest != null) DisplayMessage("user", listOf(MessagePart("text", text = regentRequest)), emptyList(), message.model, message.timestamp, messageIndex, message.files, sentBy = REGENT_NAME)
+            else DisplayMessage(message.role, parts, (localSources + nearbySources).distinctBy { it.id }, message.model, message.timestamp, messageIndex, message.files,
+                sentBy = message.sender, sentVia = message.channel, context = message.context)
         }
     }
     val grouped = mutableListOf<DisplayMessage>()
@@ -242,7 +247,17 @@ fun normalizeParts(parts: List<MessagePart>): List<MessagePart> {
     return result
 }
 
-private val blockTypes = setOf("text", "a2ui")
+private val blockTypes = setOf("text", "a2ui", "incoming-message")
+
+const val REGENT_NAME = "Regent"
+private val regentRequestHeader = Regex("""^\[Agent message from [^\n]*\(focal-suzent\)]\s*""")
+
+/** The words Regent sent a session, which the session shows as the person's own request (desktop `focalRequestText`). */
+fun regentRequestText(content: String): String? {
+    val raw = content.trim()
+    if (!regentRequestHeader.containsMatchIn(raw)) return null
+    return raw.replace(regentRequestHeader, "").replace(inboxMarker, "").trim().ifEmpty { null }
+}
 
 // Parts are normalized at the history or live-publication boundary.
 fun activityChunks(parts: List<MessagePart>): List<List<MessagePart>> {

@@ -148,6 +148,10 @@ class ApiChat(BaseModel):
     platform: str | None = None
     unreadCount: int | None = None
     parentChatId: str | None = None
+    runtime: str | None = None
+    acpAgentName: str | None = None
+    forkedFromChatId: str | None = None
+    forkedFromChatTitle: str | None = None
     regent: dict | None = None
     config: dict | None = None
 

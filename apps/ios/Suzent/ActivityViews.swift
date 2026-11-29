@@ -125,8 +125,8 @@ struct ActivityTurn: View {
     var body: some View {
         let start = activityFinalStart(parts)
         // Regent's bubbles and surfaces stay visible when the work above them folds away.
-        let work = Array(parts.prefix(start)).filter { $0.regentBubble != true && $0.type != "a2ui" }
-        let persistent = Array(parts.prefix(start)).filter { $0.regentBubble == true || $0.type == "a2ui" }
+        let work = Array(parts.prefix(start)).filter { $0.regentBubble != true && $0.type != "a2ui" && $0.type != "incoming-message" }
+        let persistent = Array(parts.prefix(start)).filter { $0.regentBubble == true || $0.type == "a2ui" || $0.type == "incoming-message" }
         let pending = work.contains { $0.state == "approval-requested" && ($0.output ?? "").isEmpty }
         let placement = botPlacement(parts, live: live, latest: !compact, regent: regent)
         let showDisclosure = !live && !work.isEmpty
@@ -311,8 +311,11 @@ struct ToolActivityBlock: View {
                         } else if shortened && detail?.truncated != false {
                             Text("Shortened on the phone; the desktop has the full output.").suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted)
                         }
-                        ActivityDetailView(title: "Input", value: activityDetail(detail?.args ?? part.args), code: true)
-                        ActivityDetailView(title: "Output", value: activityDetail(detail?.output ?? part.output, output: true), code: true)
+                        if part.type == "tool" {
+                            let args = detail?.args ?? part.args ?? ""
+                            let output = detail?.output ?? part.output ?? ""
+                            ToolPreviewView(preview: toolPreview(name: part.toolName ?? "", args: args, output: output), rawArgs: args, rawOutput: output)
+                        }
                         ActivityDetailView(title: "Reasoning", value: part.text ?? "", code: false)
                     }.padding(.leading, 8).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -341,6 +344,112 @@ struct ToolActivityBlock: View {
                     }
                 }.accessibilityHidden(true)
             }
+    }
+}
+
+private struct ToolSectionLabel: View {
+    let title: LocalizedStringKey
+    let copy: String
+    var body: some View {
+        HStack {
+            Text(title).suzentFont(PresentationTokens.typeSidebarSection, weight: .semibold).textCase(.uppercase).foregroundStyle(Color.suzentMuted)
+            Spacer()
+            if !copy.isEmpty {
+                Button { UIPasteboard.general.string = copy } label: { Image(systemName: "doc.on.doc").font(.system(size: 11)).frame(width: 44, height: 30) }
+                    .buttonStyle(.plain).accessibilityLabel("Copy activity details")
+            }
+        }
+    }
+}
+
+private func toolStatusText(_ status: ToolStatus) -> String {
+    switch status {
+    case .exit(let code): String(format: String(localized: "exit %d"), code)
+    case .lines(let start, let end, let total): String(format: String(localized: "Lines %d–%d of %d"), start, end, total)
+    case .matches(let count, let files?): String(format: String(localized: "%d matches in %d files"), count, files)
+    case .matches(let count, nil): String(format: String(localized: "%d matches"), count)
+    case .results(let count): String(format: String(localized: "%d results"), count)
+    case .fileChange(true, let added, _): String(format: String(localized: "New file · +%d"), added)
+    case .fileChange(false, let added, let removed): "+\(added) −\(removed)"
+    case .agent(let status): status.replacingOccurrences(of: "_", with: " ")
+    case .error(let code): code.replacingOccurrences(of: "_", with: " ").lowercased()
+    }
+}
+
+/// A tool's input and result in the shape the call has: a command, a diff, a list of matches or links, or plain text.
+private struct ToolPreviewView: View {
+    let preview: ToolPreview
+    let rawArgs: String
+    let rawOutput: String
+    @Environment(\.openURL) private var openURL
+    private let codeBackground = Color.suzentText.opacity(0.05)
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let input = preview.input {
+                VStack(alignment: .leading, spacing: 6) {
+                    ToolSectionLabel(title: "Input", copy: rawArgs)
+                    if !input.main.isEmpty {
+                        if input.code {
+                            ScrollView { Text(input.main).suzentFont(PresentationTokens.typeMeta, design: .monospaced).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
+                                .frame(maxHeight: 160).padding(8).background(codeBackground)
+                        } else {
+                            Text(input.main).suzentFont(PresentationTokens.typeLabel, weight: .medium).lineLimit(4).textSelection(.enabled)
+                        }
+                    }
+                    ForEach(input.fields, id: \.self) { field in
+                        HStack(alignment: .top, spacing: 10) {
+                            Text(field.label).foregroundStyle(Color.suzentMuted).lineLimit(1).frame(width: 84, alignment: .leading)
+                            Text(field.value).lineLimit(2)
+                        }.suzentFont(PresentationTokens.typeMeta)
+                    }
+                }
+            }
+            if preview.status != nil || preview.body != nil {
+                VStack(alignment: .leading, spacing: 6) {
+                    ToolSectionLabel(title: "Output", copy: rawOutput)
+                    if let status = preview.status {
+                        Text(toolStatusText(status)).suzentFont(PresentationTokens.typeMeta, design: .monospaced)
+                            .foregroundStyle(preview.failed ? Color.suzentDanger : Color.suzentMuted)
+                    }
+                    switch preview.body {
+                    case .code(let text):
+                        ScrollView {
+                            Text(String(text.prefix(12000))).suzentFont(PresentationTokens.typeMeta, design: .monospaced).textSelection(.enabled)
+                                .foregroundStyle(preview.failed ? Color.suzentDanger : Color.suzentText).frame(maxWidth: .infinity, alignment: .leading)
+                        }.frame(maxHeight: 220).padding(8).background(codeBackground)
+                    case .prose(let text):
+                        ScrollView { SuzentMarkdown(text: String(text.prefix(12000)), textSize: PresentationTokens.typeLabel) }.frame(maxHeight: 220)
+                    case .diff(let lines, let more):
+                        ScrollView([.horizontal, .vertical]) {
+                            VStack(alignment: .leading, spacing: 0) {
+                                ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                                    Text("\(String(line.kind)) \(line.text)").suzentFont(PresentationTokens.typeMeta, design: .monospaced)
+                                        .foregroundStyle(line.kind == " " ? Color.suzentMuted : Color.suzentText)
+                                        .padding(.horizontal, 4)
+                                        .background(line.kind == "+" ? Color.green.opacity(0.14) : line.kind == "-" ? Color.suzentDanger.opacity(0.14) : .clear)
+                                }
+                                if more > 0 { Text(String(format: String(localized: "%d more"), more)).suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted) }
+                            }
+                        }.frame(maxHeight: 260)
+                    case .items(let items, let more):
+                        VStack(alignment: .leading, spacing: 6) {
+                            ForEach(items, id: \.self) { item in
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(item.title).suzentFont(PresentationTokens.typeMeta, design: item.url.isEmpty ? .monospaced : .default)
+                                        .foregroundStyle(item.url.isEmpty ? Color.suzentText : Color.suzentLink).lineLimit(2)
+                                    if !item.detail.isEmpty { Text(item.detail).suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted).lineLimit(2) }
+                                }
+                                .contentShape(Rectangle())
+                                .onTapGesture { if item.url.hasPrefix("http"), let url = URL(string: item.url) { openURL(url) } }
+                            }
+                            if more > 0 { Text(String(format: String(localized: "%d more"), more)).suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted) }
+                        }
+                    case nil: EmptyView()
+                    }
+                }
+            }
+        }
     }
 }
 
