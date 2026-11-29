@@ -11,6 +11,7 @@ import {
   ExclamationTriangleIcon,
 } from '@heroicons/react/24/outline';
 
+import { CurrentChatStatusMark } from './components/ChatStatusMark';
 import { ChatList } from './components/ChatList';
 import { GlobalSearchModal } from './components/GlobalSearchModal';
 import { ChatWindow, hasUnsentComposerWork } from './components/ChatWindow';
@@ -480,6 +481,7 @@ function AppInner(): React.ReactElement {
   const {
     currentChatId,
     setViewSwitcher,
+    updateChatTitleLocally,
     refreshChatList,
     refreshChatListSilently,
     chats,
@@ -584,8 +586,8 @@ function AppInner(): React.ReactElement {
     () =>
       subscribeToBusPayloads((msg) => {
         if (typeof msg?.chat_id !== 'string') return;
-        if (msg.event === 'chat_title_updated') {
-          void refreshChatListSilentRef.current();
+        if (msg.event === 'chat_title_updated' && typeof msg.title === 'string') {
+          updateChatTitleLocally(msg.chat_id, msg.title);
           return;
         }
         const runId = typeof msg.run_id === 'string' ? msg.run_id : undefined;
@@ -618,7 +620,7 @@ function AppInner(): React.ReactElement {
         );
         playNotificationSound(preferences.sound, outcome);
       }),
-    []
+    [updateChatTitleLocally]
   );
 
   // Poll every 8 s: drain cron notifications + heartbeat status + refresh sidebar + reload open chat.
@@ -874,6 +876,9 @@ function AppInner(): React.ReactElement {
                     onSearchOpenChange={setSidebarSearchOpen}
                     onOpenAutomation={() => openSettings('automation')}
                     activeView={mainView}
+                    chatVisible={
+                      mainView === 'chat' && !isSettingsOpen && (!mobile || mobileNavigation.detail)
+                    }
                     onOpenView={(view) => {
                       setMemoryInitialTab(undefined);
                       setMainView(view);
@@ -925,10 +930,10 @@ function AppInner(): React.ReactElement {
                 ) : isLeftSidebarOpen ? (
                   <div className="h-10 w-10 mr-3" aria-hidden="true" />
                 ) : (
-                  <div
-                    className="app-sidebar-trigger mr-3 shrink-0 group h-10 w-10 cursor-pointer rounded-md transition-colors hover:bg-neutral-200 dark:hover:bg-zinc-700"
+                  <button
+                    type="button"
+                    className="relative app-sidebar-trigger mr-3 shrink-0 group h-10 w-10 cursor-pointer rounded-md transition-colors hover:bg-neutral-200 dark:hover:bg-zinc-700"
                     onClick={toggleLeftSidebar}
-                    role="button"
                     aria-label={t('sidebar.open')}
                     title={t('sidebar.open')}
                   >
@@ -945,7 +950,14 @@ function AppInner(): React.ReactElement {
                         className="h-6 w-6 text-brutal-black dark:text-white"
                       />
                     </div>
-                  </div>
+                    {!regentHeader && (
+                      <CurrentChatStatusMark
+                        chatId={currentChatId}
+                        fetched={chats.find((chat) => chat.id === currentChatId)?.isRunning}
+                        chats={chats}
+                      />
+                    )}
+                  </button>
                 )}
                 {/* The header names the conversation; a new chat keeps the brand title. */}
                 {isSettingsOpen ? (

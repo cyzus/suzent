@@ -12,6 +12,25 @@ from .models import ChatModel, ChatStatusModel, chat_exists
 
 
 class ChatStatusOperationsMixin:
+    def pending_approval_chat_ids(self) -> list[str]:
+        from suzent.core.focal_agent import FOCAL_CHAT_ID, FOCAL_PLATFORM
+
+        with self._session() as session:
+            platform = func.coalesce(
+                func.json_extract(ChatModel.config, "$.platform"), ""
+            )
+            is_focal = func.coalesce(
+                func.json_extract(ChatModel.config, "$.is_focal_agent"), False
+            )
+            statement = select(ChatModel.id).where(
+                ChatModel.archived.is_(False),
+                ChatModel.id != FOCAL_CHAT_ID,
+                ~platform.in_(["cron", FOCAL_PLATFORM]),
+                is_focal != True,  # noqa: E712
+                func.json_array_length(ChatModel.config, "$._pending_approvals") > 0,
+            )
+            return list(session.exec(statement).all())
+
     def get_chat_status(self, chat_id: str) -> ChatStatusModel | None:
         with self._session() as session:
             return session.get(ChatStatusModel, chat_id)
@@ -44,6 +63,7 @@ class ChatStatusOperationsMixin:
         *,
         active_since: datetime,
         include_ids: set[str],
+        include_archived: bool = False,
     ) -> list[dict[str, Any]]:
         """Chats in *project_ids* active since *active_since*, plus *include_ids*
         and any holding a tool approval, without loading their messages."""
@@ -53,6 +73,16 @@ class ChatStatusOperationsMixin:
         holds_approval = (
             func.json_array_length(ChatModel.config, "$._pending_approvals") > 0
         )
+        filters = [
+            col(ChatModel.project_id).in_(project_ids),
+            or_(
+                ChatModel.updated_at >= since,
+                col(ChatModel.id).in_(list(include_ids)),
+                holds_approval,
+            ),
+        ]
+        if not include_archived:
+            filters.append(ChatModel.archived.is_(False))
         with self._session() as session:
             rows = session.exec(
                 select(
@@ -61,14 +91,7 @@ class ChatStatusOperationsMixin:
                     ChatModel.updated_at,
                     ChatModel.project_id,
                     ChatModel.config,
-                ).where(
-                    col(ChatModel.project_id).in_(project_ids),
-                    or_(
-                        ChatModel.updated_at >= since,
-                        col(ChatModel.id).in_(list(include_ids)),
-                        holds_approval,
-                    ),
-                )
+                ).where(*filters)
             ).all()
         return [
             {

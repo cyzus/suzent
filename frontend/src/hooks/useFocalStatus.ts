@@ -6,6 +6,13 @@ import { pollWhileVisible } from '../lib/visiblePolling';
 // Task and chat-status events refresh it at once; the poll only covers a
 // dropped event stream.
 const STATUS_POLL_MS = 30_000;
+const REFRESH_EVENTS = new Set([
+  'snapshot',
+  'stream_started',
+  'stream_ended',
+  'goal_tasks_changed',
+  'chat_status_changed',
+]);
 
 // One poll serves every component showing Regent: each /focal request scans
 // every project and task, so the sidebar card, the header title and its logo
@@ -39,8 +46,7 @@ export function subscribeToFocalStatus(listener: () => void): () => void {
     void refresh();
     const stopPolling = pollWhileVisible(() => void refresh(), STATUS_POLL_MS);
     const unsubscribe = subscribeToBusPayloads((payload) => {
-      if (payload?.event === 'goal_tasks_changed' || payload?.event === 'chat_status_changed')
-        void refresh();
+      if (REFRESH_EVENTS.has(payload?.event)) void refresh();
     });
     stop = () => {
       stopPolling();

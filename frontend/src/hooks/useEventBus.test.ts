@@ -43,3 +43,20 @@ describe('memory background status', () => {
     }
   });
 });
+
+it('uses the fetched running flag until live status arrives for the sidebar', () => {
+  vi.stubGlobal('EventSource', FakeEventSource);
+  const unsubscribe = subscribeToBusPayloads(() => {});
+  try {
+    const source = FakeEventSource.current;
+    expect(useEventBus().isChatRunning('chat', true)).toBe(true);
+    source.send({ event: 'snapshot', streams: ['other'] });
+    expect(useEventBus().isChatRunning('chat', true)).toBe(false);
+    source.send({ event: 'stream_started', chat_id: 'chat' });
+    expect(useEventBus().isChatRunning('chat', false)).toBe(true);
+    source.send({ event: 'stream_ended', chat_id: 'chat' });
+    expect(useEventBus().isChatRunning('chat', true)).toBe(false);
+  } finally {
+    unsubscribe();
+  }
+});
