@@ -208,4 +208,102 @@ describe('composer with voice mode', () => {
     expect(html).toContain('data-disabled="false"');
     expect(button(html, 'voice.micButton')).not.toMatch(DISABLED);
   });
+
+  it('replaces native voice and duplicate permission controls on external ACP sessions', () => {
+    vi.stubGlobal('navigator', { userAgent: '', platform: '' });
+    const html = renderToStaticMarkup(
+      <ChatInputPanel
+        currentChatId="acp-chat-1"
+        input=""
+        setInput={() => {}}
+        selectedFiles={[]}
+        handleFileSelect={() => {}}
+        removeFile={() => {}}
+        send={() => {}}
+        config={
+          {
+            runtime: 'acp',
+            acp_agent_id: 'codex',
+            acp_cwd: 'D:\\workspace\\suzent',
+            permission_mode: 'auto',
+            acp_config_options: [
+              {
+                id: 'mode',
+                name: 'Mode',
+                category: 'mode',
+                type: 'select',
+                currentValue: 'auto_review',
+                options: [
+                  { value: 'auto_review', name: 'Auto review' },
+                  { value: 'full_access', name: 'Full Access' },
+                ],
+              },
+              {
+                id: 'model',
+                name: 'Model',
+                category: 'model',
+                type: 'select',
+                currentValue: 'gpt-6.2-astra',
+                options: [
+                  { value: 'gpt-6.2-astra', name: '6.2 Astra' },
+                  { value: 'gpt-5.3-codex', name: '5.3 Codex' },
+                ],
+              },
+            ],
+          } as ChatConfig
+        }
+        setConfig={() => {}}
+        fileInputRef={React.createRef<HTMLInputElement>()}
+        textareaRef={React.createRef<HTMLTextAreaElement>()}
+        backendConfig={null}
+        configReady
+        streamingForCurrentChat={false}
+        voice={makeVoice('idle', {
+          handsFree: {
+            wake: 'listening',
+            phrase: '你好 Suzent',
+            hotkey: '',
+            wakeProblem: null,
+          } as HandsFreeState,
+        })}
+      />
+    );
+
+    expect(html).toContain('data-placeholder="chatInput.placeholderReady"');
+    expect(html).not.toContain('chatInput.placeholderWake');
+    expect(html).not.toMatch(/<button[^>]*aria-label="voice\.micButton"/);
+    expect(button(html, 'chatInput.sendMessage')).toMatch(DISABLED);
+    expect(html).not.toContain('chatWindow.permissionModeInputLabels');
+    expect(html).toContain('Auto review');
+    expect(html).toContain('6.2 Astra');
+
+    // Even on an ACP draft before acp_config_options arrive, Suzent's native
+    // permissionMode selector must not collide at bottom-left.
+    const draftHtml = renderToStaticMarkup(
+      <ChatInputPanel
+        currentChatId={null}
+        input=""
+        setInput={() => {}}
+        selectedFiles={[]}
+        handleFileSelect={() => {}}
+        removeFile={() => {}}
+        send={() => {}}
+        config={
+          {
+            runtime: 'acp',
+            acp_agent_id: 'codex',
+            permission_mode: 'auto',
+          } as ChatConfig
+        }
+        setConfig={() => {}}
+        fileInputRef={React.createRef<HTMLInputElement>()}
+        textareaRef={React.createRef<HTMLTextAreaElement>()}
+        backendConfig={null}
+        configReady
+        streamingForCurrentChat={false}
+        voice={makeVoice('idle')}
+      />
+    );
+    expect(draftHtml).not.toContain('chatWindow.permissionModeInputLabels');
+  });
 });
