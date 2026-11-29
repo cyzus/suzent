@@ -1,0 +1,656 @@
+/* ─────────────────────────────────────────────────────────────────────────
+   PRODUCT WORKSPACE SHOWCASE — THEME-NATIVE 16:9 WINDOW + 4-COLUMN RAIL
+   ───────────────────────────────────────────────────────────────────────── */
+
+.section {
+  position: relative;
+  padding: clamp(4.75rem, 8vw, 7.25rem) 0 clamp(5rem, 8.5vw, 7.75rem);
+  background: var(--h-bg);
+  border-top: 1px solid var(--h-border);
+  scroll-margin-top: 56px;
+}
+
+.container {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 0 24px;
+}
+
+.header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2rem;
+  margin-bottom: clamp(2.25rem, 4vw, 3.25rem);
+}
+
+.headerText {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.eyebrow {
+  font-family:
+    "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, "PingFang SC",
+    "Microsoft YaHei", monospace;
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--h-text-mid);
+}
+
+.heading {
+  margin: 0 !important;
+  font-family:
+    "Helvetica Neue", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI",
+    "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: clamp(2rem, 3.8vw, 3.1rem) !important;
+  font-weight: 500 !important;
+  line-height: 1.08 !important;
+  letter-spacing: -0.035em;
+  color: var(--h-text);
+}
+
+:global(html[lang="zh-Hans"]) .heading {
+  font-weight: 600 !important;
+  letter-spacing: 0.01em;
+  font-feature-settings: "halt" 1;
+}
+
+.meta {
+  font-family:
+    "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, "PingFang SC",
+    "Microsoft YaHei", monospace;
+  font-size: 0.68rem;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--h-text-mid);
+  white-space: nowrap;
+}
+
+/* Single crisp hairline frame — zero nested boxes */
+.windowFigure {
+  margin: 0;
+  border: 1px solid var(--h-border);
+  border-radius: 3px;
+  overflow: hidden;
+  background: var(--h-feat-bg);
+  box-shadow: 0 18px 48px rgba(10, 10, 10, 0.06);
+}
+
+:global([data-theme="dark"]) .windowFigure,
+:global(.dark) .windowFigure {
+  border-color: rgba(240, 237, 232, 0.16);
+  background: #0d0d0d;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.78);
+}
+
+.viewport {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+}
+
+.slideLayer {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 220ms ease;
+}
+
+.slideLayer[data-active="true"] {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.imgLight,
+.imgDark,
+.videoLight,
+.videoDark {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.imgDark,
+.videoDark {
+  display: none;
+}
+
+:global([data-theme="dark"]) .imgLight,
+:global(.dark) .imgLight,
+:global([data-theme="dark"]) .videoLight,
+:global(.dark) .videoLight {
+  display: none;
+}
+
+:global([data-theme="dark"]) .imgDark,
+:global(.dark) .imgDark,
+:global([data-theme="dark"]) .videoDark,
+:global(.dark) .videoDark {
+  display: block;
+}
+
+/* ── 04 Mobile: External Desktop ↔ Native iOS Live Sync Stage ───────────── */
+
+.bridgeStage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  padding: clamp(1.25rem, 3vw, 2.5rem) clamp(1.5rem, 3.6vw, 3rem);
+  display: grid;
+  grid-template-columns: minmax(0, 1.38fr) minmax(120px, 0.48fr) minmax(0, 0.62fr);
+  align-items: center;
+  gap: 0;
+  background-color: #ebe7df;
+  background-image:
+    linear-gradient(to right, rgba(10, 10, 10, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(10, 10, 10, 0.045) 1px, transparent 1px);
+  background-size: 36px 36px;
+}
+
+:global([data-theme="dark"]) .bridgeStage,
+:global(.dark) .bridgeStage {
+  background-color: #090909;
+  background-image:
+    linear-gradient(to right, rgba(240, 237, 232, 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(240, 237, 232, 0.055) 1px, transparent 1px);
+}
+
+.bridgeDesktopCol {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  min-width: 0;
+}
+
+.bridgeDesktopFrame {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border: 1px solid rgba(10, 10, 10, 0.24);
+  border-radius: 3px;
+  overflow: hidden;
+  background: #fff;
+  box-shadow: 0 18px 42px rgba(10, 10, 10, 0.14);
+}
+
+:global([data-theme="dark"]) .bridgeDesktopFrame,
+:global(.dark) .bridgeDesktopFrame {
+  border-color: rgba(240, 237, 232, 0.2);
+  background: #141416;
+  box-shadow: 0 22px 48px rgba(0, 0, 0, 0.78);
+}
+
+.bridgeDesktopLight,
+.bridgeDesktopDark {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.bridgeDesktopDark {
+  display: none;
+}
+
+:global([data-theme="dark"]) .bridgeDesktopLight,
+:global(.dark) .bridgeDesktopLight {
+  display: none;
+}
+
+:global([data-theme="dark"]) .bridgeDesktopDark,
+:global(.dark) .bridgeDesktopDark {
+  display: block;
+}
+
+.bridgeNodeCaption {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-family:
+    "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, "PingFang SC",
+    "Microsoft YaHei", monospace;
+  font-size: 0.66rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--h-text-mid);
+}
+
+.bridgeLiveDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #16a34a;
+  box-shadow: 0 0 0 0 rgba(22, 163, 74, 0.45);
+  animation: bridgeDotPulse 2.4s ease-out infinite;
+}
+
+@keyframes bridgeDotPulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(22, 163, 74, 0.5);
+  }
+  70% {
+    box-shadow: 0 0 0 6px rgba(22, 163, 74, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(22, 163, 74, 0);
+  }
+}
+
+.bridgeConduit {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 120px;
+  margin-bottom: 1.5rem;
+}
+
+.bridgeSvg {
+  width: 100%;
+  height: 120px;
+  overflow: visible;
+}
+
+.bridgeTrack {
+  stroke: var(--h-border);
+  stroke-width: 1;
+  stroke-dasharray: 3 4;
+}
+
+.bridgePulseForward {
+  stroke: var(--h-text);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-dasharray: 18 162;
+  stroke-dashoffset: 180;
+  animation: bridgeFlowForward 2.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.bridgePulseReverse {
+  stroke: var(--h-text-mid);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-dasharray: 14 166;
+  stroke-dashoffset: 0;
+  animation: bridgeFlowReverse 3.1s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.bridgeAnchor {
+  fill: var(--h-text);
+}
+
+@keyframes bridgeFlowForward {
+  0% {
+    stroke-dashoffset: 180;
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  86% {
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 0;
+  }
+}
+
+@keyframes bridgeFlowReverse {
+  0% {
+    stroke-dashoffset: 0;
+    opacity: 0;
+  }
+  14% {
+    opacity: 0.9;
+  }
+  86% {
+    opacity: 0.9;
+  }
+  100% {
+    stroke-dashoffset: 180;
+    opacity: 0;
+  }
+}
+
+.bridgeBadge {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.15rem;
+  padding: 0.42rem 0.7rem;
+  background: var(--h-bg);
+  border: 1px solid var(--h-border);
+  border-radius: 2px;
+  text-align: center;
+  white-space: nowrap;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.08);
+}
+
+:global([data-theme="dark"]) .bridgeBadge,
+:global(.dark) .bridgeBadge {
+  background: #111111;
+  border-color: rgba(240, 237, 232, 0.22);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.65);
+}
+
+.bridgeBadgeTitle {
+  font-family:
+    "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, "PingFang SC",
+    "Microsoft YaHei", monospace;
+  font-size: 0.62rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--h-text);
+}
+
+.bridgeBadgeSub {
+  font-family:
+    "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, "PingFang SC",
+    "Microsoft YaHei", monospace;
+  font-size: 0.56rem;
+  letter-spacing: 0.04em;
+  color: var(--h-text-mid);
+}
+
+.bridgePhoneCol {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.65rem;
+  height: 100%;
+  justify-content: center;
+}
+
+.bridgePhoneBezel {
+  height: min(100%, 460px);
+  max-height: calc(100% - 2.6rem);
+  aspect-ratio: 9 / 20;
+  padding: 6px;
+  border-radius: 28px;
+  background: #18181a;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 20px 44px rgba(0, 0, 0, 0.28);
+}
+
+:global([data-theme="dark"]) .bridgePhoneBezel,
+:global(.dark) .bridgePhoneBezel {
+  background: #232326;
+  border-color: rgba(240, 237, 232, 0.22);
+  box-shadow: 0 24px 52px rgba(0, 0, 0, 0.85);
+}
+
+.bridgePhoneScreen {
+  width: 100%;
+  height: 100%;
+  border-radius: 22px;
+  overflow: hidden;
+  background: #f5f3ed;
+}
+
+:global([data-theme="dark"]) .bridgePhoneScreen,
+:global(.dark) .bridgePhoneScreen {
+  background: #181612;
+}
+
+.bridgePhoneLight,
+.bridgePhoneDark {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.bridgePhoneDark {
+  display: none;
+}
+
+:global([data-theme="dark"]) .bridgePhoneLight,
+:global(.dark) .bridgePhoneLight {
+  display: none;
+}
+
+:global([data-theme="dark"]) .bridgePhoneDark,
+:global(.dark) .bridgePhoneDark {
+  display: block;
+}
+
+.bridgePhoneTabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 2px;
+  border: 1px solid var(--h-border);
+  border-radius: 2px;
+  background: var(--h-bg);
+}
+
+.bridgePhoneTab {
+  padding: 0.22rem 0.52rem;
+  border: 0;
+  background: transparent;
+  font-family:
+    "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, "PingFang SC",
+    "Microsoft YaHei", monospace;
+  font-size: 0.6rem;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--h-text-mid);
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
+}
+
+.bridgePhoneTab:hover {
+  color: var(--h-text);
+}
+
+.bridgePhoneTab[data-active="true"] {
+  background: var(--h-text);
+  color: var(--h-bg);
+}
+
+/* 5-column editorial selector rail directly beneath the window */
+.rail {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: clamp(1rem, 1.8vw, 1.55rem);
+  margin-top: clamp(1.85rem, 3vw, 2.5rem);
+}
+
+.railItem {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding-top: 1.1rem;
+  border-top: 1px solid var(--h-border);
+  opacity: 0.62;
+  transition:
+    opacity 180ms ease,
+    border-color 180ms ease;
+}
+
+.railItem::before {
+  content: "";
+  position: absolute;
+  top: -1px;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--h-text);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.railItem:hover,
+.railItem[data-active="true"] {
+  opacity: 1;
+}
+
+.railItem[data-active="true"]::before {
+  transform: scaleX(1);
+}
+
+.railTrigger {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  flex: 1 0 auto;
+  width: 100%;
+  padding: 0 0 0.85rem;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+}
+
+.railTrigger:focus-visible {
+  outline: 1px solid var(--h-text);
+  outline-offset: 6px;
+}
+
+.railIndex {
+  display: block;
+  margin-bottom: 0.45rem;
+  font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  color: var(--h-text-mid);
+}
+
+.railTitle {
+  display: block;
+  margin-bottom: 0.45rem;
+  font-family:
+    "Helvetica Neue", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI",
+    "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 1.05rem;
+  font-weight: 500;
+  line-height: 1.25;
+  letter-spacing: -0.015em;
+  color: var(--h-text);
+}
+
+:global(html[lang="zh-Hans"]) .railTitle {
+  font-weight: 600;
+  font-feature-settings: "halt" 1;
+}
+
+.railDesc {
+  display: block;
+  font-family:
+    "Helvetica Neue", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI",
+    "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 0.85rem;
+  line-height: 1.58;
+  color: var(--h-text-strong);
+  opacity: 0.84;
+  text-wrap: pretty;
+}
+
+.railLink {
+  margin-top: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  width: fit-content;
+  font-family:
+    "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, "PingFang SC",
+    "Microsoft YaHei", monospace;
+  font-size: 0.68rem;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--h-text-mid) !important;
+  text-decoration: none !important;
+  border-bottom: 1px solid transparent;
+  padding-bottom: 0.14rem;
+  transition:
+    color 160ms ease,
+    border-color 160ms ease;
+}
+
+.railItem[data-active="true"] .railLink {
+  color: var(--h-text) !important;
+  border-color: var(--h-border);
+}
+
+.railLink:hover {
+  color: var(--h-text) !important;
+  border-color: var(--h-text);
+}
+
+@media (max-width: 960px) {
+  .rail {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 1.75rem;
+  }
+}
+
+@media (max-width: 720px) {
+  .bridgeStage {
+    grid-template-columns: 1fr;
+    padding: 1.25rem;
+    gap: 0.75rem;
+  }
+
+  .bridgeDesktopCol,
+  .bridgeConduit {
+    display: none;
+  }
+
+  .bridgePhoneBezel {
+    max-height: calc(100% - 2.2rem);
+  }
+}
+
+@media (max-width: 620px) {
+  .container {
+    padding: 0 18px;
+  }
+
+  .header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.75rem;
+  }
+
+  .rail {
+    grid-template-columns: 1fr;
+    row-gap: 1.35rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .slideLayer,
+  .railItem,
+  .railItem::before,
+  .railLink,
+  .bridgePhoneTab {
+    transition: none;
+  }
+
+  .bridgeLiveDot,
+  .bridgePulseForward,
+  .bridgePulseReverse {
+    animation: none;
+  }
+}
