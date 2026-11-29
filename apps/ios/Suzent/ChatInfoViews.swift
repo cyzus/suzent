@@ -5,6 +5,8 @@ import SuzentCore
 struct ChatInfoPanel: View {
     let model: MobileModel
     let chatID: String
+    /// Opens a chat from Regent's work queue in place of Regent's.
+    var openChat: (String, String) -> Void = { _, _ in }
     @State private var overview: ChatOverview?
     @State private var loaded = false
 
@@ -21,7 +23,7 @@ struct ChatInfoPanel: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: PresentationTokens.spaceLarge) {
                     if let overview {
-                        if model.selected?.isRegent == true { RegentWorkQueue(rows: overview.workQueue) }
+                        if model.selected?.isRegent == true { RegentWorkQueue(rows: overview.workQueue, openChat: openChat) }
                         else { PlanSection(overview: overview) }
                         ContextSection(context: overview.context)
                     } else if loaded {
@@ -48,47 +50,110 @@ struct ChatInfoPanel: View {
     }
 }
 
+/// Desktop's RegentQueue: the chats waiting on you, blocking questions and approvals first, then the ones still
+/// running. Each row opens its chat.
 private struct RegentWorkQueue: View {
     let rows: [ChatOverview.WorkChat]?
+    let openChat: (String, String) -> Void
+    @State private var showAllWaiting = false
+    private static let waitingPreview = 4, runningPreview = 3
 
     var body: some View {
-        VStack(alignment: .leading, spacing: PresentationTokens.spaceMedium) {
+        VStack(alignment: .leading, spacing: PresentationTokens.spaceSmall) {
             InfoSectionHeader(title: "Work queue")
             if let rows {
                 if rows.isEmpty {
                     Text("No conversations are waiting or running.").foregroundStyle(Color.suzentMuted)
                 }
-                ForEach(["waiting", "running"], id: \.self) { state in
-                    let group = rows.filter { $0.state == state }
-                    if !group.isEmpty {
-                        if state == "waiting" { Text("Needs your attention · \(group.count)").font(.subheadline.weight(.semibold)) }
-                        else { Text("Running · \(group.count)").font(.subheadline.weight(.semibold)) }
-                        ForEach(group) { chat in
-                            HStack(alignment: .top, spacing: 10) {
-                                Circle().fill(state == "running" ? Color(presentation: PresentationTokens.blue) : Color.suzentYellow)
-                                    .frame(width: 7, height: 7).padding(.top, 6)
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(chat.title).suzentFont(PresentationTokens.typeLabel)
-                                    if let project = chat.projectName, !project.isEmpty {
-                                        Text(project).font(.caption).foregroundStyle(Color.suzentMuted)
-                                    }
-                                    if let reason = chat.waitingReason, !reason.isEmpty {
-                                        Text(reason).font(.subheadline).foregroundStyle(Color.suzentMuted)
-                                    } else if let summary = chat.summary, !summary.isEmpty {
-                                        Text(summary).font(.subheadline).foregroundStyle(Color.suzentMuted)
-                                    } else if state == "waiting" {
-                                        Text(chat.waitingKind == "question" ? "Waiting for your answer" : chat.waitingKind == "approval" ? "Waiting for approval" : "Waiting for your input")
-                                            .font(.subheadline).foregroundStyle(Color.suzentMuted)
-                                    }
-                                }
-                            }
+                let waiting = rows.filter { $0.state == "waiting" }
+                    .sorted { blocking($0) < blocking($1) }
+                let running = rows.filter { $0.state == "running" }
+                if !waiting.isEmpty {
+                    Text("Needs your attention · \(waiting.count)").font(.subheadline.weight(.semibold))
+                    ForEach(showAllWaiting ? waiting : Array(waiting.prefix(Self.waitingPreview))) { row($0) }
+                    if waiting.count > Self.waitingPreview {
+                        Button(showAllWaiting ? String(localized: "Show less") : String(localized: "Show \(waiting.count - Self.waitingPreview) more")) {
+                            showAllWaiting.toggle()
                         }
+                        .suzentFont(PresentationTokens.typeMeta, weight: .bold).foregroundStyle(Color.suzentMuted)
+                        .buttonStyle(.plain).frame(minHeight: 32)
                     }
+                }
+                if !running.isEmpty {
+                    Text("Running · \(running.count)").font(.subheadline.weight(.semibold)).padding(.top, 4)
+                    ForEach(Array(running.prefix(Self.runningPreview))) { row($0) }
                 }
             } else {
                 Text("Work queue is unavailable. Update the connected desktop to view it.").foregroundStyle(Color.suzentMuted)
             }
         }
+    }
+
+    /// An open question or approval blocks the chat outright, so it comes first.
+    private func blocking(_ chat: ChatOverview.WorkChat) -> Int {
+        chat.waitingKind == "question" || chat.waitingKind == "approval" ? 0 : 1
+    }
+
+    private func kindReason(_ kind: String?) -> String? {
+        switch kind {
+        case "question": String(localized: "Waiting for your answer")
+        case "approval": String(localized: "Waiting for approval")
+        case nil: nil
+        default: String(localized: "Waiting for your input")
+        }
+    }
+
+    private func row(_ chat: ChatOverview.WorkChat) -> some View {
+        func present(_ text: String?) -> String? { text.flatMap { $0.isEmpty ? nil : $0 } }
+        // Desktop's order: the stated reason, then a blocking kind, then the summary, then any kind at all.
+        let reason = chat.state == "waiting"
+            ? present(chat.waitingReason) ?? kindReason(chat.waitingKind == "reply" ? nil : chat.waitingKind)
+                ?? present(chat.summary) ?? kindReason(chat.waitingKind)
+            : present(chat.summary)
+        let detail = [present(chat.projectName), reason].compactMap { $0 }.joined(separator: " · ")
+        return Button { openChat(chat.chatId, chat.title) } label: {
+            HStack(alignment: .top, spacing: 10) {
+                ChatStatusMark(kind: chat.state == "running" ? "running" : chat.waitingKind ?? "reply").padding(.top, 5)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(chat.title).suzentFont(PresentationTokens.typeLabel, weight: .medium).lineLimit(1)
+                    if !detail.isEmpty {
+                        Text(detail).suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted).lineLimit(2)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.vertical, 6).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// Desktop's ChatStatusMark: a blocking question or approval is a yellow square, an ordinary wait a grey outline,
+/// and running a pulsing blue square.
+struct ChatStatusMark: View {
+    let kind: String
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var dimmed = false
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 2)
+        Group {
+            switch kind {
+            case "approval", "question":
+                shape.fill(Color.suzentYellow).overlay(shape.strokeBorder(Color.black.opacity(0.25), lineWidth: 1))
+            case "running":
+                shape.fill(Color.suzentLink).opacity(dimmed ? 0.5 : 1)
+                    .onAppear {
+                        guard !reduceMotion else { return }
+                        withAnimation(.easeInOut(duration: 1).repeatForever(autoreverses: true)) { dimmed = true }
+                    }
+            default:
+                shape.strokeBorder(Color(presentation: colorScheme == .dark ? 0xA3A3A3 : 0x737373), lineWidth: 2)
+            }
+        }
+        .frame(width: 8, height: 8)
+        .accessibilityHidden(true)
     }
 }
 

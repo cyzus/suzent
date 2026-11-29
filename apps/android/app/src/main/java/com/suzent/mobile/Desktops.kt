@@ -65,11 +65,6 @@ data class SavedDesktops(val activeId: String? = null, val desktops: List<SavedD
 
 fun defaultDesktopName(origin: String): String = runCatching { Backend.parse(origin, allowHttp = true).origin.host }.getOrDefault(origin)
 
-private val desktopColors = listOf(0xFF0066FFL, 0xFF1D9E75L, 0xFFD85A30L, 0xFF7F77DDL, 0xFFD4537EL, 0xFFBA7517L)
-
-/** Stable for a desktop's lifetime on this phone, so the same desktop always reads as the same colour. */
-fun desktopColor(id: String): Long = desktopColors[Math.floorMod(id.hashCode(), desktopColors.size)]
-
 private fun normalizedOrigin(raw: String): String? = runCatching { Backend.parse(raw, allowHttp = true).origin.toString() }.getOrNull()
 
 private fun strings(array: JSONArray?): List<String> = array?.let { (0 until it.length()).map(it::getString) }.orEmpty()

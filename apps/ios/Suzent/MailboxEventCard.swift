@@ -209,7 +209,7 @@ struct MailboxThreadDetail: View {
                     }
                 }
                 Spacer(minLength: 0)
-                if target?.isRunning == true { Image(systemName: "ellipsis") }
+                if target?.isRunning == true { RunningMark() }
             }.padding(.vertical, PresentationTokens.spaceRow)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
         }.buttonStyle(ChatRowButtonStyle(selected: false, divider: true)).disabled(target == nil)
