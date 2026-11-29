@@ -202,14 +202,81 @@ fun RegentGreeting() {
 @Composable
 fun RegentHero(working: Boolean, waiting: Int, unread: Int, lastMessageAt: String?, coronation: Boolean, modifier: Modifier = Modifier) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Box {
-            RegentMark(working, waiting > 0, 40.dp, lastMessageAt, coronation)
-            // The mark's top third is crown room, so the badge hangs off the head's corner, 20dp down.
-            if (unread > 0) RegentUnreadBadge(unread, Modifier.align(Alignment.TopEnd).offset(x = 12.dp, y = 8.dp))
-        }
+        RegentStage(RegentActivity.of(working, waiting > 0, unread > 0), unread, pressed = coronation)
         Text(stringResource(R.string.regent_name), fontSize = 17.sp, fontWeight = FontWeight.Bold)
         Text(stringResource(if (working) R.string.regent_working else if (waiting > 0) R.string.regent_waiting else R.string.regent_scope),
             fontSize = PresentationTokens.typeLabel.sp, textAlign = TextAlign.Center,
             color = if (waiting > 0 && !working) Color(0xFFF59E0B) else MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+private const val REGENT_MARGIN = 6f
+
+/**
+ * The home Regent, crowned and acting out its state: the shared [RegentEngine] aims the head and simulates the crown,
+ * which only moves because the head does. A press tosses the crown; the unread badge sits where the crown can bump it.
+ */
+@Composable
+fun RegentStage(activity: RegentActivity, unread: Int, pressed: Boolean, size: Dp = 40.dp) {
+    val reduced = !ValueAnimator.areAnimatorsEnabled()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val engine = remember { RegentEngine() }
+    val latestActivity by rememberUpdatedState(activity)
+    val latestBadge by rememberUpdatedState(unread > 0)
+    var frame by remember { mutableStateOf(RegentFrame()) }
+    LaunchedEffect(pressed) { if (pressed && !reduced) engine.toss() }
+    LaunchedEffect(reduced, lifecycle) {
+        if (!reduced) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            engine.rest()
+            while (true) withFrameNanos { now -> frame = engine.frame(latestActivity, now / 1_000_000_000.0, false, latestBadge) }
+        }
+    }
+    val shown = if (reduced) RegentFrame(waitingTint = if (activity == RegentActivity.WAITING) 1.0 else 0.0) else frame
+    val ink = MaterialTheme.colorScheme.onSurface
+    val face = MaterialTheme.colorScheme.background
+    val waiting = Color(0xFFF59E0B)
+    // Margins round the 24×36 mark leave room for nods, a sliding crown and the badge without clipping.
+    val unit = size / 24
+    Box(Modifier.size(unit * (24 + REGENT_MARGIN * 2), unit * 40)) {
+        Canvas(Modifier.matchParentSize()) {
+            val scaleBy = this.size.width / (24 + REGENT_MARGIN * 2)
+            scale(scaleBy, scaleBy, pivot = Offset.Zero) { translate(REGENT_MARGIN, 0f) {
+                val squash = shown.squash.toFloat()
+                withTransform({
+                    translate(12f, 36f)
+                    rotate(shown.head.rotation.toFloat(), Offset.Zero)
+                    translate(0f, (shown.head.dy + .4).toFloat())
+                    scale(.86f * (1 + squash * .07f), .86f * (1 - squash * .08f), Offset.Zero)
+                    translate(-12f, -36f)
+                }) {
+                    drawRoundRect(ink, Offset(0f, 12f), Size(24f, 24f), CornerRadius(4f))
+                    val eyeHeight = maxOf(.35, 5 * shown.blink).toFloat()
+                    listOf(5f, 14f).forEach { x ->
+                        drawRoundRect(face, Offset(x + shown.head.gazeX.toFloat(), 20f + shown.head.gazeY.toFloat() + (5 - eyeHeight) / 2),
+                            Size(5f, eyeHeight), CornerRadius(minOf(1.5f, eyeHeight / 2)))
+                    }
+                }
+                withTransform({
+                    translate(12f, 36f)
+                    rotate(shown.crownRotation.toFloat(), Offset.Zero)
+                    translate(shown.crownSlide.toFloat(), (shown.head.dy + shown.crownY).toFloat() + 15.5f - 36f)
+                    scale(.88f * (1 + squash * .1f), .88f * (1 - squash * .22f), Offset.Zero)
+                    rotate((shown.crownSlide * 1.6).toFloat(), Offset.Zero)
+                    translate(-12f, -9.8f)
+                }) {
+                    drawPath(Path().apply {
+                        moveTo(3f, 5f); quadraticTo(12f, 1.4f, 21f, 5f)
+                        lineTo(21f, 8f); quadraticTo(12f, 11.6f, 3f, 8f); close()
+                    }, ink)
+                    val gem = Path().apply { moveTo(12f, 5f); lineTo(14.4f, 7.4f); lineTo(12f, 9.8f); lineTo(9.6f, 7.4f); close() }
+                    drawPath(gem, face)
+                    if (shown.waitingTint > 0) drawPath(gem, waiting, alpha = shown.waitingTint.toFloat())
+                }
+            } }
+        }
+        if (unread > 0) {
+            RegentUnreadBadge(unread, Modifier.offset(unit * (RegentGeometry.BADGE_X.toFloat() + REGENT_MARGIN) - 10.dp, unit * RegentGeometry.BADGE_Y.toFloat() - 10.dp)
+                .graphicsLayer { rotationZ = shown.badgeRotation.toFloat() })
+        }
     }
 }
