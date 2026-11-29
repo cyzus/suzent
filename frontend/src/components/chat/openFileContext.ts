@@ -1,6 +1,11 @@
 import { createContext, useContext } from 'react';
 
-export type OpenFileHandler = (filePath: string, fileName: string, shiftKey?: boolean) => void;
+export type OpenFileHandler = (
+  filePath: string,
+  fileName: string,
+  shiftKey?: boolean,
+  line?: number
+) => void;
 
 /**
  * Opens a file in the chat's right-side preview. Provided by ChatWindow so a

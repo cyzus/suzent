@@ -48,6 +48,7 @@ Full documentation lives in `docs/`. Each numbered folder is a sidebar section o
 - React functional components with hooks only — no class components
 - TypeScript strict mode; always type props and return values
 - Follow existing component patterns in `frontend/src/components/`
+- Respect the L0/L1/L2 shadow budget (`docs/08-developing/contributing/development-guide.md#surface-and-shadow-hierarchy` and `packages/presentation/README.md`): keep toolbar/header icons (`BrutalIconButton`), mode toggles (`BrutalButton surface="flat"`), inputs, and static containers shadowless (L0); reserve `shadow-brutal-sm` (L1) for primary CTAs and `shadow-brutal-overlay` (L2) for floating menus/dialogs
 - Use `i18n` for all user-visible strings
 - Return early on `isImeComposing(e)` (`frontend/src/lib/ime.ts`) in any key handler that can fire while typing text, including document/window listeners: on macOS the Enter that confirms an IME candidate otherwise sends or submits
 

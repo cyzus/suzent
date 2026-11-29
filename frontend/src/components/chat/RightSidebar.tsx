@@ -91,7 +91,7 @@ export type TabId =
 export interface AutoOpenFlags {
   chatId: string | null | undefined;
   file: boolean;
-  fileToPreview: { path: string; name: string; nonce?: number } | null | undefined;
+  fileToPreview: { path: string; name: string; line?: number; nonce?: number } | null | undefined;
   canvas: boolean;
   canvasResolved: boolean;
   activeTab?: TabId;
@@ -190,7 +190,7 @@ interface RightSidebarProps {
   taskNavigationError?: string | null;
   onDismissTaskError?: () => void;
   onTaskChat?: (chatId: string) => Promise<boolean>;
-  fileToPreview?: { path: string; name: string; nonce?: number } | null;
+  fileToPreview?: { path: string; name: string; line?: number; nonce?: number } | null;
   onClearFileToPreview?: () => void;
   onMaximizeFile?: (filePath: string, fileName: string, anchor?: DOMRect) => void;
   canvas?: CanvasState;
@@ -1028,6 +1028,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                     onViewModeChange={setIsFileExpanded}
                     externalFilePath={fileToPreview?.path ?? null}
                     externalFileName={fileToPreview?.name ?? null}
+                    externalLine={fileToPreview?.line}
                     externalFileNonce={fileToPreview?.nonce ?? null}
                     onMaximize={onMaximizeFile}
                     onExternalFileClosed={handleExternalFileClosed}
@@ -1137,6 +1138,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                     onViewModeChange={setIsFileExpanded}
                     externalFilePath={fileToPreview?.path ?? null}
                     externalFileName={fileToPreview?.name ?? null}
+                    externalLine={fileToPreview?.line}
                     externalFileNonce={fileToPreview?.nonce ?? null}
                     onMaximize={onMaximizeFile}
                     onExternalFileClosed={handleExternalFileClosed}

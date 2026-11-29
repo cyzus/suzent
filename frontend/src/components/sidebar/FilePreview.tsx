@@ -1,33 +1,26 @@
 import { useSidebarExpansion } from './SidebarExpansionContext';
 import React, { useMemo } from 'react';
-import { MarkdownRenderer, CodeBlock, MermaidDiagram } from '../';
-import {
-  isImageFile,
-  isPdfFile,
-  isVideoFile,
-  isAudioFile,
-  isHtmlFile,
-  isMarkdownFile,
-  isMermaidFile,
-  getLanguageForFile,
-} from '../../lib/fileUtils';
+import { TextFileEditor } from './TextFileEditor';
+import { isImageFile, isPdfFile, isVideoFile, isAudioFile } from '../../lib/fileUtils';
 import { getApiBase, getSandboxParams } from '../../lib/api';
 import { useChatStore } from '../../hooks/useChatStore';
 
 interface FilePreviewProps {
+  line?: number;
   filename: string;
-  content: string | null;
   chatId: string;
   path: string;
   inheritChatVolumes?: boolean;
+  toolbarSlot?: HTMLElement | null;
 }
 
 export const FilePreview: React.FC<FilePreviewProps> = ({
   filename,
-  content,
+  line,
   chatId,
   path,
   inheritChatVolumes = true,
+  toolbarSlot,
 }) => {
   const { config } = useChatStore();
   const volumes = inheritChatVolumes ? config.sandbox_volumes : undefined;
@@ -41,9 +34,10 @@ export const FilePreview: React.FC<FilePreviewProps> = ({
 
     // Get volume params only (empty chat_id/path as they are in the route)
     const params = getSandboxParams('', '', volumes);
+    const encodedPath = cleanPath.split('/').map(encodeURIComponent).join('/');
     const queryPart = params ? `?${params}` : '';
 
-    return `${getApiBase()}/sandbox/serve/${chatId}/${cleanPath}${queryPart}`;
+    return `${getApiBase()}/sandbox/serve/${encodeURIComponent(chatId)}/${encodedPath}${queryPart}`;
   }, [chatId, path, volumes]);
 
   // 1. Images
@@ -99,52 +93,16 @@ export const FilePreview: React.FC<FilePreviewProps> = ({
     );
   }
 
-  // 3. HTML
-  if (isHtmlFile(filename)) {
-    return (
-      <iframe
-        src={serveUrl}
-        className="w-full h-full border-none bg-white"
-        title={filename}
-        sandbox="allow-scripts allow-same-origin"
-      />
-    );
-  }
-
-  // 4. Markdown
-  if (isMarkdownFile(filename)) {
-    return (
-      <div
-        className={
-          expanded
-            ? 'file-document mx-auto w-full max-w-[88ch] px-5 py-6 sm:px-8 sm:py-8'
-            : 'prose prose-sm max-w-none p-2'
-        }
-      >
-        <MarkdownRenderer content={content || ''} />
-      </div>
-    );
-  }
-
-  // 5. Mermaid
-  if (isMermaidFile(filename)) {
-    return (
-      <div className="p-2 overflow-auto h-full">
-        <MermaidDiagram code={content || ''} />
-      </div>
-    );
-  }
-
-  // 6. Text / Code - Default fallback
+  const params = getSandboxParams(chatId, path, volumes);
   return (
-    <div
-      className={
-        expanded
-          ? 'p-3 h-full overflow-auto bg-white dark:bg-zinc-900'
-          : 'p-0 h-full overflow-auto bg-white'
-      }
-    >
-      <CodeBlock language={getLanguageForFile(filename)} code={content || ''} />
-    </div>
+    <TextFileEditor
+      key={JSON.stringify([params, line])}
+      line={line}
+      params={params}
+      filename={filename}
+      path={path}
+      serveUrl={serveUrl}
+      toolbarSlot={toolbarSlot}
+    />
   );
 };

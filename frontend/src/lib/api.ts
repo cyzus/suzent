@@ -1638,6 +1638,22 @@ export async function saveRoleModels(roles: Record<string, string[]>): Promise<b
 // Sandbox
 // -----------------------------------------------------------------------------
 
+export async function copyHostFilePath(
+  path: string,
+  chatId?: string | null,
+  volumes?: string[]
+): Promise<void> {
+  const response = await fetch(getApiBase() + '/system/host_path', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ path, chat_id: chatId, volumes }),
+  });
+  if (!response.ok) throw new Error('Could not resolve file location');
+  const data = await response.json();
+  if (typeof data.path !== 'string' || !data.path) throw new Error('Missing file location');
+  await navigator.clipboard.writeText(data.path);
+}
+
 /**
  * Helper to generate sandbox query parameters, including volumes from config.
  * @param chatId The current chat ID
