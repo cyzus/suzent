@@ -6,6 +6,8 @@ import { useLocale, useTranslator, localePath } from "../locale";
 import { SiteNav } from "../site-nav";
 import { HeroArt } from "./HeroArt";
 import { DotCube, type DotFieldPointer } from "./DotSphere";
+import { ProductPreview } from "./ProductPreview";
+import { FeatureShowcase } from "./FeatureShowcase";
 import styles from "./index.module.css";
 import { GITHUB_LATEST, GOOGLE_PLAY_URL, MIRROR_RELEASES, MS_STORE_URL, useDownloadSource } from "../../lib/download-source";
 import { detectDownloadPlatform, type DownloadPlatform } from "../../lib/download-platform";
@@ -17,6 +19,7 @@ const CN_UNIX_CMD = `curl -fsSL https://cdn.jsdelivr.net/gh/cyzus/suzent@main/sc
 const CN_WIN_CMD = `powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://cdn.jsdelivr.net/gh/cyzus/suzent@main/scripts/setup.ps1 | iex"`;
 const getFeatureCards = (translate: ReturnType<typeof useTranslator>) => [
   {
+    key: "models",
     arcana: translate({
       id: "homepage.features.modelAgnostic.arcana",
       message: "I · SOVEREIGN MIND",
@@ -34,6 +37,7 @@ const getFeatureCards = (translate: ReturnType<typeof useTranslator>) => [
     formula: "model ≠ identity",
   },
   {
+    key: "rules",
     arcana: translate({
       id: "homepage.features.private.arcana",
       message: "II · SOVEREIGN AUTHORITY",
@@ -51,11 +55,12 @@ const getFeatureCards = (translate: ReturnType<typeof useTranslator>) => [
     formula: "action ⊆ your law",
   },
   {
+    key: "keys",
     arcana: translate({
       id: "homepage.features.automation.arcana",
       message: "III · SOVEREIGN VESSEL",
     }),
-    sigil: "⌁",
+    sigil: "◇",
     title: translate({
       id: "homepage.features.automation.title",
       message: "Run Where You Hold the Keys",
@@ -68,6 +73,7 @@ const getFeatureCards = (translate: ReturnType<typeof useTranslator>) => [
     formula: "runtime ∈ your domain",
   },
   {
+    key: "surfaces",
     arcana: translate({
       id: "homepage.features.crossPlatform.arcana",
       message: "IV · SOVEREIGN CONTINUITY",
@@ -535,32 +541,73 @@ export default function Home(): ReactNode {
       <HomepageHeader />
 
       <main>
-        <section className={styles.featuresSection}>
-          <div className="container">
-            <div className={styles.featuresHeader}>
-              <span className={styles.featuresRuleLine} />
-              <span className={styles.featuresRuleLabel}>
+        <ProductPreview />
+        <FeatureShowcase />
+        <section
+          id="sovereignty"
+          className={styles.featuresSection}
+          aria-labelledby="sovereignty-heading"
+        >
+          <div className={styles.sectionContainer}>
+            <div className={styles.sovereigntyHeader}>
+              <div className={styles.sovereigntyHeaderText}>
+                <span className={styles.sovereigntyEyebrow}>
+                  {locale === "zh-Hans" ? "主权原则" : "SOVEREIGNTY PROTOCOL"}
+                </span>
+                <h2
+                  id="sovereignty-heading"
+                  className={styles.sovereigntyHeading}
+                >
+                  {translate({
+                    id: "homepage.features.label",
+                    message: "What makes an agent sovereign?",
+                  })}
+                </h2>
+              </div>
+              <Link
+                href={localePath("/sovereign", locale)}
+                className={styles.sovereigntyLink}
+              >
                 {translate({
-                  id: "homepage.features.label",
-                  message: "WHAT MAKES AN AGENT SOVEREIGN?",
+                  id: "homepage.explore.sovereign",
+                  message: "Read the sovereignty protocol ↗",
                 })}
-              </span>
-              <span className={styles.featuresRuleLine} />
+              </Link>
             </div>
             <div className={styles.grid}>
-              {FEATURE_CARDS.map(
-                ({ arcana, sigil, title, desc, formula }, i) => (
-                  <article key={title} className={styles.featureCard}>
-                    <div className={styles.featureCardTop}>
-                      <div className={styles.featureSigil}>{sigil}</div>
-                    </div>
+              {FEATURE_CARDS.map(({ key, arcana, sigil, title, desc, formula }) => (
+                <article key={key} className={styles.featureCard}>
+                  <div className={styles.featureCardTop}>
                     <div className={styles.featureArcana}>{arcana}</div>
-                    <h3 className={styles.featureTitle}>{title}</h3>
-                    <p className={styles.featureDesc}>{desc}</p>
-                    <div className={styles.featureFormula}>{formula}</div>
-                  </article>
-                ),
-              )}
+                    <div className={styles.featureSigil} aria-hidden="true">
+                      {sigil}
+                    </div>
+                  </div>
+                  <div className={styles.featurePlate} aria-hidden="true">
+                    <img
+                      src={`/img/landing/sovereignty-${key}-light.webp`}
+                      alt=""
+                      width={960}
+                      height={480}
+                      loading="lazy"
+                      decoding="async"
+                      className={styles.featurePlateLight}
+                    />
+                    <img
+                      src={`/img/landing/sovereignty-${key}-dark.webp`}
+                      alt=""
+                      width={960}
+                      height={480}
+                      loading="lazy"
+                      decoding="async"
+                      className={styles.featurePlateDark}
+                    />
+                  </div>
+                  <h3 className={styles.featureTitle}>{title}</h3>
+                  <p className={styles.featureDesc}>{desc}</p>
+                  <div className={styles.featureFormula}>{formula}</div>
+                </article>
+              ))}
             </div>
           </div>
         </section>
@@ -592,40 +639,55 @@ export default function Home(): ReactNode {
                     "Sovereignty starts with ownership. Your agent, your data, your choice of model—on your terms.",
                 })}
               </p>
-              <a
-                href="https://github.com/cyzus/suzent"
-                className={styles.openSourceLink}
-              >
-                {translate({
-                  id: "homepage.openSource.action",
-                  message: "Explore the source",
-                })}
-                <span aria-hidden="true">↗</span>
-              </a>
+              <div className={styles.openSourceActions}>
+                <a
+                  href="https://github.com/cyzus/suzent"
+                  className={styles.openSourcePrimary}
+                >
+                  {translate({
+                    id: "homepage.openSource.action",
+                    message: "Explore the source",
+                  })}
+                  <span aria-hidden="true">↗</span>
+                </a>
+                <Link
+                  href={localePath("/docs/getting-started/intro", locale)}
+                  className={styles.openSourceLink}
+                >
+                  {translate({
+                    id: "homepage.explore.docs",
+                    message: "Explore the documentation ↗",
+                  })}
+                </Link>
+              </div>
             </div>
           </div>
         </section>
-        <div className={styles.exploreMore}>
-          <Link href={localePath("/docs/getting-started/intro", locale)}>
-            {translate({
-              id: "homepage.explore.docs",
-              message: "Explore the documentation ↗",
-            })}
-          </Link>
-          <Link href={localePath("/sovereign", locale)}>
-            {translate({
-              id: "homepage.explore.sovereign",
-              message: "Read the sovereignty protocol ↗",
-            })}
-          </Link>
-        </div>
       </main>
 
       <footer className={styles.homeFooter}>
-        <span>© 2026 SUZENT</span>
-        <Link href={localePath("/privacy", locale)}>
-          {translate({ id: "home.privacy", message: "Privacy" })}
-        </Link>
+        <div className={styles.homeFooterInner}>
+          <span className={styles.homeFooterBrand}>
+            © 2026 SUZENT · APACHE 2.0
+          </span>
+          <div className={styles.homeFooterLinks}>
+            <Link href={localePath("/docs/getting-started/intro", locale)}>
+              {locale === "zh-Hans" ? "文档" : "Docs"}
+            </Link>
+            <Link href={localePath("/blog", locale)}>
+              {locale === "zh-Hans" ? "博客" : "Blog"}
+            </Link>
+            <Link href={localePath("/sovereign", locale)}>
+              {locale === "zh-Hans" ? "主权宣言" : "Manifesto"}
+            </Link>
+            <Link href={localePath("/downloads", locale)}>
+              {locale === "zh-Hans" ? "下载" : "Downloads"}
+            </Link>
+            <Link href={localePath("/privacy", locale)}>
+              {translate({ id: "home.privacy", message: "Privacy" })}
+            </Link>
+          </div>
+        </div>
       </footer>
     </div>
   );
