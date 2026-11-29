@@ -267,6 +267,7 @@
 "Share" = "分享";
 "Show all" = "显示全部";
 "Show less" = "收起";
+"Show %lld more" = "再显示 %lld 个";
 "Show fewer" = "收起";
 "Projects" = "项目";
 "Confirm" = "确认";

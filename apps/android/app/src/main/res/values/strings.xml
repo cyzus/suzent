@@ -368,6 +368,7 @@
     <string name="regent_queue_question">Waiting for your answer</string>
     <string name="regent_queue_approval">Waiting for approval</string>
     <string name="regent_queue_input">Waiting for your input</string>
+    <string name="regent_queue_more">Show %1$d more</string>
     <string name="mailbox_title">Inbox</string>
     <string name="mailbox_unsupported">Update the desktop to use the mobile inbox.</string>
     <string name="mailbox_all">All</string>

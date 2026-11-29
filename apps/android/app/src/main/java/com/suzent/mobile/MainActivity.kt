@@ -242,9 +242,14 @@ private fun DetailPane(model: MobileModel, showSettings: Boolean, desktopsOpen: 
         selected != null && selected.id.isNotEmpty()
     var infoOpen by rememberSaveable { mutableStateOf(false) }
     val wide = back == null
+    // A row in Regent's work queue opens that chat in place of Regent's.
+    val openQueued: (String, String) -> Unit = { id, title ->
+        infoOpen = false
+        model.open(model.chats.firstOrNull { it.id == id } ?: Chat(id, title, false, emptyList()))
+    }
     if (infoOpen && infoAvailable && !wide && selected != null) ModalBottomSheet(onDismissRequest = { infoOpen = false },
         shape = suzentSheetShape(), containerColor = MaterialTheme.colorScheme.surface) {
-        ChatInfoPanel(model, selected.id, Modifier.fillMaxWidth())
+        ChatInfoPanel(model, selected.id, Modifier.fillMaxWidth(), openQueued)
     }
     Scaffold(containerColor = MaterialTheme.colorScheme.background, topBar = {
         Column(Modifier.statusBarsPadding()) {
@@ -291,7 +296,7 @@ private fun DetailPane(model: MobileModel, showSettings: Boolean, desktopsOpen: 
                 showSettings -> SettingsView(model, openDesktops = { openDesktops(true) })
                 selected != null && wide && infoOpen && infoAvailable -> Row(Modifier.weight(1f)) {
                     Column(Modifier.weight(1f).fillMaxHeight()) { ProvideSurfaceHandler(surfaceHandler(model, selected)) { Conversation(model) } }
-                    ChatInfoColumn(model, selected.id)
+                    ChatInfoColumn(model, selected.id, openQueued)
                 }
                 selected != null -> ProvideSurfaceHandler(surfaceHandler(model, selected)) { Conversation(model) }
                 else -> Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {

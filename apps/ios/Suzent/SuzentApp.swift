@@ -546,7 +546,10 @@ struct ContentView: View {
         // A trailing column on iPad and a resizable sheet on iPhone, from the same panel.
         .inspector(isPresented: Binding(get: { showInfo && infoAvailable }, set: { showInfo = $0 })) {
             if let id = model.selected?.id {
-                ChatInfoPanel(model: model, chatID: id)
+                ChatInfoPanel(model: model, chatID: id) { queued, title in
+                    showInfo = false
+                    Task { await model.open(model.chats.first { $0.id == queued } ?? Chat(id: queued, title: title)) }
+                }
                     .presentationDetents([.medium, .large])
                     .presentationDragIndicator(.visible)
                     .inspectorColumnWidth(min: 280, ideal: PresentationTokens.sidebarWidth, max: 420)
