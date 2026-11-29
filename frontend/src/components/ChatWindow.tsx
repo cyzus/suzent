@@ -2390,13 +2390,21 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   const configReady = !!(safeBackendConfig && safeConfig.model && safeConfig.agent);
 
   // Hands-free starts: the wake phrase, heard on this machine, and the
-  // desktop-wide shortcut. Both do what the composer's mic button does.
+  // desktop-wide shortcut. Both do what the composer's mic button does,
+  // and are disabled on external ACP sessions where native realtime voice
+  // does not apply.
+  const isAcpSession = Boolean(safeConfig.acp_agent_id);
   const voiceTriggers = useVoiceTriggerSettings();
   const startVoiceHandsFree = () => {
-    if (configReady && !voice.active) voice.start(currentChatId ?? null);
+    if (configReady && !isAcpSession && !voice.active) voice.start(currentChatId ?? null);
   };
   const wakeWord = useWakeWord(
-    !embedded && !!voiceTriggers?.wake_word && configReady && voice.supported && !voice.active,
+    !embedded &&
+      !isAcpSession &&
+      !!voiceTriggers?.wake_word &&
+      configReady &&
+      voice.supported &&
+      !voice.active,
     JSON.stringify([voiceTriggers?.wake_phrases, voiceTriggers?.wake_sensitivity]),
     () => {
       playNotificationSound('ping');

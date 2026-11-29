@@ -320,6 +320,8 @@ const ExternalSessionDiscoveryTray: React.FC<{
     };
   }, [agentId, cwd, currentChatId, currentProjectId]);
 
+  const adoptingLockRef = useRef(false);
+
   const handleAdopt = useCallback(
     async (
       sessionId: string,
@@ -329,7 +331,8 @@ const ExternalSessionDiscoveryTray: React.FC<{
       sessionCwd?: string
     ) => {
       const trimmed = sessionId.trim();
-      if (!trimmed || adoptingId) return;
+      if (!trimmed || adoptingId || adoptingLockRef.current) return;
+      adoptingLockRef.current = true;
       setAdoptingId(trimmed);
       setError(null);
       try {
@@ -349,6 +352,7 @@ const ExternalSessionDiscoveryTray: React.FC<{
       } catch (err) {
         setError((err as Error).message || t('newChat.acp.resumeFailed'));
       } finally {
+        adoptingLockRef.current = false;
         setAdoptingId(null);
       }
     },

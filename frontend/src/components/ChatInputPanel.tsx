@@ -55,6 +55,8 @@ import { isImeComposing } from '../lib/ime';
 import type { VoiceSession } from '../hooks/useVoiceSession';
 import { VoiceBar } from './chat/VoiceBar';
 import { StreamingPeekButton } from './chat/StreamingPeekButton';
+import { AcpAgentIcon } from './AcpAgentIcon';
+import { AcpExtraOptionsPopover } from './chat/AcpExtraOptionsPopover';
 
 interface ChatInputPanelProps {
   input: string;
@@ -235,7 +237,9 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
   const editorMaxHeight = useComposerEditorMaxHeight();
   const isComposingRef = React.useRef(false);
   const mentionActive = mentionQuery !== null;
-  const suggestions = useSlashCommands(input, currentChatId);
+  const isAcpRuntime = Boolean(config.acp_agent_id);
+  const rawSuggestions = useSlashCommands(input, currentChatId);
+  const suggestions = isAcpRuntime ? [] : rawSuggestions;
   const ghostOverlayRef = React.useRef<HTMLDivElement | null>(null);
   const [dismissedSuggestion, setDismissedSuggestion] = React.useState<string | null>(null);
   // Every new turn clears the suggestion before predicting again, so an Esc
@@ -251,8 +255,112 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
       : null;
   const permissionMode = normalizePermissionMode(config.permission_mode ?? 'auto');
   const thinkingEffort = normalizeThinkingEffort(config.thinking);
-  const isAcpRuntime = config.runtime === 'acp' || Boolean(config.acp_agent_id);
   const acpAgents = useAcpAgents();
+
+  const validAcpOptions = React.useMemo(
+    () =>
+      isAcpRuntime && Array.isArray(config.acp_config_options)
+        ? config.acp_config_options.filter(
+            (opt) => Array.isArray(opt.options) && opt.options.length > 0
+          )
+        : [],
+    [config.acp_config_options, isAcpRuntime]
+  );
+
+  const acpPrimaryModeOption = React.useMemo(
+    () =>
+      validAcpOptions.find(
+        (opt) => opt.id === 'mode' || (opt.category === 'mode' && opt.id !== 'collaboration_mode')
+      ) ?? null,
+    [validAcpOptions]
+  );
+
+  const acpModelOption = React.useMemo(
+    () =>
+      validAcpOptions.find(
+        (opt) =>
+          opt.id !== acpPrimaryModeOption?.id &&
+          (opt.id === 'model' || opt.category === 'model') &&
+          opt.options.length > 1
+      ) ?? null,
+    [acpPrimaryModeOption, validAcpOptions]
+  );
+
+  const acpEffortOption = React.useMemo(
+    () =>
+      validAcpOptions.find(
+        (opt) =>
+          opt.id !== acpPrimaryModeOption?.id &&
+          opt.id !== acpModelOption?.id &&
+          (opt.id === 'effort' || opt.category === 'thought_level') &&
+          opt.options.length > 1
+      ) ?? null,
+    [acpModelOption, acpPrimaryModeOption, validAcpOptions]
+  );
+
+  const acpSecondaryOptions = React.useMemo(
+    () =>
+      validAcpOptions.filter(
+        (opt) =>
+          opt.id !== acpPrimaryModeOption?.id &&
+          opt.id !== acpModelOption?.id &&
+          opt.id !== acpEffortOption?.id &&
+          opt.options.length > 1
+      ),
+    [acpEffortOption, acpModelOption, acpPrimaryModeOption, validAcpOptions]
+  );
+
+  const activeAcpAgentLabel = React.useMemo(() => {
+    if (!isAcpRuntime || !config.acp_agent_id) return undefined;
+    const matched = acpAgents.find((a) => a.id === config.acp_agent_id);
+    const displayName =
+      matched?.name ||
+      config.acp_agent_name ||
+      (config.acp_agent_id === 'claude-code'
+        ? 'Claude Code'
+        : config.acp_agent_id === 'codex'
+          ? 'Codex'
+          : config.acp_agent_id);
+    return (
+      <span className="inline-flex items-center gap-1.5 min-w-0">
+        <AcpAgentIcon id={config.acp_agent_id} className="w-3.5 h-3.5 shrink-0" />
+        <span className="truncate">{displayName}</span>
+      </span>
+    );
+  }, [acpAgents, config.acp_agent_id, config.acp_agent_name, isAcpRuntime]);
+
+  const handleAcpConfigOptionChange = React.useCallback(
+    (configId: string, currentValue: string, nextVal: string) => {
+      if (!currentChatId || nextVal === currentValue) return;
+      setConfig((prev) => ({
+        ...prev,
+        acp_config_options: (prev.acp_config_options || []).map((o) =>
+          o.id === configId ? { ...o, currentValue: nextVal } : o
+        ),
+      }));
+      void setAcpSessionConfigOption({
+        chatId: currentChatId,
+        configId,
+        value: nextVal,
+      })
+        .then((res) => {
+          if (Array.isArray(res.config_options) && res.config_options.length > 0) {
+            setConfig((prev) => ({
+              ...prev,
+              acp_config_options: res.config_options,
+            }));
+          }
+        })
+        .catch(() => {});
+    },
+    [currentChatId, setConfig]
+  );
+
+  const acpCwdLabel = React.useMemo(() => {
+    if (!isAcpRuntime || !config.acp_cwd) return null;
+    const trimmed = config.acp_cwd.replace(/[\\/]+$/, '');
+    return trimmed.split(/[\\/]/).pop() || config.acp_cwd;
+  }, [config.acp_cwd, isAcpRuntime]);
 
   // On a new draft (!currentChatId), switching between native models and external
   // ACP agents mutates the draft config directly. On an existing chat, switching
@@ -393,6 +501,7 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
           acp_agent_id: selection.agentId,
           acp_agent_name: agentName,
           acp_session_id: undefined,
+          acp_config_options: undefined,
         }));
         return;
       }
@@ -411,6 +520,8 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
           acp_agent_id: undefined,
           acp_agent_name: undefined,
           acp_session_id: undefined,
+          acp_cwd: undefined,
+          acp_config_options: undefined,
           model: selection.model,
         }));
         return;
@@ -836,7 +947,7 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
 
         {/* Outside the editor's box: its placeholder and ghost overlays cover
             that box with `absolute inset-0` and would paint over the bar. */}
-        <VoiceBar voice={voice} />
+        {(voice.active || !isAcpRuntime) && <VoiceBar voice={voice} />}
         <div className="relative">
           {!input && !ghost && configReady && streamingForCurrentChat && (
             <div
@@ -907,7 +1018,7 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
                   ? t('chatInput.placeholderLoading').toUpperCase()
                   : streamingForCurrentChat
                     ? ''
-                    : voice.supported && wakeListening && handsFree?.phrase
+                    : !isAcpRuntime && voice.supported && wakeListening && handsFree?.phrase
                       ? t('chatInput.placeholderWake', { phrase: handsFree.phrase })
                       : t('chatInput.placeholderReady')
             }
@@ -1079,13 +1190,13 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
           />
           <ComposerAddMenu
             onAttachFiles={() => fileInputRef.current?.click()}
-            onSlashCommand={() => editorRef.current?.appendText('/')}
+            onSlashCommand={isAcpRuntime ? undefined : () => editorRef.current?.appendText('/')}
             slashCommandDisabled={input.length > 0}
             onMention={() =>
               editorRef.current?.appendText(input && !/\s$/.test(input) ? ' @' : '@')
             }
             folders={
-              isFocal
+              isFocal || isAcpRuntime
                 ? undefined
                 : {
                     activeVolumes: config.sandbox_volumes || [],
@@ -1095,6 +1206,15 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
             }
             disabled={!configReady || streamingForCurrentChat || isUploading}
           />
+          {acpCwdLabel && (
+            <span
+              title={config.acp_cwd}
+              className="inline-flex min-w-0 max-w-[140px] items-center gap-1 px-1.5 py-0.5 text-xs font-sans font-medium text-neutral-500 dark:text-neutral-400"
+            >
+              <FolderIcon className="w-3.5 h-3.5 shrink-0 stroke-2" aria-hidden="true" />
+              <span className="truncate">{acpCwdLabel}</span>
+            </span>
+          )}
 
           {/* Spacer */}
           <div className="flex-1" />
@@ -1107,6 +1227,7 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
             >
               <BrutalSelect
                 value={selectedEngine}
+                selectedLabel={activeAcpAgentLabel}
                 onChange={onEngineChange}
                 options={engineOptions}
                 disabled={isAcpRuntime && !canChooseRuntime}
@@ -1130,7 +1251,7 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
           )}
 
           {/* Action button: redirect (streaming + text) → stop (streaming) →
-              send (has text or active voice call) → voice (empty input).
+              send (has text, active voice call, or ACP runtime) → voice (empty native input).
               While a call is live, the voice bar's ✕ is the single way to end it. */}
           {stopStreaming && streamingForCurrentChat && input.trim() ? (
             <button
@@ -1157,7 +1278,7 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
             >
               <StopIcon className="w-5 h-5 fill-current" aria-hidden="true" />
             </button>
-          ) : input.trim() || voice.active ? (
+          ) : isAcpRuntime || input.trim() || voice.active ? (
             <button
               type="submit"
               className="relative w-9 h-9 inline-flex items-center justify-center border-2 border-brutal-black duration-100 p-0 text-sm font-bold disabled:opacity-50 disabled:cursor-not-allowed text-white uppercase shrink-0 bg-brutal-blue hover:bg-blue-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-brutal-blue"
@@ -1186,28 +1307,55 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
       <div
         className={`flex flex-wrap items-center gap-x-4 gap-y-1 px-3 pt-0.5 ${isFocal ? 'justify-end' : 'justify-between'}`}
       >
-        {!isFocal && (
-          <div title={t(`chatWindow.permissionModeDescriptions.${permissionMode}`)}>
+        {isAcpRuntime && acpPrimaryModeOption ? (
+          <div title={acpPrimaryModeOption.description || acpPrimaryModeOption.name}>
             <BrutalSelect
-              value={permissionMode}
-              onChange={(value) => changePermissionMode(value as PermissionMode)}
-              options={PERMISSION_MODES.map((option) => ({
-                value: option,
-                label: t(`chatWindow.permissionModeInputLabels.${option}`),
-                hint: t(`chatWindow.permissionModeDescriptions.${option}`),
+              value={acpPrimaryModeOption.currentValue}
+              onChange={(nextVal) =>
+                handleAcpConfigOptionChange(
+                  acpPrimaryModeOption.id,
+                  acpPrimaryModeOption.currentValue,
+                  nextVal
+                )
+              }
+              options={acpPrimaryModeOption.options.map((choice) => ({
+                value: choice.value,
+                label: choice.name || choice.value,
+                hint: choice.description || undefined,
               }))}
               dropUp={true}
               hideChevron={true}
               variant="ghost"
-              disabled={!configReady || streamingForCurrentChat || isSavingPermissionMode}
+              disabled={!configReady || streamingForCurrentChat || !currentChatId}
               className="inline-block w-auto"
               buttonClassName={FOOTER_SELECT_BUTTON_CLASS}
-              dropdownClassName="!w-[196px] border-2 shadow-brutal-overlay [&_button]:px-2.5 [&_button]:py-1 [&_button]:text-xs [&_button]:font-semibold [&_button]:normal-case [&_button]:border-b [&_button:last-child]:border-b-0"
+              dropdownClassName="min-w-[200px] max-w-[280px] border-2 shadow-brutal-overlay [&_button]:px-2.5 [&_button]:py-1 [&_button]:text-xs [&_button]:font-semibold [&_button]:normal-case [&_button]:border-b [&_button:last-child]:border-b-0"
             />
           </div>
+        ) : (
+          !isFocal && (
+            <div title={t(`chatWindow.permissionModeDescriptions.${permissionMode}`)}>
+              <BrutalSelect
+                value={permissionMode}
+                onChange={(value) => changePermissionMode(value as PermissionMode)}
+                options={PERMISSION_MODES.map((option) => ({
+                  value: option,
+                  label: t(`chatWindow.permissionModeInputLabels.${option}`),
+                  hint: t(`chatWindow.permissionModeDescriptions.${option}`),
+                }))}
+                dropUp={true}
+                hideChevron={true}
+                variant="ghost"
+                disabled={!configReady || streamingForCurrentChat || isSavingPermissionMode}
+                className="inline-block w-auto"
+                buttonClassName={FOOTER_SELECT_BUTTON_CLASS}
+                dropdownClassName="!w-[196px] border-2 shadow-brutal-overlay [&_button]:px-2.5 [&_button]:py-1 [&_button]:text-xs [&_button]:font-semibold [&_button]:normal-case [&_button]:border-b [&_button:last-child]:border-b-0"
+              />
+            </div>
+          )
         )}
 
-        {voice.supported && wakeProblem && (
+        {!isAcpRuntime && voice.supported && wakeProblem && (
           <span
             data-testid="wake-problem"
             className={`inline-flex min-w-0 items-center gap-1 text-xs font-medium text-amber-700 dark:text-amber-400 ${isFocal ? '' : 'ml-auto'}`}
@@ -1219,9 +1367,9 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
           </span>
         )}
 
-        {/* Reasoning effort. Native runtime uses ThinkingSlider; ACP agents
-            render their own advertised SessionConfigOption selectors (model,
-            thought_level, mode) via ACP session/set_config_option. */}
+        {/* Reasoning effort & ACP controls. Native runtime uses ThinkingSlider;
+            ACP sessions show clean unified sans-serif model & thinking controls
+            plus a compact adjustments popover for secondary flags. */}
         {!isAcpRuntime ? (
           <ThinkingSlider
             value={thinkingEffort}
@@ -1229,63 +1377,97 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
             disabled={!configReady || streamingForCurrentChat}
           />
         ) : (
-          Array.isArray(config.acp_config_options) &&
-          config.acp_config_options.length > 0 && (
+          (acpModelOption || acpEffortOption || acpSecondaryOptions.length > 0) && (
             <div className="flex flex-wrap items-center gap-2 ml-auto">
-              {config.acp_config_options
-                .filter((opt) => Array.isArray(opt.options) && opt.options.length > 0)
-                .map((opt) => (
-                  <div
-                    key={opt.id}
-                    title={opt.description || opt.name}
-                    className="inline-flex items-center gap-1"
-                  >
-                    <span className="text-[10px] font-mono font-bold uppercase text-neutral-400 dark:text-neutral-500">
-                      {opt.name}:
-                    </span>
-                    <BrutalSelect
-                      value={opt.currentValue}
-                      onChange={(nextVal) => {
-                        if (!currentChatId || nextVal === opt.currentValue) return;
-                        setConfig((prev) => ({
-                          ...prev,
-                          acp_config_options: (prev.acp_config_options || []).map((o) =>
-                            o.id === opt.id ? { ...o, currentValue: nextVal } : o
-                          ),
-                        }));
-                        void setAcpSessionConfigOption({
-                          chatId: currentChatId,
-                          configId: opt.id,
-                          value: nextVal,
-                        })
-                          .then((res) => {
-                            if (
-                              Array.isArray(res.config_options) &&
-                              res.config_options.length > 0
-                            ) {
-                              setConfig((prev) => ({
-                                ...prev,
-                                acp_config_options: res.config_options,
-                              }));
-                            }
-                          })
-                          .catch(() => {});
-                      }}
-                      options={opt.options.map((choice) => ({
-                        value: choice.value,
-                        label: choice.name || choice.value,
-                        hint: choice.description || undefined,
-                      }))}
-                      dropUp={true}
-                      hideChevron={true}
-                      variant="ghost"
-                      disabled={!configReady || streamingForCurrentChat || !currentChatId}
-                      className="inline-block w-auto"
-                      buttonClassName={FOOTER_SELECT_BUTTON_CLASS}
-                      dropdownClassName="!w-[196px] border-2 shadow-brutal-overlay [&_button]:px-2.5 [&_button]:py-1 [&_button]:text-xs [&_button]:font-semibold [&_button]:normal-case [&_button]:border-b [&_button:last-child]:border-b-0"
-                    />
-                  </div>
-                ))}
+              {acpModelOption && (
+                <div title={acpModelOption.description || acpModelOption.name}>
+                  <BrutalSelect
+                    value={acpModelOption.currentValue}
+                    onChange={(nextVal) =>
+                      handleAcpConfigOptionChange(
+                        acpModelOption.id,
+                        acpModelOption.currentValue,
+                        nextVal
+                      )
+                    }
+                    options={acpModelOption.options.map((choice) => ({
+                      value: choice.value,
+                      label: choice.name || choice.value,
+                      hint: choice.description || undefined,
+                    }))}
+                    dropUp={true}
+                    menuAlign="end"
+                    hideChevron={true}
+                    variant="ghost"
+                    disabled={!configReady || streamingForCurrentChat || !currentChatId}
+                    className="inline-block w-auto"
+                    buttonClassName={FOOTER_SELECT_BUTTON_CLASS}
+                    dropdownClassName="min-w-[210px] max-w-[300px] border-2 shadow-brutal-overlay [&_button]:px-2.5 [&_button]:py-1 [&_button]:text-xs [&_button]:font-semibold [&_button]:normal-case [&_button]:border-b [&_button:last-child]:border-b-0"
+                  />
+                </div>
+              )}
+
+              {acpModelOption && (acpEffortOption || acpSecondaryOptions.length > 0) && (
+                <span
+                  aria-hidden="true"
+                  className="text-xs text-neutral-300 dark:text-zinc-600 select-none"
+                >
+                  ·
+                </span>
+              )}
+
+              {acpEffortOption &&
+                (() => {
+                  const selectedEffortChoice = acpEffortOption.options.find(
+                    (c) => c.value === acpEffortOption.currentValue
+                  );
+                  const effortLabel = selectedEffortChoice?.name || acpEffortOption.currentValue;
+                  return (
+                    <div title={acpEffortOption.description || acpEffortOption.name}>
+                      <BrutalSelect
+                        value={acpEffortOption.currentValue}
+                        selectedLabel={`${t('chatInput.thinkingTitle')}: ${effortLabel}`}
+                        onChange={(nextVal) =>
+                          handleAcpConfigOptionChange(
+                            acpEffortOption.id,
+                            acpEffortOption.currentValue,
+                            nextVal
+                          )
+                        }
+                        options={acpEffortOption.options.map((choice) => ({
+                          value: choice.value,
+                          label: choice.name || choice.value,
+                          hint: choice.description || undefined,
+                        }))}
+                        dropUp={true}
+                        menuAlign="end"
+                        hideChevron={true}
+                        variant="ghost"
+                        disabled={!configReady || streamingForCurrentChat || !currentChatId}
+                        className="inline-block w-auto"
+                        buttonClassName={FOOTER_SELECT_BUTTON_CLASS}
+                        dropdownClassName="min-w-[160px] max-w-[240px] border-2 shadow-brutal-overlay [&_button]:px-2.5 [&_button]:py-1 [&_button]:text-xs [&_button]:font-semibold [&_button]:normal-case [&_button]:border-b [&_button:last-child]:border-b-0"
+                      />
+                    </div>
+                  );
+                })()}
+
+              {acpEffortOption && acpSecondaryOptions.length > 0 && (
+                <span
+                  aria-hidden="true"
+                  className="text-xs text-neutral-300 dark:text-zinc-600 select-none"
+                >
+                  ·
+                </span>
+              )}
+
+              {acpSecondaryOptions.length > 0 && (
+                <AcpExtraOptionsPopover
+                  options={acpSecondaryOptions}
+                  disabled={!configReady || streamingForCurrentChat || !currentChatId}
+                  onChange={handleAcpConfigOptionChange}
+                />
+              )}
             </div>
           )
         )}
