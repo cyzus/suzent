@@ -139,7 +139,7 @@ private struct ChatSidebarRow: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 Spacer(minLength: 0)
-                if running { Image(systemName: "ellipsis") }
+                if running { RunningMark() }
             }.padding(.leading, nested ? 32 : 12).padding(.trailing, 12).padding(.vertical, PresentationTokens.spaceRow)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
         }.buttonStyle(ChatRowButtonStyle(selected: selected)).disabled(!enabled)
@@ -509,37 +509,25 @@ struct ContentView: View {
     @ViewBuilder private var otherDesktops: some View {
         let others = model.desktops.filter { $0.id != model.activeDesktopId }
         if !others.isEmpty {
-            VStack(alignment: .leading, spacing: 0) {
-                Text("Other desktops").suzentFont(PresentationTokens.typeLabel).foregroundStyle(Color.suzentMuted)
-                    .padding(.bottom, 6)
-                Rectangle().fill(Color.suzentOutline).frame(height: PresentationTokens.borderWidth)
+            VStack(alignment: .leading, spacing: PresentationTokens.spaceSmall) {
+                DesktopListLabel(title: "Other desktops")
                 ViewThatFits(in: .vertical) {
                     desktopRows(others)
-                    ScrollView { desktopRows(others) }.frame(maxHeight: 220)
+                    ScrollView { desktopRows(others) }.frame(maxHeight: 240)
                 }
             }
         }
     }
 
     private func desktopRows(_ desktops: [SavedDesktop]) -> some View {
-        VStack(spacing: 0) {
+        VStack(spacing: PresentationTokens.spaceSmall) {
             ForEach(desktops) { desktop in
                 // Tappable while the default desktop is still being tried: the switch abandons that attempt.
                 Button { Task { await model.switchDesktop(desktop.id) } } label: {
-                    HStack(spacing: 12) {
-                        DesktopSwatch(desktop: desktop, size: 12)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(desktop.name).suzentFont(PresentationTokens.typeControl, weight: .semibold)
-                                .foregroundStyle(Color.suzentText).lineLimit(1)
-                            Text(displayOrigin(desktop.connection.origin)).font(.caption.monospaced())
-                                .foregroundStyle(Color.suzentMuted).lineLimit(1).truncationMode(.middle)
-                        }
-                        Spacer(minLength: 8)
-                    }.frame(minHeight: 52).contentShape(Rectangle())
+                    DesktopSwitchCard(desktop: desktop, checking: model.checkingDesktopId == desktop.id)
                 }.buttonStyle(.plain)
                     .disabled(model.busy && !model.reconnecting)
                     .accessibilityLabel("Switch to \(desktop.name)")
-                Rectangle().fill(Color.suzentOutline.opacity(0.5)).frame(height: PresentationTokens.borderWidth)
             }
         }
     }
@@ -558,7 +546,10 @@ struct ContentView: View {
         // A trailing column on iPad and a resizable sheet on iPhone, from the same panel.
         .inspector(isPresented: Binding(get: { showInfo && infoAvailable }, set: { showInfo = $0 })) {
             if let id = model.selected?.id {
-                ChatInfoPanel(model: model, chatID: id)
+                ChatInfoPanel(model: model, chatID: id) { queued, title in
+                    showInfo = false
+                    Task { await model.open(model.chats.first { $0.id == queued } ?? Chat(id: queued, title: title)) }
+                }
                     .presentationDetents([.medium, .large])
                     .presentationDragIndicator(.visible)
                     .inspectorColumnWidth(min: 280, ideal: PresentationTokens.sidebarWidth, max: 420)
@@ -800,7 +791,7 @@ struct ContentView: View {
                 Text(project.name).lineLimit(1).truncationMode(.tail)
                     .fontWeight(!isOpen && project.unread == true ? .heavy : nil)
                 Spacer()
-                if !isOpen && (project.running == true || rows.contains { $0.chat.isRunning == true }) { Image(systemName: "ellipsis") }
+                if !isOpen && (project.running == true || rows.contains { $0.chat.isRunning == true }) { RunningMark() }
                 Text("\(project.chatCount ?? rows.count)").font(.caption).foregroundStyle(Color.suzentMuted)
                 Image(systemName: isOpen ? "chevron.down" : "chevron.right").font(.system(size: 10)).foregroundStyle(Color.suzentMuted)
             }
@@ -940,13 +931,24 @@ struct ContentView: View {
                 }
             } else {
                 if let desktop = model.activeDesktop {
+                    // In the header, so the grouped list neither clips the card nor adds its own chevron.
                     Section {
-                        NavigationLink {
-                            DesktopsPage(model: model) { repairScanner = true }
-                        } label: {
-                            DesktopCard(desktop: desktop, origin: model.origin, count: model.desktops.count)
+                    } header: {
+                        VStack(alignment: .leading, spacing: PresentationTokens.spaceSmall) {
+                            HStack {
+                                settingsHeader("Connection")
+                                Spacer()
+                                if model.desktops.count > 1 { Text("\(model.desktops.count) desktops").foregroundStyle(Color.suzentMuted) }
+                            }
+                            NavigationLink {
+                                DesktopsPage(model: model) { repairScanner = true }
+                            } label: {
+                                DesktopCard(desktop: desktop, origin: model.origin, connected: model.connected)
+                            }.buttonStyle(.plain).textCase(nil)
+                                // Out to the grouped rows' edges, which sit wider than header text.
+                                .padding(.horizontal, -PresentationTokens.spacePage)
                         }
-                    } header: { settingsHeader("Connection") }
+                    }
                 }
                 // Everything here applies to the connected desktop only, so it lives in one section.
                 Section {

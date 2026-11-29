@@ -67,16 +67,6 @@ public struct SavedDesktop: Codable, Sendable, Equatable, Identifiable {
     public init(id: String = UUID().uuidString, name: String, connection: Connection) {
         self.id = id; self.name = name; self.connection = connection
     }
-
-    /// Index into a fixed palette, stable across launches (unlike `hashValue`).
-    public var colorIndex: Int {
-        let hash = id.utf8.reduce(UInt32(2166136261)) { ($0 ^ UInt32($1)) &* 16777619 }
-        return Int(hash % UInt32(SavedDesktop.palette.count))
-    }
-
-    public var color: UInt32 { SavedDesktop.palette[colorIndex] }
-
-    public static let palette: [UInt32] = [0x0066FF, 0x1D9E75, 0xD85A30, 0x7F77DD, 0xD4537E, 0xBA7517]
 }
 
 public struct SavedDesktops: Codable, Sendable, Equatable {
