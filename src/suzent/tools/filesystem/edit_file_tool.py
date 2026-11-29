@@ -13,6 +13,7 @@ from suzent.tools.base import Tool, ToolErrorCode, ToolGroup, ToolResult
 from suzent.tools.filesystem.file_tool_utils import (
     count_changed_lines,
     detect_text_encoding,
+    file_write_lock,
     get_or_create_path_resolver,
     is_binary_content,
     is_windows_unc_path,
@@ -339,116 +340,121 @@ class EditFileTool(Tool):
                     ToolErrorCode.FILE_REQUIRED, f"Path is not a file: {file_path}"
                 )
 
-            file_stat = resolved_path.stat()
-            if file_stat.st_size > MAX_EDIT_FILE_SIZE:
-                self.audit_operation(
-                    self.tool_name,
-                    "edit",
-                    "rejected",
-                    file_path=file_path,
-                    reason="too_large",
-                )
-                return ToolResult.error_result(
-                    ToolErrorCode.FILE_TOO_LARGE,
-                    f"File too large to edit ({file_stat.st_size} bytes). "
-                    f"Max size is {MAX_EDIT_FILE_SIZE} bytes",
-                )
-
-            # Read current content
-            try:
-                raw = resolved_path.read_bytes()
-                encoding = detect_text_encoding(raw)
-                if is_binary_content(raw, encoding):
+            with file_write_lock(resolved_path):
+                file_stat = resolved_path.stat()
+                if file_stat.st_size > MAX_EDIT_FILE_SIZE:
                     self.audit_operation(
                         self.tool_name,
                         "edit",
                         "rejected",
                         file_path=file_path,
-                        reason="binary",
+                        reason="too_large",
+                    )
+                    return ToolResult.error_result(
+                        ToolErrorCode.FILE_TOO_LARGE,
+                        f"File too large to edit ({file_stat.st_size} bytes). "
+                        f"Max size is {MAX_EDIT_FILE_SIZE} bytes",
+                    )
+
+                # Read current content
+                try:
+                    raw = resolved_path.read_bytes()
+                    encoding = detect_text_encoding(raw)
+                    if is_binary_content(raw, encoding):
+                        self.audit_operation(
+                            self.tool_name,
+                            "edit",
+                            "rejected",
+                            file_path=file_path,
+                            reason="binary",
+                        )
+                        return ToolResult.error_result(
+                            ToolErrorCode.BINARY_FILE, "Cannot edit binary files"
+                        )
+                    content = raw.decode(encoding)
+                except UnicodeDecodeError:
+                    self.audit_operation(
+                        self.tool_name,
+                        "edit",
+                        "rejected",
+                        file_path=file_path,
+                        reason="decode_error",
                     )
                     return ToolResult.error_result(
                         ToolErrorCode.BINARY_FILE, "Cannot edit binary files"
                     )
-                content = raw.decode(encoding)
-            except UnicodeDecodeError:
-                self.audit_operation(
-                    self.tool_name,
-                    "edit",
-                    "rejected",
-                    file_path=file_path,
-                    reason="decode_error",
-                )
-                return ToolResult.error_result(
-                    ToolErrorCode.BINARY_FILE, "Cannot edit binary files"
+
+                # Locate old_string with normalization fallback
+                actual_old_string = _find_actual_string(content, old_string)
+                if actual_old_string is None:
+                    self.audit_operation(
+                        self.tool_name,
+                        "edit",
+                        "rejected",
+                        file_path=file_path,
+                        reason="no_match",
+                    )
+                    return ToolResult.error_result(
+                        ToolErrorCode.NO_MATCH,
+                        f"String not found in file: {repr(old_string[:50])}...",
+                    )
+
+                # Count occurrences of the resolved string
+                count = content.count(actual_old_string)
+
+                if count > 1 and not replace_all:
+                    self.audit_operation(
+                        self.tool_name,
+                        "edit",
+                        "rejected",
+                        file_path=file_path,
+                        reason="ambiguous_match",
+                        match_count=count,
+                    )
+                    return ToolResult.error_result(
+                        ToolErrorCode.AMBIGUOUS_MATCH,
+                        f"Found {count} matches in {file_path}. "
+                        "Set replace_all=True or provide a more specific old_string",
+                        metadata={"match_count": count},
+                    )
+
+                normalized_new_string = _normalize_newlines_for_file(
+                    new_string, content
                 )
 
-            # Locate old_string with normalization fallback
-            actual_old_string = _find_actual_string(content, old_string)
-            if actual_old_string is None:
-                self.audit_operation(
-                    self.tool_name,
-                    "edit",
-                    "rejected",
-                    file_path=file_path,
-                    reason="no_match",
-                )
-                return ToolResult.error_result(
-                    ToolErrorCode.NO_MATCH,
-                    f"String not found in file: {repr(old_string[:50])}...",
-                )
+                # Perform replacement using the resolved actual string
+                if replace_all:
+                    new_content = content.replace(
+                        actual_old_string, normalized_new_string
+                    )
+                    replaced = count
+                else:
+                    new_content = content.replace(
+                        actual_old_string, normalized_new_string, 1
+                    )
+                    replaced = 1
 
-            # Count occurrences of the resolved string
-            count = content.count(actual_old_string)
+                # Abort if file changed during read/compute window.
+                latest_mtime_ns = resolved_path.stat().st_mtime_ns
 
-            if count > 1 and not replace_all:
-                self.audit_operation(
-                    self.tool_name,
-                    "edit",
-                    "rejected",
-                    file_path=file_path,
-                    reason="ambiguous_match",
-                    match_count=count,
-                )
-                return ToolResult.error_result(
-                    ToolErrorCode.AMBIGUOUS_MATCH,
-                    f"Found {count} matches in {file_path}. "
-                    "Set replace_all=True or provide a more specific old_string",
-                    metadata={"match_count": count},
-                )
+                time_diff_ns = abs(latest_mtime_ns - file_stat.st_mtime_ns)
+                if time_diff_ns > 0:
+                    self.audit_operation(
+                        self.tool_name,
+                        "edit",
+                        "rejected",
+                        file_path=file_path,
+                        reason="stale_write",
+                    )
+                    return ToolResult.error_result(
+                        ToolErrorCode.STALE_WRITE,
+                        "File changed by another process while editing. Read the file again and retry "
+                        "to avoid overwriting newer content",
+                    )
 
-            normalized_new_string = _normalize_newlines_for_file(new_string, content)
-
-            # Perform replacement using the resolved actual string
-            if replace_all:
-                new_content = content.replace(actual_old_string, normalized_new_string)
-                replaced = count
-            else:
-                new_content = content.replace(
-                    actual_old_string, normalized_new_string, 1
-                )
-                replaced = 1
-
-            # Abort if file changed during read/compute window.
-            latest_mtime_ns = resolved_path.stat().st_mtime_ns
-
-            time_diff_ns = abs(latest_mtime_ns - file_stat.st_mtime_ns)
-            if time_diff_ns > 0:
-                self.audit_operation(
-                    self.tool_name,
-                    "edit",
-                    "rejected",
-                    file_path=file_path,
-                    reason="stale_write",
-                )
-                return ToolResult.error_result(
-                    ToolErrorCode.STALE_WRITE,
-                    "File changed by another process while editing. Read the file again and retry "
-                    "to avoid overwriting newer content",
-                )
-
-            # Write back
-            with open(resolved_path, "w", encoding=encoding, newline="") as handle:
-                handle.write(new_content)
+                # Write back
+                with open(resolved_path, "w", encoding=encoding, newline="") as handle:
+                    handle.write(new_content)
 
             logger.info(f"Edited {file_path}: {replaced} replacement(s)")
             self.audit_operation(

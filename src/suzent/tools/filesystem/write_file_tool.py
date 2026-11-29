@@ -12,6 +12,7 @@ from suzent.tools.base import Tool, ToolErrorCode, ToolGroup, ToolResult
 from suzent.tools.filesystem.file_tool_utils import (
     count_changed_lines,
     detect_text_encoding,
+    file_write_lock,
     get_or_create_path_resolver,
     is_binary_content,
     is_windows_unc_path,
@@ -87,87 +88,89 @@ class WriteFileTool(Tool):
             # Resolve the path
             resolved_path = resolver.resolve(file_path)
 
-            existed = resolved_path.exists()
-            encoding = "utf-8"
-            old_content = None
+            with file_write_lock(resolved_path):
+                existed = resolved_path.exists()
+                encoding = "utf-8"
+                old_content = None
 
-            if existed:
-                if not resolved_path.is_file():
-                    self.audit_operation(
-                        self.tool_name,
-                        "write",
-                        "rejected",
-                        file_path=file_path,
-                        reason="not_a_file",
-                    )
-                    return ToolResult.error_result(
-                        ToolErrorCode.FILE_REQUIRED, f"Path is not a file: {file_path}"
-                    )
+                if existed:
+                    if not resolved_path.is_file():
+                        self.audit_operation(
+                            self.tool_name,
+                            "write",
+                            "rejected",
+                            file_path=file_path,
+                            reason="not_a_file",
+                        )
+                        return ToolResult.error_result(
+                            ToolErrorCode.FILE_REQUIRED,
+                            f"Path is not a file: {file_path}",
+                        )
 
-                file_stat = resolved_path.stat()
-                if file_stat.st_size > MAX_WRITE_FILE_SIZE:
-                    self.audit_operation(
-                        self.tool_name,
-                        "write",
-                        "rejected",
-                        file_path=file_path,
-                        reason="too_large",
-                    )
-                    return ToolResult.error_result(
-                        ToolErrorCode.FILE_TOO_LARGE,
-                        f"File too large to overwrite ({file_stat.st_size} bytes). "
-                        f"Max size is {MAX_WRITE_FILE_SIZE} bytes",
-                    )
+                    file_stat = resolved_path.stat()
+                    if file_stat.st_size > MAX_WRITE_FILE_SIZE:
+                        self.audit_operation(
+                            self.tool_name,
+                            "write",
+                            "rejected",
+                            file_path=file_path,
+                            reason="too_large",
+                        )
+                        return ToolResult.error_result(
+                            ToolErrorCode.FILE_TOO_LARGE,
+                            f"File too large to overwrite ({file_stat.st_size} bytes). "
+                            f"Max size is {MAX_WRITE_FILE_SIZE} bytes",
+                        )
 
-                raw = resolved_path.read_bytes()
-                encoding = detect_text_encoding(raw)
+                    raw = resolved_path.read_bytes()
+                    encoding = detect_text_encoding(raw)
 
-                if is_binary_content(raw, encoding):
-                    self.audit_operation(
-                        self.tool_name,
-                        "write",
-                        "rejected",
-                        file_path=file_path,
-                        reason="binary",
-                    )
-                    return ToolResult.error_result(
-                        ToolErrorCode.BINARY_FILE,
-                        "Refusing to overwrite binary file with write_file",
-                    )
+                    if is_binary_content(raw, encoding):
+                        self.audit_operation(
+                            self.tool_name,
+                            "write",
+                            "rejected",
+                            file_path=file_path,
+                            reason="binary",
+                        )
+                        return ToolResult.error_result(
+                            ToolErrorCode.BINARY_FILE,
+                            "Refusing to overwrite binary file with write_file",
+                        )
 
-                try:
-                    old_content = raw.decode(encoding)
-                except UnicodeDecodeError:
-                    self.audit_operation(
-                        self.tool_name,
-                        "write",
-                        "rejected",
-                        file_path=file_path,
-                        reason="decode_error",
-                    )
-                    return ToolResult.error_result(
-                        ToolErrorCode.BINARY_FILE,
-                        "Refusing to overwrite non-text file with write_file",
-                    )
+                    try:
+                        old_content = raw.decode(encoding)
+                    except UnicodeDecodeError:
+                        self.audit_operation(
+                            self.tool_name,
+                            "write",
+                            "rejected",
+                            file_path=file_path,
+                            reason="decode_error",
+                        )
+                        return ToolResult.error_result(
+                            ToolErrorCode.BINARY_FILE,
+                            "Refusing to overwrite non-text file with write_file",
+                        )
 
-                if old_content == content:
-                    self.audit_operation(
-                        self.tool_name,
-                        "write",
-                        "noop",
-                        file_path=file_path,
-                        bytes_written=0,
-                    )
-                    return ToolResult.success_result(
-                        f"No changes: {file_path} already has the requested content"
-                    )
+                    if old_content == content:
+                        self.audit_operation(
+                            self.tool_name,
+                            "write",
+                            "noop",
+                            file_path=file_path,
+                            bytes_written=0,
+                        )
+                        return ToolResult.success_result(
+                            f"No changes: {file_path} already has the requested content"
+                        )
 
-            # Create parent directories if needed
-            resolved_path.parent.mkdir(parents=True, exist_ok=True)
+                # Create parent directories if needed
+                resolved_path.parent.mkdir(parents=True, exist_ok=True)
 
-            # Write the content
-            with open(resolved_path, "w", encoding=encoding, newline="") as f:
-                f.write(content)
+                # Write the content
+                with open(resolved_path, "w", encoding=encoding, newline="") as f:
+                    f.write(content)
 
             action = "Overwrote" if existed else "Created"
             size = len(content.encode(encoding, errors="replace"))
