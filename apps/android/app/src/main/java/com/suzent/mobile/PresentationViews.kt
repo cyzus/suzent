@@ -49,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.toArgb
@@ -1573,29 +1574,56 @@ fun ReconnectIndicator(active: Boolean, stage: Int = 0) {
     }
 }
 
-/** A chat's "working now" mark: an ink block hopping clockwise round a yellow tile; it holds still under reduced motion. */
+/**
+ * A chat's "working now" mark: robot heads ride a belt through a scan line and come out yellow, done.
+ * It loops without a seam and holds one frame under reduced motion.
+ */
 @Composable
 fun RunningMark(modifier: Modifier = Modifier) {
     val enabled = android.animation.ValueAnimator.areAnimatorsEnabled()
     val seconds = if (enabled) {
-        val period = (RUNNING_MARK_STEP * 4 * 1000).toInt()
+        val period = (Conveyor.PERIOD * 1000).toInt()
         val transition = rememberInfiniteTransition(label = "running mark")
         val value by transition.animateFloat(0f, period / 1000f,
             infiniteRepeatable(tween(period, easing = LinearEasing)), label = "running mark time")
         value.toDouble()
     } else 0.0
-    val frame = runningMarkFrame(seconds)
     val label = stringResource(R.string.task_running)
-    Box(modifier.size(18.dp).background(suzentYellow()).border(1.5.dp, Color.Black).padding(3.dp)
-        .semantics { contentDescription = label }) {
-        repeat(4) { cell ->
-            val ink = when (cell) { frame.lead -> 1f; frame.trail -> if (enabled) .35f else 0f; else -> 0f }
-            if (ink > 0f) Box(Modifier.align(when (cell) {
-                0 -> androidx.compose.ui.Alignment.TopStart
-                1 -> androidx.compose.ui.Alignment.TopEnd
-                2 -> androidx.compose.ui.Alignment.BottomStart
-                else -> androidx.compose.ui.Alignment.BottomEnd
-            }).size(5.5.dp).background(Color.Black.copy(alpha = ink)))
+    val ink = MaterialTheme.colorScheme.onSurface
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val surface = MaterialTheme.colorScheme.surface
+    val yellow = suzentYellow()
+    androidx.compose.foundation.Canvas(modifier.size(56.dp, 28.dp).semantics { contentDescription = label }) {
+        val frame = conveyorFrame(seconds)
+        val unit = size.width / Conveyor.WIDTH.toFloat()
+        fun u(value: Double) = value.toFloat() * unit
+        fun head(x: Double, done: Boolean) {
+            val grid = Conveyor.CUBE / 24
+            val corner = androidx.compose.ui.geometry.CornerRadius(u(4.2 * grid))
+            val origin = Offset(u(x), u(Conveyor.CUBE_TOP))
+            val side = androidx.compose.ui.geometry.Size(u(Conveyor.CUBE), u(Conveyor.CUBE))
+            drawRoundRect(if (done) yellow else surface, origin, side, corner)
+            if (!done) drawRoundRect(muted, origin, side, corner, style = androidx.compose.ui.graphics.drawscope.Stroke(u(0.6)))
+            val height = if (done) 5.0 else 1.25
+            SuzentLogoGeometry.rectangles.drop(1).map { rect -> rect.map { it.toDouble() } }.forEach { eye ->
+                drawRoundRect(if (done) Color.Black else ink, Offset(u(x + eye[0] * grid), u(Conveyor.CUBE_TOP + (eye[1] + (5 - height) / 2) * grid)),
+                    androidx.compose.ui.geometry.Size(u(eye[2] * grid), u(height * grid)),
+                    androidx.compose.ui.geometry.CornerRadius(u(minOf(eye[4], height / 2) * grid)))
+            }
+        }
+        clipRect {
+            drawRect(yellow.copy(alpha = .28f), Offset(u(Conveyor.SCAN_X - 1.4), u(1.0)),
+                androidx.compose.ui.geometry.Size(u(2.8), u(Conveyor.BELT_Y - 1.5)))
+            drawLine(yellow, Offset(u(Conveyor.SCAN_X), u(1.0)), Offset(u(Conveyor.SCAN_X), u(Conveyor.BELT_Y)), u(0.9))
+            drawLine(muted, Offset(0f, u(Conveyor.BELT_Y)), Offset(size.width, u(Conveyor.BELT_Y)), u(0.9))
+            for (index in -1..9) {
+                val x = frame.beltOffset + index * Conveyor.TICK_SPACING
+                drawLine(muted, Offset(u(x), u(Conveyor.BELT_Y + 0.8)), Offset(u(x - 1.4), u(Conveyor.BELT_Y + 2.3)), u(0.6))
+            }
+            frame.cubes.forEach { x ->
+                head(x, done = false)
+                clipRect(left = u(Conveyor.SCAN_X)) { head(x, done = true) }
+            }
         }
     }
 }

@@ -1662,35 +1662,56 @@ struct FollowingChatScrollView<Content: View>: View {
     }
 }
 
-/// A chat's "working now" mark: an ink block hopping clockwise round a yellow tile; it holds still under reduced motion.
+/// A chat's "working now" mark: robot heads ride a belt through a scan line and come out yellow, done.
+/// It loops without a seam and holds one frame under reduced motion.
 struct RunningMark: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        Group {
-            if reduceMotion { tile(runningMarkFrame(seconds: 0), trail: false) }
-            else {
-                TimelineView(.periodic(from: .now, by: runningMarkStep)) { context in
-                    tile(runningMarkFrame(seconds: context.date.timeIntervalSinceReferenceDate), trail: true)
-                }
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion || scenePhase != .active)) { context in
+            let frame = conveyorFrame(seconds: reduceMotion ? 0 : context.date.timeIntervalSinceReferenceDate)
+            Canvas { canvas, size in
+                canvas.scaleBy(x: size.width / Conveyor.width, y: size.height / Conveyor.height)
+                draw(frame, in: &canvas)
             }
         }
+        .frame(width: 56, height: 28)
         .accessibilityElement().accessibilityLabel(Text("Running"))
     }
 
-    private func tile(_ frame: RunningMarkFrame, trail: Bool) -> some View {
-        Grid(horizontalSpacing: 1, verticalSpacing: 1) {
-            ForEach(0..<2, id: \.self) { row in
-                GridRow {
-                    ForEach(0..<2, id: \.self) { column in
-                        let cell = row * 2 + column
-                        Rectangle().fill(Color.black.opacity(cell == frame.lead ? 1 : trail && cell == frame.trail ? 0.35 : 0))
-                            .frame(width: 5.5, height: 5.5)
-                    }
-                }
-            }
+    private func draw(_ frame: ConveyorFrame, in canvas: inout GraphicsContext) {
+        let yellow = Color.suzentYellow
+        canvas.clip(to: Path(CGRect(x: 0, y: 0, width: Conveyor.width, height: Conveyor.height)))
+        canvas.fill(Path(CGRect(x: Conveyor.scanX - 1.4, y: 1, width: 2.8, height: Conveyor.beltY - 1.5)), with: .color(yellow.opacity(0.28)))
+        canvas.stroke(Path { $0.move(to: CGPoint(x: Conveyor.scanX, y: 1)); $0.addLine(to: CGPoint(x: Conveyor.scanX, y: Conveyor.beltY)) },
+                      with: .color(yellow), lineWidth: 0.9)
+        canvas.stroke(Path { $0.move(to: CGPoint(x: 0, y: Conveyor.beltY)); $0.addLine(to: CGPoint(x: Conveyor.width, y: Conveyor.beltY)) },
+                      with: .color(Color.suzentMuted), lineWidth: 0.9)
+        var ticks = Path()
+        for index in -1...9 {
+            let x = frame.beltOffset + Double(index) * Conveyor.tickSpacing
+            ticks.move(to: CGPoint(x: x, y: Conveyor.beltY + 0.8)); ticks.addLine(to: CGPoint(x: x - 1.4, y: Conveyor.beltY + 2.3))
         }
-        .padding(3).frame(width: 18, height: 18)
-        .background(Color.suzentYellow).overlay(Rectangle().strokeBorder(Color.black, lineWidth: 1.5))
+        canvas.stroke(ticks, with: .color(Color.suzentMuted), lineWidth: 0.6)
+        for x in frame.cubes {
+            head(at: x, done: false, in: &canvas)
+            var scanned = canvas
+            scanned.clip(to: Path(CGRect(x: Conveyor.scanX, y: 0, width: Conveyor.width, height: Conveyor.height)))
+            head(at: x, done: true, in: &scanned)
+        }
+    }
+
+    /// The logo head on the 24-unit grid, waiting (squinting, plain, muted outline) or done (eyes open, yellow).
+    private func head(at x: Double, done: Bool, in canvas: inout GraphicsContext) {
+        let unit = Conveyor.cube / 24
+        let body = Path(roundedRect: CGRect(x: x, y: Conveyor.cubeTop, width: Conveyor.cube, height: Conveyor.cube), cornerRadius: 4.2 * unit)
+        canvas.fill(body, with: .color(done ? Color.suzentYellow : Color.suzentSurface))
+        if !done { canvas.stroke(body, with: .color(Color.suzentMuted), lineWidth: 0.6) }
+        let height = done ? 5.0 : 1.25
+        for eye in SuzentLogoGeometry.rectangles.dropFirst() {
+            let rect = CGRect(x: x + eye[0] * unit, y: Conveyor.cubeTop + (eye[1] + (5 - height) / 2) * unit, width: eye[2] * unit, height: height * unit)
+            canvas.fill(Path(roundedRect: rect, cornerRadius: min(eye[4], height / 2) * unit), with: .color(done ? Color.black : Color.suzentText))
+        }
     }
 }

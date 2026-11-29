@@ -31,14 +31,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** A desktop's identity mark: its colour as an ink-bordered tile carrying the computer glyph. */
-@Composable
-internal fun DesktopBadge(id: String, size: Dp = 36.dp) {
-    Box(Modifier.size(size).background(Color(desktopColor(id))).border(1.5.dp, Color.Black), contentAlignment = Alignment.Center) {
-        Icon(painterResource(R.drawable.ic_desktop), contentDescription = null, tint = Color.Black, modifier = Modifier.size(size / 2))
-    }
-}
-
 /** Section label for desktop lists, in the sidebar's spaced capitals. */
 @Composable
 internal fun DesktopListLabel(text: String, modifier: Modifier = Modifier) {
@@ -76,7 +68,6 @@ internal fun DesktopCard(desktop: SavedDesktop, active: Boolean, checking: Boole
         .clickable(enabled = enabled, role = Role.Button, onClickLabel = onClickLabel, onClick = onClick)
         .padding(horizontal = PresentationTokens.spaceMedium.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(PresentationTokens.spaceMedium.dp)) {
-        DesktopBadge(desktop.id)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(desktop.name, fontSize = PresentationTokens.typeControl.sp, fontWeight = FontWeight.SemiBold, color = ink,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)

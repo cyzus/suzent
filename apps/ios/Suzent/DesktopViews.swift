@@ -98,20 +98,6 @@ func displayOrigin(_ origin: String) -> String {
     return value.hasSuffix("/") ? String(value.dropLast()) : value
 }
 
-/// A desktop's identity mark: its colour as an ink-bordered tile carrying the computer glyph.
-struct DesktopBadge: View {
-    let desktop: SavedDesktop
-    var size: CGFloat = 36
-
-    var body: some View {
-        Image(systemName: "desktopcomputer").font(.system(size: size * 0.45, weight: .semibold)).foregroundStyle(Color.black)
-            .frame(width: size, height: size)
-            .background(Color(presentation: desktop.color))
-            .overlay(Rectangle().strokeBorder(Color.black, lineWidth: 1.5))
-            .accessibilityHidden(true)
-    }
-}
-
 /// Section label for desktop lists, in the sidebar's spaced capitals.
 struct DesktopListLabel: View {
     let title: LocalizedStringKey
@@ -154,7 +140,6 @@ struct DesktopSwitchCard<Trailing: View>: View {
 
     var body: some View {
         HStack(spacing: PresentationTokens.spaceMedium) {
-            DesktopBadge(desktop: desktop)
             VStack(alignment: .leading, spacing: 3) {
                 Text(desktop.name).suzentFont(PresentationTokens.typeControl, weight: .semibold)
                     .foregroundStyle(Color.suzentText).lineLimit(1)

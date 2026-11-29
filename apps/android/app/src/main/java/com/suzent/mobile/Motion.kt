@@ -124,15 +124,31 @@ internal fun thinkingLabelFrame(seconds: Double): ThinkingLabelFrame {
     }
 }
 
-/** Which cells of the running mark's 2×2 grid (row-major) are inked: the lead cell and the one it just left. */
-internal data class RunningMarkFrame(val lead: Int, val trail: Int)
+/**
+ * One frame of the list's running mark: a conveyor belt carrying robot heads through a scan line.
+ * Units are the mark's 40×20 canvas; [cubes] are each head's left edge, some outside the canvas to be clipped.
+ */
+internal data class ConveyorFrame(val beltOffset: Double, val cubes: List<Double>)
 
-/** Seconds the running mark's block rests on each cell. */
-internal const val RUNNING_MARK_STEP = 0.18
+/** The running mark's geometry, shared so both platforms draw the same belt. */
+internal object Conveyor {
+    const val WIDTH = 40.0
+    const val HEIGHT = 20.0
+    const val CUBE = 9.0
+    const val CUBE_TOP = 7.2
+    const val BELT_Y = 16.5
+    const val SCAN_X = 20.0
+    const val TICK_SPACING = 4.5
+    const val SPACING = 18.0
+    const val SPEED = 7.2
+    /** Heads, tick marks and the loop all repeat after one cube spacing, so the cycle has no seam. */
+    const val PERIOD = SPACING / SPEED
+}
 
-/** The list's running mark: an ink block that hops clockwise round a yellow tile, one cell per step, without easing. */
-internal fun runningMarkFrame(seconds: Double): RunningMarkFrame {
-    val path = listOf(0, 1, 3, 2)
-    val step = floor(cycle(seconds, RUNNING_MARK_STEP * path.size) * path.size).toInt() % path.size
-    return RunningMarkFrame(path[step], path[(step + path.size - 1) % path.size])
+/** Heads enter fully left of the canvas and leave fully right of it before wrapping, so the loop never pops. */
+internal fun conveyorFrame(seconds: Double): ConveyorFrame {
+    val travel = cycle(seconds, Conveyor.PERIOD) * Conveyor.SPACING
+    val loop = Conveyor.SPACING * 3
+    val cubes = (0 until 3).map { index -> (travel + index * Conveyor.SPACING) % loop - Conveyor.CUBE - 1 }
+    return ConveyorFrame(travel % Conveyor.TICK_SPACING, cubes)
 }
