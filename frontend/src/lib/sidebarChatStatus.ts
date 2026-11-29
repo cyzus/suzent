@@ -16,6 +16,48 @@ export function sortProjectsByName<T extends Pick<Project, 'id' | 'name'> & { sl
   );
 }
 
+export interface ChatDisplayGroup {
+  lead: ChatSummary;
+  rows: ChatSummary[];
+  time: number;
+}
+
+export function buildChatDisplayGroups(
+  chats: readonly ChatSummary[],
+  subagentsByParent: ReadonlyMap<string, readonly ChatSummary[]>,
+  expandedSubagentParents: ReadonlySet<string>
+): ChatDisplayGroup[] {
+  const presentIds = new Set(chats.map((chat) => chat.id));
+  const attachedChildIds = new Set<string>();
+  for (const chat of chats) {
+    if (
+      (chat.platform || '').toLowerCase() === 'subagent' &&
+      chat.parentChatId &&
+      presentIds.has(chat.parentChatId)
+    ) {
+      attachedChildIds.add(chat.id);
+    }
+  }
+
+  const groups: ChatDisplayGroup[] = [];
+  for (const chat of chats) {
+    if ((chat.platform || '').toLowerCase() === 'cron') continue;
+    if (attachedChildIds.has(chat.id)) continue;
+    const children = expandedSubagentParents.has(chat.id)
+      ? [...(subagentsByParent.get(chat.id) ?? [])].sort(
+          (a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0)
+        )
+      : [];
+    groups.push({
+      lead: chat,
+      rows: [chat, ...children],
+      time: Date.parse(chat.updatedAt) || 0,
+    });
+  }
+
+  return groups.sort((a, b) => b.time - a.time);
+}
+
 export type InputNeeded = 'approval' | 'question';
 export type ActiveChatStatus = InputNeeded | 'running';
 
@@ -118,6 +160,9 @@ export function collectCollapsedProjectRows({
     const list = subagentsByParent.get(chat.parentChatId) ?? [];
     list.push(chat);
     subagentsByParent.set(chat.parentChatId, list);
+  }
+  for (const list of subagentsByParent.values()) {
+    list.sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0));
   }
 
   // Only the currently selected chat (or its parent when a subagent is selected)
