@@ -359,6 +359,24 @@ async def chat(request: Request) -> JSONResponse:
                 and grant.permissions.permits_chat(parent_id)
                 else None
             ),
+            # Which engine answers, so the phone can name the external agent the way desktop does.
+            "runtime": "native" if native else "acp",
+            **(
+                {"acpAgentName": name}
+                if not native
+                and (name := config.get("acp_agent_name") or config.get("acp_agent_id"))
+                else {}
+            ),
+            # A branch names its source only to a phone that may open that conversation.
+            **(
+                {
+                    "forkedFromChatId": source,
+                    "forkedFromChatTitle": config.get("forked_from_chat_title") or "",
+                }
+                if (source := config.get("forked_from_chat_id"))
+                and grant.permissions.permits_chat(source)
+                else {}
+            ),
             "model": (
                 config.get("model")
                 or config.get("subagent_model")

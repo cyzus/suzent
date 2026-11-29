@@ -444,6 +444,10 @@ fun MessageView(message: DisplayMessage, regent: Boolean = false, isLatest: Bool
             .border(PresentationTokens.borderWidth.dp, if (dark) Color.Black.copy(alpha = .35f) else Color.Black, bubbleShape)
         Column(Modifier.widthIn(max = 320.dp), horizontalAlignment = androidx.compose.ui.Alignment.End,
             verticalArrangement = Arrangement.spacedBy(PresentationTokens.spaceSmall.dp)) {
+            message.sentBy?.let { sender ->
+                Text(if (message.sentVia != null) stringResource(R.string.sent_by_via, sender, message.sentVia) else stringResource(R.string.sent_by, sender),
+                    fontSize = PresentationTokens.typeMeta.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
             val media = message.files.mapNotNull { it.media }
             if (media.isNotEmpty() && LocalMediaLoader.current != null) MediaGallery(media)
             message.files.filter { it.media == null || LocalMediaLoader.current == null }.forEach { file ->
@@ -468,6 +472,7 @@ fun MessageView(message: DisplayMessage, regent: Boolean = false, isLatest: Bool
                     SelectionContainer { Text(message.text, color = foreground, fontSize = PresentationTokens.typeChat.sp) }
                 }
             }
+            message.context?.let { context -> PromptContext(context) }
         }
     } else Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (message.triggers.isNotEmpty()) TriggerReferenceView(message.triggers, message.citationSources)
@@ -544,6 +549,35 @@ private fun TriggerDetails(entries: List<TriggerEntry>, sources: List<CitationSo
  * What started a turn without the user: another chat's message, a scheduled task, goal mode
  * or a background result. One quiet line; repeats that got no reply arrive merged.
  */
+/** The background an ACP client or chat app gave the agent with this prompt, kept out of the bubble like on desktop. */
+@Composable
+private fun PromptContext(context: String) {
+    var open by remember(context) { mutableStateOf(false) }
+    Column(horizontalAlignment = androidx.compose.ui.Alignment.End) {
+        SuzentTextButton(onClick = { open = !open }, contentPadding = PaddingValues(vertical = 2.dp)) {
+            Text(stringResource(R.string.prompt_context, (context.length + 1023) / 1024), fontSize = PresentationTokens.typeMeta.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            SuzentChevron(open, Modifier.padding(start = 4.dp), size = 12.dp)
+        }
+        if (open) Box(Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(rememberScrollState())
+            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = .05f)).padding(8.dp)) {
+            SelectionContainer { Text(context, fontSize = PresentationTokens.typeMeta.sp, fontFamily = FontFamily.Monospace) }
+        }
+    }
+}
+
+/** A message another agent sent while this turn was running: Regent's relays read as the person's request, the rest as triggers. */
+@Composable
+private fun IncomingMessageRow(text: String, sources: List<CitationSource>) {
+    val relayed = regentRequestText(text)
+    if (relayed == null) { TriggerRowView(listOf(TriggerEntry(parseTrigger(text), null)), sources); return }
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = androidx.compose.ui.Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(stringResource(R.string.sent_by, REGENT_NAME), fontSize = PresentationTokens.typeMeta.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Box(Modifier.widthIn(max = 320.dp).background(suzentYellow().copy(alpha = .85f), RoundedCornerShape(PresentationTokens.radiusBubble.dp)).padding(horizontal = 16.dp, vertical = 10.dp)) {
+            SelectionContainer { Text(relayed, color = Color.Black, fontSize = PresentationTokens.typeChat.sp) }
+        }
+    }
+}
+
 @Composable
 private fun TriggerRowView(entries: List<TriggerEntry>, sources: List<CitationSource>) {
     val last = entries.last()
@@ -1110,6 +1144,7 @@ fun ActivityContent(parts: List<MessagePart>, live: Boolean, citationSources: Li
                     ActivityText(chunk.first().text, citationSources, regent, onBubbleLongPress)
                 }
                 else if (chunk.first().type == "a2ui") chunk.first().surface?.let { SurfaceBlock(it) }
+                else if (chunk.first().type == "incoming-message") IncomingMessageRow(chunk.first().text, citationSources)
                 else ActivityRail(chunk, live, index == chunks.lastIndex, expansionKey = railChunkKey(chunk, index), showBot = showBot)
             }
         }
