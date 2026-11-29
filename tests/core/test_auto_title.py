@@ -23,6 +23,8 @@ class _DB:
 
 def test_generate_auto_title_updates_chat(monkeypatch) -> None:
     db = _DB()
+    events = []
+    monkeypatch.setattr("suzent.core.stream_registry.emit_bus_event", events.append)
 
     class _Client:
         def __init__(self, model: str) -> None:
@@ -41,6 +43,9 @@ def test_generate_auto_title_updates_chat(monkeypatch) -> None:
 
     assert title == "Useful Chat Title"
     assert db.titles["chat-1"] == "Useful Chat Title"
+    assert events == [
+        {"event": "chat_title_updated", "chat_id": "chat-1", "title": title}
+    ]
 
 
 def test_generate_auto_title_tries_fallback_when_cheap_model_fails(
@@ -240,7 +245,10 @@ async def test_reply_stream_finishes_while_title_is_pending(monkeypatch) -> None
     )
     monkeypatch.setattr("suzent.database.get_database", lambda: db)
     monkeypatch.setattr(streaming, "get_database", lambda: db)
-    monkeypatch.setattr("suzent.core.auto_title.generate_auto_title", title)
+    monkeypatch.setattr(
+        "suzent.core.role_router.get_role_router", lambda: _Router("m1")
+    )
+    monkeypatch.setattr("suzent.core.auto_title._generate_title_with_model", title)
     monkeypatch.setattr("suzent.core.task_registry.register_background_task", register)
     monkeypatch.setattr("suzent.core.stream_registry.emit_bus_event", events.append)
     monkeypatch.setattr(streaming, "remove_pending_approvals", AsyncMock())

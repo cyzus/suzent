@@ -57,4 +57,17 @@ describe('subscribeToFocalStatus', () => {
     expect(card).toHaveBeenCalledTimes(1);
     leave();
   });
+
+  it('refreshes on run transitions and reconnect snapshots without polling on chunks', async () => {
+    fetchStatus.mockResolvedValue({ chatId: 'focal-suzent' });
+    const leave = subscribeToFocalStatus(vi.fn());
+    try {
+      for (const event of ['stream_started', 'chunk', 'stream_ended', 'snapshot']) {
+        busListeners.forEach((listener) => listener({ event }));
+      }
+      expect(fetchStatus).toHaveBeenCalledTimes(4);
+    } finally {
+      leave();
+    }
+  });
 });

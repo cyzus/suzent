@@ -113,6 +113,9 @@ function _openEventSource() {
 function _closeEventSource() {
   _es?.close();
   _es = null;
+  _activeStreams = new Set();
+  _snapshotReceived = false;
+  _memoryChats = new Set();
 }
 
 function subscribe(fn: () => void): () => void {
@@ -120,12 +123,7 @@ function subscribe(fn: () => void): () => void {
   _openEventSource();
   return () => {
     _listeners.delete(fn);
-    if (!_hasSubscribers()) {
-      _closeEventSource();
-      _activeStreams = new Set();
-      _snapshotReceived = false;
-      _memoryChats = new Set();
-    }
+    if (!_hasSubscribers()) _closeEventSource();
   };
 }
 
@@ -198,6 +196,10 @@ export function subscribeToBusPayloads(handler: BusPayloadHandler): () => void {
   };
 }
 
+export function isChatRunning(chatId: string, fetched?: boolean): boolean {
+  return _snapshotReceived ? isBusStreaming(chatId) : Boolean(fetched);
+}
+
 // ─── Hook ─────────────────────────────────────────────────────────────────────
 
 export function useEventBus() {
@@ -210,6 +212,7 @@ export function useEventBus() {
 
   return {
     isStreaming: isBusStreaming,
+    isChatRunning,
     activeStreams: _activeStreams,
     memoryChats: _memoryChats,
     snapshotReady: _snapshotReceived,

@@ -39,6 +39,27 @@ def _states(project_id: str) -> dict[str, dict]:
     return {row["title"]: row for row in list_chat_states(project_id)}
 
 
+async def test_question_changes_notify_with_current_wait_state(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from suzent.a2ui import pending
+
+    waiting: list[bool] = []
+
+    def record_wait(chat_id: str) -> None:
+        waiting.append(chat_id in pending.chats_waiting())
+
+    monkeypatch.setattr(pending, "notify_chat_status_changed", record_wait)
+    first = pending.create("chat", "first")
+    second = pending.create("chat", "second")
+    assert pending.resolve("chat", "first", {"answer": "yes"})
+    assert await first == {"answer": "yes"}
+    second.cancel()
+    await asyncio.sleep(0)
+    assert waiting == [True, True, True, False]
+    assert not pending.resolve("chat", "second", {})
+
+
 def test_a_held_question_or_approval_beats_running_and_resolving() -> None:
     resolved = SimpleNamespace(resolved_at=datetime.now(timezone.utc))
     assert chat_state(
@@ -204,6 +225,19 @@ def test_a_failed_or_unreadable_judgement_keeps_the_last_record(
     assert db.get_chat_status(chat_id).summary == "Earlier"
 
 
+def test_global_states_include_approvals_outside_regent_board(
+    db: ChatDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from suzent.routes import chat_routes
+
+    monkeypatch.setattr(chat_routes, "get_database", lambda: db)
+    chat_id = db.create_chat("Review", {"_pending_approvals": [{"toolCallId": "a"}]})
+    client = TestClient(Starlette(routes=[Route("/focal/chats", get_chat_states)]))
+    assert chat_id in client.get("/focal/chats").json()["approvalChatIds"]
+    db.merge_chat_config(chat_id, {"_pending_approvals": []})
+    assert chat_id not in client.get("/focal/chats").json()["approvalChatIds"]
+
+
 def test_routes_list_states_and_resolve_chats(db, project) -> None:
     chat_id = db.create_chat("Plan", {}, project_id=project)
     app = Starlette(
@@ -354,3 +388,35 @@ def test_focal_chats_are_recognised_from_their_config(db, project) -> None:
     assert not focal_agent.is_focal_chat_id(plain)
     assert not focal_agent.is_focal_chat_id("missing")
     assert db.get_chat_config("missing") is None
+
+
+def test_pending_approval_chat_ids_excludes_archived_focal_and_cron(
+    db, project
+) -> None:
+    active = db.create_chat(
+        "Active", {"_pending_approvals": [{"id": "a1"}]}, project_id=project
+    )
+    archived = db.create_chat(
+        "Archived", {"_pending_approvals": [{"id": "a2"}]}, project_id=project
+    )
+    db.update_chat(archived, archived=True)
+    db.create_chat(
+        "Focal",
+        {"platform": focal_agent.FOCAL_PLATFORM, "_pending_approvals": [{"id": "a3"}]},
+        chat_id=focal_agent.FOCAL_CHAT_ID,
+        project_id=project,
+    )
+    db.create_chat(
+        "FocalHelper",
+        {"is_focal_agent": True, "_pending_approvals": [{"id": "a5"}]},
+        project_id=project,
+    )
+    db.create_chat(
+        "Cron",
+        {"platform": "cron", "_pending_approvals": [{"id": "a4"}]},
+        project_id=project,
+    )
+
+    assert db.pending_approval_chat_ids() == [active]
+    assert [row["chatId"] for row in list_chat_states()] == [active]
+    assert [row["chatId"] for row in list_chat_states(chat_id=archived)] == [archived]
