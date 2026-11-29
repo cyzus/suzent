@@ -4,6 +4,7 @@ import { expect, it, vi } from 'vitest';
 import { CurrentChatStatusMark } from './ChatStatusMark';
 import { FOCAL_CHAT_ID } from '../lib/focalAgent';
 import {
+  buildChatDisplayGroups,
   collectCollapsedProjectRows,
   sortProjectsByName,
   type ActiveChatStatus,
@@ -187,5 +188,66 @@ it('pins Home first and sorts remaining projects alphabetically by name', () => 
     'Enoxian',
     'SUZENT',
     'worldreasoner',
+  ]);
+});
+
+it('keeps expanded subagents attached right beneath their parent regardless of older timestamps', () => {
+  const parentNewer: ChatSummary = {
+    id: 'parent-1',
+    title: '继续未完成的对话',
+    createdAt: '2026-11-29T01:00:00Z',
+    updatedAt: '2026-11-29T02:54:00Z',
+    messageCount: 10,
+  };
+  const siblingBetween: ChatSummary = {
+    id: 'sibling-2',
+    title: 'Orca调研及借鉴分析',
+    createdAt: '2026-11-29T02:00:00Z',
+    updatedAt: '2026-11-29T02:51:00Z',
+    messageCount: 6,
+  };
+  const childOlder: ChatSummary = {
+    id: 'sub-1',
+    title: 'Sidebar Project Streaming Fix Verification',
+    createdAt: '2026-11-29T01:50:00Z',
+    updatedAt: '2026-11-29T01:52:00Z',
+    messageCount: 2,
+    platform: 'subagent',
+    parentChatId: 'parent-1',
+  };
+  const orphanSubagent: ChatSummary = {
+    id: 'sub-orphan',
+    title: 'Orphan Subagent',
+    createdAt: '2026-11-29T00:30:00Z',
+    updatedAt: '2026-11-29T00:40:00Z',
+    messageCount: 1,
+    platform: 'subagent',
+    parentChatId: 'missing-parent',
+  };
+
+  const subagentsByParent = new Map<string, ChatSummary[]>([['parent-1', [childOlder]]]);
+
+  const collapsed = buildChatDisplayGroups(
+    [siblingBetween, childOlder, parentNewer, orphanSubagent],
+    subagentsByParent,
+    new Set()
+  );
+  expect(collapsed.flatMap((g) => g.rows.map((r) => r.id))).toEqual([
+    'parent-1',
+    'sibling-2',
+    'sub-orphan',
+  ]);
+
+  const expanded = buildChatDisplayGroups(
+    [siblingBetween, childOlder, parentNewer, orphanSubagent],
+    subagentsByParent,
+    new Set(['parent-1'])
+  );
+  expect(expanded[0]?.time).toBe(Date.parse(parentNewer.updatedAt));
+  expect(expanded.flatMap((g) => g.rows.map((r) => r.id))).toEqual([
+    'parent-1',
+    'sub-1',
+    'sibling-2',
+    'sub-orphan',
   ]);
 });
