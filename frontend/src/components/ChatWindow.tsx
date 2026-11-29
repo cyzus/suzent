@@ -1062,6 +1062,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     path: string;
     name: string;
     anchor?: DOMRect;
+    line?: number;
   } | null>(null);
   const [pendingFork, setPendingFork] = useState<{
     messageIndex?: number;
@@ -1079,6 +1080,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     path: string;
     name: string;
     nonce: number;
+    line?: number;
   } | null>(null);
   const [currentUsage, setCurrentUsage] = useState<any>(null);
   const {
@@ -3746,15 +3748,15 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
 
   // Handle file click from chat messages
   const handleFileClick = useCallback(
-    (path: string, name: string, shiftKey?: boolean) => {
+    (path: string, name: string, shiftKey?: boolean, line?: number) => {
       if (shiftKey || embedded) {
         // Shift+Click: Open full-screen modal directly
-        setViewingFile({ path, name });
+        setViewingFile({ path, name, line });
       } else {
         // Normal click: Open in right sidebar immediately (bump nonce so re-clicking
         // the same file after going back re-opens it). RightSidebar auto-opens on the
         // fileToPreview rise and remembers whether it was already open.
-        setSidebarFilePreview((prev) => ({ path, name, nonce: (prev?.nonce ?? 0) + 1 }));
+        setSidebarFilePreview((prev) => ({ path, name, line, nonce: (prev?.nonce ?? 0) + 1 }));
       }
     },
     [embedded]
@@ -4183,6 +4185,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
               filePath={viewingFile?.path ?? null}
               fileName={viewingFile?.name ?? null}
               controlAnchor={viewingFile?.anchor}
+              line={viewingFile?.line}
               chatId={currentChatId}
               onClose={() => setViewingFile(null)}
             />

@@ -177,6 +177,33 @@ machine. Data lives in `~/.suzent`, shared with every other way of running
 Suzent. See [Desktop shell](../architecture/desktop-shell.md) for how the shell
 finds its backend.
 
+## Surface and shadow hierarchy
+
+Suzent's neo-brutalist identity comes from sharp `0px` corners, crisp borders,
+monospace metadata, and high-contrast selection fills — not from putting hard drop
+shadows on every button and box. All desktop (`frontend/`) and mobile
+(`packages/presentation/`) surfaces follow a three-tier shadow budget:
+
+| Tier | Token | Allowed on | Never on |
+| --- | --- | --- | --- |
+| **L0 · Flat in-panel chrome** | `shadow-none` | Header/toolbar icon buttons (`BrutalIconButton`), mode toggles (`BrutalButton surface="flat"`), segmented tabs, filter pills, search inputs, list rows, static cards | — |
+| **L1 · Primary action / focal surface** | `shadow-brutal-sm` (`shadowOffset`: `2px`) | At most one primary CTA per view (e.g. unsaved `Save`, composer submit, approval decision) and interactive cards that settle onto their shadow on press (`.brutal-btn`) | Secondary toolbar buttons, icon-only header actions, or non-interactive static containers |
+| **L2 · Floating overlay** | `shadow-brutal-overlay` / `shadow-brutal` (`3px` / `4px`) | Context menus, dropdown panels, popovers, modals, and floating badges detached from document flow | Inline panels or docked toolbars |
+
+Layout rules that pair with the shadow budget:
+
+- **Single-bar panel headers.** Merge view-level toggles (such as `Edit` / `Preview` /
+  `Wrap`) into the panel's header bar before a `1px` vertical divider and trailing
+  `BrutalIconButton` actions, rather than stacking a second shadowed sub-toolbar
+  underneath.
+- **Full-bleed content panes.** Code gutters, tables, and embedded documents sit
+  flush with the panel edges under the header border; apply reading padding inside
+  prose containers (`.file-document`) rather than wrapping the whole preview body
+  in an outer margin.
+- **Token enforcement.** `frontend/src/brutalShadows.test.ts` rejects arbitrary
+  `shadow-[...]` box-shadow classes; always use the `packages/presentation/tokens.json`
+  scale via Tailwind tokens or `BrutalButton`.
+
 ## Logo standard
 
 Use [`SuzentLogo`](../../../frontend/src/components/SuzentLogo.tsx) for UI placements:

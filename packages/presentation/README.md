@@ -26,6 +26,23 @@ compatibility allows retaining our iOS 17 minimum. See the
 [MarkdownUI project](https://github.com/gonzalezreal/swift-markdown-ui) and
 [Markwon table documentation](https://noties.io/Markwon/docs/v4/ext-tables/).
 
+## Elevation and shadow hierarchy
+
+Desktop (`frontend/`) and native mobile (`apps/ios`, `apps/android`) share a strict
+three-tier shadow budget sourced from `tokens.json`. Neo-brutalist structure is carried
+by `0px` radii, crisp borders, monospace labels, and high-contrast active fills rather
+than ubiquitous drop shadows:
+
+| Tier | Token (`tokens.json`) | Usage |
+| --- | --- | --- |
+| **L0 · Flat chrome (`0px`)** | No shadow | Header and toolbar icon actions (`BrutalIconButton` / `Icon action`), mode toggles (`BrutalButton surface="flat"`), row actions, conversation/project rows, search inputs, and static containers. State is communicated by subtle hover tints and inverted active fills (`black` fill with `white` text in light mode). |
+| **L1 · Primary CTA (`2px`)** | `shadowOffset` (`shadow-brutal-sm`) | Reserved for at most one primary call-to-action per surface (for example an unsaved `Save` action, composer send, or approval confirmation) and interactive pressable cards that translate onto their shadow when clicked. Never place L1 shadows on static non-interactive boxes or rows of utility icons. |
+| **L2 · Floating overlays (`3px` / `4px`)** | `shadowOffsetOverlay` / `shadowOffsetHeavy` | Menus, dropdowns, dialogs, bottom sheets, and detached badges floating above document flow. |
+
+Panel headers stay single-row wherever possible: inline mode toggles sit beside the
+title, separated from trailing borderless icon actions by a `1px` vertical rule, with
+content gutters aligned flush to the panel edge.
+
 ## Mobile component contract
 
 Button color roles are semantic: neutral navigation, disclosure, selection, and
