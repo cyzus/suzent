@@ -72,10 +72,16 @@ import Testing
     #expect(slide <= RegentGeometry.badgeCenter.x - RegentGeometry.badgeHalf - RegentGeometry.crownRight + 1e-9)
 }
 
+@Test func waitingGemPulsesToYellowLikeDesktop() {
+    #expect(regentGemPulse(seconds: 0) == 0)
+    #expect(abs(regentGemPulse(seconds: 0.8) - 1) < 1e-9)
+    #expect(abs(regentGemPulse(seconds: 1.6)) < 1e-9)
+}
+
 @Test func reducedMotionHoldsStillButStillTintsTheGem() {
     let engine = RegentEngine()
     let frame = engine.frame(.waiting, at: 3, reduced: true, badge: false)
     #expect(frame.head == .rest)
     #expect(frame.crownY == 0)
-    #expect(frame.waitingTint == 1)
+    #expect(frame.gemYellow == 1)
 }

@@ -154,6 +154,9 @@ public func regentBlink(seconds: Double) -> Double {
     return 1
 }
 
+/// Desktop's regentGemPulse: the gem eases from plain to brand yellow and back every 1.6s while something waits.
+public func regentGemPulse(seconds: Double) -> Double { 0.5 - 0.5 * cos(wrap(seconds, 1.6) / 1.6 * 2 * .pi) }
+
 /// One drawn frame of the home Regent, in the mark's 24×36 units.
 public struct RegentFrame: Sendable, Equatable {
     public var head = RegentHeadPose.rest
@@ -162,8 +165,8 @@ public struct RegentFrame: Sendable, Equatable {
     public var crownY = 0.0, crownRotation = 0.0, crownSlide = 0.0
     /// 0 at rest, up to about 0.3 as head and crown flatten on a landing.
     public var squash = 0.0
-    /// 0 is the plain gem, 1 the waiting orange.
-    public var waitingTint = 0.0
+    /// How yellow the gem is now: 0 plain, 1 the brand yellow it pulses to while something waits on you.
+    public var gemYellow = 0.0
     public var badgeRotation = 0.0
 
     public init() {}
@@ -223,7 +226,7 @@ public final class RegentEngine {
             lastTime = seconds
             tint = tintTarget
             var frame = RegentFrame()
-            frame.waitingTint = tint
+            frame.gemYellow = tint
             return frame
         }
         let elapsed = min(max(seconds - (lastTime ?? seconds), 0), 0.05)
@@ -243,7 +246,7 @@ public final class RegentEngine {
         frame.crownRotation = tilt.x
         frame.crownSlide = slide.x
         frame.squash = max(0, -squash.x / 60)
-        frame.waitingTint = tint
+        frame.gemYellow = tint * regentGemPulse(seconds: seconds)
         frame.badgeRotation = badge.x * 0.6
         return frame
     }

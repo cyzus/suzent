@@ -115,8 +115,10 @@ struct RegentMark: View {
                 gem.addLine(to: CGPoint(x: 12, y: 9.8))
                 gem.addLine(to: CGPoint(x: 9.6, y: 7.4))
                 gem.closeSubpath()
-                let pulse = waiting && !working && !reduceMotion ? 0.75 + 0.25 * sin(t * 3) : 1
-                crownContext.fill(gem, with: .color((waiting && !working ? Color.orange : eyes).opacity(pulse)))
+                crownContext.fill(gem, with: .color(eyes))
+                if waiting && !working {
+                    crownContext.fill(gem, with: .color(Color.suzentYellow.opacity(reduceMotion ? 1 : regentGemPulse(seconds: t))))
+                }
                 if !waiting && pose.glint > 0 {
                     crownContext.fill(gem, with: .color(Color.suzentYellow.opacity(pose.glint)))
                 }
@@ -166,8 +168,7 @@ struct RegentIdentity: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Regent").suzentFont(14, weight: .semibold)
                 if showStatus {
-                    Text(working ? String(localized: "Regent is working") : waiting > 0 ? String(localized: "Needs your attention") : String(localized: "Across all your projects"))
-                        .suzentFont(PresentationTokens.typeLabel).foregroundStyle(waiting > 0 && !working ? Color.orange : Color.suzentMuted)
+                    RegentStatusLine(working: working, waiting: waiting)
                 }
             }
             if unread > 0 { RegentUnreadBadge(count: unread) }
@@ -188,10 +189,26 @@ struct RegentHero: View {
             RegentStage(activity: RegentActivity(working: working, waiting: waiting > 0, unread: unread > 0),
                         unread: unread, pressed: coronation == true)
             Text("Regent").suzentFont(17, weight: .bold)
-            Text(working ? String(localized: "Regent is working") : waiting > 0 ? String(localized: "Needs your attention") : String(localized: "Across all your projects"))
-                .suzentFont(PresentationTokens.typeLabel).multilineTextAlignment(.center)
-                .foregroundStyle(waiting > 0 && !working ? Color.orange : Color.suzentMuted)
+            RegentStatusLine(working: working, waiting: waiting).multilineTextAlignment(.center)
         }.foregroundStyle(Color.suzentText)
+    }
+}
+
+/// Regent's one-line status. Like desktop's waiting pill, what waits on you is a small yellow square, not coloured text.
+struct RegentStatusLine: View {
+    var working = false
+    var waiting = 0
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if waiting > 0 && !working {
+                Rectangle().fill(Color.suzentYellow).frame(width: 8, height: 8)
+                    .overlay(Rectangle().strokeBorder(Color.black.opacity(0.25), lineWidth: 1))
+                    .accessibilityHidden(true)
+            }
+            Text(working ? String(localized: "Regent is working") : waiting > 0 ? String(localized: "Needs your attention") : String(localized: "Across all your projects"))
+        }
+        .suzentFont(PresentationTokens.typeLabel).foregroundStyle(Color.suzentMuted)
     }
 }
 
@@ -270,7 +287,7 @@ struct RegentStage: View {
         gem.addLine(to: CGPoint(x: 9.6, y: 7.4))
         gem.closeSubpath()
         crown.fill(gem, with: .color(face))
-        if frame.waitingTint > 0 { crown.fill(gem, with: .color(Color.orange.opacity(frame.waitingTint))) }
+        if frame.gemYellow > 0 { crown.fill(gem, with: .color(Color.suzentYellow.opacity(frame.gemYellow))) }
     }
 }
 

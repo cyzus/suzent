@@ -72,10 +72,16 @@ class RegentMotionTest {
         assertTrue(shaken > 1)
     }
 
+    @Test fun waitingGemPulsesToYellowLikeDesktop() {
+        assertEquals(0.0, regentGemPulse(0.0), 1e-9)
+        assertEquals(1.0, regentGemPulse(.8), 1e-9)
+        assertEquals(0.0, regentGemPulse(1.6), 1e-9)
+    }
+
     @Test fun reducedMotionHoldsStillButStillTintsTheGem() {
         val frame = RegentEngine().frame(RegentActivity.WAITING, 3.0, reduced = true, hasBadge = false)
         assertEquals(RegentHeadPose(), frame.head)
         assertEquals(0.0, frame.crownY, 0.0)
-        assertEquals(1.0, frame.waitingTint, 0.0)
+        assertEquals(1.0, frame.gemYellow, 0.0)
     }
 }

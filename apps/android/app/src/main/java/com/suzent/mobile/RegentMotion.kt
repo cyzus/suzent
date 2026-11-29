@@ -129,6 +129,9 @@ fun regentHeadPose(activity: RegentActivity, t: Double): RegentHeadPose = when (
     }
 }
 
+/** Desktop's regentGemPulse: the gem eases from plain to brand yellow and back every 1.6s while something waits. */
+fun regentGemPulse(seconds: Double): Double = .5 - .5 * kotlin.math.cos(wrap(seconds, 1.6) / 1.6 * 2 * PI)
+
 /** Blinks at uneven gaps, closing, holding, then opening a touch past round before settling, with one double blink. */
 fun regentBlink(seconds: Double): Double {
     val local = wrap(seconds, 14.5)
@@ -143,13 +146,13 @@ fun regentBlink(seconds: Double): Double {
 
 /**
  * One drawn frame of the home Regent, in the mark's 24×36 units. [crownY] is the crown's drop relative to its seat
- * (negative is up, in the air); [squash] is 0 at rest and up to about 0.3 on a landing; [waitingTint] runs from the
- * plain gem (0) to the waiting orange (1).
+ * (negative is up, in the air); [squash] is 0 at rest and up to about 0.3 on a landing; [gemYellow] is how yellow
+ * the gem is now, from plain (0) to the brand yellow (1) it pulses to while something waits on you.
  */
 data class RegentFrame(
     val head: RegentHeadPose = RegentHeadPose(), val blink: Double = 1.0,
     val crownY: Double = 0.0, val crownRotation: Double = 0.0, val crownSlide: Double = 0.0,
-    val squash: Double = 0.0, val waitingTint: Double = 0.0, val badgeRotation: Double = 0.0,
+    val squash: Double = 0.0, val gemYellow: Double = 0.0, val badgeRotation: Double = 0.0,
 )
 
 /** Geometry the engine collides against, shared with the views that draw it. */
@@ -210,7 +213,7 @@ class RegentEngine {
         if (reduced) {
             lastTime = seconds
             tint = tintTarget
-            return RegentFrame(waitingTint = tint)
+            return RegentFrame(gemYellow = tint)
         }
         val elapsed = (seconds - (lastTime ?: seconds)).coerceIn(0.0, .05)
         lastTime = seconds
@@ -223,7 +226,7 @@ class RegentEngine {
         }
         tint += (tintTarget - tint) * minOf(1.0, elapsed * 6)
         return RegentFrame(head, regentBlink(seconds), crownY - head.dy, tilt.x, slide.x,
-            maxOf(0.0, -squash.x / 60), tint, badge.x * .6)
+            maxOf(0.0, -squash.x / 60), tint * regentGemPulse(seconds), badge.x * .6)
     }
 
     private fun settle(time: Double) {

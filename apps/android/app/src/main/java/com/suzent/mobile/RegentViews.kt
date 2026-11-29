@@ -154,9 +154,10 @@ fun RegentMark(working: Boolean = false, waiting: Boolean = false, size: Dp = 32
                     moveTo(3f, 5f); quadraticTo(12f, 1.4f, 21f, 5f)
                     lineTo(21f, 8f); quadraticTo(12f, 11.6f, 3f, 8f); close()
                 }, ink, alpha = pose.crownAlpha)
-                val pulse = if (waiting && !working && !reduced) (.75 + .25 * sin(t * 3)).toFloat() else 1f
                 val gem = Path().apply { moveTo(12f, 5f); lineTo(14.4f, 7.4f); lineTo(12f, 9.8f); lineTo(9.6f, 7.4f); close() }
-                drawPath(gem, if (waiting && !working) Color(0xFFF59E0B) else eyes, alpha = pulse * pose.crownAlpha)
+                drawPath(gem, eyes, alpha = pose.crownAlpha)
+                if (waiting && !working) drawPath(gem, glintColor,
+                    alpha = (if (reduced) 1.0 else regentGemPulse(t)).toFloat() * pose.crownAlpha)
                 if (!waiting && pose.glint > 0f) drawPath(gem, glintColor, alpha = pose.glint * pose.crownAlpha)
             }
         }
@@ -170,8 +171,7 @@ fun RegentIdentity(working: Boolean = false, waiting: Int = 0, unread: Int = 0, 
         RegentMark(working, waiting > 0, if (expanded) 44.dp else 24.dp, lastMessageAt, coronation)
         Column(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(stringResource(R.string.regent_name), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-            if (showStatus) Text(stringResource(if (working) R.string.regent_working else if (waiting > 0) R.string.regent_waiting else R.string.regent_scope),
-                fontSize = PresentationTokens.typeLabel.sp, color = if (waiting > 0 && !working) Color(0xFFF59E0B) else MaterialTheme.colorScheme.onSurfaceVariant)
+            if (showStatus) RegentStatusLine(working, waiting)
         }
         if (unread > 0) RegentUnreadBadge(unread)
     }
@@ -204,9 +204,17 @@ fun RegentHero(working: Boolean, waiting: Int, unread: Int, lastMessageAt: Strin
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         RegentStage(RegentActivity.of(working, waiting > 0, unread > 0), unread, pressed = coronation)
         Text(stringResource(R.string.regent_name), fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        RegentStatusLine(working, waiting)
+    }
+}
+
+/** Regent's one-line status. Like desktop's waiting pill, what waits on you is a small yellow square, not coloured text. */
+@Composable
+fun RegentStatusLine(working: Boolean, waiting: Int) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (waiting > 0 && !working) Box(Modifier.size(8.dp).background(suzentYellow()).border(1.dp, Color.Black.copy(alpha = .25f)))
         Text(stringResource(if (working) R.string.regent_working else if (waiting > 0) R.string.regent_waiting else R.string.regent_scope),
-            fontSize = PresentationTokens.typeLabel.sp, textAlign = TextAlign.Center,
-            color = if (waiting > 0 && !working) Color(0xFFF59E0B) else MaterialTheme.colorScheme.onSurfaceVariant)
+            fontSize = PresentationTokens.typeLabel.sp, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -231,10 +239,10 @@ fun RegentStage(activity: RegentActivity, unread: Int, pressed: Boolean, size: D
             while (true) withFrameNanos { now -> frame = engine.frame(latestActivity, now / 1_000_000_000.0, false, latestBadge) }
         }
     }
-    val shown = if (reduced) RegentFrame(waitingTint = if (activity == RegentActivity.WAITING) 1.0 else 0.0) else frame
+    val shown = if (reduced) RegentFrame(gemYellow = if (activity == RegentActivity.WAITING) 1.0 else 0.0) else frame
     val ink = MaterialTheme.colorScheme.onSurface
     val face = MaterialTheme.colorScheme.background
-    val waiting = Color(0xFFF59E0B)
+    val yellow = suzentYellow()
     // Margins round the 24×36 mark leave room for nods, a sliding crown and the badge without clipping.
     val unit = size / 24
     Box(Modifier.size(unit * (24 + REGENT_MARGIN * 2), unit * 40)) {
@@ -270,7 +278,7 @@ fun RegentStage(activity: RegentActivity, unread: Int, pressed: Boolean, size: D
                     }, ink)
                     val gem = Path().apply { moveTo(12f, 5f); lineTo(14.4f, 7.4f); lineTo(12f, 9.8f); lineTo(9.6f, 7.4f); close() }
                     drawPath(gem, face)
-                    if (shown.waitingTint > 0) drawPath(gem, waiting, alpha = shown.waitingTint.toFloat())
+                    if (shown.gemYellow > 0) drawPath(gem, yellow, alpha = shown.gemYellow.toFloat())
                 }
             } }
         }
