@@ -1102,8 +1102,14 @@ struct ContentView: View {
                         }
                         if hasLiveMessage {
                             VStack(alignment: .leading, spacing: 10) {
-                                ActivityTurn(parts: chat.isRegent ? regentDisplayParts(model.liveParts, live: model.streaming) : model.liveParts,
-                                             live: model.streaming, regent: chat.isRegent)
+                                // The live turn wears the saved reply's layout, so finishing never shifts or rewraps it.
+                                if chat.isRegent {
+                                    RegentReplyRow {
+                                        ActivityTurn(parts: regentDisplayParts(model.liveParts, live: model.streaming), live: model.streaming, regent: true)
+                                    }
+                                } else {
+                                    ActivityTurn(parts: model.liveParts, live: model.streaming, regent: false)
+                                }
                             }
                             .environment(\.railScope, railScope(chatId: chat.id, messageKey: "live\(streamGeneration)"))
                         }
