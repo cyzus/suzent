@@ -617,6 +617,53 @@ def test_discover_codex_skips_attached_threads_and_settings_applied_tail(tmp_pat
     assert [it["session_id"] for it in found] == ["parent-01"]
     assert found[0]["updated_at"] == "2026-11-28T23:53:32Z"
 
+    # Even if an older January rollout has a newer filesystem st_mtime from
+    # `thread_settings_applied`, `limit=1` still returns the November session.
+    import os
+
+    older_file = codex_dir / "rollout-older-03.jsonl"
+    older_file.write_text(
+        "\n".join(
+            [
+                json.dumps(
+                    {
+                        "timestamp": "2026-01-10T10:00:00Z",
+                        "type": "session_meta",
+                        "payload": {"id": "older-03", "cwd": "D:\\workspace\\suzent"},
+                    }
+                ),
+                json.dumps(
+                    {
+                        "timestamp": "2026-01-10T10:01:00Z",
+                        "type": "response_item",
+                        "payload": {
+                            "type": "message",
+                            "role": "user",
+                            "content": [
+                                {"type": "input_text", "text": "Old January task"}
+                            ],
+                        },
+                    }
+                ),
+                json.dumps(
+                    {
+                        "timestamp": "2026-11-29T05:00:00Z",
+                        "type": "event_msg",
+                        "payload": {"type": "thread_settings_applied"},
+                    }
+                ),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    os.utime(older_file, (1893456000, 1893456000))
+
+    top_one = discover_local_agent_sessions(
+        "codex", "D:\\workspace\\suzent", limit=1, home=tmp_path
+    )
+    assert [it["session_id"] for it in top_one] == ["parent-01"]
+
 
 @pytest.mark.asyncio
 async def test_adopt_acp_session_preserves_timestamp_and_deduplicates_concurrent_adopts(

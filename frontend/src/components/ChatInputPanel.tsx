@@ -947,7 +947,7 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
 
         {/* Outside the editor's box: its placeholder and ghost overlays cover
             that box with `absolute inset-0` and would paint over the bar. */}
-        {!isAcpRuntime && <VoiceBar voice={voice} />}
+        {(voice.active || !isAcpRuntime) && <VoiceBar voice={voice} />}
         <div className="relative">
           {!input && !ghost && configReady && streamingForCurrentChat && (
             <div
