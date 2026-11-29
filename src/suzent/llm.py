@@ -174,7 +174,7 @@ def _model_supports_response_schema(model: Optional[str]) -> bool:
     except Exception:
         return True
 
-    return True if caps is None else caps.supports_response_schema
+    return True if (caps is None or caps.is_stub) else caps.supports_response_schema
 
 
 def _model_supports_reasoning(model: Optional[str]) -> bool:
