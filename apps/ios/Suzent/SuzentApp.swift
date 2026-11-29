@@ -1137,12 +1137,9 @@ struct ContentView: View {
             toastHost(conversationVisible)
             composer(chat).readingWidth()
         }.frame(width: viewport.size.width, height: viewport.size.height)
-            .offset(y: attachmentsExpanded ? -200 : 0)
-        if !chat.isRegent { AttachmentPanel(model: model, expanded: $attachmentsExpanded)
-            .frame(height: 200).offset(y: attachmentsExpanded ? 0 : 200)
-            .allowsHitTesting(attachmentsExpanded).accessibilityHidden(!attachmentsExpanded) }
+        // A sheet like the chat info: it covers the conversation instead of pushing it up.
+        if !chat.isRegent { AttachmentPanel(model: model, expanded: $attachmentsExpanded) }
         }.clipped()
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: attachmentsExpanded)
         }.onChange(of: composing) { _, focused in if focused { attachmentsExpanded = false } }
             .onChange(of: chat.id) { _, _ in
                 attachmentsExpanded = false

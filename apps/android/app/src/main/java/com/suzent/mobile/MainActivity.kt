@@ -19,8 +19,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.gestures.scrollBy
@@ -1043,7 +1041,6 @@ private fun ColumnScope.Conversation(model: MobileModel) {
     val historyAlpha = animateFloatAsState(if (loadingHistory) 0f else 1f,
         animationSpec = tween(160, easing = FastOutSlowInEasing), label = "history reveal")
     LaunchedEffect(keyboardVisible) { if (keyboardVisible) attachmentsExpanded = false }
-    androidx.activity.compose.BackHandler(enabled = attachmentsExpanded) { attachmentsExpanded = false }
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -1100,9 +1097,6 @@ private fun ColumnScope.Conversation(model: MobileModel) {
             following = true; settleUntil = System.nanoTime() + 1_500_000_000L; toEnd()
         }
     }
-    val trayHeight by androidx.compose.animation.core.animateDpAsState(
-        targetValue = if (attachmentsExpanded) 200.dp else 0.dp,
-        animationSpec = androidx.compose.animation.core.tween(220), label = "attachment tray")
     if (chat.isRegent) {
         val sessions = model.chats.filter { it.parentChatId == chat.id }.take(5)
         var sessionsExpanded by remember(chat.id) { mutableStateOf(false) }
@@ -1127,7 +1121,7 @@ private fun ColumnScope.Conversation(model: MobileModel) {
     RailSheet(railSheet)
     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
     val viewportHeight = maxHeight
-    Column(Modifier.fillMaxWidth().requiredHeight(viewportHeight).offset(y = -trayHeight)) {
+    Column(Modifier.fillMaxWidth().requiredHeight(viewportHeight)) {
     val messages = remember(savedMessages, chat.isRegent, model.liveParts) { if (chat.isRegent) regentMessages(savedMessages, model.liveParts) else savedMessages }
     val live = model.streaming || model.liveParts.isNotEmpty()
     lastItem = (if (chat.id.isEmpty()) 1 else 0) + (if (chat.isRegent && messages.isEmpty() && !model.streaming) 1 else 0) +
@@ -1143,14 +1137,8 @@ private fun ColumnScope.Conversation(model: MobileModel) {
     LaunchedEffect(model.liveParts, messages.size) { if (following && chat.id.isNotEmpty()) toEnd() }
     LazyColumn(Modifier.weight(1f).fillMaxWidth().graphicsLayer {
         alpha = if (loadingHistory) 1f else historyAlpha.value
-    }.pointerInput(attachmentsExpanded) {
-        if (attachmentsExpanded) awaitEachGesture {
-            // Observe before selectable text and message controls consume the touch.
-            awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-            attachmentsExpanded = false
-        }
     }.pointerInput(Unit) {
-        detectTapGestures(onTap = { attachmentsExpanded = false; keyboard?.hide(); focus.clearFocus() })
+        detectTapGestures(onTap = { keyboard?.hide(); focus.clearFocus() })
     }, state = scroll, contentPadding = PaddingValues(16.dp),
         // Short conversations sit at the bottom, as they did when the list was reversed.
         verticalArrangement = Arrangement.spacedBy(PresentationTokens.spaceLarge.dp, if (chat.id.isEmpty()) Alignment.Top else Alignment.Bottom)) {
@@ -1256,11 +1244,8 @@ private fun ColumnScope.Conversation(model: MobileModel) {
     }
     }
     }
-    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(trayHeight).clipToBounds()) {
-        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().requiredHeight(200.dp)) {
-            if (!chat.isRegent) AttachmentPanel(model, close = { attachmentsExpanded = false })
-        }
-    }
+    // A bottom sheet like the chat info: it covers the conversation instead of pushing it up.
+    if (!chat.isRegent) AttachmentPanel(model, open = attachmentsExpanded, close = { attachmentsExpanded = false })
     }
     LaunchedEffect(modelsExpanded) {
         if (modelsExpanded) model.loadModelCatalog()

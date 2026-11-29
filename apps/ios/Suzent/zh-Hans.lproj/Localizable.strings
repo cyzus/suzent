@@ -471,3 +471,4 @@
 "Context shown to the agent · %d KB" = "发给 agent 的背景信息 · %d KB";
 "Continued from %@" = "延续自「%@」";
 "Continued from another conversation" = "延续自另一个对话";
+"Add attachment" = "添加附件";

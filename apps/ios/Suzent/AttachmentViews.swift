@@ -110,27 +110,38 @@ struct CameraPicker: UIViewControllerRepresentable {
     }
 }
 
+/// The + sheet. The pickers hang off this always-present view, not the sheet: a picker can only open once the
+/// sheet has finished closing, so the choice waits in `pending` until then.
 struct AttachmentPanel: View {
     var model: MobileModel
     @Binding var expanded: Bool
     private enum Source { case camera, photos, files }
+    @State private var pending: Source?
     @State private var showCamera = false
     @State private var showPhotos = false
     @State private var showFiles = false
     @State private var photoItems: [PhotosPickerItem] = []
 
     var body: some View {
-        VStack(spacing: 0) {
-            // A soft tray in the composer's style: a thin top line and rounded tiles rather than heavy boxes.
-            Rectangle().fill(Color.suzentLine).frame(height: 1)
+        Color.clear.frame(width: 0, height: 0).accessibilityHidden(true)
+        .sheet(isPresented: $expanded, onDismiss: openPending) {
+            VStack(alignment: .leading, spacing: PresentationTokens.spaceMedium) {
+                Text("Add attachment").suzentFont(PresentationTokens.typeSection, weight: .bold)
                 HStack(alignment: .top, spacing: 12) {
                     attachmentOption("Photos and videos", icon: "photo", source: .photos)
                     if UIImagePickerController.isSourceTypeAvailable(.camera) {
                         attachmentOption("Camera", icon: "camera", source: .camera)
                     }
                     attachmentOption("Files", icon: "doc", source: .files)
-                }.padding(.horizontal, 20).frame(maxHeight: .infinity)
-        }.background(Color.suzentSurface).clipped()
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(PresentationTokens.spacePage).padding(.top, PresentationTokens.spaceSmall)
+            .presentationDetents([.height(210)])
+            .presentationDragIndicator(.visible)
+            .presentationCornerRadius(PresentationTokens.radiusSheet)
+            .presentationBackground(Color.suzentSurface)
+        }
         .photosPicker(isPresented: $showPhotos, selection: $photoItems,
                       maxSelectionCount: max(1, maxAttachments - model.attachments.count),
                       matching: .any(of: [.images, .videos]))
@@ -151,14 +162,20 @@ struct AttachmentPanel: View {
         }
     }
 
+    private func openPending() {
+        switch pending {
+        case .camera: showCamera = true
+        case .photos: showPhotos = true
+        case .files: showFiles = true
+        case nil: break
+        }
+        pending = nil
+    }
+
     private func attachmentOption(_ label: LocalizedStringKey, icon: String, source: Source) -> some View {
         Button {
+            pending = source
             expanded = false
-            switch source {
-            case .camera: showCamera = true
-            case .photos: showPhotos = true
-            case .files: showFiles = true
-            }
         } label: {
             VStack(spacing: 8) {
                 let tile = RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -171,7 +188,6 @@ struct AttachmentPanel: View {
         .buttonStyle(.plain).foregroundStyle(Color.suzentText)
         .frame(maxWidth: .infinity)
     }
-
 }
 
 struct AttachmentChip: View {

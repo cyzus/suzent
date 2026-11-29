@@ -39,7 +39,7 @@ import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AttachmentPanel(model: MobileModel, close: () -> Unit) {
+fun AttachmentPanel(model: MobileModel, open: Boolean, close: () -> Unit) {
     val context = LocalContext.current
     // Survives the activity being recreated while the camera app is in front.
     var capturePath by rememberSaveable { mutableStateOf<String?>(null) }
@@ -72,19 +72,24 @@ fun AttachmentPanel(model: MobileModel, close: () -> Unit) {
         else { pendingCamera = extension; permission.launch(Manifest.permission.CAMERA) }
     }
 
-    // A soft tray in the composer's style: a thin top line and rounded tiles rather than heavy boxes.
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
-        HorizontalDivider(thickness = 1.dp, color = suzentLine)
-        Row(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 20.dp, vertical = 20.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            AttachmentOption(R.drawable.ic_attach_media, stringResource(R.string.attach_media), Modifier.weight(1f)) {
-                close(); media.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
-            }
-            AttachmentOption(R.drawable.ic_attach_camera, stringResource(R.string.attach_camera), Modifier.weight(1f)) {
-                close(); camera("jpg")
-            }
-            AttachmentOption(R.drawable.ic_attach_file, stringResource(R.string.attach_file), Modifier.weight(1f)) {
-                close(); documents.launch(arrayOf("*/*"))
+    // The pickers stay registered here, outside the sheet, so closing the sheet as a picker opens never drops
+    // the picker's result.
+    if (open) ModalBottomSheet(onDismissRequest = close, shape = suzentSheetShape(),
+        containerColor = MaterialTheme.colorScheme.surface) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = PresentationTokens.spacePage.dp).padding(bottom = PresentationTokens.spaceLarge.dp),
+            verticalArrangement = Arrangement.spacedBy(PresentationTokens.spaceMedium.dp)) {
+            Text(stringResource(R.string.attach_title), fontSize = PresentationTokens.typeSection.sp,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                AttachmentOption(R.drawable.ic_attach_media, stringResource(R.string.attach_media), Modifier.weight(1f)) {
+                    close(); media.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+                }
+                AttachmentOption(R.drawable.ic_attach_camera, stringResource(R.string.attach_camera), Modifier.weight(1f)) {
+                    close(); camera("jpg")
+                }
+                AttachmentOption(R.drawable.ic_attach_file, stringResource(R.string.attach_file), Modifier.weight(1f)) {
+                    close(); documents.launch(arrayOf("*/*"))
+                }
             }
         }
     }
