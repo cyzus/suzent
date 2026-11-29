@@ -277,8 +277,9 @@ describe('composer with voice mode', () => {
     expect(html).toContain('Auto review');
     expect(html).toContain('6.2 Astra');
 
-    // Even on an ACP draft before acp_config_options arrive, Suzent's native
-    // permissionMode selector must not collide at bottom-left.
+    // When an ACP agent advertises no mode option of its own, Suzent's native
+    // permissionMode fallback stays accessible so ACPPermissionBroker can still
+    // be switched between human review and auto-approve.
     const draftHtml = renderToStaticMarkup(
       <ChatInputPanel
         currentChatId={null}
@@ -304,6 +305,6 @@ describe('composer with voice mode', () => {
         voice={makeVoice('idle')}
       />
     );
-    expect(draftHtml).not.toContain('chatWindow.permissionModeInputLabels');
+    expect(draftHtml).toContain('chatWindow.permissionModeInputLabels');
   });
 });

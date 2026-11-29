@@ -1307,35 +1307,31 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
       <div
         className={`flex flex-wrap items-center gap-x-4 gap-y-1 px-3 pt-0.5 ${isFocal ? 'justify-end' : 'justify-between'}`}
       >
-        {isAcpRuntime ? (
-          acpPrimaryModeOption ? (
-            <div title={acpPrimaryModeOption.description || acpPrimaryModeOption.name}>
-              <BrutalSelect
-                value={acpPrimaryModeOption.currentValue}
-                onChange={(nextVal) =>
-                  handleAcpConfigOptionChange(
-                    acpPrimaryModeOption.id,
-                    acpPrimaryModeOption.currentValue,
-                    nextVal
-                  )
-                }
-                options={acpPrimaryModeOption.options.map((choice) => ({
-                  value: choice.value,
-                  label: choice.name || choice.value,
-                  hint: choice.description || undefined,
-                }))}
-                dropUp={true}
-                hideChevron={true}
-                variant="ghost"
-                disabled={!configReady || streamingForCurrentChat || !currentChatId}
-                className="inline-block w-auto"
-                buttonClassName={FOOTER_SELECT_BUTTON_CLASS}
-                dropdownClassName="min-w-[200px] max-w-[280px] border-2 shadow-brutal-overlay [&_button]:px-2.5 [&_button]:py-1 [&_button]:text-xs [&_button]:font-semibold [&_button]:normal-case [&_button]:border-b [&_button:last-child]:border-b-0"
-              />
-            </div>
-          ) : (
-            <div />
-          )
+        {isAcpRuntime && acpPrimaryModeOption ? (
+          <div title={acpPrimaryModeOption.description || acpPrimaryModeOption.name}>
+            <BrutalSelect
+              value={acpPrimaryModeOption.currentValue}
+              onChange={(nextVal) =>
+                handleAcpConfigOptionChange(
+                  acpPrimaryModeOption.id,
+                  acpPrimaryModeOption.currentValue,
+                  nextVal
+                )
+              }
+              options={acpPrimaryModeOption.options.map((choice) => ({
+                value: choice.value,
+                label: choice.name || choice.value,
+                hint: choice.description || undefined,
+              }))}
+              dropUp={true}
+              hideChevron={true}
+              variant="ghost"
+              disabled={!configReady || streamingForCurrentChat || !currentChatId}
+              className="inline-block w-auto"
+              buttonClassName={FOOTER_SELECT_BUTTON_CLASS}
+              dropdownClassName="min-w-[200px] max-w-[280px] border-2 shadow-brutal-overlay [&_button]:px-2.5 [&_button]:py-1 [&_button]:text-xs [&_button]:font-semibold [&_button]:normal-case [&_button]:border-b [&_button:last-child]:border-b-0"
+            />
+          </div>
         ) : (
           !isFocal && (
             <div title={t(`chatWindow.permissionModeDescriptions.${permissionMode}`)}>

@@ -603,11 +603,8 @@ def _discover_codex_sessions(
     files.sort(key=lambda item: item[0], reverse=True)
     results: list[dict[str, Any]] = []
     seen_ids: set[str] = set()
-    scan_cap = max(limit * 8, 120)
 
     for mtime, fpath in files:
-        if len(results) >= scan_cap:
-            break
         session_id = ""
         session_cwd = ""
         updated_iso = ""
