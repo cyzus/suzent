@@ -1072,6 +1072,20 @@ struct ContentView: View {
                         let messages = chat.isRegent ? regentMessages(savedMessages, liveParts: model.liveParts) : savedMessages
                         if loadingHistory { HistoryLoadingIndicator() }
                         if !loadingHistory && chat.isRegent && messages.isEmpty && !model.streaming { RegentGreeting() }
+                        if let source = chat.forkedFromChatId {
+                            // Desktop's "Continued from" marker: this conversation was branched from another one.
+                            Button {
+                                var origin = Chat(id: source, title: chat.forkedFromChatTitle ?? "")
+                                if let listed = model.chats.first(where: { $0.id == source }) { origin = listed }
+                                Task { await model.open(origin) }
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "arrow.triangle.branch").font(.system(size: 12))
+                                    Text((chat.forkedFromChatTitle ?? "").isEmpty ? String(localized: "Continued from another conversation")
+                                         : String(format: String(localized: "Continued from %@"), chat.forkedFromChatTitle ?? "")).lineLimit(1)
+                                }.suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted).frame(minHeight: 36)
+                            }.buttonStyle(.plain)
+                        }
                         let hasLiveMessage = model.streaming || !model.liveParts.isEmpty
                         let idle = !model.busy && !hasLiveMessage && chat.isRunning != true
                         let lastUser = (chat.messages ?? []).lastIndex { $0.role == "user" }
@@ -1200,7 +1214,7 @@ struct ContentView: View {
                     composing = false; showModelPicker = true
                 } label: {
                     HStack(spacing: 6) {
-                        Text(model.selectedModel ?? chat.model ?? String(localized: "Desktop model")).lineLimit(1).truncationMode(.middle)
+                        Text(model.selectedModel ?? chat.model ?? chat.acpAgent ?? String(localized: "Desktop model")).lineLimit(1).truncationMode(.middle)
                         Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
                     }.suzentFont(PresentationTokens.typeLabel, weight: .medium).foregroundStyle(Color.suzentMuted).frame(minHeight: 44)
                 }.buttonStyle(.plain)

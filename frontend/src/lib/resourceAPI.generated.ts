@@ -17,6 +17,10 @@ export interface WireApiChat {
   platform?: string | null;
   unreadCount?: number | null;
   parentChatId?: string | null;
+  runtime?: string | null;
+  acpAgentName?: string | null;
+  forkedFromChatId?: string | null;
+  forkedFromChatTitle?: string | null;
   regent?: Record<string, unknown> | null;
   config?: Record<string, unknown> | null;
   [key: string]: unknown;

@@ -24,6 +24,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -109,8 +110,8 @@ fun ActivityTurn(parts: List<MessagePart>, live: Boolean = false, regent: Boolea
     LaunchedEffect(live) { if (!live) expanded = false }
     val start = activityFinalStart(parts)
     // Regent's bubbles and surfaces stay visible when the work above them folds away.
-    val work = parts.take(start).filterNot { it.regentBubble || it.type == "a2ui" }
-    val persistent = parts.take(start).filter { it.regentBubble || it.type == "a2ui" }
+    val work = parts.take(start).filterNot { it.regentBubble || it.type == "a2ui" || it.type == "incoming-message" }
+    val persistent = parts.take(start).filter { it.regentBubble || it.type == "a2ui" || it.type == "incoming-message" }
     val pending = work.any { it.state == "approval-requested" && it.output.isEmpty() }
     val placement = botPlacement(parts, live, !compact, regent)
     val showDisclosure = !live && work.isNotEmpty()
@@ -309,8 +310,7 @@ fun ToolActivityBlock(part: MessagePart, live: Boolean, last: Boolean = true, cu
                 Column(Modifier.fillMaxWidth().padding(start = 8.dp, top = 8.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (loadingDetail) Text(stringResource(R.string.activity_loading_full), fontSize = PresentationTokens.typeMeta.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     else if (part.truncated && detail?.truncated != false) Text(stringResource(R.string.activity_partial), fontSize = PresentationTokens.typeMeta.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    ActivityDetailView(R.string.activity_input, activityDetail(args), true)
-                    ActivityDetailView(R.string.activity_output, activityDetail(output, true), true)
+                    if (part.type == "tool") ToolPreviewView(remember(part.toolName, args, output) { toolPreview(part.toolName, args, output) }, args, output)
                     ActivityDetailView(R.string.reasoning, part.text, false)
                 }
             }
@@ -334,6 +334,87 @@ private fun ActivityDetailView(label: Int, value: String, code: Boolean) {
             else MarkdownText(visible, textSize = PresentationTokens.typeLabel.toFloat())
         }
         if (value.length > 12000 && !showAll) SuzentTextButton(onClick = { showAll = true }) { Text(stringResource(R.string.activity_full_details), fontSize = PresentationTokens.typeLabel.sp) }
+    }
+}
+
+@Composable
+private fun ToolSectionLabel(label: Int, copy: String) {
+    val clipboard = LocalClipboardManager.current
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(stringResource(label).uppercase(), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+        if (copy.isNotEmpty()) SuzentTextButton(onClick = { clipboard.setText(AnnotatedString(copy)) }, contentPadding = PaddingValues(0.dp)) { Text(stringResource(R.string.activity_copy_details), fontSize = 10.sp) }
+    }
+}
+
+@Composable
+private fun toolStatusText(status: ToolStatus): String = when (status) {
+    is ToolStatus.Exit -> stringResource(R.string.tool_status_exit, status.code)
+    is ToolStatus.Lines -> stringResource(R.string.tool_status_lines, status.start, status.end, status.total)
+    is ToolStatus.Matches -> if (status.files != null) stringResource(R.string.tool_status_matches_files, status.count, status.files) else stringResource(R.string.tool_status_matches, status.count)
+    is ToolStatus.Results -> stringResource(R.string.tool_status_results, status.count)
+    is ToolStatus.FileChange -> if (status.created) stringResource(R.string.tool_status_created, status.added) else stringResource(R.string.tool_status_changed, status.added, status.removed)
+    is ToolStatus.Agent -> status.status.replace('_', ' ')
+    is ToolStatus.Error -> status.code.replace('_', ' ').lowercase()
+}
+
+/** A tool's input and result in the shape the call has: a command, a diff, a list of matches or links, or plain text. */
+@Composable
+private fun ToolPreviewView(preview: ToolPreview, rawArgs: String, rawOutput: String) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val danger = MaterialTheme.colorScheme.error
+    val mono = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.onSurface.copy(alpha = .05f)).padding(8.dp)
+    preview.input?.let { input ->
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            ToolSectionLabel(R.string.activity_input, rawArgs)
+            if (input.main.isNotEmpty()) {
+                if (input.code) Box(mono.heightIn(max = 160.dp).verticalScroll(rememberScrollState())) {
+                    SelectionContainer { Text(input.main, fontSize = PresentationTokens.typeMeta.sp, lineHeight = 17.sp, fontFamily = FontFamily.Monospace) }
+                } else SelectionContainer { Text(input.main, fontSize = PresentationTokens.typeLabel.sp, fontWeight = FontWeight.Medium, maxLines = 4, overflow = TextOverflow.Ellipsis) }
+            }
+            input.fields.forEach { (label, value) ->
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(label, fontSize = PresentationTokens.typeMeta.sp, color = muted, modifier = Modifier.width(84.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(value, fontSize = PresentationTokens.typeMeta.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                }
+            }
+        }
+    }
+    if (preview.status == null && preview.body == null) return
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        ToolSectionLabel(R.string.activity_output, rawOutput)
+        preview.status?.let { Text(toolStatusText(it), fontSize = PresentationTokens.typeMeta.sp, fontFamily = FontFamily.Monospace, color = if (preview.failed) danger else muted) }
+        when (val body = preview.body) {
+            is ToolBody.Code -> Box(mono.heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
+                SelectionContainer { Text(body.text.take(12000), fontSize = PresentationTokens.typeMeta.sp, lineHeight = 17.sp, fontFamily = FontFamily.Monospace,
+                    color = if (preview.failed) danger else Color.Unspecified, modifier = Modifier.horizontalScroll(rememberScrollState())) }
+            }
+            is ToolBody.Prose -> Box(Modifier.fillMaxWidth().heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
+                MarkdownText(body.text.take(12000), textSize = PresentationTokens.typeLabel.toFloat())
+            }
+            is ToolBody.Diff -> Column(Modifier.fillMaxWidth().heightIn(max = 260.dp).verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState())) {
+                body.lines.forEach { line ->
+                    val tint = when (line.kind) { '+' -> Color(0xFF2E7D32); '-' -> danger; else -> Color.Transparent }
+                    Text("${line.kind} ${line.text}", fontSize = PresentationTokens.typeMeta.sp, lineHeight = 17.sp, fontFamily = FontFamily.Monospace,
+                        color = if (line.kind == ' ') muted else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.background(tint.copy(alpha = if (line.kind == ' ') 0f else .14f)).padding(horizontal = 4.dp))
+                }
+                if (body.more > 0) Text(stringResource(R.string.tool_more, body.more), fontSize = PresentationTokens.typeMeta.sp, color = muted)
+            }
+            is ToolBody.Items -> {
+                val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    body.items.forEach { item ->
+                        Column(Modifier.fillMaxWidth().then(if (item.url.startsWith("http")) Modifier.clickable { runCatching { uriHandler.openUri(item.url) } } else Modifier)) {
+                            Text(item.title, fontSize = PresentationTokens.typeMeta.sp, fontFamily = if (item.url.isEmpty()) FontFamily.Monospace else FontFamily.Default,
+                                color = if (item.url.isNotEmpty()) suzentLink else MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            if (item.detail.isNotEmpty()) Text(item.detail, fontSize = PresentationTokens.typeMeta.sp, color = muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    if (body.more > 0) Text(stringResource(R.string.tool_more, body.more), fontSize = PresentationTokens.typeMeta.sp, color = muted)
+                }
+            }
+            null -> {}
+        }
     }
 }
 
