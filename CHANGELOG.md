@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Opening Suzent from an editor over ACP, starting `suzent agent chat`, or a phone voice call that sends nothing no longer leaves an empty chat.
 - Sidebar projects stay in alphabetical order with live status marks on collapsed project headers, live auto-title and prompt updates, and accurate background unread counts.
 - Keep expanded subagent sessions grouped beneath their parent chat in the sidebar with single-line inline toggles and tree-elbow connectors.
+- Prefer the active chat model in visual analysis via pydantic-ai and inherit canonical capabilities for unregistered third-party relay models.
 - A voice call that never sends anything to Suzent no longer leaves an empty chat in the chat list.
 - The web UI now uses the desktop app's layout: one sidebar whose chat list switches to the settings list, with the connected host shown under the sidebar and troubleshooting pages that still open when the host is down.
 - Fix the web console failing to open voice, wake-word and browser preview sockets when the page address has a #/ route.
