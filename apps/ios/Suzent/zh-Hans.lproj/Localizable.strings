@@ -457,3 +457,15 @@
 "Play with Suzent" = "逗逗 Suzent";
 "Loading the full output…" = "正在加载完整结果…";
 "Shortened on the phone; the desktop has the full output." = "手机上显示的是节选，完整结果在桌面端。";
+"exit %d" = "退出码 %d";
+"Lines %d–%d of %d" = "第 %d–%d 行，共 %d 行";
+"%d matches in %d files" = "%2$d 个文件中 %1$d 处匹配";
+"%d matches" = "%d 处匹配";
+"%d results" = "%d 条结果";
+"New file · +%d" = "新文件 · +%d";
+"%d more" = "还有 %d 项";
+"Sent by %@" = "由 %@ 发送";
+"Sent by %@ via %@" = "由 %1$@ 通过 %2$@ 发送";
+"Context shown to the agent · %d KB" = "发给 agent 的背景信息 · %d KB";
+"Continued from %@" = "延续自「%@」";
+"Continued from another conversation" = "延续自另一个对话";

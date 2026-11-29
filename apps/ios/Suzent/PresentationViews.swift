@@ -181,6 +181,10 @@ struct MessageView: View {
             HStack {
                 Spacer(minLength: 40)
                 VStack(alignment: .trailing, spacing: PresentationTokens.spaceSmall) {
+                    if let sender = message.sentBy {
+                        Text(message.sentVia.map { String(format: String(localized: "Sent by %@ via %@"), sender, $0) } ?? String(format: String(localized: "Sent by %@"), sender))
+                            .suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted).lineLimit(1)
+                    }
                     let media = message.files.compactMap { $0.media }
                     if !media.isEmpty { MediaGallery(items: media) }
                     ForEach(Array(message.files.filter { $0.media == nil }.enumerated()), id: \.offset) { _, file in
@@ -195,6 +199,7 @@ struct MessageView: View {
                             .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: PresentationTokens.radiusBubble, style: .continuous))
                             .contextMenu { menuItems }
                     }
+                    if let context = message.context { PromptContextView(context: context) }
                 }
                 .frame(maxWidth: 320, alignment: .trailing)
             }
@@ -409,6 +414,44 @@ private struct TriggerDetails: View {
 
 /// What started a turn without the user: another chat's message, a scheduled task, goal mode
 /// or a background result. One quiet line; repeats that got no reply arrive merged.
+/// The background an ACP client or chat app gave the agent with this prompt, kept out of the bubble like on desktop.
+private struct PromptContextView: View {
+    let context: String
+    @State private var open = false
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 4) {
+            Button { open.toggle() } label: {
+                HStack(spacing: 4) {
+                    Text(String(format: String(localized: "Context shown to the agent · %d KB"), (context.utf8.count + 1023) / 1024))
+                    Image(systemName: "chevron.right").font(.system(size: 9)).rotationEffect(.degrees(open ? 90 : 0))
+                }.suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted)
+            }.buttonStyle(.plain)
+            if open {
+                ScrollView { Text(context).suzentFont(PresentationTokens.typeMeta, design: .monospaced).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
+                    .frame(maxHeight: 240).padding(8).background(Color.suzentText.opacity(0.05))
+            }
+        }
+    }
+}
+
+/// A message another agent sent while this turn was running: Regent's relays read as the person's request, the rest as triggers.
+struct IncomingMessageRow: View {
+    let text: String
+    let citationSources: [CitationSource]
+    var body: some View {
+        if let relayed = regentRequestText(text) {
+            VStack(alignment: .trailing, spacing: 4) {
+                Text(String(format: String(localized: "Sent by %@"), regentName)).suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted)
+                Text(relayed).suzentFont(PresentationTokens.typeChat).foregroundStyle(Color.black)
+                    .padding(.horizontal, 16).padding(.vertical, 10)
+                    .background(Color.suzentYellow.opacity(0.85), in: RoundedRectangle(cornerRadius: PresentationTokens.radiusBubble, style: .continuous))
+            }.frame(maxWidth: .infinity, alignment: .trailing)
+        } else {
+            TriggerRowView(entries: [TriggerEntry(trigger: parseTrigger(text), timestamp: nil)], citationSources: citationSources)
+        }
+    }
+}
+
 private struct TriggerRowView: View {
     let entries: [TriggerEntry]
     let citationSources: [CitationSource]
@@ -1027,6 +1070,7 @@ struct ActivityContent: View {
                         bubble.contentShape(.contextMenuPreview, shape).contextMenu { bubbleMenu }
                     } else { bubble }
                 }
+                else if chunk.first?.type == "incoming-message" { IncomingMessageRow(text: chunk.first?.text ?? "", citationSources: citationSources) }
                 else if chunk.first?.type == "a2ui", let surface = chunk.first?.surface {
                     SurfaceView(surface: surface, interactive: surfaceHandler?.interactive(surface) ?? false) { action, context in
                         await surfaceHandler?.act(surface, action, context) ?? false

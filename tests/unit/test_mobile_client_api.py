@@ -428,6 +428,7 @@ def test_transcript_excludes_backend_configuration(setup_client, monkeypatch):
         "projectName",
         "platform",
         "parentChatId",
+        "runtime",
         "model",
         "models",
     }
@@ -506,6 +507,7 @@ def test_transcript_reports_current_run_without_loading_runtime(
             "projectName": "Shared",
             "platform": None,
             "parentChatId": None,
+            "runtime": runtime,
             "model": "test/other" if runtime == "native" else None,
             "models": ["test/model", "test/other"] if runtime == "native" else [],
         }
@@ -2433,3 +2435,35 @@ def test_tool_detail_returns_the_whole_call_for_shared_chats(
     }
     assert client.get("/mobile/client/chats/shared/tools/missing").status_code == 404
     assert client.get("/mobile/client/chats/private/tools/call-1").status_code == 403
+
+
+def test_detail_names_the_external_agent_and_a_permitted_fork_source(
+    setup_client: tuple[TestClient, PairingStore],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client, store = setup_client
+    from suzent.api.resources import get_database
+
+    get_database().get_chat("shared").config = {
+        "runtime": "acp",
+        "acp_agent_id": "codex",
+        "acp_agent_name": "Codex",
+        "forked_from_chat_id": "private",
+        "forked_from_chat_title": "Secret plan",
+    }
+
+    async def detail(chat_id, *, include_runtime=True):
+        return {"id": chat_id, "title": chat_id, "messages": []}
+
+    monkeypatch.setattr("suzent.routes.chat_routes.load_chat_payload", detail)
+    result = grant(store, chat_ids=["shared"])
+    client.headers["Authorization"] = f"Bearer {result['token']}"
+    body = client.get("/mobile/client/chats/shared").json()
+    assert body["runtime"] == "acp" and body["acpAgentName"] == "Codex"
+    assert "forkedFromChatId" not in body and "forkedFromChatTitle" not in body
+
+    result = grant(store, chat_ids=["shared", "private"])
+    client.headers["Authorization"] = f"Bearer {result['token']}"
+    body = client.get("/mobile/client/chats/shared").json()
+    assert body["forkedFromChatId"] == "private"
+    assert body["forkedFromChatTitle"] == "Secret plan"
