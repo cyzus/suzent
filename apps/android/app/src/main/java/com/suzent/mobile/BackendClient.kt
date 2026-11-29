@@ -398,13 +398,14 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
     }
 }
 
-data class ApprovalAction(val id: String, val behavior: String)
+/** [label] is the agent's own wording for the choice; empty when it gave none. */
+data class ApprovalAction(val id: String, val behavior: String, val label: String = "")
 data class ApprovalRequest(val id: String, val kind: String, val toolName: String, val args: String, val reason: String, val actions: List<ApprovalAction>) {
     companion object {
         fun parse(value: JSONObject): ApprovalRequest {
             val actions = value.getJSONArray("actions")
             return ApprovalRequest(value.getString("id"), value.getString("kind"), value.getString("tool_name"), value.getString("args"), value.optString("reason"),
-                (0 until actions.length()).map { val action = actions.getJSONObject(it); ApprovalAction(action.getString("id"), action.getString("behavior")) })
+                (0 until actions.length()).map { val action = actions.getJSONObject(it); ApprovalAction(action.getString("id"), action.getString("behavior"), action.optString("label")) })
         }
     }
 }

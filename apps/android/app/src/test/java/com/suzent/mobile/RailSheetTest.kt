@@ -43,4 +43,10 @@ class RailSheetTest {
             assertEquals(61, org.json.JSONObject(detail.output).getJSONArray("files").length())
         }
     }
+
+    @Test fun approvalChoicesKeepTheAgentsWording() {
+        val request = ApprovalRequest.parse(org.json.JSONObject("""{"id":"r","kind":"acp","tool_name":"Plan","args":"{}",
+            "actions":[{"id":"default","behavior":"allow","label":"Yes, ask me each edit"},{"id":"__suzent_cancel__","behavior":"deny"}]}"""))
+        assertEquals(listOf("Yes, ask me each edit", ""), request.actions.map { it.label })
+    }
 }

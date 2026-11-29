@@ -689,6 +689,12 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     fun cancelReconnect() { reconnectJob?.cancel() }
 
     private fun handle(failure: Exception, fallback: Int = R.string.request_error) {
+        if (BuildConfig.DEBUG) {
+            // Class names and the failing frame only: messages can carry hosts or tokens.
+            val frame = failure.stackTrace.firstOrNull { it.className.startsWith("com.suzent") }
+            val status = (failure as? BackendClient.HttpFailure)?.code
+            android.util.Log.d("SuzentNetwork", "Request failure: ${failure.javaClass.simpleName}${status?.let { " $it" } ?: ""} / ${failure.cause?.javaClass?.simpleName ?: "-"} at ${frame?.let { "${it.fileName}:${it.lineNumber}" } ?: "?"}")
+        }
         if (failure is BackendClient.HttpFailure && failure.code == 401) {
             forget()
             error = text(R.string.access_revoked)

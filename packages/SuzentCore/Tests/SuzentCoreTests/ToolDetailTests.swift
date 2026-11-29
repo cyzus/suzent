@@ -25,3 +25,10 @@ import Testing
         #expect((files?["files"] as? [Any])?.count == 61)
     }
 }
+
+@Test func approvalChoicesKeepTheAgentsWording() throws {
+    let json = #"{"pending":[{"id":"r","kind":"acp","tool_name":"Plan","args":"{}","reason":"","actions":[{"id":"default","behavior":"allow","label":"Yes, ask me each edit"},{"id":"__suzent_cancel__","behavior":"deny"}]}],"is_running":true}"#
+    let decoder = JSONDecoder(); decoder.keyDecodingStrategy = .convertFromSnakeCase
+    let state = try decoder.decode(ApprovalState.self, from: Data(json.utf8))
+    #expect(state.pending.first?.actions.map(\.label) == ["Yes, ask me each edit", nil])
+}

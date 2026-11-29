@@ -458,6 +458,8 @@ public final class SuzentClient: Sendable {
 public struct ApprovalAction: Decodable, Sendable, Equatable, Identifiable {
     public let id: String
     public let behavior: String
+    /// The agent's own wording for the choice; nil or empty when it gave none.
+    public var label: String? = nil
 }
 public struct ApprovalRequest: Decodable, Sendable, Equatable, Identifiable {
     public let id: String
