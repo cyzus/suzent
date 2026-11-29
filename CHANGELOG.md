@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [v0.29.0] - 2026-11-28
+## [v0.29.0] - 2026-11-29
 
 ### Release notes
 - Support cross-engine conversation branching, history handoff snapshots, and standard ACP session config options.
@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Expand built-in external ACP agents with official registry catalog and SVG icons, unify Claude Code under the official adapter, add zero-wakeup on-disk state/auth inspection and seamless npm adapter installation, and streamline the External Agents settings tab.
 - Moving a Git install to the standard app now also removes the old desktop shortcut when the desktop folder has a non-English name, such as OneDrive\桌面.
 - After moving a Git install to the standard app, the app now opens only once the background service is ready, so it no longer starts a second backend beside it.
+- Long conversations stay light on phones: tool activity opens in a sheet that starts at the latest step, long tool output loads only when you open it, and the phone re-downloads a conversation only when it changes, so live replies keep streaming.
 - Opening Suzent from an editor over ACP, starting `suzent agent chat`, or a phone voice call that sends nothing no longer leaves an empty chat.
 - A voice call that never sends anything to Suzent no longer leaves an empty chat in the chat list.
 - The web UI now uses the desktop app's layout: one sidebar whose chat list switches to the settings list, with the connected host shown under the sidebar and troubleshooting pages that still open when the host is down.
