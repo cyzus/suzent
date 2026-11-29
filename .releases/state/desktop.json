@@ -346,6 +346,7 @@
     ".releases/changes/shell-command-yield.json",
     ".releases/changes/shell-noninteractive-stdin.json",
     ".releases/changes/sidebar-automation-row-style.json",
+    ".releases/changes/sidebar-chat-state.json",
     ".releases/changes/sidebar-ci-formatting.json",
     ".releases/changes/sidebar-connected-services.json",
     ".releases/changes/sidebar-follow-chat.json",
