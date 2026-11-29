@@ -347,6 +347,7 @@
     ".releases/changes/shell-approval-risk-separation.json",
     ".releases/changes/shell-command-yield.json",
     ".releases/changes/shell-noninteractive-stdin.json",
+    ".releases/changes/shield-voice-chat-cleanup.json",
     ".releases/changes/sidebar-automation-row-style.json",
     ".releases/changes/sidebar-chat-state.json",
     ".releases/changes/sidebar-ci-formatting.json",
