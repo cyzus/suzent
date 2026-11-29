@@ -1,7 +1,6 @@
 import asyncio
 import json
 import socket
-import time
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -1802,12 +1801,33 @@ def test_voice_without_a_chat_creates_one_and_drops_it_if_unused(
         assert "voice-1" in store.verify(result["token"]).permissions.chat_ids
         websocket.send_json({"type": "stop"})
     assert created == [{"id": "voice-1", "project_id": "p-shared"}]
-    # The server drops the unused chat after the socket closes, on its own
-    # thread, so it may not have run yet when the client context exits.
-    deadline = time.monotonic() + 2
-    while ("voice-1" in records) is not delegated and time.monotonic() < deadline:
-        time.sleep(0.01)
     assert ("voice-1" in records) is delegated
+
+
+def test_voice_drops_unused_chat_on_abrupt_disconnect(setup_client, monkeypatch):
+    """Cleanup still runs even when the ASGI task is cancelled before bridge exit."""
+    client, store = setup_client
+    result = grant(store, chat_ids=["shared"], send=True, stop=True, create_chats=True)
+    records, created = _voice_new_chat_setup(client, monkeypatch, delegated=False)
+
+    class HangingBridge:
+        def __init__(self, websocket, chat_id):
+            self.websocket = websocket
+            self.chat_id = chat_id
+            self.router = SimpleNamespace(delegated=False)
+
+        async def run(self):
+            await self.websocket.send_json({"type": "ready", "chat_id": self.chat_id})
+            await asyncio.Future()
+
+    client.app.state.voice_bridge_factory = HangingBridge
+    with client.websocket_connect(
+        "/mobile/client/voice?project_id=p-shared",
+        headers={"Authorization": f"Bearer {result['token']}"},
+    ) as websocket:
+        assert websocket.receive_json() == {"type": "ready", "chat_id": "voice-1"}
+    assert created == [{"id": "voice-1", "project_id": "p-shared"}]
+    assert "voice-1" not in records
 
 
 def test_voice_new_chat_needs_create_permission_and_a_shared_project(

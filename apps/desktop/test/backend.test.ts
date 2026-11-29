@@ -113,12 +113,35 @@ test(
       signal: controller.signal,
     });
     const pidFile = path.join(layout.dataDir, 'runtime', 'fake.pid');
-    while (!fs.existsSync(pidFile)) await new Promise((resolve) => setTimeout(resolve, 50));
-    const pid = Number(fs.readFileSync(pidFile, 'utf8'));
+    let pid = 0;
+    const pidDeadline = Date.now() + 10_000;
+    while (Date.now() < pidDeadline) {
+      try {
+        const parsed = Number.parseInt(fs.readFileSync(pidFile, 'utf8').trim(), 10);
+        if (Number.isInteger(parsed) && parsed > 0) {
+          pid = parsed;
+          break;
+        }
+      } catch {
+        // Not written yet.
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    assert.ok(pid > 0, 'expected fake backend to report a valid pid');
     controller.abort();
     await assert.rejects(started, /cancelled/);
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    assert.throws(() => process.kill(pid, 0));
+    const exitDeadline = Date.now() + 5_000;
+    let alive = true;
+    while (Date.now() < exitDeadline) {
+      try {
+        process.kill(pid, 0);
+      } catch {
+        alive = false;
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    assert.equal(alive, false, `expected backend pid ${pid} to exit after abort`);
   }
 );
 
