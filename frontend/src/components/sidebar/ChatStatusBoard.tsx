@@ -12,18 +12,12 @@ import { formatRelativeTime } from '../../lib/chatUtils';
 import { BrutalSelect } from '../BrutalSelect';
 import { BoardRowMenu, type BoardRowMenuItem } from './BoardRowMenu';
 import { freshPointerPoint } from '../../lib/menuPlacement';
+import { ChatStatusMark } from '../ChatStatusMark';
 
 const ALL_PROJECTS = '__all__';
 
-const DOT: Record<ChatState, string> = {
-  waiting: 'bg-brutal-yellow',
-  running: 'bg-brutal-blue animate-brutal-blink',
-  idle: 'bg-white dark:bg-zinc-700',
-  resolved: 'bg-brutal-green',
-};
-
 const BADGE: Record<ChatState, string> = {
-  waiting: 'bg-brutal-yellow text-brutal-black',
+  waiting: 'bg-neutral-100 text-brutal-black',
   running: 'bg-brutal-blue text-white',
   idle: 'bg-white text-brutal-black',
   resolved: 'bg-brutal-green text-brutal-black',
@@ -110,10 +104,18 @@ export function ChatStatusBoard({
         onContextMenu={(event) => openMenu(event, row)}
         className="flex items-start gap-2.5 border-b border-neutral-200 px-3 py-2.5 last:border-b-0 dark:border-zinc-700"
       >
-        <span
-          aria-hidden="true"
-          className={`mt-1.5 h-2 w-2 shrink-0 border border-brutal-black ${DOT[row.state]}`}
-        />
+        <span className="mt-1.5 flex">
+          {row.state === 'waiting' || row.state === 'running' ? (
+            <ChatStatusMark
+              status={row.state === 'running' ? 'running' : (row.waitingKind ?? 'reply')}
+            />
+          ) : (
+            <span
+              aria-hidden="true"
+              className={`h-2 w-2 border border-brutal-black ${row.state === 'resolved' ? 'bg-brutal-green' : 'bg-white dark:bg-zinc-700'}`}
+            />
+          )}
+        </span>
         <div className="min-w-0 flex-1">
           <div className="flex min-w-0 items-baseline gap-2">
             {onOpenChat ? (
@@ -147,7 +149,7 @@ export function ChatStatusBoard({
           </p>
           {reason && (
             <p
-              className={`mt-1.5 line-clamp-2 text-xs leading-snug ${row.state === 'waiting' ? 'border-l-2 border-brutal-yellow pl-2 text-brutal-black dark:text-white' : 'text-neutral-600 dark:text-zinc-300'}`}
+              className={`mt-1.5 line-clamp-2 text-xs leading-snug ${row.state === 'waiting' ? 'border-l-2 border-neutral-300 pl-2 text-brutal-black dark:border-zinc-600 dark:text-white' : 'text-neutral-600 dark:text-zinc-300'}`}
             >
               {reason}
             </p>

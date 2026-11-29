@@ -166,6 +166,9 @@ def _persist_pending_approval_session(
         not in incoming_ids
     ]
     db.merge_chat_config(chat_id, {"_pending_approvals": [*remaining, *incoming]})
+    from suzent.core.chat_status import notify_chat_status_changed
+
+    notify_chat_status_changed(chat_id)
 
 
 def get_active_social_brain() -> Optional["SocialBrain"]:

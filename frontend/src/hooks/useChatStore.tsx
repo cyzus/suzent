@@ -1377,7 +1377,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
         });
         setShouldResetNext(false);
 
-        const createdProjectId = projectId || undefined;
+        const createdProjectId = newChat.projectId ?? projectId ?? undefined;
         const createdProject = createdProjectId
           ? projects.find((p) => p.id === createdProjectId)
           : undefined;
@@ -1426,6 +1426,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
     messagesByChat,
     configByChat,
     computeDefaultConfig,
+    projects,
     refreshChatListInternal,
     clearScheduledSave,
   ]);
