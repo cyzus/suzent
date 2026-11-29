@@ -41,6 +41,7 @@ from suzent.core.focal_agent import FOCAL_CHAT_ID, FOCAL_TITLE, focal_status
 from suzent.database import get_database
 from suzent.core.mailbox_threads import mailbox_presentation
 from suzent.mobile.attachments import attachment_registry
+from suzent.mobile.compact import compact_for_phone, find_tool_part
 from suzent.mobile.media import find_media, with_media
 from suzent.mobile.pairing import PairingStore
 from suzent.routes.mobile_routes import get_mobile_store, reply
@@ -160,6 +161,7 @@ async def session(request: Request) -> JSONResponse:
             "voice_new_chat": 1,
             "steer": 1,
             "media": 1,
+            "tool_detail": 1,
             **relay_field(request),
         }
     )
@@ -337,7 +339,9 @@ async def chat(request: Request) -> JSONResponse:
         if native and include_models
         else None
     )
-    messages = await asyncio.to_thread(with_media, data.get("messages") or [])
+    messages = await asyncio.to_thread(
+        lambda: compact_for_phone(with_media(data.get("messages") or []))
+    )
     grant = authorize(request, chat_id)
     response = await asyncio.to_thread(
         reply,
@@ -376,6 +380,39 @@ async def chat(request: Request) -> JSONResponse:
     if latest.permissions != grant.permissions:
         raise HTTPException(409, "Conversation permissions changed; retry")
     return response
+
+
+# Large enough for any log someone reads on a phone, small enough to hold in memory there.
+MAX_TOOL_DETAIL = 200_000
+
+
+async def tool_detail(request: Request) -> JSONResponse:
+    chat_id = request.path_params["chat_id"]
+    authorize(request, chat_id)
+    from suzent.routes.chat_routes import load_chat_payload
+
+    data = await load_chat_payload(chat_id, include_runtime=False)
+    if data is None:
+        raise HTTPException(404, "Conversation unavailable")
+    part = find_tool_part(
+        data.get("messages") or [], request.path_params["tool_call_id"]
+    )
+    if part is None:
+        raise HTTPException(404, "Tool call unavailable")
+    values = {
+        key: value
+        if isinstance(value := part.get(key) or "", str)
+        else json.dumps(value, ensure_ascii=False)
+        for key in ("args", "output")
+    }
+    authorize(request, chat_id)
+    return reply(
+        {
+            "toolCallId": part["toolCallId"],
+            **{key: value[:MAX_TOOL_DETAIL] for key, value in values.items()},
+            "truncated": any(len(value) > MAX_TOOL_DETAIL for value in values.values()),
+        }
+    )
 
 
 async def media(request: Request) -> Response:

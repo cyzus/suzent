@@ -1146,7 +1146,7 @@ fun ApprovalCards(model: MobileModel) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             request.actions.forEach { action ->
                                 val allow = action.behavior == "allow"
-                                SuzentAction(stringResource(if (allow) R.string.allow_once else R.string.reject_tool), {
+                                SuzentAction(action.label.ifBlank { stringResource(if (allow) R.string.allow_once else R.string.reject_tool) }, {
                                     view.suzentHaptic(if (allow) SuzentHaptic.Confirm else SuzentHaptic.Reject)
                                     model.chooseApproval(request, action)
                                 }, prominent = allow, enabled = !model.approvalBusy, compact = true,

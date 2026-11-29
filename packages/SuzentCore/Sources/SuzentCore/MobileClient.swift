@@ -34,6 +34,16 @@ public protocol MobileClient: Sendable {
     func observe(_ chatID: String, onEvent: @Sendable (StreamEvent) async -> Void) async throws
     /// Downloads a tool's image, video or audio to `destination`.
     func media(_ chatID: String, mediaID: String, to destination: URL) async throws
+    /// The whole input and output of a tool call the history shortened.
+    func toolDetail(_ chatID: String, toolCallID: String) async throws -> ToolDetail
+}
+
+public struct ToolDetail: Sendable, Equatable {
+    public let args: String
+    public let output: String
+    /// The desktop capped even the whole call, so what arrived is still partial.
+    public let truncated: Bool
+    public init(args: String, output: String, truncated: Bool = false) { self.args = args; self.output = output; self.truncated = truncated }
 }
 
 public extension MobileClient {
@@ -45,6 +55,7 @@ public extension MobileClient {
     func readMailbox(ids: [Int]?, all: Bool) async throws { throw ClientError.invalidResponse }
 
     func media(_ chatID: String, mediaID: String, to destination: URL) async throws { throw ClientError.invalidResponse }
+    func toolDetail(_ chatID: String, toolCallID: String) async throws -> ToolDetail { throw ClientError.invalidResponse }
 }
 
 extension SuzentClient: MobileClient {}

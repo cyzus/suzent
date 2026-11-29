@@ -34,6 +34,7 @@ public struct ClientSession: Decodable, Sendable {
     public var chatOverview: Int? = nil
     public var surfaces: Int? = nil
     public var steer: Int? = nil
+    public var toolDetail: Int? = nil
     public var desktopName: String? = nil
     /// The desktop's current relay, so a phone paired before the relay was set up learns it.
     public var relay: RelayRoute? = nil
@@ -43,6 +44,7 @@ public struct ClientSession: Decodable, Sendable {
     public var supportsChatOverview: Bool { chatOverview == 1 }
     public var supportsSurfaces: Bool { surfaces == 1 }
     public var supportsSteer: Bool { steer == 1 }
+    public var supportsToolDetail: Bool { toolDetail == 1 }
     public var supportsVoiceNewChat: Bool { voiceNewChat == 1 }
 
     public func validate() throws {

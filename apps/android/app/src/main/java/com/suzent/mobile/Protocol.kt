@@ -43,7 +43,7 @@ data class Chat(val id: String, val title: String, val running: Boolean, val mes
                             val sources = part.optJSONArray("citationSources") ?: JSONArray()
                             MessagePart(part.optString("type"), part.optString("text"), part.optString("toolName"),
                                 part.optString("args"), part.optString("output"), part.optString("toolCallId"), part.optString("state"),
-                                outcome = part.opt("outcome") as? String ?: "",
+                                outcome = part.opt("outcome") as? String ?: "", truncated = part.optBoolean("truncated"),
                                 surface = part.optJSONObject("surface")?.let(A2UISurface::parse),
                                 media = part.optJSONArray("media")?.let { items -> (0 until items.length()).mapNotNull { mediaIndex ->
                                     items.optJSONObject(mediaIndex)?.let { item -> MediaItem(item.optString("id"), item.optString("kind"), item.optString("name")) }

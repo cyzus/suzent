@@ -51,4 +51,10 @@ interface MobileClient {
     suspend fun observe(id: String, event: suspend (JSONObject) -> Unit)
     /** Downloads a tool's image, video or audio into [destination]. */
     suspend fun media(chatId: String, mediaId: String, destination: File): Unit = throw UnsupportedOperationException()
+    /** Whether a shortened tool call in the history can be fetched whole. */
+    val supportsToolDetail: Boolean get() = false
+    suspend fun toolDetail(chatId: String, toolCallId: String): ToolDetail = throw UnsupportedOperationException()
 }
+
+/** A tool call's whole input and output, for one the history shortened. */
+data class ToolDetail(val args: String, val output: String, val truncated: Boolean = false)

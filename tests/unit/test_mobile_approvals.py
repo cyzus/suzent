@@ -204,8 +204,12 @@ def test_acp_resolves_existing_broker_once(approval_client):
             "session",
             {"title": "Read fixture", "rawInput": {"path": "README.md"}},
             [
-                {"optionId": "once", "kind": "allow_once"},
-                {"optionId": "always", "kind": "allow_always"},
+                {
+                    "optionId": "once",
+                    "kind": "allow_once",
+                    "name": "Yes, ask me each edit",
+                },
+                {"optionId": "always", "kind": "allow_always", "name": "Yes, always"},
             ],
             future,
         )
@@ -214,6 +218,10 @@ def test_acp_resolves_existing_broker_once(approval_client):
     future = f.client.portal.call(add)
     result = f.client.get("/mobile/client/chats/shared/approvals").json()["pending"][0]
     assert {a["id"] for a in result["actions"]} == {"once", "__suzent_cancel__"}
+    assert {a["id"]: a["label"] for a in result["actions"]} == {
+        "once": "Yes, ask me each edit",
+        "__suzent_cancel__": "",
+    }
     assert (
         f.client.post(
             "/mobile/client/approvals", json=decision("always", kind="acp")

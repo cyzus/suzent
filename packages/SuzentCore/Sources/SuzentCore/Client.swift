@@ -351,6 +351,11 @@ public final class SuzentClient: Sendable {
         try JSONDecoder().decode(Chat.self, from: await data(ResourceRequests.chat(chatId: id, query: .init(includeModels: includeModels ? nil : false))))
     }
 
+    public func toolDetail(_ chatID: String, toolCallID: String) async throws -> ToolDetail {
+        let detail = try JSONDecoder().decode(WireApiToolDetail.self, from: await data(ResourceRequests.toolDetail(chatId: chatID, toolCallId: toolCallID)))
+        return ToolDetail(args: detail.args, output: detail.output, truncated: detail.truncated == true)
+    }
+
     public func media(_ chatID: String, mediaID: String, to destination: URL) async throws {
         guard !chatID.contains("/"), chatID != ".", chatID != "..",
               MediaItem(id: mediaID, kind: "image", name: "").isValid else { throw ClientError.invalidResponse }
@@ -453,6 +458,8 @@ public final class SuzentClient: Sendable {
 public struct ApprovalAction: Decodable, Sendable, Equatable, Identifiable {
     public let id: String
     public let behavior: String
+    /// The agent's own wording for the choice; nil or empty when it gave none.
+    public var label: String? = nil
 }
 public struct ApprovalRequest: Decodable, Sendable, Equatable, Identifiable {
     public let id: String

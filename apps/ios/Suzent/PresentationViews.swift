@@ -1093,7 +1093,7 @@ private struct ApprovalCard: View {
             } label: {
                 HStack {
                     if model.approvalChoices[request.id] == action.id { Image(systemName: "checkmark") }
-                    Text(action.behavior == "allow" ? String(localized: "Allow once") : String(localized: "Reject"))
+                    Text(action.label.flatMap { $0.isEmpty ? nil : $0 } ?? (action.behavior == "allow" ? String(localized: "Allow once") : String(localized: "Reject")))
                 }
             }.buttonStyle(SuzentButtonStyle(prominent: action.behavior == "allow", compact: true)).disabled(model.approvalBusy)
         }

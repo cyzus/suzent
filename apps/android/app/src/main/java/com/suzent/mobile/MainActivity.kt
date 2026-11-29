@@ -1124,7 +1124,11 @@ private fun ColumnScope.Conversation(model: MobileModel) {
         }
     }
     val mediaLoader: suspend (MediaItem) -> java.io.File? = remember(chat.id) { { item -> model.mediaFile(chat.id, item) } }
-    CompositionLocalProvider(LocalRailChoices provides railChoices, LocalMediaLoader provides mediaLoader) {
+    val railSheet = remember(chat.id) { RailSheetState() }
+    val toolDetails: suspend (String) -> ToolDetail? = remember(chat.id) { { id -> model.toolDetail(chat.id, id) } }
+    CompositionLocalProvider(LocalRailChoices provides railChoices, LocalMediaLoader provides mediaLoader,
+        LocalRailSheet provides railSheet, LocalToolDetails provides toolDetails) {
+    RailSheet(railSheet)
     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
     val viewportHeight = maxHeight
     Column(Modifier.fillMaxWidth().requiredHeight(viewportHeight).offset(y = -trayHeight)) {

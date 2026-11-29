@@ -31,7 +31,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -52,6 +58,7 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
@@ -71,6 +78,27 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlin.math.sin
 
 val LocalRailChoices = staticCompositionLocalOf<RailChoices?> { null }
+/** Opens a rail's steps in a bottom sheet; without one, the rail expands in place. */
+val LocalRailSheet = staticCompositionLocalOf<RailSheetState?> { null }
+/** Fetches the whole call behind a shortened history entry. */
+val LocalToolDetails = staticCompositionLocalOf<(suspend (String) -> ToolDetail?)?> { null }
+
+data class RailSheetTarget(val key: String, val parts: List<MessagePart>, val live: Boolean, val current: Boolean)
+
+/** The open sheet follows its rail's parts while that rail is composed, so a live turn keeps streaming into it. */
+@Stable
+class RailSheetState {
+    var target by mutableStateOf<RailSheetTarget?>(null)
+        private set
+
+    fun open(target: RailSheetTarget) { this.target = target }
+    fun close() { target = null }
+    fun refresh(key: String, parts: List<MessagePart>, live: Boolean, current: Boolean) {
+        val shown = target ?: return
+        if (shown.key == key && (shown.parts != parts || shown.live != live || shown.current != current))
+            target = shown.copy(parts = parts, live = live, current = current)
+    }
+}
 val LocalRailScope = staticCompositionLocalOf { "" }
 
 
@@ -168,28 +196,15 @@ fun ActivityRail(parts: List<MessagePart>, live: Boolean, current: Boolean, expa
     val stored = if (storedKey.isNotEmpty()) store?.choice(storedKey) else null
     val choice = stored ?: local
     val waiting = parts.any { it.state == "approval-requested" && it.output.isEmpty() }
-    val expanded = railExpanded(choice, live, current, waiting)
+    // With a sheet the rail stays one line showing the latest step; approvals have their own cards.
+    val sheet = LocalRailSheet.current
+    val sheetKey = storedKey.ifEmpty { expansionKey }
+    if (sheet != null) SideEffect { sheet.refresh(sheetKey, parts, live, current) }
+    val expanded = sheet == null && railExpanded(choice, live, current, waiting)
     val running = live && current && parts.any { it.state == "running" || it.type == "reasoning" }
     val ink = MaterialTheme.colorScheme.onSurface
     val accent = activityToneColor(activityHeaderTone(parts, live, current))
-    val totals = activitySummary(parts, live).map { (kind, count) ->
-        stringResource(when (kind) {
-            "running" -> R.string.rail_summary_running
-            "commands" -> R.string.rail_summary_commands
-            "read" -> R.string.rail_summary_read
-            "changed" -> R.string.rail_summary_changed
-            "searches" -> R.string.rail_summary_searches
-            "web" -> R.string.rail_summary_web
-            "delegated" -> R.string.rail_summary_delegated
-            "agents" -> R.string.rail_summary_agents
-            "tasks" -> R.string.rail_summary_tasks
-            "memory" -> R.string.rail_summary_memory
-            "skills" -> R.string.rail_summary_skills
-            "tools" -> R.string.rail_summary_tools
-            "failed" -> R.string.rail_summary_failed
-            else -> R.string.rail_summary_other
-        }, count)
-    }.joinToString(" · ")
+    val totals = railTotals(parts, live)
     val latest = parts.lastOrNull()
     val status = when {
         waiting -> stringResource(R.string.approval_required)
@@ -209,6 +224,7 @@ fun ActivityRail(parts: List<MessagePart>, live: Boolean, current: Boolean, expa
             else -> null
         }
         SuzentTextButton(onClick = {
+            if (sheet != null) { sheet.open(RailSheetTarget(sheetKey, parts, live, current)); return@SuzentTextButton }
             val next = !expanded
             if (storedKey.isNotEmpty()) store?.set(storedKey, next)
             localChoice = next
@@ -240,6 +256,16 @@ fun ActivityRail(parts: List<MessagePart>, live: Boolean, current: Boolean, expa
 @Composable
 fun ToolActivityBlock(part: MessagePart, live: Boolean, last: Boolean = true, current: Boolean = true, first: Boolean = true) {
     var expanded by remember { mutableStateOf(false) }
+    val loadDetail = LocalToolDetails.current
+    var detail by remember(part.toolCallId) { mutableStateOf<ToolDetail?>(null) }
+    var loadingDetail by remember(part.toolCallId) { mutableStateOf(false) }
+    LaunchedEffect(expanded, part.truncated, part.toolCallId) {
+        if (!expanded || !part.truncated || detail != null || loadDetail == null || part.toolCallId.isEmpty()) return@LaunchedEffect
+        loadingDetail = true
+        try { detail = loadDetail(part.toolCallId) } finally { loadingDetail = false }
+    }
+    val args = detail?.args ?: part.args
+    val output = detail?.output ?: part.output
     val failed = activityFailed(part)
     val pending = part.state == "approval-requested" && part.output.isEmpty()
     val active = !failed && !pending && live && current && (part.state == "running" || last && part.type == "reasoning")
@@ -281,8 +307,10 @@ fun ToolActivityBlock(part: MessagePart, live: Boolean, last: Boolean = true, cu
             if (!expanded && failed) Text(activityDetail(part.output, true).take(180), fontSize = PresentationTokens.typeMeta.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.error, maxLines = 2, modifier = Modifier.padding(horizontal = 8.dp).padding(bottom = 8.dp))
             ActivityDisclosure(expanded) {
                 Column(Modifier.fillMaxWidth().padding(start = 8.dp, top = 8.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ActivityDetailView(R.string.activity_input, activityDetail(part.args), true)
-                    ActivityDetailView(R.string.activity_output, activityDetail(part.output, true), true)
+                    if (loadingDetail) Text(stringResource(R.string.activity_loading_full), fontSize = PresentationTokens.typeMeta.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    else if (part.truncated && detail?.truncated != false) Text(stringResource(R.string.activity_partial), fontSize = PresentationTokens.typeMeta.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    ActivityDetailView(R.string.activity_input, activityDetail(args), true)
+                    ActivityDetailView(R.string.activity_output, activityDetail(output, true), true)
                     ActivityDetailView(R.string.reasoning, part.text, false)
                 }
             }
@@ -452,4 +480,52 @@ private fun ThinkingLabel(text: String, color: Color, fontSize: TextUnit, fontWe
             drawRect(color, Offset(size.width * frame.barStart.toFloat(), -bleed), Size(size.width * (frame.barEnd - frame.barStart).toFloat(), size.height + 2 * bleed))
         }
     }, style = TextStyle(brush = brush, fontSize = fontSize, fontWeight = fontWeight), maxLines = 1, overflow = TextOverflow.Ellipsis)
+}
+
+@Composable
+private fun railTotals(parts: List<MessagePart>, live: Boolean): String =
+    activitySummary(parts, live).map { (kind, count) ->
+        stringResource(when (kind) {
+            "running" -> R.string.rail_summary_running
+            "commands" -> R.string.rail_summary_commands
+            "read" -> R.string.rail_summary_read
+            "changed" -> R.string.rail_summary_changed
+            "searches" -> R.string.rail_summary_searches
+            "web" -> R.string.rail_summary_web
+            "delegated" -> R.string.rail_summary_delegated
+            "agents" -> R.string.rail_summary_agents
+            "tasks" -> R.string.rail_summary_tasks
+            "memory" -> R.string.rail_summary_memory
+            "skills" -> R.string.rail_summary_skills
+            "tools" -> R.string.rail_summary_tools
+            "failed" -> R.string.rail_summary_failed
+            else -> R.string.rail_summary_other
+        }, count)
+    }.joinToString(" · ")
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun RailSheet(state: RailSheetState) {
+    val target = state.target ?: return
+    ModalBottomSheet(onDismissRequest = state::close, shape = suzentSheetShape(), containerColor = MaterialTheme.colorScheme.surface,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        val rows = remember(target.parts) { activityRows(target.parts) }
+        // Opens on the latest step, and keeps following new steps while the turn runs.
+        val list = rememberLazyListState(initialFirstVisibleItemIndex = rows.lastIndex.coerceAtLeast(0))
+        LaunchedEffect(rows.size) { if (target.live && rows.isNotEmpty()) list.animateScrollToItem(rows.lastIndex) }
+        val accent = activityToneColor(activityHeaderTone(target.parts, target.live, target.current))
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(railTotals(target.parts, target.live).ifEmpty { stringResource(R.string.activity_label) }, modifier = Modifier.weight(1f),
+                fontSize = PresentationTokens.typeLabel.sp, fontWeight = FontWeight.Medium, color = accent, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(stringResource(R.string.activity_steps, activityStepCount(target.parts)), fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = accent)
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.onSurface.copy(alpha = .1f)))
+        // A fixed share of the screen, so the list scrolls inside it and the latest step sits at the bottom edge.
+        val height = (LocalConfiguration.current.screenHeightDp * .6f).dp
+        LazyColumn(state = list, modifier = Modifier.fillMaxWidth().heightIn(max = height), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 24.dp)) {
+            itemsIndexed(rows, key = { index, part -> "$index:${part.toolCallId}" }) { index, part ->
+                ToolActivityBlock(part, target.live, index == rows.lastIndex, target.current, first = index == 0)
+            }
+        }
+    }
 }
