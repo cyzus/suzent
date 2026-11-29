@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Support cross-engine conversation branching, history handoff snapshots, and standard ACP session config options.
 - Discover and adopt past external ACP agent sessions (Claude Code, Codex, etc.) with full transcript replay via session/load.
 - The built-in browser has tabs and an address bar, the agent follows the tab you pick and can open and close tabs, and you can choose whether it keeps sign-ins or clear its data in Settings → Browser.
+- Read and edit code in the unified single-bar file viewer, compare changes, and preview Markdown, Mermaid, and HTML while typing.
 - Expand built-in external ACP agents with official registry catalog and SVG icons, unify Claude Code under the official adapter, add zero-wakeup on-disk state/auth inspection and seamless npm adapter installation, and streamline the External Agents settings tab.
 - Moving a Git install to the standard app now also removes the old desktop shortcut when the desktop folder has a non-English name, such as OneDrive\桌面.
 - After moving a Git install to the standard app, the app now opens only once the background service is ready, so it no longer starts a second backend beside it.
