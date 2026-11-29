@@ -4,6 +4,7 @@
 
 ### Release notes
 - Long conversations stay light on phones: tool activity opens in a sheet that starts at the latest step, long tool output loads only when you open it, and the phone re-downloads a conversation only when it changes, so live replies keep streaming.
+- Phones show tool steps as commands, diffs, matches and links instead of raw JSON, name who sent a relayed prompt and which external agent a chat runs on, and mark branched conversations like the desktop does.
 
 ## [mobile-v0.10.3] - 2026-11-28
 
