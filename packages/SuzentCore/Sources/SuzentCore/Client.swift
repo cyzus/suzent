@@ -353,7 +353,7 @@ public final class SuzentClient: Sendable {
 
     public func toolDetail(_ chatID: String, toolCallID: String) async throws -> ToolDetail {
         let detail = try JSONDecoder().decode(WireApiToolDetail.self, from: await data(ResourceRequests.toolDetail(chatId: chatID, toolCallId: toolCallID)))
-        return ToolDetail(args: detail.args, output: detail.output)
+        return ToolDetail(args: detail.args, output: detail.output, truncated: detail.truncated == true)
     }
 
     public func media(_ chatID: String, mediaID: String, to destination: URL) async throws {

@@ -796,7 +796,9 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                 val shown = selected
                 // While a conversation stays idle or stays running, its history only changes through the
                 // live stream, so a poll checks its status and re-downloads it at most once a minute.
-                if (poll && shown != null && !shown.isRegent && fetchedWithin(id, 60_000)) {
+                // Unread activity means a turn finished between polls: fetch it before clearing the count.
+                val unseen = chats.any { it.id == id && it.unread > 0 }
+                if (poll && shown != null && !shown.isRegent && !unseen && fetchedWithin(id, 60_000)) {
                     val status = api.chatStatuses(listOf(id)).firstOrNull()
                     if (status != null && status.running == shown.running) {
                         if (current == generation && selected?.id == id && !streaming) {

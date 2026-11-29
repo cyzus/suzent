@@ -308,7 +308,7 @@ struct ToolActivityBlock: View {
                     VStack(alignment: .leading, spacing: 12) {
                         if loadingDetail {
                             Text("Loading the full output…").suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted)
-                        } else if shortened && detail == nil {
+                        } else if shortened && detail?.truncated != false {
                             Text("Shortened on the phone; the desktop has the full output.").suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted)
                         }
                         ActivityDetailView(title: "Input", value: activityDetail(detail?.args ?? part.args), code: true)

@@ -140,7 +140,7 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
         private set
 
     override suspend fun toolDetail(chatId: String, toolCallId: String): ToolDetail =
-        resourceAPI.toolDetail(chatId, toolCallId).let { ToolDetail(it.args, it.output) }
+        resourceAPI.toolDetail(chatId, toolCallId).let { ToolDetail(it.args, it.output, it.truncated == true) }
 
     var supportsVoice = false
         private set

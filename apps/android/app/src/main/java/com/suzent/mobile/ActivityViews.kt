@@ -308,7 +308,7 @@ fun ToolActivityBlock(part: MessagePart, live: Boolean, last: Boolean = true, cu
             ActivityDisclosure(expanded) {
                 Column(Modifier.fillMaxWidth().padding(start = 8.dp, top = 8.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (loadingDetail) Text(stringResource(R.string.activity_loading_full), fontSize = PresentationTokens.typeMeta.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    else if (part.truncated && detail == null) Text(stringResource(R.string.activity_partial), fontSize = PresentationTokens.typeMeta.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    else if (part.truncated && detail?.truncated != false) Text(stringResource(R.string.activity_partial), fontSize = PresentationTokens.typeMeta.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     ActivityDetailView(R.string.activity_input, activityDetail(args), true)
                     ActivityDetailView(R.string.activity_output, activityDetail(output, true), true)
                     ActivityDetailView(R.string.reasoning, part.text, false)

@@ -57,4 +57,4 @@ interface MobileClient {
 }
 
 /** A tool call's whole input and output, for one the history shortened. */
-data class ToolDetail(val args: String, val output: String)
+data class ToolDetail(val args: String, val output: String, val truncated: Boolean = false)

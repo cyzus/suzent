@@ -41,7 +41,9 @@ public protocol MobileClient: Sendable {
 public struct ToolDetail: Sendable, Equatable {
     public let args: String
     public let output: String
-    public init(args: String, output: String) { self.args = args; self.output = output }
+    /// The desktop capped even the whole call, so what arrived is still partial.
+    public let truncated: Bool
+    public init(args: String, output: String, truncated: Bool = false) { self.args = args; self.output = output; self.truncated = truncated }
 }
 
 public extension MobileClient {
