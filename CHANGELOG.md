@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [v0.29.0] - 2026-11-29
 
 ### Release notes
+- Polish ACP session composer layout and brand badges, filter Codex attached side-threads, prevent duplicate session adoptions, and preserve conversation timestamps.
 - Support cross-engine conversation branching, history handoff snapshots, and standard ACP session config options.
 - Discover and adopt past external ACP agent sessions (Claude Code, Codex, etc.) with full transcript replay via session/load.
 - The built-in browser has tabs and an address bar, the agent follows the tab you pick and can open and close tabs, and you can choose whether it keeps sign-ins or clear its data in Settings → Browser.
