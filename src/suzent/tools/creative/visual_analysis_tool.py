@@ -4,12 +4,13 @@ from typing import Annotated, Any
 from pydantic import Field
 from pydantic_ai import BinaryContent, RunContext
 from pydantic_ai.direct import model_request
-from pydantic_ai.messages import ModelRequest, UserPromptPart
+from pydantic_ai.messages import ModelRequest
 from pydantic_ai.settings import ModelSettings
 
 from suzent.core.agent_deps import AgentDeps
 from suzent.core.model_factory import create_pydantic_ai_model
 from suzent.core.model_registry import get_model_registry
+from suzent.core.system_reminder import make_user_prompt_part
 from suzent.llm import EmptyCompletionError
 from suzent.logger import get_logger
 from suzent.tools.base import Tool, ToolErrorCode, ToolGroup, ToolResult
@@ -192,7 +193,7 @@ class VisualAnalysisTool(Tool):
                 if is_video
                 else [prompt, BinaryContent(data=media_bytes, media_type=mime_type)]
             )
-            messages = [ModelRequest(parts=[UserPromptPart(content=parts)])]
+            messages = [ModelRequest(parts=[make_user_prompt_part(parts)])]
 
             logger.info("Analyzing visual {} with model {}", path.name, model)
             pydantic_model = create_pydantic_ai_model(model)
