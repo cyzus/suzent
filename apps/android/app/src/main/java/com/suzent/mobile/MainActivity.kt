@@ -1178,8 +1178,11 @@ private fun ColumnScope.Conversation(model: MobileModel) {
         if (live) item(key = "live") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 CompositionLocalProvider(LocalRailScope provides railScope(chat.id, "live$streamGeneration")) {
-                ActivityTurn(if (chat.isRegent) regentDisplayParts(model.liveParts, model.streaming) else model.liveParts,
-                    live = model.streaming, regent = chat.isRegent)
+                val liveTurn = @Composable {
+                    ActivityTurn(if (chat.isRegent) regentDisplayParts(model.liveParts, model.streaming) else model.liveParts,
+                        live = model.streaming, regent = chat.isRegent)
+                }
+                if (chat.isRegent) RegentReplyRow(liveTurn) else liveTurn()
                 }
             }
         }

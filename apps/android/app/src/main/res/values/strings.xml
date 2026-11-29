@@ -13,7 +13,6 @@
     <string name="mobile_conversation">Mobile conversation</string>
     <string name="forget">Forget connection</string>
     <string name="revoke_help">To revoke access, also remove its credentials on the desktop.</string>
-    <string name="you">You</string>
     <string name="working">Working…</string>
     <string name="message">Message</string>
     <string name="send">Send</string>
