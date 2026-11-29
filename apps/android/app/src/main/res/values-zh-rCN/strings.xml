@@ -101,6 +101,8 @@
     <string name="activity_input">参数</string>
     <string name="activity_output">结果</string>
     <string name="activity_steps">%1$d 个步骤</string>
+    <string name="activity_loading_full">正在加载完整结果…</string>
+    <string name="activity_partial">手机上显示的是节选，完整结果在桌面端。</string>
     <string name="scan_heading">连接你的桌面端</string>
     <string name="scan_hint">将配对二维码放入取景框</string>
     <string name="scan_again">重新扫描</string>

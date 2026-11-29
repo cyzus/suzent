@@ -93,6 +93,13 @@ export interface WireApiTasks {
   tasks: Array<Record<string, unknown>>;
 }
 
+export interface WireApiToolDetail {
+  toolCallId: string;
+  args: string;
+  output: string;
+  truncated?: boolean;
+}
+
 export interface WireApiUploads {
   attachments: Array<Record<string, unknown>>;
 }
@@ -231,6 +238,7 @@ export const resourceRequests = {
   steer: (body: WireSteerRequest): ResourceRequest => ({path: resourcePath("/api/v1/steer", {}), method: "POST", readOnly: false, body}),
   observe: (body: WireObserveRequest): ResourceRequest => ({path: resourcePath("/api/v1/live", {}), method: "POST", readOnly: true, body}),
   upload: (): ResourceRequest => ({path: resourcePath("/api/v1/upload", {}), method: "POST", readOnly: false}),
+  toolDetail: (chatId: string, toolCallId: string): ResourceRequest => ({path: resourcePath("/api/v1/chats/{chat_id}/tools/{tool_call_id}", {chat_id: chatId, tool_call_id: toolCallId}), method: "GET", readOnly: true}),
   media: (chatId: string, mediaId: string): ResourceRequest => ({path: resourcePath("/api/v1/chats/{chat_id}/media/{media_id}", {chat_id: chatId, media_id: mediaId}), method: "GET", readOnly: true}),
   projects: (): ResourceRequest => ({path: resourcePath("/api/v1/projects", {}), method: "GET", readOnly: true}),
   createProject: (body: WireHostFieldsRequest): ResourceRequest => ({path: resourcePath("/api/v1/projects", {}), method: "POST", readOnly: false, body}),
@@ -278,6 +286,7 @@ export const resourcePaths = {
   steer: (): string => resourcePath("/api/v1/steer", {}),
   observe: (): string => resourcePath("/api/v1/live", {}),
   upload: (): string => resourcePath("/api/v1/upload", {}),
+  toolDetail: (chatId: string, toolCallId: string): string => resourcePath("/api/v1/chats/{chat_id}/tools/{tool_call_id}", {chat_id: chatId, tool_call_id: toolCallId}),
   media: (chatId: string, mediaId: string): string => resourcePath("/api/v1/chats/{chat_id}/media/{media_id}", {chat_id: chatId, media_id: mediaId}),
   projects: (): string => resourcePath("/api/v1/projects", {}),
   createProject: (): string => resourcePath("/api/v1/projects", {}),
@@ -332,6 +341,7 @@ export class ResourceClient {
   send(body: WireSendRequest): Promise<WireApiResult> { return this.json(resourceRequests.send(body)); }
   stop(body: WireChatRequest): Promise<WireApiResult> { return this.json(resourceRequests.stop(body)); }
   steer(body: WireSteerRequest): Promise<WireApiResult> { return this.json(resourceRequests.steer(body)); }
+  toolDetail(chatId: string, toolCallId: string): Promise<WireApiToolDetail> { return this.json(resourceRequests.toolDetail(chatId, toolCallId)); }
   projects(): Promise<WireApiProjects> { return this.json(resourceRequests.projects()); }
   createProject(body: WireHostFieldsRequest): Promise<WireApiProject> { return this.json(resourceRequests.createProject(body)); }
   updateProject(projectId: string, body: WireHostFieldsRequest): Promise<WireApiProject> { return this.json(resourceRequests.updateProject(projectId, body)); }

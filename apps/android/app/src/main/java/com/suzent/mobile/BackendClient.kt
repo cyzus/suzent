@@ -136,6 +136,12 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
     override var supportsSteer = false
         private set
 
+    override var supportsToolDetail = false
+        private set
+
+    override suspend fun toolDetail(chatId: String, toolCallId: String): ToolDetail =
+        resourceAPI.toolDetail(chatId, toolCallId).let { ToolDetail(it.args, it.output) }
+
     var supportsVoice = false
         private set
 
@@ -172,6 +178,7 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
         supportsChatOverview = value.optInt("chat_overview") == 1
         supportsSurfaces = value.optInt("surfaces") == 1
         supportsSteer = value.optInt("steer") == 1
+        supportsToolDetail = value.optInt("tool_detail") == 1
         sessionRelay = RelayRoute.parse(value.optJSONObject("relay"), BuildConfig.DEBUG)
         return ClientDevice.parse(value.getJSONObject("device"))
             .copy(desktopName = value.optString("desktop_name").take(100).ifBlank { null })

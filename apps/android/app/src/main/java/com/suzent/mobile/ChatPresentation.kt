@@ -13,6 +13,8 @@ data class MessagePart(
     val state: String = "", val messageId: String = "", val citationSources: List<CitationSource> = emptyList(), val outcome: String = "", val regentBubble: Boolean = false,
     val surface: A2UISurface? = null,
     val media: List<MediaItem> = emptyList(),
+    /** The history shortened this call's input or output; the whole call is fetched when opened. */
+    val truncated: Boolean = false,
 )
 
 /** An image, video or audio file a tool made, fetched from the desktop by its opaque id. */

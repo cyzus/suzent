@@ -102,6 +102,8 @@
     <string name="activity_input">Input</string>
     <string name="activity_output">Output</string>
     <string name="activity_steps">%1$d steps</string>
+    <string name="activity_loading_full">Loading the full output…</string>
+    <string name="activity_partial">Shortened on the phone; the desktop has the full output.</string>
     <string name="scan_heading">Connect your desktop</string>
     <string name="scan_hint">Place the pairing code inside the frame</string>
     <string name="scan_again">Scan again</string>

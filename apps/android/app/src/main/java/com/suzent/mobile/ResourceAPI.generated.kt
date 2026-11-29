@@ -27,6 +27,7 @@ private fun resourceEncodeValue(value: Any?): Any = when (value) {
     is WireApiResult -> value.json()
     is WireApiSession -> value.json()
     is WireApiTasks -> value.json()
+    is WireApiToolDetail -> value.json()
     is WireApiUploads -> value.json()
     is WireApprovalBatch -> value.json()
     is WireApprovalChoice -> value.json()
@@ -246,6 +247,21 @@ data class WireApiTasks(val tasks: List<Map<String, Any?>>) {
     }
     companion object { fun fromJson(value: JSONObject): WireApiTasks = WireApiTasks(
         tasks = (value.get("tasks") as org.json.JSONArray).let { array0 -> (0 until array0.length()).map { item0 -> (array0.get(item0) as JSONObject).let { obj1 -> obj1.keys().asSequence().associateWith { key1 -> resourceJsonValue(obj1.get(key1)) } } } },
+    ) }
+}
+
+data class WireApiToolDetail(val toolCallId: String, val args: String, val output: String, val truncated: Boolean? = false) {
+    fun json(): JSONObject = JSONObject().apply {
+        put("toolCallId", resourceEncodeValue(toolCallId))
+        put("args", resourceEncodeValue(args))
+        put("output", resourceEncodeValue(output))
+        truncated?.let { put("truncated", resourceEncodeValue(it)) }
+    }
+    companion object { fun fromJson(value: JSONObject): WireApiToolDetail = WireApiToolDetail(
+        toolCallId = (value.get("toolCallId") as String),
+        args = (value.get("args") as String),
+        output = (value.get("output") as String),
+        truncated = if (value.has("truncated") && !value.isNull("truncated")) (value.get("truncated") as Boolean) else false,
     ) }
 }
 
@@ -510,6 +526,7 @@ object ResourceRequests {
     fun steer(body: WireSteerRequest): ResourceRequest = ResourceRequest(path("api/v1/steer", mapOf()), path("mobile/client/steer", mapOf()), "POST", body.json(), false)
     fun observe(body: WireObserveRequest): ResourceRequest = ResourceRequest(path("api/v1/live", mapOf()), path("mobile/client/live", mapOf()), "POST", body.json(), true)
     fun upload(): ResourceRequest = ResourceRequest(path("api/v1/upload", mapOf()), path("mobile/client/upload", mapOf()), "POST", null, false)
+    fun toolDetail(chatId: String, toolCallId: String): ResourceRequest = ResourceRequest(path("api/v1/chats/{chat_id}/tools/{tool_call_id}", mapOf("chat_id" to chatId, "tool_call_id" to toolCallId)), path("mobile/client/chats/{chat_id}/tools/{tool_call_id}", mapOf("chat_id" to chatId, "tool_call_id" to toolCallId)), "GET", null, true)
     fun media(chatId: String, mediaId: String): ResourceRequest = ResourceRequest(path("api/v1/chats/{chat_id}/media/{media_id}", mapOf("chat_id" to chatId, "media_id" to mediaId)), path("mobile/client/chats/{chat_id}/media/{media_id}", mapOf("chat_id" to chatId, "media_id" to mediaId)), "GET", null, true)
     fun projects(): ResourceRequest = ResourceRequest(path("api/v1/projects", mapOf()), path("mobile/client/projects", mapOf()), "GET", null, true)
     fun createProject(body: WireHostFieldsRequest): ResourceRequest = ResourceRequest(path("api/v1/projects", mapOf()), null, "POST", body.json(), false)
@@ -555,6 +572,7 @@ class ResourceClient(private val transport: suspend (ResourceRequest) -> JSONObj
     suspend fun send(body: WireSendRequest): WireApiResult = WireApiResult.fromJson(transport(ResourceRequests.send(body)))
     suspend fun stop(body: WireChatRequest): WireApiResult = WireApiResult.fromJson(transport(ResourceRequests.stop(body)))
     suspend fun steer(body: WireSteerRequest): WireApiResult = WireApiResult.fromJson(transport(ResourceRequests.steer(body)))
+    suspend fun toolDetail(chatId: String, toolCallId: String): WireApiToolDetail = WireApiToolDetail.fromJson(transport(ResourceRequests.toolDetail(chatId, toolCallId)))
     suspend fun projects(): WireApiProjects = WireApiProjects.fromJson(transport(ResourceRequests.projects()))
     suspend fun createProject(body: WireHostFieldsRequest): WireApiProject = WireApiProject.fromJson(transport(ResourceRequests.createProject(body)))
     suspend fun updateProject(projectId: String, body: WireHostFieldsRequest): WireApiProject = WireApiProject.fromJson(transport(ResourceRequests.updateProject(projectId, body)))

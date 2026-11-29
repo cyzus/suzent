@@ -351,6 +351,11 @@ public final class SuzentClient: Sendable {
         try JSONDecoder().decode(Chat.self, from: await data(ResourceRequests.chat(chatId: id, query: .init(includeModels: includeModels ? nil : false))))
     }
 
+    public func toolDetail(_ chatID: String, toolCallID: String) async throws -> ToolDetail {
+        let detail = try JSONDecoder().decode(WireApiToolDetail.self, from: await data(ResourceRequests.toolDetail(chatId: chatID, toolCallId: toolCallID)))
+        return ToolDetail(args: detail.args, output: detail.output)
+    }
+
     public func media(_ chatID: String, mediaID: String, to destination: URL) async throws {
         guard !chatID.contains("/"), chatID != ".", chatID != "..",
               MediaItem(id: mediaID, kind: "image", name: "").isValid else { throw ClientError.invalidResponse }

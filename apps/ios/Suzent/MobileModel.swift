@@ -139,6 +139,7 @@ import SuzentCore
     var overviewSupported = false
     var surfacesSupported = false
     var steerSupported = false
+    var toolDetailSupported = false
     private(set) var queues = MessageQueues()
     private var releasing = false
     let voice = VoiceSession()
@@ -159,6 +160,21 @@ import SuzentCore
     func overview(_ chatID: String) async -> ChatOverview? {
         guard overviewSupported, !chatID.isEmpty, let client else { return nil }
         return try? await client.overview(chatID)
+    }
+
+    @ObservationIgnored private var toolDetails: [String: ToolDetail] = [:]
+    @ObservationIgnored private var toolDetailOrder: [String] = []
+
+    /// The whole call behind a shortened history entry; nil when the desktop cannot send it.
+    func toolDetail(_ chatID: String, toolCallID: String) async -> ToolDetail? {
+        guard toolDetailSupported, let client else { return nil }
+        let key = "\(chatID)/\(toolCallID)"
+        if let cached = toolDetails[key] { return cached }
+        guard let detail = try? await client.toolDetail(chatID, toolCallID: toolCallID) else { return nil }
+        toolDetails[key] = detail
+        toolDetailOrder.append(key)
+        if toolDetailOrder.count > 8 { toolDetails[toolDetailOrder.removeFirst()] = nil }
+        return detail
     }
 
     @ObservationIgnored private var mediaDownloads: [URL: Task<URL?, Never>] = [:]
@@ -346,6 +362,7 @@ import SuzentCore
             overviewSupported = true
             surfacesSupported = true
             steerSupported = true
+            toolDetailSupported = true
             applyNavigation(navigation); scheduledTasks = taskList
             selected = composer
             connected = true
@@ -617,6 +634,7 @@ import SuzentCore
             overviewSupported = session.supportsChatOverview
             surfacesSupported = session.supportsSurfaces
             steerSupported = session.supportsSteer
+            toolDetailSupported = session.supportsToolDetail
             applyNavigation(navigation)
             scheduledTasks = taskList
             selected = initialChat
@@ -795,6 +813,7 @@ import SuzentCore
             overviewSupported = session.supportsChatOverview
             surfacesSupported = session.supportsSurfaces
             steerSupported = session.supportsSteer
+            toolDetailSupported = session.supportsToolDetail
             scheduledTasks = taskList
             if !isDemo, let id = store.activeId, let name = session.desktopName, store.active?.name != name {
                 var next = store
@@ -1485,7 +1504,7 @@ import SuzentCore
         scheduledTasks = []
         mailbox = .empty; mailboxLoading = false; mailboxChats = [:]; mailboxSupported = false; mailboxOffset = 0; mailboxCategory = "all"
         mailboxBusy = false; mailboxError = nil; mailboxRevision = UUID(); mailboxMutation = UUID()
-        projects = []; modelCatalog = nil; modelCatalogBusy = false; modelCatalogError = nil; selectedModel = nil; drafts = [:]; discardAttachments(); attachmentsSupported = false; overviewSupported = false; surfacesSupported = false; steerSupported = false
+        projects = []; modelCatalog = nil; modelCatalogBusy = false; modelCatalogError = nil; selectedModel = nil; drafts = [:]; discardAttachments(); attachmentsSupported = false; overviewSupported = false; surfacesSupported = false; steerSupported = false; toolDetailSupported = false
         discardQueues()
         pendingApprovals = []; approvalChoices = [:]; approvalBusy = false
         generation = UUID()
