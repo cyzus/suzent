@@ -239,6 +239,7 @@ struct ContentView: View {
     @State private var keyboardVisible = false
     @State private var attachmentsExpanded = false
     @State private var railChoices = RailChoices()
+    @State private var railSheet = RailSheetState()
     @State private var streamGeneration = 0
     @State private var sawStreaming = false
     @State private var showModelPicker = false
@@ -1095,6 +1096,14 @@ struct ContentView: View {
                     .environment(\.surfaceHandler, surfaceHandler(chat))
             }.id(chat.id).environment(\.railChoices, railChoices)
                 .environment(\.mediaLoader, MediaLoader { [model, chatID = chat.id] item in await model.mediaFile(chatID, item: item) })
+                .environment(\.railSheet, railSheet)
+                .environment(\.toolDetails, ToolDetailLoader { [model, chatID = chat.id] id in await model.toolDetail(chatID, toolCallID: id) })
+                .sheet(item: Binding(get: { railSheet.target }, set: { railSheet.target = $0 })) { target in
+                    RailSheetView(target: target)
+                        .environment(\.toolDetails, ToolDetailLoader { [model, chatID = chat.id] id in await model.toolDetail(chatID, toolCallID: id) })
+                        .presentationDetents([.fraction(0.6), .large]).presentationDragIndicator(.visible)
+                        .presentationCornerRadius(PresentationTokens.radius)
+                }
             if !model.pendingApprovals.isEmpty {
                 // Pinned above the composer so a pending decision never scrolls out of reach.
                 ViewThatFits(in: .vertical) {
@@ -1116,6 +1125,7 @@ struct ContentView: View {
             .onChange(of: chat.id) { _, _ in
                 attachmentsExpanded = false
                 railChoices.clear()
+                railSheet.target = nil
                 let step = nextStreamGeneration(0, wasStreaming: false, streaming: model.streaming)
                 streamGeneration = step.generation
                 sawStreaming = step.streaming

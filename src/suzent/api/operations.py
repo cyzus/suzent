@@ -196,6 +196,14 @@ OPERATIONS = (
         transport="multipart",
     ),
     Operation(
+        "toolDetail",
+        "GET",
+        "/chats/{chat_id}/tools/{tool_call_id}",
+        "tool_detail",
+        response=c.ApiToolDetail,
+        chat="path",
+    ),
+    Operation(
         "media",
         "GET",
         "/chats/{chat_id}/media/{media_id}",

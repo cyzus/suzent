@@ -24,6 +24,8 @@ public struct MessagePart: Decodable, Sendable, Equatable {
     public var surface: A2UISurface? = nil
     /// Images, video and audio the tool made, which the desktop serves by id.
     public var media: [MediaItem]? = nil
+    /// The history shortened this call's input or output; the whole call is fetched when opened.
+    public var truncated: Bool? = nil
     public init(type: String, text: String? = nil, toolName: String? = nil, args: String? = nil,
                 output: String? = nil, toolCallId: String? = nil, state: String? = nil, messageId: String? = nil,
                 citationSources: [CitationSource]? = nil) {

@@ -152,6 +152,13 @@ class ApiChat(BaseModel):
     config: dict | None = None
 
 
+class ApiToolDetail(BaseModel):
+    toolCallId: str
+    args: str
+    output: str
+    truncated: bool = False
+
+
 class ApiChatList(BaseModel):
     chats: list[ApiChat]
     total: int | None = None

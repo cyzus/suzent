@@ -2395,3 +2395,41 @@ def test_transcript_rechecks_revocation_after_background_serialization(
         client.get("/mobile/client/chats/shared?include_models=false").status_code
         == 401
     )
+
+
+def test_tool_detail_returns_the_whole_call_for_shared_chats(
+    setup_client: tuple[TestClient, PairingStore],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client, store = setup_client
+    log = json.dumps({"success": True, "stdout": "x" * 50_000})
+    part = {
+        "type": "tool",
+        "toolName": "run_command",
+        "toolCallId": "call-1",
+        "args": "{}",
+        "output": log,
+    }
+
+    async def detail(chat_id, *, include_runtime=True):
+        return {
+            "id": chat_id,
+            "title": chat_id,
+            "messages": [{"role": "assistant", "parts": [part]}],
+        }
+
+    monkeypatch.setattr("suzent.routes.chat_routes.load_chat_payload", detail)
+    result = grant(store, chat_ids=["shared"])
+    client.headers["Authorization"] = f"Bearer {result['token']}"
+    assert client.get("/mobile/client/session").json()["tool_detail"] == 1
+
+    response = client.get("/mobile/client/chats/shared/tools/call-1")
+    assert response.status_code == 200
+    assert response.json() == {
+        "toolCallId": "call-1",
+        "args": "{}",
+        "output": log,
+        "truncated": False,
+    }
+    assert client.get("/mobile/client/chats/shared/tools/missing").status_code == 404
+    assert client.get("/mobile/client/chats/private/tools/call-1").status_code == 403

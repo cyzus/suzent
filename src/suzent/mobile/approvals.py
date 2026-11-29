@@ -15,7 +15,11 @@ from suzent.routes.mobile_routes import reply
 
 def once_actions(decision: dict) -> list[dict]:
     return [
-        {"id": action["id"], "behavior": action["behavior"]}
+        {
+            "id": action["id"],
+            "behavior": action["behavior"],
+            "label": action.get("label") or "",
+        }
         for action in decision.get("actions", [])
         if isinstance(action, dict)
         and action.get("id")
@@ -56,13 +60,15 @@ async def pending_approvals(request: Request, chat_id: str) -> list[dict]:
             {
                 "id": option.get("optionId") or option.get("id"),
                 "behavior": "allow" if option["kind"] == "allow_once" else "deny",
+                # The agent's own wording, so options that share a behavior stay distinguishable.
+                "label": option.get("name") or "",
             }
             for option in item.get("options", [])
             if option.get("kind") in {"allow_once", "reject_once"}
             and (option.get("optionId") or option.get("id"))
         ]
         if not any(action["behavior"] == "deny" for action in actions):
-            actions.append({"id": "__suzent_cancel__", "behavior": "deny"})
+            actions.append({"id": "__suzent_cancel__", "behavior": "deny", "label": ""})
         result.append(
             {
                 "id": item["requestId"],
