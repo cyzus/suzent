@@ -29,11 +29,13 @@ export default defineConfig(async ({ command }) => {
 
   return {
     plugins: [react()],
+    resolve: { dedupe: ['react', 'react-dom'] },
     // These are only reached through dynamic import(), so Vite discovers them
     // lazily and re-optimizes mid-session; the open page then requests the old
     // `?v=` hash and the import fails (e.g. the folder picker never opens).
     optimizeDeps: {
       include: [
+        '@monaco-editor/react',
         '@tauri-apps/api/core',
         '@tauri-apps/api/event',
         '@tauri-apps/api/window',

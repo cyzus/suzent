@@ -1,0 +1,433 @@
+import { BrutalButton } from '../BrutalButton';
+import { getMonacoThemeName, makeBeforeMount } from '../chat/editorTheme';
+import { lazy, Suspense, useDeferredValue, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import './TextFileEditor.css';
+import { create } from 'zustand';
+import { getApiBase } from '../../lib/api';
+import { getLanguageForFile, isHtmlFile, isMarkdownFile, isMermaidFile } from '../../lib/fileUtils';
+import { isImeComposing } from '../../lib/ime';
+import { useI18n } from '../../i18n';
+import { useTheme } from '../../hooks/useTheme';
+import { MarkdownRenderer } from '../chat/MarkdownRenderer';
+import { MermaidDiagram } from '../MermaidDiagram';
+
+const beforeMount = makeBeforeMount();
+const Editor = lazy(() => import('../chat/monacoEditors').then((m) => ({ default: m.Editor })));
+const DiffEditor = lazy(() =>
+  import('../chat/monacoEditors').then((m) => ({ default: m.DiffEditor }))
+);
+
+interface Snapshot {
+  revision: string;
+  content: string;
+}
+
+// Only unsaved buffers survive closing or moving a file between panels.
+const useDrafts = create<Record<string, Snapshot>>(() => ({}));
+function setDraft(key: string, draft?: Snapshot): void {
+  useDrafts.setState((previous) => {
+    const next = { ...previous };
+    if (draft) next[key] = draft;
+    else delete next[key];
+    return next;
+  }, true);
+}
+
+interface Props {
+  filename: string;
+  path: string;
+  params: string;
+  serveUrl: string;
+  line?: number;
+  toolbarSlot?: HTMLElement | null;
+}
+
+export function TextFileEditor({
+  filename,
+  path,
+  params,
+  serveUrl,
+  line,
+  toolbarSlot,
+}: Props): JSX.Element {
+  const { t } = useI18n();
+  const { theme, scheme } = useTheme();
+  const url = getApiBase() + '/sandbox/read_file?' + params + '&editor=1';
+  const draft = useDrafts((state) => state[url]);
+  const [disk, setDisk] = useState<Snapshot | null>(null);
+  const [unsupported, setUnsupported] = useState<'binary' | 'encoding' | null>(null);
+  const binary = Boolean(unsupported);
+  const [loadError, setLoadError] = useState(false);
+  const [saveError, setSaveError] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [refresh, setRefresh] = useState(0);
+  const generation = useRef(0);
+  const savingRef = useRef(false);
+  const [wrap, setWrap] = useState(false);
+  const rich = isMarkdownFile(filename) || isMermaidFile(filename) || isHtmlFile(filename);
+  const [editing, setEditing] = useState(Boolean(draft));
+  const [showPreview, setShowPreview] = useState(rich && !line);
+  const [compare, setCompare] = useState(false);
+  const source = draft?.content ?? disk?.content ?? '';
+  const preview = useDeferredValue(source);
+  // srcdoc otherwise resolves relative assets against the desktop app's own URL.
+  const baseUrl = new URL(serveUrl || '.', document.baseURI).href
+    .replaceAll('&', '&amp;')
+    .replaceAll('"', '&quot;');
+  const htmlDraft =
+    isHtmlFile(filename) && draft
+      ? preview.replace(
+          /^(\s*<!doctype\s+html[^>]*>)?/i,
+          (match) => match + '<base href="' + baseUrl + '">'
+        )
+      : undefined;
+  const conflict = Boolean(draft && disk && draft.revision !== disk.revision);
+  const language = getLanguageForFile(filename);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    let revision: string | undefined;
+    const read = async (): Promise<void> => {
+      const requestGeneration = generation.current;
+      try {
+        const response = await fetch(url, {
+          signal: controller.signal,
+          headers: revision ? { 'If-None-Match': '"' + revision + '"' } : {},
+        });
+        if (response.status !== 304 && !response.ok) throw new Error();
+        const data = response.status === 304 ? null : await response.json();
+        if (controller.signal.aborted || generation.current !== requestGeneration) return;
+        if (data) {
+          revision = data.revision;
+          setUnsupported(data.is_binary ? 'binary' : data.unsupported_encoding ? 'encoding' : null);
+          setDisk(data.is_binary || data.unsupported_encoding ? null : data);
+        }
+        setLoadError(false);
+      } catch {
+        if (!controller.signal.aborted) setLoadError(true);
+      } finally {
+        if (!controller.signal.aborted) timer = setTimeout(() => void read(), 5000);
+      }
+    };
+    void read();
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [url, refresh]);
+
+  async function save(): Promise<void> {
+    if (!draft?.revision || !disk?.revision || conflict || binary || loadError || savingRef.current)
+      return;
+    savingRef.current = true;
+    setSaving(true);
+    setSaveError(false);
+    try {
+      const response = await fetch(getApiBase() + '/sandbox/file?' + params, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path, content: draft.content, expected_revision: draft.revision }),
+      });
+      if (!response.ok) throw new Error();
+      const { revision } = await response.json();
+      generation.current++;
+      setDisk({ revision, content: draft.content });
+      const current = useDrafts.getState()[url];
+      if (current?.revision === draft.revision) {
+        setDraft(url, current.content === draft.content ? undefined : { ...current, revision });
+      }
+    } catch {
+      setSaveError(true);
+    } finally {
+      setRefresh((value) => value + 1);
+      savingRef.current = false;
+      setSaving(false);
+    }
+  }
+
+  const loading = <div className="p-3 text-xs">{t('common.loading')}</div>;
+  if (!draft && !disk && !binary && !loadError) return loading;
+  if (!draft && !disk && loadError)
+    return (
+      <p role="alert" className="p-3 text-sm">
+        {t('fileViewer.fetchFailed')}
+      </p>
+    );
+  if (!draft && binary && isHtmlFile(filename)) {
+    return (
+      <iframe
+        title={filename}
+        sandbox="allow-scripts allow-same-origin"
+        src={serveUrl}
+        className="h-full w-full bg-white"
+      />
+    );
+  }
+  if (!draft && unsupported === 'encoding')
+    return <p className="p-3 text-sm">{t('fileViewer.encoding')}</p>;
+  if (!draft && binary) return <p className="p-3 text-sm">{t('fileViewer.binary')}</p>;
+
+  const showSource = !showPreview || editing;
+  const options = {
+    automaticLayout: true,
+    minimap: { enabled: false },
+    scrollBeyondLastLine: false,
+    readOnly: !editing || !disk?.revision || saving,
+    wordWrap: wrap ? ('on' as const) : ('off' as const),
+    fontSize: 13,
+    lineHeight: 21,
+    padding: { top: 12, bottom: 16 },
+    lineNumbersMinChars: 3,
+    renderLineHighlight: editing ? ('line' as const) : ('none' as const),
+    bracketPairColorization: { enabled: false },
+    scrollbar: { verticalScrollbarSize: 8, horizontalScrollbarSize: 8 },
+  };
+  const toggleClass = '!px-2 !py-0.5 !text-[11px] !font-semibold whitespace-nowrap';
+  const conflictActionClass =
+    'border border-neutral-400 bg-white px-2 py-0.5 font-mono text-[11px] font-semibold text-neutral-900 hover:border-brutal-black hover:bg-neutral-100 disabled:opacity-40 aria-pressed:border-brutal-black aria-pressed:bg-brutal-black aria-pressed:text-white dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:border-zinc-300 dark:hover:bg-zinc-700';
+  const toolbarControls = (
+    <>
+      <BrutalButton
+        surface="flat"
+        size="xs"
+        className={toggleClass}
+        isActive={editing}
+        aria-pressed={editing}
+        disabled={!disk?.revision || binary}
+        onClick={() => setEditing(!editing)}
+      >
+        {t('fileViewer.edit')}
+      </BrutalButton>
+      {rich && (
+        <BrutalButton
+          surface="flat"
+          size="xs"
+          className={toggleClass}
+          isActive={showPreview}
+          aria-pressed={showPreview}
+          onClick={() => setShowPreview(!showPreview)}
+        >
+          {t('fileViewer.preview')}
+        </BrutalButton>
+      )}
+      {showSource && (
+        <BrutalButton
+          surface="flat"
+          size="xs"
+          className={toggleClass}
+          isActive={wrap}
+          aria-pressed={wrap}
+          onClick={() => setWrap(!wrap)}
+        >
+          {t('fileViewer.wrap')}
+        </BrutalButton>
+      )}
+      {toolbarSlot ? (
+        (draft || saving) && (
+          <span
+            className="px-0.5 font-mono text-[11px] font-bold text-brutal-black dark:text-zinc-100"
+            role="status"
+            aria-label={t(saving ? 'fileViewer.saving' : 'fileViewer.unsaved')}
+            title={t(saving ? 'fileViewer.saving' : 'fileViewer.unsaved')}
+          >
+            {saving ? t('fileViewer.saving') : '●'}
+          </span>
+        )
+      ) : (
+        <span className="ml-auto font-mono text-[11px] text-neutral-500" role="status">
+          {saving
+            ? t('fileViewer.saving')
+            : draft
+              ? t('fileViewer.unsaved')
+              : disk
+                ? t('fileViewer.saved')
+                : ''}
+        </span>
+      )}
+      {draft && (
+        <BrutalButton
+          size="xs"
+          variant="dark"
+          className="!px-2.5 !py-0.5 !text-[11px] whitespace-nowrap"
+          disabled={!draft || saving || conflict || loadError || binary}
+          onClick={() => void save()}
+        >
+          {t('common.save')}
+        </BrutalButton>
+      )}
+      {toolbarSlot && (
+        <span aria-hidden="true" className="mx-0.5 h-4 w-px bg-neutral-200 dark:bg-zinc-700" />
+      )}
+    </>
+  );
+  return (
+    <section
+      className="flex h-full min-h-0 flex-col"
+      onKeyDownCapture={(event) => {
+        if (isImeComposing(event)) return;
+        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+          event.preventDefault();
+          event.stopPropagation();
+          void save();
+        }
+      }}
+    >
+      {toolbarSlot ? (
+        createPortal(toolbarControls, toolbarSlot)
+      ) : (
+        <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-neutral-200 bg-white px-3 py-1.5 text-xs dark:border-zinc-700 dark:bg-zinc-900">
+          {toolbarControls}
+        </div>
+      )}
+      {(loadError || saveError || conflict || (draft && binary)) && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center gap-2 border-b border-amber-300 bg-amber-50 px-3 py-1.5 text-xs text-neutral-900 dark:border-amber-700/60 dark:bg-amber-950/40 dark:text-amber-100"
+        >
+          <span>
+            {t(
+              conflict
+                ? 'fileViewer.conflict'
+                : binary
+                  ? 'fileViewer.binary'
+                  : loadError
+                    ? 'fileViewer.fetchFailed'
+                    : 'fileViewer.saveFailed'
+            )}
+          </span>
+          {conflict && (
+            <button
+              type="button"
+              aria-pressed={compare}
+              className={conflictActionClass}
+              onClick={() => setCompare(!compare)}
+            >
+              {t('fileViewer.compare')}
+            </button>
+          )}
+          {conflict && compare && disk && draft && (
+            <>
+              <button
+                type="button"
+                className={conflictActionClass}
+                onClick={() => {
+                  setDraft(url, { ...draft, revision: disk.revision });
+                  setCompare(false);
+                  setSaveError(false);
+                }}
+              >
+                {t('fileViewer.keepDraft')}
+              </button>
+              <button
+                type="button"
+                className={conflictActionClass}
+                onClick={() => {
+                  setDraft(url);
+                  setCompare(false);
+                  setSaveError(false);
+                }}
+              >
+                {t('fileViewer.useDisk')}
+              </button>
+            </>
+          )}
+        </div>
+      )}
+      <div className="min-h-0 flex-1" style={{ containerType: 'inline-size' }}>
+        <div className="file-editor-panes h-full">
+          <Suspense fallback={loading}>
+            {conflict && compare && disk ? (
+              <DiffEditor
+                keepCurrentOriginalModel
+                keepCurrentModifiedModel
+                onMount={(instance) => {
+                  // The wrapper otherwise disposes these models while the diff still observes them.
+                  const model = instance.getModel();
+                  instance.onDidDispose(() =>
+                    queueMicrotask(() => {
+                      model?.original.dispose();
+                      model?.modified.dispose();
+                    })
+                  );
+                }}
+                original={disk.content}
+                modified={source}
+                language={language}
+                beforeMount={beforeMount}
+                theme={getMonacoThemeName(theme, scheme)}
+                options={{
+                  ...options,
+                  readOnly: true,
+                  renderSideBySide: true,
+                  renderSideBySideInlineBreakpoint: 640,
+                }}
+              />
+            ) : (
+              <>
+                {showSource && (
+                  <div className="min-h-0 min-w-0">
+                    <Editor
+                      value={source}
+                      language={language}
+                      options={options}
+                      beforeMount={beforeMount}
+                      theme={getMonacoThemeName(theme, scheme)}
+                      loading={loading}
+                      onMount={(instance) => {
+                        if (line) {
+                          instance.setPosition({ lineNumber: line, column: 1 });
+                          instance.revealLineInCenter(line);
+                        }
+                      }}
+                      onChange={(value) => {
+                        if (!disk || !editing || value === undefined) return;
+                        setDraft(
+                          url,
+                          value === disk.content
+                            ? undefined
+                            : { revision: draft?.revision ?? disk.revision, content: value }
+                        );
+                      }}
+                    />
+                  </div>
+                )}
+                {showPreview && (
+                  <div className="min-h-0 min-w-0 overflow-auto">
+                    {isHtmlFile(filename) ? (
+                      draft ? (
+                        <iframe
+                          title={filename}
+                          sandbox=""
+                          srcDoc={htmlDraft}
+                          className="h-full w-full bg-white"
+                        />
+                      ) : (
+                        <iframe
+                          key={disk?.revision}
+                          title={filename}
+                          sandbox="allow-scripts allow-same-origin"
+                          src={serveUrl}
+                          className="h-full w-full bg-white"
+                        />
+                      )
+                    ) : isMermaidFile(filename) ? (
+                      <div className="p-4">
+                        <MermaidDiagram code={preview} />
+                      </div>
+                    ) : (
+                      <div className="file-document mx-auto max-w-[88ch] px-4 py-3">
+                        <MarkdownRenderer content={preview} />
+                      </div>
+                    )}
+                  </div>
+                )}
+              </>
+            )}
+          </Suspense>
+        </div>
+      </div>
+    </section>
+  );
+}

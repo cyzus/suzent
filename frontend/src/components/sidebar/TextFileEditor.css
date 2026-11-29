@@ -1,0 +1,20 @@
+.file-editor-panes {
+  display: grid;
+  grid-auto-rows: minmax(0, 1fr);
+}
+
+.file-editor-panes > * + * {
+  border-top: 1px solid rgba(115, 115, 115, 0.22);
+}
+
+@container (min-width: 640px) {
+  .file-editor-panes {
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+  }
+
+  .file-editor-panes > * + * {
+    border-top: 0;
+    border-left: 1px solid rgba(115, 115, 115, 0.22);
+  }
+}

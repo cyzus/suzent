@@ -22,5 +22,6 @@ describe('FilePreviewHeader', () => {
     expect(html).toContain('aria-label="Close preview"');
     expect(html).not.toContain('title="Back"');
     expect(html).not.toContain('shadow-brutal-sm');
+    expect(html).not.toContain('brutal-btn');
   });
 });

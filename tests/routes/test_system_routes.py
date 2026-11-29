@@ -161,7 +161,7 @@ def _host_path_client(monkeypatch, tmp_path) -> TestClient:
     monkeypatch.setattr(
         sandbox_routes,
         "_get_resolver_for_request",
-        lambda _chat_id: _WorkspaceResolver(tmp_path),
+        lambda _chat_id, override_volumes=None: _WorkspaceResolver(tmp_path),
     )
     app = Starlette(
         routes=[Route("/system/host_path", system_routes.host_path, methods=["POST"])]
