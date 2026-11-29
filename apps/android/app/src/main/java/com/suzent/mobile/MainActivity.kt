@@ -50,6 +50,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
+import kotlin.math.roundToInt
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
@@ -1078,7 +1080,15 @@ private fun ColumnScope.Conversation(model: MobileModel) {
     LaunchedEffect(scroll) {
         snapshotFlow { scroll.isScrollInProgress }.collect { moving -> if (!moving && dragged) { dragged = false; following = !scroll.canScrollForward } }
     }
-    LaunchedEffect(scroll) { snapshotFlow { scroll.layoutInfo.viewportSize.height }.collect { if (following) toEnd() } }
+    // The keyboard resizes the list every frame while it slides. Scroll by exactly the change so the end stays put:
+    // jumping to the last item and back each frame dropped and rebuilt every message on screen, Markdown and all.
+    LaunchedEffect(scroll) {
+        var previous = -1
+        snapshotFlow { scroll.layoutInfo.viewportSize.height }.collect { height ->
+            if (following) { if (previous > 0) scroll.scrollBy((previous - height).toFloat()) else toEnd() }
+            previous = height
+        }
+    }
     // Messages render their Markdown views after the first layout and grow, so keep following growth for a moment
     // after opening or sending, and while a reply streams; otherwise a disclosure the reader opens stays put.
     var settleUntil by remember(chat.id) { mutableLongStateOf(0L) }
@@ -1119,9 +1129,10 @@ private fun ColumnScope.Conversation(model: MobileModel) {
     CompositionLocalProvider(LocalRailChoices provides railChoices, LocalMediaLoader provides mediaLoader,
         LocalRailSheet provides railSheet, LocalToolDetails provides toolDetails) {
     RailSheet(railSheet)
-    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
-    val viewportHeight = maxHeight
-    Column(Modifier.fillMaxWidth().requiredHeight(viewportHeight)) {
+    // A plain Box: BoxWithConstraints recomposed the whole conversation on every frame of the keyboard
+    // animation, because the keyboard changes this area's height each frame.
+    Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
+    Column(Modifier.fillMaxSize()) {
     val messages = remember(savedMessages, chat.isRegent, model.liveParts) { if (chat.isRegent) regentMessages(savedMessages, model.liveParts) else savedMessages }
     val live = model.streaming || model.liveParts.isNotEmpty()
     lastItem = (if (chat.id.isEmpty()) 1 else 0) + (if (chat.isRegent && messages.isEmpty() && !model.streaming) 1 else 0) +
@@ -1156,11 +1167,14 @@ private fun ColumnScope.Conversation(model: MobileModel) {
             val newest = index == messages.lastIndex
             val canReplay = !chat.isRegent && idle && (chat.model != null || chat.models.isNotEmpty()) && lastUser >= 0 && model.device?.permissions?.send == true && model.device?.permissions?.manageChats == true
             CompositionLocalProvider(LocalRailScope provides railScope(chat.id, "m${message.messageIndex}")) {
+            // Its own layer: when the keyboard slides the list, a message moves without re-recording its content.
+            Box(Modifier.graphicsLayer()) {
             MessageView(message, regent = chat.isRegent, isLatest = newest && !model.streaming && model.liveParts.isEmpty(), fallbackModel = chat.model,
                 canRetry = canReplay && (message.messageIndex == lastUser || (newest && message.role == "assistant")),
                 canEdit = canReplay && message.role == "user" && message.messageIndex == lastUser,
                 canFork = !chat.isRegent && idle && message.role == "assistant" && model.device?.permissions?.createChats == true,
                 onAction = { action, text -> model.messageAction(message, action, text) })
+            }
             }
         }
         if (live) item(key = "live") {
@@ -1175,7 +1189,7 @@ private fun ColumnScope.Conversation(model: MobileModel) {
             }
         }
     }
-    if (model.pendingApprovals.isNotEmpty()) Box(Modifier.fillMaxWidth().heightIn(max = viewportHeight * .4f)
+    if (model.pendingApprovals.isNotEmpty()) Box(Modifier.fillMaxWidth().maxHeightFraction(.4f)
         .verticalScroll(rememberScrollState()).padding(horizontal = 12.dp).padding(top = 8.dp)) { ApprovalCards(model) }
     SuzentErrorHost(model)
     // A light frame, so the conversation above stays the focus; the send button keeps its own colour.
@@ -1219,10 +1233,8 @@ private fun ColumnScope.Conversation(model: MobileModel) {
             decorationBox = { inner -> Box { if (model.draft.isEmpty()) Text(stringResource(R.string.message), fontSize = PresentationTokens.typeChat.sp, color = MaterialTheme.colorScheme.onSurfaceVariant); inner() } })
         Spacer(Modifier.width(if (composerAction(model, chat) == ComposerAction.REDIRECT) 88.dp else 44.dp))
         }
-        AnimatedVisibility(visible = expanded,
-            enter = expandVertically(composerMotion(), expandFrom = Alignment.Top) + fadeIn(tween(160, delayMillis = 60)),
-            exit = shrinkVertically(composerMotion(), shrinkTowards = Alignment.Top) + fadeOut(tween(90))) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        // Opens exactly as far as the keyboard has: one motion with the keyboard instead of a second animation of its own.
+        Row(Modifier.fillMaxWidth().keyboardReveal(), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) {
                 SuzentTextButton(onClick = { modelsExpanded = true; focus.clearFocus(); keyboard?.hide() },
                     enabled = !model.busy && !model.streaming && (chat.model != null || chat.models.isNotEmpty()) && model.device?.permissions?.send == true) {
@@ -1235,7 +1247,6 @@ private fun ColumnScope.Conversation(model: MobileModel) {
 
             }
             Spacer(Modifier.size(if (composerAction(model, chat) == ComposerAction.REDIRECT) 88.dp else 44.dp))
-        }
         }
     }
     // One persistent action stays at the animated panel's bottom edge in both layouts.
@@ -1293,6 +1304,34 @@ private fun HistoryLoadingIndicator() {
             }
         }
     }
+}
+
+/**
+ * Shows the child as far as the keyboard has risen toward where it is heading (0 hidden, 1 fully open), so the
+ * child grows and fades with the keyboard frame by frame. The insets are read during layout and placement, so the
+ * keyboard's motion relayouts this row without recomposing anything.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Modifier.keyboardReveal(): Modifier {
+    val ime = WindowInsets.ime
+    val target = WindowInsets.imeAnimationTarget
+    val source = WindowInsets.imeAnimationSource
+    return clipToBounds().layout { measurable, constraints ->
+        val full = maxOf(target.getBottom(this), source.getBottom(this))
+        val shown = if (full > 0) (ime.getBottom(this).toFloat() / full).coerceIn(0f, 1f) else 0f
+        val placeable = measurable.measure(constraints)
+        layout(placeable.width, (placeable.height * shown).roundToInt()) {
+            placeable.placeWithLayer(0, 0) { alpha = shown }
+        }
+    }
+}
+
+/** Caps a child at a fraction of the height it is offered, read at layout time so it never recomposes on resize. */
+private fun Modifier.maxHeightFraction(fraction: Float) = this.layout { measurable, constraints ->
+    val cap = if (constraints.hasBoundedHeight) (constraints.maxHeight * fraction).toInt() else constraints.maxHeight
+    val placeable = measurable.measure(constraints.copy(maxHeight = cap.coerceAtLeast(constraints.minHeight)))
+    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
 }
 
 /** The keyboard's own pace (about 250ms, decelerating), so the composer grows and shrinks alongside it. */
@@ -1445,8 +1484,9 @@ private enum class HomeTab(val label: Int, val icon: Int) {
 /** Phone home: one page per tab above a bottom bar. A pushed conversation covers the bar entirely. */
 @Composable
 private fun TabHome(tab: HomeTab, select: (HomeTab) -> Unit, unread: Int = 0, page: @Composable (HomeTab) -> Unit) {
-    // The keyboard covers the bar anyway; dropping it keeps the page's own ime padding exact.
-    val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    // The keyboard covers the bar anyway; dropping it keeps the page's own ime padding exact. The target state,
+    // not the animated height, so this recomposes once per keyboard change rather than every frame.
+    @OptIn(ExperimentalLayoutApi::class) val keyboardVisible = WindowInsets.isImeVisible
     val indicator = suzentYellow()
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f).fillMaxWidth()) { page(tab) }
