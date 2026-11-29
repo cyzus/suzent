@@ -448,6 +448,165 @@ class TestProviderTwinFallback:
         assert registry.get_capabilities("gpt-4.1").is_stub is True
 
 
+class TestRelayCapabilityInheritance:
+    """Unregistered or stubbed third-party relay/aggregator models inherit
+    intrinsic capabilities from the matching canonical first-party entry,
+    while resetting pricing and gateway-dependent flags."""
+
+    def _registry(self, models):
+        registry = ModelRegistry.__new__(ModelRegistry)
+        registry._capabilities = models
+        return registry
+
+    def test_nested_relay_id_inherits_intrinsic_caps_and_resets_pricing_and_gateway_flags(
+        self,
+    ):
+        registry = self._registry(
+            {
+                "anthropic/claude-opus-4-6": ModelCapabilities(
+                    mode="chat",
+                    supported_endpoints=("/v1/messages",),
+                    max_input_tokens=200_000,
+                    max_output_tokens=32_000,
+                    supports_vision=True,
+                    supports_video=True,
+                    supports_function_calling=True,
+                    supports_reasoning=True,
+                    supports_prompt_caching=True,
+                    supports_response_schema=True,
+                    input_cost_per_token=1.5e-5,
+                    output_cost_per_token=7.5e-5,
+                ),
+            }
+        )
+
+        caps = registry.get_capabilities("litellm_proxy/anthropic/claude-opus-4-6")
+        assert caps is not None
+        assert not caps.is_stub
+        assert caps.max_input_tokens == 200_000
+        assert caps.max_output_tokens == 32_000
+        assert caps.supports_vision is True
+        assert caps.supports_function_calling is True
+        assert caps.supports_reasoning is True
+        assert caps.supports_response_schema is True
+        # Pricing and gateway-specific flags must not be copied blindly.
+        assert caps.input_cost_per_token == 0.0
+        assert caps.output_cost_per_token == 0.0
+        assert caps.supports_video is False
+        assert caps.supports_prompt_caching is False
+        assert caps.supported_endpoints == ()
+
+    def test_nested_vendor_alias_and_case_normalization(self):
+        registry = self._registry(
+            {
+                "gemini/gemini-2.5-pro": ModelCapabilities(
+                    max_input_tokens=1_048_576,
+                    supports_vision=True,
+                    supports_video=True,
+                ),
+                "zhipuai/glm-5.3": ModelCapabilities(
+                    max_input_tokens=128_000,
+                    supports_vision=True,
+                ),
+            }
+        )
+
+        gemini_caps = registry.get_capabilities("litellm_proxy/google/gemini-2.5-pro")
+        assert gemini_caps is not None
+        assert gemini_caps.supports_vision is True
+        assert gemini_caps.max_input_tokens == 1_048_576
+        assert gemini_caps.supports_video is False
+
+        zhipu_caps = registry.get_capabilities("dashscope/ZHIPU/GLM-5.3")
+        assert zhipu_caps is not None
+        assert zhipu_caps.supports_vision is True
+        assert zhipu_caps.max_input_tokens == 128_000
+
+    def test_single_segment_relay_matches_canonical_leaf_slug_case_insensitively(self):
+        registry = self._registry(
+            {
+                "openai/gpt-4.1": ModelCapabilities(
+                    max_input_tokens=1_047_576,
+                    supports_vision=True,
+                    supports_function_calling=True,
+                    input_cost_per_token=2e-6,
+                ),
+                "chatgpt/gpt-4.1": ModelCapabilities(
+                    max_input_tokens=1_047_576,
+                    supports_vision=True,
+                ),
+                "dashscope/qwen3.7-max": ModelCapabilities(
+                    max_input_tokens=128_000,
+                    supports_vision=True,
+                ),
+            }
+        )
+
+        # Both openai/gpt-4.1 and chatgpt/gpt-4.1 belong to the same canonical group.
+        relay_caps = registry.get_capabilities("my_relay/GPT-4.1")
+        assert relay_caps is not None
+        assert relay_caps.supports_vision is True
+        assert relay_caps.max_input_tokens == 1_047_576
+        assert relay_caps.input_cost_per_token == 0.0
+
+        plan_caps = registry.get_capabilities("bailian_plan/qwen3.7-max")
+        assert plan_caps is not None
+        assert plan_caps.supports_vision is True
+        assert plan_caps.max_input_tokens == 128_000
+
+    def test_discovered_stub_defers_to_inherited_capabilities(self):
+        registry = self._registry(
+            {
+                "my_relay/gpt-4.1": ModelCapabilities(mode="chat"),
+                "openai/gpt-4.1": ModelCapabilities(
+                    max_input_tokens=1_047_576,
+                    supports_vision=True,
+                ),
+            }
+        )
+
+        assert registry.supports_vision("my_relay/gpt-4.1") is True
+        assert registry.get_context_window("my_relay/gpt-4.1") == 1_047_576
+
+    def test_explicit_non_stub_relay_entry_is_not_overridden(self):
+        registry = self._registry(
+            {
+                "my_relay/gpt-4.1": ModelCapabilities(
+                    max_input_tokens=64_000,
+                    supports_vision=False,
+                ),
+                "openai/gpt-4.1": ModelCapabilities(
+                    max_input_tokens=1_047_576,
+                    supports_vision=True,
+                ),
+            }
+        )
+
+        caps = registry.get_capabilities("my_relay/gpt-4.1")
+        assert caps is not None
+        assert caps.max_input_tokens == 64_000
+        assert caps.supports_vision is False
+
+    def test_ambiguous_leaf_slug_across_distinct_vendors_is_not_guessed(self):
+        registry = self._registry(
+            {
+                "openai/shared-name": ModelCapabilities(
+                    max_input_tokens=128_000, supports_vision=True
+                ),
+                "anthropic/shared-name": ModelCapabilities(
+                    max_input_tokens=200_000, supports_vision=False
+                ),
+            }
+        )
+
+        assert registry.get_capabilities("my_relay/shared-name") is None
+
+    def test_stub_does_not_falsely_disable_function_calling(self):
+        registry = self._registry({"custom/unverified": ModelCapabilities(mode="chat")})
+
+        assert registry.supports_function_calling("custom/unverified") is True
+
+
 @pytest.mark.parametrize(
     "entry, expected",
     [

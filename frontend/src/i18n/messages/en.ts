@@ -1575,7 +1575,7 @@ export const en = {
       advancedDecisionDesc:
         'Override individual decision tasks. Leave empty to share the Decision model.',
       vision: 'Vision',
-      visionDesc: 'Image analysis. Must support multimodal input.',
+      visionDesc: 'Fallback for image and video analysis when the active chat model lacks vision.',
       embedding: 'Embedding',
       embeddingDesc: 'Vector search and memory retrieval.',
       imageEdit: 'Image Editing',
@@ -1606,8 +1606,7 @@ export const en = {
       chainStops:
         'If every model in this chain fails, this role stops. It does not switch to another role.',
       inheritsPrimary: 'Uses the complete Primary chain while this role is empty.',
-      inheritsVisionPrimary:
-        'Uses only confirmed vision-capable models from Primary. Models with unknown capabilities are skipped.',
+      inheritsVisionPrimary: 'Inherits vision-capable models from Primary when empty.',
       noImplicitFallback:
         'No implicit fallback. This feature remains unavailable until a model is assigned.',
       unverified: 'Unverified',

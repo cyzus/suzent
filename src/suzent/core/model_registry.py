@@ -498,10 +498,59 @@ def save_discovered_models(provider_id: str, model_ids: list[str]) -> None:
         logger.info("Added {} new model(s) to {}.json", added, provider_id)
 
 
-# The two ways to reach the same OpenAI models: an API key (`openai/`) or a
-# ChatGPT subscription (`chatgpt/`). Capability data gets curated under whichever
-# prefix someone happened to be using.
-_PROVIDER_TWINS = {"chatgpt": "openai", "openai": "chatgpt"}
+# Twin provider prefixes that reach the exact same first-party models.
+# Capability data gets curated under whichever prefix someone happened to use.
+_PROVIDER_TWINS: dict[str, str] = {
+    "chatgpt": "openai",
+    "openai": "chatgpt",
+    "zai": "zhipuai",
+    "zhipuai": "zai",
+    "google": "gemini",
+    "gemini": "google",
+}
+
+# Canonical vendor names for nested relay slugs (e.g. `litellm_proxy/google/...`,
+# `dashscope/ZHIPU/...`, `dashscope/kimi/...`).
+_VENDOR_ALIASES: dict[str, str] = {
+    "google": "gemini",
+    "zai": "zhipuai",
+    "zhipu": "zhipuai",
+    "kimi": "moonshot",
+    "qwen": "dashscope",
+    "claude": "anthropic",
+}
+
+# Single-vendor first-party providers whose single-segment slugs are never
+# borrowed from another vendor (they only defer to their twin above).
+# They are also the canonical capability sources for third-party relays.
+_CANONICAL_PROVIDERS: frozenset[str] = frozenset(
+    {
+        "openai",
+        "chatgpt",
+        "anthropic",
+        "gemini",
+        "google",
+        "xai",
+        "deepseek",
+        "dashscope",
+        "minimax",
+        "moonshot",
+        "kimi_code",
+        "zhipuai",
+        "zai",
+        "stepfun",
+        "xiaomi_mimo",
+    }
+)
+
+# Canonical group key so twin entries (e.g. openai/gpt-4.1 + chatgpt/gpt-4.1)
+# count as the same vendor rather than an ambiguous collision.
+_CANONICAL_GROUP: dict[str, str] = {
+    "chatgpt": "openai",
+    "google": "gemini",
+    "zai": "zhipuai",
+    "kimi_code": "moonshot",
+}
 
 
 def _aliased_model_id(model_id: str) -> Optional[str]:
@@ -509,6 +558,30 @@ def _aliased_model_id(model_id: str) -> Optional[str]:
     provider, sep, slug = model_id.partition("/")
     twin = _PROVIDER_TWINS.get(provider) if sep else None
     return f"{twin}/{slug}" if twin else None
+
+
+def _inherit_relay_capabilities(source: ModelCapabilities) -> ModelCapabilities:
+    """Copy intrinsic model capabilities for an unregistered relay/proxy model.
+
+    Pricing, prompt caching, native video transport, and custom endpoints depend
+    on the relay gateway rather than the underlying weights, so they are reset
+    to conservative defaults instead of being fabricated from upstream rates.
+    """
+    return ModelCapabilities(
+        mode=source.mode,
+        supported_endpoints=(),
+        max_input_tokens=source.max_input_tokens,
+        max_output_tokens=source.max_output_tokens,
+        output_vector_size=source.output_vector_size,
+        supports_vision=source.supports_vision,
+        supports_video=False,
+        supports_function_calling=source.supports_function_calling,
+        supports_reasoning=source.supports_reasoning,
+        supports_prompt_caching=False,
+        supports_response_schema=source.supports_response_schema,
+        input_cost_per_token=0.0,
+        output_cost_per_token=0.0,
+    )
 
 
 class ModelRegistry:
@@ -525,16 +598,86 @@ class ModelRegistry:
 
     def __init__(self) -> None:
         self._capabilities = _load_capabilities()
+        self._build_lookup_indexes()
+
+    def _build_lookup_indexes(self) -> None:
+        lower_index: dict[str, ModelCapabilities] = {}
+        slug_index: dict[str, dict[str, ModelCapabilities]] = {}
+        for mid, caps in self._capabilities.items():
+            if caps.is_stub:
+                continue
+            lower_key = mid.lower()
+            if lower_key not in lower_index:
+                lower_index[lower_key] = caps
+            provider, sep, slug = mid.partition("/")
+            if not sep or "/" in slug or provider not in _CANONICAL_PROVIDERS:
+                continue
+            group = _CANONICAL_GROUP.get(provider, provider)
+            bucket = slug_index.setdefault(slug.lower(), {})
+            # Prefer the primary provider ID over its twin when both are present.
+            if group not in bucket or provider == group:
+                bucket[group] = caps
+        self._lower_index = lower_index
+        self._slug_index = slug_index
+        self._indexed_caps = self._capabilities
+
+    def _ensure_indexes(self) -> None:
+        if getattr(self, "_indexed_caps", None) is not self._capabilities:
+            self._build_lookup_indexes()
+
+    def _lookup_relay_fallback(self, model_id: str) -> Optional[ModelCapabilities]:
+        """Resolve capabilities for a third-party relay or nested model ID."""
+        provider, sep, remainder = model_id.partition("/")
+        if not sep or not remainder:
+            return None
+
+        has_nested_vendor = "/" in remainder
+        if provider in _CANONICAL_PROVIDERS and not has_nested_vendor:
+            return None
+
+        self._ensure_indexes()
+
+        # Level 1: strip outer relay prefix and match `vendor/slug` (with aliases).
+        if has_nested_vendor:
+            sub_vendor, _, sub_slug = remainder.partition("/")
+            if sub_vendor and sub_slug:
+                normalized_vendor = _VENDOR_ALIASES.get(
+                    sub_vendor.lower(), sub_vendor.lower()
+                )
+                candidates = [
+                    f"{normalized_vendor}/{sub_slug}".lower(),
+                    f"{sub_vendor}/{sub_slug}".lower(),
+                ]
+                twin_vendor = _PROVIDER_TWINS.get(normalized_vendor)
+                if twin_vendor:
+                    candidates.append(f"{twin_vendor}/{sub_slug}".lower())
+                for key in candidates:
+                    matched = self._lower_index.get(key)
+                    if matched is not None:
+                        return _inherit_relay_capabilities(matched)
+
+        # Level 2: exact case-insensitive match on leaf slug against canonical
+        # first-party providers. Skip if multiple distinct vendors collide.
+        leaf_slug = remainder.rsplit("/", 1)[-1].lower()
+        matches = self._slug_index.get(leaf_slug)
+        if matches and len(matches) == 1:
+            source = next(iter(matches.values()))
+            return _inherit_relay_capabilities(source)
+
+        return None
 
     def get_capabilities(self, model_id: str) -> Optional[ModelCapabilities]:
         """Look up capabilities for a model ID. Returns None if not registered.
 
-        A ChatGPT-subscription id and an OpenAI API id with the same slug name the
-        same model, and either side may be the curated one — `chatgpt/gpt-5.5`
-        carries real numbers while `openai/gpt-5.5` is a bare stub, and elsewhere
-        it is the other way round. So a stub defers to its twin, and only to a twin
-        that actually has data: borrowing one stub to explain another would just
-        move the blank around.
+        Resolution order when an entry is absent or a bare discovery stub:
+        1. Exact registered entry (if non-stub).
+        2. Twin provider prefix (e.g. ``chatgpt/`` ↔ ``openai/``, ``zai/`` ↔
+           ``zhipuai/``, ``google/`` ↔ ``gemini/``) with full metadata.
+        3. For third-party relays, aggregators, custom providers, or nested
+           vendor IDs (e.g. ``litellm_proxy/anthropic/claude-opus-4-6``,
+           ``my_relay/gpt-4.1``), inherit intrinsic model capabilities from the
+           matching canonical first-party entry (excluding pricing and
+           gateway-specific flags).
         """
         caps = self._capabilities.get(model_id)
         if caps is not None and not caps.is_stub:
@@ -545,6 +688,11 @@ class ModelRegistry:
             twin = self._capabilities.get(twin_id)
             if twin is not None and not twin.is_stub:
                 return twin
+
+        inherited = self._lookup_relay_fallback(model_id)
+        if inherited is not None and not inherited.is_stub:
+            return inherited
+
         return caps
 
     def get_context_window(self, model_id: str) -> int:
@@ -579,7 +727,9 @@ class ModelRegistry:
     def supports_function_calling(self, model_id: str) -> bool:
         """Check if a model supports function/tool calling."""
         caps = self.get_capabilities(model_id)
-        return caps.supports_function_calling if caps is not None else True
+        if caps is None or caps.is_stub:
+            return True
+        return caps.supports_function_calling
 
     def supports_reasoning(self, model_id: str) -> bool:
         """Check if a model supports extended thinking/reasoning."""
@@ -587,14 +737,20 @@ class ModelRegistry:
         return caps.supports_reasoning if caps is not None else False
 
     def list_models(self, *, mode: Optional[str] = None) -> list[str]:
-        """List all registered model IDs, optionally filtered by mode."""
+        """List all registered model IDs, optionally filtered by resolved mode."""
         if mode is None:
             return list(self._capabilities.keys())
-        return [mid for mid, caps in self._capabilities.items() if caps.mode == mode]
+        return [
+            mid
+            for mid in self._capabilities
+            if (resolved := self.get_capabilities(mid)) is not None
+            and resolved.mode == mode
+        ]
 
     def reload(self) -> None:
         """Hot-reload capabilities from disk."""
         self._capabilities = _load_capabilities()
+        self._build_lookup_indexes()
         from suzent.core.model_catalog_cache import invalidate_model_catalog
 
         invalidate_model_catalog()
