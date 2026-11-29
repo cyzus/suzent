@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Moving a Git install to the standard app now also removes the old desktop shortcut when the desktop folder has a non-English name, such as OneDrive\桌面.
 - After moving a Git install to the standard app, the app now opens only once the background service is ready, so it no longer starts a second backend beside it.
 - Long conversations stay light on phones: tool activity opens in a sheet that starts at the latest step, long tool output loads only when you open it, and the phone re-downloads a conversation only when it changes, so live replies keep streaming.
+- Phones show tool steps as commands, diffs, matches and links instead of raw JSON, name who sent a relayed prompt and which external agent a chat runs on, and mark branched conversations like the desktop does.
 - Opening Suzent from an editor over ACP, starting `suzent agent chat`, or a phone voice call that sends nothing no longer leaves an empty chat.
 - Sidebar projects stay in alphabetical order with live status marks on collapsed project headers, live auto-title and prompt updates, and accurate background unread counts.
 - Keep expanded subagent sessions grouped beneath their parent chat in the sidebar with single-line inline toggles and tree-elbow connectors.
