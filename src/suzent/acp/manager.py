@@ -598,11 +598,34 @@ class ACPManager:
                 queue.put_nowait({PERMISSION_QUEUE_KEY: event})
 
             # Read the mode off the live session so a resume that changes it wins.
+            # When the external ACP agent advertises its own `mode` configOption,
+            # the agent already governs auto-vs-review policy and only invokes
+            # `session/request_permission` when human review is needed — do not let
+            # Suzent's default `permission_mode="auto"` silently bypass its prompt.
             live = self._sessions.get(chat_id)
+            agent_owns_mode = bool(
+                live
+                and any(
+                    isinstance(o, dict)
+                    and (
+                        o.get("id") == "mode"
+                        or (
+                            o.get("category") == "mode"
+                            and o.get("id") != "collaboration_mode"
+                        )
+                    )
+                    for o in (live.config_options or [])
+                )
+            )
+            effective_mode = (
+                ""
+                if agent_owns_mode
+                else (live.permission_mode if live else permission_mode)
+            )
             return await get_permission_broker().request(
                 chat_id,
                 params,
-                permission_mode=live.permission_mode if live else permission_mode,
+                permission_mode=effective_mode,
                 on_relay=relay,
             )
 

@@ -511,3 +511,233 @@ async def test_set_acp_session_config_option_persists_updated_options(temp_db):
     assert body["config_options"] == updated_opts
     stored = temp_db.get_chat(chat_id)
     assert stored.config["acp_config_options"] == updated_opts
+
+
+def test_discover_codex_skips_attached_threads_and_settings_applied_tail(tmp_path):
+    from suzent.acp.dialects import discover_local_agent_sessions
+
+    codex_dir = tmp_path / ".codex" / "sessions" / "2026" / "11" / "28"
+    codex_dir.mkdir(parents=True)
+    idx_file = tmp_path / ".codex" / "session_index.jsonl"
+    idx_file.write_text(
+        "\n".join(
+            [
+                json.dumps(
+                    {
+                        "id": "parent-01",
+                        "thread_name": "检查侧栏会话状态并优化视觉",
+                        "updated_at": "2026-11-28T23:32:12Z",
+                    },
+                    ensure_ascii=False,
+                ),
+                json.dumps(
+                    {
+                        "id": "attached-02",
+                        "thread_name": "检查侧栏会话状态并优化视觉",
+                        "updated_at": "2026-11-29T00:18:30Z",
+                    },
+                    ensure_ascii=False,
+                ),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    (codex_dir / "rollout-parent-01.jsonl").write_text(
+        "\n".join(
+            [
+                json.dumps(
+                    {
+                        "timestamp": "2026-11-28T23:32:09Z",
+                        "type": "session_meta",
+                        "payload": {"id": "parent-01", "cwd": "D:\\workspace\\suzent"},
+                    }
+                ),
+                json.dumps(
+                    {
+                        "timestamp": "2026-11-28T23:53:32Z",
+                        "type": "event_msg",
+                        "payload": {"type": "task_complete"},
+                    }
+                ),
+                json.dumps(
+                    {
+                        "timestamp": "2026-11-29T00:55:03Z",
+                        "type": "event_msg",
+                        "payload": {"type": "thread_settings_applied"},
+                    }
+                ),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    (codex_dir / "rollout-attached-02.jsonl").write_text(
+        "\n".join(
+            [
+                json.dumps(
+                    {
+                        "timestamp": "2026-11-29T00:18:30Z",
+                        "type": "session_meta",
+                        "payload": {
+                            "id": "attached-02",
+                            "attached_thread": True,
+                            "forked_from_id": "parent-01",
+                            "cwd": "D:\\workspace\\suzent",
+                        },
+                    }
+                ),
+                json.dumps(
+                    {
+                        "timestamp": "2026-11-29T00:18:31Z",
+                        "type": "response_item",
+                        "payload": {
+                            "type": "message",
+                            "role": "user",
+                            "content": [
+                                {
+                                    "type": "input_text",
+                                    "text": "Side conversation boundary.",
+                                }
+                            ],
+                        },
+                    }
+                ),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    found = discover_local_agent_sessions(
+        "codex", "D:\\workspace\\suzent", home=tmp_path
+    )
+    assert [it["session_id"] for it in found] == ["parent-01"]
+    assert found[0]["updated_at"] == "2026-11-28T23:53:32Z"
+
+    # Even if an older January rollout has a newer filesystem st_mtime from
+    # `thread_settings_applied`, `limit=1` still returns the November session.
+    import os
+
+    older_file = codex_dir / "rollout-older-03.jsonl"
+    older_file.write_text(
+        "\n".join(
+            [
+                json.dumps(
+                    {
+                        "timestamp": "2026-01-10T10:00:00Z",
+                        "type": "session_meta",
+                        "payload": {"id": "older-03", "cwd": "D:\\workspace\\suzent"},
+                    }
+                ),
+                json.dumps(
+                    {
+                        "timestamp": "2026-01-10T10:01:00Z",
+                        "type": "response_item",
+                        "payload": {
+                            "type": "message",
+                            "role": "user",
+                            "content": [
+                                {"type": "input_text", "text": "Old January task"}
+                            ],
+                        },
+                    }
+                ),
+                json.dumps(
+                    {
+                        "timestamp": "2026-11-29T05:00:00Z",
+                        "type": "event_msg",
+                        "payload": {"type": "thread_settings_applied"},
+                    }
+                ),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    os.utime(older_file, (1893456000, 1893456000))
+
+    top_one = discover_local_agent_sessions(
+        "codex", "D:\\workspace\\suzent", limit=1, home=tmp_path
+    )
+    assert [it["session_id"] for it in top_one] == ["parent-01"]
+
+
+@pytest.mark.asyncio
+async def test_adopt_acp_session_preserves_timestamp_and_deduplicates_concurrent_adopts(
+    temp_db,
+):
+    import asyncio
+
+    def _make_resumed_managed(session_id: str = "ext-codex-42"):
+        managed = MagicMock()
+        managed.session_id = session_id
+        managed.agent_id = "codex"
+        managed.resumed = True
+        managed.updates = asyncio.Queue()
+        managed.config_options = [
+            {
+                "id": "mode",
+                "name": "Mode",
+                "category": "mode",
+                "type": "select",
+                "currentValue": "auto_review",
+                "options": [
+                    {"value": "auto_review", "name": "Auto review"},
+                    {"value": "full_access", "name": "Full Access"},
+                ],
+            }
+        ]
+        return managed
+
+    async def _slow_resume(chat_id: str, agent_id: str, session_id: str, cwd: str):
+        await asyncio.sleep(0.05)
+        managed = _make_resumed_managed(session_id)
+        managed.updates.put_nowait(
+            {
+                "update": {
+                    "sessionUpdate": "user_message_chunk",
+                    "content": {"type": "text", "text": "检查侧栏会话状态并优化视觉"},
+                }
+            }
+        )
+        return managed
+
+    manager = MagicMock()
+    manager.resume = AsyncMock(side_effect=_slow_resume)
+
+    payload = {
+        "agent_id": "codex",
+        "session_id": "ext-codex-42",
+        "title": "检查侧栏会话状态并优化视觉",
+        "updated_at": "2026-11-20T08:30:00Z",
+        "cwd": "D:\\workspace\\suzent",
+    }
+
+    with (
+        patch.object(acp_routes, "get_database", return_value=temp_db),
+        patch.object(acp_routes, "get_acp_manager", return_value=manager),
+    ):
+        res1, res2 = await asyncio.gather(
+            acp_routes.adopt_acp_session(_Request(payload)),
+            acp_routes.adopt_acp_session(_Request(payload)),
+        )
+
+    b1, b2 = _body(res1), _body(res2)
+    assert b1["chat_id"] == b2["chat_id"]
+    assert {res1.status_code, res2.status_code} == {201, 200}
+    assert len(temp_db.list_chats()) == 1
+    assert manager.resume.await_count == 1
+
+    adopted = temp_db.get_chat(b1["chat_id"])
+    assert adopted is not None
+    assert (
+        adopted.updated_at.year,
+        adopted.updated_at.month,
+        adopted.updated_at.day,
+    ) == (2026, 11, 20)
+    temp_db.merge_chat_config(b1["chat_id"], {"acp_cwd": "D:\\workspace\\suzent"})
+    reloaded = temp_db.get_chat(b1["chat_id"])
+    assert reloaded.updated_at == adopted.updated_at

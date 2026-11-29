@@ -697,9 +697,12 @@ export const ChatList: React.FC<ChatListProps> = ({
     return () => clearTimeout(timeout);
   }, [localSearchQuery]);
 
+  const adoptingExternalLockRef = useRef(false);
+
   const handleAdoptFromSearch = useCallback(
     async (item: DiscoveredExternalSession, targetProjectId?: string | null) => {
-      if (adoptingExternalId) return;
+      if (adoptingExternalId || adoptingExternalLockRef.current) return;
+      adoptingExternalLockRef.current = true;
       setAdoptingExternalId(item.session_id);
       try {
         const res = await adoptAcpSession({
@@ -723,6 +726,7 @@ export const ChatList: React.FC<ChatListProps> = ({
       } catch {
         // Ignore transient adopt errors in sidebar
       } finally {
+        adoptingExternalLockRef.current = false;
         setAdoptingExternalId(null);
       }
     },
