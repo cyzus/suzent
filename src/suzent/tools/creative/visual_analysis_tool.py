@@ -1,23 +1,30 @@
 import asyncio
-import base64
-from typing import Annotated
+from typing import Annotated, Any
 
 from pydantic import Field
-from pydantic_ai import RunContext
-import litellm
+from pydantic_ai import BinaryContent, RunContext
+from pydantic_ai.direct import model_request
+from pydantic_ai.messages import ModelRequest
+from pydantic_ai.settings import ModelSettings
 
 from suzent.core.agent_deps import AgentDeps
+from suzent.core.model_factory import create_pydantic_ai_model
 from suzent.core.model_registry import get_model_registry
-from suzent.llm import EmptyCompletionError, chat_completion_args
+from suzent.core.system_reminder import make_user_prompt_part
+from suzent.llm import EmptyCompletionError
+from suzent.logger import get_logger
 from suzent.tools.base import Tool, ToolErrorCode, ToolGroup, ToolResult
 from suzent.tools.filesystem.file_tool_utils import get_or_create_path_resolver
-from suzent.logger import get_logger
 
 logger = get_logger(__name__)
 
 MAX_IMAGE_SIZE = 20 * 1024 * 1024  # 20MB limit
 MAX_INLINE_VIDEO_SIZE = 20 * 1024 * 1024
 MAX_DASHSCOPE_VIDEO_SIZE = 7 * 1024 * 1024
+VIDEO_NATIVE_PROVIDERS: frozenset[str] = frozenset(
+    {"gemini", "dashscope", "openrouter"}
+)
+_LOCAL_THINKING_PROVIDERS: frozenset[str] = frozenset({"vllm", "sglang"})
 VIDEO_EXTENSIONS = {".mp4", ".mov", ".webm", ".avi", ".mkv"}
 VIDEO_MIME_TYPES = {
     ".mp4": "video/mp4",
@@ -39,6 +46,21 @@ IMAGE_MIME_TYPES = {
 VISION_MAX_TOKENS = 2000
 
 
+def _supports_native_video(model_id: str) -> bool:
+    provider = model_id.partition("/")[0]
+    return provider in VIDEO_NATIVE_PROVIDERS and get_model_registry().supports_video(
+        model_id
+    )
+
+
+def _vision_model_settings(model_id: str) -> ModelSettings:
+    settings: dict[str, Any] = {"max_tokens": VISION_MAX_TOKENS}
+    provider = model_id.partition("/")[0]
+    if provider in _LOCAL_THINKING_PROVIDERS:
+        settings["extra_body"] = {"chat_template_kwargs": {"enable_thinking": False}}
+    return ModelSettings(**settings)
+
+
 class VisualAnalysisTool(Tool):
     """Analyze images or send complete videos to a compatible vision model."""
 
@@ -47,14 +69,48 @@ class VisualAnalysisTool(Tool):
     group: ToolGroup = ToolGroup.CREATIVE
     requires_approval: bool = False
 
-    def _resolve_vision_model(self) -> str | None:
-        """Resolve vision model from RoleRouter only."""
+    def _resolve_vision_model(
+        self, ctx: RunContext[AgentDeps] | None = None, *, is_video: bool = False
+    ) -> str | None:
+        """Prefer the active chat model when capable; otherwise fall back to RoleRouter."""
+        registry = get_model_registry()
+        active_model = getattr(getattr(ctx, "deps", None), "model_id", None)
+        if isinstance(active_model, str) and active_model.strip():
+            active_model = active_model.strip()
+            if is_video:
+                if _supports_native_video(active_model):
+                    return active_model
+            elif registry.supports_vision(active_model):
+                return active_model
+        else:
+            active_model = None
+
+        candidates: list[str] = []
         try:
             from suzent.core.role_router import get_role_router
 
-            return get_role_router().get_model_id("vision")
+            router = get_role_router()
+            raw_ids = router.get_model_ids("vision")
+            if isinstance(raw_ids, list) and all(isinstance(m, str) for m in raw_ids):
+                candidates = [m for m in raw_ids if m]
+            if not candidates:
+                single = router.get_model_id("vision")
+                if isinstance(single, str) and single:
+                    candidates = [single]
         except Exception:
+            candidates = []
+
+        if is_video:
+            for candidate in candidates:
+                if _supports_native_video(candidate):
+                    return candidate
+            if candidates:
+                return candidates[0]
+            if active_model and registry.supports_vision(active_model):
+                return active_model
             return None
+
+        return candidates[0] if candidates else None
 
     async def forward(
         self,
@@ -102,7 +158,7 @@ class VisualAnalysisTool(Tool):
                     f"Visual file too large ({file_stat.st_size} bytes). Max size is {size_limit} bytes.",
                 )
 
-            model = self._resolve_vision_model()
+            model = self._resolve_vision_model(ctx, is_video=is_video)
             if not model:
                 return ToolResult.error_result(
                     ToolErrorCode.EXECUTION_FAILED,
@@ -124,59 +180,27 @@ class VisualAnalysisTool(Tool):
                     ToolErrorCode.FILE_TOO_LARGE,
                     "DashScope inline video must be under 7 MB to fit its encoded request limit.",
                 )
-            if is_video and (
-                not get_model_registry().supports_video(model)
-                or provider not in {"gemini", "dashscope", "openrouter"}
-            ):
+            if is_video and not _supports_native_video(model):
                 return ToolResult.error_result(
                     ToolErrorCode.INVALID_ARGUMENT,
                     f"The configured Vision model ({model}) has no supported native video input. Choose a video-capable Vision model in Settings → Model Roles.",
                 )
 
-            content: list[dict] = [{"type": "text", "text": prompt}]
-            if is_video:
-                video_bytes = await asyncio.to_thread(path.read_bytes)
-                if provider == "gemini":
-                    # LiteLLM's Gemini adapter converts a video MIME data URL
-                    # in image_url into Gemini inline_data.
-                    content = [
-                        self._image_part(video_bytes, VIDEO_MIME_TYPES[ext]),
-                        {"type": "text", "text": prompt},
-                    ]
-                else:
-                    encoded = base64.b64encode(video_bytes).decode("ascii")
-                    content = [
-                        {
-                            "type": "video_url",
-                            "video_url": {
-                                "url": f"data:{VIDEO_MIME_TYPES[ext]};base64,{encoded}"
-                            },
-                        },
-                        {"type": "text", "text": prompt},
-                    ]
-            else:
-                with open(path, "rb") as image_file:
-                    content.append(
-                        self._image_part(image_file.read(), IMAGE_MIME_TYPES[ext])
-                    )
-
-            messages = [
-                {
-                    "role": "user",
-                    "content": content,
-                }
-            ]
+            media_bytes = await asyncio.to_thread(path.read_bytes)
+            mime_type = VIDEO_MIME_TYPES[ext] if is_video else IMAGE_MIME_TYPES[ext]
+            parts: list[Any] = (
+                [BinaryContent(data=media_bytes, media_type=mime_type), prompt]
+                if is_video
+                else [prompt, BinaryContent(data=media_bytes, media_type=mime_type)]
+            )
+            messages = [ModelRequest(parts=[make_user_prompt_part(parts)])]
 
             logger.info("Analyzing visual {} with model {}", path.name, model)
-            # Through the shared resolution rather than straight to LiteLLM: a
-            # self-hosted vision endpoint needs its api_base and its thinking
-            # switched off, and neither is visible from here.
-            litellm_model, call_kwargs = chat_completion_args(model, multimodal=True)
-            response = await litellm.acompletion(
-                model=litellm_model,
-                messages=messages,
-                max_tokens=VISION_MAX_TOKENS,
-                **call_kwargs,
+            pydantic_model = create_pydantic_ai_model(model)
+            response = await model_request(
+                pydantic_model,
+                messages,
+                model_settings=_vision_model_settings(model),
             )
 
             # Billed before it is read: an answerless response is the
@@ -184,21 +208,21 @@ class VisualAnalysisTool(Tool):
             # that never reached a description. Logging after the content check
             # would drop exactly those from the ledger.
             try:
-                usage = response.usage
-                if usage:
+                usage = getattr(response, "usage", None)
+                if usage and (usage.input_tokens or usage.output_tokens):
                     from suzent.core.cost_tracker import get_cost_tracker
 
                     await get_cost_tracker().log_cost(
                         chat_id=getattr(ctx.deps, "chat_id", None),
                         model=model,
                         role="vision",
-                        input_tokens=getattr(usage, "prompt_tokens", 0),
-                        output_tokens=getattr(usage, "completion_tokens", 0),
+                        input_tokens=usage.input_tokens or 0,
+                        output_tokens=usage.output_tokens or 0,
                     )
             except Exception:
                 pass
 
-            result_text = response.choices[0].message.content
+            result_text = response.text
             if not result_text or not result_text.strip():
                 # A 200 with nothing in it. Reported as itself, because the
                 # alternative is a success result holding an empty string and a
@@ -210,6 +234,7 @@ class VisualAnalysisTool(Tool):
                 metadata={
                     "visual_path": str(path),
                     "analysis_mode": "native_video" if is_video else "image",
+                    "model": model,
                 },
             )
 
@@ -218,11 +243,3 @@ class VisualAnalysisTool(Tool):
             return ToolResult.error_result(
                 ToolErrorCode.EXECUTION_FAILED, f"Failed to analyze visual: {str(e)}"
             )
-
-    @staticmethod
-    def _image_part(data: bytes, mime_type: str) -> dict:
-        encoded = base64.b64encode(data).decode("ascii")
-        return {
-            "type": "image_url",
-            "image_url": {"url": f"data:{mime_type};base64,{encoded}"},
-        }

@@ -11,6 +11,7 @@ import asyncio
 from collections.abc import AsyncGenerator
 import json
 import traceback
+import uuid
 from typing import Annotated, Any, Callable, Literal
 
 from pydantic import (
@@ -72,6 +73,10 @@ class ForkChatRequest(BaseModel):
 
     title: str | None = None
     message_index: Annotated[StrictInt, Field(ge=1)] | None = None
+    target_runtime: str | None = None
+    target_model: str | None = None
+    target_acp_agent_id: str | None = None
+    target_acp_agent_name: str | None = None
 
 
 async def get_chat_git_status_route(request: Request) -> JSONResponse:
@@ -636,10 +641,20 @@ async def fork_chat_route(request: Request) -> JSONResponse:
             status_code=422,
         )
     try:
+        extra_kwargs: dict[str, Any] = {}
+        if payload.target_runtime is not None:
+            extra_kwargs["target_runtime"] = payload.target_runtime
+        if payload.target_model is not None:
+            extra_kwargs["target_model"] = payload.target_model
+        if payload.target_acp_agent_id is not None:
+            extra_kwargs["target_acp_agent_id"] = payload.target_acp_agent_id
+        if payload.target_acp_agent_name is not None:
+            extra_kwargs["target_acp_agent_name"] = payload.target_acp_agent_name
         new_chat_id, restored = fork_chat(
             request.path_params["chat_id"],
             title=payload.title,
             message_index=payload.message_index,
+            **extra_kwargs,
         )
     except ValueError as exc:
         return JSONResponse({"error": str(exc)}, status_code=409)
@@ -1276,7 +1291,30 @@ async def get_chat_states(request: Request) -> JSONResponse:
             request.query_params.get("project_id") or None,
             request.query_params.get("chat_id") or None,
         )
-        return JSONResponse({"chats": rows, "counts": count_states(rows)})
+        payload = {"chats": rows, "counts": count_states(rows)}
+        if not request.query_params.get("project_id") and not request.query_params.get(
+            "chat_id"
+        ):
+            from suzent.a2ui.pending import chats_waiting
+            from suzent.core.focal_agent import is_focal_chat_id
+
+            def _question_and_approval_ids() -> tuple[list[str], list[str]]:
+                db = get_database()
+                q_ids: list[str] = []
+                for cid in sorted(chats_waiting()):
+                    if is_focal_chat_id(cid):
+                        continue
+                    chat = db.get_chat(cid, include_agent_state=False)
+                    if chat is not None and chat.archived:
+                        continue
+                    q_ids.append(cid)
+                return q_ids, db.pending_approval_chat_ids()
+
+            (
+                payload["questionChatIds"],
+                payload["approvalChatIds"],
+            ) = await asyncio.to_thread(_question_and_approval_ids)
+        return JSONResponse(payload)
     except Exception as e:
         logger.error(f"Error in get_chat_states: {e}")
         return JSONResponse({"error": str(e)}, status_code=500)
@@ -1329,11 +1367,26 @@ async def create_chat(request: Request) -> JSONResponse:
             seed_default_permission_mode(config)
 
         db = get_database()
+        # A client that handed out the id before the chat existed (an ACP
+        # session opened before its first prompt) asks for it here.
+        requested_id = data.get("id")
+        if requested_id is not None:
+            try:
+                requested_id = str(uuid.UUID(str(requested_id)))
+            except ValueError:
+                return JSONResponse({"error": "Invalid chat id"}, status_code=400)
+            if await asyncio.to_thread(db.get_chat, requested_id) is not None:
+                return JSONResponse({"error": "Chat already exists"}, status_code=409)
         # Creating a chat waits for SQLite's write lock and fsyncs its log, which
         # can take seconds while a turn is writing; off the loop, that wait no
         # longer stalls every other request and stream.
         chat_id = await asyncio.to_thread(
-            db.create_chat, title, config, messages, project_id=project_id
+            db.create_chat,
+            title,
+            config,
+            messages,
+            chat_id=requested_id,
+            project_id=project_id,
         )
 
         if instructions is not None:
@@ -1350,6 +1403,9 @@ async def create_chat(request: Request) -> JSONResponse:
 
         response_chat = chat.model_dump(
             mode="json", by_alias=True, exclude={"agent_state"}
+        )
+        response_chat["projectId"] = await asyncio.to_thread(
+            db.get_chat_project_id, chat_id
         )
         if instructions is not None:
             if "config" not in response_chat:
@@ -1446,7 +1502,12 @@ async def update_chat(request: Request) -> JSONResponse:
             return JSONResponse(response_chat)
 
         # SQLite work on the event loop stalls every chat stream in flight.
-        return await asyncio.to_thread(apply)
+        response = await asyncio.to_thread(apply)
+        if flags.archived is not None and response.status_code < 400:
+            from suzent.core.chat_status import notify_chat_status_changed
+
+            notify_chat_status_changed(chat_id)
+        return response
     except Exception as e:
         logger.error(f"Error in update_chat: {e}")
         traceback.print_exc()
@@ -1473,10 +1534,12 @@ async def delete_chat(request: Request) -> JSONResponse:
             return JSONResponse({"error": "Chat not found"}, status_code=404)
 
         from suzent.agent_manager import clear_suppressed_tools
+        from suzent.core.chat_status import notify_chat_status_changed
         from suzent.tools.shell import cleanup_shell_session
 
         cleanup_shell_session(chat_id)
         clear_suppressed_tools(chat_id)
+        notify_chat_status_changed(chat_id)
         try:
             from suzent.acp import get_acp_manager
 

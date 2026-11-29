@@ -1062,8 +1062,16 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     path: string;
     name: string;
     anchor?: DOMRect;
+    line?: number;
   } | null>(null);
-  const [pendingFork, setPendingFork] = useState<{ messageIndex?: number } | null>(null);
+  const [pendingFork, setPendingFork] = useState<{
+    messageIndex?: number;
+    targetRuntime?: 'native' | 'acp';
+    targetModel?: string;
+    targetAcpAgentId?: string;
+    targetAcpAgentName?: string;
+    targetLabel?: string;
+  } | null>(null);
   const [forkBusy, setForkBusy] = useState(false);
   const [forkError, setForkError] = useState<string | null>(null);
   // `nonce` bumps on every click so re-selecting the *same* file re-triggers the
@@ -1072,6 +1080,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     path: string;
     name: string;
     nonce: number;
+    line?: number;
   } | null>(null);
   const [currentUsage, setCurrentUsage] = useState<any>(null);
   const {
@@ -2383,13 +2392,21 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   const configReady = !!(safeBackendConfig && safeConfig.model && safeConfig.agent);
 
   // Hands-free starts: the wake phrase, heard on this machine, and the
-  // desktop-wide shortcut. Both do what the composer's mic button does.
+  // desktop-wide shortcut. Both do what the composer's mic button does,
+  // and are disabled on external ACP sessions where native realtime voice
+  // does not apply.
+  const isAcpSession = Boolean(safeConfig.acp_agent_id);
   const voiceTriggers = useVoiceTriggerSettings();
   const startVoiceHandsFree = () => {
-    if (configReady && !voice.active) voice.start(currentChatId ?? null);
+    if (configReady && !isAcpSession && !voice.active) voice.start(currentChatId ?? null);
   };
   const wakeWord = useWakeWord(
-    !embedded && !!voiceTriggers?.wake_word && configReady && voice.supported && !voice.active,
+    !embedded &&
+      !isAcpSession &&
+      !!voiceTriggers?.wake_word &&
+      configReady &&
+      voice.supported &&
+      !voice.active,
     JSON.stringify([voiceTriggers?.wake_phrases, voiceTriggers?.wake_sensitivity]),
     () => {
       playNotificationSound('ping');
@@ -3338,7 +3355,13 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     setForkBusy(true);
     setForkError(null);
     try {
-      const result = await forkChat(currentChatId, pendingFork.messageIndex);
+      const result = await forkChat(currentChatId, {
+        messageIndex: pendingFork.messageIndex,
+        targetRuntime: pendingFork.targetRuntime,
+        targetModel: pendingFork.targetModel,
+        targetAcpAgentId: pendingFork.targetAcpAgentId,
+        targetAcpAgentName: pendingFork.targetAcpAgentName,
+      });
       await refreshChatListSilently(undefined, true);
       await loadChat(result.new_chat_id, { force: true });
       setPendingFork(null);
@@ -3725,15 +3748,15 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
 
   // Handle file click from chat messages
   const handleFileClick = useCallback(
-    (path: string, name: string, shiftKey?: boolean) => {
+    (path: string, name: string, shiftKey?: boolean, line?: number) => {
       if (shiftKey || embedded) {
         // Shift+Click: Open full-screen modal directly
-        setViewingFile({ path, name });
+        setViewingFile({ path, name, line });
       } else {
         // Normal click: Open in right sidebar immediately (bump nonce so re-clicking
         // the same file after going back re-opens it). RightSidebar auto-opens on the
         // fileToPreview rise and remembers whether it was already open.
-        setSidebarFilePreview((prev) => ({ path, name, nonce: (prev?.nonce ?? 0) + 1 }));
+        setSidebarFilePreview((prev) => ({ path, name, line, nonce: (prev?.nonce ?? 0) + 1 }));
       }
     },
     [embedded]
@@ -3798,8 +3821,19 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
             {isDragging && <DragOverlay />}
             <BrutalDialog
               open={pendingFork !== null}
-              title={forkError ? t('conversationFork.errorTitle') : t('conversationFork.title')}
-              message={forkError || t('conversationFork.message')}
+              title={
+                forkError
+                  ? t('conversationFork.errorTitle')
+                  : pendingFork?.targetLabel
+                    ? t('conversationFork.switchEngineTitle', { target: pendingFork.targetLabel })
+                    : t('conversationFork.title')
+              }
+              message={
+                forkError ||
+                (pendingFork?.targetLabel
+                  ? t('conversationFork.switchEngineMessage', { target: pendingFork.targetLabel })
+                  : t('conversationFork.message'))
+              }
               onClose={() => {
                 if (!forkBusy) {
                   setPendingFork(null);
@@ -3995,6 +4029,16 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                         modelSelectDropUp={true}
                         modelValue={safeConfig.model}
                         onModelChange={handleInputModelChange}
+                        onRequestForkToEngine={(sel) => {
+                          setForkError(null);
+                          setPendingFork({
+                            targetRuntime: sel.targetRuntime,
+                            targetModel: sel.targetModel,
+                            targetAcpAgentId: sel.targetAcpAgentId,
+                            targetAcpAgentName: sel.targetAcpAgentName,
+                            targetLabel: sel.targetLabel,
+                          });
+                        }}
                         onPaste={handlePaste}
                         onImageClick={setViewingImage}
                         currentChatId={currentChatId}
@@ -4141,6 +4185,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
               filePath={viewingFile?.path ?? null}
               fileName={viewingFile?.name ?? null}
               controlAnchor={viewingFile?.anchor}
+              line={viewingFile?.line}
               chatId={currentChatId}
               onClose={() => setViewingFile(null)}
             />

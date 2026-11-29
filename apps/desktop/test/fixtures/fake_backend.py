@@ -51,7 +51,10 @@ class Handler(BaseHTTPRequestHandler):
 
 runtime = Path(os.environ["SUZENT_DATA_DIR"]) / "runtime"
 if os.environ.get("FAKE_SLOW_START"):
-    (runtime / "fake.pid").write_text(str(os.getpid()))
+    pid_file = runtime / "fake.pid"
+    tmp_file = runtime / "fake.pid.tmp"
+    tmp_file.write_text(str(os.getpid()))
+    os.replace(tmp_file, pid_file)
     time.sleep(60)
 server = HTTPServer(("127.0.0.1", 0), Handler)
 (runtime / "server.port").write_text(str(server.server_address[1]))

@@ -99,9 +99,24 @@
     <string name="creating_in">Creating in</string>
     <!-- Mirrors ChatDatabase.DEFAULT_PROJECT_NAME; project names are data, not copy. -->
     <string name="default_project">Home</string>
+    <string name="sent_by">Sent by %1$s</string>
+    <string name="sent_by_via">Sent by %1$s via %2$s</string>
+    <string name="prompt_context">Context shown to the agent · %1$d KB</string>
+    <string name="forked_from">Continued from %1$s</string>
+    <string name="forked_from_untitled">Continued from another conversation</string>
     <string name="activity_input">Input</string>
+    <string name="tool_status_exit">exit %1$d</string>
+    <string name="tool_status_lines">Lines %1$d–%2$d of %3$d</string>
+    <string name="tool_status_matches">%1$d matches</string>
+    <string name="tool_status_matches_files">%1$d matches in %2$d files</string>
+    <string name="tool_status_results">%1$d results</string>
+    <string name="tool_status_created">New file · +%1$d</string>
+    <string name="tool_status_changed">+%1$d −%2$d</string>
+    <string name="tool_more">%1$d more</string>
     <string name="activity_output">Output</string>
     <string name="activity_steps">%1$d steps</string>
+    <string name="activity_loading_full">Loading the full output…</string>
+    <string name="activity_partial">Shortened on the phone; the desktop has the full output.</string>
     <string name="scan_heading">Connect your desktop</string>
     <string name="scan_hint">Place the pairing code inside the frame</string>
     <string name="scan_again">Scan again</string>
@@ -247,6 +262,7 @@
     <string name="desktop_checking">Checking…</string>
     <string name="desktop_connected">Connected · %1$s</string>
     <string name="desktop_current">Current desktop</string>
+    <string name="desktop_current_tag">Current</string>
     <string name="this_desktop">This desktop</string>
     <string name="switch_to_desktop">Switch to %1$s</string>
     <string name="forget_this_desktop">Forget this desktop</string>
@@ -352,6 +368,7 @@
     <string name="regent_queue_question">Waiting for your answer</string>
     <string name="regent_queue_approval">Waiting for approval</string>
     <string name="regent_queue_input">Waiting for your input</string>
+    <string name="regent_queue_more">Show %1$d more</string>
     <string name="mailbox_title">Inbox</string>
     <string name="mailbox_unsupported">Update the desktop to use the mobile inbox.</string>
     <string name="mailbox_all">All</string>

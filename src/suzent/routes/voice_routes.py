@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-import asyncio
 import uuid
 
+import anyio
 from starlette.websockets import WebSocket
 
 from suzent.auth_boundary import voice_origin_allowed
@@ -49,9 +49,20 @@ async def voice_websocket_endpoint(websocket: WebSocket) -> None:
     await websocket.accept()
     bridge_factory = getattr(websocket.app.state, "voice_bridge_factory", VoiceBridge)
     bridge = bridge_factory(websocket, chat_id)
-    await bridge.run()
-    if created and not bridge.router.delegated:
-        await asyncio.to_thread(_discard_if_empty, chat_id)
+    try:
+        await bridge.run()
+    finally:
+        if created:
+            await discard_unused_voice_chat(bridge, chat_id)
+
+
+async def discard_unused_voice_chat(bridge: VoiceBridge, chat_id: str) -> None:
+    """After a call that created its chat, drop that chat if nothing reached Suzent."""
+    if not bridge.router.delegated:
+        # Shield cleanup so a cancelled ASGI task (e.g. abrupt disconnect or
+        # test client teardown) still removes the unused chat.
+        with anyio.CancelScope(shield=True):
+            await anyio.to_thread.run_sync(_discard_if_empty, chat_id)
 
 
 def _discard_if_empty(chat_id: str) -> None:

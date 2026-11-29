@@ -219,9 +219,13 @@ const stripReusableConfig = (config: ChatConfig): ChatConfig => {
     'forked_from_chat_id',
     'forked_from_chat_title',
     'forked_from_message_index',
+    'runtime',
     'acp_agent_id',
     'acp_agent_name',
     'acp_session_id',
+    'acp_cwd',
+    'acp_config_options',
+    'acp_fork_context',
   ].forEach((key) => delete reusable[key]);
   return reusable as unknown as ChatConfig;
 };
@@ -1377,7 +1381,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
         });
         setShouldResetNext(false);
 
-        const createdProjectId = projectId || undefined;
+        const createdProjectId = newChat.projectId ?? projectId ?? undefined;
         const createdProject = createdProjectId
           ? projects.find((p) => p.id === createdProjectId)
           : undefined;
@@ -1426,6 +1430,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
     messagesByChat,
     configByChat,
     computeDefaultConfig,
+    projects,
     refreshChatListInternal,
     clearScheduledSave,
   ]);

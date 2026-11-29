@@ -130,3 +130,29 @@ public func thinkingLabelFrame(seconds: Double) -> ThinkingLabelFrame {
     if u < 0.56 { return ThinkingLabelFrame(sweep: sweep, barStart: ((u - 0.36) / 0.2 * 6).rounded(.down) / 6, barEnd: 1) }
     return ThinkingLabelFrame(sweep: sweep, barStart: 1, barEnd: 1)
 }
+
+/// One frame of the list's running mark: a conveyor belt carrying robot heads through a scan line.
+/// Units are the mark's 40×20 canvas; `cubes` are each head's left edge, some outside the canvas to be clipped.
+public struct ConveyorFrame: Sendable, Equatable {
+    public let beltOffset: Double
+    public let cubes: [Double]
+}
+
+/// The running mark's geometry, shared so both platforms draw the same belt.
+public enum Conveyor {
+    public static let width = 40.0, height = 20.0
+    public static let cube = 9.0, cubeTop = 7.2, beltY = 16.5, scanX = 20.0, tickSpacing = 4.5
+    static let spacing = 18.0, speed = 7.2
+    /// Heads, tick marks and the loop all repeat after one cube spacing, so the cycle has no seam.
+    public static let period = spacing / speed
+}
+
+/// Heads enter fully left of the canvas and leave fully right of it before wrapping, so the loop never pops.
+public func conveyorFrame(seconds: Double) -> ConveyorFrame {
+    let travel = cycle(seconds, Conveyor.period) * Conveyor.spacing
+    let loop = Conveyor.spacing * 3
+    let cubes = (0..<3).map { index in
+        (travel + Double(index) * Conveyor.spacing).truncatingRemainder(dividingBy: loop) - Conveyor.cube - 1
+    }
+    return ConveyorFrame(beltOffset: travel.truncatingRemainder(dividingBy: Conveyor.tickSpacing), cubes: cubes)
+}

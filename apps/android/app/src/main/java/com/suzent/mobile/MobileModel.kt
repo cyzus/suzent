@@ -2,6 +2,7 @@ package com.suzent.mobile
 
 import android.app.Application
 import android.net.Uri
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -9,6 +10,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
@@ -188,7 +190,12 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     private val connectionUpgrade = ConnectionUpgrade<BackendClient>(viewModelScope)
     // Previously captured clients may still serve polling requests or the device socket.
     private val retiredClients = mutableListOf<MobileClient>()
-    val voice = VoiceSession(application, viewModelScope, { error = text(it) }, { refresh() })
+    val voice = VoiceSession(application, viewModelScope, { error = text(it) }, { refresh() },
+        onChatBound = { bindVoiceChat(it) }, onEnded = { settleVoiceChat() })
+    // A call started from a new conversation: the composer it started from and
+    // the chat the desktop created for it once the call is ready.
+    private var voiceComposer: Chat? = null
+    private var voiceChatId: String? = null
     val voiceSupported: Boolean get() = (client as? BackendClient)?.supportsVoice == true
     val overviewSupported: Boolean get() = client?.supportsChatOverview == true
 
@@ -222,6 +229,20 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         return download.await()
     }
 
+    private val toolDetails = object : LinkedHashMap<String, ToolDetail>(16, .75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ToolDetail>?): Boolean = size > 8
+    }
+
+    /** The whole call behind a shortened history entry; null when the desktop cannot send it. */
+    suspend fun toolDetail(chatId: String, toolCallId: String): ToolDetail? {
+        val api = client?.takeIf { it.supportsToolDetail } ?: return null
+        val key = "$chatId/$toolCallId"
+        toolDetails[key]?.let { return it }
+        return try { api.toolDetail(chatId, toolCallId).also { toolDetails[key] = it } }
+        catch (failure: CancellationException) { throw failure }
+        catch (_: Exception) { null }
+    }
+
     val voiceUnavailableReason: Int? get() = when {
         isDemo -> R.string.voice_demo_unavailable
         !voiceSupported -> R.string.voice_setup_required
@@ -237,10 +258,18 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         if (!voiceSupported || busy || streaming || device?.permissions?.send != true || device?.permissions?.stop != true) return
         error = null
         val current = generation
+        voiceComposer = null; voiceChatId = null
         voice.start {
             var id = chat.id
             if (id.isEmpty()) {
                 check(device?.permissions?.createChats == true)
+                if (api.supportsVoiceNewChat) {
+                    // The desktop creates the chat and drops it again if the call
+                    // never hands anything to Suzent, so no empty chat is left behind.
+                    check(current == generation)
+                    voiceComposer = chat
+                    return@start VoiceTarget(api, "", chat.projectId)
+                }
                 busy = true
                 val created = try { api.create(text(R.string.voice_conversation), chat.projectId) } finally { busy = false }
                 currentCoroutineContext().ensureActive()
@@ -249,7 +278,40 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                 chats = listOf(created) + chats
                 id = created.id
             }
-            api to id
+            VoiceTarget(api, id)
+        }
+    }
+
+    private fun bindVoiceChat(id: String) {
+        val composer = voiceComposer ?: return
+        if (selected?.id != composer.id || selected?.projectId != composer.projectId) return
+        voiceChatId = id
+        val bound = composer.copy(id = id, title = text(R.string.voice_conversation), messages = emptyList())
+        selected = bound
+        chats = listOf(bound) + chats.filterNot { it.id == id }
+    }
+
+    /** Ask the desktop whether it kept the call's chat; if not, go back to the new conversation. */
+    private fun settleVoiceChat() {
+        val id = voiceChatId ?: return
+        val composer = voiceComposer ?: return
+        voiceChatId = null; voiceComposer = null
+        val api = client ?: return
+        val current = generation
+        viewModelScope.launch {
+            for (wait in longArrayOf(500, 1_500, 3_000, 5_000)) {
+                delay(wait)
+                if (current != generation) return@launch
+                try {
+                    if (api.chat(id, includeModels = false).messages.isNotEmpty()) return@launch
+                } catch (failure: CancellationException) { throw failure }
+                catch (failure: BackendClient.HttpFailure) {
+                    if (failure.code != 404 && failure.code != 403) continue
+                    chats = chats.filterNot { it.id == id }
+                    if (selected?.id == id) selected = composer
+                    return@launch
+                } catch (_: Exception) { continue }
+            }
         }
     }
 
@@ -258,6 +320,23 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     private var socket: WebSocket? = null
     private var foreground = false
     private var generation = 0
+
+    // A long conversation's history runs to megabytes, so callers that want it at
+    // the same time share one download, and polls ask for status first.
+    private var detailFetch: Triple<String, Boolean, Deferred<Chat>>? = null
+    private val detailFetchedAt = mutableMapOf<String, Long>()
+
+    private suspend fun fetchChat(api: MobileClient, id: String, includeModels: Boolean = true): Chat {
+        detailFetch?.let { (pending, withModels, job) ->
+            if (pending == id && (withModels || !includeModels) && job.isActive) return job.await()
+        }
+        val job = viewModelScope.async { api.chat(id, includeModels).also { detailFetchedAt[id] = SystemClock.elapsedRealtime() } }
+        detailFetch = Triple(id, includeModels, job)
+        return job.await()
+    }
+
+    private fun fetchedWithin(id: String, millis: Long): Boolean =
+        detailFetchedAt[id]?.let { SystemClock.elapsedRealtime() - it < millis } == true
 
     private fun text(id: Int, vararg args: Any): String = getApplication<Application>().getString(id, *args)
 
@@ -610,6 +689,12 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     fun cancelReconnect() { reconnectJob?.cancel() }
 
     private fun handle(failure: Exception, fallback: Int = R.string.request_error) {
+        if (BuildConfig.DEBUG) {
+            // Class names and the failing frame only: messages can carry hosts or tokens.
+            val frame = failure.stackTrace.firstOrNull { it.className.startsWith("com.suzent") }
+            val status = (failure as? BackendClient.HttpFailure)?.code
+            android.util.Log.d("SuzentNetwork", "Request failure: ${failure.javaClass.simpleName}${status?.let { " $it" } ?: ""} / ${failure.cause?.javaClass?.simpleName ?: "-"} at ${frame?.let { "${it.fileName}:${it.lineNumber}" } ?: "?"}")
+        }
         if (failure is BackendClient.HttpFailure && failure.code == 401) {
             forget()
             error = text(R.string.access_revoked)
@@ -714,14 +799,28 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             scheduledTasks = taskList
             val id = selected?.id
             if (!id.isNullOrEmpty() && !streaming) {
-                val chat = api.chat(id, includeModels = !poll)
+                val shown = selected
+                // While a conversation stays idle or stays running, its history only changes through the
+                // live stream, so a poll checks its status and re-downloads it at most once a minute.
+                // Unread activity means a turn finished between polls: fetch it before clearing the count.
+                val unseen = chats.any { it.id == id && it.unread > 0 }
+                if (poll && shown != null && !shown.isRegent && !unseen && fetchedWithin(id, 60_000)) {
+                    val status = api.chatStatuses(listOf(id)).firstOrNull()
+                    if (status != null && status.running == shown.running) {
+                        if (current == generation && selected?.id == id && !streaming) {
+                            selected = shown.copy(title = status.title.ifEmpty { shown.title }, pinned = status.pinned)
+                            if (chatVisible && foreground) clearUnread(api, id)
+                            if (status.running) observe(id)
+                        }
+                        return
+                    }
+                }
+                val chat = fetchChat(api, id, includeModels = !poll)
                 if (current == generation && selected?.id == id && !streaming) {
                     selected = if (poll && chat.model != null && chat.models.isEmpty()) chat.copy(models = selected?.models.orEmpty()) else chat
                     if (chatVisible && foreground) clearUnread(api, id)
-                    if (chat.isRegent) {
-                        if (regentVisible && (chat.regent?.unread ?: 0) > 0) api.markRead(id)
-                        if (current == generation && selected?.id == id && chat.running && liveParts.isEmpty()) observe(id)
-                    }
+                    if (chat.isRegent && regentVisible && (chat.regent?.unread ?: 0) > 0) api.markRead(id)
+                    if (current == generation && selected?.id == id && chat.running && !streaming) observe(id)
                 }
             }
         } catch (error: CancellationException) { throw error }
@@ -797,7 +896,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             try {
                 val api = client ?: return@launch
                 val current = openingGeneration
-                val saved = api.chat(chat.id)
+                val saved = fetchChat(api, chat.id, includeModels = selectedModel != null)
                 if (current == generation && selected?.id == chat.id) {
                     selected = saved
                     restoreModel(saved)
@@ -1115,8 +1214,10 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             try {
                 // The local demo owns main-thread state; the network client can collect
                 // into the synchronized buffer without a UI-thread hop for every token.
+                val received = java.util.concurrent.atomic.AtomicBoolean(false)
                 withContext(if (api is DemoClient) Dispatchers.Main.immediate else Dispatchers.Default) {
                     api.observe(id) { event ->
+                        received.set(true)
                         buffer.consume(event)
                         if (event.optString("type") == "RUN_ERROR") withContext(Dispatchers.Main) {
                             if (current == generation && foreground) error = text(R.string.task_error)
@@ -1125,7 +1226,10 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                 }
                 publisher.cancel()
                 if (current == generation && foreground) publishActivity()
-                val saved = api.chat(id)
+                // Nothing to watch (the turn ended or has not registered yet): the poll that
+                // brought us here will notice the change, so don't re-download on every retry.
+                if (!received.get() && fetchedWithin(id, 10_000)) return@launch
+                val saved = fetchChat(api, id)
                 if (current == generation && selected?.id == id) {
                     selected = saved
                     chats = chats.map { if (it.id == saved.id) saved.copy(messages = emptyList(), unread = it.unread) else it }
@@ -1161,9 +1265,9 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                         pendingApprovals = state.pending
                     }
                     if (state.running && !streaming) observe(id)
-                    if (!state.running && !streaming && liveParts.isEmpty() && (previousRunning || previousPending && state.pending.isEmpty())) {
-                        val saved = api.chat(id)
-                        if (selected?.id == id && generation == current) { selected = saved; liveParts = emptyList() }
+                    if (!state.running && !streaming && (previousRunning || previousPending && state.pending.isEmpty()) && !fetchedWithin(id, 3_000)) {
+                        val saved = fetchChat(api, id)
+                        if (selected?.id == id && generation == current && !streaming) { selected = saved; liveParts = emptyList() }
                     }
                     previousRunning = state.running; previousPending = state.pending.isNotEmpty()
                 } catch (failure: CancellationException) { throw failure }

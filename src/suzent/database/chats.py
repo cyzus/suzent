@@ -52,8 +52,11 @@ CHAT_SCOPED_CONFIG_KEYS = frozenset(
         "platform",
         "runtime",
         "acp_agent_id",
+        "acp_agent_name",
         "acp_session_id",
         "acp_cwd",
+        "acp_config_options",
+        "acp_fork_context",
         "sender_id",
         "target_id",
         "cron_job_id",
@@ -1240,13 +1243,22 @@ class ChatOperationsMixin:
             self.commit_chat_changes(session, [chat_id])
         return True
 
-    def merge_chat_config(self, chat_id: str, updates: Dict[str, Any]) -> bool:
+    def merge_chat_config(
+        self,
+        chat_id: str,
+        updates: Dict[str, Any],
+        *,
+        updated_at: Optional[datetime] = None,
+    ) -> bool:
         """Atomically merge top-level keys into a chat's config.
 
         Use this instead of ``update_chat(config=...)`` when only specific keys
         change, so concurrent writers to *other* config keys (e.g. one writing
         ``tool_approval_policy`` while another writes ``_pending_approvals``) don't
         clobber each other via a full-config replace.
+
+        Like ``update_chat(config=...)``, config-only merges preserve ``chat.updated_at``
+        unless an explicit ``updated_at`` is supplied.
         """
         with self._session() as session:
             chat = session.get(ChatModel, chat_id)
@@ -1254,7 +1266,8 @@ class ChatOperationsMixin:
                 return False
 
             _set_config_keys(session, chat_id, updates)
-            chat.updated_at = datetime.now()
+            if updated_at is not None:
+                chat.updated_at = updated_at
             session.add(chat)
             self.commit_chat_changes(session, [chat_id])
         return True

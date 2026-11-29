@@ -242,9 +242,14 @@ private fun DetailPane(model: MobileModel, showSettings: Boolean, desktopsOpen: 
         selected != null && selected.id.isNotEmpty()
     var infoOpen by rememberSaveable { mutableStateOf(false) }
     val wide = back == null
+    // A row in Regent's work queue opens that chat in place of Regent's.
+    val openQueued: (String, String) -> Unit = { id, title ->
+        infoOpen = false
+        model.open(model.chats.firstOrNull { it.id == id } ?: Chat(id, title, false, emptyList()))
+    }
     if (infoOpen && infoAvailable && !wide && selected != null) ModalBottomSheet(onDismissRequest = { infoOpen = false },
         shape = suzentSheetShape(), containerColor = MaterialTheme.colorScheme.surface) {
-        ChatInfoPanel(model, selected.id, Modifier.fillMaxWidth())
+        ChatInfoPanel(model, selected.id, Modifier.fillMaxWidth(), openQueued)
     }
     Scaffold(containerColor = MaterialTheme.colorScheme.background, topBar = {
         Column(Modifier.statusBarsPadding()) {
@@ -291,7 +296,7 @@ private fun DetailPane(model: MobileModel, showSettings: Boolean, desktopsOpen: 
                 showSettings -> SettingsView(model, openDesktops = { openDesktops(true) })
                 selected != null && wide && infoOpen && infoAvailable -> Row(Modifier.weight(1f)) {
                     Column(Modifier.weight(1f).fillMaxHeight()) { ProvideSurfaceHandler(surfaceHandler(model, selected)) { Conversation(model) } }
-                    ChatInfoColumn(model, selected.id)
+                    ChatInfoColumn(model, selected.id, openQueued)
                 }
                 selected != null -> ProvideSurfaceHandler(surfaceHandler(model, selected)) { Conversation(model) }
                 else -> Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
@@ -337,20 +342,16 @@ private fun ReconnectView(model: MobileModel, repair: () -> Unit) {
         Spacer(Modifier.weight(1f))
         val others = model.desktops.desktops.filter { it.id != model.desktops.activeId }
         if (others.isNotEmpty()) {
-            Text(stringResource(R.string.other_desktops), Modifier.fillMaxWidth().padding(bottom = 4.dp),
-                fontSize = PresentationTokens.typeLabel.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Column(Modifier.fillMaxWidth().heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
+            DesktopListLabel(stringResource(R.string.other_desktops), Modifier.fillMaxWidth().padding(bottom = PresentationTokens.spaceSmall.dp))
+            Column(Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(PresentationTokens.spaceSmall.dp)) {
                 others.forEach { desktop ->
                     key(desktop.id) {
                         // Tappable while the default desktop is still being tried: the switch abandons that attempt.
-                        ListItem(leadingContent = { DesktopSquare(desktop.id, 12.dp) },
-                            headlineContent = { Text(desktop.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            supportingContent = { Text(displayOrigin(desktop.connection.origin), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            modifier = Modifier.clickable(enabled = model.reconnecting || !model.busy, role = Role.Button,
-                                onClickLabel = stringResource(R.string.switch_to_desktop, desktop.name)) { model.switchDesktop(desktop.id) })
+                        DesktopCard(desktop, active = false, checking = model.checkingDesktop == desktop.id,
+                            enabled = model.reconnecting || !model.busy, onClick = { model.switchDesktop(desktop.id) },
+                            onClickLabel = stringResource(R.string.switch_to_desktop, desktop.name))
                     }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
             }
         }
@@ -606,7 +607,7 @@ private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, o
                         Spacer(Modifier.width(10.dp))
                         Text(project.name, fontWeight = if (!isOpen && project.unread) FontWeight.ExtraBold else FontWeight.Medium,
                             fontSize = PresentationTokens.typeCaption.sp, modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface)
-                        if (!isOpen && (project.running || projectRows.any { it.chat.running })) Box(Modifier.padding(end = 8.dp)) { StreamingPulse() }
+                        if (!isOpen && (project.running || projectRows.any { it.chat.running })) Box(Modifier.padding(end = 8.dp)) { RunningMark() }
                         Text("${project.chatCount ?: projectRows.size}", fontSize = PresentationTokens.typeLabel.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         SuzentChevron(isOpen, Modifier.padding(start = 12.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -814,7 +815,7 @@ private fun SidebarChat(chat: Chat, selected: Boolean, model: MobileModel, open:
                 if (childCount > 0) SidebarFoldControl(childCount, expanded, toggle, muted)
             }
         }
-        if (chat.running) Box(Modifier.padding(start = 8.dp)) { StreamingPulse() }
+        if (chat.running) Box(Modifier.padding(start = 8.dp)) { RunningMark() }
     }
     }
     }
@@ -870,23 +871,18 @@ private fun SettingsView(model: MobileModel, openDesktops: () -> Unit) {
         } else {
             SettingsSection(stringResource(R.string.connection_section), divider = false)
             model.desktops.active?.let { desktop ->
-                ListItem(leadingContent = {
-                    // The same computer mark as the home screen's desktop line; colour swatches stay in the desktops list.
-                    Box(Modifier.size(40.dp).background(MaterialTheme.colorScheme.background)
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant), contentAlignment = Alignment.Center) {
-                        Icon(painterResource(R.drawable.ic_desktop), contentDescription = null, modifier = Modifier.size(20.dp))
+                Box(Modifier.padding(horizontal = PresentationTokens.spacePage.dp).padding(top = 4.dp, bottom = PresentationTokens.spaceMedium.dp)) {
+                    DesktopCard(desktop, active = true, checking = false, enabled = true, onClick = openDesktops,
+                        onClickLabel = stringResource(R.string.desktops), connected = model.connected, origin = model.origin) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            val count = model.desktops.desktops.size
+                            if (count > 1) Text(pluralStringResource(R.plurals.desktop_count, count, count),
+                                fontSize = PresentationTokens.typeLabel.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null, modifier = Modifier.size(16.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
-                },
-                    headlineContent = { Text(desktop.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    supportingContent = { Text(stringResource(R.string.desktop_connected, displayOrigin(model.origin)), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    trailingContent = { Row(verticalAlignment = Alignment.CenterVertically) {
-                        val count = model.desktops.desktops.size
-                        if (count > 1) Text(pluralStringResource(R.plurals.desktop_count, count, count),
-                            fontSize = PresentationTokens.typeLabel.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null, modifier = Modifier.padding(start = 8.dp).size(16.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    } },
-                    modifier = Modifier.clickable(role = Role.Button, onClickLabel = stringResource(R.string.desktops), onClick = openDesktops))
+                }
             }
             // Everything here applies to the connected desktop only, so it lives in one section.
             SettingsSection(stringResource(R.string.this_desktop))
@@ -1124,7 +1120,11 @@ private fun ColumnScope.Conversation(model: MobileModel) {
         }
     }
     val mediaLoader: suspend (MediaItem) -> java.io.File? = remember(chat.id) { { item -> model.mediaFile(chat.id, item) } }
-    CompositionLocalProvider(LocalRailChoices provides railChoices, LocalMediaLoader provides mediaLoader) {
+    val railSheet = remember(chat.id) { RailSheetState() }
+    val toolDetails: suspend (String) -> ToolDetail? = remember(chat.id) { { id -> model.toolDetail(chat.id, id) } }
+    CompositionLocalProvider(LocalRailChoices provides railChoices, LocalMediaLoader provides mediaLoader,
+        LocalRailSheet provides railSheet, LocalToolDetails provides toolDetails) {
+    RailSheet(railSheet)
     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
     val viewportHeight = maxHeight
     Column(Modifier.fillMaxWidth().requiredHeight(viewportHeight).offset(y = -trayHeight)) {
@@ -1159,11 +1159,14 @@ private fun ColumnScope.Conversation(model: MobileModel) {
             HistoryLoadingIndicator()
         }
         if (!loadingHistory && chat.isRegent && messages.isEmpty() && !model.streaming) item { RegentGreeting() }
+        chat.forkedFromId?.let { source -> item(key = "fork-origin") { ForkOrigin(chat.forkedFromTitle.orEmpty()) {
+            model.open(model.chats.firstOrNull { it.id == source } ?: Chat(source, chat.forkedFromTitle.orEmpty(), false, emptyList()))
+        } } }
         itemsIndexed(messages, key = { index, _ -> "message-$index" }) { index, message ->
             val idle = !model.busy && !model.streaming && !chat.running
             val lastUser = chat.messages.indexOfLast { it.role == "user" }
             val newest = index == messages.lastIndex
-            val canReplay = !chat.isRegent && idle && chat.models.isNotEmpty() && lastUser >= 0 && model.device?.permissions?.send == true && model.device?.permissions?.manageChats == true
+            val canReplay = !chat.isRegent && idle && (chat.model != null || chat.models.isNotEmpty()) && lastUser >= 0 && model.device?.permissions?.send == true && model.device?.permissions?.manageChats == true
             CompositionLocalProvider(LocalRailScope provides railScope(chat.id, "m${message.messageIndex}")) {
             MessageView(message, regent = chat.isRegent, isLatest = newest && !model.streaming && model.liveParts.isEmpty(), fallbackModel = chat.model,
                 canRetry = canReplay && (message.messageIndex == lastUser || (newest && message.role == "assistant")),
@@ -1234,8 +1237,8 @@ private fun ColumnScope.Conversation(model: MobileModel) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) {
                 SuzentTextButton(onClick = { modelsExpanded = true; focus.clearFocus(); keyboard?.hide() },
-                    enabled = !model.busy && !model.streaming && chat.models.isNotEmpty() && model.device?.permissions?.send == true) {
-                    Text(model.selectedModel ?: chat.model ?: stringResource(R.string.desktop_model),
+                    enabled = !model.busy && !model.streaming && (chat.model != null || chat.models.isNotEmpty()) && model.device?.permissions?.send == true) {
+                    Text(model.selectedModel ?: chat.model ?: chat.acpAgent ?: stringResource(R.string.desktop_model),
                         modifier = Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.MiddleEllipsis,
                         fontSize = PresentationTokens.typeLabel.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Icon(painterResource(R.drawable.ic_chevron_down), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1274,6 +1277,17 @@ private fun ColumnScope.Conversation(model: MobileModel) {
     ) { model.selectModel(it.ifEmpty { null }); modelsExpanded = false }
 
 }
+}
+
+/** Desktop's "Continued from" marker: this conversation was branched from another one. */
+@Composable
+private fun ForkOrigin(title: String, open: () -> Unit) {
+    SuzentTextButton(onClick = open, contentPadding = PaddingValues(vertical = 6.dp)) {
+        Icon(painterResource(R.drawable.ic_tool_arrow_down_on_square), contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.width(6.dp))
+        Text(if (title.isBlank()) stringResource(R.string.forked_from_untitled) else stringResource(R.string.forked_from, title),
+            fontSize = PresentationTokens.typeMeta.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
 }
 
 @Composable
@@ -1503,11 +1517,6 @@ internal fun ActiveDesktopLabel(model: MobileModel, modifier: Modifier = Modifie
     }
 }
 
-@Composable
-private fun DesktopSquare(id: String, size: Dp) {
-    Box(Modifier.size(size).background(Color(desktopColor(id))).border(1.5.dp, MaterialTheme.colorScheme.onSurface))
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun InboxTasks(model: MobileModel, open: (Chat) -> Unit) {
@@ -1566,16 +1575,15 @@ private fun DesktopsView(model: MobileModel, back: () -> Unit) {
         }
         HorizontalDivider(thickness = PresentationTokens.borderWidth.dp, color = MaterialTheme.colorScheme.outline)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            SettingsSection(stringResource(R.string.paired_desktops), divider = false)
-            model.desktops.desktops.forEach { desktop ->
-                key(desktop.id) { DesktopRow(model, desktop) { forgetting = desktop } }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            }
-            OutlinedButton(onClick = { model.error = null; model.beginPairing(repairActive = false); scanner = true },
-                enabled = !model.busy && !model.streaming, shape = androidx.compose.foundation.shape.RoundedCornerShape(PresentationTokens.radiusControl.dp),
-                border = androidx.compose.foundation.BorderStroke(PresentationTokens.borderWidth.dp, MaterialTheme.colorScheme.outline),
-                modifier = Modifier.padding(PresentationTokens.spacePage.dp).fillMaxWidth().heightIn(min = 48.dp)) {
-                Text(stringResource(R.string.pair_another_desktop), fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+            Column(Modifier.padding(PresentationTokens.spacePage.dp), verticalArrangement = Arrangement.spacedBy(PresentationTokens.spaceSmall.dp)) {
+                DesktopListLabel(stringResource(R.string.paired_desktops), Modifier.padding(bottom = 4.dp))
+                model.desktops.desktops.forEach { desktop ->
+                    key(desktop.id) { DesktopRow(model, desktop) { forgetting = desktop } }
+                }
+                Box(Modifier.padding(top = PresentationTokens.spaceSmall.dp)) {
+                    SuzentAction(stringResource(R.string.pair_another_desktop), { model.error = null; model.beginPairing(repairActive = false); scanner = true },
+                        enabled = !model.busy && !model.streaming)
+                }
             }
             SettingsFooter(stringResource(R.string.desktops_footer))
         }
@@ -1598,20 +1606,10 @@ private fun DesktopRow(model: MobileModel, desktop: SavedDesktop, forget: () -> 
         trailing = {
             Text(forgetLabel, color = MaterialTheme.colorScheme.onError, fontWeight = FontWeight.SemiBold)
         }) {
-        ListItem(leadingContent = { DesktopSquare(desktop.id, 14.dp) },
-            headlineContent = { Text(desktop.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            supportingContent = { Text(if (checking) stringResource(R.string.desktop_checking) else displayOrigin(desktop.connection.origin),
-                maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            trailingContent = {
-                when {
-                    checking -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                    active -> Icon(painterResource(R.drawable.ic_message_check), contentDescription = stringResource(R.string.desktop_current),
-                        tint = suzentLink, modifier = Modifier.size(20.dp))
-                }
-            },
-            colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.background),
-            modifier = Modifier
-                .semantics { customActions = listOf(CustomAccessibilityAction(forgetLabel) { latestForget(); true }) }
-                .clickable(enabled = !active && model.checkingDesktop == null && !model.streaming, role = Role.Button) { model.switchDesktop(desktop.id) })
+        DesktopCard(desktop, active, checking, enabled = !active && model.checkingDesktop == null && !model.streaming,
+            connected = active && model.connected,
+            onClick = { model.switchDesktop(desktop.id) },
+            modifier = Modifier.semantics { customActions = listOf(CustomAccessibilityAction(forgetLabel) { latestForget(); true }) },
+            onClickLabel = if (active) null else stringResource(R.string.switch_to_desktop, desktop.name))
     }
 }

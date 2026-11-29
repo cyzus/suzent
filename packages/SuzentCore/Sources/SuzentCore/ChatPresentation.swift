@@ -24,6 +24,8 @@ public struct MessagePart: Decodable, Sendable, Equatable {
     public var surface: A2UISurface? = nil
     /// Images, video and audio the tool made, which the desktop serves by id.
     public var media: [MediaItem]? = nil
+    /// The history shortened this call's input or output; the whole call is fetched when opened.
+    public var truncated: Bool? = nil
     public init(type: String, text: String? = nil, toolName: String? = nil, args: String? = nil,
                 output: String? = nil, toolCallId: String? = nil, state: String? = nil, messageId: String? = nil,
                 citationSources: [CitationSource]? = nil) {
@@ -92,6 +94,10 @@ public struct DisplayMessage: Sendable {
     public var firstMessageIndex: Int? = nil
     /// On a trigger row, the merged run it stands for; on a reply, the run it answers.
     public var triggers: [TriggerEntry] = []
+    /// For a prompt someone else sent: who, through what, and the background the agent was shown with it.
+    public var sentBy: String? = nil
+    public var sentVia: String? = nil
+    public var context: String? = nil
     public var text: String { parts.filter { $0.type == "text" }.compactMap(\.text).joined(separator: "\n\n") }
 }
 
@@ -143,6 +149,19 @@ private func prefixGroups(_ pattern: String, in text: String) -> [String]? {
     guard let regex = try? NSRegularExpression(pattern: pattern),
           let match = regex.firstMatch(in: text, options: [.anchored], range: NSRange(text.startIndex..., in: text)) else { return nil }
     return (0..<match.numberOfRanges).map { index in Range(match.range(at: index), in: text).map { String(text[$0]) } ?? "" }
+}
+
+private let blockTypes: Set<String> = ["text", "a2ui", "incoming-message"]
+
+public let regentName = "Regent"
+
+/// The words Regent sent a session, which the session shows as the person's own request (desktop `focalRequestText`).
+public func regentRequestText(_ content: String) -> String? {
+    let raw = content.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard let header = raw.range(of: #"^\[Agent message from [^\n]*\(focal-suzent\)\]\s*"#, options: .regularExpression) else { return nil }
+    let text = String(raw[header.upperBound...]).replacingOccurrences(of: #"<!--\s*suzent-agent-inbox:[\s\S]*?-->"#, with: "", options: .regularExpression.union(.caseInsensitive))
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+    return text.isEmpty ? nil : text
 }
 
 public func parseTrigger(_ text: String) -> ParsedTrigger {
@@ -255,14 +274,18 @@ public func presentMessages(_ messages: [ChatMessage], liveToolIds: Set<String> 
         } : rawParts
         let parts = normalizeParts(visibleParts)
         let localSources = rawParts.flatMap { $0.citationSources ?? [] }
-        let referencedIDs = Set(parts.flatMap { citationSourceIDs($0.text ?? "") })
+        let referencedIDs: Set<String> = indexedSources.isEmpty ? [] : Set(parts.flatMap { citationSourceIDs($0.text ?? "") })
         let nearbySources = referencedIDs.compactMap { id in
             indexedSources.filter { $0.1.id == id }.min { abs($0.0 - messageIndex) < abs($1.0 - messageIndex) }?.1
         }
         let sources = (localSources + nearbySources).reduce(into: [CitationSource]()) { sources, source in
             if !sources.contains(where: { $0.id == source.id }) { sources.append(source) }
         }
-        return parts.isEmpty && message.files.isEmpty ? nil : DisplayMessage(role: message.role, parts: parts, citationSources: sources, model: message.model, timestamp: message.timestamp, messageIndex: messageIndex, files: message.files)
+        if ["system_triggered", "trigger"].contains(message.role), let request = regentRequestText(message.content) {
+            return DisplayMessage(role: "user", parts: [MessagePart(type: "text", text: request)], citationSources: [], model: message.model, timestamp: message.timestamp, messageIndex: messageIndex, files: message.files, sentBy: regentName)
+        }
+        return parts.isEmpty && message.files.isEmpty ? nil : DisplayMessage(role: message.role, parts: parts, citationSources: sources, model: message.model, timestamp: message.timestamp, messageIndex: messageIndex, files: message.files,
+            sentBy: message.sender, sentVia: message.channel, context: message.context)
     }
     var grouped: [DisplayMessage] = []
     for row in rows {
@@ -316,7 +339,7 @@ public func activityChunks(_ parts: [MessagePart]) -> [[MessagePart]] {
     for part in parts {
         if part.type == "citation-sources" || (["text", "reasoning"].contains(part.type) && (part.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) { continue }
         // A surface is a block of its own, like text; tools and reasoning around it keep their own rails.
-        if ["text", "a2ui"].contains(part.type) || chunks.isEmpty || ["text", "a2ui"].contains(chunks.last?.last?.type ?? "") { chunks.append([part]) }
+        if blockTypes.contains(part.type) || chunks.isEmpty || blockTypes.contains(chunks.last?.last?.type ?? "") { chunks.append([part]) }
         else { chunks[chunks.count - 1].append(part) }
     }
     return chunks

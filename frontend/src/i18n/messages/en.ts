@@ -1575,7 +1575,7 @@ export const en = {
       advancedDecisionDesc:
         'Override individual decision tasks. Leave empty to share the Decision model.',
       vision: 'Vision',
-      visionDesc: 'Image analysis. Must support multimodal input.',
+      visionDesc: 'Fallback for image and video analysis when the active chat model lacks vision.',
       embedding: 'Embedding',
       embeddingDesc: 'Vector search and memory retrieval.',
       imageEdit: 'Image Editing',
@@ -1606,8 +1606,7 @@ export const en = {
       chainStops:
         'If every model in this chain fails, this role stops. It does not switch to another role.',
       inheritsPrimary: 'Uses the complete Primary chain while this role is empty.',
-      inheritsVisionPrimary:
-        'Uses only confirmed vision-capable models from Primary. Models with unknown capabilities are skipped.',
+      inheritsVisionPrimary: 'Inherits vision-capable models from Primary when empty.',
       noImplicitFallback:
         'No implicit fallback. This feature remains unavailable until a model is assigned.',
       unverified: 'Unverified',
@@ -2085,6 +2084,9 @@ export const en = {
     title: 'Branch conversation?',
     message:
       'A new independent conversation will start from this message. The original conversation and your current workspace files will stay unchanged.',
+    switchEngineTitle: 'Branch and switch to {target}?',
+    switchEngineMessage:
+      'To keep the original session intact, a new conversation branch will be created with the full message history handed off to {target}.',
     cancel: 'Cancel',
     confirm: 'Create branch',
     creating: 'Creating…',
@@ -2568,6 +2570,19 @@ export const en = {
     editHint: 'Editing this message will resend it and remove the responses below.',
   },
   fileViewer: {
+    edit: 'Edit',
+    preview: 'Preview',
+    wrap: 'Wrap lines',
+    saving: 'Saving…',
+    unsaved: 'Unsaved',
+    saved: 'Saved',
+    conflict: 'This file changed on disk. Your draft is still open.',
+    compare: 'Compare changes',
+    keepDraft: 'Keep my draft',
+    useDisk: 'Use disk version',
+    saveFailed: 'Could not save the file.',
+    binary: 'This file contains binary data.',
+    encoding: 'Text preview supports UTF-8 and UTF-16/32 with a byte-order mark.',
     title: 'File Preview',
     revealInExplorer: 'Reveal in Explorer',
     closeEsc: 'Close (Esc)',

@@ -23,11 +23,17 @@ data class ChatMessage(val role: String, val content: String, val parts: List<Me
     val name: String = "", val toolCallId: String = "", val model: String? = null, val timestamp: String? = null,
     val files: List<FileAttachment> = emptyList(), val runTimings: List<RunTiming> = emptyList(),
     val runID: String? = null, val runStartedAt: String? = null, val runFinishedAt: String? = null,
-    val runActiveSeconds: Double? = null, val lastActivityAt: String? = null)
+    val runActiveSeconds: Double? = null, val lastActivityAt: String? = null,
+    /** Who a prompt came from when someone other than the person typed it here (an ACP client, a chat app). */
+    val sender: String? = null, val channel: String? = null, val context: String? = null)
 data class RegentStatus(val waiting: Int = 0, val unread: Int = 0, val lastMessageAt: String? = null)
 
 data class Chat(val id: String, val title: String, val running: Boolean, val messages: List<ChatMessage>,
-    val projectId: String? = null, val projectName: String? = null, val model: String? = null, val models: List<String> = emptyList(), val pinned: Boolean = false, val platform: String? = null, val parentChatId: String? = null, val regent: RegentStatus? = null, val unread: Int = 0) {
+    val projectId: String? = null, val projectName: String? = null, val model: String? = null, val models: List<String> = emptyList(), val pinned: Boolean = false, val platform: String? = null, val parentChatId: String? = null, val regent: RegentStatus? = null, val unread: Int = 0,
+    /** The external agent an ACP chat runs on; null for Suzent's own runtime. */
+    val acpAgent: String? = null,
+    /** The conversation this one was branched from, when this phone may open it. */
+    val forkedFromId: String? = null, val forkedFromTitle: String? = null) {
     val isRegent: Boolean get() = platform == "focal"
     companion object {
         fun parse(json: JSONObject): Chat {
@@ -43,7 +49,7 @@ data class Chat(val id: String, val title: String, val running: Boolean, val mes
                             val sources = part.optJSONArray("citationSources") ?: JSONArray()
                             MessagePart(part.optString("type"), part.optString("text"), part.optString("toolName"),
                                 part.optString("args"), part.optString("output"), part.optString("toolCallId"), part.optString("state"),
-                                outcome = part.opt("outcome") as? String ?: "",
+                                outcome = part.opt("outcome") as? String ?: "", truncated = part.optBoolean("truncated"),
                                 surface = part.optJSONObject("surface")?.let(A2UISurface::parse),
                                 media = part.optJSONArray("media")?.let { items -> (0 until items.length()).mapNotNull { mediaIndex ->
                                     items.optJSONObject(mediaIndex)?.let { item -> MediaItem(item.optString("id"), item.optString("kind"), item.optString("name")) }
@@ -62,11 +68,17 @@ data class Chat(val id: String, val title: String, val running: Boolean, val mes
                         }, runTimings = item.optJSONArray("run_timings")?.let { runs -> (0 until runs.length()).mapNotNull { runs.optJSONObject(it)?.let(RunTiming::parse) } } ?: emptyList(),
                         runID = item.opt("_streaming_run_id") as? String, runStartedAt = item.opt("run_started_at") as? String,
                         runFinishedAt = item.opt("run_finished_at") as? String, runActiveSeconds = (item.opt("run_active_seconds") as? Number)?.toDouble(),
-                        lastActivityAt = item.opt("turn_last_activity_at") as? String)
+                        lastActivityAt = item.opt("turn_last_activity_at") as? String,
+                        sender = item.optJSONObject("metadata")?.optString("sender")?.takeIf(String::isNotBlank),
+                        channel = item.optJSONObject("metadata")?.optString("channel")?.takeIf(String::isNotBlank),
+                        context = item.optJSONObject("metadata")?.optString("context")?.takeIf(String::isNotBlank))
                 }, projectId = json.opt("projectId") as? String, projectName = json.opt("projectName") as? String,
                 regent = json.optJSONObject("regent")?.let { RegentStatus(it.optInt("waiting"), it.optInt("unread"), it.opt("lastMessageAt") as? String) },
                 platform = json.opt("platform") as? String, parentChatId = json.opt("parentChatId") as? String,
-                pinned = json.optBoolean("pinned"), unread = json.optInt("unreadCount"), model = json.opt("model") as? String, models = json.optJSONArray("models")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList())
+                pinned = json.optBoolean("pinned"), unread = json.optInt("unreadCount"), model = json.opt("model") as? String, models = json.optJSONArray("models")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList(),
+                acpAgent = (json.opt("acpAgentName") as? String)?.takeIf { json.optString("runtime") == "acp" && it.isNotBlank() },
+                forkedFromId = (json.opt("forkedFromChatId") as? String)?.takeIf(String::isNotBlank),
+                forkedFromTitle = json.opt("forkedFromChatTitle") as? String)
         }
     }
 }

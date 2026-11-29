@@ -66,9 +66,3 @@ private func connection(_ origin: String, origins: [String]? = nil, tls: DeviceT
     let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(list.active!.connection)) as! [String: Any]
     #expect(Set(encoded.keys) == ["origin", "hostToken", "nodeToken", "clientProtocol"])
 }
-
-@Test func desktopColorIsStableAndInPalette() {
-    let desktop = SavedDesktop(id: "7B0D7A0E-1C1B-4E7B-9C55-1B1A3C1E4D2F", name: "A", connection: connection("https://a.example"))
-    #expect(desktop.color == SavedDesktop(id: desktop.id, name: "B", connection: connection("https://b.example")).color)
-    #expect(SavedDesktop.palette.contains(desktop.color))
-}

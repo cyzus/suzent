@@ -136,11 +136,25 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
     override var supportsSteer = false
         private set
 
+    override var supportsToolDetail = false
+        private set
+
+    override suspend fun toolDetail(chatId: String, toolCallId: String): ToolDetail =
+        resourceAPI.toolDetail(chatId, toolCallId).let { ToolDetail(it.args, it.output, it.truncated == true) }
+
     var supportsVoice = false
         private set
 
-    fun voiceSocket(chatId: String, listener: WebSocketListener): WebSocket {
-        val url = backend.endpoint(ResourceRequests.voice().path(sharedResources)).newBuilder().addQueryParameter("chat_id", chatId).build()
+    /** The desktop creates a new call's chat itself and drops it if the call sends nothing. */
+    var supportsVoiceNewChat = false
+        private set
+
+    /** An empty [chatId] lets the desktop create the call's chat (in [projectId]) and name it in `ready`. */
+    fun voiceSocket(chatId: String, listener: WebSocketListener, projectId: String? = null): WebSocket {
+        val builder = backend.endpoint(ResourceRequests.voice().path(sharedResources)).newBuilder()
+        if (chatId.isNotEmpty()) builder.addQueryParameter("chat_id", chatId)
+        else if (!projectId.isNullOrEmpty()) builder.addQueryParameter("project_id", projectId)
+        val url = builder.build()
         val voice = request(ResourceRequests.voice()).newBuilder().url(url).build()
         return tunnel?.webSocket(voice, listener) ?: http.newWebSocket(voice, listener)
     }
@@ -160,9 +174,11 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
         supportsScheduledTasks = value.optInt("scheduled_tasks") == 1
         supportsPagination = value.optInt("chat_pagination") == 1
         supportsVoice = value.optInt("voice") == 1
+        supportsVoiceNewChat = value.optInt("voice_new_chat") == 1
         supportsChatOverview = value.optInt("chat_overview") == 1
         supportsSurfaces = value.optInt("surfaces") == 1
         supportsSteer = value.optInt("steer") == 1
+        supportsToolDetail = value.optInt("tool_detail") == 1
         sessionRelay = RelayRoute.parse(value.optJSONObject("relay"), BuildConfig.DEBUG)
         return ClientDevice.parse(value.getJSONObject("device"))
             .copy(desktopName = value.optString("desktop_name").take(100).ifBlank { null })
@@ -382,13 +398,14 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
     }
 }
 
-data class ApprovalAction(val id: String, val behavior: String)
+/** [label] is the agent's own wording for the choice; empty when it gave none. */
+data class ApprovalAction(val id: String, val behavior: String, val label: String = "")
 data class ApprovalRequest(val id: String, val kind: String, val toolName: String, val args: String, val reason: String, val actions: List<ApprovalAction>) {
     companion object {
         fun parse(value: JSONObject): ApprovalRequest {
             val actions = value.getJSONArray("actions")
             return ApprovalRequest(value.getString("id"), value.getString("kind"), value.getString("tool_name"), value.getString("args"), value.optString("reason"),
-                (0 until actions.length()).map { val action = actions.getJSONObject(it); ApprovalAction(action.getString("id"), action.getString("behavior")) })
+                (0 until actions.length()).map { val action = actions.getJSONObject(it); ApprovalAction(action.getString("id"), action.getString("behavior"), action.optString("label")) })
         }
     }
 }

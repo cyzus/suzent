@@ -49,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.toArgb
@@ -444,6 +445,10 @@ fun MessageView(message: DisplayMessage, regent: Boolean = false, isLatest: Bool
             .border(PresentationTokens.borderWidth.dp, if (dark) Color.Black.copy(alpha = .35f) else Color.Black, bubbleShape)
         Column(Modifier.widthIn(max = 320.dp), horizontalAlignment = androidx.compose.ui.Alignment.End,
             verticalArrangement = Arrangement.spacedBy(PresentationTokens.spaceSmall.dp)) {
+            message.sentBy?.let { sender ->
+                Text(if (message.sentVia != null) stringResource(R.string.sent_by_via, sender, message.sentVia) else stringResource(R.string.sent_by, sender),
+                    fontSize = PresentationTokens.typeMeta.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
             val media = message.files.mapNotNull { it.media }
             if (media.isNotEmpty() && LocalMediaLoader.current != null) MediaGallery(media)
             message.files.filter { it.media == null || LocalMediaLoader.current == null }.forEach { file ->
@@ -468,6 +473,7 @@ fun MessageView(message: DisplayMessage, regent: Boolean = false, isLatest: Bool
                     SelectionContainer { Text(message.text, color = foreground, fontSize = PresentationTokens.typeChat.sp) }
                 }
             }
+            message.context?.let { context -> PromptContext(context) }
         }
     } else Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (message.triggers.isNotEmpty()) TriggerReferenceView(message.triggers, message.citationSources)
@@ -544,6 +550,35 @@ private fun TriggerDetails(entries: List<TriggerEntry>, sources: List<CitationSo
  * What started a turn without the user: another chat's message, a scheduled task, goal mode
  * or a background result. One quiet line; repeats that got no reply arrive merged.
  */
+/** The background an ACP client or chat app gave the agent with this prompt, kept out of the bubble like on desktop. */
+@Composable
+private fun PromptContext(context: String) {
+    var open by remember(context) { mutableStateOf(false) }
+    Column(horizontalAlignment = androidx.compose.ui.Alignment.End) {
+        SuzentTextButton(onClick = { open = !open }, contentPadding = PaddingValues(vertical = 2.dp)) {
+            Text(stringResource(R.string.prompt_context, (context.length + 1023) / 1024), fontSize = PresentationTokens.typeMeta.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            SuzentChevron(open, Modifier.padding(start = 4.dp), size = 12.dp)
+        }
+        if (open) Box(Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(rememberScrollState())
+            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = .05f)).padding(8.dp)) {
+            SelectionContainer { Text(context, fontSize = PresentationTokens.typeMeta.sp, fontFamily = FontFamily.Monospace) }
+        }
+    }
+}
+
+/** A message another agent sent while this turn was running: Regent's relays read as the person's request, the rest as triggers. */
+@Composable
+private fun IncomingMessageRow(text: String, sources: List<CitationSource>) {
+    val relayed = regentRequestText(text)
+    if (relayed == null) { TriggerRowView(listOf(TriggerEntry(parseTrigger(text), null)), sources); return }
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = androidx.compose.ui.Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(stringResource(R.string.sent_by, REGENT_NAME), fontSize = PresentationTokens.typeMeta.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Box(Modifier.widthIn(max = 320.dp).background(suzentYellow().copy(alpha = .85f), RoundedCornerShape(PresentationTokens.radiusBubble.dp)).padding(horizontal = 16.dp, vertical = 10.dp)) {
+            SelectionContainer { Text(relayed, color = Color.Black, fontSize = PresentationTokens.typeChat.sp) }
+        }
+    }
+}
+
 @Composable
 private fun TriggerRowView(entries: List<TriggerEntry>, sources: List<CitationSource>) {
     val last = entries.last()
@@ -1110,6 +1145,7 @@ fun ActivityContent(parts: List<MessagePart>, live: Boolean, citationSources: Li
                     ActivityText(chunk.first().text, citationSources, regent, onBubbleLongPress)
                 }
                 else if (chunk.first().type == "a2ui") chunk.first().surface?.let { SurfaceBlock(it) }
+                else if (chunk.first().type == "incoming-message") IncomingMessageRow(chunk.first().text, citationSources)
                 else ActivityRail(chunk, live, index == chunks.lastIndex, expansionKey = railChunkKey(chunk, index), showBot = showBot)
             }
         }
@@ -1146,7 +1182,7 @@ fun ApprovalCards(model: MobileModel) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             request.actions.forEach { action ->
                                 val allow = action.behavior == "allow"
-                                SuzentAction(stringResource(if (allow) R.string.allow_once else R.string.reject_tool), {
+                                SuzentAction(action.label.ifBlank { stringResource(if (allow) R.string.allow_once else R.string.reject_tool) }, {
                                     view.suzentHaptic(if (allow) SuzentHaptic.Confirm else SuzentHaptic.Reject)
                                     model.chooseApproval(request, action)
                                 }, prominent = allow, enabled = !model.approvalBusy, compact = true,
@@ -1538,21 +1574,56 @@ fun ReconnectIndicator(active: Boolean, stage: Int = 0) {
     }
 }
 
+/**
+ * A chat's "working now" mark: robot heads ride a belt through a scan line and come out yellow, done.
+ * It loops without a seam and holds one frame under reduced motion.
+ */
 @Composable
-fun StreamingPulse() {
+fun RunningMark(modifier: Modifier = Modifier) {
     val enabled = android.animation.ValueAnimator.areAnimatorsEnabled()
-    val phase = if (enabled) {
-        val transition = rememberInfiniteTransition(label = "streaming")
-        val value by transition.animateFloat(0f, (2 * Math.PI).toFloat(),
-            infiniteRepeatable(tween(1600, easing = LinearEasing)), label = "streaming phase")
-        value
-    } else 0f
-    Row(Modifier.width(18.dp).height(12.dp), horizontalArrangement = Arrangement.spacedBy(3.dp),
-        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-        repeat(3) { index ->
-            Box(Modifier.size(4.dp).graphicsLayer {
-                alpha = if (enabled) 0.3f + 0.7f * (sin(phase - index * 0.8f) + 1f) / 2f else 0.7f
-            }.background(suzentLink))
+    val seconds = if (enabled) {
+        val period = (Conveyor.PERIOD * 1000).toInt()
+        val transition = rememberInfiniteTransition(label = "running mark")
+        val value by transition.animateFloat(0f, period / 1000f,
+            infiniteRepeatable(tween(period, easing = LinearEasing)), label = "running mark time")
+        value.toDouble()
+    } else 0.0
+    val label = stringResource(R.string.task_running)
+    val ink = MaterialTheme.colorScheme.onSurface
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val surface = MaterialTheme.colorScheme.surface
+    val yellow = suzentYellow()
+    androidx.compose.foundation.Canvas(modifier.size(56.dp, 28.dp).semantics { contentDescription = label }) {
+        val frame = conveyorFrame(seconds)
+        val unit = size.width / Conveyor.WIDTH.toFloat()
+        fun u(value: Double) = value.toFloat() * unit
+        fun head(x: Double, done: Boolean) {
+            val grid = Conveyor.CUBE / 24
+            val corner = androidx.compose.ui.geometry.CornerRadius(u(4.2 * grid))
+            val origin = Offset(u(x), u(Conveyor.CUBE_TOP))
+            val side = androidx.compose.ui.geometry.Size(u(Conveyor.CUBE), u(Conveyor.CUBE))
+            drawRoundRect(if (done) yellow else surface, origin, side, corner)
+            if (!done) drawRoundRect(muted, origin, side, corner, style = androidx.compose.ui.graphics.drawscope.Stroke(u(0.6)))
+            val height = if (done) 5.0 else 1.25
+            SuzentLogoGeometry.rectangles.drop(1).map { rect -> rect.map { it.toDouble() } }.forEach { eye ->
+                drawRoundRect(if (done) Color.Black else ink, Offset(u(x + eye[0] * grid), u(Conveyor.CUBE_TOP + (eye[1] + (5 - height) / 2) * grid)),
+                    androidx.compose.ui.geometry.Size(u(eye[2] * grid), u(height * grid)),
+                    androidx.compose.ui.geometry.CornerRadius(u(minOf(eye[4], height / 2) * grid)))
+            }
+        }
+        clipRect {
+            drawRect(yellow.copy(alpha = .28f), Offset(u(Conveyor.SCAN_X - 1.4), u(1.0)),
+                androidx.compose.ui.geometry.Size(u(2.8), u(Conveyor.BELT_Y - 1.5)))
+            drawLine(yellow, Offset(u(Conveyor.SCAN_X), u(1.0)), Offset(u(Conveyor.SCAN_X), u(Conveyor.BELT_Y)), u(0.9))
+            drawLine(muted, Offset(0f, u(Conveyor.BELT_Y)), Offset(size.width, u(Conveyor.BELT_Y)), u(0.9))
+            for (index in -1..9) {
+                val x = frame.beltOffset + index * Conveyor.TICK_SPACING
+                drawLine(muted, Offset(u(x), u(Conveyor.BELT_Y + 0.8)), Offset(u(x - 1.4), u(Conveyor.BELT_Y + 2.3)), u(0.6))
+            }
+            frame.cubes.forEach { x ->
+                head(x, done = false)
+                clipRect(left = u(Conveyor.SCAN_X)) { head(x, done = true) }
+            }
         }
     }
 }

@@ -2,6 +2,7 @@ package com.suzent.mobile
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,6 +23,11 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -37,6 +43,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -51,7 +59,7 @@ import java.util.Locale
 
 /** The desktop sidebar's plan and context sections, sized for a phone bottom sheet or a tablet side column. */
 @Composable
-fun ChatInfoPanel(model: MobileModel, chatId: String, modifier: Modifier = Modifier) {
+fun ChatInfoPanel(model: MobileModel, chatId: String, modifier: Modifier = Modifier, openChat: (String, String) -> Unit = { _, _ -> }) {
     var overview by remember(chatId) { mutableStateOf<ChatOverview?>(null) }
     var loaded by remember(chatId) { mutableStateOf(false) }
     val running = model.streaming || model.selected?.running == true
@@ -74,7 +82,7 @@ fun ChatInfoPanel(model: MobileModel, chatId: String, modifier: Modifier = Modif
             val current = overview
             when {
                 current != null -> {
-                    if (model.selected?.isRegent == true) RegentWorkQueue(current.workQueue)
+                    if (model.selected?.isRegent == true) RegentWorkQueue(current.workQueue, openChat)
                     else PlanSection(current)
                     ContextSection(current.context)
                 }
@@ -87,40 +95,95 @@ fun ChatInfoPanel(model: MobileModel, chatId: String, modifier: Modifier = Modif
     }
 }
 
+private const val WAITING_PREVIEW = 4
+private const val RUNNING_PREVIEW = 3
+
+/**
+ * Desktop's RegentQueue: the chats waiting on you, blocking questions and approvals first, then the ones still
+ * running. Each row opens its chat.
+ */
 @Composable
-private fun RegentWorkQueue(rows: List<ChatOverview.WorkChat>?) {
-    Column(verticalArrangement = Arrangement.spacedBy(PresentationTokens.spaceMedium.dp)) {
+private fun RegentWorkQueue(rows: List<ChatOverview.WorkChat>?, openChat: (String, String) -> Unit) {
+    var showAllWaiting by remember { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(PresentationTokens.spaceSmall.dp)) {
         InfoSectionHeader(stringResource(R.string.regent_work_queue))
         when {
             rows == null -> Text(stringResource(R.string.regent_queue_unavailable), color = MaterialTheme.colorScheme.onSurfaceVariant)
             rows.isEmpty() -> Text(stringResource(R.string.regent_queue_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            else -> for (state in listOf("waiting", "running")) {
-                val group = rows.filter { it.state == state }
-                if (group.isNotEmpty()) {
-                    Text(stringResource(if (state == "waiting") R.string.regent_queue_waiting else R.string.regent_queue_running, group.size),
+            else -> {
+                val waiting = rows.filter { it.state == "waiting" }
+                    .sortedBy { if (it.waitingKind == "question" || it.waitingKind == "approval") 0 else 1 }
+                val running = rows.filter { it.state == "running" }
+                if (waiting.isNotEmpty()) {
+                    Text(stringResource(R.string.regent_queue_waiting, waiting.size), fontWeight = FontWeight.SemiBold,
+                        fontSize = PresentationTokens.typeCaption.sp)
+                    (if (showAllWaiting) waiting else waiting.take(WAITING_PREVIEW)).forEach { RegentQueueRow(it, openChat) }
+                    if (waiting.size > WAITING_PREVIEW) Text(
+                        if (showAllWaiting) stringResource(R.string.approval_show_less)
+                        else stringResource(R.string.regent_queue_more, waiting.size - WAITING_PREVIEW),
+                        Modifier.clickable(role = Role.Button) { showAllWaiting = !showAllWaiting }.padding(vertical = 6.dp),
+                        fontSize = PresentationTokens.typeMeta.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (running.isNotEmpty()) {
+                    Text(stringResource(R.string.regent_queue_running, running.size), Modifier.padding(top = 4.dp),
                         fontWeight = FontWeight.SemiBold, fontSize = PresentationTokens.typeCaption.sp)
-                    group.forEach { chat ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Box(Modifier.padding(top = 6.dp).size(7.dp).background(
-                                if (state == "running") Color(PresentationTokens.blue) else suzentYellow(), CircleShape))
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(chat.title, fontSize = PresentationTokens.typeLabel.sp)
-                                chat.projectName?.takeIf { it.isNotBlank() }?.let {
-                                    Text(it, fontSize = PresentationTokens.typeMeta.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                val reason = chat.waitingReason?.takeIf { it.isNotBlank() } ?: chat.summary?.takeIf { it.isNotBlank() }
-                                if (reason != null) Text(reason, fontSize = PresentationTokens.typeCaption.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                else if (state == "waiting") Text(stringResource(when (chat.waitingKind) {
-                                    "question" -> R.string.regent_queue_question
-                                    "approval" -> R.string.regent_queue_approval
-                                    else -> R.string.regent_queue_input
-                                }), fontSize = PresentationTokens.typeCaption.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                    }
+                    running.take(RUNNING_PREVIEW).forEach { RegentQueueRow(it, openChat) }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun RegentQueueRow(chat: ChatOverview.WorkChat, openChat: (String, String) -> Unit) {
+    val kindReason = @Composable { kind: String? -> when (kind) {
+        "question" -> stringResource(R.string.regent_queue_question)
+        "approval" -> stringResource(R.string.regent_queue_approval)
+        null -> null
+        else -> stringResource(R.string.regent_queue_input)
+    } }
+    // Desktop's order: the stated reason, then a blocking kind, then the summary, then any kind at all.
+    val reason = if (chat.state == "waiting") {
+        chat.waitingReason?.takeIf { it.isNotBlank() }
+            ?: kindReason(chat.waitingKind?.takeIf { it != "reply" })
+            ?: chat.summary?.takeIf { it.isNotBlank() }
+            ?: kindReason(chat.waitingKind)
+    } else chat.summary?.takeIf { it.isNotBlank() }
+    val detail = listOfNotNull(chat.projectName?.takeIf { it.isNotBlank() }, reason).joinToString(" · ")
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = chat.title) { openChat(chat.chatId, chat.title) }
+        .padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Box(Modifier.padding(top = 5.dp)) {
+            ChatStatusMark(if (chat.state == "running") "running" else chat.waitingKind ?: "reply")
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(chat.title, fontSize = PresentationTokens.typeLabel.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            if (detail.isNotEmpty()) Text(detail, fontSize = PresentationTokens.typeMeta.sp, maxLines = 2,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/**
+ * Desktop's ChatStatusMark: a blocking question or approval is a yellow square, an ordinary wait a grey outline,
+ * and running a pulsing blue square.
+ */
+@Composable
+fun ChatStatusMark(kind: String) {
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(2.dp)
+    val dark = androidx.compose.foundation.isSystemInDarkTheme()
+    val base = Modifier.size(8.dp)
+    when (kind) {
+        "approval", "question" -> Box(base.background(suzentYellow(), shape).border(1.dp, Color.Black.copy(alpha = .25f), shape))
+        "running" -> {
+            val alpha = if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                val pulse by rememberInfiniteTransition(label = "status mark")
+                    .animateFloat(1f, .5f, infiniteRepeatable(tween(1000), RepeatMode.Reverse), label = "pulse")
+                pulse
+            } else 1f
+            Box(base.graphicsLayer { this.alpha = alpha }.background(suzentLink, shape))
+        }
+        else -> Box(base.border(2.dp, Color(if (dark) 0xFFA3A3A3 else 0xFF737373), shape))
     }
 }
 
@@ -284,10 +347,10 @@ private fun trimmed(value: Double): String = NumberFormat.getNumberInstance(Loca
 
 /** Tablets keep the panel beside the conversation, like the desktop's right sidebar. */
 @Composable
-fun ChatInfoColumn(model: MobileModel, chatId: String) {
+fun ChatInfoColumn(model: MobileModel, chatId: String, openChat: (String, String) -> Unit) {
     Row(Modifier.fillMaxHeight()) {
         androidx.compose.material3.VerticalDivider(thickness = PresentationTokens.borderWidthHeavy.dp, color = MaterialTheme.colorScheme.outline)
-        ChatInfoPanel(model, chatId, Modifier.width(PresentationTokens.sidebarWidth.dp).fillMaxSize())
+        ChatInfoPanel(model, chatId, Modifier.width(PresentationTokens.sidebarWidth.dp).fillMaxSize(), openChat)
     }
 }
 

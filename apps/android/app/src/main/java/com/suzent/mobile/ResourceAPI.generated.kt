@@ -27,6 +27,7 @@ private fun resourceEncodeValue(value: Any?): Any = when (value) {
     is WireApiResult -> value.json()
     is WireApiSession -> value.json()
     is WireApiTasks -> value.json()
+    is WireApiToolDetail -> value.json()
     is WireApiUploads -> value.json()
     is WireApprovalBatch -> value.json()
     is WireApprovalChoice -> value.json()
@@ -59,7 +60,7 @@ data class WireApiApprovals(val pending: List<Map<String, Any?>>, val isRunning:
     ) }
 }
 
-data class WireApiChat(val id: String, val title: String, val messages: List<Map<String, Any?>>? = null, val model: String? = null, val models: List<String>? = null, val isRunning: Boolean? = null, val projectId: String? = null, val projectName: String? = null, val pinned: Boolean? = null, val platform: String? = null, val unreadCount: Int? = null, val parentChatId: String? = null, val regent: Map<String, Any?>? = null, val config: Map<String, Any?>? = null, val extraFields: Map<String, Any?> = emptyMap()) {
+data class WireApiChat(val id: String, val title: String, val messages: List<Map<String, Any?>>? = null, val model: String? = null, val models: List<String>? = null, val isRunning: Boolean? = null, val projectId: String? = null, val projectName: String? = null, val pinned: Boolean? = null, val platform: String? = null, val unreadCount: Int? = null, val parentChatId: String? = null, val runtime: String? = null, val acpAgentName: String? = null, val forkedFromChatId: String? = null, val forkedFromChatTitle: String? = null, val regent: Map<String, Any?>? = null, val config: Map<String, Any?>? = null, val extraFields: Map<String, Any?> = emptyMap()) {
     fun json(): JSONObject = JSONObject().apply {
         extraFields.forEach { (key, value) -> put(key, resourceEncodeValue(value)) }
         put("id", resourceEncodeValue(id))
@@ -74,6 +75,10 @@ data class WireApiChat(val id: String, val title: String, val messages: List<Map
         platform?.let { put("platform", resourceEncodeValue(it)) }
         unreadCount?.let { put("unreadCount", resourceEncodeValue(it)) }
         parentChatId?.let { put("parentChatId", resourceEncodeValue(it)) }
+        runtime?.let { put("runtime", resourceEncodeValue(it)) }
+        acpAgentName?.let { put("acpAgentName", resourceEncodeValue(it)) }
+        forkedFromChatId?.let { put("forkedFromChatId", resourceEncodeValue(it)) }
+        forkedFromChatTitle?.let { put("forkedFromChatTitle", resourceEncodeValue(it)) }
         regent?.let { put("regent", resourceEncodeValue(it)) }
         config?.let { put("config", resourceEncodeValue(it)) }
     }
@@ -90,9 +95,13 @@ data class WireApiChat(val id: String, val title: String, val messages: List<Map
         platform = if (value.has("platform") && !value.isNull("platform")) (value.get("platform") as String) else null,
         unreadCount = if (value.has("unreadCount") && !value.isNull("unreadCount")) (value.get("unreadCount") as Number).toInt() else null,
         parentChatId = if (value.has("parentChatId") && !value.isNull("parentChatId")) (value.get("parentChatId") as String) else null,
+        runtime = if (value.has("runtime") && !value.isNull("runtime")) (value.get("runtime") as String) else null,
+        acpAgentName = if (value.has("acpAgentName") && !value.isNull("acpAgentName")) (value.get("acpAgentName") as String) else null,
+        forkedFromChatId = if (value.has("forkedFromChatId") && !value.isNull("forkedFromChatId")) (value.get("forkedFromChatId") as String) else null,
+        forkedFromChatTitle = if (value.has("forkedFromChatTitle") && !value.isNull("forkedFromChatTitle")) (value.get("forkedFromChatTitle") as String) else null,
         regent = if (value.has("regent") && !value.isNull("regent")) (value.get("regent") as JSONObject).let { obj0 -> obj0.keys().asSequence().associateWith { key0 -> resourceJsonValue(obj0.get(key0)) } } else null,
         config = if (value.has("config") && !value.isNull("config")) (value.get("config") as JSONObject).let { obj0 -> obj0.keys().asSequence().associateWith { key0 -> resourceJsonValue(obj0.get(key0)) } } else null,
-        extraFields = value.keys().asSequence().filter { it !in setOf("id", "title", "messages", "model", "models", "isRunning", "projectId", "projectName", "pinned", "platform", "unreadCount", "parentChatId", "regent", "config") }.associateWith { resourceJsonValue(value.get(it)) },
+        extraFields = value.keys().asSequence().filter { it !in setOf("id", "title", "messages", "model", "models", "isRunning", "projectId", "projectName", "pinned", "platform", "unreadCount", "parentChatId", "runtime", "acpAgentName", "forkedFromChatId", "forkedFromChatTitle", "regent", "config") }.associateWith { resourceJsonValue(value.get(it)) },
     ) }
 }
 
@@ -246,6 +255,21 @@ data class WireApiTasks(val tasks: List<Map<String, Any?>>) {
     }
     companion object { fun fromJson(value: JSONObject): WireApiTasks = WireApiTasks(
         tasks = (value.get("tasks") as org.json.JSONArray).let { array0 -> (0 until array0.length()).map { item0 -> (array0.get(item0) as JSONObject).let { obj1 -> obj1.keys().asSequence().associateWith { key1 -> resourceJsonValue(obj1.get(key1)) } } } },
+    ) }
+}
+
+data class WireApiToolDetail(val toolCallId: String, val args: String, val output: String, val truncated: Boolean? = false) {
+    fun json(): JSONObject = JSONObject().apply {
+        put("toolCallId", resourceEncodeValue(toolCallId))
+        put("args", resourceEncodeValue(args))
+        put("output", resourceEncodeValue(output))
+        truncated?.let { put("truncated", resourceEncodeValue(it)) }
+    }
+    companion object { fun fromJson(value: JSONObject): WireApiToolDetail = WireApiToolDetail(
+        toolCallId = (value.get("toolCallId") as String),
+        args = (value.get("args") as String),
+        output = (value.get("output") as String),
+        truncated = if (value.has("truncated") && !value.isNull("truncated")) (value.get("truncated") as Boolean) else false,
     ) }
 }
 
@@ -510,6 +534,7 @@ object ResourceRequests {
     fun steer(body: WireSteerRequest): ResourceRequest = ResourceRequest(path("api/v1/steer", mapOf()), path("mobile/client/steer", mapOf()), "POST", body.json(), false)
     fun observe(body: WireObserveRequest): ResourceRequest = ResourceRequest(path("api/v1/live", mapOf()), path("mobile/client/live", mapOf()), "POST", body.json(), true)
     fun upload(): ResourceRequest = ResourceRequest(path("api/v1/upload", mapOf()), path("mobile/client/upload", mapOf()), "POST", null, false)
+    fun toolDetail(chatId: String, toolCallId: String): ResourceRequest = ResourceRequest(path("api/v1/chats/{chat_id}/tools/{tool_call_id}", mapOf("chat_id" to chatId, "tool_call_id" to toolCallId)), path("mobile/client/chats/{chat_id}/tools/{tool_call_id}", mapOf("chat_id" to chatId, "tool_call_id" to toolCallId)), "GET", null, true)
     fun media(chatId: String, mediaId: String): ResourceRequest = ResourceRequest(path("api/v1/chats/{chat_id}/media/{media_id}", mapOf("chat_id" to chatId, "media_id" to mediaId)), path("mobile/client/chats/{chat_id}/media/{media_id}", mapOf("chat_id" to chatId, "media_id" to mediaId)), "GET", null, true)
     fun projects(): ResourceRequest = ResourceRequest(path("api/v1/projects", mapOf()), path("mobile/client/projects", mapOf()), "GET", null, true)
     fun createProject(body: WireHostFieldsRequest): ResourceRequest = ResourceRequest(path("api/v1/projects", mapOf()), null, "POST", body.json(), false)
@@ -555,6 +580,7 @@ class ResourceClient(private val transport: suspend (ResourceRequest) -> JSONObj
     suspend fun send(body: WireSendRequest): WireApiResult = WireApiResult.fromJson(transport(ResourceRequests.send(body)))
     suspend fun stop(body: WireChatRequest): WireApiResult = WireApiResult.fromJson(transport(ResourceRequests.stop(body)))
     suspend fun steer(body: WireSteerRequest): WireApiResult = WireApiResult.fromJson(transport(ResourceRequests.steer(body)))
+    suspend fun toolDetail(chatId: String, toolCallId: String): WireApiToolDetail = WireApiToolDetail.fromJson(transport(ResourceRequests.toolDetail(chatId, toolCallId)))
     suspend fun projects(): WireApiProjects = WireApiProjects.fromJson(transport(ResourceRequests.projects()))
     suspend fun createProject(body: WireHostFieldsRequest): WireApiProject = WireApiProject.fromJson(transport(ResourceRequests.createProject(body)))
     suspend fun updateProject(projectId: String, body: WireHostFieldsRequest): WireApiProject = WireApiProject.fromJson(transport(ResourceRequests.updateProject(projectId, body)))

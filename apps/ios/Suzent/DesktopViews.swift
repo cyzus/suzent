@@ -1,14 +1,6 @@
 import SwiftUI
 import SuzentCore
 
-struct DesktopSwatch: View {
-    let desktop: SavedDesktop
-    var size: CGFloat = 10
-    var body: some View {
-        Rectangle().fill(Color(presentation: desktop.color)).frame(width: size, height: size).accessibilityHidden(true)
-    }
-}
-
 enum HomeTab: Hashable { case chats, inbox, settings }
 
 /// Which conversation list fills the home sidebar.
@@ -87,28 +79,15 @@ struct HomeListPicker: View {
 
 }
 
+/// Settings' entry to the desktop list: the connected desktop as a card.
 struct DesktopCard: View {
     let desktop: SavedDesktop
     let origin: String
-    let count: Int
+    var connected = true
 
     var body: some View {
-        HStack(spacing: 12) {
-            // The same computer mark as the home screen's desktop line; colour swatches stay in the desktops list.
-            Image(systemName: "desktopcomputer").font(.system(size: 17, weight: .medium))
-                .frame(width: 38, height: 38)
-                .background(Color.suzentTabTrack)
-                .overlay(Rectangle().strokeBorder(Color.suzentOutline.opacity(0.3), lineWidth: 1))
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(desktop.name).suzentFont(PresentationTokens.typeControl, weight: .semibold).lineLimit(1)
-                Text("Connected · \(displayOrigin(origin))").font(.caption.monospaced()).foregroundStyle(Color.suzentMuted).lineLimit(1).truncationMode(.middle)
-            }
-            Spacer(minLength: 8)
-            if count > 1 {
-                Text("\(count) desktops").font(.caption).foregroundStyle(Color.suzentMuted)
-            }
-        }.padding(.vertical, 4)
+        DesktopSwitchCard(desktop: desktop, active: true, connected: connected, origin: origin,
+                          trailing: Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.suzentMuted))
     }
 }
 
@@ -119,14 +98,94 @@ func displayOrigin(_ origin: String) -> String {
     return value.hasSuffix("/") ? String(value.dropLast()) : value
 }
 
+/// Section label for desktop lists, in the sidebar's spaced capitals.
+struct DesktopListLabel: View {
+    let title: LocalizedStringKey
+
+    var body: some View {
+        Text(title).textCase(.uppercase).tracking(1.6)
+            .suzentFont(PresentationTokens.typeSidebarSection, weight: .bold).foregroundStyle(Color.suzentMuted)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// The connection line: a green square while this phone is linked to the desktop, then its address.
+struct DesktopStatusLine: View {
+    let origin: String
+    var connected = false
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Rectangle().fill(connected ? Color(presentation: PresentationTokens.green) : Color.suzentLine)
+                .frame(width: 7, height: 7).overlay(Rectangle().strokeBorder(Color.black, lineWidth: 1))
+                .accessibilityHidden(true)
+            Group {
+                if connected { Text("Connected").fixedSize(); Text(verbatim: "·").accessibilityHidden(true) }
+                Text(origin).lineLimit(1).truncationMode(.middle)
+            }.suzentFont(PresentationTokens.typeLabel, design: .monospaced).foregroundStyle(Color.suzentMuted)
+        }
+    }
+}
+
+/// One saved desktop as a switcher card. The current one carries a yellow tag; a desktop being checked shows a spinner; the rest point onward, since tapping switches to them. `trailing` replaces that end slot.
+struct DesktopSwitchCard<Trailing: View>: View {
+    let desktop: SavedDesktop
+    var active = false
+    var checking = false
+    var connected = false
+    /// The address actually reached, when it differs from the one saved at pairing.
+    var origin: String?
+    let trailing: Trailing?
+
+    var body: some View {
+        HStack(spacing: PresentationTokens.spaceMedium) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(desktop.name).suzentFont(PresentationTokens.typeControl, weight: .semibold)
+                    .foregroundStyle(Color.suzentText).lineLimit(1)
+                if checking {
+                    Text("Checking…").suzentFont(PresentationTokens.typeLabel, design: .monospaced).foregroundStyle(Color.suzentMuted)
+                } else {
+                    DesktopStatusLine(origin: displayOrigin(origin ?? desktop.connection.origin), connected: connected)
+                }
+            }
+            Spacer(minLength: 8)
+            if let trailing {
+                trailing
+            } else if checking {
+                ProgressView().controlSize(.small)
+            } else if active {
+                Text("Current").textCase(.uppercase).tracking(1)
+                    .suzentFont(PresentationTokens.typeSidebarSection, weight: .black).foregroundStyle(Color.black)
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(Color.suzentYellow).overlay(Rectangle().strokeBorder(Color.black, lineWidth: 1.5))
+            } else {
+                Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.suzentMuted)
+            }
+        }
+        .padding(.horizontal, PresentationTokens.spaceMedium).padding(.vertical, 12)
+        .frame(maxWidth: .infinity, minHeight: 68, alignment: .leading)
+        .background(Color.suzentSurface)
+        .overlay(Rectangle().strokeBorder(Color.suzentLine, lineWidth: 1))
+        .contentShape(Rectangle())
+    }
+}
+
+extension DesktopSwitchCard where Trailing == EmptyView {
+    init(desktop: SavedDesktop, active: Bool = false, checking: Bool = false, connected: Bool = false) {
+        self.init(desktop: desktop, active: active, checking: checking, connected: connected, origin: nil, trailing: nil)
+    }
+}
+
 struct DesktopsPage: View {
     @Bindable var model: MobileModel
     let pairAnother: () -> Void
     @State private var forgetting: SavedDesktop?
 
     var body: some View {
-        Form {
-            Section {
+        ScrollView {
+            VStack(alignment: .leading, spacing: PresentationTokens.spaceSmall) {
+                DesktopListLabel(title: "Paired desktops").padding(.bottom, 4)
                 ForEach(model.desktops) { desktop in
                     row(desktop)
                         .directionalSwipe(enabled: model.checkingDesktopId == nil && !model.streaming,
@@ -137,17 +196,16 @@ struct DesktopsPage: View {
                             Button("Forget") { forgetting = desktop }
                         }
                 }
-            } footer: {
-                Text("Each desktop keeps its own conversations, access and Node pairing.").foregroundStyle(Color.suzentMuted)
-            }
-            Section {
                 Button { model.beginPairing(repairActive: false); pairAnother() } label: {
                     Label("Pair another desktop", systemImage: "plus")
-                }.disabled(model.busy || model.streaming || model.checkingDesktopId != nil)
-            }
+                }.buttonStyle(SuzentButtonStyle())
+                    .disabled(model.busy || model.streaming || model.checkingDesktopId != nil)
+                    .padding(.top, PresentationTokens.spaceSmall)
+                Text("Each desktop keeps its own conversations, access and Node pairing.")
+                    .suzentFont(PresentationTokens.typeCaption).foregroundStyle(Color.suzentMuted)
+                    .padding(.top, PresentationTokens.spaceSmall)
+            }.padding(PresentationTokens.spacePage)
         }
-        .formStyle(.grouped)
-        .scrollContentBackground(.hidden)
         .background(Color.suzentBackground)
         .navigationTitle("Desktops").navigationBarTitleDisplayMode(.inline)
         .alert("Forget this desktop?", isPresented: Binding(get: { forgetting != nil }, set: { if !$0 { forgetting = nil } }), presenting: forgetting) { desktop in
@@ -160,25 +218,8 @@ struct DesktopsPage: View {
 
     private func row(_ desktop: SavedDesktop) -> some View {
         let active = desktop.id == model.activeDesktopId && model.connected
-        let checking = model.checkingDesktopId == desktop.id
         return Button { if !active { Task { await model.switchDesktop(desktop.id) } } } label: {
-            HStack(spacing: 12) {
-                DesktopSwatch(desktop: desktop, size: 12)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(desktop.name).suzentFont(PresentationTokens.typeControl, weight: active ? .semibold : .regular)
-                        .foregroundStyle(Color.suzentText).lineLimit(1)
-                    Text(displayOrigin(desktop.connection.origin)).font(.caption.monospaced()).foregroundStyle(Color.suzentMuted)
-                        .lineLimit(1).truncationMode(.middle)
-                }
-                Spacer(minLength: 8)
-                if checking {
-                    ProgressView().controlSize(.small)
-                    Text("Checking…").font(.caption).foregroundStyle(Color.suzentMuted)
-                } else if active {
-                    Image(systemName: "checkmark").font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(Color(presentation: PresentationTokens.blue))
-                }
-            }.frame(minHeight: 44).contentShape(Rectangle())
+            DesktopSwitchCard(desktop: desktop, active: active, checking: model.checkingDesktopId == desktop.id, connected: active)
         }.buttonStyle(.plain)
             // Not disabled when active: a disabled row renders dimmed and reads as unavailable.
             .disabled(model.busy || model.checkingDesktopId != nil)

@@ -68,8 +68,4 @@ class DesktopsTest {
         assertEquals(listOf("A", "B", "C"), saved.upserting(c).desktops.map { it.name })
         assertEquals(a.id, saved.upserting(c).activeId)
     }
-
-    @Test fun colourIsStablePerDesktop() {
-        assertEquals(desktopColor("same-id"), desktopColor("same-id"))
-    }
 }

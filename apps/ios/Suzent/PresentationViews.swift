@@ -181,6 +181,10 @@ struct MessageView: View {
             HStack {
                 Spacer(minLength: 40)
                 VStack(alignment: .trailing, spacing: PresentationTokens.spaceSmall) {
+                    if let sender = message.sentBy {
+                        Text(message.sentVia.map { String(format: String(localized: "Sent by %@ via %@"), sender, $0) } ?? String(format: String(localized: "Sent by %@"), sender))
+                            .suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted).lineLimit(1)
+                    }
                     let media = message.files.compactMap { $0.media }
                     if !media.isEmpty { MediaGallery(items: media) }
                     ForEach(Array(message.files.filter { $0.media == nil }.enumerated()), id: \.offset) { _, file in
@@ -195,6 +199,7 @@ struct MessageView: View {
                             .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: PresentationTokens.radiusBubble, style: .continuous))
                             .contextMenu { menuItems }
                     }
+                    if let context = message.context { PromptContextView(context: context) }
                 }
                 .frame(maxWidth: 320, alignment: .trailing)
             }
@@ -409,6 +414,44 @@ private struct TriggerDetails: View {
 
 /// What started a turn without the user: another chat's message, a scheduled task, goal mode
 /// or a background result. One quiet line; repeats that got no reply arrive merged.
+/// The background an ACP client or chat app gave the agent with this prompt, kept out of the bubble like on desktop.
+private struct PromptContextView: View {
+    let context: String
+    @State private var open = false
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 4) {
+            Button { open.toggle() } label: {
+                HStack(spacing: 4) {
+                    Text(String(format: String(localized: "Context shown to the agent · %d KB"), (context.utf8.count + 1023) / 1024))
+                    Image(systemName: "chevron.right").font(.system(size: 9)).rotationEffect(.degrees(open ? 90 : 0))
+                }.suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted)
+            }.buttonStyle(.plain)
+            if open {
+                ScrollView { Text(context).suzentFont(PresentationTokens.typeMeta, design: .monospaced).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
+                    .frame(maxHeight: 240).padding(8).background(Color.suzentText.opacity(0.05))
+            }
+        }
+    }
+}
+
+/// A message another agent sent while this turn was running: Regent's relays read as the person's request, the rest as triggers.
+struct IncomingMessageRow: View {
+    let text: String
+    let citationSources: [CitationSource]
+    var body: some View {
+        if let relayed = regentRequestText(text) {
+            VStack(alignment: .trailing, spacing: 4) {
+                Text(String(format: String(localized: "Sent by %@"), regentName)).suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted)
+                Text(relayed).suzentFont(PresentationTokens.typeChat).foregroundStyle(Color.black)
+                    .padding(.horizontal, 16).padding(.vertical, 10)
+                    .background(Color.suzentYellow.opacity(0.85), in: RoundedRectangle(cornerRadius: PresentationTokens.radiusBubble, style: .continuous))
+            }.frame(maxWidth: .infinity, alignment: .trailing)
+        } else {
+            TriggerRowView(entries: [TriggerEntry(trigger: parseTrigger(text), timestamp: nil)], citationSources: citationSources)
+        }
+    }
+}
+
 private struct TriggerRowView: View {
     let entries: [TriggerEntry]
     let citationSources: [CitationSource]
@@ -1027,6 +1070,7 @@ struct ActivityContent: View {
                         bubble.contentShape(.contextMenuPreview, shape).contextMenu { bubbleMenu }
                     } else { bubble }
                 }
+                else if chunk.first?.type == "incoming-message" { IncomingMessageRow(text: chunk.first?.text ?? "", citationSources: citationSources) }
                 else if chunk.first?.type == "a2ui", let surface = chunk.first?.surface {
                     SurfaceView(surface: surface, interactive: surfaceHandler?.interactive(surface) ?? false) { action, context in
                         await surfaceHandler?.act(surface, action, context) ?? false
@@ -1093,7 +1137,7 @@ private struct ApprovalCard: View {
             } label: {
                 HStack {
                     if model.approvalChoices[request.id] == action.id { Image(systemName: "checkmark") }
-                    Text(action.behavior == "allow" ? String(localized: "Allow once") : String(localized: "Reject"))
+                    Text(action.label.flatMap { $0.isEmpty ? nil : $0 } ?? (action.behavior == "allow" ? String(localized: "Allow once") : String(localized: "Reject")))
                 }
             }.buttonStyle(SuzentButtonStyle(prominent: action.behavior == "allow", compact: true)).disabled(model.approvalBusy)
         }
@@ -1614,6 +1658,60 @@ struct FollowingChatScrollView<Content: View>: View {
                     }
                 }
             }
+        }
+    }
+}
+
+/// A chat's "working now" mark: robot heads ride a belt through a scan line and come out yellow, done.
+/// It loops without a seam and holds one frame under reduced motion.
+struct RunningMark: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion || scenePhase != .active)) { context in
+            let frame = conveyorFrame(seconds: reduceMotion ? 0 : context.date.timeIntervalSinceReferenceDate)
+            Canvas { canvas, size in
+                canvas.scaleBy(x: size.width / Conveyor.width, y: size.height / Conveyor.height)
+                draw(frame, in: &canvas)
+            }
+        }
+        .frame(width: 56, height: 28)
+        .accessibilityElement().accessibilityLabel(Text("Running"))
+    }
+
+    private func draw(_ frame: ConveyorFrame, in canvas: inout GraphicsContext) {
+        let yellow = Color.suzentYellow
+        canvas.clip(to: Path(CGRect(x: 0, y: 0, width: Conveyor.width, height: Conveyor.height)))
+        canvas.fill(Path(CGRect(x: Conveyor.scanX - 1.4, y: 1, width: 2.8, height: Conveyor.beltY - 1.5)), with: .color(yellow.opacity(0.28)))
+        canvas.stroke(Path { $0.move(to: CGPoint(x: Conveyor.scanX, y: 1)); $0.addLine(to: CGPoint(x: Conveyor.scanX, y: Conveyor.beltY)) },
+                      with: .color(yellow), lineWidth: 0.9)
+        canvas.stroke(Path { $0.move(to: CGPoint(x: 0, y: Conveyor.beltY)); $0.addLine(to: CGPoint(x: Conveyor.width, y: Conveyor.beltY)) },
+                      with: .color(Color.suzentMuted), lineWidth: 0.9)
+        var ticks = Path()
+        for index in -1...9 {
+            let x = frame.beltOffset + Double(index) * Conveyor.tickSpacing
+            ticks.move(to: CGPoint(x: x, y: Conveyor.beltY + 0.8)); ticks.addLine(to: CGPoint(x: x - 1.4, y: Conveyor.beltY + 2.3))
+        }
+        canvas.stroke(ticks, with: .color(Color.suzentMuted), lineWidth: 0.6)
+        for x in frame.cubes {
+            head(at: x, done: false, in: &canvas)
+            var scanned = canvas
+            scanned.clip(to: Path(CGRect(x: Conveyor.scanX, y: 0, width: Conveyor.width, height: Conveyor.height)))
+            head(at: x, done: true, in: &scanned)
+        }
+    }
+
+    /// The logo head on the 24-unit grid, waiting (squinting, plain, muted outline) or done (eyes open, yellow).
+    private func head(at x: Double, done: Bool, in canvas: inout GraphicsContext) {
+        let unit = Conveyor.cube / 24
+        let body = Path(roundedRect: CGRect(x: x, y: Conveyor.cubeTop, width: Conveyor.cube, height: Conveyor.cube), cornerRadius: 4.2 * unit)
+        canvas.fill(body, with: .color(done ? Color.suzentYellow : Color.suzentSurface))
+        if !done { canvas.stroke(body, with: .color(Color.suzentMuted), lineWidth: 0.6) }
+        let height = done ? 5.0 : 1.25
+        for eye in SuzentLogoGeometry.rectangles.dropFirst() {
+            let rect = CGRect(x: x + eye[0] * unit, y: Conveyor.cubeTop + (eye[1] + (5 - height) / 2) * unit, width: eye[2] * unit, height: height * unit)
+            canvas.fill(Path(roundedRect: rect, cornerRadius: min(eye[4], height / 2) * unit), with: .color(done ? Color.black : Color.suzentText))
         }
     }
 }
