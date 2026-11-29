@@ -26,8 +26,8 @@ interface BrutalSelectProps {
   hideChevron?: boolean;
   /** `ghost` drops the border, shadow and fill so the trigger sits inside a toolbar. */
   variant?: 'framed' | 'ghost';
-  /** Optional override for the trigger label when a custom display string is needed. */
-  selectedLabel?: string;
+  /** Optional override for the trigger label when a custom display node is needed. */
+  selectedLabel?: React.ReactNode;
   /** Keep dropdown open after selecting an option when `onChange` returns `true`. */
   keepOpenOnSelect?: (value: string) => boolean;
   className?: string;

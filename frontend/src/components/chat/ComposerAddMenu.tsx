@@ -17,7 +17,8 @@ import { readFolderHistory, rememberFolders, type RecentFolder } from '../../lib
 
 interface ComposerAddMenuProps {
   onAttachFiles: () => void;
-  onSlashCommand: () => void;
+  /** Omit to hide native Suzent slash commands (e.g. external ACP sessions). */
+  onSlashCommand?: () => void;
   /** Slash commands only parse at the start of the message. */
   slashCommandDisabled?: boolean;
   onMention: () => void;
@@ -201,29 +202,31 @@ export const ComposerAddMenu: React.FC<ComposerAddMenuProps> = ({
         </button>
       )}
       <div className="my-1 border-t border-neutral-200 dark:border-zinc-700" />
-      <button
-        type="button"
-        role="menuitem"
-        className={ITEM_CLASS}
-        disabled={slashCommandDisabled}
-        title={slashCommandDisabled ? t('chatInput.slashCommandsNeedEmpty') : undefined}
-        onClick={runAndClose(onSlashCommand)}
-      >
-        <svg
-          aria-hidden="true"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={1.5}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          className="w-4 h-4 shrink-0"
+      {onSlashCommand && (
+        <button
+          type="button"
+          role="menuitem"
+          className={ITEM_CLASS}
+          disabled={slashCommandDisabled}
+          title={slashCommandDisabled ? t('chatInput.slashCommandsNeedEmpty') : undefined}
+          onClick={runAndClose(onSlashCommand)}
         >
-          <rect x="3.75" y="3.75" width="16.5" height="16.5" rx="2.25" />
-          <path d="M14.25 7.5l-4.5 9" />
-        </svg>
-        <span className="min-w-0 flex-1 truncate">{t('chatInput.slashCommands')}</span>
-      </button>
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={1.5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className="w-4 h-4 shrink-0"
+          >
+            <rect x="3.75" y="3.75" width="16.5" height="16.5" rx="2.25" />
+            <path d="M14.25 7.5l-4.5 9" />
+          </svg>
+          <span className="min-w-0 flex-1 truncate">{t('chatInput.slashCommands')}</span>
+        </button>
+      )}
       <button type="button" role="menuitem" className={ITEM_CLASS} onClick={runAndClose(onMention)}>
         <AtSymbolIcon className="w-4 h-4 shrink-0" />
         <span className="min-w-0 flex-1 truncate">{t('chatInput.mentionMenuItem')}</span>

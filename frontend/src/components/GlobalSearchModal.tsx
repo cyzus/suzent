@@ -175,9 +175,12 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
     };
   }, [open, query]);
 
+  const adoptingLockRef = useRef(false);
+
   const handleAdoptExternal = useCallback(
     async (ext: DiscoveredExternalSession) => {
-      if (adoptingId) return;
+      if (adoptingId || adoptingLockRef.current) return;
+      adoptingLockRef.current = true;
       setAdoptingId(ext.session_id);
       try {
         const res = await adoptAcpSession({
@@ -194,6 +197,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
       } catch {
         // Ignore transient adopt error
       } finally {
+        adoptingLockRef.current = false;
         setAdoptingId(null);
       }
     },

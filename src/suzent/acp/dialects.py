@@ -536,6 +536,44 @@ def _load_codex_session_titles(home: Path) -> dict[str, str]:
     return titles
 
 
+def _tail_codex_activity_timestamp(fpath: Path) -> str:
+    """Return the latest non-settings ISO timestamp from the tail of a Codex rollout JSONL.
+
+    ``codex-acp`` appends a ``thread_settings_applied`` event whenever ``session/load``
+    runs, touching ``st_mtime`` on disk without any user/assistant turn occurring.
+    Scanning the last 8 KiB in reverse recovers the true last turn timestamp.
+    """
+    try:
+        size = fpath.stat().st_size
+        if size <= 0:
+            return ""
+        with fpath.open("rb") as fh:
+            fh.seek(max(0, size - 8192))
+            chunk = fh.read().decode("utf-8", errors="replace")
+        for raw_line in reversed(chunk.splitlines()):
+            raw_line = raw_line.strip()
+            if not raw_line or not raw_line.startswith("{"):
+                continue
+            try:
+                obj = json.loads(raw_line)
+            except Exception:
+                continue
+            if not isinstance(obj, dict):
+                continue
+            payload = obj.get("payload") if isinstance(obj.get("payload"), dict) else {}
+            if (
+                obj.get("type") == "event_msg"
+                and payload.get("type") == "thread_settings_applied"
+            ):
+                continue
+            ts = obj.get("timestamp")
+            if isinstance(ts, str) and ts.strip():
+                return ts.strip()
+    except OSError:
+        return ""
+    return ""
+
+
 def _discover_codex_sessions(
     home: Path,
     target_cwd_norm: str,
@@ -567,8 +605,6 @@ def _discover_codex_sessions(
     seen_ids: set[str] = set()
 
     for mtime, fpath in files:
-        if len(results) >= limit:
-            break
         session_id = ""
         session_cwd = ""
         updated_iso = ""
@@ -599,10 +635,10 @@ def _discover_codex_sessions(
                         updated_iso = obj["timestamp"]
 
                     if ltype == "session_meta":
-                        if payload.get(
-                            "thread_source"
-                        ) == "guardian_review" or isinstance(
-                            payload.get("source"), dict
+                        if (
+                            payload.get("thread_source") == "guardian_review"
+                            or payload.get("attached_thread") is True
+                            or isinstance(payload.get("source"), dict)
                         ):
                             is_subagent = True
                             break
@@ -674,10 +710,22 @@ def _discover_codex_sessions(
             or query_norm in "codex"
         ):
             continue
+        tail_ts = _tail_codex_activity_timestamp(fpath)
+        effective_mtime = mtime
+        if tail_ts:
+            try:
+                parsed_tail = datetime.fromisoformat(tail_ts.replace("Z", "+00:00"))
+                effective_mtime = parsed_tail.timestamp()
+            except ValueError:
+                pass
         latest_iso = (
-            datetime.fromtimestamp(mtime, tz=timezone.utc).isoformat()
-            if mtime > 0
-            else updated_iso
+            tail_ts
+            if tail_ts
+            else (
+                datetime.fromtimestamp(mtime, tz=timezone.utc).isoformat()
+                if mtime > 0
+                else updated_iso
+            )
         )
 
         seen_ids.add(session_id)
@@ -688,7 +736,8 @@ def _discover_codex_sessions(
                 "title": title,
                 "cwd": session_cwd,
                 "updated_at": latest_iso or updated_iso,
-                "mtime": mtime,
+                "mtime": effective_mtime,
             }
         )
-    return results
+    results.sort(key=lambda it: float(it.get("mtime") or 0.0), reverse=True)
+    return results[:limit]

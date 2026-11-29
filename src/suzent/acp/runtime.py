@@ -427,6 +427,9 @@ def drain_replayed_updates_to_messages(
             new_title = inner.get("title")
             if isinstance(new_title, str) and new_title.strip():
                 setattr(managed, "replayed_title", new_title.strip())
+            raw_updated = inner.get("updatedAt") or inner.get("updated_at")
+            if isinstance(raw_updated, str) and raw_updated.strip():
+                setattr(managed, "replayed_updated_at", raw_updated.strip())
             continue
         if kind in {"config_option_update", "config_options_update"}:
             raw_opts = inner.get("configOptions")
