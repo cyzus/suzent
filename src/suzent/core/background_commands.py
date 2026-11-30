@@ -13,6 +13,7 @@ if TYPE_CHECKING:
 from pydantic import BaseModel, Field
 
 from suzent.logger import get_logger
+from suzent.utils import format_elapsed
 
 logger = get_logger(__name__)
 _OUTPUT_LIMIT = 8000
@@ -37,6 +38,17 @@ class BackgroundCommand(BaseModel):
     offset: int = Field(default=0, exclude=True)
     consumed: bool = Field(default=False, exclude=True)
     notified: bool = Field(default=False, exclude=True)
+
+
+def _elapsed(task: BackgroundCommand) -> str:
+    """How long the command ran, so the agent can size its next wait."""
+    started = datetime.fromisoformat(task.started_at)
+    finished = (
+        datetime.fromisoformat(task.finished_at)
+        if task.finished_at
+        else datetime.now(UTC)
+    )
+    return format_elapsed((finished - started).total_seconds())
 
 
 class BackgroundCommands:
@@ -193,6 +205,7 @@ class BackgroundCommands:
                         content=(
                             f"Background shell command {task.command_id} {task.status}.\n"
                             f"Task: {task.description}\nExit code: {task.exit_code}\n"
+                            f"Elapsed: {_elapsed(task)}\n"
                             f"{task.error or ''}\nOutput (last {_OUTPUT_LIMIT} characters):\n"
                             f"{task.result_summary}\n"
                             "Use check_command for the retained full output if needed."
