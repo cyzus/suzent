@@ -11,8 +11,8 @@ interface UploadResult {
   imagePreviews: ImageAttachment[];
 }
 
-export function useUnifiedFileUpload() {
-  const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
+export function useUnifiedFileUpload(initialFiles: File[] = []) {
+  const [selectedFiles, setSelectedFiles] = useState<File[]>(initialFiles);
   const [isDragging, setIsDragging] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<number>(0);
   const [isUploading, setIsUploading] = useState(false);

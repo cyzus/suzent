@@ -15,6 +15,7 @@ import React, { useCallback, useState } from 'react';
 import { useI18n } from '../../i18n';
 import { sendSubAgentSteer, useSentSteers } from '../../hooks/useSubAgentSteer';
 import { isImeComposing } from '../../lib/ime';
+import { subAgentSteerDrafts } from '../../lib/composerDrafts';
 
 interface SubAgentSteerBoxProps {
   taskId: string;
@@ -30,7 +31,21 @@ interface SubAgentSteerBoxProps {
 export const SubAgentSteerBox: React.FC<SubAgentSteerBoxProps> = ({ taskId, canSend }) => {
   const { t } = useI18n();
   const sent = useSentSteers(taskId);
-  const [text, setText] = useState('');
+  // Kept per task, so a half-written redirect survives the box unmounting
+  // (a chat switch, a collapsed card) and never shows under another task.
+  const [draft, setDraft] = useState(() => ({
+    taskId,
+    text: subAgentSteerDrafts.get(taskId) ?? '',
+  }));
+  const text = draft.taskId === taskId ? draft.text : (subAgentSteerDrafts.get(taskId) ?? '');
+  const setText = useCallback(
+    (next: string) => {
+      if (next) subAgentSteerDrafts.set(taskId, next);
+      else subAgentSteerDrafts.delete(taskId);
+      setDraft({ taskId, text: next });
+    },
+    [taskId]
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -50,7 +65,7 @@ export const SubAgentSteerBox: React.FC<SubAgentSteerBoxProps> = ({ taskId, canS
     } finally {
       setBusy(false);
     }
-  }, [taskId, text, busy, t]);
+  }, [taskId, text, busy, t, setText]);
 
   if (!canSend && sent.length === 0) return null;
 
