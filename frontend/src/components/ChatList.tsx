@@ -1,6 +1,7 @@
 import { ChatStatusMark } from './ChatStatusMark';
 import {
   buildChatDisplayGroups,
+  clearChatUnread,
   collectCollapsedProjectRows,
   pickHigherChatStatus,
   sortProjectsByName,
@@ -587,9 +588,7 @@ export const ChatList: React.FC<ChatListProps> = ({
     (chatId: string) => {
       const chat = chatsRef.current.find((c) => c.id === chatId);
       if (chat) chat.unreadCount = 0;
-      setProjectChats((prev) =>
-        prev.map((item) => (item.id === chatId ? { ...item, unreadCount: 0 } : item))
-      );
+      setProjectChats((prev) => clearChatUnread(prev, chatId));
       void markChatRead(chatId).then(() => {
         void refreshProjects();
         if (chatId === FOCAL_CHAT_ID) void refreshFocalStatus();
@@ -609,16 +608,22 @@ export const ChatList: React.FC<ChatListProps> = ({
     return chat.unreadCount ?? 0;
   };
 
+  const visibleUnread = visibleChatId ? (knownChats.get(visibleChatId)?.unreadCount ?? 0) : 0;
+  const projectUnreadCount = visibleChatId
+    ? projects.reduce(
+        (max, project) => Math.max(max, project.unreadChatCounts?.[visibleChatId] ?? 0),
+        0
+      )
+    : 0;
   useEffect(() => {
-    if (!visibleChatId || visibleChatId === FOCAL_CHAT_ID) return;
-    const known = knownChats.get(visibleChatId);
-    const hasUnreadInProject = projects.some(
-      (project) => (project.unreadChatCounts?.[visibleChatId] ?? 0) > 0
-    );
-    if ((known?.unreadCount ?? 0) > 0 || hasUnreadInProject) {
+    if (
+      visibleChatId &&
+      visibleChatId !== FOCAL_CHAT_ID &&
+      (visibleUnread > 0 || projectUnreadCount > 0)
+    ) {
       markRead(visibleChatId);
     }
-  }, [knownChats, markRead, projects, visibleChatId]);
+  }, [markRead, projectUnreadCount, visibleChatId, visibleUnread]);
 
   // A turn counts as unread when post-processing saves it, after the reply has
   // streamed in. Regent is not in `chats`, so the refresh that re-marks an open
