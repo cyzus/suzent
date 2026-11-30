@@ -495,7 +495,9 @@ class CostTracker:
 
         with Session(db.engine) as session:
             epoch_col = cast(func.strftime("%s", CostLedgerModel.created_at), Integer)
-            bin_col = ((epoch_col / interval_secs) * interval_secs).label("bin")
+            # Use integer modulo instead of `/` because SQLAlchemy 2 compiles `/` to
+            # floating-point true division (`+ 0.0`) on SQLite, which cancels `* interval_secs`.
+            bin_col = (epoch_col - (epoch_col % interval_secs)).label("bin")
 
             stmt = select(
                 bin_col,

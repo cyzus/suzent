@@ -69,6 +69,7 @@ export function BrowserTab(): React.ReactElement {
         title={t('settings.browser.title')}
         actions={
           <RefreshButton
+            variant="default"
             disabled={busy}
             spinning={busy}
             label={t('settings.browser.recheck')}

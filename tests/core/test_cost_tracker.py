@@ -331,3 +331,34 @@ def test_parse_cost_days_handles_malformed_query_params():
 
     req_neg = SimpleNamespace(query_params={"days": "-5"})
     assert _parse_cost_days(req_neg, default=30) is None
+
+
+@pytest.mark.asyncio
+async def test_activity_binned_floors_integer_intervals_without_float_cancel(fake_db):
+    base = datetime.now(timezone.utc).replace(
+        minute=5, second=10, microsecond=0
+    ) - timedelta(hours=2)
+    with Session(fake_db.engine) as session:
+        for idx in range(5):
+            session.add(
+                CostLedgerModel(
+                    chat_id="c-bin",
+                    model="openai/gpt-4.1-mini",
+                    role="primary",
+                    input_tokens=100,
+                    output_tokens=20,
+                    cost_usd=0.01,
+                    created_at=base + timedelta(minutes=idx * 2, seconds=idx),
+                )
+            )
+        session.commit()
+
+    tracker = CostTracker()
+    hourly_bins = await tracker.get_activity_binned(days=2, interval_minutes=60)
+    assert len(hourly_bins) == 1
+    assert hourly_bins[0]["calls"] == 5
+    assert hourly_bins[0]["input_tokens"] == 500
+
+    quarter_bins = await tracker.get_activity_binned(days=2, interval_minutes=15)
+    assert len(quarter_bins) == 1
+    assert quarter_bins[0]["calls"] == 5

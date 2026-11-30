@@ -446,6 +446,7 @@ export function PluginsTab({
         title={t(`${prefix}.listTitle`)}
         actions={
           <RefreshButton
+            variant="default"
             spinning={loading}
             disabled={loading || busy !== null}
             onClick={() => void load()}

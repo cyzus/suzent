@@ -653,6 +653,7 @@ export function AutomationTab({ models, tools = [] }: AutomationTabProps): React
                           <CheckIcon className="h-4 w-4 stroke-[2.5]" />
                         </BrutalIconButton>
                         <BrutalIconButton
+                          variant="default"
                           onClick={cancelEdit}
                           disabled={loading}
                           label={t('common.cancel')}
@@ -723,6 +724,7 @@ export function AutomationTab({ models, tools = [] }: AutomationTabProps): React
                           </BrutalIconButton>
                           {job.schedule_kind === 'webhook' && (
                             <BrutalIconButton
+                              variant="default"
                               onClick={() => handleRegenerateWebhook(job)}
                               disabled={loading}
                               label={t('settings.automation.webhookRegenerate')}
@@ -733,6 +735,7 @@ export function AutomationTab({ models, tools = [] }: AutomationTabProps): React
                           {!isReadOnly(job) && (
                             <>
                               <BrutalIconButton
+                                variant="default"
                                 onClick={() => startEdit(job)}
                                 disabled={loading}
                                 label={t('common.edit')}
@@ -787,6 +790,7 @@ export function AutomationTab({ models, tools = [] }: AutomationTabProps): React
                           ))}
                           <div className="flex justify-end">
                             <BrutalIconButton
+                              variant="default"
                               onClick={() => setRevealedWebhook(null)}
                               label={t('common.close')}
                             >

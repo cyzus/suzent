@@ -523,6 +523,7 @@ export function McpTab({
                   </div>
                   <div className="flex gap-2 shrink-0 relative z-10 w-full md:w-auto mt-3 md:mt-0 justify-end md:self-start md:ml-4">
                     <BrutalIconButton
+                      variant="default"
                       onClick={() => handleTestServer(server)}
                       disabled={loading || probes[server.name]?.testing}
                       label={t('settings.mcp.test')}
@@ -530,6 +531,7 @@ export function McpTab({
                       <BeakerIcon className="h-4 w-4 stroke-2" />
                     </BrutalIconButton>
                     <BrutalIconButton
+                      variant="default"
                       isActive={editDraft?.name === server.name}
                       onClick={() =>
                         editDraft?.name === server.name ? setEditDraft(null) : startEdit(server)
@@ -611,6 +613,7 @@ export function McpTab({
                         <CheckIcon className="h-4 w-4 stroke-[2.5]" />
                       </BrutalIconButton>
                       <BrutalIconButton
+                        variant="default"
                         onClick={() => setEditDraft(null)}
                         disabled={editLoading}
                         label={t('common.cancel')}
