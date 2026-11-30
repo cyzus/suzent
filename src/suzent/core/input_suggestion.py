@@ -75,18 +75,19 @@ def clean_suggestion(raw: str | None) -> str | None:
 
 
 async def _suggest_with_model(model: str, transcript: str) -> str | None:
-    from suzent.llm import LLMClient
+    from suzent.llm import LLMClient, llm_usage_context
 
-    client = LLMClient(model=model)
-    raw = await client.complete(
-        prompt=(
-            f"<conversation>\n{transcript}\n</conversation>\nThe user's next message:"
-        ),
-        system=_SYSTEM_PROMPT,
-        temperature=0.3,
-        max_tokens=256,
-        reasoning_effort="none",
-    )
+    with llm_usage_context(role="suggestion"):
+        client = LLMClient(model=model)
+        raw = await client.complete(
+            prompt=(
+                f"<conversation>\n{transcript}\n</conversation>\nThe user's next message:"
+            ),
+            system=_SYSTEM_PROMPT,
+            temperature=0.3,
+            max_tokens=256,
+            reasoning_effort="none",
+        )
     return clean_suggestion(raw)
 
 
@@ -101,7 +102,9 @@ async def _suggest_with_fallbacks(models: list[str], transcript: str) -> str | N
     return None
 
 
-async def suggest_next_input(messages: list[dict[str, Any]]) -> str | None:
+async def suggest_next_input(
+    messages: list[dict[str, Any]], *, chat_id: str | None = None
+) -> str | None:
     """Return a predicted next user message for a conversation, or None.
 
     Uses the ``suggestion`` role, which inherits the cheap model, trying its
@@ -109,6 +112,7 @@ async def suggest_next_input(messages: list[dict[str, Any]]) -> str | None:
     feature is a convenience and must never surface an error.
     """
     from suzent.core.role_router import ModelRole, get_role_router
+    from suzent.llm import llm_usage_context
 
     transcript = build_transcript(messages)
     if transcript is None:
@@ -120,10 +124,11 @@ async def suggest_next_input(messages: list[dict[str, Any]]) -> str | None:
 
     try:
         # One deadline for the whole chain: a late guess is worse than none.
-        return await asyncio.wait_for(
-            _suggest_with_fallbacks(models, transcript),
-            timeout=SUGGESTION_TIMEOUT_SECONDS,
-        )
+        with llm_usage_context(role="suggestion", chat_id=chat_id):
+            return await asyncio.wait_for(
+                _suggest_with_fallbacks(models, transcript),
+                timeout=SUGGESTION_TIMEOUT_SECONDS,
+            )
     except TimeoutError:
         logger.debug(f"Input suggestion timed out (models={models!r})")
     return None

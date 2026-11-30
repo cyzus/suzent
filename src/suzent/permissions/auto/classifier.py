@@ -62,7 +62,7 @@ class AutoPermissionClassifier:
         chat_model: str = "",
     ) -> AutoClassificationResult:
         from suzent.core.role_router import get_role_router
-        from suzent.llm import LLMClient
+        from suzent.llm import LLMClient, llm_usage_context
 
         models = get_role_router().get_model_ids("permission_review")
         # The reviewer role is set once in Settings, so it can point at a
@@ -83,12 +83,13 @@ class AutoPermissionClassifier:
         last_error: Exception | None = None
         for model in models:
             try:
-                result = await LLMClient(model=model).extract_with_schema(
-                    prompt=prompt,
-                    response_model=AutoClassificationResult,
-                    system=SYSTEM_PROMPT,
-                    temperature=0.0,
-                )
+                with llm_usage_context(role="permission_review"):
+                    result = await LLMClient(model=model).extract_with_schema(
+                        prompt=prompt,
+                        response_model=AutoClassificationResult,
+                        system=SYSTEM_PROMPT,
+                        temperature=0.0,
+                    )
             except Exception as exc:
                 last_error = exc
                 logger.warning(

@@ -1,13 +1,21 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useChatStore } from '../../hooks/useChatStore';
 import { useCompact, type CompactionStage } from '../../hooks/useCompact';
 import { useContextUsageStore } from '../../hooks/useContextUsageStore';
 import { useContextUsageStats } from '../../hooks/useContextUsageStats';
 import { useI18n } from '../../i18n';
+import { fetchChatCost, type ChatCostSummary } from '../../lib/api';
 import type { Message } from '../../types/api';
 import { formatRelativeTime } from '../../lib/chatUtils';
 import { latestCompaction } from '../../lib/compactionNotices';
 import { formatPercent, formatTokens, usageBarColor } from '../../lib/contextFormat';
+
+function formatCompactUsd(usd: number): string {
+  if (usd <= 0) return '$0.00';
+  if (usd < 0.01) return `$${usd.toFixed(4)}`;
+  if (usd < 1) return `$${usd.toFixed(3)}`;
+  return `$${usd.toFixed(2)}`;
+}
 
 const RUNNING_STAGES: CompactionStage[] = ['loading', 'analyzing', 'summarizing', 'saving'];
 
@@ -182,6 +190,28 @@ export function ContextWindowStats({ chatId }: { chatId: string }): JSX.Element 
   const { isStreaming, messages } = useChatStore();
   const { compact, progress } = useCompact();
 
+  const [chatCost, setChatCost] = useState<ChatCostSummary | null>(null);
+  const usageRequests = usage?.requests ?? 0;
+  const usageTotal = (usage?.input_tokens ?? 0) + (usage?.output_tokens ?? 0);
+
+  useEffect(() => {
+    if (!chatId) {
+      setChatCost(null);
+      return;
+    }
+    let cancelled = false;
+    fetchChatCost(chatId)
+      .then((res) => {
+        if (!cancelled) setChatCost(res);
+      })
+      .catch(() => {
+        if (!cancelled) setChatCost(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [chatId, usageRequests, usageTotal]);
+
   // Mirror a pass started here into the store, where agent-started passes
   // already land, so the header and this panel watch one source.
   useEffect(() => {
@@ -266,6 +296,21 @@ export function ContextWindowStats({ chatId }: { chatId: string }): JSX.Element 
           <div className="flex justify-between gap-3 py-0.5 text-neutral-500 dark:text-neutral-400">
             <span>{t('contextPanel.apiRequests')}</span>
             <span className="tabular-nums">{usage.requests}</span>
+          </div>
+        )}
+        {chatCost && chatCost.total_cost_usd > 0 && (
+          <div
+            className="flex justify-between gap-3 py-0.5 text-neutral-500 dark:text-neutral-400"
+            title={t('contextPanel.sessionTokensHint', {
+              input: formatTokens(chatCost.total_input_tokens),
+              output: formatTokens(chatCost.total_output_tokens),
+              calls: String(chatCost.total_calls ?? usage.requests ?? 1),
+            })}
+          >
+            <span>{t('contextPanel.sessionCost')}</span>
+            <span className="tabular-nums text-neutral-700 dark:text-neutral-200">
+              {formatCompactUsd(chatCost.total_cost_usd)}
+            </span>
           </div>
         )}
       </div>
