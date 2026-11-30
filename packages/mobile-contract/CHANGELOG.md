@@ -3,6 +3,7 @@
 ## [mobile-v0.11.0] - 2026-11-30
 
 ### Release notes
+- Pending tool approvals on the phone show the tool, its command or arguments in readable form, and full-width Reject and Allow buttons instead of raw JSON.
 - Conversations read more like chatting: your messages are plain yellow bubbles, replies use calmer headings and tables, and Regent's chat shows its replies and the things it sends you as messenger-style bubbles and cards.
 - When you send a message from the desktop to a conversation open on your phone, the phone now shows that message right away instead of only after the reply finishes.
 - Long conversations stay light on phones: tool activity opens in a sheet that starts at the latest step, long tool output loads only when you open it, and the phone re-downloads a conversation only when it changes, so live replies keep streaming.

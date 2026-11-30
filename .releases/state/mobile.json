@@ -35,6 +35,7 @@
     ".releases/changes/mobile-activity-animation-parity.json",
     ".releases/changes/mobile-adaptive-robot-refresh.json",
     ".releases/changes/mobile-approval-card-home-name.json",
+    ".releases/changes/mobile-approval-card.json",
     ".releases/changes/mobile-approval-retry.json",
     ".releases/changes/mobile-asc-version-diagnostics.json",
     ".releases/changes/mobile-attachments.json",
