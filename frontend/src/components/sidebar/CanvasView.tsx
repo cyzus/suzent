@@ -140,7 +140,7 @@ export const CanvasView: React.FC<CanvasViewProps> = ({ canvas, onDispatch }) =>
 
   return (
     <>
-      <div className="flex flex-col h-full min-h-0 min-w-0">
+      <div className="flex flex-col h-full min-h-0 min-w-0 bg-neutral-50 dark:bg-zinc-900">
         <div className="flex items-center border-b border-neutral-200 dark:border-zinc-800 shrink-0 bg-white dark:bg-zinc-900">
           <div className="flex-1 min-w-0 pl-1">{surfaceNav}</div>
           <div className="px-3 py-2 flex items-start justify-center gap-2 shrink-0">

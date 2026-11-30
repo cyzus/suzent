@@ -1,0 +1,6 @@
+{
+  "summary": "Blend default light HTML surface backgrounds into the host canvas while preserving inner cards, dark themes, and explicit data-keep-bg opt-ins",
+  "products": {
+    "desktop": "patch"
+  }
+}
