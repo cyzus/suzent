@@ -1,12 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowPathIcon } from '@heroicons/react/24/outline';
+import { ArrowPathIcon, ArrowsUpDownIcon } from '@heroicons/react/24/outline';
 import {
   fetchGlobalCost,
   fetchDailyCost,
   fetchHourlyCost,
   fetchUsageBreakdowns,
   fetchActivityStats,
-  fetchActivityGrid,
 } from '../../lib/api';
 import type { CostGlobal, CostDaily, UsageBreakdowns, ActivityStats } from '../../lib/api';
 import { useI18n } from '../../i18n';
@@ -18,9 +17,6 @@ export type TimeRange = 1 | 7 | 30 | 90 | 'all';
 export type TrendMetric = 'cost' | 'tokens' | 'calls';
 export type BreakdownDim = 'models' | 'projects' | 'chats' | 'roles' | 'providers';
 export type SortField = 'cost' | 'tokens';
-
-const DAY_MS = 86_400_000;
-const ACTIVITY_LEVEL_STRENGTH = [0, 25, 48, 72, 100];
 
 export function formatCost(usd: number): string {
   if (usd <= 0) return '$0.00';
@@ -226,8 +222,8 @@ export function CompactSummaryStrip({
   );
 }
 
-/** Trend bar chart supporting Spend / Tokens (stacked) / Calls in local timezone. */
-function TrendChart({
+/** Fixed-height (`h-36`) bar chart with Spend / Tokens (stacked) / Calls switcher. */
+export function TrendChart({
   daily,
   hourly,
   range,
@@ -244,6 +240,10 @@ function TrendChart({
 }): React.ReactElement {
   const { locale, t } = useI18n();
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
+
+  useEffect(() => {
+    setHoveredIdx(null);
+  }, [range]);
 
   const buckets: TrendBucket[] = useMemo(() => {
     if (range === 1) {
@@ -284,7 +284,8 @@ function TrendChart({
       return out;
     }
 
-    const today = new Date();
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     const map = new Map(daily.map((d) => [d.date.slice(0, 10), d]));
     const count = range === 'all' ? Math.min(90, Math.max(14, spanDays || 30)) : range;
     const out: TrendBucket[] = [];
@@ -370,8 +371,8 @@ function TrendChart({
         />
       </div>
 
-      {/* Inline inspector bar */}
-      <div className="flex flex-wrap items-baseline justify-between gap-2 min-h-[1.25rem] font-mono text-[11px]">
+      {/* Inspector & inline legend bar (fixed min-h-5 so metric switches never jump height) */}
+      <div className="flex flex-wrap items-center justify-between gap-2 min-h-5 font-mono text-[11px]">
         {inspected ? (
           <div className="flex flex-wrap items-baseline gap-x-2 text-brutal-black dark:text-white">
             <span className="font-bold">{inspected.label}</span>
@@ -389,13 +390,29 @@ function TrendChart({
             {t('settings.usage.hoverHint')}
           </span>
         )}
-        <span className="font-mono text-[10px] font-bold text-neutral-500 dark:text-neutral-400">
-          {t('settings.usage.avgLabel', { value: avgFormatted })}
-        </span>
+        <div className="flex items-center gap-3 text-[10px] text-neutral-500 dark:text-neutral-400">
+          {metric === 'tokens' && (
+            <div className="hidden sm:flex items-center gap-2.5">
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2 w-2 border border-brutal-black bg-neutral-300 dark:bg-zinc-600" />
+                {t('settings.usage.legendCacheRead')}
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2 w-2 border border-brutal-black bg-neutral-500 dark:bg-zinc-400" />
+                {t('settings.usage.legendUncachedInput')}
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2 w-2 border border-brutal-black bg-brutal-black dark:bg-white" />
+                {t('settings.usage.outputTokens')}
+              </span>
+            </div>
+          )}
+          <span className="font-bold">{t('settings.usage.avgLabel', { value: avgFormatted })}</span>
+        </div>
       </div>
 
-      {/* Bars */}
-      <div className="relative flex items-end gap-[2px] h-32 pt-2 border-b-2 border-brutal-black dark:border-zinc-500">
+      {/* Fixed h-36 bar chart viewport */}
+      <div className="relative flex items-end gap-[2px] h-36 w-full pt-2 border-b-2 border-brutal-black dark:border-zinc-500">
         {avgPct > 0 && (
           <div
             aria-hidden="true"
@@ -477,29 +494,12 @@ function TrendChart({
         })}
       </div>
 
-      {/* X-axis & legend */}
-      <div className="flex items-center justify-between text-[9px] font-mono text-neutral-400 dark:text-neutral-500">
+      {/* X-axis markers */}
+      <div className="flex items-center justify-between h-4 text-[9px] font-mono text-neutral-400 dark:text-neutral-500">
         <span>{buckets[0]?.shortAxis}</span>
         {buckets.length > 6 && <span>{buckets[Math.floor(buckets.length / 2)]?.shortAxis}</span>}
         <span>{range === 1 ? t('settings.usage.now') : t('settings.usage.today')}</span>
       </div>
-
-      {metric === 'tokens' && (
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-0.5 font-mono text-[10px] text-neutral-500 dark:text-neutral-400">
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 border border-brutal-black bg-neutral-300 dark:bg-zinc-600" />
-            {t('settings.usage.legendCacheRead')}
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 border border-brutal-black bg-neutral-500 dark:bg-zinc-400" />
-            {t('settings.usage.legendUncachedInput')}
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 border border-brutal-black bg-brutal-black dark:bg-white" />
-            {t('settings.usage.outputTokens')}
-          </span>
-        </div>
-      )}
     </div>
   );
 }
@@ -746,23 +746,31 @@ function MultiDimensionBreakdown({
           {t('settings.usage.breakdownTitle')}
         </span>
         <div className="flex flex-wrap items-center gap-2">
-          {totalCostUsd > 0 && (
-            <BrutalSegmentedTabs
-              tabs={[
-                { id: 'cost' as const, label: t('settings.usage.sortByCost') },
-                { id: 'tokens' as const, label: t('settings.usage.sortByTokens') },
-              ]}
-              value={effectiveSort}
-              onChange={setSortBy}
-              tabClassName="px-2 py-0.5 text-[10px] font-bold"
-            />
-          )}
           <BrutalSegmentedTabs
             tabs={dimTabs}
             value={dim}
             onChange={setDim}
             tabClassName="px-2 py-0.5 text-[10px] font-bold"
           />
+          {totalCostUsd > 0 && (
+            <button
+              type="button"
+              onClick={() => setSortBy(effectiveSort === 'cost' ? 'tokens' : 'cost')}
+              title={
+                effectiveSort === 'cost'
+                  ? t('settings.usage.sortByCost')
+                  : t('settings.usage.sortByTokens')
+              }
+              className="inline-flex h-[25px] items-center gap-1 border-2 border-brutal-black bg-white px-2 text-[10px] font-bold uppercase text-brutal-black transition-colors hover:bg-neutral-100 dark:border-zinc-600 dark:bg-zinc-800 dark:text-white dark:hover:bg-zinc-700"
+            >
+              <ArrowsUpDownIcon className="h-3 w-3 shrink-0" />
+              <span>
+                {effectiveSort === 'cost'
+                  ? t('settings.usage.sortByCost')
+                  : t('settings.usage.sortByTokens')}
+              </span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -850,437 +858,6 @@ function MultiDimensionBreakdown({
   );
 }
 
-interface ActivityCell {
-  key: string;
-  label: string;
-  inputTokens: number;
-  outputTokens: number;
-  calls: number;
-}
-
-function activityLevel(tokens: number, thresholds: number[]): number {
-  if (tokens === 0) return 0;
-  const level = thresholds.findIndex((threshold) => tokens <= threshold);
-  return level === -1 ? 4 : level + 1;
-}
-
-function getActivityThresholds(cells: ActivityCell[]): number[] {
-  const nonZero = cells
-    .map((cell) => cell.inputTokens + cell.outputTokens)
-    .filter((tokens) => tokens > 0)
-    .sort((a, b) => a - b);
-
-  if (nonZero.length === 0) return [1, 1, 1];
-  return [0.25, 0.5, 0.75].map((quantile) => {
-    const index = Math.min(Math.floor((nonZero.length - 1) * quantile), nonZero.length - 1);
-    return nonZero[index];
-  });
-}
-
-function ActivitySquare({
-  cell,
-  thresholds,
-  onInspect,
-  sizeClass,
-}: {
-  cell: ActivityCell;
-  thresholds: number[];
-  onInspect: (cell: ActivityCell | null) => void;
-  sizeClass: string;
-}) {
-  const { locale, t } = useI18n();
-  const level = activityLevel(cell.inputTokens + cell.outputTokens, thresholds);
-  const backgroundColor =
-    level === 0
-      ? undefined
-      : `color-mix(in srgb, currentColor ${ACTIVITY_LEVEL_STRENGTH[level]}%, transparent)`;
-
-  return (
-    <button
-      type="button"
-      className={`${sizeClass} ${level === 0 ? 'bg-neutral-100 dark:bg-zinc-800' : ''} border border-brutal-black dark:border-zinc-600 transition-shadow duration-100 hover:ring-2 hover:ring-inset focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset ring-brutal-black dark:ring-white`}
-      style={{ backgroundColor }}
-      aria-label={t('settings.usage.activityCellLabel', {
-        date: cell.label,
-        tokens: (cell.inputTokens + cell.outputTokens).toLocaleString(locale),
-        calls: cell.calls.toLocaleString(locale),
-      })}
-      onMouseEnter={() => onInspect(cell)}
-      onMouseLeave={() => onInspect(null)}
-      onFocus={() => onInspect(cell)}
-      onBlur={() => onInspect(null)}
-    />
-  );
-}
-
-/** Local-timezone activity heatmap across 24H / 7D / 30D / 90D / All. */
-function TokenActivity({ data, range }: { data: CostDaily[]; range: TimeRange }) {
-  const { locale, t } = useI18n();
-  const [inspected, setInspected] = useState<ActivityCell | null>(null);
-  const today = useMemo(() => {
-    const now = new Date();
-    return new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  }, []);
-
-  const calendar = useMemo(() => {
-    if (range !== 30 && range !== 90 && range !== 'all') return null;
-
-    const dayCount = range === 'all' ? 365 : range;
-    const firstDay = addLocalDays(today, -(dayCount - 1));
-    const firstKey = localDateKey(firstDay);
-    const todayKey = localDateKey(today);
-    const totals = new Map<string, ActivityCell>();
-
-    for (const item of data) {
-      const key = item.date.slice(0, 10);
-      if (key < firstKey || key > todayKey) continue;
-      const [y, m, d] = key.split('-').map(Number);
-      const dt = new Date(y, (m || 1) - 1, d || 1);
-      const current = totals.get(key) ?? {
-        key,
-        label: dt.toLocaleDateString(locale, {
-          month: 'short',
-          day: 'numeric',
-          year: 'numeric',
-        }),
-        inputTokens: 0,
-        outputTokens: 0,
-        calls: 0,
-      };
-      current.inputTokens += item.input_tokens;
-      current.outputTokens += item.output_tokens;
-      current.calls += item.calls;
-      totals.set(key, current);
-    }
-
-    const gridStart = addLocalDays(firstDay, -firstDay.getDay());
-    const gridEnd = addLocalDays(today, 6 - today.getDay());
-    const weeks: Array<Array<ActivityCell | null>> = [];
-    for (
-      let cursor = gridStart;
-      cursor.getTime() <= gridEnd.getTime();
-      cursor = addLocalDays(cursor, 7)
-    ) {
-      const week: Array<ActivityCell | null> = [];
-      for (let day = 0; day < 7; day += 1) {
-        const date = addLocalDays(cursor, day);
-        const key = localDateKey(date);
-        if (key < firstKey || key > todayKey) {
-          week.push(null);
-          continue;
-        }
-        week.push(
-          totals.get(key) ?? {
-            key,
-            label: date.toLocaleDateString(locale, {
-              month: 'short',
-              day: 'numeric',
-              year: 'numeric',
-            }),
-            inputTokens: 0,
-            outputTokens: 0,
-            calls: 0,
-          }
-        );
-      }
-      weeks.push(week);
-    }
-
-    const cells = weeks.flat().filter((cell): cell is ActivityCell => cell !== null);
-    return { weeks, cells, thresholds: getActivityThresholds(cells) };
-  }, [data, locale, range, today]);
-
-  const hourly = useMemo(() => {
-    if (range !== 1 && range !== 7) return null;
-
-    if (range === 1) {
-      const currentHour = new Date();
-      currentHour.setMinutes(0, 0, 0);
-      const firstHour = new Date(currentHour.getTime() - 23 * 3_600_000);
-      const cells = Array.from({ length: 4 }, (_, quarter) =>
-        Array.from({ length: 24 }, (_, hourOffset) => {
-          const hour = new Date(firstHour.getTime() + hourOffset * 3_600_000);
-          const start = new Date(hour.getTime() + quarter * 15 * 60_000);
-          return {
-            key: start.toISOString(),
-            label: start.toLocaleString(locale, {
-              month: 'short',
-              day: 'numeric',
-              hour: '2-digit',
-              minute: '2-digit',
-              hour12: false,
-            }),
-            inputTokens: 0,
-            outputTokens: 0,
-            calls: 0,
-          };
-        })
-      );
-      for (const item of data) {
-        const timestamp = new Date(item.date);
-        const hourOffset = Math.floor((timestamp.getTime() - firstHour.getTime()) / 3_600_000);
-        if (hourOffset < 0 || hourOffset >= 24) continue;
-        const quarter = Math.min(Math.floor(timestamp.getMinutes() / 15), 3);
-        const cell = cells[quarter][hourOffset];
-        cell.inputTokens += item.input_tokens;
-        cell.outputTokens += item.output_tokens;
-        cell.calls += item.calls;
-      }
-      return {
-        cells,
-        columnLabels: Array.from({ length: 24 }, (_, index) => {
-          const hour = new Date(firstHour.getTime() + index * 3_600_000).getHours();
-          return index % 4 === 0 ? `${String(hour).padStart(2, '0')}:00` : '';
-        }),
-        rowLabels: ['00', '15', '30', '45'],
-        thresholds: getActivityThresholds(cells.flat()),
-      };
-    }
-
-    const firstDay = addLocalDays(today, -6);
-    const cells = Array.from({ length: 7 }, (_, dayOffset) => {
-      const date = addLocalDays(firstDay, dayOffset);
-      return Array.from({ length: 24 }, (_, hour) => ({
-        key: `${localDateKey(date)}-${hour}`,
-        label: new Date(date.getFullYear(), date.getMonth(), date.getDate(), hour).toLocaleString(
-          locale,
-          {
-            weekday: 'short',
-            month: 'short',
-            day: 'numeric',
-            hour: '2-digit',
-            hour12: false,
-          }
-        ),
-        inputTokens: 0,
-        outputTokens: 0,
-        calls: 0,
-      }));
-    });
-    for (const item of data) {
-      const timestamp = new Date(item.date);
-      const localDayStart = new Date(
-        timestamp.getFullYear(),
-        timestamp.getMonth(),
-        timestamp.getDate()
-      );
-      const dayOffset = Math.round((localDayStart.getTime() - firstDay.getTime()) / DAY_MS);
-      if (dayOffset < 0 || dayOffset >= 7) continue;
-      const cell = cells[dayOffset][timestamp.getHours()];
-      cell.inputTokens += item.input_tokens;
-      cell.outputTokens += item.output_tokens;
-      cell.calls += item.calls;
-    }
-    return {
-      cells,
-      columnLabels: Array.from({ length: 24 }, (_, hour) =>
-        hour % 4 === 0 ? `${String(hour).padStart(2, '0')}:00` : ''
-      ),
-      rowLabels: cells.map((_, idx) =>
-        addLocalDays(firstDay, idx).toLocaleDateString(locale, { weekday: 'short' })
-      ),
-      thresholds: getActivityThresholds(cells.flat()),
-    };
-  }, [data, locale, range, today]);
-
-  const allCells = calendar?.cells ?? hourly?.cells.flat() ?? [];
-  const activeCells = allCells.filter((cell) => cell.inputTokens + cell.outputTokens > 0).length;
-  const totalTokens = allCells.reduce((sum, cell) => sum + cell.inputTokens + cell.outputTokens, 0);
-  const rangeLabel =
-    range === 1
-      ? t('settings.usage.last24Hours')
-      : t('settings.usage.lastNDays', { count: range === 'all' ? 365 : range });
-  const thresholds = calendar?.thresholds ?? hourly?.thresholds ?? [1, 1, 1];
-
-  return (
-    <div className="space-y-3">
-      <div className="flex flex-col gap-1 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <div className="text-xs font-bold uppercase text-neutral-600 dark:text-neutral-300">
-            {t('settings.usage.tokenActivity')}
-          </div>
-          <div className="mt-0.5 text-[10px] font-mono text-neutral-400 dark:text-neutral-500">
-            {rangeLabel} · {t('settings.usage.localTime')}
-          </div>
-        </div>
-        <div className="min-h-8 text-left sm:text-right font-mono">
-          {inspected ? (
-            <>
-              <div className="text-xs font-bold text-brutal-black dark:text-white">
-                {inspected.label}
-              </div>
-              <div className="text-[10px] text-neutral-500 dark:text-neutral-400">
-                {(inspected.inputTokens + inspected.outputTokens).toLocaleString(locale)}{' '}
-                {t('settings.usage.tokensLowercase')} ·{' '}
-                {t('settings.usage.tooltipCalls', {
-                  count: inspected.calls.toLocaleString(locale),
-                })}
-              </div>
-            </>
-          ) : (
-            <>
-              <div className="text-xs font-bold text-brutal-black dark:text-white">
-                {formatTokens(totalTokens)} {t('settings.usage.tokensLowercase')}
-              </div>
-              <div className="text-[10px] text-neutral-500 dark:text-neutral-400">
-                {t('settings.usage.activePeriods', { count: activeCells })}
-              </div>
-            </>
-          )}
-        </div>
-      </div>
-
-      {calendar && (range === 'all' || range === 90) && (
-        <div className="w-full min-w-0 pb-1">
-          <div
-            className="grid gap-[2px] sm:gap-[3px]"
-            style={{
-              gridTemplateColumns: `1.5rem repeat(${calendar.weeks.length}, minmax(0, 1fr))`,
-            }}
-          >
-            <div />
-            {calendar.weeks.map((week, weekIndex) => {
-              const firstVisible = week.find((cell): cell is ActivityCell => cell !== null);
-              const previousWeek = weekIndex > 0 ? calendar.weeks[weekIndex - 1] : [];
-              const previousVisible = previousWeek.find(
-                (cell): cell is ActivityCell => cell !== null
-              );
-              const month = firstVisible?.key.slice(5, 7);
-              const showMonth =
-                firstVisible && (weekIndex === 0 || month !== previousVisible?.key.slice(5, 7));
-              const [y, m, d] = (firstVisible?.key ?? '2026-01-01').split('-').map(Number);
-              return (
-                <div
-                  key={`month-${weekIndex}`}
-                  className="h-4 overflow-visible whitespace-nowrap text-[9px] font-mono text-neutral-400 dark:text-neutral-500"
-                >
-                  {showMonth
-                    ? new Date(y, (m || 1) - 1, d || 1).toLocaleDateString(locale, {
-                        month: 'short',
-                      })
-                    : ''}
-                </div>
-              );
-            })}
-            <div className="grid grid-rows-7 gap-[2px] sm:gap-[3px] text-[9px] font-mono leading-none text-neutral-400 dark:text-neutral-500">
-              {Array.from({ length: 7 }, (_, day) => (
-                <div key={day} className="flex items-center">
-                  {day % 2 === 1
-                    ? new Date(2024, 0, 7 + day).toLocaleDateString(locale, {
-                        weekday: 'short',
-                      })
-                    : ''}
-                </div>
-              ))}
-            </div>
-            {calendar.weeks.map((week, weekIndex) => (
-              <div key={`week-${weekIndex}`} className="grid grid-rows-7 gap-[2px] sm:gap-[3px]">
-                {week.map((cell, dayIndex) =>
-                  cell ? (
-                    <ActivitySquare
-                      key={cell.key}
-                      cell={cell}
-                      thresholds={thresholds}
-                      onInspect={setInspected}
-                      sizeClass="w-full aspect-square"
-                    />
-                  ) : (
-                    <div key={`empty-${dayIndex}`} className="w-full aspect-square" />
-                  )
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {calendar && range === 30 && (
-        <div className="overflow-x-auto pb-1 scrollbar-thin scrollbar-thumb-brutal-black dark:scrollbar-thumb-neutral-600">
-          <div className="grid min-w-[540px] grid-cols-[repeat(30,minmax(14px,1fr))] gap-1">
-            {calendar.cells.map((cell) => (
-              <ActivitySquare
-                key={cell.key}
-                cell={cell}
-                thresholds={thresholds}
-                onInspect={setInspected}
-                sizeClass="h-6 w-full"
-              />
-            ))}
-            {calendar.cells.map((cell, index) => {
-              const [y, m, d] = cell.key.split('-').map(Number);
-              return (
-                <div
-                  key={`label-${cell.key}`}
-                  className={`overflow-visible whitespace-nowrap text-[8px] font-mono text-neutral-400 dark:text-neutral-500 ${index === calendar.cells.length - 1 ? 'text-right' : ''}`}
-                >
-                  {index % 5 === 0 || index === calendar.cells.length - 1
-                    ? new Date(y, (m || 1) - 1, d || 1).toLocaleDateString(locale, {
-                        month: 'short',
-                        day: 'numeric',
-                      })
-                    : ''}
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {hourly && (
-        <div className="overflow-x-auto pb-1 scrollbar-thin scrollbar-thumb-brutal-black dark:scrollbar-thumb-neutral-600">
-          <div
-            className="grid min-w-[540px] gap-1"
-            style={{ gridTemplateColumns: '2.5rem repeat(24, minmax(14px, 1fr))' }}
-          >
-            <div />
-            {hourly.columnLabels.map((label, index) => (
-              <div
-                key={`hour-${index}`}
-                className="text-[8px] font-mono text-neutral-400 dark:text-neutral-500"
-              >
-                {label}
-              </div>
-            ))}
-            {hourly.cells.map((row, rowIndex) => (
-              <React.Fragment key={`row-${rowIndex}`}>
-                <div className="flex items-center text-[9px] font-mono text-neutral-400 dark:text-neutral-500">
-                  {hourly.rowLabels[rowIndex]}
-                </div>
-                {row.map((cell) => (
-                  <ActivitySquare
-                    key={cell.key}
-                    cell={cell}
-                    thresholds={thresholds}
-                    onInspect={setInspected}
-                    sizeClass="w-full h-3.5"
-                  />
-                ))}
-              </React.Fragment>
-            ))}
-          </div>
-        </div>
-      )}
-
-      <div className="flex items-center justify-end gap-1.5 text-[9px] font-mono text-neutral-400 dark:text-neutral-500">
-        <span>{t('settings.usage.less')}</span>
-        {[0, 1, 2, 3, 4].map((level) => (
-          <span
-            key={level}
-            className={`h-2.5 w-2.5 border border-brutal-black dark:border-zinc-600 ${level === 0 ? 'bg-neutral-100 dark:bg-zinc-800' : ''}`}
-            style={{
-              backgroundColor:
-                level === 0
-                  ? undefined
-                  : `color-mix(in srgb, currentColor ${ACTIVITY_LEVEL_STRENGTH[level]}%, transparent)`,
-            }}
-          />
-        ))}
-        <span>{t('settings.usage.more')}</span>
-      </div>
-    </div>
-  );
-}
-
 export function UsageTab(): React.ReactElement {
   const { t } = useI18n();
   const [range, setRange] = useState<TimeRange>(30);
@@ -1292,7 +869,6 @@ export function UsageTab(): React.ReactElement {
   const [hourly, setHourly] = useState<CostDaily[]>([]);
   const [breakdowns, setBreakdowns] = useState<UsageBreakdowns | null>(null);
   const [stats, setStats] = useState<ActivityStats | null>(null);
-  const [heatmap, setHeatmap] = useState<CostDaily[]>([]);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -1308,16 +884,14 @@ export function UsageTab(): React.ReactElement {
       selectedRange === 1 ? fetchHourlyCost(2) : Promise.resolve([] as CostDaily[]),
       fetchUsageBreakdowns(selectedRange),
       fetchActivityStats(),
-      fetchActivityGrid(String(selectedRange)),
     ])
-      .then(([g, d, h, b, s, grid]) => {
+      .then(([g, d, h, b, s]) => {
         if (cancelled) return;
         setGlobal(g);
         setDaily(d);
         setHourly(h);
         setBreakdowns(b);
         setStats(s);
-        setHeatmap(grid);
       })
       .catch((e) => {
         if (cancelled) return;
@@ -1336,7 +910,7 @@ export function UsageTab(): React.ReactElement {
     return loadData(range);
   }, [range, refreshTick, loadData]);
 
-  // Default to Tokens chart automatically if spend is $0 (e.g. local or unpriced proxy models)
+  // Default to Tokens metric automatically if spend is $0 (e.g. local or unpriced proxy models)
   const effectiveMetric: TrendMetric = useMemo(() => {
     if (metricOverride) return metricOverride;
     if (
@@ -1413,7 +987,7 @@ export function UsageTab(): React.ReactElement {
             </div>
           ) : (
             <>
-              {/* Trend Chart */}
+              {/* Clean fixed-height Trend Bar Chart */}
               <SettingsCard>
                 <TrendChart
                   daily={daily}
@@ -1440,11 +1014,6 @@ export function UsageTab(): React.ReactElement {
                   />
                 </SettingsCard>
               )}
-
-              {/* Activity Heatmap */}
-              <SettingsCard>
-                <TokenActivity data={heatmap} range={range} />
-              </SettingsCard>
             </>
           )}
         </>
