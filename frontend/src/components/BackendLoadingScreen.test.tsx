@@ -29,8 +29,8 @@ describe('startup recovery', () => {
       <BackendLoadingScreen error="Run suzent repair" recoverable={false} />
     );
     expect(html).toContain('app.blockedStartupHint');
-    expect(html).not.toContain('<button');
     expect(html).not.toContain('app.recoverStartup');
+    expect(html).not.toContain('app.reconnectStartup');
   });
 
   it('keeps initialization free of retry controls and matches the application background', () => {
@@ -39,5 +39,28 @@ describe('startup recovery', () => {
     expect(html).not.toContain('app.recoveryHintDesktop');
     expect(html).toContain('bg-neutral-50 dark:bg-zinc-900');
     expect(html).toContain('aria-valuenow="45"');
+  });
+
+  it('keeps the Windows window buttons outside the startup drag region', () => {
+    vi.stubGlobal('window', { suzentDesktop: {} });
+    vi.stubGlobal('navigator', { userAgent: 'Windows', platform: 'Win32' });
+    const html = renderToStaticMarkup(<BackendLoadingScreen />);
+    expect(html.match(/data-tauri-drag-region/g)).toHaveLength(1);
+    expect(html).toMatch(/data-tauri-drag-region="true"><\/div><div[^>]+data-no-drag="true"/);
+    expect(html).toContain('h-12');
+    expect(html).toContain('titlebar.minimize');
+    expect(html).toContain('titlebar.maximize');
+    expect(html).toContain('titlebar.close');
+  });
+
+  it('leaves room for the native Windows controls without drawing a second set', () => {
+    vi.stubGlobal('window', { suzentDesktop: { nativeWindowsControls: true } });
+    vi.stubGlobal('navigator', { userAgent: 'Windows', platform: 'Win32' });
+    const html = renderToStaticMarkup(<BackendLoadingScreen />);
+    expect(html).toContain('windows-titlebar-inset');
+    expect(html).toContain('data-tauri-drag-region');
+    expect(html).not.toContain('titlebar.minimize');
+    expect(html).not.toContain('titlebar.maximize');
+    expect(html).not.toContain('titlebar.close');
   });
 });

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   desktopShell,
+  hasNativeWindowsControls,
   invoke,
   isDesktop,
   listen,
@@ -86,5 +87,14 @@ describe('desktop bridge', () => {
     bridge.registerShortcut.mockResolvedValueOnce(false);
     vi.stubGlobal('window', { suzentDesktop: bridge });
     await expect(registerGlobalShortcut('Alt+Space', () => undefined)).rejects.toThrow(/taken/);
+  });
+
+  it('requires an active window controls overlay when the browser reports it', () => {
+    vi.stubGlobal('window', { suzentDesktop: { nativeWindowsControls: true } });
+    vi.stubGlobal('navigator', { windowControlsOverlay: { visible: false } });
+    expect(hasNativeWindowsControls()).toBe(false);
+
+    vi.stubGlobal('navigator', { windowControlsOverlay: { visible: true } });
+    expect(hasNativeWindowsControls()).toBe(true);
   });
 });

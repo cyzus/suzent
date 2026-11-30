@@ -11,6 +11,7 @@ import {
   applyAppearancePreferencesToDocument,
   readAppearancePreferences,
 } from '../lib/appearancePreferences';
+import { desktopWindow } from '../lib/desktop';
 
 export type Theme = 'light' | 'dark';
 /**
@@ -113,6 +114,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark');
+    void desktopWindow.setTitleBarTheme(theme === 'dark').catch(() => undefined);
   }, [theme]);
 
   useEffect(() => {
