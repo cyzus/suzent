@@ -110,6 +110,7 @@
     ".releases/changes/mobile-reply-boundaries.json",
     ".releases/changes/mobile-robot-tap-interactions.json",
     ".releases/changes/mobile-search-page.json",
+    ".releases/changes/mobile-select-text-rendered.json",
     ".releases/changes/mobile-send-idempotency.json",
     ".releases/changes/mobile-settings-color-consistency.json",
     ".releases/changes/mobile-shared-segmented-tabs.json",
