@@ -265,7 +265,7 @@ export function AboutTab(): React.ReactElement {
       <SettingsHeader title={t('settings.about.title')} />
       <div>
         <BrutalButton
-          variant="ghost"
+          surface="flat"
           size="sm"
           onClick={() => {
             window.location.hash = '#/setup';

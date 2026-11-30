@@ -811,7 +811,8 @@ export function DevicesTab(): React.ReactElement {
                                   <span className="flex items-center gap-2">
                                     <StatusPill tone="red" label="Revoked" />
                                     <button
-                                      className="text-[10px] text-brutal-blue font-black uppercase hover:underline disabled:opacity-40"
+                                      type="button"
+                                      className="border-2 border-brutal-black bg-white px-2 py-1 text-[10px] font-black uppercase text-brutal-blue transition-colors hover:bg-blue-50 disabled:opacity-40 dark:border-zinc-600 dark:bg-zinc-800 dark:text-blue-400 dark:hover:bg-blue-900/20"
                                       disabled={busy === d.peer.base_url}
                                       onClick={() => handleControl(d.peer!.base_url, d.peer!.name)}
                                     >
@@ -842,7 +843,8 @@ export function DevicesTab(): React.ReactElement {
                             // inline instead of a separate top card.
                             <div className="flex items-center gap-1.5 shrink-0">
                               <button
-                                className="text-[10px] text-brutal-green font-black uppercase hover:underline disabled:opacity-40"
+                                type="button"
+                                className="border-2 border-brutal-black bg-brutal-green px-2 py-1 text-[10px] font-black uppercase text-brutal-black transition-colors hover:brightness-105 disabled:opacity-40"
                                 disabled={busy === d.pendingGrant.request_id}
                                 onClick={() =>
                                   act(d.pendingGrant!.request_id, () =>
@@ -852,9 +854,9 @@ export function DevicesTab(): React.ReactElement {
                               >
                                 Approve
                               </button>
-                              <span className="text-neutral-300">·</span>
                               <button
-                                className="text-[10px] text-brutal-red font-black uppercase hover:underline disabled:opacity-40"
+                                type="button"
+                                className="border-2 border-brutal-black bg-white px-2 py-1 text-[10px] font-black uppercase text-brutal-red transition-colors hover:bg-red-50 disabled:opacity-40 dark:border-zinc-600 dark:bg-zinc-900 dark:text-red-400 dark:hover:bg-red-900/20"
                                 disabled={busy === d.pendingGrant.request_id}
                                 onClick={() =>
                                   act(d.pendingGrant!.request_id, () =>

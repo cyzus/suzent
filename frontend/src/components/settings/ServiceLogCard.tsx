@@ -209,6 +209,7 @@ export function ServiceLogCard({ paused = false }: ServiceLogCardProps): React.R
           {t('settings.service.follow')}
         </BrutalButton>
         <BrutalIconButton
+          variant="default"
           onClick={() => void copy()}
           disabled={shown.length === 0}
           label={copied ? t('settings.service.logCopied') : t('settings.service.logCopy')}
