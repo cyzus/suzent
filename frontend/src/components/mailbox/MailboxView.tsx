@@ -837,8 +837,8 @@ export function MailboxView({
     <div className="mx-auto h-full w-full max-w-5xl space-y-5 overflow-y-auto px-4 py-8 scrollbar-thin md:px-8">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div className="flex items-center gap-3">
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center bg-brutal-yellow">
-            <InboxStackIcon className="h-5 w-5 stroke-2 text-brutal-black" />
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center border-2 border-brutal-black bg-brutal-yellow">
+            <InboxStackIcon className="h-6 w-6 stroke-2 text-brutal-black" />
           </span>
           <div>
             <h2 className="font-brutal text-2xl uppercase leading-none tracking-tighter">
