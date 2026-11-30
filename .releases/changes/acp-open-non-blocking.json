@@ -1,0 +1,1 @@
+{"products": {"desktop": "patch"}, "summary": "Opening an external agent session no longer stalls other chats, and you now see a clear notice when it is already open in another chat or fails to load."}
