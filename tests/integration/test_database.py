@@ -736,6 +736,51 @@ class TestAgentInboxOperations:
             db.list_agent_messages(target_chat_id=target_id)[0]["status"] == "delivered"
         )
 
+    def test_claim_for_target_takes_only_its_pending_task_results(self, db):
+        sender_id, target_id = self._create_agents(db)
+        for message_id, kind in [
+            ("msg-first", "subagent_result"),
+            ("msg-shell", "background_task_result"),
+            ("msg-chat", "agent_message"),
+            ("msg-later", "subagent_result"),
+        ]:
+            db.enqueue_agent_message(
+                message_id=message_id,
+                sender_chat_id=sender_id,
+                target_chat_id=target_id,
+                content=f"Result {message_id}",
+                kind=kind,
+            )
+        db.enqueue_agent_message(
+            message_id="msg-other-chat",
+            sender_chat_id=target_id,
+            target_chat_id=sender_id,
+            content="Not for this target",
+            kind="subagent_result",
+        )
+        first = db.claim_next_agent_message(worker_id="worker-1")
+
+        siblings = db.claim_agent_messages_for_target(
+            target_id,
+            kinds=frozenset({"subagent_result", "background_task_result"}),
+            worker_id="worker-1",
+        )
+
+        assert first["message_id"] == "msg-first"
+        assert [message["message_id"] for message in siblings] == [
+            "msg-shell",
+            "msg-later",
+        ]
+        assert {message["lease_owner"] for message in siblings} == {"worker-1"}
+        assert (
+            db.claim_agent_messages_for_target(
+                target_id,
+                kinds=frozenset({"subagent_result"}),
+                worker_id="worker-2",
+            )
+            == []
+        )
+
     def test_retry_releases_message_for_another_claim(self, db):
         sender_id, target_id = self._create_agents(db)
         db.enqueue_agent_message(

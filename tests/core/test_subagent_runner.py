@@ -297,6 +297,8 @@ def test_parent_wakeup_is_persisted_with_model(monkeypatch):
         model_override="openai/gpt-4.1",
         status="completed",
         result_summary="Choose A.",
+        started_at=datetime(2026, 1, 1, 9, 0, 0),
+        finished_at=datetime(2026, 1, 1, 9, 3, 7),
         citation_sources=[
             {
                 "id": "sa_sub_a_src_1",
@@ -318,6 +320,7 @@ def test_parent_wakeup_is_persisted_with_model(monkeypatch):
     assert captured["payload"]["citation_sources"][0]["id"] == "sa_sub_a_src_1"
     assert "Model: openai/gpt-4.1" in captured["content"]
     assert "Choose A." in captured["content"]
+    assert "Elapsed: 3m 07s" in captured["content"]
     assert "[sa_sub_a_src_1] Evidence" in captured["content"]
 
 

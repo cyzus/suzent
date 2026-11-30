@@ -219,6 +219,7 @@ SUBAGENT_WAKEUP_SINGLE = """
 Sub-agent `{task_id}` has finished.
 Model: {model_override}
 Task: {description}
+Elapsed: {elapsed}
 
 Result:
 {result_summary}
@@ -226,6 +227,12 @@ Result:
 To correct, extend, or question this work, send `{task_id}` a message with agent_send. \
 It keeps everything it read and did, so a follow-up costs less than a new sub-agent.
 """
+
+# Leads one wakeup carrying several task results that finished close together,
+# so the agent handles them in a single turn instead of being woken for each.
+BACKGROUND_RESULTS_BATCH = """\
+{count} background tasks finished at about the same time. Their results follow, \
+oldest first; handle them together in this turn."""
 
 SUBAGENT_REPLY = """
 Sub-agent `{task_id}` replied to your message.

@@ -28,9 +28,70 @@ _DELIVERY_MARKER_PREFIX = "suzent-agent-inbox"
 # injection path above handles the normal case, so reaching this is unusual.
 _BUSY_TARGET_WAIT_SECONDS = 120.0
 
+_TASK_RESULT_KINDS = frozenset({"subagent_result", "background_task_result"})
+# Task results for one chat that land within this window of each other wake it
+# once: parallel sub-agents and commands tend to finish together, and a turn
+# per result re-reads the whole conversation each time.
+_RESULT_BATCH_WINDOW_SECONDS = 2.0
+_MAX_RESULT_BATCH = 20
+# A batched wakeup is one reminder fragment, and the reminder budget truncates
+# a fragment from the end, so each result is clipped to its share up front
+# rather than letting the last ones fall off.
+_RESULT_BATCH_CHARS = 5000
+
 
 def _delivery_marker(message_id: str) -> str:
     return f"<!-- {_DELIVERY_MARKER_PREFIX}:{message_id} -->"
+
+
+def _is_batchable(message: dict[str, Any]) -> bool:
+    return (
+        message.get("kind") in _TASK_RESULT_KINDS
+        and message.get("transport", "local") == "local"
+    )
+
+
+def _clip_middle(text: str, limit: int) -> str:
+    """Keep the head and tail of ``text``: a header and the end of its output."""
+    if len(text) <= limit:
+        return text
+    marker = f"\n[... {len(text) - limit} characters omitted ...]\n"
+    head = max(0, limit // 3)
+    tail = max(0, limit - head - len(marker))
+    return text[:head] + marker + (text[-tail:] if tail else "")
+
+
+def _combine_task_results(messages: list[dict[str, Any]]) -> dict[str, Any]:
+    """Fold several task results for one chat into a single delivery.
+
+    The combined row carries the first message's id, whose marker the turn adds
+    itself; the others' markers lead the content, ahead of anything the
+    reminder budget could cut, so a retry still recognises each as delivered.
+    """
+    from suzent.prompts import BACKGROUND_RESULTS_BATCH
+
+    first = messages[0]
+    count = len(messages)
+    share = _RESULT_BATCH_CHARS // count
+    markers = "\n".join(
+        _delivery_marker(str(message["message_id"])) for message in messages[1:]
+    )
+    sections = "\n\n".join(
+        f"--- Result {index} of {count} ---\n"
+        f"{_clip_middle(str(message['content']).strip(), share)}"
+        for index, message in enumerate(messages, start=1)
+    )
+    sources = [
+        source
+        for message in messages
+        for source in (message.get("payload") or {}).get("citation_sources") or []
+    ]
+    return {
+        **first,
+        "content": f"{markers}\n{BACKGROUND_RESULTS_BATCH.format(count=count)}\n\n"
+        f"{sections}",
+        "payload": {**(first.get("payload") or {}), "citation_sources": sources},
+    }
 
 
 @dataclass
@@ -81,10 +142,12 @@ class AgentInboxDispatcher:
         poll_interval_seconds: float = _POLL_INTERVAL_SECONDS,
         max_concurrent_deliveries: int = _MAX_CONCURRENT_DELIVERIES,
         lease_seconds: int = _LEASE_SECONDS,
+        result_batch_window_seconds: float = _RESULT_BATCH_WINDOW_SECONDS,
     ):
         self.poll_interval_seconds = poll_interval_seconds
         self.max_concurrent_deliveries = max_concurrent_deliveries
         self.lease_seconds = lease_seconds
+        self.result_batch_window_seconds = result_batch_window_seconds
         self.worker_id = f"{os.getpid()}-{uuid.uuid4().hex[:12]}"
         self._running = False
         self._task: Optional[asyncio.Task[None]] = None
@@ -193,63 +256,127 @@ class AgentInboxDispatcher:
                 return
 
     async def _deliver_claimed(self, message: dict[str, Any]) -> None:
-        message_id = str(message["message_id"])
-        lease_keeper = asyncio.create_task(self._keep_lease(message_id))
+        lease_keepers = [
+            asyncio.create_task(self._keep_lease(str(message["message_id"])))
+        ]
         try:
-            await self._deliver_claimed_leased(message)
-        finally:
-            lease_keeper.cancel()
-
-    async def _deliver_claimed_leased(self, message: dict[str, Any]) -> None:
-        message_id = str(message["message_id"])
-        try:
-            if message.get(
-                "transport", "local"
-            ) == "local" and self._was_already_persisted(message):
-                # The turn ran but this row was never acknowledged, perhaps
-                # because queueing the reply failed. Routing is idempotent, so
-                # send whatever answer the turn wrote.
-                if (reply := self._persisted_reply(message)) is not None:
-                    _route_reply(message, reply)
-                get_database().acknowledge_agent_message(
-                    message_id, worker_id=self.worker_id
+            batch = [message]
+            if _is_batchable(message):
+                siblings = await self._claim_result_siblings(message)
+                lease_keepers.extend(
+                    asyncio.create_task(self._keep_lease(str(sibling["message_id"])))
+                    for sibling in siblings
                 )
-                return
-            if message.get("kind") == "background_task_result":
-                from suzent.core.background_commands import get_background_commands
+                batch.extend(siblings)
+            await self._deliver_claimed_leased(batch)
+        finally:
+            for lease_keeper in lease_keepers:
+                lease_keeper.cancel()
 
-                if get_background_commands().suppress_wakeup(
-                    (message.get("payload") or {}).get("task_id", "")
-                ):
+    async def _claim_result_siblings(
+        self, message: dict[str, Any]
+    ) -> list[dict[str, Any]]:
+        """Lease the target's other task results so one turn takes them all."""
+        if self.result_batch_window_seconds > 0:
+            await asyncio.sleep(self.result_batch_window_seconds)
+        try:
+            siblings = get_database().claim_agent_messages_for_target(
+                str(message["target_chat_id"]),
+                kinds=_TASK_RESULT_KINDS,
+                worker_id=self.worker_id,
+                lease_seconds=self.lease_seconds,
+                limit=_MAX_RESULT_BATCH - 1,
+            )
+        except Exception as exc:
+            logger.warning(
+                "Could not batch task results for {}: {}",
+                message["target_chat_id"],
+                exc,
+            )
+            return []
+        if siblings:
+            logger.debug(
+                "Batched {} task result(s) for {} into one wakeup",
+                len(siblings) + 1,
+                message["target_chat_id"],
+            )
+        return siblings
+
+    @staticmethod
+    def _wakeup_suppressed(message: dict[str, Any]) -> bool:
+        if message.get("kind") != "background_task_result":
+            return False
+        from suzent.core.background_commands import get_background_commands
+
+        return get_background_commands().suppress_wakeup(
+            (message.get("payload") or {}).get("task_id", "")
+        )
+
+    def _release_for_retry(self, message: dict[str, Any], exc: Exception) -> None:
+        message_id = str(message["message_id"])
+        retry_cap = 3600 if message.get("transport") == "suzent_peer" else 60
+        retry_delay = min(retry_cap, 2 ** int(message.get("attempts", 1)))
+        get_database().retry_agent_message(
+            message_id,
+            worker_id=self.worker_id,
+            error=str(exc),
+            retry_delay_seconds=retry_delay,
+        )
+        logger.error(
+            "Agent inbox delivery {} failed: {}\n{}",
+            message_id,
+            exc,
+            traceback.format_exc(),
+        )
+
+    async def _deliver_claimed_leased(self, batch: list[dict[str, Any]]) -> None:
+        """Deliver leased rows for one target, all of them in a single turn."""
+        waiting: list[dict[str, Any]] = []
+        for message in batch:
+            message_id = str(message["message_id"])
+            try:
+                if message.get(
+                    "transport", "local"
+                ) == "local" and self._was_already_persisted(message):
+                    # The turn ran but this row was never acknowledged, perhaps
+                    # because queueing the reply failed. Routing is idempotent,
+                    # so send whatever answer the turn wrote.
+                    if (reply := self._persisted_reply(message)) is not None:
+                        _route_reply(message, reply)
                     get_database().acknowledge_agent_message(
                         message_id, worker_id=self.worker_id
                     )
-                    return
-            await self._deliver(message)
-            if not get_database().acknowledge_agent_message(
-                message_id, worker_id=self.worker_id
-            ):
-                logger.warning(
-                    "Agent inbox delivery {} completed after its lease changed",
-                    message_id,
-                )
+                elif self._wakeup_suppressed(message):
+                    get_database().acknowledge_agent_message(
+                        message_id, worker_id=self.worker_id
+                    )
+                else:
+                    waiting.append(message)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                self._release_for_retry(message, exc)
+        if not waiting:
+            return
+
+        try:
+            await self._deliver(
+                waiting[0] if len(waiting) == 1 else _combine_task_results(waiting)
+            )
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            retry_cap = 3600 if message.get("transport") == "suzent_peer" else 60
-            retry_delay = min(retry_cap, 2 ** int(message.get("attempts", 1)))
-            get_database().retry_agent_message(
-                message_id,
-                worker_id=self.worker_id,
-                error=str(exc),
-                retry_delay_seconds=retry_delay,
-            )
-            logger.error(
-                "Agent inbox delivery {} failed: {}\n{}",
-                message_id,
-                exc,
-                traceback.format_exc(),
-            )
+            for message in waiting:
+                self._release_for_retry(message, exc)
+            return
+        for message in waiting:
+            if not get_database().acknowledge_agent_message(
+                str(message["message_id"]), worker_id=self.worker_id
+            ):
+                logger.warning(
+                    "Agent inbox delivery {} completed after its lease changed",
+                    message["message_id"],
+                )
 
     async def _deliver(self, message: dict[str, Any]) -> None:
         """Dispatch a leased row through its configured transport."""
