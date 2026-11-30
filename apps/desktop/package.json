@@ -22,6 +22,7 @@
     "electron": "45.3.2",
     "electron-builder": "26.18.1",
     "playwright-core": "1.65.0",
+    "resedit": "1.7.2",
     "typescript": "5.9.3"
   },
   "homepage": "https://suzent.com",

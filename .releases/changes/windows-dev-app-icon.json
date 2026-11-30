@@ -1,0 +1,5 @@
+{
+  "products": {"desktop": "none"},
+  "summary": "Show the Suzent app icon when running the desktop development shell on Windows.",
+  "reason": "Only the local development launcher changes."
+}
