@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Read and edit code in the unified single-bar file viewer, compare changes, and preview Markdown, Mermaid, and HTML while typing.
 - Expand built-in external ACP agents with official registry catalog and SVG icons, unify Claude Code under the official adapter, add zero-wakeup on-disk state/auth inspection and seamless npm adapter installation, and streamline the External Agents settings tab.
 - Forking a conversation from a message now opens the new branch right away, with no confirmation dialog.
+- Hide empty task and background task sections in the chat sidebar overview.
 - Clicking an Inbox notification opens its thread directly, notifications gain Mark unread and one-shot hand-offs to Regent or a project, and expanded webhooks render structured summary cards with source links and a raw payload toggle.
 - Moving a Git install to the standard app now also removes the old desktop shortcut when the desktop folder has a non-English name, such as OneDrive\桌面.
 - After moving a Git install to the standard app, the app now opens only once the background service is ready, so it no longer starts a second backend beside it.
