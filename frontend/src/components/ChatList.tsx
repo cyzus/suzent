@@ -2017,12 +2017,12 @@ export const ChatList: React.FC<ChatListProps> = ({
                 the input keeps focus as the first keystroke turns searching on. */}
           {/* On Regent's queue both live in the icon row below; only an open search stays here. */}
           <div
-            className={`chat-list-actions order-0 border-t border-neutral-200 px-1.5 py-1 dark:border-zinc-700 ${regentConsole ? 'hidden' : ''}`}
+            className={`chat-list-actions order-0 flex items-center gap-1 border-t border-neutral-200 px-1.5 py-1 dark:border-zinc-700 ${regentConsole ? 'hidden' : ''}`}
           >
             <button
               type="button"
               onClick={openNewChat}
-              className={regentConsole ? 'hidden' : sidebarNavRowClass(false)}
+              className={`${sidebarNavRowClass(false)} min-w-0 flex-1`}
             >
               <PencilSquareIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span className="flex-1 truncate">{t('chatList.newChat')}</span>
@@ -2030,15 +2030,11 @@ export const ChatList: React.FC<ChatListProps> = ({
             <button
               type="button"
               onClick={() => onSearchOpenChange?.(true)}
-              className={regentConsole ? 'hidden' : sidebarNavRowClass(searchOpen)}
+              aria-label={t('chatList.search')}
+              title={mobile ? t('chatList.search') : `${t('chatList.search')} (Ctrl+K)`}
+              className={`${sidebarNavRowClass(searchOpen)} !w-auto shrink-0 justify-center`}
             >
               <MagnifyingGlassIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span className="flex-1 truncate">{t('chatList.search')}</span>
-              {!mobile && (
-                <kbd className="text-[10px] font-mono text-neutral-400 dark:text-neutral-500">
-                  Ctrl+K
-                </kbd>
-              )}
             </button>
           </div>
         </div>
