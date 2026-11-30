@@ -415,4 +415,12 @@
     <string name="remove_model_favorite">Remove favorite</string>
     <string name="model_catalog_error">Could not update models. Try again.</string>
     <string name="robot_play">Play with Suzent</string>
+    <string name="menu_copy">Copy</string>
+    <string name="menu_select">Select</string>
+    <string name="menu_edit">Edit</string>
+    <string name="menu_retry">Regenerate</string>
+    <string name="menu_share">Share</string>
+    <string name="menu_fork">Branch</string>
+    <string name="menu_sources">Sources</string>
+    <string name="message_select">Select text</string>
 </resources>
