@@ -1116,63 +1116,147 @@ struct ActivityContent: View {
 
 struct ApprovalCards: View {
     let model: MobileModel
+    private var canDecide: Bool { model.device?.permissions.approveTools == true }
     var body: some View {
-        VStack(spacing: 8) {
-            ForEach(model.pendingApprovals) { request in ApprovalCard(model: model, request: request) }
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(model.pendingApprovals) { request in ApprovalCard(model: model, request: request, canDecide: canDecide) }
+            if !canDecide {
+                Text("Approve on desktop, or pair again with tool approval access.").suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted)
+            } else if model.pendingApprovals.count > 1 {
+                Text("Choose for each pending tool to continue.").suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted)
+            }
         }
     }
 }
 
+/// One pending tool call: what it is, what it will run with, and the choices, laid out like the tool step it becomes.
 private struct ApprovalCard: View {
     let model: MobileModel
     let request: ApprovalRequest
+    let canDecide: Bool
     @State private var showAll = false
     @State private var choices = 0
     @State private var allowed = false
-    private var long: Bool { request.args.count > 160 || request.args.split(separator: "\n", omittingEmptySubsequences: false).count > 3 }
+    private var input: ToolInput? { toolPreview(name: request.toolName, args: request.args, output: "").input }
+    private var title: String {
+        let name = canonicalActivityTool(request.toolName).replacingOccurrences(of: "_", with: " ").trimmingCharacters(in: .whitespaces)
+        return name.isEmpty ? request.toolName : name.prefix(1).uppercased() + name.dropFirst()
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("Approval required").font(.headline).frame(maxWidth: .infinity, alignment: .leading)
-                .padding(12).foregroundStyle(.black).background(Color.suzentYellow)
-            VStack(alignment: .leading, spacing: 10) {
-                Text(request.toolName).font(.system(.headline, design: .monospaced))
-                Text("Via connected desktop").font(.caption).foregroundStyle(Color.suzentMuted)
-                Text(request.args).font(.system(.footnote, design: .monospaced)).textSelection(.enabled)
-                    .lineLimit(showAll ? nil : 3)
-                if long {
-                    Button(showAll ? String(localized: "Show less") : String(localized: "Show all")) { showAll.toggle() }
-                        .font(.caption.bold()).foregroundStyle(Color.suzentText).buttonStyle(.plain).frame(minHeight: 44)
+        let input = input
+        let main = input.map(\.main) ?? request.args.trimmingCharacters(in: .whitespacesAndNewlines)
+        let fields = input?.fields ?? []
+        let long = main.count > 160 || main.split(separator: "\n", omittingEmptySubsequences: false).count > 4 || fields.count > 3
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                Image("Tools/\(activityToolIcon(request.toolName))").resizable().renderingMode(.template).frame(width: 18, height: 18)
+                    .foregroundStyle(.black).frame(width: 28, height: 28)
+                    .background(Color.suzentYellow, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .accessibilityHidden(true)
+                Text(title).suzentFont(PresentationTokens.typeControl, weight: .semibold).lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            // Only the details scroll, in whatever height is left: the tool's name above and the choices below always stay in view.
+            ViewThatFits(in: .vertical) {
+                details(input)
+                ScrollView { details(input) }
+            }
+            if long || input != nil {
+                Button(showAll ? String(localized: "Show less") : String(localized: "Show all")) { showAll.toggle() }
+                    .font(.caption.bold()).foregroundStyle(Color.suzentText).buttonStyle(.plain).frame(minHeight: 32)
+            }
+            if !request.reason.isEmpty {
+                HStack(spacing: 8) {
+                    Rectangle().fill(Color.suzentYellow).frame(width: 3)
+                    Text(request.reason).suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted)
+                }.fixedSize(horizontal: false, vertical: true)
+            }
+            if canDecide && !request.actions.isEmpty {
+                // Allow sits last, under the thumb; choices with long ACP labels stack instead of squeezing.
+                let actions = request.actions.filter { $0.behavior != "allow" } + request.actions.filter { $0.behavior == "allow" }
+                if actions.count <= 2 && actions.allSatisfy({ ($0.label ?? "").count <= 16 }) {
+                    HStack(spacing: 8) { ForEach(actions) { choiceButton($0) } }
+                } else {
+                    VStack(spacing: 6) { ForEach(actions) { choiceButton($0) } }
                 }
-                if !request.reason.isEmpty { Text(request.reason).font(.footnote) }
-                if model.device?.permissions.approveTools == true && !request.actions.isEmpty {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 12) { choiceButtons }
-                        VStack(alignment: .leading, spacing: 12) { choiceButtons }
-                    }
-                    Text("Choose for each pending tool to continue.").font(.caption).foregroundStyle(Color.suzentMuted)
-                } else { Text("Approve on desktop, or pair again with tool approval access.").font(.footnote) }
-            }.padding(12)
-        }.background(Color.suzentSurface)
-            .clipShape(RoundedRectangle(cornerRadius: PresentationTokens.radiusCard, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: PresentationTokens.radiusCard, style: .continuous)
-                .stroke(Color.suzentOutline, lineWidth: PresentationTokens.borderWidth))
+            }
+        // Framed like the composer below it: a light line and soft corners, no offset shadow.
+        }.padding(12).background(Color.suzentSurface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.suzentLine, lineWidth: 1))
             .suzentFeedback(trigger: choices) { _, _ in allowed ? .success : .warning }
     }
 
-    private var choiceButtons: some View {
-        ForEach(request.actions) { action in
-            Button {
-                allowed = action.behavior == "allow"
-                choices += 1
-                Task { await model.chooseApproval(request, action: action) }
-            } label: {
-                HStack {
-                    if model.approvalChoices[request.id] == action.id { Image(systemName: "checkmark") }
-                    Text(action.label.flatMap { $0.isEmpty ? nil : $0 } ?? (action.behavior == "allow" ? String(localized: "Allow once") : String(localized: "Reject")))
+    @ViewBuilder private func details(_ input: ToolInput?) -> some View {
+        let main = input.map(\.main) ?? request.args.trimmingCharacters(in: .whitespacesAndNewlines)
+        let code = input?.code ?? true
+        let fields = input?.fields ?? []
+        VStack(alignment: .leading, spacing: 10) {
+            if !main.isEmpty {
+                if code {
+                    Text(main).suzentFont(PresentationTokens.typeMeta, design: .monospaced).textSelection(.enabled).lineLimit(showAll ? nil : 4)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(8)
+                        .background(Color.suzentText.opacity(0.05), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                } else {
+                    Text(main).suzentFont(PresentationTokens.typeLabel).textSelection(.enabled).lineLimit(showAll ? nil : 4)
                 }
-            }.buttonStyle(SuzentButtonStyle(prominent: action.behavior == "allow", compact: true)).disabled(model.approvalBusy)
+            }
+            ForEach(showAll ? fields : Array(fields.prefix(3)), id: \.self) { field in
+                HStack(alignment: .top, spacing: 10) {
+                    Text(field.label).foregroundStyle(Color.suzentMuted).lineLimit(1).frame(width: 84, alignment: .leading)
+                    Text(field.value).lineLimit(showAll ? nil : 2)
+                }.suzentFont(PresentationTokens.typeMeta)
+            }
+            if case .diff(let lines, let more)? = approvalChange(name: request.toolName, args: request.args) {
+                let shown = showAll ? lines : Array(lines.prefix(8))
+                ScrollView(.horizontal) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(shown.enumerated()), id: \.offset) { _, line in
+                            Text("\(String(line.kind)) \(line.text)").suzentFont(PresentationTokens.typeMeta, design: .monospaced)
+                                .foregroundStyle(line.kind == " " ? Color.suzentMuted : Color.suzentText)
+                                .padding(.horizontal, 8)
+                                .background(line.kind == "+" ? Color.green.opacity(0.14) : line.kind == "-" ? Color.suzentDanger.opacity(0.14) : .clear)
+                        }
+                        let hidden = lines.count - shown.count + more
+                        if hidden > 0 {
+                            Text(String(format: String(localized: "%d more"), hidden)).suzentFont(PresentationTokens.typeMeta)
+                                .foregroundStyle(Color.suzentMuted).padding(.horizontal, 8)
+                        }
+                    }.padding(.vertical, 6)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.suzentText.opacity(0.05), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            }
+            // The summary above trims long values; everything being authorised stays one tap away, untrimmed.
+            if showAll && input != nil {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(String(localized: "Input").uppercased()).font(.system(size: 10, weight: .semibold)).foregroundStyle(Color.suzentMuted)
+                    Text(request.args).suzentFont(PresentationTokens.typeMeta, design: .monospaced).textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(8)
+                        .background(Color.suzentText.opacity(0.05), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                }
+            }
         }
+    }
+
+    private func choiceButton(_ action: ApprovalAction) -> some View {
+        Button {
+            allowed = action.behavior == "allow"
+            choices += 1
+            Task { await model.chooseApproval(request, action: action) }
+        } label: {
+            let allow = action.behavior == "allow"
+            HStack(spacing: 6) {
+                if model.approvalChoices[request.id] == action.id { Image(systemName: "checkmark").font(.footnote.bold()) }
+                Text(action.label.flatMap { $0.isEmpty ? nil : $0 } ?? (allow ? String(localized: "Allow once") : String(localized: "Reject")))
+                    .lineLimit(2)
+            }.suzentFont(PresentationTokens.typeControl, weight: .semibold)
+                .foregroundStyle(allow ? Color.white : Color.suzentText)
+                .padding(.horizontal, 12).padding(.vertical, 8).frame(maxWidth: .infinity, minHeight: 40)
+                .background(allow ? Color(presentation: PresentationTokens.blue) : Color.suzentSurface,
+                            in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(allow ? Color.clear : Color.suzentLine, lineWidth: 1))
+                .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        }.buttonStyle(.plain).opacity(model.approvalBusy ? PresentationTokens.disabledAlpha : 1).disabled(model.approvalBusy)
     }
 }
 

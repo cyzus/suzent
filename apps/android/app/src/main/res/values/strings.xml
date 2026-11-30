@@ -74,7 +74,6 @@
     <string name="activity_running">Running</string>
     <string name="approval_required">Approval required</string>
     <string name="approve_tools">Approve tool requests</string>
-    <string name="approval_backend">Via connected desktop</string>
     <string name="allow_once">Allow once</string>
     <string name="reject_tool">Reject</string>
     <string name="approval_batch">Choose for each pending tool to continue.</string>
