@@ -369,6 +369,7 @@
     ".releases/changes/sidebar-resize-settle.json",
     ".releases/changes/sidebar-subagent-tree.json",
     ".releases/changes/sidebar-unread-only.json",
+    ".releases/changes/sidebar-unread-update-loop.json",
     ".releases/changes/silent-auto-update.json",
     ".releases/changes/simplify-settings-ui.json",
     ".releases/changes/single-source-installer-ux.json",
