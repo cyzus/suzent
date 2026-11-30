@@ -1,0 +1,1 @@
+{"products": {"desktop": "patch", "mobile": "minor"}, "summary": "Inbox events on the phone read like the desktop's: status badges, branch and author, commits, the message text and an Open on GitHub link, with the raw payload behind a toggle."}
