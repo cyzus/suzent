@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Sidebar projects stay in alphabetical order with live status marks on collapsed project headers, live auto-title and prompt updates, and accurate background unread counts.
 - The sidebar puts New chat and Search on one row, with Search as an icon button.
 - Keep expanded subagent sessions grouped beneath their parent chat in the sidebar with single-line inline toggles and tree-elbow connectors.
+- Calm redundant drop shadows and nested borders across desktop settings, toolbars, selects, and panels while preserving neo-brutalist shell and primary-action accents.
 - Prefer the active chat model in visual analysis via pydantic-ai and inherit canonical capabilities for unregistered third-party relay models.
 - A voice call that never sends anything to Suzent no longer leaves an empty chat in the chat list.
 - The web UI now uses the desktop app's layout: one sidebar whose chat list switches to the settings list, with the connected host shown under the sidebar and troubleshooting pages that still open when the host is down.
