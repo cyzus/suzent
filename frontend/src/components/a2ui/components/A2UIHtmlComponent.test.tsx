@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { buildHtmlDocument } from '../../../lib/a2uiHtml';
 import { A2UIHtmlComponent } from './A2UIHtmlComponent';
 
 const state = vi.hoisted(() => ({
@@ -58,5 +59,84 @@ describe('HTML iframe resize messages', () => {
   it('leaves explicit heights under the application’s control', () => {
     mount(600)(5766);
     expect(state.setHeight).not.toHaveBeenCalled();
+  });
+
+  it('defaults root backgrounds to transparent and blends plain white page wrappers into the host canvas', () => {
+    const autoDoc = buildHtmlDocument('<body style="background:#fff"><p>Hi</p></body>', true);
+    const fixedDoc = buildHtmlDocument('<body style="background:#fff"><p>Hi</p></body>', false);
+    expect(autoDoc).toContain('html, body { background: transparent; }');
+    expect(autoDoc).toContain('isPlainLightPaper');
+    expect(autoDoc).toContain('SCRIPT|STYLE|LINK|META|TEMPLATE|NOSCRIPT');
+    expect(fixedDoc).toContain('html, body { background: transparent; }');
+    expect(fixedDoc).toContain('isPlainLightPaper');
+
+    // Execute the injected blend IIFE against a simulated HTML5 body whose
+    // children include trailing STYLE/SCRIPT nodes alongside a single wrapper div.
+    const setProperty = vi.fn();
+    const cardSetProperty = vi.fn();
+    const wrapper = {
+      tagName: 'DIV',
+      hidden: false,
+      hasAttribute: () => false,
+      style: { setProperty },
+      _cs: {
+        backgroundImage: 'none',
+        backgroundColor: 'rgb(255, 255, 255)',
+        borderTopWidth: '0px',
+        borderRightWidth: '0px',
+        borderBottomWidth: '0px',
+        borderLeftWidth: '0px',
+        boxShadow: 'none',
+        borderTopLeftRadius: '0px',
+      },
+    };
+    const trailingScript = {
+      tagName: 'SCRIPT',
+      hidden: false,
+      hasAttribute: () => false,
+      style: { setProperty: cardSetProperty },
+    };
+    const docEl = {
+      hasAttribute: () => false,
+      style: { setProperty: vi.fn() },
+      _cs: { backgroundImage: 'none', backgroundColor: 'rgba(0, 0, 0, 0)' },
+    };
+    const body = {
+      hasAttribute: () => false,
+      children: [wrapper, { tagName: 'STYLE', hidden: false }, trailingScript],
+      style: { setProperty: vi.fn() },
+      _cs: { backgroundImage: 'none', backgroundColor: 'rgb(250, 250, 250)' },
+    };
+    const scriptMatch = fixedDoc.match(/<script>\n([\s\S]*?)\n<\/script>$/);
+    expect(scriptMatch).not.toBeNull();
+    const runBlend = new Function('window', 'document', 'getComputedStyle', scriptMatch![1]);
+    runBlend(
+      { addEventListener: vi.fn() },
+      { documentElement: docEl, body },
+      (el: { _cs: Record<string, string> }) => el._cs
+    );
+    expect(body.style.setProperty).toHaveBeenCalledWith(
+      'background-color',
+      'transparent',
+      'important'
+    );
+    expect(setProperty).toHaveBeenCalledWith('background-color', 'transparent', 'important');
+    expect(cardSetProperty).not.toHaveBeenCalled();
+
+    // Explicit opt-in via data-keep-bg preserves even plain #ffffff backgrounds.
+    const preservedBodySet = vi.fn();
+    runBlend(
+      { addEventListener: vi.fn() },
+      {
+        documentElement: docEl,
+        body: {
+          ...body,
+          hasAttribute: (k: string) => k === 'data-keep-bg',
+          style: { setProperty: preservedBodySet },
+        },
+      },
+      (el: { _cs: Record<string, string> }) => el._cs
+    );
+    expect(preservedBodySet).not.toHaveBeenCalled();
   });
 });
