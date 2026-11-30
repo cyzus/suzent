@@ -122,6 +122,7 @@ export function BrowserExtensionSetup(): React.ReactElement {
                 <BrutalButton
                   key={kind}
                   variant={kind === 'chrome' ? 'primary' : 'default'}
+                  surface="flat"
                   disabled={busy}
                   onClick={() => void action(kind)}
                 >
@@ -178,11 +179,21 @@ export function BrowserExtensionSetup(): React.ReactElement {
             />
           )}
           <div className="flex flex-wrap gap-2">
-            <BrutalButton size="sm" disabled={busy} onClick={() => void action('download')}>
+            <BrutalButton
+              size="sm"
+              surface="flat"
+              disabled={busy}
+              onClick={() => void action('download')}
+            >
               {t('settings.browser.extensionDownload')}
             </BrutalButton>
             {!connected && (
-              <BrutalButton size="sm" disabled={busy} onClick={() => void action('revoke')}>
+              <BrutalButton
+                size="sm"
+                surface="flat"
+                disabled={busy}
+                onClick={() => void action('revoke')}
+              >
                 {t('settings.browser.extensionRevoke')}
               </BrutalButton>
             )}

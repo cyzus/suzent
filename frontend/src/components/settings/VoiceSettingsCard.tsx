@@ -269,6 +269,7 @@ export function VoiceSettingsCard({
                 {models.length > 0 && (
                   <BrutalButton
                     size="xs"
+                    surface="flat"
                     onClick={() => {
                       setModels([]);
                       update({ voice: '' });

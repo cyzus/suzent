@@ -4,13 +4,14 @@ import { describe, expect, it } from 'vitest';
 import { BrutalButton, BrutalIconButton } from './BrutalButton';
 
 describe('BrutalButton', () => {
-  it('supports L0 flat toolbar buttons without hard drop shadows', () => {
+  it('supports L0 flat toolbar buttons with consistent 2px black borders and no drop shadow', () => {
     const html = renderToStaticMarkup(
       <BrutalButton surface="flat" size="xs" isActive>
         Edit
       </BrutalButton>
     );
 
+    expect(html).toContain('border-2 border-brutal-black');
     expect(html).toContain('shadow-none');
     expect(html).not.toContain('brutal-btn');
   });
@@ -37,5 +38,17 @@ describe('BrutalIconButton', () => {
     expect(html).toContain('shadow-none');
     expect(html).not.toContain('brutal-btn');
     expect(html).not.toContain('border-brutal-black');
+  });
+
+  it('keeps explicit variant overrides on BrutalIconButton borderless and shadowless at L0 flat elevation', () => {
+    const html = renderToStaticMarkup(
+      <BrutalIconButton label="Close" variant="light">
+        <span>×</span>
+      </BrutalIconButton>
+    );
+
+    expect(html).toContain('shadow-none');
+    expect(html).toContain('!border-transparent');
+    expect(html).not.toContain('brutal-btn');
   });
 });

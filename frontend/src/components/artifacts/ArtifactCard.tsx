@@ -85,7 +85,7 @@ export const ArtifactCover: React.FC<CoverProps> = ({ kind, name, src }) => {
             className="h-full w-full bg-black object-cover"
           />
         )}
-        <span className="absolute inset-0 m-auto flex h-11 w-11 items-center justify-center border-2 border-brutal-black bg-white text-brutal-black shadow-brutal-sm transition-transform group-hover:scale-110">
+        <span className="absolute inset-0 m-auto flex h-11 w-11 items-center justify-center border-2 border-brutal-black bg-white text-brutal-black transition-transform group-hover:scale-110">
           <PlayIcon className="ml-0.5 h-5 w-5 stroke-[2.5]" />
         </span>
       </div>
@@ -121,7 +121,7 @@ export const ArtifactCover: React.FC<CoverProps> = ({ kind, name, src }) => {
           />
         ))}
       </div>
-      <span className="relative border-2 border-brutal-black bg-white px-2.5 py-1 font-brutal text-lg uppercase tracking-tight text-brutal-black shadow-brutal-sm">
+      <span className="relative border-2 border-brutal-black bg-white px-2.5 py-1 font-brutal text-lg uppercase tracking-tight text-brutal-black">
         {ext ? `.${ext}` : 'FILE'}
       </span>
     </div>

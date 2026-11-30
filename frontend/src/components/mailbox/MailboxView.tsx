@@ -837,7 +837,7 @@ export function MailboxView({
     <div className="mx-auto h-full w-full max-w-5xl space-y-5 overflow-y-auto px-4 py-8 scrollbar-thin md:px-8">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div className="flex items-center gap-3">
-          <span className="flex h-11 w-11 shrink-0 items-center justify-center border-2 border-brutal-black bg-brutal-yellow shadow-brutal-sm">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center border-2 border-brutal-black bg-brutal-yellow">
             <InboxStackIcon className="h-6 w-6 stroke-2 text-brutal-black" />
           </span>
           <div>
@@ -912,12 +912,12 @@ export function MailboxView({
         ]}
         value={activeTab}
         onChange={setActiveTab}
-        containerClassName="border-2 border-brutal-black bg-white dark:bg-zinc-800 shadow-brutal-sm"
+        containerClassName="border-2 border-brutal-black bg-white dark:bg-zinc-800"
         tabClassName="flex-1 gap-1.5 px-3 py-2 text-xs font-semibold"
       />
 
       {activeTab === 'inbox' && (
-        <section className="border-2 border-brutal-black bg-white shadow-brutal-sm dark:bg-zinc-800">
+        <section className="border-2 border-brutal-black bg-white dark:bg-zinc-800">
           <header className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-brutal-black bg-neutral-100 px-3.5 py-2 dark:bg-zinc-900">
             <h3 className="font-brutal text-xs uppercase tracking-tight">
               {t('mailboxView.messages')}
@@ -1108,7 +1108,7 @@ export function MailboxView({
       )}
 
       {activeTab === 'rules' && (
-        <section className="border-2 border-brutal-black bg-white shadow-brutal-sm dark:bg-zinc-800">
+        <section className="border-2 border-brutal-black bg-white dark:bg-zinc-800">
           <header className="flex items-center justify-between border-b-2 border-brutal-black bg-neutral-100 px-3.5 py-2 dark:bg-zinc-900">
             <h3 className="font-brutal text-xs uppercase tracking-tight">Routing Rules</h3>
             <span className="font-mono text-[10px] text-neutral-500">{rules.length}</span>
@@ -1205,7 +1205,7 @@ export function MailboxView({
       )}
 
       {activeTab === 'schedules' && (
-        <section className="border-2 border-brutal-black bg-white shadow-brutal-sm dark:bg-zinc-800">
+        <section className="border-2 border-brutal-black bg-white dark:bg-zinc-800">
           <header className="flex items-center justify-between border-b-2 border-brutal-black bg-neutral-100 px-3.5 py-2 dark:bg-zinc-900">
             <h3 className="font-brutal text-xs uppercase tracking-tight">Scheduled Chats</h3>
             <span className="font-mono text-[10px] text-neutral-500">{totalScheduledChats}</span>

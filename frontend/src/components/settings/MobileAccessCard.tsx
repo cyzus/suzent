@@ -189,7 +189,11 @@ function ApprovePhone({
         >
           {t('mobileAccess.approve')}
         </BrutalButton>
-        <BrutalButton disabled={busy} onClick={() => decide(device.pairing_id, null)}>
+        <BrutalButton
+          surface="flat"
+          disabled={busy}
+          onClick={() => decide(device.pairing_id, null)}
+        >
           {t('mobileAccess.deny')}
         </BrutalButton>
       </div>
@@ -391,7 +395,7 @@ export function MobileAccessCard({
                 </li>
               ))}
             </ol>
-            <details className="border-2 border-brutal-black p-3 dark:border-white/15">
+            <details className="border-2 border-brutal-black p-3 dark:border-zinc-600">
               <summary className="cursor-pointer text-sm font-bold">
                 {t('mobileAccess.accessSettings')}
               </summary>
@@ -404,7 +408,7 @@ export function MobileAccessCard({
                 />
               </div>
             </details>
-            <details className="border-2 border-brutal-black p-3 dark:border-white/15">
+            <details className="border-2 border-brutal-black p-3 dark:border-zinc-600">
               <summary className="cursor-pointer text-sm font-bold">
                 {t('mobileAccess.networkSettings')}
               </summary>
@@ -452,7 +456,11 @@ export function MobileAccessCard({
                   >
                     {t('mobileAccess.approve')}
                   </BrutalButton>
-                  <BrutalButton disabled={busy} onClick={() => decide(scanned.pairing_id, null)}>
+                  <BrutalButton
+                    surface="flat"
+                    disabled={busy}
+                    onClick={() => decide(scanned.pairing_id, null)}
+                  >
                     {t('mobileAccess.deny')}
                   </BrutalButton>
                 </div>
@@ -576,6 +584,7 @@ export function MobileAccessCard({
                       </BrutalButton>
                       <BrutalButton
                         size="xs"
+                        surface="flat"
                         type="button"
                         disabled={busy}
                         onClick={() => setRenaming(null)}
@@ -667,7 +676,12 @@ export function MobileAccessCard({
                     }
                   />
                   <div className="flex justify-end gap-2">
-                    <BrutalButton size="xs" disabled={busy} onClick={() => setEditing(null)}>
+                    <BrutalButton
+                      size="xs"
+                      surface="flat"
+                      disabled={busy}
+                      onClick={() => setEditing(null)}
+                    >
                       {t('mobileAccess.cancelEdit')}
                     </BrutalButton>
                     <BrutalButton

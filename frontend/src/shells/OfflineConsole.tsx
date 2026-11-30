@@ -82,7 +82,7 @@ export function OfflineConsole({ category }: { category: SettingsCategory }): Re
         </div>
         <HostStatus />
       </nav>
-      <div className="flex min-w-0 flex-1 flex-col overflow-hidden bg-dot-pattern">
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden bg-white dark:bg-zinc-900">
         <ConsolePage wide={category === 'usage'}>{Page ? <Page /> : null}</ConsolePage>
       </div>
     </div>

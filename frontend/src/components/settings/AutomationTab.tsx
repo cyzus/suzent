@@ -352,7 +352,7 @@ export function AutomationTab({ models, tools = [] }: AutomationTabProps): React
       <SettingsHeader title={t('settings.automation.title')} />
 
       {/* Compact status strip: this is a summary, not a full settings section. */}
-      <div className="flex items-center gap-3 border-2 border-brutal-black bg-white p-3 shadow-brutal-sm dark:bg-zinc-800 dark:text-white">
+      <div className="flex items-center gap-3 border-2 border-brutal-black bg-white p-3 dark:bg-zinc-800 dark:text-white">
         <div
           className={`flex h-9 w-9 shrink-0 items-center justify-center border-2 border-brutal-black ${status?.scheduler_running ? 'bg-brutal-green' : 'bg-neutral-300'}`}
         >

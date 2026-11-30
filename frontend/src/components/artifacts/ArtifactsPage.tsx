@@ -266,7 +266,7 @@ export const ArtifactsPage: React.FC<ArtifactsPageProps> = ({ onOpenChat }) => {
         type="button"
         aria-pressed={selected}
         onClick={() => setProjectId(id)}
-        className={`flex max-w-[16rem] shrink-0 items-center gap-2 border-2 border-brutal-black px-2.5 py-1 text-xs transition-[transform,box-shadow,background-color] duration-150 ${selected ? 'bg-brutal-yellow font-bold text-brutal-black shadow-brutal-sm' : 'bg-white text-neutral-700 hover:-translate-y-px hover:bg-neutral-100 dark:bg-zinc-800 dark:text-neutral-300 dark:hover:bg-zinc-700'}`}
+        className={`flex max-w-[16rem] shrink-0 items-center gap-2 border-2 border-brutal-black px-2.5 py-1 text-xs transition-colors duration-150 ${selected ? 'bg-brutal-yellow font-bold text-brutal-black' : 'bg-white text-neutral-700 hover:bg-neutral-100 dark:bg-zinc-800 dark:text-neutral-300 dark:hover:bg-zinc-700'}`}
       >
         <span className="min-w-0 truncate">{label}</span>
         <span
@@ -290,7 +290,7 @@ export const ArtifactsPage: React.FC<ArtifactsPageProps> = ({ onOpenChat }) => {
     <div className="h-full w-full overflow-y-auto scrollbar-thin px-4 md:px-8 py-8 space-y-6 max-w-7xl mx-auto">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div className="flex items-center gap-3">
-          <span className="flex h-11 w-11 shrink-0 items-center justify-center border-2 border-brutal-black bg-brutal-yellow shadow-brutal-sm">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center border-2 border-brutal-black bg-brutal-yellow">
             <RectangleStackIcon className="h-6 w-6 stroke-2 text-brutal-black" />
           </span>
           <div>
@@ -317,13 +317,13 @@ export const ArtifactsPage: React.FC<ArtifactsPageProps> = ({ onOpenChat }) => {
               }}
               placeholder={t('artifactsPage.search')}
               aria-label={t('artifactsPage.search')}
-              className="w-full border-2 border-brutal-black bg-white py-1.5 pl-8 pr-2 font-mono text-xs shadow-brutal-sm focus:outline-none focus:ring-2 focus:ring-brutal-yellow dark:bg-zinc-900 sm:w-64"
+              className="w-full border-2 border-brutal-black bg-white py-1.5 pl-8 pr-2 font-mono text-xs focus:outline-none focus:ring-2 focus:ring-brutal-yellow dark:bg-zinc-900 sm:w-64"
             />
           </div>
           <div
             role="group"
             aria-label={t('artifactsPage.view')}
-            className="flex shrink-0 border-2 border-brutal-black bg-white shadow-brutal-sm dark:bg-zinc-800"
+            className="flex shrink-0 border-2 border-brutal-black bg-white dark:bg-zinc-800"
           >
             {(['grid', 'list'] as const).map((mode) => {
               const Icon = mode === 'grid' ? Squares2X2Icon : ListBulletIcon;
@@ -358,12 +358,12 @@ export const ArtifactsPage: React.FC<ArtifactsPageProps> = ({ onOpenChat }) => {
         }))}
         value={kind}
         onChange={setKind}
-        containerClassName="border-3 border-brutal-black bg-white dark:bg-zinc-800 shadow-brutal-sm"
+        containerClassName="border-2 border-brutal-black bg-white dark:bg-zinc-800"
         tabClassName="flex-1 gap-1.5 px-2 py-2.5 font-bold text-[11px] md:text-sm"
       />
 
       {error ? (
-        <div className="border-2 border-brutal-red bg-white p-4 font-mono text-sm text-brutal-red shadow-brutal-sm dark:bg-zinc-800">
+        <div className="border-2 border-brutal-red bg-white p-4 font-mono text-sm text-brutal-red dark:bg-zinc-800">
           {error}
         </div>
       ) : (
@@ -393,7 +393,7 @@ export const ArtifactsPage: React.FC<ArtifactsPageProps> = ({ onOpenChat }) => {
           <div className="min-w-0 space-y-8">
             {loaded && visible.length === 0 && (
               <div className="flex flex-col items-center border-2 border-dashed border-neutral-400 px-6 py-16 text-center dark:border-zinc-600">
-                <span className="mb-4 flex h-14 w-14 items-center justify-center border-2 border-brutal-black bg-white shadow-brutal-sm dark:bg-zinc-800">
+                <span className="mb-4 flex h-14 w-14 items-center justify-center border-2 border-brutal-black bg-white dark:bg-zinc-800">
                   <RectangleStackIcon className="h-7 w-7 stroke-2" />
                 </span>
                 <p className="font-brutal text-lg uppercase tracking-tight">
@@ -412,8 +412,8 @@ export const ArtifactsPage: React.FC<ArtifactsPageProps> = ({ onOpenChat }) => {
                 {!projectId && (
                   <div className="flex items-center gap-3">
                     <h3 className="font-brutal text-sm uppercase tracking-tight">{section.name}</h3>
-                    <span className="h-0.5 flex-1 bg-brutal-black dark:bg-zinc-600" />
-                    <span className="border-2 border-brutal-black bg-white px-1.5 font-mono text-[10px] dark:bg-zinc-800">
+                    <span className="h-px flex-1 bg-neutral-200 dark:bg-zinc-800" />
+                    <span className="bg-neutral-100 px-1.5 py-0.5 font-mono text-[10px] text-neutral-600 dark:bg-zinc-800 dark:text-zinc-300">
                       {section.items.length}
                     </span>
                   </div>
@@ -423,7 +423,7 @@ export const ArtifactsPage: React.FC<ArtifactsPageProps> = ({ onOpenChat }) => {
                     {section.items.map(card)}
                   </div>
                 ) : (
-                  <ul className="divide-y-2 divide-neutral-200 border-2 border-brutal-black bg-white shadow-brutal-sm dark:divide-zinc-700 dark:bg-zinc-800">
+                  <ul className="divide-y divide-neutral-200 border-y border-neutral-200 bg-white dark:divide-zinc-800 dark:border-zinc-800 dark:bg-zinc-900">
                     {section.items.map(row)}
                   </ul>
                 )}

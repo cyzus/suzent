@@ -495,7 +495,9 @@ export function Onboarding({
             onChatGPTAuthChanged={() => setManualChecks({})}
           />
           <div className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-neutral-200 pt-5 dark:border-zinc-700">
-            <BrutalButton onClick={() => setScreen('pick')}>{t('onboarding.back')}</BrutalButton>
+            <BrutalButton surface="flat" onClick={() => setScreen('pick')}>
+              {t('onboarding.back')}
+            </BrutalButton>
             <span className="text-xs text-neutral-500 dark:text-neutral-400" role="status">
               {t(
                 !available.length
@@ -545,7 +547,7 @@ export function Onboarding({
             </p>
           </div>
           <div className="mt-8 flex flex-wrap justify-between gap-3 border-t border-neutral-200 pt-5 dark:border-zinc-700">
-            <BrutalButton onClick={() => setScreen('pick')}>
+            <BrutalButton surface="flat" onClick={() => setScreen('pick')}>
               {t('onboarding.changeService')}
             </BrutalButton>
             <BrutalButton
@@ -708,7 +710,7 @@ function ConnectForm({
       <ConnectStatus progress={progress} failure={failure} name={name} />
 
       <div className="flex flex-wrap justify-between gap-3 border-t border-neutral-200 pt-5 dark:border-zinc-700">
-        <BrutalButton onClick={onBack} disabled={busy}>
+        <BrutalButton surface="flat" onClick={onBack} disabled={busy}>
           {t('onboarding.changeService')}
         </BrutalButton>
         <div className="flex flex-wrap gap-2">
@@ -815,7 +817,7 @@ function ChatGPTSignIn({
         </p>
       )}
       <div className="flex flex-wrap justify-between gap-3 border-t border-neutral-200 pt-5 dark:border-zinc-700">
-        <BrutalButton onClick={onBack} disabled={busy}>
+        <BrutalButton surface="flat" onClick={onBack} disabled={busy}>
           {t('onboarding.changeService')}
         </BrutalButton>
         {signedIn ? (
