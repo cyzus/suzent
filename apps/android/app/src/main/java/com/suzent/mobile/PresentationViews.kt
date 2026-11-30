@@ -1189,13 +1189,14 @@ private fun ApprovalCard(model: MobileModel, request: ApprovalRequest, canDecide
     val input = remember(request.toolName, request.args) { toolPreview(request.toolName, request.args, "").input }
     var showAll by remember { mutableStateOf(false) }
     var overflowing by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(PresentationTokens.radiusCard.dp)
+    // Framed like the composer below it: a light line and soft corners, no offset shadow.
+    val shape = RoundedCornerShape(8.dp)
     val chosen = model.approvalChoices[request.id]
     Column(Modifier.fillMaxWidth().clip(shape).background(MaterialTheme.colorScheme.surface)
-        .border(PresentationTokens.borderWidth.dp, MaterialTheme.colorScheme.outline, shape).padding(12.dp),
+        .border(1.dp, suzentLine, shape).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(Modifier.size(28.dp).background(suzentYellow(), RoundedCornerShape(PresentationTokens.radiusControl.dp)), contentAlignment = androidx.compose.ui.Alignment.Center) {
+            Box(Modifier.size(28.dp).background(suzentYellow(), RoundedCornerShape(6.dp)), contentAlignment = androidx.compose.ui.Alignment.Center) {
                 ToolIconImage(request.toolName, Color.Black)
             }
             Text(approvalToolTitle(request.toolName), fontWeight = FontWeight.SemiBold, fontSize = PresentationTokens.typeControl.sp,
@@ -1233,11 +1234,20 @@ private fun ApprovalCard(model: MobileModel, request: ApprovalRequest, canDecide
             val row = actions.size <= 2 && actions.all { it.label.length <= 16 }
             val button: @Composable (ApprovalAction, Modifier) -> Unit = { action, modifier ->
                 val allow = action.behavior == "allow"
-                Box(modifier) {
-                    SuzentAction(action.label.ifBlank { stringResource(if (allow) R.string.allow_once else R.string.reject_tool) }, {
+                val buttonShape = RoundedCornerShape(8.dp)
+                val ink = if (allow) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                Row(modifier.heightIn(min = 40.dp).clip(buttonShape)
+                    .background(if (allow) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface)
+                    .then(if (allow) Modifier else Modifier.border(1.dp, suzentLine, buttonShape))
+                    .alpha(if (model.approvalBusy) DisabledAlpha else 1f)
+                    .clickable(enabled = !model.approvalBusy, role = androidx.compose.ui.semantics.Role.Button) {
                         view.suzentHaptic(if (allow) SuzentHaptic.Confirm else SuzentHaptic.Reject)
                         model.chooseApproval(request, action)
-                    }, prominent = allow, enabled = !model.approvalBusy, leadingIcon = if (chosen == action.id) R.drawable.ic_message_check else null)
+                    }.padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.Center, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    if (chosen == action.id) Icon(painterResource(R.drawable.ic_message_check), null, Modifier.padding(end = 6.dp).size(16.dp), tint = ink)
+                    Text(action.label.ifBlank { stringResource(if (allow) R.string.allow_once else R.string.reject_tool) },
+                        color = ink, fontSize = PresentationTokens.typeControl.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
             if (row) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { actions.forEach { button(it, Modifier.weight(1f)) } }

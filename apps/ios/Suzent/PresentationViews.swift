@@ -1153,7 +1153,7 @@ private struct ApprovalCard: View {
             HStack(spacing: 10) {
                 Image("Tools/\(activityToolIcon(request.toolName))").resizable().renderingMode(.template).frame(width: 18, height: 18)
                     .foregroundStyle(.black).frame(width: 28, height: 28)
-                    .background(Color.suzentYellow, in: RoundedRectangle(cornerRadius: PresentationTokens.radiusControl, style: .continuous))
+                    .background(Color.suzentYellow, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                     .accessibilityHidden(true)
                 Text(title).suzentFont(PresentationTokens.typeControl, weight: .semibold).lineLimit(1)
                 Spacer(minLength: 0)
@@ -1192,10 +1192,9 @@ private struct ApprovalCard: View {
                     VStack(spacing: 6) { ForEach(actions) { choiceButton($0) } }
                 }
             }
-        }.padding(12).background(Color.suzentSurface)
-            .clipShape(RoundedRectangle(cornerRadius: PresentationTokens.radiusCard, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: PresentationTokens.radiusCard, style: .continuous)
-                .stroke(Color.suzentOutline, lineWidth: PresentationTokens.borderWidth))
+        // Framed like the composer below it: a light line and soft corners, no offset shadow.
+        }.padding(12).background(Color.suzentSurface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.suzentLine, lineWidth: 1))
             .suzentFeedback(trigger: choices) { _, _ in allowed ? .success : .warning }
     }
 
@@ -1205,11 +1204,19 @@ private struct ApprovalCard: View {
             choices += 1
             Task { await model.chooseApproval(request, action: action) }
         } label: {
-            HStack {
-                if model.approvalChoices[request.id] == action.id { Image(systemName: "checkmark") }
-                Text(action.label.flatMap { $0.isEmpty ? nil : $0 } ?? (action.behavior == "allow" ? String(localized: "Allow once") : String(localized: "Reject")))
-            }
-        }.buttonStyle(SuzentButtonStyle(prominent: action.behavior == "allow")).disabled(model.approvalBusy)
+            let allow = action.behavior == "allow"
+            HStack(spacing: 6) {
+                if model.approvalChoices[request.id] == action.id { Image(systemName: "checkmark").font(.footnote.bold()) }
+                Text(action.label.flatMap { $0.isEmpty ? nil : $0 } ?? (allow ? String(localized: "Allow once") : String(localized: "Reject")))
+                    .lineLimit(2)
+            }.suzentFont(PresentationTokens.typeControl, weight: .semibold)
+                .foregroundStyle(allow ? Color.white : Color.suzentText)
+                .padding(.horizontal, 12).padding(.vertical, 8).frame(maxWidth: .infinity, minHeight: 40)
+                .background(allow ? Color(presentation: PresentationTokens.blue) : Color.suzentSurface,
+                            in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(allow ? Color.clear : Color.suzentLine, lineWidth: 1))
+                .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        }.buttonStyle(.plain).opacity(model.approvalBusy ? PresentationTokens.disabledAlpha : 1).disabled(model.approvalBusy)
     }
 }
 
