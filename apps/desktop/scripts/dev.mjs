@@ -4,12 +4,14 @@ import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { windowsDevElectron } from './windows-dev-electron.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const appDir = path.resolve(here, '..');
 const frontendDir = path.resolve(appDir, '../../frontend');
 const devUrl = process.env.SUZENT_DEV_URL || 'http://127.0.0.1:18080';
-const electron = createRequire(import.meta.url)('electron');
+const runtime = createRequire(import.meta.url)('electron');
+const electron = process.platform === 'win32' ? windowsDevElectron(runtime, appDir) : runtime;
 
 async function reachable(url) {
   try {
