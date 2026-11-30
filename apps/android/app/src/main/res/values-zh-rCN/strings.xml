@@ -421,4 +421,22 @@
     <string name="menu_fork">分支</string>
     <string name="menu_sources">来源</string>
     <string name="message_select">选择文字</string>
+    <string name="mailbox_more_commits">另有 %1$d 个提交</string>
+    <string name="mailbox_expand_body">展开全文</string>
+    <string name="mailbox_collapse_body">收起</string>
+    <string name="mailbox_open_github">在 GitHub 查看</string>
+    <string name="mailbox_open_external">打开原链接</string>
+    <string name="mailbox_raw_payload">原始数据</string>
+    <string name="mailbox_structured_view">收起原始数据</string>
+    <string name="mailbox_copy">复制</string>
+    <string name="mailbox_field_actor">触发者</string>
+    <string name="mailbox_field_branch">分支</string>
+    <string name="mailbox_field_commit">提交</string>
+    <string name="mailbox_field_workflow">检查项</string>
+    <string name="mailbox_field_repo">仓库</string>
+    <string name="mailbox_field_assignees">负责人</string>
+    <string name="mailbox_field_events">监听事件</string>
+    <string name="mailbox_field_from">发件人</string>
+    <string name="mailbox_field_account">接收邮箱</string>
+    <string name="mailbox_field_date">时间</string>
 </resources>

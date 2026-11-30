@@ -439,7 +439,7 @@ private struct FlowChips: View {
     }
 }
 
-private struct WrapLayout: Layout {
+struct WrapLayout: Layout {
     let spacing: CGFloat
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
