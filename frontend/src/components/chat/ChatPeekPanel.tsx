@@ -67,7 +67,7 @@ export const ChatPeekPanel: React.FC<ChatPeekPanelProps> = ({
       ref={panelRef}
       data-testid="chat-peek-panel"
       aria-label={label}
-      className="chat-peek-panel relative flex h-full min-h-0 shrink-0 flex-col border-l-3 border-brutal-black bg-neutral-50 dark:bg-zinc-900"
+      className="chat-peek-panel absolute inset-y-0 right-0 z-30 max-w-full md:relative md:inset-auto md:z-auto flex h-full min-h-0 shrink-0 flex-col border-l-3 border-brutal-black bg-neutral-50 dark:bg-zinc-900"
       style={{ width: shownWidth }}
     >
       <PanelResizeHandle
@@ -85,7 +85,7 @@ export const ChatPeekPanel: React.FC<ChatPeekPanelProps> = ({
             chatId={chatId}
             title={label}
             projectName={projectName}
-            onBackToRegent={onClose}
+            onBackToRegent={chatId.startsWith('subagent-') ? undefined : onClose}
           />
           {running && (
             <span

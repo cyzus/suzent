@@ -10,7 +10,7 @@ import { useI18n } from '../../i18n';
 interface BackgroundTaskListProps {
   tasks: BackgroundTaskSummary[];
   loading: boolean;
-  onSelect: (taskId: string) => void;
+  onSelect: (taskId: string, chatId: string) => void;
 }
 
 function formatDuration(
@@ -78,7 +78,7 @@ export const BackgroundTaskList: React.FC<BackgroundTaskListProps> = ({
           {t('backgroundTasks.stopFailed')}
         </p>
       )}
-      <div className="flex-1 overflow-y-auto scrollbar-thin p-2 space-y-1 min-h-0">
+      <div className="flex-1 overflow-y-auto scrollbar-thin p-3 space-y-2 min-h-0">
         {tasks.map((task) => {
           const isActive = isSubAgentActive(task.status);
           const duration = formatDuration(task.started_at, task.finished_at);
@@ -89,17 +89,17 @@ export const BackgroundTaskList: React.FC<BackgroundTaskListProps> = ({
               key={task.task_id}
               role="button"
               tabIndex={0}
-              onClick={() => onSelect(task.task_id)}
+              onClick={() => onSelect(task.task_id, task.chat_id)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();
-                  onSelect(task.task_id);
+                  onSelect(task.task_id, task.chat_id);
                 }
               }}
-              className={`w-full text-left px-2 py-2 rounded-sm border-2 transition-colors cursor-pointer group ${
+              className={`w-full text-left px-3 py-2.5 border-2 border-brutal-black transition-colors cursor-pointer group ${
                 isActive
-                  ? 'bg-white dark:bg-zinc-800 border-brutal-blue'
-                  : 'bg-neutral-50 dark:bg-zinc-800 border-neutral-200 dark:border-zinc-600 hover:border-brutal-black dark:hover:border-white'
+                  ? 'bg-white dark:bg-zinc-800 hover:bg-neutral-50 dark:hover:bg-zinc-700'
+                  : 'bg-neutral-50 dark:bg-zinc-800 hover:bg-neutral-100 dark:hover:bg-zinc-700'
               }`}
             >
               <div className="flex items-start gap-2">
@@ -110,7 +110,7 @@ export const BackgroundTaskList: React.FC<BackgroundTaskListProps> = ({
                 )}
                 <div className="flex-1 min-w-0">
                   {/* What this agent was sent to do -- its name, in effect. */}
-                  <div className="text-[11px] font-bold text-neutral-800 dark:text-neutral-100 leading-snug line-clamp-2 group-hover:text-neutral-900 dark:group-hover:text-white">
+                  <div className="font-sans text-xs font-semibold break-words text-neutral-800 dark:text-neutral-100 leading-snug line-clamp-2 group-hover:text-neutral-900 dark:group-hover:text-white">
                     {task.description}
                   </div>
 
@@ -170,13 +170,13 @@ export const BackgroundTaskList: React.FC<BackgroundTaskListProps> = ({
                     )}
 
                     {task.started_at && (
-                      <span className="text-[9px] text-neutral-400">
+                      <span className="text-[10px] tabular-nums text-neutral-500 dark:text-neutral-400">
                         {new Date(task.started_at).toLocaleTimeString()}
                       </span>
                     )}
 
                     {duration && !isActive && (
-                      <span className="text-[9px] text-neutral-400">{duration}</span>
+                      <span className="text-[10px] tabular-nums text-neutral-500 dark:text-neutral-400">{duration}</span>
                     )}
                   </div>
 
@@ -195,7 +195,7 @@ export const BackgroundTaskList: React.FC<BackgroundTaskListProps> = ({
                         </span>
                       ))}
                       {task.tools_allowed.length > 3 && (
-                        <span className="text-[9px] text-neutral-400">
+                        <span className="text-[10px] tabular-nums text-neutral-500 dark:text-neutral-400">
                           +{task.tools_allowed.length - 3}
                         </span>
                       )}

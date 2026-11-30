@@ -95,7 +95,7 @@ export function TaskPanel({
         onOpenChat={onOpenChat}
         summary={
           chatScope && goal && goal.status !== 'cancelled' ? (
-            <GoalSummary key={goal.id} goal={goal} tasks={tasks} />
+            <GoalSummary key={goal.id} goal={goal} />
           ) : undefined
         }
         headerControls={
@@ -112,7 +112,7 @@ export function TaskPanel({
                   onDismissError?.();
                 }}
                 className="w-fit max-w-full"
-                tabClassName="px-3 py-1.5 text-xs font-bold"
+                tabClassName="px-3 py-1.5 text-xs font-semibold"
               />
             </div>
             {navigationError && (

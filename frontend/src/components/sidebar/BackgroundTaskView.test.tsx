@@ -12,21 +12,11 @@ vi.mock('../../i18n', () => ({
       `${key}${params ? JSON.stringify(params) : ''}`,
   }),
 }));
-vi.mock('./SubAgentView', () => ({
-  SubAgentView: ({ taskId }: { taskId: string }) => <div>agent-detail:{taskId}</div>,
-}));
-
 beforeEach(() => {
   state.taskStates = {};
 });
 
 describe('Background task details', () => {
-  it('retains the agent detail panel for subagents', () => {
-    expect(renderToStaticMarkup(<BackgroundTaskView taskId="sub_123" />)).toContain(
-      'agent-detail:sub_123'
-    );
-  });
-
   it('shows command failure, exit code, and escaped output without agent controls', () => {
     state.taskStates.shell_abc = {
       task_id: 'shell_abc',
@@ -44,6 +34,7 @@ describe('Background task details', () => {
     };
     const html = renderToStaticMarkup(<BackgroundTaskView taskId="shell_abc" />);
     expect(html).toContain('Build project');
+    expect(html).toContain('backgroundTasks.commandId');
     expect(html).toContain('backgroundTasks.exitCode');
     expect(html).toContain('&quot;code&quot;:7');
     expect(html).toContain('&lt;script&gt;bad&lt;/script&gt;');
@@ -63,8 +54,8 @@ describe('Background task details', () => {
       status: 'running',
       started_at: null,
     };
-    expect(renderToStaticMarkup(<BackgroundTaskView taskId="shell_abc" />)).toContain(
-      'subAgents.stop'
-    );
+    const html = renderToStaticMarkup(<BackgroundTaskView taskId="shell_abc" />);
+    expect(html).toContain('subAgents.stop');
+    expect(html).toContain('backgroundTasks.noOutput');
   });
 });

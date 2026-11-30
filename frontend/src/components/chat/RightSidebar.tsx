@@ -49,6 +49,7 @@ import {
   OverviewBackBar,
   OverviewList,
   PlanProgress,
+  planStatusColor,
   SidebarOverview,
   type OverviewSection,
 } from './SidebarOverview';
@@ -197,7 +198,7 @@ interface RightSidebarProps {
   onCanvasDispatch?: (action: string, context: Record<string, unknown>, surfaceId: string) => void;
   viewingSubAgentTaskId?: string | null;
   onCloseSubAgent?: () => void;
-  onSelectSubAgent?: (taskId: string) => void;
+  onSelectSubAgent?: (taskId: string, chatId?: string) => void;
   currentChatId?: string | null;
   messages?: Message[];
   /** Opens a file the agent produced in the Files panel. */
@@ -650,15 +651,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
               getKey={(task) => task.id}
               muted={(task) => task.status === 'completed' || task.status === 'cancelled'}
               renderMarker={(task) => (
-                <span
-                  className={`h-1.5 w-1.5 rounded-full ${
-                    task.status === 'completed'
-                      ? 'bg-brutal-green'
-                      : task.status === 'in_progress'
-                        ? 'bg-brutal-yellow'
-                        : 'bg-neutral-300 dark:bg-zinc-600'
-                  }`}
-                />
+                <span className={`h-1.5 w-1.5 rounded-full ${planStatusColor(task.status)}`} />
               )}
               renderLabel={(task) => task.title}
             />
@@ -710,7 +703,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
             />
           )}
           renderLabel={(task) => task.description}
-          onSelect={(task) => onSelectSubAgent?.(task.task_id)}
+          onSelect={(task) => onSelectSubAgent?.(task.task_id, task.chat_id)}
         />
       ),
     },
@@ -1058,7 +1051,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                           key={currentChatId}
                           tasks={backgroundTasks}
                           loading={backgroundTasksLoading}
-                          onSelect={(taskId) => onSelectSubAgent?.(taskId)}
+                          onSelect={(taskId, chatId) => onSelectSubAgent?.(taskId, chatId)}
                         />
                       </div>
                     </>
@@ -1170,7 +1163,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                           key={currentChatId}
                           tasks={backgroundTasks}
                           loading={backgroundTasksLoading}
-                          onSelect={(taskId) => onSelectSubAgent?.(taskId)}
+                          onSelect={(taskId, chatId) => onSelectSubAgent?.(taskId, chatId)}
                         />
                       </div>
                     </>
