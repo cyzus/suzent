@@ -269,7 +269,7 @@ export function HeaderMoreMenu({
       >
         <Icon className="h-4 w-4" />
         {hasActivity && !open && (
-          <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full border border-brutal-black bg-brutal-yellow" />
+          <span className="absolute top-0.5 right-0.5 h-1.5 w-1.5 rounded-full bg-brutal-yellow" />
         )}
       </button>
       {open && (
