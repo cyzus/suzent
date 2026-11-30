@@ -1,0 +1,1 @@
+{"products": {"desktop": "minor"}, "summary": "Clicking an Inbox notification opens its thread directly, notifications gain Mark unread and one-shot hand-offs to Regent or a project, and expanded webhooks render structured summary cards with source links and a raw payload toggle."}

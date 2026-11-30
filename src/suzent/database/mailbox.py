@@ -176,6 +176,27 @@ class MailboxOperationsMixin:
             session.commit()
             return len(items)
 
+    def mark_mailbox_notifications_unread(
+        self, item_ids: list[int], *, chat_ids: list[str] | None = None
+    ) -> int:
+        """Mark notifications unread again within the caller's scope."""
+        if not item_ids:
+            return 0
+        with self._session() as session:
+            stmt = select(MailboxItemModel).where(
+                MailboxItemModel.route_status == "notified",
+                col(MailboxItemModel.read_at).is_not(None),
+                col(MailboxItemModel.id).in_(item_ids),
+            )
+            if chat_ids is not None:
+                stmt = stmt.where(col(MailboxItemModel.target_chat_id).in_(chat_ids))
+            items = session.exec(stmt).all()
+            for item in items:
+                item.read_at = None
+                session.add(item)
+            session.commit()
+            return len(items)
+
     def get_mailbox_item(self, item_id: int) -> Optional[MailboxItemModel]:
         with self._session() as session:
             return session.get(MailboxItemModel, item_id)
