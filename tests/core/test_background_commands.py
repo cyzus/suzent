@@ -45,6 +45,7 @@ async def test_completion_enqueues_once_with_bounded_output(
     assert payload["target_chat_id"] == "chat"
     assert payload["message_id"] == "shell-result-abc"
     assert f"Exit code: {exit_code}" in payload["content"]
+    assert "Elapsed: " in payload["content"]
 
 
 async def test_running_command_does_not_notify_and_keeps_incremental_output(
@@ -193,9 +194,10 @@ async def test_queued_completion_is_suppressed_if_agent_already_read_it(
         lambda: SimpleNamespace(
             get_chat=lambda _: SimpleNamespace(messages=[]),
             acknowledge_agent_message=acknowledge,
+            claim_agent_messages_for_target=lambda *args, **kwargs: [],
         ),
     )
-    dispatcher = AgentInboxDispatcher()
+    dispatcher = AgentInboxDispatcher(result_batch_window_seconds=0)
 
     async def unexpected_delivery(message):
         pytest.fail("Consumed command should not wake the agent")

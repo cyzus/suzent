@@ -177,6 +177,65 @@ class AgentInboxOperationsMixin:
             session.refresh(message)
             return _message_record(message)
 
+    def claim_agent_messages_for_target(
+        self,
+        target_chat_id: str,
+        *,
+        kinds: frozenset[str],
+        worker_id: str,
+        lease_seconds: int = 180,
+        limit: int = 20,
+    ) -> list[dict[str, Any]]:
+        """Lease every eligible local message of ``kinds`` for one target.
+
+        The caller already holds a lease on this target, which is why the
+        one-delivery-per-target rule in ``claim_next_agent_message`` does not
+        apply here: these rows join the delivery it is making.
+        """
+        if not worker_id.strip():
+            raise ValueError("worker_id is required")
+        if lease_seconds < 1:
+            raise ValueError("lease_seconds must be at least 1")
+        if not kinds or limit < 1:
+            return []
+
+        now = _utcnow()
+        with self._session() as session:
+            session.exec(text("BEGIN IMMEDIATE"))
+            messages = session.exec(
+                select(AgentInboxMessageModel)
+                .where(
+                    AgentInboxMessageModel.target_chat_id == target_chat_id,
+                    AgentInboxMessageModel.transport == "local",
+                    AgentInboxMessageModel.kind.in_(sorted(kinds)),
+                    or_(
+                        and_(
+                            AgentInboxMessageModel.status == "pending",
+                            AgentInboxMessageModel.available_at <= now,
+                        ),
+                        and_(
+                            AgentInboxMessageModel.status == "processing",
+                            AgentInboxMessageModel.lease_until <= now,
+                        ),
+                    ),
+                    AgentInboxMessageModel.attempts
+                    < AgentInboxMessageModel.max_attempts,
+                )
+                .order_by(AgentInboxMessageModel.created_at.asc())
+                .limit(limit)
+            ).all()
+            for message in messages:
+                message.status = "processing"
+                message.attempts += 1
+                message.lease_owner = worker_id
+                message.lease_until = now + timedelta(seconds=lease_seconds)
+                message.updated_at = now
+                session.add(message)
+            session.commit()
+            for message in messages:
+                session.refresh(message)
+            return [_message_record(message) for message in messages]
+
     def acknowledge_agent_message(self, message_id: str, *, worker_id: str) -> bool:
         """Mark a message delivered when the caller owns its current lease."""
         now = _utcnow()
