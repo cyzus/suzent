@@ -13,11 +13,11 @@ import {
 
 import {
   badged,
+  badgeFor,
   faded,
   fetchSnapshot,
   isChinese,
   menuEntries,
-  needsAttention,
   sameSnapshot,
   tooltip,
   type Snapshot,
@@ -102,8 +102,9 @@ export class SuzentTray {
   private iconFor(snapshot: Snapshot, base: NativeImage): NativeImage {
     const { width, height } = base.getSize();
     const bitmap = base.toBitmap();
-    if (needsAttention(snapshot)) {
-      return nativeImage.createFromBitmap(badged(bitmap, width, height), { width, height });
+    const badge = badgeFor(snapshot);
+    if (badge) {
+      return nativeImage.createFromBitmap(badged(bitmap, width, height, badge), { width, height });
     }
     if (snapshot.kind === 'unreachable') {
       return nativeImage.createFromBitmap(faded(bitmap), { width, height });
