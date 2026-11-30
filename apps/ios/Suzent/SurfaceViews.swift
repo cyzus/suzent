@@ -175,7 +175,7 @@ private struct SurfaceTable: View {
                 Rectangle().fill(Color.suzentRowDivider).frame(height: 1)
                 HStack(spacing: 12) {
                     Text(values[0]).suzentFont(PresentationTokens.typeLabel, design: .monospaced)
-                    Text(values[1]).font(.subheadline).frame(maxWidth: .infinity, alignment: .leading)
+                    Text(values[1]).font(.subheadline).frame(maxWidth: .infinity, alignment: .leading).layoutPriority(1)
                     if values.count > 2 { Text(values[2]).suzentFont(PresentationTokens.typeLabel).foregroundStyle(Color.suzentMuted) }
                 }.textSelection(.enabled).padding(.vertical, 8).frame(minHeight: 40)
             }

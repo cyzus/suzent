@@ -203,9 +203,10 @@ private fun SurfaceTable(table: A2UIComponent.Table) {
                 HorizontalDivider(color = suzentRowDivider)
                 Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(row[0], fontFamily = FontFamily.Monospace, fontSize = PresentationTokens.typeLabel.sp)
+                    // Every cell gets a share of the width, so a long outer value wraps instead of hiding the middle one.
+                    Text(row[0], Modifier.weight(.35f, fill = false), fontFamily = FontFamily.Monospace, fontSize = PresentationTokens.typeLabel.sp)
                     Text(row[1], Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                    row.getOrNull(2)?.let { Text(it, fontSize = PresentationTokens.typeLabel.sp, color = muted) }
+                    row.getOrNull(2)?.let { Text(it, Modifier.weight(.3f, fill = false), fontSize = PresentationTokens.typeLabel.sp, color = muted) }
                 }
             }
         }
