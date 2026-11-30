@@ -8,12 +8,7 @@ import {
   fetchActivityStats,
   fetchActivityGrid,
 } from '../../lib/api';
-import type {
-  CostGlobal,
-  CostDaily,
-  UsageBreakdowns,
-  ActivityStats,
-} from '../../lib/api';
+import type { CostGlobal, CostDaily, UsageBreakdowns, ActivityStats } from '../../lib/api';
 import { useI18n } from '../../i18n';
 import { BrutalSegmentedTabs } from '../BrutalSegmentedTabs';
 import { SettingsHeader } from './SettingsHeader';
@@ -105,10 +100,7 @@ export function CompactSummaryStrip({
   );
   const avgDailyCost = global.total_cost_usd / spanDays;
 
-  const costDelta = computePeriodDelta(
-    global.total_cost_usd,
-    global.previous?.total_cost_usd
-  );
+  const costDelta = computePeriodDelta(global.total_cost_usd, global.previous?.total_cost_usd);
   const tokenDelta = computePeriodDelta(totalTokens, global.previous?.total_tokens);
 
   const avgSub =
@@ -294,8 +286,7 @@ function TrendChart({
 
     const today = new Date();
     const map = new Map(daily.map((d) => [d.date.slice(0, 10), d]));
-    const count =
-      range === 'all' ? Math.min(90, Math.max(14, spanDays || 30)) : range;
+    const count = range === 'all' ? Math.min(90, Math.max(14, spanDays || 30)) : range;
     const out: TrendBucket[] = [];
     for (let i = count - 1; i >= 0; i--) {
       const dt = addLocalDays(today, -i);
@@ -332,7 +323,10 @@ function TrendChart({
     [buckets, metric]
   );
 
-  const maxVal = useMemo(() => Math.max(...values, metric === 'cost' ? 0.0001 : 1), [values, metric]);
+  const maxVal = useMemo(
+    () => Math.max(...values, metric === 'cost' ? 0.0001 : 1),
+    [values, metric]
+  );
   const avgVal = useMemo(
     () => (values.length > 0 ? values.reduce((a, b) => a + b, 0) / values.length : 0),
     [values]
@@ -432,15 +426,15 @@ function TrendChart({
               >
                 <div
                   className={`w-full flex flex-col justify-end overflow-hidden transition-opacity duration-150 ${
-                    isHovered ? 'ring-1 ring-brutal-black dark:ring-white opacity-100' : 'opacity-90'
+                    isHovered
+                      ? 'ring-1 ring-brutal-black dark:ring-white opacity-100'
+                      : 'opacity-90'
                   }`}
                   style={{ height: `${pct}%`, minHeight: '2px' }}
                 >
                   {outShare > 0 && (
                     <div
-                      className={
-                        b.isCurrent ? 'bg-brutal-yellow' : 'bg-brutal-black dark:bg-white'
-                      }
+                      className={b.isCurrent ? 'bg-brutal-yellow' : 'bg-brutal-black dark:bg-white'}
                       style={{ height: `${outShare}%` }}
                     />
                   )}
@@ -486,12 +480,8 @@ function TrendChart({
       {/* X-axis & legend */}
       <div className="flex items-center justify-between text-[9px] font-mono text-neutral-400 dark:text-neutral-500">
         <span>{buckets[0]?.shortAxis}</span>
-        {buckets.length > 6 && (
-          <span>{buckets[Math.floor(buckets.length / 2)]?.shortAxis}</span>
-        )}
-        <span>
-          {range === 1 ? t('settings.usage.now') : t('settings.usage.today')}
-        </span>
+        {buckets.length > 6 && <span>{buckets[Math.floor(buckets.length / 2)]?.shortAxis}</span>}
+        <span>{range === 1 ? t('settings.usage.now') : t('settings.usage.today')}</span>
       </div>
 
       {metric === 'tokens' && (
@@ -520,7 +510,10 @@ function TokenCacheComposition({ global }: { global: CostGlobal }): React.ReactE
   const totalIn = global.total_input_tokens || 0;
   const totalOut = global.total_output_tokens || 0;
   const cacheRead = Math.min(totalIn, global.total_cache_read_tokens || 0);
-  const cacheWrite = Math.min(Math.max(0, totalIn - cacheRead), global.total_cache_write_tokens || 0);
+  const cacheWrite = Math.min(
+    Math.max(0, totalIn - cacheRead),
+    global.total_cache_write_tokens || 0
+  );
   const uncachedIn = Math.max(0, totalIn - cacheRead - cacheWrite);
   const denom = Math.max(1, totalIn + totalOut);
   const saved = global.estimated_cache_savings_usd || 0;
@@ -1049,18 +1042,16 @@ function TokenActivity({ data, range }: { data: CostDaily[]; range: TimeRange })
       const date = addLocalDays(firstDay, dayOffset);
       return Array.from({ length: 24 }, (_, hour) => ({
         key: `${localDateKey(date)}-${hour}`,
-        label: new Date(
-          date.getFullYear(),
-          date.getMonth(),
-          date.getDate(),
-          hour
-        ).toLocaleString(locale, {
-          weekday: 'short',
-          month: 'short',
-          day: 'numeric',
-          hour: '2-digit',
-          hour12: false,
-        }),
+        label: new Date(date.getFullYear(), date.getMonth(), date.getDate(), hour).toLocaleString(
+          locale,
+          {
+            weekday: 'short',
+            month: 'short',
+            day: 'numeric',
+            hour: '2-digit',
+            hour12: false,
+          }
+        ),
         inputTokens: 0,
         outputTokens: 0,
         calls: 0,

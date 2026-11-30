@@ -15,8 +15,7 @@ vi.mock('../../i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../i18n')>()),
   useI18n: () => ({
     locale: activeLocale,
-    t: (key: string, params?: Record<string, unknown>) =>
-      tForLocale(activeLocale, key, params),
+    t: (key: string, params?: Record<string, unknown>) => tForLocale(activeLocale, key, params),
   }),
 }));
 
