@@ -1327,7 +1327,16 @@ import SuzentCore
                         if state.pending != pendingApprovals { approvalChoices = [:] }
                         pendingApprovals = state.pending
                     }
-                    if state.isRunning && !streaming { observe(id, client: client) }
+                    if state.isRunning && !streaming {
+                        // A turn this phone did not start (sent from the desktop, or a trigger): its prompt is already
+                        // in the transcript, so load that before following the stream, as opening a running chat does.
+                        if !previousRunning {
+                            let saved = try await client.chat(id)
+                            guard !Task.isCancelled, selected?.id == id, generation == current else { return }
+                            if !streaming { selected = saved; syncRunning(saved); liveParts = [] }
+                        }
+                        if !streaming { observe(id, client: client) }
+                    }
                     if !state.isRunning && !streaming && (previousRunning || previousPending && state.pending.isEmpty) {
                         let saved = try await client.chat(id)
                         guard !Task.isCancelled, selected?.id == id, generation == current else { return }
