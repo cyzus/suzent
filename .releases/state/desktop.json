@@ -416,6 +416,7 @@
     ".releases/changes/updater-background-prefetch.json",
     ".releases/changes/updater-migration-stack.json",
     ".releases/changes/updater-recovery-interface.json",
+    ".releases/changes/usage-panel-enrichment.json",
     ".releases/changes/usage-proxy-egress-tunnel.json",
     ".releases/changes/user-config-in-data-dir.json",
     ".releases/changes/video-and-voice.json",

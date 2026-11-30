@@ -35,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed a sidebar update loop when opening a chat with unread messages.
 - The tray icon's status dot now uses the app's colours: yellow when a chat needs your answer, blue while one is running, grey while one waits for a reply.
 - Calm redundant drop shadows and nested borders across desktop settings, toolbars, selects, and panels while preserving neo-brutalist shell and primary-action accents.
+- Settings > Usage now includes a compact summary bar with period-over-period deltas, prompt cache hit rate and estimated savings, local-timezone trend and activity charts with Spend/Tokens/Calls switching (including stacked token bars for $0 local or proxy models and 90-day / true all-time spans), five-way breakdowns across models, projects, top chats, roles, and providers, auxiliary LLM cost logging (auto-title, compaction, memory, embeddings, routing, and sub-agent role attribution), and a single-line cumulative chat spend readout in the context stats sidebar.
 - Prefer the active chat model in visual analysis via pydantic-ai and inherit canonical capabilities for unregistered third-party relay models.
 - A voice call that never sends anything to Suzent no longer leaves an empty chat in the chat list.
 - The web UI now uses the desktop app's layout: one sidebar whose chat list switches to the settings list, with the connected host shown under the sidebar and troubleshooting pages that still open when the host is down.
