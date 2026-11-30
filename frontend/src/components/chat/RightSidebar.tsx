@@ -357,10 +357,8 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
   // Goal/tasks load async on chat switch; only treat them as content once the
   // fetched data is stamped for the chat we're viewing (see canvas scoping above).
   const goalMatchesChat = goalChatId === undefined || goalChatId === currentChatId;
-  const hasGoalContent = goalMatchesChat && Boolean(goal !== null || tasks.length > 0);
-  const hasProjectTasks =
-    kanban?.tasks.some((task) => task.status !== 'cancelled') ||
-    kanban?.goals.some((goal) => goal.status !== 'cancelled');
+  const chatTasks = goalMatchesChat ? tasks : [];
+  const hasChatTasks = chatTasks.length > 0;
 
   // ── Tab definitions ─────────────────────────────────────────────────
   const isFocal = currentChatId === FOCAL_CHAT_ID;
@@ -410,8 +408,8 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
       icon: ClipboardDocumentListIcon,
       labelKey: 'sidebar.tabs.plan',
       fallbackLabel: 'Tasks',
-      hasContent: isFocal || hasGoalContent || Boolean(hasProjectTasks),
-      hasActivity: hasGoalContent,
+      hasContent: isFocal || hasChatTasks,
+      hasActivity: hasChatTasks,
       activityClass: 'bg-brutal-yellow',
       // Regent's board spans every project, so it gets its own header button.
       pinned: isFocal,
@@ -500,7 +498,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
     webContext: !!forcedWebContextId,
     forcedWebContextId,
     canvasRequestNonce,
-    goal: hasGoalContent,
+    goal: hasChatTasks,
     goalResolved: goalMatchesChat,
   });
 
@@ -520,7 +518,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
       webContext: !!forcedWebContextId,
       forcedWebContextId,
       canvasRequestNonce,
-      goal: hasGoalContent,
+      goal: hasChatTasks,
       goalResolved: goalMatchesChat,
       focalBoard:
         currentChatId === FOCAL_CHAT_ID &&
@@ -569,7 +567,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
     viewingSubAgentTaskId,
     forcedWebContextId,
     canvasRequestNonce,
-    hasGoalContent,
+    hasChatTasks,
     goalMatchesChat,
     viewportWidthPx,
     isOpen,
@@ -598,7 +596,6 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
     [tabs, isOpen, activeTab, onClose, onOpen, isTabLocked]
   );
 
-  const chatTasks = goalMatchesChat ? tasks : [];
   const doneTaskCount = chatTasks.filter((task) => task.status === 'completed').length;
   const currentTask = chatTasks.find((task) => task.status === 'in_progress');
   const runningAgentCount = backgroundTasks.filter(
@@ -639,19 +636,14 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
           body: <RegentBoardList onOpenChat={(chatId) => void openChatFromBoard(chatId)} />,
         }
       : {
-          summary: chatTasks.length > 0 ? `${doneTaskCount}/${chatTasks.length}` : undefined,
-          detail:
-            chatTasks.length > 0 ? (
-              <PlanProgress
-                statuses={chatTasks.map((task) => task.status)}
-                caption={currentTask?.title ?? goal?.objective}
-              />
-            ) : goalMatchesChat && goal?.objective ? (
-              <div className="mt-1 truncate text-xs text-neutral-500 dark:text-neutral-400">
-                {goal.objective}
-              </div>
-            ) : undefined,
-          body: chatTasks.length > 0 && (
+          summary: `${doneTaskCount}/${chatTasks.length}`,
+          detail: (
+            <PlanProgress
+              statuses={chatTasks.map((task) => task.status)}
+              caption={currentTask?.title ?? goal?.objective}
+            />
+          ),
+          body: (
             <OverviewList
               items={chatTasks}
               empty={t('sidebar.overview.noPlan')}

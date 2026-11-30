@@ -79,12 +79,16 @@ describe('RightSidebar overview', () => {
     expect(html).toContain('>Build the project</span>');
   });
 
-  it('keeps the task panel reachable when only the project has tasks', () => {
+  it('omits the tasks section when only another chat in the project has tasks', () => {
     vi.mocked(useChatBackgroundTasks).mockReturnValue({ tasks: [], loading: false });
     const html = renderSidebar({ kanban: { goals: [], tasks: [{ ...task, chatId: 'chat-b' }] } });
-    expect(html).toContain('>Tasks</span>');
-    expect(html).toContain('>Draft the plan</h3>');
-    expect(html).not.toContain('>No plan<');
+    expect(html).not.toContain('>Tasks</span>');
+  });
+
+  it('omits the tasks section while the task list still belongs to the previous chat', () => {
+    vi.mocked(useChatBackgroundTasks).mockReturnValue({ tasks: [], loading: false });
+    const html = renderSidebar({ currentChatId: 'chat-b', goalChatId: 'chat-a', tasks: [task] });
+    expect(html).not.toContain('>Tasks</span>');
   });
 });
 

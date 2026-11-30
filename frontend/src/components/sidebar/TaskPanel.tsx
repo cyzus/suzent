@@ -37,11 +37,10 @@ export function TaskPanel({
   const { t } = useI18n();
   const { chatLoading, chatError, kanbanError, kanbanLoading, refresh, refreshKanban } =
     useGoalTasks();
-  const [selectedScope, setSelectedScope] = useState<'chat' | 'project' | null>(null);
+  const [scope, setScope] = useState<'chat' | 'project'>(focal ? 'project' : 'chat');
   useEffect(() => {
-    setSelectedScope(null);
+    setScope(focal ? 'project' : 'chat');
   }, [focal]);
-  const scope = selectedScope ?? (focal || (!goal && tasks.length === 0) ? 'project' : 'chat');
   const chatScope = scope === 'chat';
   const [projectFilter, setProjectFilter] = useState<string>(() => readFocalProjectFilter() ?? '');
   const chooseProject = (projectId: string): void => {
@@ -109,7 +108,7 @@ export function TaskPanel({
                 ]}
                 value={scope}
                 onChange={(value) => {
-                  setSelectedScope(value);
+                  setScope(value);
                   onDismissError?.();
                 }}
                 className="w-fit max-w-full"
