@@ -20,6 +20,7 @@ class BackgroundNotificationOperationsMixin:
         result: str,
         job_id: int | None = None,
         chat_id: str | None = None,
+        mailbox_item_id: int | None = None,
     ) -> int:
         """Persist a bounded notification and return its database ID."""
         notification = BackgroundNotificationModel(
@@ -28,6 +29,7 @@ class BackgroundNotificationOperationsMixin:
             result=result[:2000],
             job_id=job_id,
             chat_id=chat_id,
+            mailbox_item_id=mailbox_item_id,
         )
         with self._session() as session:
             session.add(notification)

@@ -807,12 +807,39 @@ def _agent_chat(destination: Destination) -> Optional[str]:
     return None
 
 
+def _notification_text(item: MailboxItemModel) -> tuple[str, str]:
+    """Readable (title, body) for a system notification from a Mailbox item."""
+    from suzent.core.mailbox_threads import mailbox_presentation
+
+    pres = mailbox_presentation(item)
+    source = (
+        "GitHub"
+        if pres.source.casefold() == "github"
+        else (pres.source or item.source_name)
+    )
+    if pres.context:
+        title = f"{source} · {pres.context}"
+        body = f"{pres.title} · {pres.detail}" if pres.detail else pres.title
+        _, _, action = item.event_type.partition(".")
+        if pres.activity and action and f"({action})" not in body:
+            body = f"{body} ({action})"
+        return title, body
+
+    if item.event_type and item.event_type not in ("event", "message", source):
+        title = f"{source} · {item.event_type}"
+    else:
+        title = source
+    return title, pres.title or item.summary
+
+
 def _notify(db: ChatDatabase, item: MailboxItemModel) -> MailboxItemModel:
     """Tell the user about an event without waking an agent."""
+    title, result = _notification_text(item)
     db.create_background_notification(
         source="mailbox",
-        title=f"{item.source_name} · {item.event_type}",
-        result=item.summary,
+        title=title,
+        result=result,
+        mailbox_item_id=item.id,
     )
     return (
         db.update_mailbox_item(item.id, route_status="notified", target_label="You")
@@ -1046,13 +1073,20 @@ def route_or_override_mailbox_item(
     if destination.missing(db):
         raise MissingTargetError(destination.value)
     label = destination.label(db)
-    reason = (
-        f"Pinned by user: send to {label}."
-        if destination.kind != DEST_NONE
-        else "Pinned by user: keep in the Mailbox only."
-    )
     if actor != "user":
         reason = f"Re-routed by {actor}: send to {label or 'the Mailbox'}."
+    elif not pin_rule:
+        reason = (
+            f"Sent once by user to {label}."
+            if destination.kind != DEST_NONE
+            else "Kept in the Mailbox by user."
+        )
+    else:
+        reason = (
+            f"Pinned by user: send to {label}."
+            if destination.kind != DEST_NONE
+            else "Pinned by user: keep in the Mailbox only."
+        )
     existing = db.get_mailbox_rule_by_signature(item.signature)
     rule = MailboxRuleModel(
         signature=item.signature,
@@ -1136,10 +1170,18 @@ def _send_digest(
         for item in items
     ]
     if destination.kind == DEST_USER:
+        from suzent.core.mailbox_threads import mailbox_presentation
+
+        presentations = [mailbox_presentation(item) for item in items]
+        thread_keys = {pres.threadKey for pres in presentations}
+        focus_item_id = items[-1].id if len(thread_keys) == 1 else None
         db.create_background_notification(
             source="mailbox",
             title=f"{rule.name} · {len(items)}",
-            result="\n".join(entries),
+            result=" · ".join(
+                pres.title or item.summary for item, pres in zip(items, presentations)
+            ),
+            mailbox_item_id=focus_item_id,
         )
         for item in items:
             db.update_mailbox_item(

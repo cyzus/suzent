@@ -13,7 +13,8 @@ const MAX_BODY_LENGTH = 200;
 let permission: Promise<boolean> | null = null;
 
 /** Where a click on the notification takes the user. */
-export type NotificationTarget = { chatId: string } | { view: 'mailbox' };
+export type NotificationTarget =
+  { chatId: string } | { view: 'mailbox'; mailboxItemId?: number; filter?: 'notifications' };
 
 export type ReplyOutcome = 'ready' | 'approval' | 'failed' | 'stopped';
 
@@ -72,9 +73,42 @@ export async function notifyDesktop(
 export function backgroundNotificationTarget(notification: {
   source?: string;
   chat_id?: string | null;
+  mailbox_item_id?: number | null;
 }): NotificationTarget | undefined {
   if (notification.chat_id) return { chatId: notification.chat_id };
-  if (notification.source === 'mailbox') return { view: 'mailbox' };
+  if (notification.source === 'mailbox') {
+    return {
+      view: 'mailbox',
+      filter: 'notifications',
+      ...(typeof notification.mailbox_item_id === 'number' &&
+      Number.isInteger(notification.mailbox_item_id) &&
+      notification.mailbox_item_id > 0
+        ? { mailboxItemId: notification.mailbox_item_id }
+        : {}),
+    };
+  }
+  return undefined;
+}
+
+/** Target for a coalesced batch of background notifications. */
+export function batchNotificationTarget(
+  notifications: ReadonlyArray<{
+    source?: string;
+    chat_id?: string | null;
+    mailbox_item_id?: number | null;
+  }>
+): NotificationTarget | undefined {
+  const targets = notifications
+    .map(backgroundNotificationTarget)
+    .filter((t): t is NotificationTarget => t !== undefined);
+  if (targets.length === 0) return undefined;
+  const first = targets[0];
+  if ('chatId' in first && targets.every((t) => 'chatId' in t && t.chatId === first.chatId)) {
+    return first;
+  }
+  if (targets.some((t) => 'view' in t && t.view === 'mailbox')) {
+    return { view: 'mailbox', filter: 'notifications' };
+  }
   return undefined;
 }
 
@@ -83,7 +117,20 @@ export function parseNotificationTarget(payload: unknown): NotificationTarget | 
   if (!payload || typeof payload !== 'object') return null;
   const value = payload as Record<string, unknown>;
   if (typeof value.chatId === 'string' && value.chatId) return { chatId: value.chatId };
-  if (value.view === 'mailbox') return { view: 'mailbox' };
+  if (value.view === 'mailbox') {
+    const out: NotificationTarget = { view: 'mailbox' };
+    if (
+      typeof value.mailboxItemId === 'number' &&
+      Number.isInteger(value.mailboxItemId) &&
+      value.mailboxItemId > 0
+    ) {
+      out.mailboxItemId = value.mailboxItemId;
+    }
+    if (value.filter === 'notifications') {
+      out.filter = 'notifications';
+    }
+    return out;
+  }
   return null;
 }
 
