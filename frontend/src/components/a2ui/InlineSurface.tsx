@@ -103,6 +103,7 @@ export const InlineSurface: React.FC<InlineSurfaceProps> = ({
           </span>
           <BrutalButton
             size="xs"
+            surface="flat"
             type="button"
             onClick={() => setShowOld((v) => !v)}
             className="shrink-0"
@@ -129,6 +130,7 @@ export const InlineSurface: React.FC<InlineSurfaceProps> = ({
           </span>
           <BrutalButton
             size="xs"
+            surface="flat"
             type="button"
             onClick={() => setShowOld((v) => !v)}
             className="shrink-0"
@@ -155,6 +157,7 @@ export const InlineSurface: React.FC<InlineSurfaceProps> = ({
         <>
           <BrutalButton
             size="xs"
+            surface="flat"
             type="button"
             className="shrink-0"
             onClick={() => ctx.workspace.place(surface.id, 'inline')}

@@ -32,9 +32,25 @@ function getVariantStyles(
       : 'border border-transparent bg-transparent hover:bg-neutral-100 active:bg-neutral-200/70 dark:hover:bg-zinc-700 dark:active:bg-zinc-600 transition-colors shadow-none';
   }
   if (surface === 'flat') {
-    return isActive
-      ? 'border border-brutal-black bg-brutal-black text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900 transition-colors shadow-none'
-      : 'border border-neutral-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-brutal-black dark:text-zinc-200 hover:border-brutal-black dark:hover:border-zinc-400 hover:bg-neutral-100 dark:hover:bg-zinc-700 transition-colors shadow-none';
+    switch (variant) {
+      case 'primary':
+        return 'border-2 border-brutal-black bg-brutal-blue text-white hover:brightness-110 transition-colors shadow-none';
+      case 'success':
+        return 'border-2 border-brutal-black bg-brutal-green text-brutal-black hover:brightness-110 transition-colors shadow-none';
+      case 'danger':
+        return 'border-2 border-brutal-black bg-brutal-red text-white hover:brightness-110 transition-colors shadow-none';
+      case 'warning':
+        return 'border-2 border-brutal-black bg-brutal-yellow text-brutal-black hover:brightness-110 transition-colors shadow-none';
+      case 'dark':
+        return 'border-2 border-brutal-black bg-brutal-black text-white hover:bg-neutral-800 transition-colors shadow-none';
+      case 'light':
+        return 'border-2 border-brutal-black bg-white text-brutal-black hover:bg-neutral-100 transition-colors shadow-none';
+      case 'default':
+      default:
+        return isActive
+          ? 'border-2 border-brutal-black bg-brutal-black text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900 transition-colors shadow-none'
+          : 'border-2 border-brutal-black dark:border-zinc-600 bg-white dark:bg-zinc-800 text-brutal-black dark:text-white hover:bg-neutral-100 dark:hover:bg-zinc-700 transition-colors shadow-none';
+    }
   }
   switch (variant) {
     case 'primary':
@@ -134,6 +150,7 @@ interface BrutalIconButtonProps extends Omit<BrutalButtonProps, 'size' | 'aria-l
 export const BrutalIconButton: React.FC<BrutalIconButtonProps> = ({
   label,
   variant = 'ghost',
+  surface = 'flat',
   size = 'icon',
   title,
   className = '',
@@ -142,10 +159,11 @@ export const BrutalIconButton: React.FC<BrutalIconButtonProps> = ({
 }) => (
   <BrutalButton
     variant={variant}
+    surface={surface}
     size={size}
     title={title ?? label}
     aria-label={label}
-    className={`active:!translate-x-0 active:!translate-y-0 ${className}`}
+    className={`active:!translate-x-0 active:!translate-y-0 ${surface === 'flat' ? '!border-transparent' : ''} ${className}`}
     {...props}
   >
     {children}

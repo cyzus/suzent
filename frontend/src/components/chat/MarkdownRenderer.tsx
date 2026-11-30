@@ -490,7 +490,7 @@ export const MarkdownRenderer = React.memo<MarkdownRendererProps>(
               src={src}
               alt={props.alt || ''}
               title={props.title}
-              className="max-w-full max-h-[60vh] object-contain border-2 border-brutal-black shadow-brutal-sm bg-white"
+              className="max-w-full max-h-[60vh] object-contain border-2 border-brutal-black bg-white"
               loading="lazy"
             />
           );
@@ -534,7 +534,7 @@ export const MarkdownRenderer = React.memo<MarkdownRendererProps>(
           const text = String(pArg.children?.[0] || '');
           if (text.startsWith('Step: ') && text.includes('tokens')) {
             return (
-              <p className="flex items-center gap-3 text-xs sm:text-sm text-brutal-black border-4 border-brutal-black pt-4 pb-3 mt-6 font-mono font-black break-words whitespace-pre-wrap m-0 bg-brutal-yellow -mx-5 px-5 shadow-brutal-sm uppercase tracking-wider">
+              <p className="flex items-center gap-3 text-xs sm:text-sm text-brutal-black border-4 border-brutal-black pt-4 pb-3 mt-6 font-mono font-black break-words whitespace-pre-wrap m-0 bg-brutal-yellow -mx-5 px-5 uppercase tracking-wider">
                 <span aria-hidden="true" className="text-lg leading-none">
                   ▣
                 </span>

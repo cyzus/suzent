@@ -589,7 +589,7 @@ function ModelBreakdown({ models }: { models: CostModel[] }) {
 
 function StatCard({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
-    <div className="flex flex-col border-2 border-brutal-black bg-white p-4 shadow-brutal-sm dark:bg-zinc-800">
+    <div className="flex flex-col border-2 border-brutal-black bg-white p-4 dark:bg-zinc-800">
       <span className="text-[10px] font-bold uppercase text-neutral-400 dark:text-neutral-500 tracking-wider">
         {label}
       </span>
@@ -668,7 +668,7 @@ export function UsageTab(): React.ReactElement {
             key={r}
             onClick={() => setRange(r)}
             className={[
-              'px-4 py-2 border-2 border-brutal-black font-bold uppercase text-xs brutal-btn',
+              'px-4 py-2 border-2 border-brutal-black font-bold uppercase text-xs transition-colors',
               range === r
                 ? 'bg-brutal-black text-white dark:bg-white dark:text-brutal-black'
                 : 'bg-white dark:bg-zinc-700 text-brutal-black dark:text-white hover:bg-neutral-100 dark:hover:bg-zinc-600',

@@ -760,7 +760,7 @@ export const SandboxFiles: React.FC<SandboxFilesProps> = ({
             <span className="font-bold text-xs font-mono">{t('sandbox.scanning')}</span>
           </div>
         ) : error ? (
-          <div className="p-3 bg-red-100 border-2 border-brutal-black text-red-600 text-xs font-mono m-2 shadow-brutal-sm">
+          <div className="p-3 bg-red-100 border-2 border-brutal-black text-red-600 text-xs font-mono m-2">
             {error}
           </div>
         ) : (

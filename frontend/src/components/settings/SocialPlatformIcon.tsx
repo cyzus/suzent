@@ -158,7 +158,7 @@ export function SocialPlatformBadge({ id }: { id: string }): React.ReactElement 
   const color = socialPlatformColor(id);
   return (
     <div
-      className="w-9 h-9 bg-white border-2 border-brutal-black flex items-center justify-center shrink-0 shadow-brutal-sm"
+      className="w-9 h-9 border-2 border-brutal-black dark:border-zinc-500 bg-white flex items-center justify-center shrink-0"
       style={{ color: color ?? '#1a1a1a' }}
     >
       <SocialPlatformIcon id={id} className="w-5 h-5" />

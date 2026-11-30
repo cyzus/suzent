@@ -48,7 +48,7 @@ export const MemoryStatsComponent: React.FC<MemoryStatsProps> = ({ stats, isLoad
 
   if (isLoading && !stats) {
     return (
-      <div className="border-3 border-brutal-black bg-white p-4 shadow-brutal animate-brutal-blink dark:bg-zinc-800">
+      <div className="border-3 border-brutal-black bg-white p-4 animate-brutal-blink dark:bg-zinc-800">
         <div className="mb-4 h-8 w-40 bg-neutral-200 dark:bg-zinc-700" />
         <div className="h-7 bg-neutral-200 dark:bg-zinc-700" />
       </div>
@@ -92,7 +92,7 @@ export const MemoryStatsComponent: React.FC<MemoryStatsProps> = ({ stats, isLoad
   const share = (count: number) => (distributionTotal ? (count / distributionTotal) * 100 : 0);
 
   return (
-    <div className="border-3 border-brutal-black bg-white p-4 shadow-brutal dark:bg-zinc-800">
+    <div className="border-3 border-brutal-black bg-white p-4 dark:bg-zinc-800">
       <div className="flex flex-wrap items-start gap-x-8 gap-y-4">
         <div>
           <div className="text-[10px] font-bold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">

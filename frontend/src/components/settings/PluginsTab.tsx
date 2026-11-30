@@ -50,7 +50,7 @@ function PluginIcon({ plugin }: { plugin: PluginInfo }): React.ReactElement {
   return (
     <div
       aria-hidden="true"
-      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-sm border border-brutal-black/20 bg-white dark:border-white/10"
+      className="flex h-10 w-10 shrink-0 items-center justify-center border-2 border-brutal-black bg-white dark:border-zinc-500 dark:bg-zinc-800"
     >
       {plugin.icon ? (
         <img src={plugin.icon} alt="" className="h-6 w-6 object-contain" />

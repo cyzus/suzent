@@ -139,7 +139,7 @@ export const CoreMemoryBlock: React.FC<CoreMemoryBlockProps> = ({
 
   return (
     <section
-      className={`border-3 border-brutal-black bg-white dark:bg-zinc-800 shadow-brutal transition-all ${
+      className={`border-3 border-brutal-black bg-white dark:bg-zinc-800 transition-all ${
         hasUnsavedChanges && isEditing ? 'ring-4 ring-brutal-black' : ''
       }`}
     >
