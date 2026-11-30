@@ -41,14 +41,15 @@ _TRIAGE_TIMEOUT_SECONDS = 8.0
 async def _ask_router(prompt: str) -> str:
     """Ask the decision model to classify a new kind of event."""
     from suzent.core.role_router import ModelRole, get_role_router
-    from suzent.llm import LLMClient
+    from suzent.llm import LLMClient, llm_usage_context
 
     model = get_role_router().get_model_id(ModelRole.DECISION)
     if not model:
         raise RuntimeError("no decision model configured")
-    return await LLMClient(model=model).complete(
-        prompt=prompt, temperature=0.0, max_tokens=120, reasoning_effort="none"
-    )
+    with llm_usage_context(role="decision"):
+        return await LLMClient(model=model).complete(
+            prompt=prompt, temperature=0.0, max_tokens=120, reasoning_effort="none"
+        )
 
 
 _QUIET_GITHUB_EVENTS = frozenset(
