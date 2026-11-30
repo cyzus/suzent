@@ -23,6 +23,10 @@ interface Props {
   /** Nesting depth of container components. Drives progressively lighter
    *  visual weight so nested cards don't stack identical heavy black bars. */
   depth?: number;
+  /** Flatten the root card container so surfaces blend seamlessly into chat or canvas. */
+  unboxRoot?: boolean;
+  /** Host surface title; suppresses a duplicate root card heading when identical. */
+  surfaceTitle?: string;
 }
 
 const GAP: Record<string, string> = { sm: 'gap-2', md: 'gap-4', lg: 'gap-6' };
@@ -36,7 +40,13 @@ interface LegacyStackHeaderVertical {
   gap?: 'sm' | 'md' | 'lg';
 }
 
-export const A2UIRenderer: React.FC<Props> = ({ component, onAction, depth = 0 }) => {
+export const A2UIRenderer: React.FC<Props> = ({
+  component,
+  onAction,
+  depth = 0,
+  unboxRoot = false,
+  surfaceTitle,
+}) => {
   const rawType = (component as { type?: string }).type;
 
   if (rawType === 'stackHeaderVertical') {
@@ -82,16 +92,36 @@ export const A2UIRenderer: React.FC<Props> = ({ component, onAction, depth = 0 }
 
     case 'card': {
       const cardChildren = component.children ?? [];
-      // Top-level card keeps the full brutalist weight; nested cards step down
-      // to a lighter frame + soft header so nesting reads as hierarchy instead
-      // of a stack of identical black bars.
       const isTop = depth === 0;
-      const frameCls = isTop
-        ? 'border-2 border-brutal-black bg-white dark:bg-zinc-900'
-        : 'border border-neutral-300 dark:border-zinc-700 bg-white dark:bg-zinc-900';
+      if (isTop && unboxRoot) {
+        const trimmedTitle = component.title?.trim();
+        const showHeading =
+          Boolean(trimmedTitle) &&
+          trimmedTitle?.toLowerCase() !== surfaceTitle?.trim().toLowerCase();
+        return (
+          <div className="flex flex-col gap-3">
+            {showHeading && (
+              <h3 className="text-sm font-bold leading-snug text-brutal-black dark:text-neutral-100">
+                {trimmedTitle}
+              </h3>
+            )}
+            {cardChildren.length > 0 ? (
+              cardChildren.map((child, i) => (
+                <A2UIRenderer key={i} component={child} onAction={onAction} depth={depth + 1} />
+              ))
+            ) : (
+              <span className="text-xs text-neutral-400 dark:text-neutral-500 italic">—</span>
+            )}
+          </div>
+        );
+      }
+      // Standalone top-level cards (e.g. ask_question) keep full brutalist weight;
+      // nested sub-cards use a clean header strip instead of stacked solid black bars.
+      const frameCls =
+        'border-2 border-brutal-black dark:border-zinc-600 bg-white dark:bg-zinc-900';
       const headerCls = isTop
         ? 'bg-brutal-black text-white px-3 py-2 text-sm font-bold leading-snug'
-        : 'border-b border-neutral-200 dark:border-zinc-700 bg-neutral-50 dark:bg-zinc-800 text-brutal-black dark:text-neutral-100 px-3 py-1.5 text-xs font-bold uppercase tracking-wide leading-snug';
+        : 'border-b-2 border-brutal-black dark:border-zinc-600 bg-neutral-50 dark:bg-zinc-800 text-brutal-black dark:text-neutral-100 px-3 py-1.5 text-xs font-bold uppercase tracking-wide leading-snug';
       return (
         <div className={frameCls}>
           {component.title && <div className={headerCls}>{component.title}</div>}

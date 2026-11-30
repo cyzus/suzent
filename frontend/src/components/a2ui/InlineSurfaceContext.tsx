@@ -70,7 +70,7 @@ export const InlineSurfaceProvider: React.FC<{
 }> = ({ openInCanvas, surfaces, onAction, children }) => {
   const revisions = useMemo(() => new SurfaceRevisions(), []);
   const workspace = useMemo(() => new SurfaceWorkspace(), []);
-  const entries = useSyncExternalStore(workspace.subscribe, workspace.snapshot);
+  const entries = useSyncExternalStore(workspace.subscribe, workspace.snapshot, workspace.snapshot);
   useLayoutEffect(() => {
     surfaces.filter((surface) => !surface.deferred).forEach((surface) => workspace.upsert(surface));
   }, [surfaces, workspace]);
@@ -118,17 +118,16 @@ function SharedSurfaceBody({
   const dispatch = (action: string, context: Record<string, unknown>): void =>
     onAction(surface.id, action, context);
   return createPortal(
-    <div
-      className={`${fixed ? 'h-full' : ''} ${location === 'canvas' && surface.component.type !== 'html' ? 'p-4' : ''}`}
-    >
+    <div className={`${fixed ? 'h-full' : location === 'canvas' ? 'px-4 py-3 sm:px-5' : ''}`}>
       {surface.component.type === 'html' ? (
-        <A2UIHtmlComponent
+        <A2UIHtmlComponent component={surface.component} onAction={dispatch} framed={false} />
+      ) : (
+        <A2UIRenderer
           component={surface.component}
           onAction={dispatch}
-          framed={location === 'inline'}
+          unboxRoot
+          surfaceTitle={surface.title ?? surface.id}
         />
-      ) : (
-        <A2UIRenderer component={surface.component} onAction={dispatch} />
       )}
     </div>,
     host
@@ -142,11 +141,14 @@ export function useInlineSurfaceContext(): InlineSurfaceContextValue | null {
 const noopSubscribe = () => () => {};
 const emptyEntries: SurfaceEntry[] = [];
 
+const getEmptyEntries = () => emptyEntries;
+
 export function useSurfaceEntry(id: string): SurfaceEntry | undefined {
   const ctx = useInlineSurfaceContext();
   return useSyncExternalStore(
     ctx?.workspace.subscribe ?? noopSubscribe,
-    ctx?.workspace.snapshot ?? (() => emptyEntries)
+    ctx?.workspace.snapshot ?? getEmptyEntries,
+    ctx?.workspace.snapshot ?? getEmptyEntries
   ).find((entry) => entry.surface.id === id);
 }
 
@@ -177,13 +179,13 @@ export function useIsSuperseded(surface: A2UISurface, tracked: boolean): boolean
   const ctx = useContext(InlineSurfaceContext);
   const revisions = tracked ? ctx?.revisions : undefined;
   const rev = surface.rev;
+  const getSnapshot = () =>
+    revisions && rev !== undefined ? rev < revisions.latest(surface.id) : false;
 
   useEffect(() => {
     if (!revisions || rev === undefined) return;
     return revisions.register(surface.id, rev);
   }, [revisions, surface.id, rev]);
 
-  return useSyncExternalStore(revisions?.subscribe ?? noopSubscribe, () =>
-    revisions && rev !== undefined ? rev < revisions.latest(surface.id) : false
-  );
+  return useSyncExternalStore(revisions?.subscribe ?? noopSubscribe, getSnapshot, getSnapshot);
 }

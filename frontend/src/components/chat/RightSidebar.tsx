@@ -29,7 +29,7 @@ import {
   ChevronDoubleRightIcon,
   FolderIcon,
   GlobeAltIcon,
-  PencilSquareIcon,
+  RectangleGroupIcon,
   CpuChipIcon,
   ClipboardDocumentListIcon,
   WrenchScrewdriverIcon,
@@ -427,7 +427,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
     },
     {
       id: 'canvas',
-      icon: PencilSquareIcon,
+      icon: RectangleGroupIcon,
       labelKey: 'sidebar.tabs.canvas',
       fallbackLabel: 'Canvas',
       hasContent: hasCanvasContent,
@@ -948,7 +948,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
     isCoveringChat,
   ]);
 
-  const sidebarExpanded = isOverlayMode ? coveringChat : isCoveringChat;
+  const sidebarExpanded = (isOverlayMode ? coveringChat : isCoveringChat) && effectiveOpen;
   const wasSidebarExpanded = useRef(sidebarExpanded);
   useEffect(() => {
     const shrank = wasSidebarExpanded.current && !sidebarExpanded;
@@ -1010,7 +1010,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
             style={{
               width: isOpen
                 ? isBrowserActive || coveringChat
-                  ? effectiveViewportWidth
+                  ? availableCoverWidth
                   : desktopOpenWidth
                 : 0,
             }}
@@ -1209,7 +1209,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
         <div
           className={`absolute inset-y-0 z-10 overflow-hidden bg-white dark:bg-zinc-900 ${effectiveOpen && activeTab === 'plan' ? 'flex flex-col' : 'hidden'}`}
           style={
-            isOverlayMode ? { right: '100%', width: effectiveViewportWidth } : { left: 0, right: 0 }
+            isOverlayMode ? { right: '100%', width: availableCoverWidth } : { left: 0, right: 0 }
           }
         >
           {currentChatId !== FOCAL_CHAT_ID && backToOverview}
@@ -1289,7 +1289,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                     )}
                     {tab.hasActivity && !isActive && (
                       <span
-                        className={`absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full border border-brutal-black ${tab.activityClass ?? 'bg-brutal-yellow'}`}
+                        className={`absolute top-0.5 right-0.5 h-1.5 w-1.5 rounded-full ${tab.activityClass ?? 'bg-brutal-yellow'}`}
                       />
                     )}
                   </button>

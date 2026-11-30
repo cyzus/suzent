@@ -58,11 +58,13 @@ export const InlineSurface: React.FC<InlineSurfaceProps> = ({
   // The body is portaled into one host node that moves between the inline
   // slot and the fullscreen slot, so form input survives the switch instead
   // of living in two independent renderers.
-  const [host] = useState(() => document.createElement('div'));
+  const [host] = useState(() =>
+    typeof document !== 'undefined' ? document.createElement('div') : null
+  );
   const [inlineSlot, setInlineSlot] = useState<HTMLDivElement | null>(null);
   const [fullscreenSlot, setFullscreenSlot] = useState<HTMLDivElement | null>(null);
   useLayoutEffect(() => {
-    if (shared) return;
+    if (shared || !host) return;
     const slot = fullscreen ? fullscreenSlot : inlineSlot;
     if (slot && host.parentNode !== slot) slot.appendChild(host);
   }, [fullscreen, inlineSlot, fullscreenSlot, host, shared]);
@@ -87,7 +89,14 @@ export const InlineSurface: React.FC<InlineSurfaceProps> = ({
   );
   const title = surface.title || surface.id;
 
-  const body = <A2UIRenderer component={surface.component} onAction={onAction} />;
+  const body = (
+    <A2UIRenderer
+      component={surface.component}
+      onAction={onAction}
+      unboxRoot={interactive}
+      surfaceTitle={title}
+    />
+  );
 
   if (!interactive) return <div className="my-2">{body}</div>;
 
@@ -145,69 +154,73 @@ export const InlineSurface: React.FC<InlineSurfaceProps> = ({
 
   const inCanvas = (entry?.location ?? surface.target) === 'canvas';
   const sidePanelPointer = (
-    <div className="my-2 flex items-center gap-3 border-2 border-brutal-black bg-white dark:bg-zinc-800 px-3 py-2 min-w-0">
-      <ViewColumnsIcon className="w-4 h-4 shrink-0 text-brutal-black dark:text-white" />
-      <div className="flex-1 min-w-0 flex flex-col">
-        <span className={`${labelClass} text-brutal-black dark:text-white`}>{title}</span>
-        <span className="text-[10px] font-mono text-neutral-500 dark:text-neutral-400">
-          {t('a2uiSurface.inSidePanel')}
+    <div className="my-2 flex flex-wrap items-center gap-x-3 gap-y-1 border-l-2 border-neutral-300 py-1 pl-3 font-sans text-xs text-neutral-500 dark:border-zinc-700 dark:text-neutral-400">
+      <span className="inline-flex min-w-0 items-center gap-1.5">
+        <ViewColumnsIcon className="h-3.5 w-3.5 shrink-0" />
+        <span className="truncate font-semibold text-brutal-black dark:text-neutral-200">
+          {title}
         </span>
-      </div>
+        <span>· {t('a2uiSurface.inSidePanel')}</span>
+      </span>
       {ctx && (
-        <>
-          <BrutalButton
-            size="xs"
-            surface="flat"
+        <span className="inline-flex shrink-0 items-center gap-2 text-xs">
+          <button
             type="button"
-            className="shrink-0"
             onClick={() => ctx.workspace.place(surface.id, 'inline')}
+            className="font-medium text-neutral-600 underline decoration-neutral-300 underline-offset-2 transition-colors hover:text-brutal-black hover:decoration-brutal-black dark:text-neutral-300 dark:decoration-zinc-600 dark:hover:text-white"
           >
             {t('a2uiSurface.showHere')}
-          </BrutalButton>
-          <BrutalButton
-            variant="default"
-            size="xs"
-            className="shrink-0"
+          </button>
+          <span aria-hidden="true" className="text-neutral-300 dark:text-zinc-700">
+            /
+          </span>
+          <button
+            type="button"
             onClick={() => ctx.openInCanvas(surface)}
+            className="font-medium text-neutral-600 underline decoration-neutral-300 underline-offset-2 transition-colors hover:text-brutal-black hover:decoration-brutal-black dark:text-neutral-300 dark:decoration-zinc-600 dark:hover:text-white"
           >
             {t('a2uiSurface.open')}
-          </BrutalButton>
-        </>
+          </button>
+        </span>
       )}
     </div>
   );
 
   return (
-    <div className="my-2 min-w-0">
+    <div className="group/surface my-2 min-w-0">
       {inCanvas ? (
         sidePanelPointer
       ) : (
-        <div className="flex items-start gap-3 min-w-0 px-3 py-2">
+        <div className="flex items-center gap-2 min-w-0 py-1">
           <span className={`${labelClass} flex-1 min-h-8 flex items-center`}>{title}</span>
-          {ctx && (
-            <BrutalIconButton
-              type="button"
-              className="shrink-0"
-              onClick={() => ctx.openInCanvas(surface)}
-              label={t('a2uiSurface.openInSidePanel')}
-            >
-              <ViewColumnsIcon className="w-4 h-4 stroke-2" />
-            </BrutalIconButton>
-          )}
-          <SaveSurfaceButton surface={surface} />
-          <FullscreenButton
-            onClick={() => (ctx ? ctx.openInCanvas(surface, true) : setFullscreen(true))}
-          />
+          <div className="flex shrink-0 items-center gap-0.5 opacity-60 transition-opacity group-hover/surface:opacity-100 focus-within:opacity-100">
+            {ctx && (
+              <BrutalIconButton
+                type="button"
+                className="shrink-0"
+                onClick={() => ctx.openInCanvas(surface)}
+                label={t('a2uiSurface.openInSidePanel')}
+              >
+                <ViewColumnsIcon className="w-4 h-4 stroke-2" />
+              </BrutalIconButton>
+            )}
+            <SaveSurfaceButton surface={surface} />
+            <FullscreenButton onClick={() => setFullscreen(true)} />
+          </div>
         </div>
       )}
       <div ref={attachInline} className={inCanvas ? 'hidden' : undefined} />
-      {!shared && createPortal(body, host)}
+      {!shared && host && createPortal(body, host)}
 
       <WorkspacePanel open={fullscreen} onClose={() => setFullscreen(false)}>
-        <ExpandedSurfaceCard title={title} onShrink={() => setFullscreen(false)}>
+        <ExpandedSurfaceCard
+          title={title}
+          actions={<SaveSurfaceButton surface={surface} />}
+          onShrink={() => setFullscreen(false)}
+        >
           <div
             ref={attachFullscreen}
-            className="flex-1 min-h-0 overflow-y-auto scrollbar-thin p-4"
+            className="flex-1 min-h-0 overflow-y-auto scrollbar-thin px-4 py-4 sm:px-6"
           />
         </ExpandedSurfaceCard>
       </WorkspacePanel>

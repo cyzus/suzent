@@ -22,7 +22,7 @@ interface Props {
   onAction: (action: string, context: Record<string, unknown>) => void;
 }
 
-export const A2UIHtmlComponent: React.FC<Props> = ({ component, onAction, framed = true }) => {
+export const A2UIHtmlComponent: React.FC<Props> = ({ component, onAction, framed = false }) => {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const [autoHeight, setAutoHeight] = useState<number>(160);
   const fixedHeight = htmlContentHeight(component.height);
@@ -65,8 +65,7 @@ export const A2UIHtmlComponent: React.FC<Props> = ({ component, onAction, framed
       // away from the host origin (no cookies/storage/parent DOM access).
       sandbox="allow-scripts"
       srcDoc={buildHtmlDocument(component.html, fixedHeight === null)}
-      // In chat nothing bounds the card, so cap it to stay fully on screen and scroll inside.
-      className={`block w-full bg-white ${framed ? 'max-h-[75vh] border-2 border-brutal-black' : 'max-h-full border-0'}`}
+      className={`block w-full bg-transparent dark:bg-white ${framed ? 'max-h-[75vh] border-2 border-brutal-black' : `${fixedHeight !== null ? 'max-h-full ' : ''}border-0`}`}
       style={{ height: fixedHeight ?? autoHeight + (framed ? 4 : 0) }}
     />
   );
