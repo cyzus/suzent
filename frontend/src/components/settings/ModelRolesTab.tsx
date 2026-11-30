@@ -577,11 +577,6 @@ export function ModelRolesTab({
         title={t('settings.roles.title')}
         subtitle={t('settings.roles.compactIntro')}
       />
-      {onOpenVoiceSettings && (
-        <BrutalButton size="sm" surface="flat" onClick={onOpenVoiceSettings}>
-          {t('speech.openSettings')}
-        </BrutalButton>
-      )}
       {groups.map((group) => (
         <section key={group.key} aria-labelledby={`roles-${group.key}`}>
           <h3
