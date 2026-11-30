@@ -106,38 +106,38 @@ extension Date {
     }
 }
 
-private struct RegentMessageBubble: ViewModifier {
+/// Regent's chat reads as a conversation: its replies are bubbles with a tail toward its mark.
+private let regentReplyShape = UnevenRoundedRectangle(topLeadingRadius: 16, bottomLeadingRadius: 4, bottomTrailingRadius: 16, topTrailingRadius: 16)
+/// The user's bubble in Regent's chat, tailed toward the right edge.
+private let regentUserShape = UnevenRoundedRectangle(topLeadingRadius: 16, bottomLeadingRadius: 16, bottomTrailingRadius: 4, topTrailingRadius: 16)
+/// A normal chat's user bubble: plain yellow, lightly rounded.
+private let userBubbleShape = RoundedRectangle(cornerRadius: 4)
+/// Each thing Regent sends you is a card; its own words stay a bubble.
+private let regentItemShape = RoundedRectangle(cornerRadius: 10)
+
+private struct RegentMessageBubble<S: InsettableShape>: ViewModifier {
     var enabled = true
+    let shape: S
     @Environment(\.colorScheme) private var colorScheme
 
     func body(content: Content) -> some View {
         if enabled {
             content
-                .background(Color.suzentSurface, in: RoundedRectangle(cornerRadius: PresentationTokens.radiusBubble, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: PresentationTokens.radiusBubble, style: .continuous).strokeBorder(
-                    colorScheme == .dark ? Color.white.opacity(0.14) : Color.suzentLine, lineWidth: 1))
+                .background(Color.suzentSurface, in: shape)
+                .overlay(shape.strokeBorder(colorScheme == .dark ? Color.white.opacity(0.14) : Color.suzentLine, lineWidth: 1))
         } else { content }
     }
 }
 
-private struct UserMessageBubble: ViewModifier {
-    var enabled = true
-    @Environment(\.colorScheme) private var colorScheme
+/// Regent's reply beside its small crowned mark, like a contact in a messenger; the reply never runs full width.
+struct RegentReplyRow<Content: View>: View {
+    @ViewBuilder let content: Content
 
-    func body(content: Content) -> some View {
-        if enabled {
-            content
-                .background(Color.suzentYellow, in: RoundedRectangle(cornerRadius: PresentationTokens.radiusBubble, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: PresentationTokens.radiusBubble, style: .continuous)
-                    .strokeBorder(colorScheme == .dark ? Color.black.opacity(0.35) : Color.black, lineWidth: PresentationTokens.borderWidth))
-                .background {
-                    RoundedRectangle(cornerRadius: PresentationTokens.radiusBubble, style: .continuous)
-                        .fill(Color.suzentShadow)
-                        .offset(x: PresentationTokens.shadowOffset, y: PresentationTokens.shadowOffset)
-                }
-                .padding(.trailing, PresentationTokens.shadowOffset)
-                .padding(.bottom, PresentationTokens.shadowOffset)
-        } else { content }
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 8) {
+            RegentMark(size: 20).padding(.bottom, 2)
+            content.padding(.trailing, 28).frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 }
 
@@ -191,12 +191,12 @@ struct MessageView: View {
                         AttachmentChip(name: file.filename, mimeType: file.mimeType, foreground: .userMessageText)
                     }
                     if !message.text.isEmpty {
-                        Text(message.text).suzentFont(PresentationTokens.typeChat)
-                            .padding(.horizontal, 16).padding(.vertical, 10)
-                            .foregroundStyle(regent ? Color.userMessageText : Color.black)
-                            .modifier(RegentMessageBubble(enabled: regent))
-                            .modifier(UserMessageBubble(enabled: !regent))
-                            .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: PresentationTokens.radiusBubble, style: .continuous))
+                        // Plain yellow, no border or offset shadow: the message reads as something said, not a form field.
+                        Text(message.text).suzentFont(PresentationTokens.typeChat).lineSpacing(3)
+                            .padding(.horizontal, 14).padding(.vertical, 9)
+                            .foregroundStyle(Color.black)
+                            .background(Color.suzentYellow, in: regent ? AnyShape(regentUserShape) : AnyShape(userBubbleShape))
+                            .contentShape(.contextMenuPreview, regent ? AnyShape(regentUserShape) : AnyShape(userBubbleShape))
                             .contextMenu { menuItems }
                     }
                     if let context = message.context { PromptContextView(context: context) }
@@ -208,9 +208,16 @@ struct MessageView: View {
                 if !message.triggers.isEmpty {
                     TriggerReferenceView(entries: message.triggers, citationSources: message.citationSources)
                 }
-                ActivityTurn(parts: message.parts, regent: regent, compact: !isLatest,
-                             workedSeconds: message.workedSeconds, citationSources: message.citationSources,
-                             bubbleMenu: regent ? AnyView(menuItems) : nil)
+                if regent {
+                    RegentReplyRow {
+                        ActivityTurn(parts: message.parts, regent: regent, compact: !isLatest,
+                                     workedSeconds: message.workedSeconds, citationSources: message.citationSources,
+                                     bubbleMenu: AnyView(menuItems))
+                    }
+                } else {
+                    ActivityTurn(parts: message.parts, regent: regent, compact: !isLatest,
+                                 workedSeconds: message.workedSeconds, citationSources: message.citationSources, bubbleMenu: nil)
+                }
             }.frame(maxWidth: .infinity, alignment: .leading)
         }
         if let reaction = message.reaction, !reaction.isEmpty {
@@ -346,7 +353,6 @@ struct MessageView: View {
                 if let raw = message.timestamp {
                     if let date = suzentParseDate(raw) { Text(date.suzentStamp) } else { Text(raw) }
                 }
-                if user { Text("You") }
             }.suzentFont(PresentationTokens.typeMeta).lineLimit(1).layoutPriority(1)
         }
         }.frame(maxWidth: .infinity, alignment: .trailing)
@@ -989,6 +995,20 @@ struct SuzentMarkdown: View {
 
     private var suzentMarkdownTheme: Theme {
         Theme.gitHub
+                // Chat-sized headings without rules under them, so a reply reads as a message rather than a document.
+                .heading1 { configuration in
+                    configuration.label.markdownTextStyle { FontWeight(.semibold); FontSize(.em(1.3)) }.markdownMargin(top: 8, bottom: 4)
+                }
+                .heading2 { configuration in
+                    configuration.label.markdownTextStyle { FontWeight(.semibold); FontSize(.em(1.18)) }.markdownMargin(top: 8, bottom: 4)
+                }
+                .heading3 { configuration in
+                    configuration.label.markdownTextStyle { FontWeight(.semibold); FontSize(.em(1.08)) }.markdownMargin(top: 6, bottom: 4)
+                }
+                .table { configuration in
+                    configuration.label.markdownTableBorderStyle(.init(color: Color.suzentLine)).markdownTableBackgroundStyle(.clear)
+                        .markdownMargin(top: 0, bottom: 12)
+                }
                 .paragraph { configuration in
                     if configuration.content.renderMarkdown().contains("suzent-citation://") {
                         CitationParagraph(markdown: configuration.content.renderMarkdown(), selectedURL: pendingLink, sources: citationSources, icons: icons.images) { pendingLink = $0 }
@@ -1062,10 +1082,22 @@ struct ActivityContent: View {
         VStack(alignment: .leading, spacing: 12) {
             ForEach(Array(chunks.enumerated()), id: \.offset) { index, chunk in
                 if chunk.first?.type == "text" {
-                    let shape = RoundedRectangle(cornerRadius: 10)
-                    let bubble = SuzentMarkdown(text: chunk.first?.text ?? "", citationSources: citationSources, selectable: bubbleMenu == nil)
-                        .padding(.horizontal, regent ? 16 : 0).padding(.vertical, regent ? 10 : 0)
-                        .modifier(RegentMessageBubble(enabled: regent))
+                    let item = chunk.first?.regentBubble == true
+                    let shape = item ? AnyShape(regentItemShape) : AnyShape(regentReplyShape)
+                    let markdown = SuzentMarkdown(text: chunk.first?.text ?? "", citationSources: citationSources, selectable: bubbleMenu == nil)
+                    let bubble = Group {
+                        if regent && item {
+                            HStack(alignment: .top, spacing: 10) {
+                                RoundedRectangle(cornerRadius: 2).fill(Color.suzentYellow).frame(width: 8, height: 8)
+                                    .overlay(RoundedRectangle(cornerRadius: 2).strokeBorder(Color.black.opacity(0.25), lineWidth: 1))
+                                    .padding(.top, 7).accessibilityHidden(true)
+                                markdown
+                            }
+                        } else { markdown }
+                    }
+                    .padding(.horizontal, regent ? 14 : 0).padding(.vertical, regent ? 10 : 0)
+                    .modifier(RegentMessageBubble(enabled: regent && item, shape: regentItemShape))
+                    .modifier(RegentMessageBubble(enabled: regent && !item, shape: regentReplyShape))
                     if regent, let bubbleMenu {
                         bubble.contentShape(.contextMenuPreview, shape).contextMenu { bubbleMenu }
                     } else { bubble }

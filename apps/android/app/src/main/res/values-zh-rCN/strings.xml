@@ -13,7 +13,6 @@
     <string name="mobile_conversation">移动端对话</string>
     <string name="forget">忘记连接</string>
     <string name="revoke_help">若要撤销访问权限，还需在桌面端移除相应凭证。</string>
-    <string name="you">你</string>
     <string name="working">正在处理…</string>
     <string name="message">消息</string>
     <string name="send">发送</string>
@@ -155,6 +154,7 @@
     <string name="message_fork_help">从这条消息创建新的分支对话。</string>
     <string name="message_model">模型</string>
     <string name="attach">添加附件</string>
+    <string name="attach_title">添加附件</string>
     <string name="attach_camera">相机</string>
     <string name="attach_photo">拍照</string>
     <string name="attach_media">照片和视频</string>
