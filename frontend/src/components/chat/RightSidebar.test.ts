@@ -1,5 +1,92 @@
-import { describe, expect, it } from 'vitest';
-import { evaluateSidebarAutoOpen, type AutoOpenFlags } from './RightSidebar';
+import { createElement, type ComponentProps } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it, vi } from 'vitest';
+import { GoalTasksProvider } from '../../hooks/useGoalTasks';
+import { useChatBackgroundTasks } from '../../hooks/useBackgroundTasks';
+import { ChatProvider } from '../../hooks/useChatStore';
+import { ProjectProvider } from '../../hooks/useProjects';
+import { I18nProvider } from '../../i18n';
+import type { Task } from '../../types/api';
+import { evaluateSidebarAutoOpen, RightSidebar, type AutoOpenFlags } from './RightSidebar';
+
+vi.mock('../../hooks/useBackgroundTasks', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../hooks/useBackgroundTasks')>()),
+  useChatBackgroundTasks: vi.fn(),
+}));
+vi.mock('../sidebar/BrowserView', () => ({ BrowserView: () => null }));
+
+describe('RightSidebar overview', () => {
+  const task: Task = {
+    id: 1,
+    projectId: 'project-a',
+    chatId: 'chat-a',
+    title: 'Draft the plan',
+    description: '',
+    status: 'pending',
+    blocks: [],
+    blockedBy: [],
+  };
+
+  const renderSidebar = (props: Partial<ComponentProps<typeof RightSidebar>> = {}): string => {
+    const sidebar = createElement(RightSidebar, {
+      isOpen: true,
+      onClose: () => {},
+      onOpen: () => {},
+      viewportWidthPx: 1280,
+      currentChatId: 'chat-a',
+      goal: null,
+      tasks: [],
+      kanban: null,
+      ...props,
+    });
+    return renderToStaticMarkup(
+      createElement(I18nProvider, {
+        children: createElement(ProjectProvider, {
+          children: createElement(ChatProvider, {
+            enabled: false,
+            children: createElement(GoalTasksProvider, { children: sidebar }),
+          }),
+        }),
+      })
+    );
+  };
+
+  it('omits both sections in a chat with no current or historical tasks', () => {
+    vi.mocked(useChatBackgroundTasks).mockReturnValue({ tasks: [], loading: false });
+    const html = renderSidebar();
+    expect(html).not.toContain('>Tasks</span>');
+    expect(html).not.toContain('>Background tasks</span>');
+  });
+
+  it('shows a current plan and historical background tasks', () => {
+    vi.mocked(useChatBackgroundTasks).mockReturnValue({
+      loading: false,
+      tasks: [
+        {
+          task_id: 'shell_1',
+          parent_chat_id: 'chat-a',
+          chat_id: 'chat-a',
+          description: 'Build the project',
+          tools_allowed: [],
+          status: 'completed',
+          started_at: null,
+        },
+      ],
+    });
+    const html = renderSidebar({ tasks: [task] });
+    expect(html).toContain('>Tasks</span>');
+    expect(html).toContain('>Background tasks</span>');
+    expect(html).toContain('>Build the project</span>');
+  });
+
+  it('keeps the task panel reachable when only the project has tasks', () => {
+    vi.mocked(useChatBackgroundTasks).mockReturnValue({ tasks: [], loading: false });
+    const html = renderSidebar({ kanban: { goals: [], tasks: [{ ...task, chatId: 'chat-b' }] } });
+    expect(html).toContain('>Tasks</span>');
+    expect(html).toContain('>Draft the plan</h3>');
+    expect(html).not.toContain('>No plan<');
+  });
+});
 
 const baseFlags = (overrides: Partial<AutoOpenFlags> = {}): AutoOpenFlags => ({
   chatId: 'chat-a',

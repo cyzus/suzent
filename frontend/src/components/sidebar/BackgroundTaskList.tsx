@@ -1,25 +1,17 @@
-/** Shared task list; polling repairs state after a dropped event stream. */
 import { ArrowPathIcon, CommandLineIcon, StopIcon } from '@heroicons/react/24/outline';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useState } from 'react';
 import { getApiBase } from '../../lib/api';
-import { isDocumentHidden } from '../../lib/visiblePolling';
-import { useBackgroundTasks, BackgroundTaskSummary } from '../../hooks/useBackgroundTasks';
-import { isStreamStateStale, isSubAgentActive, SubAgentStatusBadge } from '../chat/subAgentStatus';
+import type { BackgroundTaskSummary } from '../../hooks/useBackgroundTasks';
+import { isSubAgentActive, SubAgentStatusBadge } from '../chat/subAgentStatus';
 import { AgentAvatar } from './subAgentDisplay';
 import { toolLabel } from '../chat/toolSummary';
 import { useI18n } from '../../i18n';
 
 interface BackgroundTaskListProps {
-  chatId: string;
+  tasks: BackgroundTaskSummary[];
+  loading: boolean;
   onSelect: (taskId: string) => void;
 }
-
-type BackgroundTaskRow = BackgroundTaskSummary;
-
-// The event stream carries new and changing tasks; the poll only repairs a
-// dropped stream, so it can relax once nothing is running.
-const ACTIVE_POLL_MS = 3000;
-const IDLE_POLL_MS = 30_000;
 
 function formatDuration(
   startedAt: string | null | undefined,
@@ -34,16 +26,6 @@ function formatDuration(
   return `${Math.floor(s / 60)}m ${s % 60}s`;
 }
 
-/** Newest first, with anything still working pinned to the top. */
-function sortRows(rows: BackgroundTaskRow[]): BackgroundTaskRow[] {
-  return [...rows].sort((a, b) => {
-    const activeDelta = Number(isSubAgentActive(b.status)) - Number(isSubAgentActive(a.status));
-    if (activeDelta !== 0) return activeDelta;
-    const key = (r: BackgroundTaskRow) => r.finished_at || r.started_at || '';
-    return key(b).localeCompare(key(a));
-  });
-}
-
 async function stopBackgroundTask(taskId: string): Promise<void> {
   const res = await fetch(`${getApiBase()}/background-tasks/${encodeURIComponent(taskId)}/stop`, {
     method: 'POST',
@@ -51,72 +33,16 @@ async function stopBackgroundTask(taskId: string): Promise<void> {
   if (!res.ok) throw new Error();
 }
 
-export const BackgroundTaskList: React.FC<BackgroundTaskListProps> = ({ chatId, onSelect }) => {
+export const BackgroundTaskList: React.FC<BackgroundTaskListProps> = ({
+  tasks,
+  loading,
+  onSelect,
+}) => {
   const { t } = useI18n();
-  const [historicTasks, setHistoricTasks] = useState<BackgroundTaskRow[]>([]);
   const [stopError, setStopError] = useState(false);
-  const [loading, setLoading] = useState(true);
   const [stopping, setStopping] = useState<Set<string>>(new Set());
-  const { taskStates } = useBackgroundTasks();
 
-  const liveTasks = Object.values(taskStates).filter((task) => task.parent_chat_id === chatId);
-  const anyActive =
-    liveTasks.some((task) => isSubAgentActive(task.status)) ||
-    historicTasks.some((task) => isSubAgentActive(task.status));
-  const anyActiveRef = useRef(anyActive);
-  useEffect(() => {
-    anyActiveRef.current = anyActive;
-  }, [anyActive]);
-
-  useEffect(() => {
-    setLoading(true);
-    setHistoricTasks([]);
-    let active = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const refresh = async () => {
-      try {
-        const res = await fetch(
-          `${getApiBase()}/background-tasks?parent_chat_id=${encodeURIComponent(chatId)}`
-        );
-        if (res.ok && active) {
-          const data = await res.json();
-          if (active) setHistoricTasks(data.tasks ?? []);
-        }
-      } catch {
-        // Backend restarting or offline; the next tick retries.
-      } finally {
-        if (active) setLoading(false);
-      }
-    };
-    const tick = async () => {
-      if (!isDocumentHidden()) await refresh();
-      if (!active) return;
-      timer = setTimeout(() => void tick(), anyActiveRef.current ? ACTIVE_POLL_MS : IDLE_POLL_MS);
-    };
-    const onVisibilityChange = () => {
-      if (!isDocumentHidden()) void refresh();
-    };
-    void refresh();
-    timer = setTimeout(() => void tick(), ACTIVE_POLL_MS);
-    document.addEventListener('visibilitychange', onVisibilityChange);
-    return () => {
-      active = false;
-      clearTimeout(timer);
-      document.removeEventListener('visibilitychange', onVisibilityChange);
-    };
-  }, [chatId]);
-
-  const liveById = new Map(liveTasks.map((task) => [task.task_id, task]));
-  const merged = [
-    ...liveTasks.map((task) => {
-      const fetched = historicTasks.find((h) => h.task_id === task.task_id);
-      return isStreamStateStale(task.status, fetched?.status) ? fetched! : { ...fetched, ...task };
-    }),
-    ...historicTasks.filter((task) => !liveById.has(task.task_id)),
-  ];
-  const tasks = sortRows(merged as BackgroundTaskRow[]);
-
-  if (loading) {
+  if (loading && tasks.length === 0) {
     return (
       <div className="flex items-center justify-center h-full text-[10px] font-bold uppercase tracking-widest font-mono text-neutral-400 animate-pulse">
         {t('subAgents.loading')}

@@ -10,7 +10,7 @@ import { WebActivitiesView } from '../sidebar/WebActivitiesView';
 import { CanvasView } from '../sidebar/CanvasView';
 import { useInlineSurfaceContext, useSurfaceEntry } from '../a2ui/InlineSurfaceContext';
 import { BackgroundTaskView } from '../sidebar/BackgroundTaskView';
-import { useBackgroundTasks } from '../../hooks/useBackgroundTasks';
+import { useChatBackgroundTasks } from '../../hooks/useBackgroundTasks';
 import { BackgroundTaskList } from '../sidebar/BackgroundTaskList';
 import { RepositoryContextView } from '../sidebar/RepositoryContextView';
 import { ARTIFACT_KIND_ICONS, ArtifactsPreview, ArtifactsView } from '../sidebar/ArtifactsView';
@@ -199,9 +199,6 @@ interface RightSidebarProps {
   onCloseSubAgent?: () => void;
   onSelectSubAgent?: (taskId: string) => void;
   currentChatId?: string | null;
-  hasSubAgents?: boolean;
-  /** This chat has spawned sub-agents at some point, live stream or not. */
-  hasSubAgentHistory?: boolean;
   messages?: Message[];
   /** Opens a file the agent produced in the Files panel. */
   onOpenFile?: (path: string, name: string) => void;
@@ -254,8 +251,6 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
   onCloseSubAgent,
   onSelectSubAgent,
   currentChatId,
-  hasSubAgents = false,
-  hasSubAgentHistory = false,
   messages = [],
   onOpenFile,
   forcedWebContextId,
@@ -267,10 +262,8 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
 }) => {
   const { t } = useI18n();
   const inlineSurfaces = useInlineSurfaceContext();
-  const { taskStates } = useBackgroundTasks();
-  const backgroundTasks = Object.values(taskStates).filter(
-    (task) => task.parent_chat_id === currentChatId
-  );
+  const { tasks: backgroundTasks, loading: backgroundTasksLoading } =
+    useChatBackgroundTasks(currentChatId);
   const hasBackgroundActivity = backgroundTasks.some(
     (task) => task.status === 'running' || task.status === 'queued'
   );
@@ -365,13 +358,11 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
   // fetched data is stamped for the chat we're viewing (see canvas scoping above).
   const goalMatchesChat = goalChatId === undefined || goalChatId === currentChatId;
   const hasGoalContent = goalMatchesChat && Boolean(goal !== null || tasks.length > 0);
+  const hasProjectTasks =
+    kanban?.tasks.some((task) => task.status !== 'cancelled') ||
+    kanban?.goals.some((goal) => goal.status !== 'cancelled');
 
   // ── Tab definitions ─────────────────────────────────────────────────
-  // Agents open on history too: the panel fetches its own list from /subagents,
-  // so a reopened chat can show every past run. The dot stays tied to live
-  // state -- a finished history is not activity.
-  const hasAgentContent =
-    backgroundTasks.length > 0 || hasSubAgents || hasSubAgentHistory || !!viewingSubAgentTaskId;
   const isFocal = currentChatId === FOCAL_CHAT_ID;
   const memorySection = useMemorySection(currentChatId);
   const tabs: TabConfig[] = [
@@ -419,7 +410,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
       icon: ClipboardDocumentListIcon,
       labelKey: 'sidebar.tabs.plan',
       fallbackLabel: 'Tasks',
-      hasContent: true,
+      hasContent: isFocal || hasGoalContent || Boolean(hasProjectTasks),
       hasActivity: hasGoalContent,
       activityClass: 'bg-brutal-yellow',
       // Regent's board spans every project, so it gets its own header button.
@@ -440,7 +431,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
       icon: CpuChipIcon,
       labelKey: 'sidebar.tabs.agents',
       fallbackLabel: 'Background tasks',
-      hasContent: Boolean(currentChatId) || hasAgentContent,
+      hasContent: backgroundTasks.length > 0,
       hasActivity: hasBackgroundActivity,
       activityClass: 'bg-brutal-blue animate-pulse',
       pinned: false,
@@ -614,10 +605,9 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
     (task) => task.status === 'running' || task.status === 'queued'
   ).length;
   const activeAgents = backgroundTasks.filter((task) => isSubAgentActive(task.status));
-  const previewAgents = (activeAgents.length > 0 ? activeAgents : backgroundTasks.slice(-1)).slice(
-    0,
-    2
-  );
+  const previewAgents = (
+    activeAgents.length > 0 ? activeAgents : backgroundTasks.slice(0, 1)
+  ).slice(0, 2);
   const contextStats = useContextUsageStats(currentChatId);
   // The Files panel takes over once an external file is confirmed to exist;
   // closing that preview restores the sidebar state it interrupted.
@@ -661,7 +651,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                 {goal.objective}
               </div>
             ) : undefined,
-          body: (
+          body: chatTasks.length > 0 && (
             <OverviewList
               items={chatTasks}
               empty={t('sidebar.overview.noPlan')}
@@ -776,7 +766,6 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
       fullView: false,
     },
   };
-  // Sections stay listed even when empty: the overview is the only way into their full panels.
   const overviewSections: OverviewSection[] = tabs
     .filter(
       (tab) =>
@@ -1074,7 +1063,9 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                       {backToOverview}
                       <div className="flex-1 min-h-0">
                         <BackgroundTaskList
-                          chatId={currentChatId}
+                          key={currentChatId}
+                          tasks={backgroundTasks}
+                          loading={backgroundTasksLoading}
                           onSelect={(taskId) => onSelectSubAgent?.(taskId)}
                         />
                       </div>
@@ -1184,7 +1175,9 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                       {backToOverview}
                       <div className="flex-1 min-h-0">
                         <BackgroundTaskList
-                          chatId={currentChatId}
+                          key={currentChatId}
+                          tasks={backgroundTasks}
+                          loading={backgroundTasksLoading}
                           onSelect={(taskId) => onSelectSubAgent?.(taskId)}
                         />
                       </div>
