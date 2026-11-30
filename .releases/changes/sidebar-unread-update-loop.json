@@ -1,0 +1,1 @@
+{"products":{"desktop":"patch"},"summary":"Fixed a sidebar update loop when opening a chat with unread messages."}
