@@ -742,3 +742,195 @@ async def test_long_delivery_keeps_its_lease(monkeypatch):
     await dispatcher._deliver_claimed(_message())
 
     assert renewed and set(renewed) == {"msg-1"}
+
+
+def _result(message_id: str, content: str = "done") -> dict:
+    return {
+        "message_id": message_id,
+        "sender_chat_id": None,
+        "target_chat_id": "agent-target",
+        "kind": "subagent_result",
+        "content": content,
+        "payload": {"citation_sources": [{"id": f"{message_id}_src"}]},
+        "attempts": 1,
+    }
+
+
+class _BatchDatabase:
+    def __init__(self, siblings, persisted=()):
+        self.siblings = siblings
+        self.persisted = persisted
+        self.claims = []
+        self.acknowledged = []
+        self.retried = []
+
+    def get_chat(self, chat_id):
+        return SimpleNamespace(
+            messages=[
+                {"role": "user", "content": f"<!-- suzent-agent-inbox:{message_id} -->"}
+                for message_id in self.persisted
+            ]
+        )
+
+    def claim_agent_messages_for_target(self, target_chat_id, **kwargs):
+        self.claims.append((target_chat_id, kwargs["kinds"]))
+        return self.siblings
+
+    def acknowledge_agent_message(self, message_id, *, worker_id):
+        self.acknowledged.append(message_id)
+        return True
+
+    def retry_agent_message(self, message_id, **kwargs):
+        self.retried.append(message_id)
+        return True
+
+
+@pytest.mark.asyncio
+async def test_task_results_that_finish_together_wake_the_agent_once(monkeypatch):
+    database = _BatchDatabase([_result("msg-2", "second"), _result("msg-3", "third")])
+    dispatcher = AgentInboxDispatcher(result_batch_window_seconds=0)
+    delivered = []
+
+    async def deliver(message):
+        delivered.append(message)
+
+    monkeypatch.setattr("suzent.core.agent_inbox.get_database", lambda: database)
+    monkeypatch.setattr(dispatcher, "_deliver", deliver)
+
+    await dispatcher._deliver_claimed(_result("msg-1", "first"))
+
+    assert len(delivered) == 1
+    combined = delivered[0]
+    assert combined["message_id"] == "msg-1"
+    content = combined["content"]
+    # The turn adds msg-1's own marker; the others must lead the content.
+    assert content.index("suzent-agent-inbox:msg-2") < content.index("first")
+    assert content.index("suzent-agent-inbox:msg-3") < content.index("first")
+    assert "3 background tasks finished" in content
+    assert content.index("first") < content.index("second") < content.index("third")
+    assert [source["id"] for source in combined["payload"]["citation_sources"]] == [
+        "msg-1_src",
+        "msg-2_src",
+        "msg-3_src",
+    ]
+    assert database.acknowledged == ["msg-1", "msg-2", "msg-3"]
+
+
+@pytest.mark.asyncio
+async def test_batched_results_share_the_reminder_budget(monkeypatch):
+    from suzent.core.agent_inbox import _RESULT_BATCH_CHARS
+
+    database = _BatchDatabase([_result("msg-2", "B" * 6000 + "tail-2")])
+    dispatcher = AgentInboxDispatcher(result_batch_window_seconds=0)
+    delivered = []
+
+    async def deliver(message):
+        delivered.append(message)
+
+    monkeypatch.setattr("suzent.core.agent_inbox.get_database", lambda: database)
+    monkeypatch.setattr(dispatcher, "_deliver", deliver)
+
+    await dispatcher._deliver_claimed(_result("msg-1", "A" * 6000 + "tail-1"))
+
+    content = delivered[0]["content"]
+    assert len(content) < _RESULT_BATCH_CHARS + 500
+    # Each result keeps the end of its output, where a command's verdict is.
+    assert "tail-1" in content and "tail-2" in content
+
+
+@pytest.mark.asyncio
+async def test_a_failed_batch_releases_every_result_for_retry(monkeypatch):
+    database = _BatchDatabase([_result("msg-2")])
+    dispatcher = AgentInboxDispatcher(result_batch_window_seconds=0)
+
+    async def fail(message):
+        raise RuntimeError("model unavailable")
+
+    monkeypatch.setattr("suzent.core.agent_inbox.get_database", lambda: database)
+    monkeypatch.setattr(dispatcher, "_deliver", fail)
+
+    await dispatcher._deliver_claimed(_result("msg-1"))
+
+    assert database.retried == ["msg-1", "msg-2"]
+    assert database.acknowledged == []
+
+
+@pytest.mark.asyncio
+async def test_already_delivered_results_are_not_redelivered_in_a_batch(monkeypatch):
+    database = _BatchDatabase([_result("msg-2")], persisted=["msg-2"])
+    dispatcher = AgentInboxDispatcher(result_batch_window_seconds=0)
+    delivered = []
+
+    async def deliver(message):
+        delivered.append(message)
+
+    monkeypatch.setattr("suzent.core.agent_inbox.get_database", lambda: database)
+    monkeypatch.setattr(dispatcher, "_deliver", deliver)
+
+    await dispatcher._deliver_claimed(_result("msg-1", "first"))
+
+    assert [message["content"] for message in delivered] == ["first"]
+    assert sorted(database.acknowledged) == ["msg-1", "msg-2"]
+
+
+@pytest.mark.asyncio
+async def test_agent_messages_are_not_batched(monkeypatch):
+    database = _BatchDatabase([_result("msg-2")])
+    dispatcher = AgentInboxDispatcher(result_batch_window_seconds=0)
+
+    async def deliver(message):
+        pass
+
+    monkeypatch.setattr("suzent.core.agent_inbox.get_database", lambda: database)
+    monkeypatch.setattr(dispatcher, "_deliver", deliver)
+
+    await dispatcher._deliver_claimed({**_message(), "kind": "agent_message"})
+
+    assert database.claims == []
+
+
+@pytest.mark.asyncio
+async def test_a_full_batch_keeps_every_result_through_the_reminder_budget(
+    monkeypatch,
+):
+    from suzent.core.agent_inbox import _MAX_RESULT_BATCH, _combine_task_results
+    from suzent.core.system_reminder import build_combined_reminder
+
+    captured = {}
+    target = SimpleNamespace(title="Target", config={"platform": "personal"})
+
+    class FakeDatabase:
+        def get_chat(self, chat_id):
+            return target
+
+    class FakeProcessor:
+        async def process_background_turn(self, **kwargs):
+            captured.update(kwargs)
+
+    monkeypatch.setattr("suzent.core.agent_inbox.get_database", lambda: FakeDatabase())
+    monkeypatch.setattr(
+        "suzent.agent_manager.build_agent_config",
+        lambda base_config, require_social_tool=False: base_config,
+    )
+    monkeypatch.setattr(
+        "suzent.core.chat_processor.ChatProcessor", lambda: FakeProcessor()
+    )
+    monkeypatch.setattr("suzent.core.stream_registry.stream_controls", {})
+    results = [
+        _result(f"msg-{index:02d}", "x" * 2000 + f" verdict-{index:02d}")
+        for index in range(1, _MAX_RESULT_BATCH + 1)
+    ]
+    await AgentInboxDispatcher()._run_target_turn(_combine_task_results(results))
+
+    reminder = await build_combined_reminder(
+        "agent-target",
+        None,
+        adhoc_reminders=captured["system_reminders"],
+        display_trigger=captured["system_reminders"],
+    )
+    # Every row in the batch is acknowledged, so none may lose its marker or
+    # its verdict to the budget's cut from the end.
+    assert "truncated" not in reminder
+    for index in range(1, _MAX_RESULT_BATCH + 1):
+        assert f"suzent-agent-inbox:msg-{index:02d}" in reminder
+        assert f"verdict-{index:02d}" in reminder

@@ -1,0 +1,1 @@
+{"products": {"desktop": "patch"}, "summary": "Background tasks and sub-agents that finish at about the same time now wake the agent once with all their results, and each result says how long the task ran."}
