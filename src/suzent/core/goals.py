@@ -223,7 +223,7 @@ async def judge_goal(
     after repeated unparseable verdicts).
     """
     from suzent.core.role_router import get_role_router
-    from suzent.llm import LLMClient
+    from suzent.llm import LLMClient, llm_usage_context
 
     model = get_role_router().get_model_id("goal_judge")
     if not model:
@@ -231,15 +231,16 @@ async def judge_goal(
         return "continue", "no judge model configured", True
 
     try:
-        raw = await LLMClient(model=model).complete(
-            prompt=_build_judge_user_prompt(
-                objective, subgoals, last_response, evidence=evidence
-            ),
-            system=JUDGE_SYSTEM_PROMPT,
-            temperature=0.0,
-            max_tokens=200,
-            reasoning_effort="none",
-        )
+        with llm_usage_context(role="goal_judge"):
+            raw = await LLMClient(model=model).complete(
+                prompt=_build_judge_user_prompt(
+                    objective, subgoals, last_response, evidence=evidence
+                ),
+                system=JUDGE_SYSTEM_PROMPT,
+                temperature=0.0,
+                max_tokens=200,
+                reasoning_effort="none",
+            )
     except Exception as e:
         logger.warning(f"[goal] judge call failed ({e}); failing open (continue)")
         return "continue", f"judge error: {e}", False

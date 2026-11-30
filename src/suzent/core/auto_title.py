@@ -104,10 +104,13 @@ async def generate_auto_title(
                 remaining = deadline - asyncio.get_running_loop().time()
                 if remaining <= 0:
                     break
-                title = await asyncio.wait_for(
-                    _generate_title_with_model(candidate_model, title_source),
-                    timeout=remaining,
-                )
+                from suzent.llm import llm_usage_context
+
+                with llm_usage_context(role="title", chat_id=chat_id):
+                    title = await asyncio.wait_for(
+                        _generate_title_with_model(candidate_model, title_source),
+                        timeout=remaining,
+                    )
             except TimeoutError:
                 logger.warning(f"Auto-title timed out for {chat_id}")
                 break

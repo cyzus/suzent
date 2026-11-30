@@ -921,6 +921,12 @@ class ContextCompressor:
         else:
             config = get_effective_memory_config()
             self.llm_client = LLMClient(model=config["extraction_model"])
+            setattr(self.llm_client, "role", "compaction")
+        if chat_id and getattr(self.llm_client, "chat_id", None) is None:
+            try:
+                setattr(self.llm_client, "chat_id", chat_id)
+            except Exception:
+                pass
 
         self.chat_id = chat_id
         self.user_id = user_id

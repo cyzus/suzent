@@ -2456,12 +2456,28 @@ export async function saveHeartbeatGlobalConfig(cfg: HeartbeatGlobalConfig): Pro
 // Cost Tracking
 // -----------------------------------------------------------------------------
 
+export function getLocalTzOffsetMinutes(): number {
+  return -new Date().getTimezoneOffset();
+}
+
+export interface CostPreviousPeriod {
+  total_cost_usd: number;
+  total_tokens: number;
+  total_calls: number;
+}
+
 export interface CostGlobal {
   total_cost_usd: number;
   total_input_tokens: number;
   total_output_tokens: number;
+  total_cache_read_tokens?: number;
+  total_cache_write_tokens?: number;
+  estimated_cache_savings_usd?: number;
   total_calls: number;
+  active_days?: number;
+  span_days?: number;
   days: number;
+  previous?: CostPreviousPeriod | null;
 }
 
 export interface CostDaily {
@@ -2469,56 +2485,162 @@ export interface CostDaily {
   cost_usd: number;
   input_tokens: number;
   output_tokens: number;
+  cache_read_tokens?: number;
+  cache_write_tokens?: number;
   calls: number;
 }
 
-export async function fetchGlobalCost(days = 30): Promise<CostGlobal> {
-  const res = await fetch(`${getApiBase()}/config/cost/global?days=${days}`);
+export interface ChatCostSummary {
+  chat_id: string;
+  total_cost_usd: number;
+  total_input_tokens: number;
+  total_output_tokens: number;
+  total_cache_write_tokens: number;
+  total_cache_read_tokens: number;
+  total_calls?: number;
+}
+
+export async function fetchGlobalCost(
+  days: number | 'all' = 30,
+  tzOffsetMinutes = getLocalTzOffsetMinutes()
+): Promise<CostGlobal> {
+  const daysParam = days === 'all' ? 'all' : String(days);
+  const res = await fetch(
+    `${getApiBase()}/config/cost/global?days=${daysParam}&tz_offset=${tzOffsetMinutes}`
+  );
   if (!res.ok) throw new Error('Failed to fetch global cost');
   return res.json();
 }
 
-export async function fetchDailyCost(days = 30): Promise<CostDaily[]> {
-  const res = await fetch(`${getApiBase()}/config/cost/daily?days=${days}`);
+export async function fetchChatCost(chatId: string): Promise<ChatCostSummary> {
+  const res = await fetch(`${getApiBase()}/config/cost/chat/${encodeURIComponent(chatId)}`);
+  if (!res.ok) throw new Error('Failed to fetch chat cost');
+  return res.json();
+}
+
+export async function fetchDailyCost(
+  days: number | 'all' = 30,
+  tzOffsetMinutes = getLocalTzOffsetMinutes()
+): Promise<CostDaily[]> {
+  const daysParam = days === 'all' ? 'all' : String(days);
+  const res = await fetch(
+    `${getApiBase()}/config/cost/daily?days=${daysParam}&tz_offset=${tzOffsetMinutes}`
+  );
   if (!res.ok) throw new Error('Failed to fetch daily cost');
   return res.json();
 }
 
-export async function fetchHourlyCost(days = 30): Promise<CostDaily[]> {
+export async function fetchHourlyCost(days = 1): Promise<CostDaily[]> {
   const res = await fetch(`${getApiBase()}/config/cost/hourly?days=${days}`);
   if (!res.ok) throw new Error('Failed to fetch hourly cost');
   return res.json();
 }
 
-export async function fetchActivityGrid(range: string): Promise<CostDaily[]> {
-  const res = await fetch(`${getApiBase()}/config/cost/activity-grid?range=${range}`);
+export async function fetchActivityGrid(
+  range: string,
+  tzOffsetMinutes = getLocalTzOffsetMinutes()
+): Promise<CostDaily[]> {
+  const res = await fetch(
+    `${getApiBase()}/config/cost/activity-grid?range=${encodeURIComponent(range)}&tz_offset=${tzOffsetMinutes}`
+  );
   if (!res.ok) throw new Error('Failed to fetch activity grid');
   return res.json();
 }
 
 export interface CostModel {
   model: string;
+  provider?: string;
   cost_usd: number;
   input_tokens: number;
   output_tokens: number;
+  cache_read_tokens?: number;
+  cache_write_tokens?: number;
+  estimated_savings_usd?: number;
   calls: number;
 }
 
-export async function fetchModelsCost(days = 30): Promise<CostModel[]> {
-  const res = await fetch(`${getApiBase()}/config/cost/models?days=${days}`);
+export interface CostProvider {
+  provider: string;
+  model_count: number;
+  cost_usd: number;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+  estimated_savings_usd: number;
+  calls: number;
+}
+
+export interface CostProject {
+  project_id: string;
+  project_name: string;
+  kind: 'project' | 'system' | 'deleted';
+  chat_count: number;
+  cost_usd: number;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  calls: number;
+}
+
+export interface CostChat {
+  chat_id: string;
+  title: string;
+  deleted: boolean;
+  project_name: string | null;
+  kind: 'chat' | 'subagent' | 'cron' | 'dream' | 'focal';
+  cost_usd: number;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  calls: number;
+}
+
+export interface CostRole {
+  role: string;
+  cost_usd: number;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  calls: number;
+}
+
+export interface UsageBreakdowns {
+  models: CostModel[];
+  providers: CostProvider[];
+  projects: CostProject[];
+  chats: CostChat[];
+  roles: CostRole[];
+}
+
+export async function fetchModelsCost(days: number | 'all' = 30): Promise<CostModel[]> {
+  const daysParam = days === 'all' ? 'all' : String(days);
+  const res = await fetch(`${getApiBase()}/config/cost/models?days=${daysParam}`);
   if (!res.ok) throw new Error('Failed to fetch models cost');
+  return res.json();
+}
+
+export async function fetchUsageBreakdowns(days: number | 'all' = 30): Promise<UsageBreakdowns> {
+  const daysParam = days === 'all' ? 'all' : String(days);
+  const res = await fetch(`${getApiBase()}/config/cost/breakdowns?days=${daysParam}`);
+  if (!res.ok) throw new Error('Failed to fetch usage breakdowns');
   return res.json();
 }
 
 export interface ActivityStats {
   cumulative_tokens: number;
+  cumulative_cost_usd?: number;
+  cumulative_calls?: number;
+  active_days?: number;
   peak_tokens: number;
   current_streak: number;
   longest_streak: number;
 }
 
-export async function fetchActivityStats(): Promise<ActivityStats> {
-  const res = await fetch(`${getApiBase()}/config/cost/activity`);
+export async function fetchActivityStats(
+  tzOffsetMinutes = getLocalTzOffsetMinutes()
+): Promise<ActivityStats> {
+  const res = await fetch(`${getApiBase()}/config/cost/activity?tz_offset=${tzOffsetMinutes}`);
   if (!res.ok) throw new Error('Failed to fetch activity stats');
   return res.json();
 }
