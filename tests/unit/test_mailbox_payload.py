@@ -192,3 +192,14 @@ def test_plain_text_is_its_own_body_unless_it_repeats_the_summary():
         "Server rebooted"
     )
     assert card("Reboot", source_name="ops", summary="Reboot")["body"] is None
+
+
+def test_a_malformed_link_is_dropped_instead_of_failing():
+    assert safe_http_url("https://[invalid") is None
+    result = card(
+        wrapped({"message": "Alert", "url": "https://[invalid"}),
+        source_name="ops",
+        summary="Alert raised",
+    )
+    assert result["link"] is None
+    assert result["body"] == "Alert"

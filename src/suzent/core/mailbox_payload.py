@@ -56,10 +56,14 @@ def safe_http_url(value: Any) -> str | None:
     raw = _str(value)
     if not raw:
         return None
-    parsed = urlparse(raw)
+    try:
+        parsed = urlparse(raw)
+        host = parsed.hostname
+    except ValueError:
+        return None
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
         return None
-    if parsed.hostname == "api.github.com":
+    if host == "api.github.com":
         return None
     return raw
 
