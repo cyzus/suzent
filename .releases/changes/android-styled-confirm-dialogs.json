@@ -1,0 +1,1 @@
+{"products": {"mobile": "patch"}, "summary": "On Android, confirming a regenerate, branch, delete or forget uses the app's own dialog style instead of the stock system dialog."}

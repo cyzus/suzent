@@ -752,10 +752,8 @@ private fun MessageFooter(message: DisplayMessage, fallbackModel: String?, canRe
             dismiss = { action = null }, save = { onAction("edit", edited); action = null }, multiline = true)
         else {
             val title = stringResource(if (selected == "fork") R.string.message_fork else R.string.message_retry)
-            AlertDialog(onDismissRequest = { action = null }, title = { Text(title) },
-                text = { Text(stringResource(if (selected == "fork") R.string.message_fork_help else R.string.message_retry_help)) },
-                confirmButton = { TextButton(onClick = { onAction(selected, null); action = null }) { Text(title) } },
-                dismissButton = { TextButton(onClick = { action = null }) { Text(stringResource(R.string.cancel_link)) } })
+            SuzentConfirmDialog(title, stringResource(if (selected == "fork") R.string.message_fork_help else R.string.message_retry_help),
+                confirmLabel = title, onConfirm = { onAction(selected, null) }, dismiss = { action = null })
         }
     }
     if (sourcesOpen) CitationSourcesSheet(message.citationSources.distinctBy { it.id }, dismiss = { sourcesOpen = false })
@@ -954,6 +952,29 @@ fun SuzentMenuItem(label: String, icon: Int, enabled: Boolean = true, danger: Bo
 fun SuzentMenuDivider() {
     HorizontalDivider(modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
         thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
+}
+
+/**
+ * A confirmation in the app's own style instead of Material's stock dialog: a soft card, the question and what it
+ * does, then Cancel beside the action. A destructive action is red text, anything else the app's main button.
+ */
+@Composable
+fun SuzentConfirmDialog(title: String, message: String, confirmLabel: String, onConfirm: () -> Unit, dismiss: () -> Unit,
+                        destructive: Boolean = false, enabled: Boolean = true) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = dismiss) {
+        Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(14.dp)).padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(title, fontSize = PresentationTokens.typeSection.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+            Text(message, fontSize = PresentationTokens.typeChat.sp, lineHeight = 21.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { SuzentAction(stringResource(R.string.cancel_link), dismiss, quiet = true) }
+                Box(Modifier.weight(1f)) {
+                    SuzentAction(confirmLabel, { dismiss(); onConfirm() }, prominent = !destructive, destructive = destructive, enabled = enabled)
+                }
+            }
+        }
+    }
 }
 
 /** Text-input flow (rename, edit and resend): square sheet with title, field and Cancel/Save. */
