@@ -166,12 +166,12 @@ export const BrutalMultiSelect: React.FC<BrutalMultiSelectProps> = ({
                 disabled={disabled}
                 aria-pressed={active}
                 onClick={() => handleToggle(option.value)}
-                className={`flex items-center gap-3 px-3 py-2 border-2 text-xs font-bold uppercase transition-all duration-100 w-full min-w-0 text-left group disabled:cursor-not-allowed disabled:opacity-50 ${
+                className={`flex items-center gap-3 px-3 py-2 border-2 text-xs font-bold uppercase transition-colors duration-100 w-full min-w-0 text-left group shadow-none disabled:cursor-not-allowed disabled:opacity-50 ${
                   active
                     ? indicator === 'star'
-                      ? 'bg-brutal-yellow/30 text-brutal-black dark:bg-amber-400/15 dark:text-amber-200 dark:border-amber-400/40 border-brutal-black shadow-brutal-sm translate-x-[-1px] translate-y-[-1px]'
-                      : 'bg-brutal-green text-brutal-black dark:bg-emerald-400/10 dark:text-emerald-200 dark:border-emerald-400/30 border-brutal-black shadow-brutal-sm translate-x-[-1px] translate-y-[-1px]'
-                    : 'border-brutal-black text-brutal-black dark:text-white bg-white dark:bg-zinc-800 hover:bg-neutral-100 dark:hover:bg-zinc-700 brutal-btn shadow-brutal-sm'
+                      ? 'bg-brutal-yellow/30 text-brutal-black dark:bg-amber-400/15 dark:text-amber-200 dark:border-amber-400/40 border-brutal-black'
+                      : 'bg-brutal-green text-brutal-black dark:bg-emerald-400/10 dark:text-emerald-200 dark:border-emerald-400/30 border-brutal-black'
+                    : 'border-brutal-black text-brutal-black dark:text-white bg-white dark:bg-zinc-800 hover:bg-neutral-100 dark:hover:bg-zinc-700'
                 }`}
               >
                 {indicator === 'star' ? (
@@ -299,7 +299,7 @@ export const BrutalMultiSelect: React.FC<BrutalMultiSelectProps> = ({
         type="button"
         disabled={disabled}
         onClick={() => setIsOpen(!isOpen)}
-        className={`w-full bg-white dark:bg-zinc-800 dark:text-zinc-200 border-3 border-brutal-black px-3 py-2 font-bold text-sm text-left flex items-center justify-between transition-all duration-200 hover:bg-brutal-yellow dark:hover:bg-zinc-700 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 ${isOpen ? 'shadow-brutal-sm translate-x-[1px] translate-y-[1px]' : 'shadow-brutal-sm brutal-btn'}`}
+        className={`w-full bg-white dark:bg-zinc-800 dark:text-zinc-200 border-2 border-brutal-black px-3 py-2 font-bold text-sm text-left flex items-center justify-between transition-colors duration-150 hover:bg-brutal-yellow dark:hover:bg-zinc-700 shadow-none focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 ${isOpen ? 'bg-brutal-yellow dark:bg-zinc-700' : ''}`}
       >
         <span className="truncate">{displayLabel}</span>
         <svg

@@ -2189,7 +2189,17 @@ export async function rotateMailboxEndpoint(): Promise<WebhookUrls> {
   return res.json();
 }
 
-export async function markChatRead(chatId: string): Promise<void> {
+const pendingReadRequests = new Map<string, Promise<void>>();
+
+export function markChatRead(chatId: string): Promise<void> {
+  const pending = pendingReadRequests.get(chatId);
+  if (pending) return pending;
+  const request = postChatRead(chatId).finally(() => pendingReadRequests.delete(chatId));
+  pendingReadRequests.set(chatId, request);
+  return request;
+}
+
+async function postChatRead(chatId: string): Promise<void> {
   try {
     await fetch(`${getApiBase()}${resourcePaths.markRead(chatId)}`, {
       method: 'POST',

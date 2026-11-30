@@ -15,14 +15,13 @@ export const BrutalDeleteButton: React.FC<BrutalDeleteButtonProps> = ({
     <button
       type="button"
       className={`
-        p-1.5 border-2 border-brutal-black transition-all duration-200
-        hover:-translate-y-[1px] hover:shadow-brutal-sm active:translate-y-[1px] active:scale-95 active:shadow-none
+        p-1.5 border-0 transition-colors duration-150 shadow-none
         flex items-center justify-center
         text-neutral-500 hover:text-white dark:text-neutral-400 dark:hover:text-white
         ${
           isActive
-            ? 'bg-white dark:bg-zinc-600 hover:bg-brutal-red dark:hover:bg-brutal-red'
-            : 'bg-neutral-100 dark:bg-zinc-700 hover:bg-brutal-red dark:hover:bg-brutal-red'
+            ? 'bg-neutral-100 dark:bg-zinc-700 hover:bg-brutal-red dark:hover:bg-brutal-red'
+            : 'bg-transparent hover:bg-brutal-red dark:hover:bg-brutal-red'
         }
         ${className}
       `}

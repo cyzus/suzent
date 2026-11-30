@@ -52,7 +52,7 @@ export function MemoryTab({
               <button
                 type="button"
                 onClick={onOpenModelRoles}
-                className="group inline-flex items-center gap-1.5 px-2 py-1 text-[10px] font-bold uppercase tracking-wide border-2 border-brutal-black bg-neutral-100 text-brutal-black dark:bg-zinc-700 dark:text-white brutal-btn"
+                className="group inline-flex items-center gap-1.5 px-2 py-1 text-[10px] font-bold uppercase tracking-wide border-2 border-brutal-black bg-neutral-100 text-brutal-black hover:bg-neutral-200 dark:bg-zinc-700 dark:text-white dark:hover:bg-zinc-600 transition-colors"
               >
                 {t('settings.memoryConfig.editInModelRoles')}
                 <svg

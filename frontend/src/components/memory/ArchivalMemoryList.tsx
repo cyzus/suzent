@@ -271,7 +271,7 @@ export const ArchivalMemoryList: React.FC<ArchivalMemoryListProps> = ({ mode = '
       {!isRaw && <RecentChanges />}
 
       {/* Search and Filters Header */}
-      <div className="border-3 border-brutal-black bg-white dark:bg-zinc-800 shadow-brutal p-4">
+      <div className="border-3 border-brutal-black bg-white dark:bg-zinc-800 p-4">
         <div className="flex items-start justify-between gap-3 mb-3">
           <div className="min-w-0">
             <h3 className="font-brutal text-lg uppercase tracking-tight leading-none text-brutal-black dark:text-white">
@@ -285,6 +285,7 @@ export const ArchivalMemoryList: React.FC<ArchivalMemoryListProps> = ({ mode = '
             <BrutalButton
               onClick={() => setIsCompact(!isCompact)}
               size="xs"
+              surface="flat"
               isActive={isCompact}
               title={isCompact ? t('archival.view.switchToCards') : t('archival.view.switchToList')}
             >
@@ -293,6 +294,7 @@ export const ArchivalMemoryList: React.FC<ArchivalMemoryListProps> = ({ mode = '
             <BrutalButton
               onClick={() => setShowFilters(!showFilters)}
               size="xs"
+              surface="flat"
               isActive={showFilters}
               aria-expanded={showFilters}
             >
@@ -310,6 +312,7 @@ export const ArchivalMemoryList: React.FC<ArchivalMemoryListProps> = ({ mode = '
                 key={tab.value}
                 onClick={() => setShelf(tab.value)}
                 size="xs"
+                surface="flat"
                 isActive={shelf === tab.value}
               >
                 {t(`archival.shelf.${tab.value}`)}
@@ -428,6 +431,7 @@ export const ArchivalMemoryList: React.FC<ArchivalMemoryListProps> = ({ mode = '
                     key={option.value}
                     onClick={() => setImportanceFilter(option.value as ImportanceFilter)}
                     size="xs"
+                    surface="flat"
                     isActive={importanceFilter === option.value}
                   >
                     {option.label}
@@ -444,6 +448,7 @@ export const ArchivalMemoryList: React.FC<ArchivalMemoryListProps> = ({ mode = '
                   setSortBy('date-desc');
                 }}
                 size="xs"
+                surface="flat"
                 className="w-full"
               >
                 {t('archival.clearFilters')}
@@ -516,7 +521,7 @@ export const ArchivalMemoryList: React.FC<ArchivalMemoryListProps> = ({ mode = '
                 setSearchQuery('');
                 clearAll();
               }}
-              className="mt-4 px-4 py-2 border-2 border-brutal-black bg-white dark:bg-zinc-700 dark:text-white hover:bg-neutral-100 dark:hover:bg-zinc-600 font-bold text-xs uppercase shadow-brutal-sm"
+              className="mt-4 px-4 py-2 border-2 border-brutal-black bg-white dark:bg-zinc-700 dark:text-white hover:bg-neutral-100 dark:hover:bg-zinc-600 font-bold text-xs uppercase"
             >
               {t('archival.clearAllFilters')}
             </button>

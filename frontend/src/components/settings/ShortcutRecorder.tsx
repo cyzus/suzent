@@ -115,7 +115,7 @@ export function ShortcutRecorder({
           )}
         </button>
         {value && !recording && (
-          <BrutalButton size="xs" onClick={() => onChange('')}>
+          <BrutalButton size="xs" surface="flat" onClick={() => onChange('')}>
             {t('voice.shortcut.clear')}
           </BrutalButton>
         )}

@@ -33,7 +33,7 @@ export function BrowserNodeQR({ host, port }: { host: string; port: number }): R
 
   return (
     <div className="flex flex-col sm:flex-row items-center gap-4">
-      <div className="border-3 border-brutal-black dark:border-white bg-white p-2 shadow-brutal shrink-0">
+      <div className="border-3 border-brutal-black dark:border-white bg-white p-2 shrink-0">
         {src ? (
           <img src={src} alt={`QR code for ${url}`} className="w-32 h-32 block" />
         ) : (
