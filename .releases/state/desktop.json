@@ -40,6 +40,7 @@
     ".releases/changes/auto-provider-defaults.json",
     ".releases/changes/background-memory-status.json",
     ".releases/changes/background-task-wakeups.json",
+    ".releases/changes/batch-background-task-wakeups.json",
     ".releases/changes/beginner-setup-wizard.json",
     ".releases/changes/browser-batch-and-site-code.json",
     ".releases/changes/built-in-browser-tabs.json",
