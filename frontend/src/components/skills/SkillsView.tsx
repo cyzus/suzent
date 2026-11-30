@@ -3,7 +3,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { XMarkIcon, MagnifyingGlassIcon } from '@heroicons/react/24/outline';
 import { useSkills } from '../../hooks/useSkills';
 import { MarkdownRenderer } from '../chat/MarkdownRenderer';
-import { BrutalButton } from '../BrutalButton';
+import { BrutalButton, BrutalIconButton } from '../BrutalButton';
 import { RefreshButton } from '../RefreshButton';
 import { useI18n } from '../../i18n';
 import { Skill } from '../../types/skills';
@@ -114,7 +114,7 @@ export const SkillsView: React.FC<SkillsViewProps> = ({ chatId }) => {
   if (error) {
     return (
       <div className="p-6">
-        <div className="border-3 border-brutal-red bg-white dark:bg-zinc-800 p-6 shadow-brutal">
+        <div className="border-3 border-brutal-red bg-white dark:bg-zinc-800 p-6">
           <h3 className="font-brutal text-xl text-brutal-red mb-2 uppercase">
             {t('skills.errorTitle')}
           </h3>
@@ -128,13 +128,13 @@ export const SkillsView: React.FC<SkillsViewProps> = ({ chatId }) => {
   }
 
   return (
-    <div className="h-full w-full overflow-y-auto px-4 md:px-6 py-5 space-y-4 max-w-5xl mx-auto scrollbar-thin">
-      <div className="bg-white dark:bg-zinc-800 px-3 py-2 border-2 border-brutal-black shadow-brutal-sm flex flex-wrap items-center gap-2">
+    <div className="h-full w-full overflow-y-auto px-4 md:px-6 py-5 space-y-5 max-w-5xl mx-auto scrollbar-thin">
+      <div className="flex flex-wrap items-center gap-2 pb-1">
         <div className="min-w-0 mr-auto">
-          <h2 className="font-brutal text-lg uppercase tracking-tighter leading-none">
+          <h2 className="font-brutal text-xl uppercase tracking-tight leading-none">
             {t('skills.title')}
           </h2>
-          <p className="text-[11px] font-mono text-neutral-500 dark:text-neutral-400">
+          <p className="mt-1 text-[11px] font-mono text-neutral-500 dark:text-neutral-400">
             {t('skills.enabledCount', { enabled: enabledCount, total: skills.length })}
           </p>
         </div>
@@ -151,6 +151,7 @@ export const SkillsView: React.FC<SkillsViewProps> = ({ chatId }) => {
         <BrutalButton
           onClick={() => setEnabledOnly((value) => !value)}
           size="xs"
+          surface="flat"
           isActive={enabledOnly}
           title={t('skills.enabledOnly')}
         >
@@ -163,21 +164,21 @@ export const SkillsView: React.FC<SkillsViewProps> = ({ chatId }) => {
         />
       </div>
 
-      <div className="space-y-4">
+      <div className="space-y-5">
         {groupedSkills.map((group) => (
           <section
             key={group.source}
-            className="border-2 border-brutal-black bg-white dark:bg-zinc-800 shadow-brutal-sm"
+            className="border-t border-neutral-200 pt-4 first:border-t-0 first:pt-0 dark:border-zinc-800"
           >
-            <header className="flex items-center justify-between gap-3 border-b-2 border-brutal-black bg-neutral-100 px-3 py-2 dark:bg-zinc-900">
+            <header className="mb-2 flex items-center justify-between gap-3">
               <h3 className="font-brutal text-sm uppercase tracking-tight">
                 {sourceLabel(group.source)}
               </h3>
-              <span className="border-2 border-brutal-black bg-white px-1.5 py-0.5 font-mono text-[10px] dark:bg-zinc-800">
+              <span className="bg-neutral-100 px-1.5 py-0.5 font-mono text-[10px] text-neutral-600 dark:bg-zinc-800 dark:text-zinc-300">
                 {t('skills.sourceCount', { count: group.skills.length })}
               </span>
             </header>
-            <div className="divide-y-2 divide-brutal-black">
+            <div className="divide-y divide-neutral-200 dark:divide-zinc-800">
               {group.skills.map((skill) => (
                 <div
                   key={skill.id}
@@ -221,7 +222,7 @@ export const SkillsView: React.FC<SkillsViewProps> = ({ chatId }) => {
           </section>
         ))}
         {visibleSkills.length === 0 && (
-          <div className="border-2 border-brutal-black bg-white text-center p-10 shadow-brutal-sm dark:bg-zinc-800">
+          <div className="border-2 border-brutal-black bg-white text-center p-10 dark:bg-zinc-800">
             <p className="font-mono text-neutral-400">
               {skills.length === 0 ? t('skills.emptyTitle') : t('skills.noMatches')}
             </p>
@@ -258,15 +259,13 @@ export const SkillsView: React.FC<SkillsViewProps> = ({ chatId }) => {
                   </p>
                 )}
               </div>
-              <BrutalButton
+              <BrutalIconButton
                 onClick={() => setSelectedSkill(null)}
-                size="icon"
-                title={t('skills.closeSkill')}
-                aria-label={t('skills.closeSkill')}
+                label={t('common.close') || 'Close'}
                 className="shrink-0"
               >
                 <XMarkIcon className="h-5 w-5 stroke-[3]" />
-              </BrutalButton>
+              </BrutalIconButton>
             </div>
             <div className="overflow-y-auto p-5 md:p-7 scrollbar-thin">
               <div className="mb-5 border-b-2 border-neutral-200 dark:border-zinc-700 pb-4">

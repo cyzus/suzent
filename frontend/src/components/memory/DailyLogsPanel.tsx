@@ -61,7 +61,7 @@ function LogContentArea({
 
   if (content) {
     return (
-      <div className="border-3 border-brutal-black bg-white dark:bg-zinc-800 shadow-brutal">
+      <div className="border-3 border-brutal-black bg-white dark:bg-zinc-800">
         <MemoryMarkdown
           content={content}
           variant="document"
@@ -120,7 +120,7 @@ export const DailyLogsPanel: React.FC = () => {
 
   if (listLoading) {
     return (
-      <div className="border-3 border-brutal-black bg-white dark:bg-zinc-800 p-6 shadow-brutal">
+      <div className="border-3 border-brutal-black bg-white dark:bg-zinc-800 p-6">
         <div className="flex items-center gap-3">
           <div className="w-4 h-4 border-3 border-brutal-black dark:border-white border-t-transparent animate-spin rounded-full"></div>
           <span className="font-bold uppercase text-sm dark:text-white">
@@ -133,7 +133,7 @@ export const DailyLogsPanel: React.FC = () => {
 
   if (error && dates.length === 0) {
     return (
-      <div className="border-3 border-brutal-black bg-white dark:bg-zinc-800 p-6 shadow-brutal">
+      <div className="border-3 border-brutal-black bg-white dark:bg-zinc-800 p-6">
         <h3 className="font-brutal text-xl text-brutal-black dark:text-white mb-2 uppercase">
           {t('common.error')}
         </h3>
@@ -150,7 +150,7 @@ export const DailyLogsPanel: React.FC = () => {
 
   if (dates.length === 0) {
     return (
-      <div className="border-3 border-brutal-black bg-white dark:bg-zinc-800 p-12 text-center shadow-brutal">
+      <div className="border-3 border-brutal-black bg-white dark:bg-zinc-800 p-12 text-center">
         <h4 className="font-brutal text-2xl uppercase mb-2 dark:text-white">
           {t('dailyLogs.emptyTitle')}
         </h4>
@@ -171,7 +171,7 @@ export const DailyLogsPanel: React.FC = () => {
             {t('dailyLogs.entries', { count: String(dates.length) })}
           </p>
         </div>
-        <div className="border-3 border-brutal-black bg-white dark:bg-zinc-800 shadow-brutal max-h-[60vh] overflow-y-auto scrollbar-thin">
+        <div className="border-3 border-brutal-black bg-white dark:bg-zinc-800 max-h-[60vh] overflow-y-auto scrollbar-thin">
           {dates.map((date) => (
             <button
               key={date}

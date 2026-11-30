@@ -286,7 +286,7 @@ export function AboutTab(): React.ReactElement {
 
         <div className="mt-6 border-t-3 border-brutal-black pt-6">
           <div
-            className={`flex flex-col gap-4 border-2 border-brutal-black p-4 shadow-brutal-sm sm:flex-row sm:items-center sm:justify-between ${
+            className={`flex flex-col gap-4 border-2 border-brutal-black p-4 sm:flex-row sm:items-center sm:justify-between ${
               updateTone === 'green'
                 ? 'bg-emerald-50 dark:bg-emerald-950/30'
                 : updateTone === 'blue'
@@ -317,7 +317,9 @@ export function AboutTab(): React.ReactElement {
                 type="button"
                 onClick={() => void refreshUpdateStatus(true)}
                 disabled={checkingUpdate || startingUpdate}
-                className="border-2 border-brutal-black bg-white px-4 py-2 text-sm font-black uppercase text-brutal-black shadow-brutal-sm brutal-btn disabled:cursor-wait disabled:opacity-50"
+                className={`border-2 border-brutal-black bg-white px-4 py-2 text-sm font-black uppercase text-brutal-black hover:bg-neutral-100 transition-colors disabled:cursor-wait disabled:opacity-50 ${
+                  updateStatus?.update_available ? '' : 'shadow-brutal-sm brutal-btn'
+                }`}
               >
                 {checkingUpdate ? t('updates.checking') : t('updates.check')}
               </button>
@@ -325,7 +327,7 @@ export function AboutTab(): React.ReactElement {
               <button
                 type="button"
                 onClick={() => void openExternal(releaseNotesUrl(productVersion))}
-                className="border-2 border-brutal-black bg-white px-4 py-2 text-sm font-black uppercase text-brutal-black shadow-brutal-sm brutal-btn"
+                className="border-2 border-brutal-black bg-white px-4 py-2 text-sm font-black uppercase text-brutal-black hover:bg-neutral-100 transition-colors"
               >
                 {t('settings.about.releaseNotes')}
               </button>
@@ -413,7 +415,7 @@ function UpdateStatusIcon({
           : 'bg-neutral-200 text-brutal-black dark:bg-zinc-700 dark:text-white';
   return (
     <div
-      className={`flex h-10 w-10 shrink-0 items-center justify-center border-2 border-brutal-black shadow-brutal-sm ${className}`}
+      className={`flex h-10 w-10 shrink-0 items-center justify-center border-2 border-brutal-black ${className}`}
       aria-hidden
     >
       {tone === 'green' ? (

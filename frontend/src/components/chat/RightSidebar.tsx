@@ -910,13 +910,8 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
     setCoverWidth(null);
     onClose();
   };
-  // The overview uses a subtle 1px divider and tray background; content panels keep the brutalist edge.
-  const sidebarLeftBorder =
-    activeTab === 'overview'
-      ? 'border-l border-neutral-200 dark:border-zinc-800'
-      : coveringChat
-        ? 'border-l border-neutral-300 dark:border-zinc-700'
-        : 'border-l-3 border-brutal-black';
+  // Match the 3px brutalist structural divider used by the app header and left sidebar across every tab.
+  const sidebarLeftBorder = 'border-l-3 border-brutal-black';
   const desktopWidth = effectiveOpen && !isNewChatOverlayHidden ? desktopOpenWidth : 0;
 
   // ── Report width via ResizeObserver ────────────────────────────────

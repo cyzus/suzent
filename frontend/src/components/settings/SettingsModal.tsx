@@ -690,7 +690,7 @@ export function SettingsModal({
         )}
 
       {/* Content Area */}
-      <div className="min-w-0 min-h-0 flex-1 overflow-hidden bg-dot-pattern flex flex-col">
+      <div className="min-w-0 min-h-0 flex-1 overflow-hidden bg-white dark:bg-zinc-900 flex flex-col">
         {showInlineNavigation && (
           <SettingsMobileNavigation
             embedded
@@ -699,8 +699,8 @@ export function SettingsModal({
             onClose={handleClose}
           />
         )}
-        <div className="settings-content flex-1 overflow-y-auto p-3 scrollbar-thin sm:p-5 lg:p-6">
-          <div className={`${activeCategory === 'usage' ? 'max-w-6xl' : 'max-w-5xl'} mx-auto`}>
+        <div className="settings-content flex-1 overflow-y-auto p-4 scrollbar-thin sm:p-6 lg:px-8 lg:py-6">
+          <div className={`${activeCategory === 'usage' ? 'max-w-5xl' : 'max-w-3xl'} mx-auto`}>
             {panel}
           </div>
         </div>

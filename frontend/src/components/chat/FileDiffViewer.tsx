@@ -163,7 +163,7 @@ export const FileContentDiffViewer: React.FC<FileContentDiffViewerProps> = ({
         'flex w-full flex-col overflow-hidden bg-white transition-all dark:bg-[#1e1e1e]',
         embedded
           ? 'border-0 shadow-none'
-          : 'mt-2 border-2 border-brutal-black shadow-brutal-sm dark:border-zinc-600 dark:shadow-none',
+          : 'mt-2 border-2 border-brutal-black dark:border-zinc-600',
       ].join(' ')}
     >
       <div

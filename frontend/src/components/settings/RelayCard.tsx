@@ -148,16 +148,28 @@ export function RelayCard(): React.ReactElement {
             {busy ? t('relay.saving') : t('relay.save')}
           </BrutalButton>
           {status?.has_key && (
-            <BrutalButton type="button" size="sm" disabled={busy} onClick={() => save(enabled, '')}>
+            <BrutalButton
+              type="button"
+              size="sm"
+              surface="flat"
+              disabled={busy}
+              onClick={() => save(enabled, '')}
+            >
               {t('relay.removeKey')}
             </BrutalButton>
           )}
           {status?.url && (
-            <BrutalButton type="button" size="sm" disabled={busy} onClick={reset}>
+            <BrutalButton type="button" size="sm" surface="flat" disabled={busy} onClick={reset}>
               {t('relay.reset')}
             </BrutalButton>
           )}
-          <BrutalLink href={DEPLOY_DOCS} target="_blank" rel="noreferrer noopener" size="sm">
+          <BrutalLink
+            href={DEPLOY_DOCS}
+            target="_blank"
+            rel="noreferrer noopener"
+            size="sm"
+            surface="flat"
+          >
             {t('relay.deployLink')}
           </BrutalLink>
         </div>

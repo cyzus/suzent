@@ -79,7 +79,7 @@ export const MemoryView: React.FC<{ initialTab?: MemoryTab }> = ({ initialTab })
   if (coreMemoryError && activeTab === 'overview') {
     return (
       <div className="p-6 space-y-4">
-        <div className="border-3 border-brutal-red bg-white dark:bg-zinc-800 p-6 animate-brutal-shake shadow-brutal">
+        <div className="border-3 border-brutal-red bg-white dark:bg-zinc-800 p-6 animate-brutal-shake">
           <div className="flex items-start gap-4">
             <span className="text-4xl">&#9888;&#65039;</span>
             <div className="flex-1">
@@ -109,7 +109,7 @@ export const MemoryView: React.FC<{ initialTab?: MemoryTab }> = ({ initialTab })
         tabs={TABS.map((tab) => ({ id: tab.id, label: t(tab.labelKey) }))}
         value={activeTab}
         onChange={setActiveTab}
-        containerClassName="border-3 border-brutal-black bg-white dark:bg-zinc-800 shadow-brutal-sm"
+        containerClassName="border-2 border-brutal-black bg-white dark:bg-zinc-800"
         tabClassName="flex-1 px-4 py-2.5 font-bold text-xs md:text-sm"
       />
 
@@ -124,7 +124,7 @@ export const MemoryView: React.FC<{ initialTab?: MemoryTab }> = ({ initialTab })
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
             {/* Core Memory Section */}
             <div className="xl:col-span-5 space-y-4">
-              <div className="flex items-center justify-between gap-3 bg-white dark:bg-zinc-800 text-brutal-black dark:text-white px-3 py-2 border-2 border-brutal-black shadow-brutal-sm">
+              <div className="flex items-center justify-between gap-3 bg-white dark:bg-zinc-800 text-brutal-black dark:text-white px-3 py-2 border-2 border-brutal-black">
                 <div className="min-w-0">
                   <h3 className="font-brutal text-base uppercase tracking-tight leading-none">
                     {t('memoryView.coreMemoryTitle')}

@@ -202,6 +202,7 @@ export function ServiceLogCard({ paused = false }: ServiceLogCardProps): React.R
         />
         <BrutalButton
           size="sm"
+          surface="flat"
           isActive={follow}
           onClick={() => setFollow((following) => !following)}
         >

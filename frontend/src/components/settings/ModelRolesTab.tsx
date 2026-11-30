@@ -158,14 +158,14 @@ export function ModelDropdown({
         type="button"
         onClick={handleOpen}
         aria-expanded={open}
-        className="w-full flex items-center justify-between gap-2 px-3 py-1.5 border-2 border-brutal-black bg-white dark:bg-zinc-800 dark:text-white font-mono font-bold text-xs hover:bg-neutral-100 dark:hover:bg-zinc-700 brutal-btn"
+        className="w-full flex items-center justify-between gap-2 px-3 py-1.5 border-2 border-brutal-black bg-white dark:bg-zinc-800 dark:text-white font-mono font-bold text-xs hover:bg-neutral-100 dark:hover:bg-zinc-700 transition-colors"
       >
         <span className="min-w-0 truncate">{label}</span>
         <span className="text-[10px] opacity-60">▼</span>
       </button>
 
       {open && (
-        <div className="mt-2 border-2 border-brutal-black bg-white dark:bg-zinc-800 shadow-brutal-sm">
+        <div className="mt-2 border-2 border-brutal-black bg-white dark:bg-zinc-800">
           <div className="border-b-2 border-brutal-black">
             <input
               ref={inputRef}
@@ -376,7 +376,7 @@ function RoleRow({
                 }}
               />
               {draft.length > 0 && role.fallback === 'none' && (
-                <BrutalButton type="button" size="xs" onClick={() => setDraft([])}>
+                <BrutalButton type="button" size="xs" surface="flat" onClick={() => setDraft([])}>
                   {t('settings.roles.clearRole')}
                 </BrutalButton>
               )}
@@ -448,6 +448,7 @@ function RoleRow({
           <div className="flex items-center justify-end gap-2 border-t border-neutral-200 pt-3 dark:border-zinc-700">
             <BrutalButton
               size="sm"
+              surface="flat"
               type="button"
               className="focus-visible:outline focus-visible:outline-2 focus-visible:outline-brutal-blue"
               onClick={close}
@@ -577,7 +578,7 @@ export function ModelRolesTab({
         subtitle={t('settings.roles.compactIntro')}
       />
       {onOpenVoiceSettings && (
-        <BrutalButton size="sm" onClick={onOpenVoiceSettings}>
+        <BrutalButton size="sm" surface="flat" onClick={onOpenVoiceSettings}>
           {t('speech.openSettings')}
         </BrutalButton>
       )}
@@ -589,7 +590,7 @@ export function ModelRolesTab({
           >
             {t(`settings.roles.${group.key}`)}
           </h3>
-          <div className="divide-y divide-neutral-200 border-2 border-brutal-black bg-white shadow-brutal-sm dark:divide-zinc-700 dark:bg-zinc-800 dark:text-white">
+          <div className="divide-y divide-neutral-200 border-2 border-brutal-black bg-white dark:divide-zinc-700 dark:bg-zinc-800 dark:text-white">
             {ROLES.filter((role) => group.roles.includes(role.key)).map(renderRole)}
             {group.key === 'defaultsGroup' && (
               <details>
@@ -619,7 +620,7 @@ export function ModelRolesTab({
           >
             {t('settings.roles.behaviorGroup')}
           </h3>
-          <label className="flex cursor-pointer items-center justify-between gap-4 border-2 border-brutal-black bg-white px-4 py-3 shadow-brutal-sm dark:bg-zinc-800 dark:text-white">
+          <label className="flex cursor-pointer items-center justify-between gap-4 border-2 border-brutal-black bg-white px-4 py-3 dark:bg-zinc-800 dark:text-white">
             <span className="min-w-0">
               <span className="block text-sm font-bold">{t('settings.roles.codeMode')}</span>
               <span className="mt-1 block text-xs text-neutral-500 dark:text-neutral-400">
