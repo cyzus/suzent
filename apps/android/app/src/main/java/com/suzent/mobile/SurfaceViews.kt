@@ -43,6 +43,20 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.Icon
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
@@ -73,21 +87,21 @@ fun ProvideSurfaceHandler(handler: SurfaceHandler, content: @Composable () -> Un
 /** Runs a surface action; the callback says whether it was delivered. */
 typealias SurfaceAct = (String, Map<String, Any?>, (Boolean) -> Unit) -> Unit
 
-/** An agent-rendered surface inside a reply, with a slim ruled header like the desktop's inline surfaces. */
+/** Corners shared by every framed part of a canvas, matching the composer. */
+private val surfaceShape = RoundedCornerShape(8.dp)
+
+/** An agent-rendered surface inside a reply: a card set apart by a lighter fill instead of a border, like a rich message. */
 @Composable
 fun SurfaceBlock(surface: A2UISurface) {
     val handler = LocalSurfaceHandler.current
     val interactive = handler?.interactive?.invoke(surface) ?: false
     val act: SurfaceAct = { action, context, done -> handler?.act?.invoke(surface, action, context, done) ?: done(false) }
-    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
-        .border(PresentationTokens.borderWidth.dp, MaterialTheme.colorScheme.outline)) {
-        surface.title?.takeIf { it.isNotBlank() }?.let { title ->
-            Text(title.uppercase(Locale.getDefault()), Modifier.padding(horizontal = PresentationTokens.spaceMedium.dp, vertical = 8.dp),
-                fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = PresentationTokens.typeSidebarSection.sp,
-                letterSpacing = 1.4.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-            HorizontalDivider(thickness = PresentationTokens.borderWidth.dp, color = MaterialTheme.colorScheme.outline)
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(14.dp)).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        surface.title?.takeIf { it.isNotBlank() }?.let {
+            Text(it, fontSize = PresentationTokens.typeControl.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        Box(Modifier.padding(PresentationTokens.spaceMedium.dp)) { SurfaceComponent(surface.component, interactive, act, root = true) }
+        SurfaceComponent(surface.component, interactive, act, root = true)
     }
 }
 
@@ -96,7 +110,7 @@ private fun SurfaceComponent(component: A2UIComponent, interactive: Boolean, act
     when (component) {
         is A2UIComponent.Text -> if (component.markdown) MarkdownText(component.content) else SurfaceText(component)
         is A2UIComponent.Badge -> SurfaceBadge(component)
-        is A2UIComponent.Button -> SuzentAction(component.label, onClick = { act(component.action, component.context + ("button_label" to component.label)) {} },
+        is A2UIComponent.Button -> SurfaceButton(component.label, onClick = { act(component.action, component.context + ("button_label" to component.label)) {} },
             prominent = component.variant == null || component.variant == "primary", destructive = component.variant == "danger",
             enabled = interactive && !component.disabled)
         is A2UIComponent.Table -> SurfaceTable(component)
@@ -113,7 +127,7 @@ private fun SurfaceComponent(component: A2UIComponent, interactive: Boolean, act
         A2UIComponent.Divider -> HorizontalDivider(color = suzentRowDivider)
         is A2UIComponent.Html -> SurfaceHtml(component, interactive, act)
         is A2UIComponent.Card -> Column(Modifier.fillMaxWidth()
-            .then(if (root) Modifier else Modifier.border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .5f)).padding(PresentationTokens.spaceMedium.dp)),
+            .then(if (root) Modifier else Modifier.border(1.dp, suzentLine, surfaceShape).padding(PresentationTokens.spaceMedium.dp)),
             verticalArrangement = Arrangement.spacedBy(PresentationTokens.spaceMedium.dp)) {
             component.title?.takeIf { it.isNotBlank() }?.let { Text(it, fontWeight = FontWeight.Bold, fontSize = PresentationTokens.typeControl.sp) }
             component.children.forEach { SurfaceComponent(it, interactive, act) }
@@ -131,7 +145,7 @@ private fun SurfaceText(text: A2UIComponent.Text) = when (text.variant) {
     "heading" -> Text(text.content, fontSize = PresentationTokens.typeSection.sp, fontWeight = FontWeight.Bold)
     "subheading" -> Text(text.content, fontSize = PresentationTokens.typeControl.sp, fontWeight = FontWeight.SemiBold)
     "caption" -> Text(text.content, fontSize = PresentationTokens.typeCaption.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    "code" -> Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).horizontalScroll(rememberScrollState()).padding(10.dp)) {
+    "code" -> Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.onSurface.copy(alpha = .05f), RoundedCornerShape(6.dp)).horizontalScroll(rememberScrollState()).padding(10.dp)) {
         Text(text.content, fontFamily = FontFamily.Monospace, fontSize = PresentationTokens.typeCaption.sp)
     }
     else -> Text(text.content, fontSize = PresentationTokens.typeChat.sp)
@@ -146,7 +160,7 @@ private fun SurfaceBadge(badge: A2UIComponent.Badge) {
         "info" -> Color(PresentationTokens.blue) to Color.White
         else -> suzentSelection to MaterialTheme.colorScheme.onSurface
     }
-    Text(badge.label, Modifier.background(fill).border(1.dp, MaterialTheme.colorScheme.outline).padding(horizontal = 8.dp, vertical = 3.dp),
+    Text(badge.label, Modifier.background(fill).border(1.5.dp, MaterialTheme.colorScheme.outline).padding(horizontal = 6.dp, vertical = 1.dp),
         color = ink, fontSize = PresentationTokens.typeLabel.sp, fontWeight = FontWeight.Bold)
 }
 
@@ -160,7 +174,7 @@ private fun SurfaceProgress(progress: A2UIComponent.Progress) {
             Text(progress.label ?: "", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
             Text(percent, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Row(Modifier.fillMaxWidth().height(10.dp).background(suzentSelection).border(PresentationTokens.borderWidth.dp, MaterialTheme.colorScheme.outline)) {
+        Row(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(suzentSelection)) {
             if (clamped > 0) Box(Modifier.weight(clamped.toFloat()).fillMaxHeight().background(Color(PresentationTokens.blue)))
             if (clamped < 100) Box(Modifier.weight((100 - clamped).toFloat()).fillMaxHeight())
         }
@@ -180,8 +194,27 @@ private fun SurfaceTable(table: A2UIComponent.Table) {
             cells.map { measurer.measure(it[index], body).size.width }).max()
         (with(density) { widest.toDp() } + 20.dp).coerceIn(72.dp, 260.dp)
     }
-    Column(Modifier.horizontalScroll(rememberScrollState()).border(1.dp, MaterialTheme.colorScheme.outline)) {
-        Row(Modifier.background(suzentSelection)) {
+    // Up to three columns read better on a phone as one line per row: lead value, main text, a muted detail.
+    if (table.columns.size in 2..3) {
+        val muted = MaterialTheme.colorScheme.onSurfaceVariant
+        Column(Modifier.fillMaxWidth()) {
+            Text(table.columns.joinToString(" · ") { it.label }, fontSize = PresentationTokens.typeLabel.sp, color = muted, modifier = Modifier.padding(bottom = 4.dp))
+            cells.forEach { row ->
+                HorizontalDivider(color = suzentRowDivider)
+                Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    // Every cell gets a share of the width, so a long outer value wraps instead of hiding the middle one.
+                    Text(row[0], Modifier.weight(.35f, fill = false), fontFamily = FontFamily.Monospace, fontSize = PresentationTokens.typeLabel.sp)
+                    Text(row[1], Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    row.getOrNull(2)?.let { Text(it, Modifier.weight(.3f, fill = false), fontSize = PresentationTokens.typeLabel.sp, color = muted) }
+                }
+            }
+        }
+        return
+    }
+    Column(Modifier.horizontalScroll(rememberScrollState())) {
+        HorizontalDivider(Modifier.width(widths.fold(0.dp) { sum, width -> sum + width }), thickness = 2.dp, color = MaterialTheme.colorScheme.outline)
+        Row {
             table.columns.forEachIndexed { index, column -> TableCell(column.label, widths[index], bold = true) }
         }
         cells.forEach { row ->
@@ -205,7 +238,12 @@ private fun SurfaceColumns(columns: A2UIComponent.Columns, interactive: Boolean,
         val weights = columns.children.indices.map { columns.ratios.getOrNull(it)?.takeIf { r -> r > 0 }?.toFloat() ?: 1f }
         val spacing = PresentationTokens.spaceMedium.dp
         val narrowest = (maxWidth - spacing * (count - 1)) * (weights.minOrNull() ?: 1f) / weights.sum().coerceAtLeast(1f)
-        if (narrowest >= 140.dp) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(spacing)) {
+        // A row of actions stacks on a phone: full-width, main action first, within the thumb's reach.
+        val actions = columns.children.all { it is A2UIComponent.Button }
+        if (actions) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            columns.children.sortedBy { (it as A2UIComponent.Button).let { b -> b.variant != null && b.variant != "primary" } }
+                .forEach { SurfaceComponent(it, interactive, act) }
+        } else if (narrowest >= 140.dp) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(spacing)) {
             columns.children.forEachIndexed { index, child -> Box(Modifier.weight(weights[index])) { SurfaceComponent(child, interactive, act) } }
         } else Column(verticalArrangement = Arrangement.spacedBy(spacing)) {
             columns.children.forEach { SurfaceComponent(it, interactive, act) }
@@ -264,7 +302,7 @@ private fun SurfaceForm(form: A2UIComponent.Form, interactive: Boolean, submit: 
                         }
                     }
                     "select" -> {
-                        SuzentSelectionTrigger(jsonDisplay(values[field.name]).ifEmpty { field.placeholder ?: stringResource(R.string.surface_choose) },
+                        SurfaceSelect(jsonDisplay(values[field.name]).ifEmpty { field.placeholder ?: stringResource(R.string.surface_choose) },
                             onClick = { picking = field }, enabled = enabled)
                         if (field.allowFreeText) SurfaceInput(otherText[field.name] ?: "", { otherText[field.name] = it },
                             stringResource(R.string.surface_free_text), enabled)
@@ -274,8 +312,8 @@ private fun SurfaceForm(form: A2UIComponent.Form, interactive: Boolean, submit: 
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             field.options.forEach { option ->
                                 val on = option in chosen
-                                Text(option, Modifier.background(if (on) suzentYellow() else MaterialTheme.colorScheme.background)
-                                    .border(1.dp, MaterialTheme.colorScheme.outline)
+                                Text(option, Modifier.clip(surfaceShape).background(if (on) suzentYellow() else MaterialTheme.colorScheme.surface)
+                                    .then(if (on) Modifier else Modifier.border(1.dp, suzentLine, surfaceShape))
                                     .toggleable(on, enabled, Role.Checkbox) {
                                         val next = if (on) chosen - option else chosen + option
                                         values[field.name] = field.options.filter { it in next }
@@ -295,7 +333,7 @@ private fun SurfaceForm(form: A2UIComponent.Form, interactive: Boolean, submit: 
             }
         }
         // Locked while sending so a double tap cannot answer twice; a failed send unlocks it to retry.
-        SuzentAction(form.submitLabel ?: stringResource(R.string.surface_submit), onClick = { submitted = true; submit(payload()) { ok -> if (!ok) submitted = false } },
+        SurfaceButton(form.submitLabel ?: stringResource(R.string.surface_submit), onClick = { submitted = true; submit(payload()) { ok -> if (!ok) submitted = false } },
             prominent = true, enabled = enabled && complete)
     }
     picking?.let { field ->
@@ -312,9 +350,36 @@ private fun SurfaceInput(value: String, onValueChange: (String) -> Unit, placeho
         minLines = if (multiline) 3 else 1, maxLines = if (multiline) 6 else 1, keyboardOptions = keyboard,
         textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
         cursorBrush = androidx.compose.ui.graphics.SolidColor(suzentLink),
-        modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)
-            .border(PresentationTokens.borderWidth.dp, MaterialTheme.colorScheme.outline).heightIn(min = 40.dp).padding(10.dp),
+        modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, surfaceShape)
+            .border(1.dp, suzentLine, surfaceShape).heightIn(min = 40.dp).padding(10.dp),
         decorationBox = { input -> Box { if (value.isEmpty()) Text(placeholder, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium); input() } })
+}
+
+/** The main action is the app's own square, hard-shadow button at full width; every other action is quiet centred text. */
+@Composable
+private fun SurfaceButton(label: String, onClick: () -> Unit, prominent: Boolean, destructive: Boolean = false, enabled: Boolean = true) {
+    if (prominent && !destructive) {
+        SuzentAction(label, onClick, prominent = true, enabled = enabled)
+        return
+    }
+    Box(Modifier.fillMaxWidth().heightIn(min = 40.dp).alpha(if (enabled) 1f else DisabledAlpha)
+        .clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(vertical = 8.dp),
+        contentAlignment = Alignment.Center) {
+        Text(label, color = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = PresentationTokens.typeControl.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+/** A choice field: the current value and a chevron in a light frame, opening the options sheet. */
+@Composable
+private fun SurfaceSelect(value: String, onClick: () -> Unit, enabled: Boolean) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).clip(surfaceShape).background(MaterialTheme.colorScheme.surface)
+        .border(1.dp, suzentLine, surfaceShape).alpha(if (enabled) 1f else DisabledAlpha)
+        .clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(value, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Icon(painterResource(R.drawable.ic_chevron_down), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
+    }
 }
 
 /** Connects a cached page to whichever composition is showing it now. */
@@ -418,7 +483,7 @@ private fun SurfaceHtml(html: A2UIComponent.Html, interactive: Boolean, act: Sur
             bridge.onAction = { name, context -> if (canAct) currentAct(name, context) {} }
             view
         }, onRelease = SurfacePages::release,
-            modifier = Modifier.fillMaxWidth().height(height.dp).border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .4f)))
+            modifier = Modifier.fillMaxWidth().height(height.dp))
     }
 }
 
