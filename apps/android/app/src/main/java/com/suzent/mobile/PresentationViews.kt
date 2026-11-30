@@ -771,9 +771,11 @@ private fun MessageFooter(message: DisplayMessage, fallbackModel: String?, canRe
         }
     }
     if (selecting) SuzentDetailSheet(stringResource(R.string.message_select), dismiss = { selecting = false }) {
-        SelectionContainer(Modifier.weight(1f, fill = false)) {
-            Text(message.text, Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
-                fontSize = PresentationTokens.typeChat.sp, lineHeight = 22.sp, color = MaterialTheme.colorScheme.onSurface)
+        // A reply is shown as rendered, not as its Markdown source; its text is selectable here.
+        Column(Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp)) {
+            if (user) SelectionContainer {
+                Text(message.text, fontSize = PresentationTokens.typeChat.sp, lineHeight = 22.sp, color = MaterialTheme.colorScheme.onSurface)
+            } else MarkdownText(message.text, message.citationSources)
         }
     }
     if (sourcesOpen) CitationSourcesSheet(message.citationSources.distinctBy { it.id }, dismiss = { sourcesOpen = false })
