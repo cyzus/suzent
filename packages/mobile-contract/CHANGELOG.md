@@ -8,6 +8,7 @@
 - Canvases in chat sit on a soft card without a border, with small tables shown as rows and one full-width main button.
 - Conversations read more like chatting: your messages are plain yellow bubbles, replies use calmer headings and tables, and Regent's chat shows its replies and the things it sends you as messenger-style bubbles and cards.
 - When you send a message from the desktop to a conversation open on your phone, the phone now shows that message right away instead of only after the reply finishes.
+- Inbox events on the phone read like the desktop's: status badges, branch and author, commits, the message text and an Open on GitHub link, with the raw payload behind a toggle.
 - Long conversations stay light on phones: tool activity opens in a sheet that starts at the latest step, long tool output loads only when you open it, and the phone re-downloads a conversation only when it changes, so live replies keep streaming.
 - Long-press menus are lighter and fit each message: a row of icons above the message, a Select text action instead of fighting the system selection, a project sheet for moving chats, and no extra pin mark on pinned chats.
 - The button that queues a message until the current reply ends now shows an add-to-list icon instead of a clock.
