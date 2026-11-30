@@ -1024,6 +1024,7 @@ export async function adoptAcpSession(params: {
   cwd: string;
   title?: string;
   imported_messages?: number;
+  already_adopted?: boolean;
 }> {
   const res = await fetch(`${getApiBase()}/acp/sessions/adopt`, {
     method: 'POST',
@@ -1041,6 +1042,9 @@ export async function adoptAcpSession(params: {
   });
   const payload = await res.json().catch(() => ({}));
   if (!res.ok) {
+    if (payload?.code === 'session_in_use' && typeof payload.chat_id === 'string') {
+      throw new AcpSessionInUseError(payload.chat_id, String(payload.title || ''));
+    }
     throw new Error(
       typeof payload?.error === 'string' && payload.error
         ? payload.error
@@ -1048,6 +1052,17 @@ export async function adoptAcpSession(params: {
     );
   }
   return payload;
+}
+
+/** The external session is already bound to another Suzent chat. */
+export class AcpSessionInUseError extends Error {
+  constructor(
+    readonly chatId: string,
+    readonly chatTitle: string
+  ) {
+    super('This session is already open in another chat');
+    this.name = 'AcpSessionInUseError';
+  }
 }
 
 // ─── Nodes / Devices ─────────────────────────────────────────────────

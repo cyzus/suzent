@@ -636,7 +636,9 @@ export const ChatList: React.FC<ChatListProps> = ({
     []
   );
   const [allExternalSessions, setAllExternalSessions] = useState<DiscoveredExternalSession[]>([]);
-  const [adoptingExternalId, setAdoptingExternalId] = useState<string | null>(null);
+  const [adoptingExternalIds, setAdoptingExternalIds] = useState<ReadonlySet<string>>(
+    () => new Set()
+  );
   const [expandedProjectCli, setExpandedProjectCli] = useState<Set<string>>(() => new Set());
   const [unassignedCliOpen, setUnassignedCliOpen] = useState(false);
 
@@ -700,13 +702,17 @@ export const ChatList: React.FC<ChatListProps> = ({
     return () => clearTimeout(timeout);
   }, [localSearchQuery]);
 
-  const adoptingExternalLockRef = useRef(false);
+  const adoptingExternalRef = useRef(new Set<string>());
+  // Only the most recent click navigates, so a slow agent finishing late never
+  // yanks the user away from a session they opened after it.
+  const latestAdoptRef = useRef<string | null>(null);
 
   const handleAdoptFromSearch = useCallback(
     async (item: DiscoveredExternalSession, targetProjectId?: string | null) => {
-      if (adoptingExternalId || adoptingExternalLockRef.current) return;
-      adoptingExternalLockRef.current = true;
-      setAdoptingExternalId(item.session_id);
+      if (adoptingExternalRef.current.has(item.session_id)) return;
+      adoptingExternalRef.current.add(item.session_id);
+      latestAdoptRef.current = item.session_id;
+      setAdoptingExternalIds(new Set(adoptingExternalRef.current));
       try {
         const res = await adoptAcpSession({
           agentId: item.agent_id,
@@ -719,21 +725,24 @@ export const ChatList: React.FC<ChatListProps> = ({
         });
         setExternalSearchSessions((prev) => prev.filter((s) => s.session_id !== item.session_id));
         setAllExternalSessions((prev) => prev.filter((s) => s.session_id !== item.session_id));
-        await Promise.all([
-          refreshChatList(localSearchQuery, true),
-          targetProjectId ? fetchProjectChats(targetProjectId) : Promise.resolve(),
-        ]);
+        void refreshChatList(localSearchQuery, true);
+        if (targetProjectId) void fetchProjectChats(targetProjectId);
+        if (latestAdoptRef.current !== item.session_id) return;
         if (switchToView) switchToView('chat');
         onOpenChat?.();
         await loadChat(res.chat_id, { force: true });
-      } catch {
-        // Ignore transient adopt errors in sidebar
+      } catch (error) {
+        setDialog({
+          title: t('newChat.acp.resumeFailed'),
+          message: (error as Error).message || t('newChat.acp.resumeFailed'),
+          actions: [{ label: t('common.close') }],
+        });
       } finally {
-        adoptingExternalLockRef.current = false;
-        setAdoptingExternalId(null);
+        adoptingExternalRef.current.delete(item.session_id);
+        setAdoptingExternalIds(new Set(adoptingExternalRef.current));
       }
     },
-    [adoptingExternalId, localSearchQuery, loadChat, onOpenChat, refreshChatList, switchToView]
+    [localSearchQuery, loadChat, onOpenChat, refreshChatList, switchToView, t]
   );
 
   useEffect(() => {
@@ -1802,7 +1811,7 @@ export const ChatList: React.FC<ChatListProps> = ({
     targetProjectId?: string | null,
     nested = true
   ) => {
-    const busy = adoptingExternalId === ext.session_id;
+    const busy = adoptingExternalIds.has(ext.session_id);
     const folder = ext.cwd
       ? ext.cwd
           .replace(/[\\/]+$/, '')
@@ -1813,7 +1822,7 @@ export const ChatList: React.FC<ChatListProps> = ({
       <button
         key={`ext:${ext.agent_id}:${ext.session_id}`}
         type="button"
-        disabled={Boolean(adoptingExternalId)}
+        disabled={busy}
         onClick={() => void handleAdoptFromSearch(ext, targetProjectId)}
         title={`${formatAcpAgentName(ext.agent_id)} · ${ext.title}${ext.cwd ? `\n${ext.cwd}` : ''}`}
         className={`group relative w-full text-left transition-colors hover:bg-neutral-100 dark:hover:bg-zinc-700/80 disabled:opacity-50 ${
@@ -2089,7 +2098,7 @@ export const ChatList: React.FC<ChatListProps> = ({
                   </div>
                   <div className="divide-y divide-neutral-200/70 dark:divide-zinc-700/70">
                     {externalSearchSessions.map((ext) => {
-                      const busy = adoptingExternalId === ext.session_id;
+                      const busy = adoptingExternalIds.has(ext.session_id);
                       const folderName = ext.cwd
                         ? ext.cwd
                             .replace(/[\\/]+$/, '')
@@ -2100,7 +2109,7 @@ export const ChatList: React.FC<ChatListProps> = ({
                         <button
                           key={`${ext.agent_id}:${ext.session_id}`}
                           type="button"
-                          disabled={Boolean(adoptingExternalId)}
+                          disabled={busy}
                           onClick={() => void handleAdoptFromSearch(ext)}
                           className="w-full text-left px-3.5 py-2.5 hover:bg-neutral-100 dark:hover:bg-zinc-700/60 transition-colors disabled:opacity-50"
                         >

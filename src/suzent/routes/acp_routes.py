@@ -364,14 +364,6 @@ async def discover_acp_sessions(request: Request) -> JSONResponse:
         or request.query_params.get("projectId")
         or ""
     ).strip()
-    db = get_database()
-    if not cwd and chat_id:
-        cwd = default_acp_cwd(chat_id)
-    if not cwd and project_id:
-        project = db.get_project(project_id)
-        if project and project.working_directory:
-            cwd = project.working_directory
-
     from suzent.acp.dialects import discover_local_agent_sessions
 
     try:
@@ -379,21 +371,35 @@ async def discover_acp_sessions(request: Request) -> JSONResponse:
     except ValueError:
         limit = 15
 
-    # Filter out sessions already adopted by an existing Suzent chat before applying limit
-    adopted_ids: set[str] = set()
-    for row in db.list_chats_by_config("runtime", "acp"):
-        cfg = row.get("config") or {}
-        sid = cfg.get("acp_session_id")
-        if isinstance(sid, str) and sid:
-            adopted_ids.add(sid)
+    def scan_disk() -> tuple[str, set[str], list[dict[str, Any]]]:
+        # Reads the database and every CLI session file on disk; run off the
+        # event loop so the sidebar's discovery never stalls other requests.
+        db = get_database()
+        resolved_cwd = cwd
+        if not resolved_cwd and chat_id:
+            resolved_cwd = default_acp_cwd(chat_id)
+        if not resolved_cwd and project_id:
+            project = db.get_project(project_id)
+            if project and project.working_directory:
+                resolved_cwd = project.working_directory
 
-    discovered = discover_local_agent_sessions(
-        agent_id or None,
-        cwd or None,
-        query=query or None,
-        limit=limit,
-        exclude_ids=adopted_ids,
-    )
+        # Filter out sessions already adopted by an existing Suzent chat before applying limit
+        adopted: set[str] = set()
+        for row in db.list_chats_by_config("runtime", "acp"):
+            sid = (row.get("config") or {}).get("acp_session_id")
+            if isinstance(sid, str) and sid:
+                adopted.add(sid)
+
+        found = discover_local_agent_sessions(
+            agent_id or None,
+            resolved_cwd or None,
+            query=query or None,
+            limit=limit,
+            exclude_ids=adopted,
+        )
+        return resolved_cwd, adopted, found
+
+    cwd, adopted_ids, discovered = await asyncio.to_thread(scan_disk)
 
     # Supplement with standard ACP `session/list` from active (or explicitly
     # requested non-Claude/Codex) ACP agents that advertise sessionCapabilities.list.
@@ -459,38 +465,48 @@ async def adopt_acp_session(request: Request) -> JSONResponse:
         preserved_dt = _parse_preserved_datetime(raw_updated_at, raw_mtime)
 
         async with _get_adopt_lock(agent_id, session_id):
-            if not chat_id:
-                for row in db.list_chats_by_config("runtime", "acp"):
-                    cfg = row.get("config") or {}
-                    if cfg.get("acp_session_id") != session_id:
-                        continue
-                    row_agent = cfg.get("acp_agent_id")
-                    if row_agent and row_agent != agent_id:
-                        continue
-                    already = db.get_chat(row["id"], include_agent_state=False)
-                    if already is not None and not already.archived:
-                        existing_opts = cfg.get("acp_config_options")
-                        return JSONResponse(
-                            {
-                                "chat_id": already.id,
-                                "agent_id": agent_id,
-                                "session_id": session_id,
-                                "cwd": str(
-                                    cfg.get("acp_cwd")
-                                    or explicit_cwd
-                                    or default_acp_cwd(already.id)
-                                ),
-                                "title": already.title
-                                or requested_title
-                                or "ACP Session",
-                                "imported_messages": 0,
-                                "config_options": existing_opts
-                                if isinstance(existing_opts, list)
-                                else [],
-                                "already_adopted": True,
-                            },
-                            status_code=200,
-                        )
+            for row in db.list_chats_by_config("runtime", "acp"):
+                cfg = row.get("config") or {}
+                if row["id"] == chat_id or cfg.get("acp_session_id") != session_id:
+                    continue
+                row_agent = cfg.get("acp_agent_id")
+                if row_agent and row_agent != agent_id:
+                    continue
+                already = db.get_chat(row["id"], include_agent_state=False)
+                if already is None or already.archived:
+                    continue
+                if chat_id:
+                    # Two chats driving one external session would each spawn
+                    # an agent writing the same transcript.
+                    return JSONResponse(
+                        {
+                            "error": "This session is already open in another chat",
+                            "code": "session_in_use",
+                            "chat_id": already.id,
+                            "title": already.title or "",
+                        },
+                        status_code=409,
+                    )
+                existing_opts = cfg.get("acp_config_options")
+                return JSONResponse(
+                    {
+                        "chat_id": already.id,
+                        "agent_id": agent_id,
+                        "session_id": session_id,
+                        "cwd": str(
+                            cfg.get("acp_cwd")
+                            or explicit_cwd
+                            or default_acp_cwd(already.id)
+                        ),
+                        "title": already.title or requested_title or "ACP Session",
+                        "imported_messages": 0,
+                        "config_options": existing_opts
+                        if isinstance(existing_opts, list)
+                        else [],
+                        "already_adopted": True,
+                    },
+                    status_code=200,
+                )
 
             created_chat = False
             previous_config: dict[str, Any] | None = None

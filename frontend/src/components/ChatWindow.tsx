@@ -117,6 +117,15 @@ const LOAD_MORE_MESSAGES = 20;
 // arrive rather than as a visible stall once they have nowhere left to scroll.
 const LOAD_MORE_SCROLL_THRESHOLD_PX = 600;
 
+interface ForkRequest {
+  messageIndex?: number;
+  targetRuntime?: 'native' | 'acp';
+  targetModel?: string;
+  targetAcpAgentId?: string;
+  targetAcpAgentName?: string;
+  targetLabel?: string;
+}
+
 interface ForkOrigin {
   chatId: string;
   chatTitle?: string;
@@ -1064,15 +1073,9 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     anchor?: DOMRect;
     line?: number;
   } | null>(null);
-  const [pendingFork, setPendingFork] = useState<{
-    messageIndex?: number;
-    targetRuntime?: 'native' | 'acp';
-    targetModel?: string;
-    targetAcpAgentId?: string;
-    targetAcpAgentName?: string;
-    targetLabel?: string;
-  } | null>(null);
+  const [pendingFork, setPendingFork] = useState<ForkRequest | null>(null);
   const [forkBusy, setForkBusy] = useState(false);
+  const forkBusyRef = useRef(false);
   const [forkError, setForkError] = useState<string | null>(null);
   // `nonce` bumps on every click so re-selecting the *same* file re-triggers the
   // preview even after the user navigated back to the file list.
@@ -3345,32 +3348,45 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     );
   };
 
-  const requestFork = useCallback((messageIndex?: number) => {
-    setForkError(null);
-    setPendingFork({ messageIndex });
-  }, []);
+  const runFork = useCallback(
+    async (request: ForkRequest) => {
+      if (!currentChatId || forkBusyRef.current) return;
+      forkBusyRef.current = true;
+      setForkBusy(true);
+      setForkError(null);
+      try {
+        const result = await forkChat(currentChatId, {
+          messageIndex: request.messageIndex,
+          targetRuntime: request.targetRuntime,
+          targetModel: request.targetModel,
+          targetAcpAgentId: request.targetAcpAgentId,
+          targetAcpAgentName: request.targetAcpAgentName,
+        });
+        setPendingFork(null);
+        // Open the branch first; the sidebar list can catch up in the background.
+        void refreshChatListSilently(undefined, true);
+        await loadChat(result.new_chat_id, { force: true });
+      } catch (error) {
+        setPendingFork(request);
+        setForkError((error as Error).message);
+      } finally {
+        forkBusyRef.current = false;
+        setForkBusy(false);
+      }
+    },
+    [currentChatId, loadChat, refreshChatListSilently]
+  );
 
-  const confirmFork = useCallback(async () => {
-    if (!currentChatId || !pendingFork || forkBusy) return;
-    setForkBusy(true);
-    setForkError(null);
-    try {
-      const result = await forkChat(currentChatId, {
-        messageIndex: pendingFork.messageIndex,
-        targetRuntime: pendingFork.targetRuntime,
-        targetModel: pendingFork.targetModel,
-        targetAcpAgentId: pendingFork.targetAcpAgentId,
-        targetAcpAgentName: pendingFork.targetAcpAgentName,
-      });
-      await refreshChatListSilently(undefined, true);
-      await loadChat(result.new_chat_id, { force: true });
-      setPendingFork(null);
-    } catch (error) {
-      setForkError((error as Error).message);
-    } finally {
-      setForkBusy(false);
-    }
-  }, [currentChatId, forkBusy, loadChat, pendingFork, refreshChatListSilently]);
+  const requestFork = useCallback(
+    (messageIndex?: number) => {
+      void runFork({ messageIndex });
+    },
+    [runFork]
+  );
+
+  const confirmFork = useCallback(() => {
+    if (pendingFork) void runFork(pendingFork);
+  }, [pendingFork, runFork]);
 
   // Retry handler — restores last checkpoint and re-runs the original message.
   // Uses the background queue (/chat/send) so the stream is reconnectable after
@@ -3912,7 +3928,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                         briefing={currentChatId === FOCAL_CHAT_ID ? <FocalBriefing /> : undefined}
                         voice={voice}
                         onAdoptSession={async (adoptedChatId) => {
-                          await refreshChatListSilently(undefined, true);
+                          void refreshChatListSilently(undefined, true);
                           await loadChat(adoptedChatId, { force: true });
                         }}
                         onFileMentionSelected={(mention) =>

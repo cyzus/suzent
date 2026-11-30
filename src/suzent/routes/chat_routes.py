@@ -650,7 +650,8 @@ async def fork_chat_route(request: Request) -> JSONResponse:
             extra_kwargs["target_acp_agent_id"] = payload.target_acp_agent_id
         if payload.target_acp_agent_name is not None:
             extra_kwargs["target_acp_agent_name"] = payload.target_acp_agent_name
-        new_chat_id, restored = fork_chat(
+        new_chat_id, restored = await asyncio.to_thread(
+            fork_chat,
             request.path_params["chat_id"],
             title=payload.title,
             message_index=payload.message_index,
