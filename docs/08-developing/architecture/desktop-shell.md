@@ -33,6 +33,10 @@ with controls inside); `styles.css` turns both into `app-region: drag` under
 Electron and keeps buttons, links, inputs and anything with `[data-no-drag]`
 clickable.
 
+On Windows, Electron provides the caption buttons through its Window Controls
+Overlay. The frontend reserves the reported space at the right of the header and
+sends theme changes to the shell so the button symbols stay legible.
+
 ## Runtime layouts
 
 `apps/desktop/src/layout.ts` decides where the backend comes from:

@@ -2,7 +2,6 @@ import React from 'react';
 
 import { getInitialLocale, tForLocale } from '../i18n';
 import { isDesktop } from '../lib/runtime';
-import { detectDesktopPlatform } from '../lib/titleBarPlatform';
 import { TitleBar } from './TitleBar';
 
 interface BackendLoadingScreenProps {
@@ -143,17 +142,7 @@ export function BackendLoadingScreen({
           }
         }
       `}</style>
-      {isDesktop() && <TitleBar startup />}
-      {isDesktop() && (
-        <div
-          className={
-            detectDesktopPlatform(navigator.userAgent, navigator.platform) === 'windows'
-              ? 'h-10 shrink-0'
-              : 'h-8 shrink-0'
-          }
-          data-tauri-drag-region
-        />
-      )}
+      <TitleBar startup />
       <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden p-8">
         <main className="relative flex w-full max-w-sm flex-col items-center">
           <div
