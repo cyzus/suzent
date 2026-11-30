@@ -82,6 +82,7 @@ import { useI18n } from '../i18n';
 import { useHeartbeatRunning } from '../hooks/useHeartbeatRunning';
 import { SubAgentSteerBox } from './chat/SubAgentSteerBox';
 import { isSubAgentActive, isSubAgentTerminal, SubAgentStatusBadge } from './chat/subAgentStatus';
+import { useSubAgentActivity } from '../hooks/useSubAgentActivity';
 import { useSubAgentStatus, watchSubAgentTask } from '../hooks/useSubAgentStatus';
 import {
   useEventBus,
@@ -1134,6 +1135,10 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   const childTaskId = currentChatId?.startsWith('subagent-') ? currentChatId.slice(9) : null;
   const childTask = childTaskId ? agentTasks[childTaskId] : undefined;
   useEffect(() => (childTaskId ? watchSubAgentTask(childTaskId) : undefined), [childTaskId]);
+  useSubAgentActivity(
+    childTaskId ? (currentChatId ?? undefined) : undefined,
+    !!childTaskId && !isSubAgentTerminal(childTask?.status)
+  );
   const notify = useNativeNotification();
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const stopInFlightRef = useRef(false);
