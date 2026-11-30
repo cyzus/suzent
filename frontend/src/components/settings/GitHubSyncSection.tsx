@@ -412,7 +412,7 @@ function SyncReviewPanel({
                                     onDiscardFile(file);
                                   }}
                                   title={t('settings.data.githubReviewDiscardFileTitle')}
-                                  className="border border-brutal-black/40 bg-white px-2 py-1 text-[9px] font-black uppercase text-neutral-700 hover:bg-neutral-100 disabled:opacity-40 dark:bg-zinc-900 dark:text-neutral-200 dark:hover:bg-zinc-800"
+                                  className="border-2 border-brutal-black bg-white px-2 py-1 text-[9px] font-black uppercase text-neutral-700 hover:bg-neutral-100 disabled:opacity-40 dark:border-zinc-600 dark:bg-zinc-900 dark:text-neutral-200 dark:hover:bg-zinc-800"
                                 >
                                   {t('settings.data.githubReviewDiscardFile')}
                                 </button>

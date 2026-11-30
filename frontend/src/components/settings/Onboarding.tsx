@@ -260,7 +260,7 @@ export function Onboarding({
       <header className="mb-10 flex items-center justify-between border-b border-neutral-200 pb-4 dark:border-zinc-700">
         <span className="text-sm font-black tracking-[0.2em]">SUZENT</span>
         {onExit && (
-          <BrutalButton variant="ghost" size="sm" disabled={busy} onClick={onExit}>
+          <BrutalButton surface="flat" size="sm" disabled={busy} onClick={onExit}>
             {t('onboarding.exit')}
           </BrutalButton>
         )}
@@ -367,7 +367,7 @@ export function Onboarding({
                           key={provider.id}
                           type="button"
                           onClick={() => choose(provider)}
-                          className="flex items-center gap-3 border border-neutral-300 p-2 text-left text-sm hover:border-current dark:border-zinc-600"
+                          className="flex items-center gap-3 border-2 border-brutal-black bg-white p-2 text-left text-sm hover:bg-neutral-50 dark:border-zinc-600 dark:bg-zinc-900 dark:hover:bg-zinc-800"
                         >
                           <ProviderIcon provider={provider} />
                           <span className="min-w-0 truncate">{providerName(provider)}</span>
@@ -715,7 +715,7 @@ function ConnectForm({
         </BrutalButton>
         <div className="flex flex-wrap gap-2">
           {failure && failure !== 'auth' && (
-            <BrutalButton variant="ghost" disabled={busy} onClick={onSkipCheck}>
+            <BrutalButton surface="flat" disabled={busy} onClick={onSkipCheck}>
               {t('onboarding.continueAnyway')}
             </BrutalButton>
           )}

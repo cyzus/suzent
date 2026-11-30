@@ -403,6 +403,7 @@ function RoleRow({
                             <div className="flex gap-1">
                               <BrutalIconButton
                                 type="button"
+                                variant="default"
                                 disabled={index === 1}
                                 onClick={() => move(index, -1)}
                                 label={`${t('settings.roles.moveUp')}: ${model}`}
@@ -411,6 +412,7 @@ function RoleRow({
                               </BrutalIconButton>
                               <BrutalIconButton
                                 type="button"
+                                variant="default"
                                 disabled={index === draft.length - 1}
                                 onClick={() => move(index, 1)}
                                 label={`${t('settings.roles.moveDown')}: ${model}`}
@@ -419,6 +421,7 @@ function RoleRow({
                               </BrutalIconButton>
                               <BrutalIconButton
                                 type="button"
+                                variant="default"
                                 onClick={() => setDraft(draft.filter((id) => id !== model))}
                                 label={`${t('common.remove')}: ${model}`}
                               >

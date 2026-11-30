@@ -453,6 +453,7 @@ export function AcpAgentsTab(): React.ReactElement {
           description={t('settings.acp.registeredDesc')}
           actions={
             <RefreshButton
+              variant="default"
               spinning={loading || refreshing}
               disabled={loading || refreshing}
               onClick={() => void loadAgents()}

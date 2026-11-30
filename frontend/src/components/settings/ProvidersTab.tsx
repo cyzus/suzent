@@ -1461,7 +1461,7 @@ export function ProvidersTab({
         <AddProviderForm onSave={handleSaveProvider} onCancel={() => setShowAddForm(false)} />
       )}
       {onboarding && (
-        <BrutalButton variant="ghost" size="sm" onClick={() => setShowAddForm((v) => !v)}>
+        <BrutalButton surface="flat" size="sm" onClick={() => setShowAddForm((v) => !v)}>
           {t(showAddForm ? 'common.cancel' : 'onboarding.otherProvider')}
         </BrutalButton>
       )}

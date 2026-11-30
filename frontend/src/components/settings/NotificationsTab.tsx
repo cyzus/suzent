@@ -64,6 +64,8 @@ export function NotificationsTab(): React.ReactElement {
           />
           <BrutalIconButton
             type="button"
+            variant="default"
+            size="icon-lg"
             label={t('settings.previewSound')}
             disabled={preferences.sound === 'none'}
             onClick={() => playNotificationSound(preferences.sound)}
