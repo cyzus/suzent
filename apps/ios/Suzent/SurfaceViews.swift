@@ -2,7 +2,7 @@ import SwiftUI
 import WebKit
 import SuzentCore
 
-/// An agent-rendered surface inside a reply, with a slim ruled header like the desktop's inline surfaces.
+/// An agent-rendered surface inside a reply: a card set apart by a lighter fill instead of a border, like a rich message.
 struct SurfaceView: View {
     let surface: A2UISurface
     /// Buttons and forms work; false while they cannot be acted on (no permission, a reply is running, answered).
@@ -10,19 +10,15 @@ struct SurfaceView: View {
     let act: (String, [String: JSONValue]) async -> Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 10) {
             if let title = surface.title, !title.isEmpty {
-                Text(title.uppercased()).font(.system(size: PresentationTokens.typeSidebarSection, weight: .bold, design: .monospaced))
-                    .tracking(1.2).foregroundStyle(Color.suzentMuted).lineLimit(1)
-                    .padding(.horizontal, PresentationTokens.spaceMedium).padding(.vertical, 8)
+                Text(title).suzentFont(PresentationTokens.typeControl, weight: .semibold).lineLimit(2)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Rectangle().fill(Color.suzentOutline).frame(height: PresentationTokens.borderWidth)
             }
             SurfaceComponentView(component: surface.component, interactive: interactive, root: true, act: act)
-                .padding(PresentationTokens.spaceMedium)
         }
-        .background(Color.suzentSurface)
-        .overlay(Rectangle().strokeBorder(Color.suzentOutline, lineWidth: PresentationTokens.borderWidth))
+        .padding(14)
+        .background(Color.suzentSurface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 }
 
@@ -45,7 +41,7 @@ struct SurfaceComponentView: View {
                 payload["button_label"] = .string(label)
                 Task { _ = await act(action, payload) }
             }
-            .buttonStyle(SuzentButtonStyle(prominent: variant == nil || variant == "primary", destructive: variant == "danger"))
+            .buttonStyle(SurfaceButtonStyle(prominent: (variant == nil || variant == "primary") && variant != "danger", destructive: variant == "danger"))
             .disabled(disabled || !interactive)
         case let .table(columns, rows): SurfaceTable(columns: columns, rows: rows)
         case let .form(fields, submitLabel, action):
@@ -68,7 +64,14 @@ struct SurfaceComponentView: View {
                 children(items)
             }
             .padding(root ? 0 : PresentationTokens.spaceMedium).frame(maxWidth: .infinity, alignment: .leading)
-            .overlay(Rectangle().strokeBorder(Color.suzentOutline.opacity(root ? 0 : 0.5), lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(root ? Color.clear : Color.suzentLine, lineWidth: 1))
+        case let .columns(items, _) where items.allSatisfy({ if case .button = $0 { true } else { false } }):
+            // A row of actions stacks on a phone: full-width, main action first, within the thumb's reach.
+            VStack(spacing: 4) {
+                ForEach(Array(items.sorted { primary($0) && !primary($1) }.enumerated()), id: \.offset) { _, child in
+                    SurfaceComponentView(component: child, interactive: interactive, act: act)
+                }
+            }
         case let .columns(items, ratios):
             RatioColumns(ratios: ratios ?? []) {
                 ForEach(Array(items.enumerated()), id: \.offset) { _, child in
@@ -80,6 +83,11 @@ struct SurfaceComponentView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
         case .unknown: EmptyView()
         }
+    }
+
+    private func primary(_ component: A2UIComponent) -> Bool {
+        if case let .button(_, _, _, variant, _) = component { return variant == nil || variant == "primary" }
+        return false
     }
 
     private func children(_ items: [A2UIComponent]) -> some View {
@@ -101,7 +109,7 @@ private struct SurfaceText: View {
         case "code":
             ScrollView(.horizontal) {
                 Text(content).font(.system(.footnote, design: .monospaced)).textSelection(.enabled).padding(10)
-            }.background(Color.suzentCodeBackground)
+            }.background(Color.suzentCodeBackground, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
         default: Text(content).suzentFont(PresentationTokens.typeChat).textSelection(.enabled)
         }
     }
@@ -121,7 +129,7 @@ private struct SurfaceBadge: View {
         }
         Text(label).font(.caption.weight(.bold)).padding(.horizontal, 8).padding(.vertical, 3)
             .background(fill).foregroundStyle(ink)
-            .overlay(Rectangle().strokeBorder(Color.suzentOutline, lineWidth: 1))
+            .overlay(Rectangle().strokeBorder(Color.suzentOutline, lineWidth: 1.5))
     }
 }
 
@@ -140,8 +148,7 @@ private struct SurfaceProgress: View {
             GeometryReader { proxy in
                 Rectangle().fill(Color(presentation: PresentationTokens.blue)).frame(width: proxy.size.width * clamped / 100)
             }
-            .frame(height: 10).background(Color.suzentSelection)
-            .overlay(Rectangle().strokeBorder(Color.suzentOutline, lineWidth: PresentationTokens.borderWidth))
+            .frame(height: 6).background(Color.suzentSelection).clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label ?? "")
@@ -155,11 +162,32 @@ private struct SurfaceTable: View {
     let rows: [[String: JSONValue]]
 
     var body: some View {
+        if (2...3).contains(columns.count) { rowList } else { grid }
+    }
+
+    /// Up to three columns read better on a phone as one line per row: lead value, main text, a muted detail.
+    private var rowList: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(columns.map(\.label).joined(separator: " · ")).suzentFont(PresentationTokens.typeLabel)
+                .foregroundStyle(Color.suzentMuted).padding(.bottom, 4)
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                let values = columns.map { row[$0.key]?.displayText ?? "" }
+                Rectangle().fill(Color.suzentRowDivider).frame(height: 1)
+                HStack(spacing: 12) {
+                    Text(values[0]).suzentFont(PresentationTokens.typeLabel, design: .monospaced)
+                    Text(values[1]).font(.subheadline).frame(maxWidth: .infinity, alignment: .leading).layoutPriority(1)
+                    if values.count > 2 { Text(values[2]).suzentFont(PresentationTokens.typeLabel).foregroundStyle(Color.suzentMuted) }
+                }.textSelection(.enabled).padding(.vertical, 8).frame(minHeight: 40)
+            }
+        }
+    }
+
+    private var grid: some View {
         ScrollView(.horizontal, showsIndicators: true) {
             Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
                 GridRow {
                     ForEach(columns, id: \.key) { column in
-                        cell(column.label).font(.subheadline.weight(.bold)).background(Color.suzentSelection)
+                        cell(column.label).font(.subheadline.weight(.bold))
                     }
                 }
                 ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
@@ -168,7 +196,8 @@ private struct SurfaceTable: View {
                     }
                 }
             }
-            .overlay(Rectangle().strokeBorder(Color.suzentOutline, lineWidth: 1))
+            // No frame: a heavy rule above the header carries the table, hairlines separate the rows.
+            .overlay(alignment: .top) { Rectangle().fill(Color.suzentOutline).frame(height: 2) }
         }
     }
 
@@ -254,7 +283,7 @@ private struct SurfaceForm: View {
                 let answer = payload
                 Task { if !(await submit(answer)) { submitted = false } }
             }
-            .buttonStyle(SuzentButtonStyle(prominent: true))
+            .buttonStyle(SurfaceButtonStyle(prominent: true))
             .disabled(!interactive || submitted || !complete)
         }
         .disabled(!interactive || submitted)
@@ -356,12 +385,34 @@ private struct SurfaceForm: View {
     }
 }
 
+/// The main action is the app's own square, hard-shadow button at full width; every other action is quiet centred text.
+private struct SurfaceButtonStyle: ButtonStyle {
+    var prominent = false
+    var destructive = false
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        Group {
+            if prominent {
+                SuzentButtonStyle(prominent: true).makeBody(configuration: configuration)
+            } else {
+                configuration.label
+                    .suzentFont(PresentationTokens.typeControl, weight: .semibold)
+                    .foregroundStyle(destructive ? Color.suzentDanger : Color.suzentMuted)
+                    .frame(maxWidth: .infinity, minHeight: 40)
+                    .contentShape(Rectangle())
+                    .opacity(configuration.isPressed ? 0.6 : enabled ? 1 : PresentationTokens.disabledAlpha)
+            }
+        }
+    }
+}
+
 private struct SurfaceFieldStyle: ViewModifier {
     func body(content: Content) -> some View {
         content.font(.subheadline).padding(.horizontal, 10).padding(.vertical, 10)
             .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
-            .background(Color.suzentBackground)
-            .overlay(Rectangle().strokeBorder(Color.suzentOutline, lineWidth: PresentationTokens.borderWidth))
+            .background(Color.suzentSurface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.suzentLine, lineWidth: 1))
     }
 }
 
@@ -377,9 +428,9 @@ private struct FlowChips: View {
                 Button { toggle(option) } label: {
                     Text(option).font(.subheadline.weight(on ? .semibold : .regular))
                         .padding(.horizontal, 10).padding(.vertical, 8)
-                        .background(on ? Color.suzentYellow : Color.suzentBackground)
+                        .background(on ? Color.suzentYellow : Color.suzentSurface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                         .foregroundStyle(on ? Color.black : Color.suzentText)
-                        .overlay(Rectangle().strokeBorder(Color.suzentOutline, lineWidth: 1))
+                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(on ? Color.clear : Color.suzentLine, lineWidth: 1))
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(on ? .isSelected : [])
@@ -432,7 +483,6 @@ private struct SurfaceHTML: View {
         // starts at the height it last measured, so scrolling back to it does not jump.
         HTMLWebView(html: html, interactive: interactive, act: act) { measured = $0 }
             .frame(height: measured ?? SurfacePages.shared.height(html) ?? fixedHeight.map { CGFloat($0) } ?? 120)
-            .overlay(Rectangle().strokeBorder(Color.suzentOutline.opacity(0.4), lineWidth: 1))
     }
 }
 

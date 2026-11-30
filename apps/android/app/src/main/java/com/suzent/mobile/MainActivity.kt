@@ -382,12 +382,8 @@ private fun ReconnectView(model: MobileModel, repair: () -> Unit) {
 
 @Composable
 private fun ForgetConnectionDialog(model: MobileModel, dismiss: () -> Unit) {
-    AlertDialog(onDismissRequest = dismiss, title = { Text(stringResource(R.string.forget)) },
-        text = { Text(stringResource(R.string.forget_warning)) },
-        confirmButton = { TextButton(onClick = { dismiss(); model.forget() }, enabled = !model.busy) {
-            Text(stringResource(R.string.forget), color = MaterialTheme.colorScheme.error)
-        } },
-        dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(android.R.string.cancel)) } })
+    SuzentConfirmDialog(stringResource(R.string.forget), stringResource(R.string.forget_warning), stringResource(R.string.forget),
+        onConfirm = { model.forget() }, dismiss = dismiss, destructive = true, enabled = !model.busy)
 }
 
 @Composable
@@ -843,12 +839,9 @@ private fun SidebarChat(chat: Chat, selected: Boolean, model: MobileModel, open:
         placeholder = stringResource(R.string.conversation_title), saveLabel = stringResource(R.string.save_chat),
         saveEnabled = title.trim().isNotEmpty() && title.length <= 200 && !model.busy,
         dismiss = { renaming = false }, save = { renaming = false; model.manageChat(chat, "rename", title.trim()) })
-    if (deleting) AlertDialog(onDismissRequest = { deleting = false }, title = { Text(stringResource(R.string.delete_chat)) },
-        text = { Text(stringResource(R.string.delete_chat_warning)) },
-        confirmButton = { TextButton(onClick = { deleting = false; model.manageChat(chat, "delete") }, enabled = !model.busy) {
-            Text(stringResource(R.string.delete_chat), color = MaterialTheme.colorScheme.error)
-        } },
-        dismissButton = { TextButton(onClick = { deleting = false }) { Text(stringResource(android.R.string.cancel)) } })
+    if (deleting) SuzentConfirmDialog(stringResource(R.string.delete_chat), stringResource(R.string.delete_chat_warning),
+        stringResource(R.string.delete_chat), onConfirm = { model.manageChat(chat, "delete") }, dismiss = { deleting = false },
+        destructive = true, enabled = !model.busy)
 }
 
 @Composable
@@ -1592,12 +1585,9 @@ private fun DesktopsView(model: MobileModel, back: () -> Unit) {
     if (scanner) PairingScanner(model) { scanner = false }
     var forgetting by remember { mutableStateOf<SavedDesktop?>(null) }
     forgetting?.let { desktop ->
-        AlertDialog(onDismissRequest = { forgetting = null }, title = { Text(stringResource(R.string.forget_desktop_title, desktop.name)) },
-            text = { Text(stringResource(R.string.forget_warning)) },
-            confirmButton = { TextButton(onClick = { forgetting = null; model.forgetDesktop(desktop.id) }, enabled = !model.busy) {
-                Text(stringResource(R.string.forget_desktop), color = MaterialTheme.colorScheme.error)
-            } },
-            dismissButton = { TextButton(onClick = { forgetting = null }) { Text(stringResource(android.R.string.cancel)) } })
+        SuzentConfirmDialog(stringResource(R.string.forget_desktop_title, desktop.name), stringResource(R.string.forget_warning),
+            stringResource(R.string.forget_desktop), onConfirm = { model.forgetDesktop(desktop.id) }, dismiss = { forgetting = null },
+            destructive = true, enabled = !model.busy)
     }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
