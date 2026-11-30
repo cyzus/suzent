@@ -38,20 +38,34 @@ const BLEND_BACKGROUND_SCRIPT = `<script>
       style.borderTopLeftRadius === '0px'
     );
   }
+  function isTransparent(style) {
+    if (!style || style.backgroundImage !== 'none') return false;
+    var bg = style.backgroundColor;
+    if (!bg || bg === 'transparent') return true;
+    var m = bg.match(/^rgba\\(\\s*\\d+\\s*,\\s*\\d+\\s*,\\s*\\d+\\s*,\\s*([\\d.]+)\\s*\\)$/);
+    return Boolean(m && parseFloat(m[1]) === 0);
+  }
   function shouldPreserveBg(el) {
     return el.hasAttribute('data-keep-bg');
   }
   function blend() {
     var docEl = document.documentElement;
     var body = document.body;
-    if (docEl && !shouldPreserveBg(docEl)) {
-      if (isPlainLightPaper(getComputedStyle(docEl))) {
+    if (docEl) {
+      if (shouldPreserveBg(docEl)) return;
+      var docCs = getComputedStyle(docEl);
+      if (isPlainLightPaper(docCs)) {
         docEl.style.setProperty('background-color', 'transparent', 'important');
+      } else if (!isTransparent(docCs)) {
+        return;
       }
     }
     if (!body || shouldPreserveBg(body)) return;
-    if (isPlainLightPaper(getComputedStyle(body))) {
+    var bodyCs = getComputedStyle(body);
+    if (isPlainLightPaper(bodyCs)) {
       body.style.setProperty('background-color', 'transparent', 'important');
+    } else if (!isTransparent(bodyCs)) {
+      return;
     }
     var visualChildren = Array.prototype.filter.call(body.children, function (el) {
       return !/^(SCRIPT|STYLE|LINK|META|TEMPLATE|NOSCRIPT)$/.test(el.tagName) && !el.hidden;
