@@ -351,6 +351,7 @@
     ".releases/changes/sent-files-under-reply.json",
     ".releases/changes/serialize-parallel-file-edits.json",
     ".releases/changes/serialize-sqlite-writers.json",
+    ".releases/changes/settings-button-borders.json",
     ".releases/changes/settings-services-page.json",
     ".releases/changes/setup-window-native-controls.json",
     ".releases/changes/shared-mailbox-thread-contract.json",

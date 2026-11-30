@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Each chat now keeps its own unsent draft, images attached while steering reach the agent, and queued messages no longer misfire after switching chats and coming back.
 - Remove the duplicate Voice settings button from the Model Roles page.
 - Parallel edits to the same file no longer fail as stale or overwrite each other.
+- Restore 2px neo-brutalist borders on framed icon actions, copy/refresh controls, and standalone buttons across settings tabs while keeping chrome icons borderless.
 - Ensure unused voice-call chats are still removed when a voice WebSocket disconnects or cancels mid-teardown.
 - Sidebar projects stay in alphabetical order with live status marks on collapsed project headers, live auto-title and prompt updates, and accurate background unread counts.
 - The sidebar puts New chat and Search on one row, with Search as an icon button.
