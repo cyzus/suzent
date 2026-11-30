@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Opening an external agent session no longer stalls other chats, and you now see a clear notice when it is already open in another chat or fails to load.
 - Discover and adopt past external ACP agent sessions (Claude Code, Codex, etc.) with full transcript replay via session/load.
 - Background tasks and sub-agents that finish at about the same time now wake the agent once with all their results, and each result says how long the task ran.
+- Make Canvas and A2UI surfaces borderless across inline chat, sidebar, and fullscreen views, differentiate the Canvas icon, and unify borderless header activity dots
 - The built-in browser has tabs and an address bar, the agent follows the tab you pick and can open and close tabs, and you can choose whether it keeps sign-ins or clear its data in Settings → Browser.
 - Read and edit code in the unified single-bar file viewer, compare changes, and preview Markdown, Mermaid, and HTML while typing.
 - Expand built-in external ACP agents with official registry catalog and SVG icons, unify Claude Code under the official adapter, add zero-wakeup on-disk state/auth inspection and seamless npm adapter installation, and streamline the External Agents settings tab.

@@ -43,6 +43,7 @@
     ".releases/changes/background-task-wakeups.json",
     ".releases/changes/batch-background-task-wakeups.json",
     ".releases/changes/beginner-setup-wizard.json",
+    ".releases/changes/borderless-canvas.json",
     ".releases/changes/browser-batch-and-site-code.json",
     ".releases/changes/built-in-browser-tabs.json",
     ".releases/changes/builtin-tool-color.json",
