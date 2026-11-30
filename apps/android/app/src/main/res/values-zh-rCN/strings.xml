@@ -74,7 +74,6 @@
     <string name="activity_running">执行中</string>
     <string name="approval_required">等待审批</string>
     <string name="approve_tools">审批工具请求</string>
-    <string name="approval_backend">通过已连接的桌面执行</string>
     <string name="allow_once">允许本次</string>
     <string name="reject_tool">拒绝</string>
     <string name="approval_batch">为每个待审批工具选择后继续执行。</string>

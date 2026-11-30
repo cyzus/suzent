@@ -1172,49 +1172,119 @@ fun ActivityContent(parts: List<MessagePart>, live: Boolean, citationSources: Li
 
 @Composable
 fun ApprovalCards(model: MobileModel) {
-    val view = LocalView.current
+    val canDecide = model.device?.permissions?.approveTools == true
     Column(verticalArrangement = Arrangement.spacedBy(PresentationTokens.spaceSmall.dp)) {
-    model.pendingApprovals.forEach { request ->
-        key(request.id) {
-            var showAll by remember { mutableStateOf(false) }
-            var overflowing by remember { mutableStateOf(false) }
-            val shape = RoundedCornerShape(PresentationTokens.radiusCard.dp)
-            Column(Modifier.fillMaxWidth().clip(shape).background(MaterialTheme.colorScheme.surface)
-                .border(PresentationTokens.borderWidth.dp, MaterialTheme.colorScheme.outline, shape)) {
-                Text(stringResource(R.string.approval_required), Modifier.fillMaxWidth().background(suzentYellow()).padding(12.dp), color = Color.Black, fontWeight = FontWeight.Bold)
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(request.toolName, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
-                    Text(stringResource(R.string.approval_backend), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    SelectionContainer {
-                        Text(request.args, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall,
-                            maxLines = if (showAll) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis,
-                            onTextLayout = { if (!showAll) overflowing = it.hasVisualOverflow })
-                    }
-                    if (overflowing || showAll) SuzentTextButton(onClick = { showAll = !showAll }, contentPadding = PaddingValues(vertical = 4.dp)) {
-                        Text(stringResource(if (showAll) R.string.approval_show_less else R.string.approval_show_all),
-                            fontSize = PresentationTokens.typeLabel.sp, fontWeight = FontWeight.SemiBold, color = suzentLink)
-                    }
-                    if (request.reason.isNotEmpty()) Text(request.reason, style = MaterialTheme.typography.bodySmall)
-                    if (model.device?.permissions?.approveTools == true && request.actions.isNotEmpty()) {
-                        // Side by side when they fit, stacked on narrow screens or large text.
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            request.actions.forEach { action ->
-                                val allow = action.behavior == "allow"
-                                SuzentAction(action.label.ifBlank { stringResource(if (allow) R.string.allow_once else R.string.reject_tool) }, {
-                                    view.suzentHaptic(if (allow) SuzentHaptic.Confirm else SuzentHaptic.Reject)
-                                    model.chooseApproval(request, action)
-                                }, prominent = allow, enabled = !model.approvalBusy, compact = true,
-                                    leadingIcon = if (model.approvalChoices[request.id] == action.id) R.drawable.ic_message_check else null)
-                            }
-                        }
-                        Text(stringResource(R.string.approval_batch), style = MaterialTheme.typography.bodySmall)
-                    } else Text(stringResource(R.string.approval_desktop_only), style = MaterialTheme.typography.bodySmall)
+        model.pendingApprovals.forEach { request -> key(request.id) { ApprovalCard(model, request, canDecide, Modifier.weight(1f, fill = false)) } }
+        val muted = MaterialTheme.colorScheme.onSurfaceVariant
+        if (!canDecide) Text(stringResource(R.string.approval_desktop_only), fontSize = PresentationTokens.typeMeta.sp, color = muted)
+        else if (model.pendingApprovals.size > 1) Text(stringResource(R.string.approval_batch), fontSize = PresentationTokens.typeMeta.sp, color = muted)
+    }
+}
+
+/** One pending tool call: what it is, what it will run with, and the choices, laid out like the tool step it becomes. */
+@Composable
+private fun ApprovalCard(model: MobileModel, request: ApprovalRequest, canDecide: Boolean, modifier: Modifier = Modifier) {
+    val view = LocalView.current
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val input = remember(request.toolName, request.args) { toolPreview(request.toolName, request.args, "").input }
+    var showAll by remember { mutableStateOf(false) }
+    var overflowing by remember { mutableStateOf(false) }
+    // Framed like the composer below it: a light line and soft corners, no offset shadow.
+    val shape = RoundedCornerShape(8.dp)
+    val chosen = model.approvalChoices[request.id]
+    Column(modifier.fillMaxWidth().clip(shape).background(MaterialTheme.colorScheme.surface)
+        .border(1.dp, suzentLine, shape).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(Modifier.size(28.dp).background(suzentYellow(), RoundedCornerShape(6.dp)), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                ToolIconImage(request.toolName, Color.Black)
+            }
+            Text(approvalToolTitle(request.toolName), fontWeight = FontWeight.SemiBold, fontSize = PresentationTokens.typeControl.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        }
+        // Only the details scroll, in whatever height is left: the tool's name above and the choices below always stay in view.
+        Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        val main = input?.main?.takeIf(String::isNotEmpty) ?: request.args.takeIf { input == null }?.trim().orEmpty()
+        if (main.isNotEmpty()) {
+            val code = input?.code ?: true
+            SelectionContainer {
+                Text(main, Modifier.fillMaxWidth().then(if (code) Modifier.background(MaterialTheme.colorScheme.onSurface.copy(alpha = .05f), RoundedCornerShape(6.dp)).padding(8.dp) else Modifier),
+                    fontFamily = if (code) FontFamily.Monospace else FontFamily.Default, fontSize = (if (code) PresentationTokens.typeMeta else PresentationTokens.typeLabel).sp,
+                    lineHeight = 18.sp, maxLines = if (showAll) Int.MAX_VALUE else 4, overflow = TextOverflow.Ellipsis,
+                    onTextLayout = { if (!showAll) overflowing = it.hasVisualOverflow })
+            }
+        }
+        input?.fields?.let { fields ->
+            (if (showAll) fields else fields.take(3)).forEach { (label, value) ->
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(label, fontSize = PresentationTokens.typeMeta.sp, color = muted, modifier = Modifier.width(84.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(value, fontSize = PresentationTokens.typeMeta.sp, maxLines = if (showAll) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 }
             }
         }
-    }
+        val change = remember(request.toolName, request.args) { approvalChange(request.toolName, request.args) }
+        change?.let { diff ->
+            val lines = if (showAll) diff.lines else diff.lines.take(8)
+            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.onSurface.copy(alpha = .05f), RoundedCornerShape(6.dp))
+                .horizontalScroll(rememberScrollState()).padding(vertical = 6.dp)) {
+                lines.forEach { line ->
+                    val tint = when (line.kind) { '+' -> Color(0xFF2E7D32); '-' -> MaterialTheme.colorScheme.error; else -> Color.Transparent }
+                    Text("${line.kind} ${line.text}", fontSize = PresentationTokens.typeMeta.sp, lineHeight = 17.sp, fontFamily = FontFamily.Monospace,
+                        color = if (line.kind == ' ') muted else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.background(tint.copy(alpha = if (line.kind == ' ') 0f else .14f)).padding(horizontal = 8.dp))
+                }
+                val hidden = diff.lines.size - lines.size + diff.more
+                if (hidden > 0) Text(stringResource(R.string.tool_more, hidden), fontSize = PresentationTokens.typeMeta.sp, color = muted, modifier = Modifier.padding(horizontal = 8.dp))
+            }
+        }
+        // The summary above trims long values; everything being authorised stays one tap away, untrimmed.
+        if (showAll && input != null) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(stringResource(R.string.activity_input).uppercase(), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = muted)
+            SelectionContainer {
+                Text(request.args, Modifier.fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = .05f), RoundedCornerShape(6.dp)).padding(8.dp),
+                    fontFamily = FontFamily.Monospace, fontSize = PresentationTokens.typeMeta.sp, lineHeight = 17.sp)
+            }
+        }
+        }
+        if (input != null || overflowing || showAll) SuzentTextButton(onClick = { showAll = !showAll }, contentPadding = PaddingValues(vertical = 2.dp)) {
+            Text(stringResource(if (showAll) R.string.approval_show_less else R.string.approval_show_all),
+                fontSize = PresentationTokens.typeLabel.sp, fontWeight = FontWeight.SemiBold, color = suzentLink)
+        }
+        if (request.reason.isNotEmpty()) Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.width(3.dp).fillMaxHeight().background(suzentYellow()))
+            Text(request.reason, fontSize = PresentationTokens.typeMeta.sp, color = muted)
+        }
+        if (canDecide && request.actions.isNotEmpty()) {
+            // Allow sits last, under the thumb; choices with long ACP labels stack instead of squeezing.
+            val actions = request.actions.sortedBy { it.behavior == "allow" }
+            val row = actions.size <= 2 && actions.all { it.label.length <= 16 }
+            val button: @Composable (ApprovalAction, Modifier) -> Unit = { action, modifier ->
+                val allow = action.behavior == "allow"
+                val buttonShape = RoundedCornerShape(8.dp)
+                val ink = if (allow) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                Row(modifier.heightIn(min = 40.dp).clip(buttonShape)
+                    .background(if (allow) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface)
+                    .then(if (allow) Modifier else Modifier.border(1.dp, suzentLine, buttonShape))
+                    .alpha(if (model.approvalBusy) DisabledAlpha else 1f)
+                    .clickable(enabled = !model.approvalBusy, role = androidx.compose.ui.semantics.Role.Button) {
+                        view.suzentHaptic(if (allow) SuzentHaptic.Confirm else SuzentHaptic.Reject)
+                        model.chooseApproval(request, action)
+                    }.padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.Center, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    if (chosen == action.id) Icon(painterResource(R.drawable.ic_message_check), null, Modifier.padding(end = 6.dp).size(16.dp), tint = ink)
+                    Text(action.label.ifBlank { stringResource(if (allow) R.string.allow_once else R.string.reject_tool) },
+                        color = ink, fontSize = PresentationTokens.typeControl.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            if (row) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { actions.forEach { button(it, Modifier.weight(1f)) } }
+            else Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { actions.forEach { button(it, Modifier.fillMaxWidth()) } }
+        }
     }
 }
+
+internal fun approvalToolTitle(tool: String): String =
+    canonicalActivityTool(tool).replace('_', ' ').trim().replaceFirstChar { it.uppercase() }.ifEmpty { tool }
 
 
 @Composable

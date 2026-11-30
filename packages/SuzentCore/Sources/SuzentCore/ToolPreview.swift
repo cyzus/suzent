@@ -133,6 +133,14 @@ private func input(_ tool: String, _ raw: String) -> ToolInput? {
 }
 
 /// A short line diff: the unchanged head and tail are trimmed, the changed middle is shown as removed then added.
+/// The file change a pending edit or write would make, read from its arguments alone.
+public func approvalChange(name: String, args: String) -> ToolBody? {
+    guard ["edit_file", "write_file"].contains(canonicalActivityTool(name)),
+          let values = decode(args) as? [String: Any],
+          let new = (values["new_string"] ?? values["content"]) as? String else { return nil }
+    return lineDiff(values["old_string"] as? String ?? "", new)
+}
+
 public func lineDiff(_ old: String, _ new: String) -> ToolBody {
     let before = old.components(separatedBy: "\n")
     let after = new.isEmpty && old.isEmpty ? [] : new.components(separatedBy: "\n")

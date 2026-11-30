@@ -1128,10 +1128,8 @@ struct ContentView: View {
                 }
             if !model.pendingApprovals.isEmpty {
                 // Pinned above the composer so a pending decision never scrolls out of reach.
-                ViewThatFits(in: .vertical) {
-                    ApprovalCards(model: model)
-                    ScrollView { ApprovalCards(model: model) }
-                }.frame(maxHeight: viewport.size.height * 0.4)
+                // Not scrolled as a whole: each card scrolls its own details so its choices never leave the screen.
+                ApprovalCards(model: model).frame(maxHeight: viewport.size.height * 0.5)
                     .padding(.horizontal, 12).padding(.top, 4).padding(.bottom, 8).readingWidth()
             }
             toastHost(conversationVisible)

@@ -1188,8 +1188,9 @@ private fun ColumnScope.Conversation(model: MobileModel) {
             }
         }
     }
-    if (model.pendingApprovals.isNotEmpty()) Box(Modifier.fillMaxWidth().maxHeightFraction(.4f)
-        .verticalScroll(rememberScrollState()).padding(horizontal = 12.dp).padding(top = 8.dp)) { ApprovalCards(model) }
+    // Not scrolled as a whole: each card scrolls its own details so its choices never leave the screen.
+    if (model.pendingApprovals.isNotEmpty()) Box(Modifier.fillMaxWidth().maxHeightFraction(.5f)
+        .padding(horizontal = 12.dp).padding(top = 8.dp)) { ApprovalCards(model) }
     SuzentErrorHost(model)
     // A light frame, so the conversation above stays the focus; the send button keeps its own colour.
     val composerShape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp)
