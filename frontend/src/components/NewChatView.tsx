@@ -10,7 +10,7 @@ import { isImeComposing } from '../lib/ime';
 import type { VoiceSession } from '../hooks/useVoiceSession';
 import { AcpAgentIcon } from './AcpAgentIcon';
 import { formatAcpAgentName } from './chat/AssistantMessage';
-import { adoptAcpSession, discoverAcpSessions } from '../lib/api';
+import { AcpSessionInUseError, adoptAcpSession, discoverAcpSessions } from '../lib/api';
 
 interface NewChatViewProps {
   input: string;
@@ -299,10 +299,12 @@ const ExternalSessionDiscoveryTray: React.FC<{
   const [manualOpen, setManualOpen] = useState(false);
   const [manualId, setManualId] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [inUse, setInUse] = useState<{ chatId: string; title: string } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     setError(null);
+    setInUse(null);
     discoverAcpSessions({
       agentId,
       cwd,
@@ -335,6 +337,7 @@ const ExternalSessionDiscoveryTray: React.FC<{
       adoptingLockRef.current = true;
       setAdoptingId(trimmed);
       setError(null);
+      setInUse(null);
       try {
         const res = await adoptAcpSession({
           agentId,
@@ -350,7 +353,11 @@ const ExternalSessionDiscoveryTray: React.FC<{
         setManualId('');
         await onAdopted?.(res.chat_id);
       } catch (err) {
-        setError((err as Error).message || t('newChat.acp.resumeFailed'));
+        if (err instanceof AcpSessionInUseError) {
+          setInUse({ chatId: err.chatId, title: err.chatTitle });
+        } else {
+          setError((err as Error).message || t('newChat.acp.resumeFailed'));
+        }
       } finally {
         adoptingLockRef.current = false;
         setAdoptingId(null);
@@ -413,6 +420,33 @@ const ExternalSessionDiscoveryTray: React.FC<{
       {error && (
         <div className="px-3 py-1.5 text-xs font-mono text-red-600 dark:text-red-400 border-b border-neutral-200 dark:border-zinc-700">
           {error}
+        </div>
+      )}
+
+      {inUse && (
+        <div
+          role="status"
+          className="flex items-center justify-between gap-3 px-3 py-2 text-xs border-b border-neutral-200 dark:border-zinc-700 bg-amber-50 dark:bg-amber-900/20"
+        >
+          <span className="min-w-0 text-neutral-700 dark:text-neutral-200">
+            <span className="font-bold">{t('newChat.acp.sessionInUseTitle')}</span>
+            {' · '}
+            {t('newChat.acp.sessionInUse', {
+              title: inUse.title || inUse.chatId.slice(0, 8),
+            })}
+          </span>
+          {onAdopted && (
+            <button
+              type="button"
+              onClick={() => {
+                setInUse(null);
+                void onAdopted(inUse.chatId);
+              }}
+              className="shrink-0 border-2 border-brutal-black dark:border-zinc-500 px-2 py-0.5 font-bold uppercase text-[11px] hover:bg-neutral-100 dark:hover:bg-zinc-700"
+            >
+              {t('newChat.acp.openExisting')}
+            </button>
+          )}
         </div>
       )}
 

@@ -2394,6 +2394,10 @@ export const zhCN = {
       noAgents: '没有 ACP 智能体',
       createFailed: '无法创建 ACP 会话',
       resumeFailed: '无法恢复 ACP 会话',
+      sessionInUseTitle: '已在其他对话中打开',
+      sessionInUse:
+        '这个会话已在「{title}」中打开。请直接使用那个对话，避免两个智能体同时写入同一个会话。',
+      openExisting: '打开那个对话',
       discoveredTitle: '当前工作区最近的 {agent} 会话',
       adoptAction: '接管会话',
       adopting: '加载中…',
