@@ -13,7 +13,6 @@
     <string name="mobile_conversation">Mobile conversation</string>
     <string name="forget">Forget connection</string>
     <string name="revoke_help">To revoke access, also remove its credentials on the desktop.</string>
-    <string name="you">You</string>
     <string name="working">Working…</string>
     <string name="message">Message</string>
     <string name="send">Send</string>
@@ -156,6 +155,7 @@
     <string name="message_fork_help">Create a new conversation from this message.</string>
     <string name="message_model">Model</string>
     <string name="attach">Attach</string>
+    <string name="attach_title">Add attachment</string>
     <string name="attach_camera">Camera</string>
     <string name="attach_photo">Take photo</string>
     <string name="attach_media">Photos and videos</string>
