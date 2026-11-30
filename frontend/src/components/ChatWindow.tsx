@@ -2931,13 +2931,11 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     // If a stream is already active when this chat is opened, connect immediately.
     // Probe even before the event-bus snapshot arrives (including pending persistence).
     const initialProbePromise = tryConnect();
-    void Promise.allSettled([
-      permissionCheckPromise,
-      entryReloadPromise,
-      initialProbePromise,
-    ]).then(() => {
-      if (!cancelled) setEntrySettledChatId(chatIdAtMount);
-    });
+    void Promise.allSettled([permissionCheckPromise, entryReloadPromise, initialProbePromise]).then(
+      () => {
+        if (!cancelled) setEntrySettledChatId(chatIdAtMount);
+      }
+    );
 
     // Expose tryConnect so handleSend can call it directly after /chat/send 202,
     // without depending on stream_started arriving from the event bus.
