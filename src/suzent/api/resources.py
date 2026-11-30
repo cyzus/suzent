@@ -38,6 +38,7 @@ from suzent.api.contracts import (
     StarModelRequest,
 )
 from suzent.core.focal_agent import FOCAL_CHAT_ID, FOCAL_TITLE, focal_status
+from suzent.core.mailbox_payload import inspect_mailbox_payload
 from suzent.database import get_database
 from suzent.core.mailbox_threads import mailbox_presentation
 from suzent.mobile.attachments import attachment_registry
@@ -595,6 +596,24 @@ def mailbox_scope(grant: Principal) -> list[str] | None:
     )
 
 
+def mobile_mailbox_card(item) -> dict:
+    """The structured card and the unwrapped payload; headers inform the parse but stay host-only."""
+    try:
+        headers = json.loads(item.headers_json or "{}")
+    except ValueError:
+        headers = {}
+    card = inspect_mailbox_payload(
+        source_name=item.source_name,
+        source_kind=item.source_kind,
+        event_type=item.event_type,
+        summary=item.summary,
+        payload=item.payload or "",
+        headers=headers if isinstance(headers, dict) else {},
+    )
+    raw = card.pop("raw")
+    return {"payload": raw, "card": card}
+
+
 async def mailbox_page(request: Request) -> JSONResponse:
     body = await parse(request, MailboxPageRequest)
     grant = authorize(request)
@@ -624,7 +643,7 @@ async def mailbox_page(request: Request) -> JSONResponse:
                     "eventType": item.event_type,
                     "presentation": mailbox_presentation(item).model_dump(),
                     "summary": item.summary,
-                    "payload": item.payload,
+                    **mobile_mailbox_card(item),
                     "status": "error"
                     if deliveries.get(item.inbox_message_id or "") == "failed"
                     else item.route_status,
