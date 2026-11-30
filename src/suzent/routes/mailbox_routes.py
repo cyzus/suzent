@@ -97,21 +97,27 @@ async def list_mailbox_items_route(request: Request) -> JSONResponse:
     offset = max(0, _safe_int(request.query_params.get("offset"), 0))
     route_status = request.query_params.get("route_status") or None
     source_kind = request.query_params.get("source_kind") or None
+    exclude_source_kind = request.query_params.get("exclude_source_kind") or None
+    unread_only = request.query_params.get("unread_only") in ("1", "true", "yes")
 
     def build() -> dict:
         db = get_database()
         rows = db.list_mailbox_items(
-            limit=limit,
+            limit=limit + 1,
             offset=offset,
             route_status=route_status,
             source_kind=source_kind,
+            exclude_source_kind=exclude_source_kind,
+            unread_only=unread_only,
         )
+        has_more = len(rows) > limit
+        page = rows[:limit]
         # Delivery happens after the item is stored, so read its current status.
         statuses = db.agent_message_statuses(
-            [row.inbox_message_id for row in rows if row.inbox_message_id]
+            [row.inbox_message_id for row in page if row.inbox_message_id]
         )
         items = []
-        for row in rows:
+        for row in page:
             item = _item_to_dict(row, preview=True)
             status = statuses.get(row.inbox_message_id or "")
             if status:
@@ -123,6 +129,7 @@ async def list_mailbox_items_route(request: Request) -> JSONResponse:
         counts = db.count_mailbox_items()
         return {
             "items": items,
+            "has_more": has_more,
             "counts": {
                 "all": sum(counts.values()),
                 "routed": counts.get("routed", 0),
@@ -175,6 +182,26 @@ async def mark_mailbox_read_route(request: Request) -> JSONResponse:
     def mark() -> dict:
         db = get_database()
         marked = db.mark_mailbox_notifications_read(ids)
+        return {"marked": marked, "unread": db.count_unread_mailbox_notifications()}
+
+    return JSONResponse(await asyncio.to_thread(mark))
+
+
+async def mark_mailbox_unread_route(request: Request) -> JSONResponse:
+    """Mark the given notification ``ids`` unread again."""
+    try:
+        data = await request.json()
+    except Exception:
+        data = {}
+    ids = data.get("ids") if isinstance(data, dict) else None
+    if not (isinstance(ids, list) and ids and all(isinstance(i, int) for i in ids)):
+        return JSONResponse(
+            {"error": "ids must be a non-empty list of item ids"}, status_code=400
+        )
+
+    def mark() -> dict:
+        db = get_database()
+        marked = db.mark_mailbox_notifications_unread(ids)
         return {"marked": marked, "unread": db.count_unread_mailbox_notifications()}
 
     return JSONResponse(await asyncio.to_thread(mark))

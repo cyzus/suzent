@@ -1910,6 +1910,8 @@ export interface CronNotification {
   job_id: number | null;
   /** The chat a click on the notification opens. */
   chat_id?: string | null;
+  /** The Mailbox item a click on a Mailbox notification focuses. */
+  mailbox_item_id?: number | null;
   job_name: string;
   result: string;
   source?: string;
@@ -2084,6 +2086,7 @@ export interface MailboxRule {
 
 export interface MailboxListResponse {
   items: MailboxItem[];
+  has_more?: boolean;
   counts: { all: number; routed: number; unrouted: number; unread: number };
   destinations: MailboxDestination[];
   endpoint: WebhookUrls;
@@ -2110,15 +2113,33 @@ export async function markMailboxRead(ids?: number[]): Promise<number> {
   return unread;
 }
 
+export async function markMailboxUnread(ids: number[]): Promise<number> {
+  const res = await fetch(`${getApiBase()}/mailbox/unread`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ids }),
+  });
+  if (!res.ok) throw new Error('Failed to mark mailbox notifications unread');
+  const { unread } = (await res.json()) as { marked: number; unread: number };
+  window.dispatchEvent(new CustomEvent(MAILBOX_UNREAD_EVENT, { detail: unread }));
+  return unread;
+}
+
 export async function fetchMailboxItems(params?: {
   route_status?: string;
   source_kind?: string;
+  exclude_source_kind?: string;
+  unread_only?: boolean;
+  offset?: number;
   limit?: number;
 }): Promise<MailboxListResponse> {
   const q = new URLSearchParams();
   if (params?.route_status && params.route_status !== 'all')
     q.set('route_status', params.route_status);
   if (params?.source_kind) q.set('source_kind', params.source_kind);
+  if (params?.exclude_source_kind) q.set('exclude_source_kind', params.exclude_source_kind);
+  if (params?.unread_only) q.set('unread_only', '1');
+  if (params?.offset) q.set('offset', String(params.offset));
   if (params?.limit) q.set('limit', String(params.limit));
   const qs = q.toString();
   const res = await fetch(`${getApiBase()}/mailbox/items${qs ? `?${qs}` : ''}`);

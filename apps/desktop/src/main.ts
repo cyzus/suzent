@@ -204,13 +204,28 @@ async function stopBackend(): Promise<void> {
   await current?.stop();
 }
 
-type NotificationTarget = { chatId: string } | { view: 'mailbox' };
+type NotificationTarget =
+  | { chatId: string }
+  | { view: 'mailbox'; mailboxItemId?: number; filter?: 'notifications' };
 
 function notificationTarget(value: unknown): NotificationTarget | null {
   if (!value || typeof value !== 'object') return null;
   const target = value as Record<string, unknown>;
   if (typeof target.chatId === 'string' && target.chatId) return { chatId: target.chatId };
-  if (target.view === 'mailbox') return { view: 'mailbox' };
+  if (target.view === 'mailbox') {
+    const out: NotificationTarget = { view: 'mailbox' };
+    if (
+      typeof target.mailboxItemId === 'number' &&
+      Number.isInteger(target.mailboxItemId) &&
+      target.mailboxItemId > 0
+    ) {
+      out.mailboxItemId = target.mailboxItemId;
+    }
+    if (target.filter === 'notifications') {
+      out.filter = 'notifications';
+    }
+    return out;
+  }
   return null;
 }
 
