@@ -2,14 +2,37 @@ package com.suzent.mobile
 
 import org.json.JSONObject
 
+data class MailboxBadge(val label: String, val tone: String, val mono: Boolean)
+/** [raw] labels are the payload's own keys; the rest are known fields the app translates. */
+data class MailboxFact(val label: String, val value: String, val mono: Boolean, val raw: Boolean)
+data class MailboxCommit(val sha: String, val message: String, val author: String?)
+
+/** The desktop's readable card for an event, worked out by the server from the payload. */
+data class MailboxCard(val github: Boolean, val badges: List<MailboxBadge>, val facts: List<MailboxFact>,
+    val commits: List<MailboxCommit>, val moreCommits: Int, val body: String?, val link: String?) {
+    val isEmpty: Boolean get() = badges.isEmpty() && facts.isEmpty() && commits.isEmpty() && body == null && link == null
+    companion object {
+        fun parse(value: JSONObject): MailboxCard {
+            fun objects(key: String) = value.optJSONArray(key)?.let { list -> (0 until list.length()).mapNotNull { list.optJSONObject(it) } }.orEmpty()
+            return MailboxCard(value.optBoolean("github"),
+                objects("badges").map { MailboxBadge(it.optString("label"), it.optString("tone", "neutral"), it.optBoolean("mono")) },
+                objects("facts").map { MailboxFact(it.optString("label"), it.optString("value"), it.optBoolean("mono"), it.optBoolean("raw")) },
+                objects("commits").map { MailboxCommit(it.optString("sha"), it.optString("message"), (it.opt("author") as? String)?.takeIf(String::isNotBlank)) },
+                value.optInt("moreCommits"), (value.opt("body") as? String)?.takeIf(String::isNotBlank),
+                (value.opt("link") as? String)?.takeIf(String::isNotBlank))
+        }
+    }
+}
+
 data class MailboxItem(val id: Int, val source: String, val eventType: String, val summary: String,
-    val payload: String, val status: String, val chatId: String?, val createdAt: String, val readAt: String?, val presentation: MailboxPresentation? = null, val sourceKind: String? = null) {
+    val payload: String, val status: String, val chatId: String?, val createdAt: String, val readAt: String?, val presentation: MailboxPresentation? = null, val sourceKind: String? = null,
+    val card: MailboxCard? = null) {
     val unread: Boolean get() = status == "notified" && readAt == null
     companion object {
         fun parse(value: JSONObject) = MailboxItem(value.getInt("id"), value.getString("source"),
             value.getString("eventType"), value.getString("summary"), value.getString("payload"),
             value.getString("status"), value.opt("chatId") as? String, value.getString("createdAt"), value.opt("readAt") as? String, value.optJSONObject("presentation")?.let(MailboxPresentation::parse),
-            value.opt("sourceKind") as? String)
+            value.opt("sourceKind") as? String, value.optJSONObject("card")?.let(MailboxCard::parse))
     }
 }
 
