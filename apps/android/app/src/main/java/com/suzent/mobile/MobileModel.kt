@@ -1264,7 +1264,16 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                         if (state.pending != pendingApprovals) approvalChoices = emptyMap()
                         pendingApprovals = state.pending
                     }
-                    if (state.running && !streaming) observe(id)
+                    if (state.running && !streaming) {
+                        // A turn this phone did not start (sent from the desktop, or a trigger): its prompt is already
+                        // in the transcript, so load that before following the stream, as opening a running chat does.
+                        if (!previousRunning && !fetchedWithin(id, 3_000)) {
+                            val saved = fetchChat(api, id)
+                            if (selected?.id != id || generation != current) return
+                            if (!streaming) { selected = saved; liveParts = emptyList() }
+                        }
+                        if (!streaming) observe(id)
+                    }
                     if (!state.running && !streaming && (previousRunning || previousPending && state.pending.isEmpty()) && !fetchedWithin(id, 3_000)) {
                         val saved = fetchChat(api, id)
                         if (selected?.id == id && generation == current && !streaming) { selected = saved; liveParts = emptyList() }
