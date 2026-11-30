@@ -4,6 +4,14 @@ import type { ChatStateRow } from './chatStates';
 import { FOCAL_CHAT_ID } from './focalAgent';
 import type { ChatSummary, Project } from '../types/api';
 
+export function clearChatUnread(chats: ChatSummary[], chatId: string): ChatSummary[] {
+  const index = chats.findIndex((chat) => chat.id === chatId && (chat.unreadCount ?? 0) > 0);
+  if (index === -1) return chats;
+  const next = chats.slice();
+  next[index] = { ...chats[index], unreadCount: 0 };
+  return next;
+}
+
 export function sortProjectsByName<T extends Pick<Project, 'id' | 'name'> & { slug?: string }>(
   projects: readonly T[]
 ): T[] {
