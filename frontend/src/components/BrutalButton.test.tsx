@@ -40,15 +40,16 @@ describe('BrutalIconButton', () => {
     expect(html).not.toContain('border-brutal-black');
   });
 
-  it('keeps explicit variant overrides on BrutalIconButton borderless and shadowless at L0 flat elevation', () => {
+  it('keeps 2px black borders without drop shadow on explicit non-ghost variants at L0 flat elevation', () => {
     const html = renderToStaticMarkup(
-      <BrutalIconButton label="Close" variant="light">
-        <span>×</span>
+      <BrutalIconButton label="Run" variant="primary">
+        <span>▶</span>
       </BrutalIconButton>
     );
 
+    expect(html).toContain('border-2 border-brutal-black');
     expect(html).toContain('shadow-none');
-    expect(html).toContain('!border-transparent');
+    expect(html).not.toContain('!border-transparent');
     expect(html).not.toContain('brutal-btn');
   });
 });

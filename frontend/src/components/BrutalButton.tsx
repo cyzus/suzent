@@ -146,7 +146,12 @@ interface BrutalIconButtonProps extends Omit<BrutalButtonProps, 'size' | 'aria-l
   size?: Extract<ButtonSize, 'icon' | 'icon-lg'>;
 }
 
-/** Compact L0 icon-only action: borderless and shadowless by default, fixed in place when pressed. */
+/**
+ * Compact L0 icon-only action, fixed in place when pressed.
+ * Defaults to borderless/shadowless `variant="ghost"` for header and toolbar chrome;
+ * pass a framed variant (`"default"`, `"primary"`, `"danger"`, …) to keep the
+ * uniform `2px` black border on `surface="flat"` (`shadow-none`) action buttons.
+ */
 export const BrutalIconButton: React.FC<BrutalIconButtonProps> = ({
   label,
   variant = 'ghost',
@@ -163,7 +168,7 @@ export const BrutalIconButton: React.FC<BrutalIconButtonProps> = ({
     size={size}
     title={title ?? label}
     aria-label={label}
-    className={`active:!translate-x-0 active:!translate-y-0 ${surface === 'flat' ? '!border-transparent' : ''} ${className}`}
+    className={`active:!translate-x-0 active:!translate-y-0 ${className}`}
     {...props}
   >
     {children}
