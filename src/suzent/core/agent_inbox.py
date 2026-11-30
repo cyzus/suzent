@@ -56,8 +56,10 @@ def _clip_middle(text: str, limit: int) -> str:
     if len(text) <= limit:
         return text
     marker = f"\n[... {len(text) - limit} characters omitted ...]\n"
-    head = max(0, limit // 3)
-    tail = max(0, limit - head - len(marker))
+    if limit <= len(marker):
+        return text[-limit:] if limit > 0 else ""
+    head = limit // 3
+    tail = limit - head - len(marker)
     return text[:head] + marker + (text[-tail:] if tail else "")
 
 
@@ -72,14 +74,29 @@ def _combine_task_results(messages: list[dict[str, Any]]) -> dict[str, Any]:
 
     first = messages[0]
     count = len(messages)
-    share = _RESULT_BATCH_CHARS // count
     markers = "\n".join(
         _delivery_marker(str(message["message_id"])) for message in messages[1:]
     )
-    sections = "\n\n".join(
-        f"--- Result {index} of {count} ---\n"
-        f"{_clip_middle(str(message['content']).strip(), share)}"
-        for index, message in enumerate(messages, start=1)
+    intro = f"{markers}\n{BACKGROUND_RESULTS_BATCH.format(count=count)}\n\n"
+    headers = [f"--- Result {index} of {count} ---\n" for index in range(1, count + 1)]
+    separator = "\n\n"
+    from suzent.core.system_reminder import render_trigger_block
+
+    # Everything but the result bodies, including the first marker the turn
+    # prepends and the trigger envelope, comes out of the budget before the
+    # bodies split what is left.
+    overhead = (
+        len(render_trigger_block(""))
+        + len(_delivery_marker(str(first["message_id"])))
+        + 1
+        + len(intro)
+        + sum(len(header) for header in headers)
+        + len(separator) * (count - 1)
+    )
+    share = max(0, (_RESULT_BATCH_CHARS - overhead) // count)
+    sections = separator.join(
+        header + _clip_middle(str(message["content"]).strip(), share)
+        for header, message in zip(headers, messages)
     )
     sources = [
         source
@@ -88,8 +105,7 @@ def _combine_task_results(messages: list[dict[str, Any]]) -> dict[str, Any]:
     ]
     return {
         **first,
-        "content": f"{markers}\n{BACKGROUND_RESULTS_BATCH.format(count=count)}\n\n"
-        f"{sections}",
+        "content": intro + sections,
         "payload": {**(first.get("payload") or {}), "citation_sources": sources},
     }
 

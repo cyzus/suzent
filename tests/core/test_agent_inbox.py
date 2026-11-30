@@ -887,3 +887,50 @@ async def test_agent_messages_are_not_batched(monkeypatch):
     await dispatcher._deliver_claimed({**_message(), "kind": "agent_message"})
 
     assert database.claims == []
+
+
+@pytest.mark.asyncio
+async def test_a_full_batch_keeps_every_result_through_the_reminder_budget(
+    monkeypatch,
+):
+    from suzent.core.agent_inbox import _MAX_RESULT_BATCH, _combine_task_results
+    from suzent.core.system_reminder import build_combined_reminder
+
+    captured = {}
+    target = SimpleNamespace(title="Target", config={"platform": "personal"})
+
+    class FakeDatabase:
+        def get_chat(self, chat_id):
+            return target
+
+    class FakeProcessor:
+        async def process_background_turn(self, **kwargs):
+            captured.update(kwargs)
+
+    monkeypatch.setattr("suzent.core.agent_inbox.get_database", lambda: FakeDatabase())
+    monkeypatch.setattr(
+        "suzent.agent_manager.build_agent_config",
+        lambda base_config, require_social_tool=False: base_config,
+    )
+    monkeypatch.setattr(
+        "suzent.core.chat_processor.ChatProcessor", lambda: FakeProcessor()
+    )
+    monkeypatch.setattr("suzent.core.stream_registry.stream_controls", {})
+    results = [
+        _result(f"msg-{index:02d}", "x" * 2000 + f" verdict-{index:02d}")
+        for index in range(1, _MAX_RESULT_BATCH + 1)
+    ]
+    await AgentInboxDispatcher()._run_target_turn(_combine_task_results(results))
+
+    reminder = await build_combined_reminder(
+        "agent-target",
+        None,
+        adhoc_reminders=captured["system_reminders"],
+        display_trigger=captured["system_reminders"],
+    )
+    # Every row in the batch is acknowledged, so none may lose its marker or
+    # its verdict to the budget's cut from the end.
+    assert "truncated" not in reminder
+    for index in range(1, _MAX_RESULT_BATCH + 1):
+        assert f"suzent-agent-inbox:msg-{index:02d}" in reminder
+        assert f"verdict-{index:02d}" in reminder
