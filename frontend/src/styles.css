@@ -3043,9 +3043,11 @@ button.activity-turn-duration:focus-visible {
     border-top: 0;
   }
 
-  .mobile-home .chat-list-actions > button:first-child {
+  .mobile-home .chat-list-actions > button {
     min-height: 44px;
-    margin-bottom: 8px;
+  }
+
+  .mobile-home .chat-list-actions > button:first-child {
     padding: 10px 12px;
     border-radius: 0;
     background: #facc15;
