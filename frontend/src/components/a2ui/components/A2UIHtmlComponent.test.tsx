@@ -139,5 +139,23 @@ describe('HTML iframe resize messages', () => {
       (el: { _cs: Record<string, string> }) => el._cs
     );
     expect(preservedBodySet).not.toHaveBeenCalled();
+
+    // White content wrapper inside an intentional dark/gradient body must stay opaque.
+    const sheetOverDarkSet = vi.fn();
+    runBlend(
+      { addEventListener: vi.fn() },
+      {
+        readyState: 'complete',
+        documentElement: docEl,
+        body: {
+          ...body,
+          children: [{ ...wrapper, tagName: 'MAIN', style: { setProperty: sheetOverDarkSet } }],
+          style: { setProperty: vi.fn() },
+          _cs: { backgroundImage: 'none', backgroundColor: 'rgb(17, 17, 17)' },
+        },
+      },
+      (el: { _cs: Record<string, string> }) => el._cs
+    );
+    expect(sheetOverDarkSet).not.toHaveBeenCalled();
   });
 });
