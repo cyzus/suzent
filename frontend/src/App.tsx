@@ -28,7 +28,7 @@ import type { SettingsCategory } from './components/settings/SettingsNavigation'
 import { Sidebar } from './components/sidebar/Sidebar';
 import { SkillsView } from './components/skills/SkillsView';
 import { ArtifactsPage } from './components/artifacts/ArtifactsPage';
-import { MailboxView } from './components/mailbox/MailboxView';
+import { MailboxView, type MailboxFocusRequest } from './components/mailbox/MailboxView';
 import { ConversationIdentity, StatusBar } from './components/StatusBar';
 import { RegentLogoSlot } from './components/regent/RegentHeader';
 import { ChatProvider, useChatCoreStore } from './hooks/useChatStore';
@@ -43,6 +43,7 @@ import {
   fetchSystemVersion,
   getApiBase,
   getBackendCompatibilityIssue,
+  MAILBOX_UNREAD_EVENT,
 } from './lib/api';
 import {
   applyStagedUpdateNow,
@@ -56,6 +57,7 @@ import {
 import { isBusStreaming, subscribeToBusPayloads } from './hooks/useEventBus';
 import {
   backgroundNotificationTarget,
+  batchNotificationTarget,
   notifyDesktop,
   parseNotificationTarget,
   bindReplyRun,
@@ -493,6 +495,7 @@ function AppInner(): React.ReactElement {
   const setChatHeartbeatStatus = useHeartbeatRunning((s) => s.setChatStatus);
   const { t } = useI18n();
   const [isWindowMaximized, setIsWindowMaximized] = useState(false);
+  const [mailboxFocus, setMailboxFocus] = useState<MailboxFocusRequest | null>(null);
 
   const desktopPlatform = React.useMemo(
     () => detectDesktopPlatform(navigator.userAgent, navigator.platform),
@@ -538,6 +541,11 @@ function AppInner(): React.ReactElement {
       return;
     }
     if (isSettingsOpen) closeSettings();
+    setMailboxFocus((prev) => ({
+      seq: (prev?.seq ?? 0) + 1,
+      filter: target.filter,
+      itemId: target.mailboxItemId,
+    }));
     setMainView(target.view);
     mobileNavigation.open();
   };
@@ -627,6 +635,9 @@ function AppInner(): React.ReactElement {
   React.useEffect(() => {
     const announceBackgroundNotifications = (notifications: CronNotification[]): void => {
       if (notifications.length === 0) return;
+      if (notifications.some((n) => n.source === 'mailbox')) {
+        window.dispatchEvent(new CustomEvent(MAILBOX_UNREAD_EVENT));
+      }
       const tr = tRef.current;
       const preferences = readNotificationPreferences();
       if (!shouldNotifyForCompletion(preferences.when)) return;
@@ -641,7 +652,7 @@ function AppInner(): React.ReactElement {
         const summary = tr('backgroundNotifications.manyUpdates', {
           count: String(notifications.length),
         });
-        void notifyDesktop(tr('app.title'), summary);
+        void notifyDesktop(tr('app.title'), summary, batchNotificationTarget(notifications));
       }
       playNotificationSound(preferences.sound);
     };
@@ -1074,6 +1085,7 @@ function AppInner(): React.ReactElement {
                 className="workspace-base-view flex-1 flex flex-col min-h-0 animate-view-fade"
               >
                 <MailboxView
+                  focusRequest={mailboxFocus}
                   onOpenChat={(chatId) => {
                     void loadChat(chatId);
                     setMainView('chat');

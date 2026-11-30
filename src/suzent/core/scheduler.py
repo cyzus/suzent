@@ -514,6 +514,7 @@ class SchedulerBrain(BaseBrain):
                     "id": item.id,
                     "job_id": item.job_id,
                     "chat_id": item.chat_id,
+                    "mailbox_item_id": item.mailbox_item_id,
                     "job_name": item.title,
                     "result": item.result,
                     "source": item.source,
@@ -534,6 +535,7 @@ class SchedulerBrain(BaseBrain):
         title: Optional[str] = None,
         job_id: Optional[int] = None,
         chat_id: Optional[str] = None,
+        mailbox_item_id: Optional[int] = None,
     ) -> None:
         """Persist a notification, keeping it in memory if the database fails."""
         title = title or source
@@ -544,6 +546,11 @@ class SchedulerBrain(BaseBrain):
                 result=result,
                 job_id=job_id,
                 chat_id=chat_id,
+                **(
+                    {"mailbox_item_id": mailbox_item_id}
+                    if mailbox_item_id is not None
+                    else {}
+                ),
             )
         except Exception as exc:
             logger.warning(f"Failed to persist background notification: {exc}")
@@ -551,6 +558,11 @@ class SchedulerBrain(BaseBrain):
                 {
                     "job_id": job_id,
                     "chat_id": chat_id,
+                    **(
+                        {"mailbox_item_id": mailbox_item_id}
+                        if mailbox_item_id is not None
+                        else {}
+                    ),
                     "job_name": title,
                     "result": result[:500],
                     "source": source,
