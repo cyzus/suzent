@@ -1287,11 +1287,11 @@ async def get_activity_grid(request: Request) -> JSONResponse:
             )
         elif rng == "90":
             data = await tracker.get_daily_breakdown(
-                days=91, tz_offset_minutes=tz_offset
+                days=98, tz_offset_minutes=tz_offset
             )
         else:
             data = await tracker.get_daily_breakdown(
-                days=366, tz_offset_minutes=tz_offset
+                days=371, tz_offset_minutes=tz_offset
             )
 
         return JSONResponse(data)

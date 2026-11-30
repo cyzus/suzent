@@ -1,0 +1,4 @@
+{
+  "products": {"desktop": "patch"},
+  "summary": "Settings > Usage removes the redundant activity heatmap in favor of a streamlined fixed-height trend bar chart, simplifies breakdown sort controls, and fixes SQLite integer interval binning in CostTracker."
+}
