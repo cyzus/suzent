@@ -158,6 +158,7 @@ struct MessageView: View {
     @State private var edited = ""
     @State private var confirming: String?
     @State private var sourcesOpen = false
+    @State private var selecting = false
     @State private var modelDetails: String?
 
     var body: some View {
@@ -271,6 +272,15 @@ struct MessageView: View {
                     }
             }.presentationDetents([.medium, .large]).presentationCornerRadius(PresentationTokens.radius)
         }
+        .sheet(isPresented: $selecting) {
+            NavigationStack {
+                ScrollView {
+                    Text(message.text).suzentFont(PresentationTokens.typeChat).textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(20)
+                }.navigationTitle("Select text").navigationBarTitleDisplayMode(.inline)
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Dismiss") { selecting = false } } }
+            }.presentationDetents([.medium, .large]).presentationCornerRadius(PresentationTokens.radius)
+        }
         .sheet(isPresented: $sourcesOpen) {
             NavigationStack {
                 ScrollView {
@@ -292,16 +302,22 @@ struct MessageView: View {
         }
     }
 
+    /// Your own message: copy, select, and on the latest one edit or regenerate. A reply: copy, select, share,
+    /// branch and its sources; regenerating a reply stays in the row of icons under the latest one.
     @ViewBuilder private var menuItems: some View {
         if !message.text.isEmpty {
             Button { copy() } label: { Label("Copy", systemImage: "doc.on.doc") }
-            ShareLink(item: message.text) { Label("Share", systemImage: "square.and.arrow.up") }
+            Button { selecting = true } label: { Label("Select text", systemImage: "selection.pin.in.out") }
         }
-        if canEdit { Button { startEditing() } label: { Label("Edit and resend", systemImage: "pencil") } }
-        if canRetry { Button { confirming = "retry" } label: { Label("Retry reply", systemImage: "arrow.clockwise") } }
-        if canFork { Button { confirming = "fork" } label: { Label("Branch conversation", systemImage: "arrow.triangle.branch") } }
-        if !user && !message.citationSources.isEmpty {
-            Button { sourcesOpen = true } label: { Label("Sources", systemImage: "globe") }
+        if user {
+            if canEdit { Button { startEditing() } label: { Label("Edit and resend", systemImage: "pencil") } }
+            if canRetry { Button { confirming = "retry" } label: { Label("Retry reply", systemImage: "arrow.clockwise") } }
+        } else {
+            if !message.text.isEmpty { ShareLink(item: message.text) { Label("Share", systemImage: "square.and.arrow.up") } }
+            if canFork { Button { confirming = "fork" } label: { Label("Branch conversation", systemImage: "arrow.triangle.branch") } }
+            if !message.citationSources.isEmpty {
+                Button { sourcesOpen = true } label: { Label("Sources", systemImage: "globe") }
+            }
         }
     }
 

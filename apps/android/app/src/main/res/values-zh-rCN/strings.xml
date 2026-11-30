@@ -413,4 +413,12 @@
     <string name="remove_model_favorite">取消收藏</string>
     <string name="model_catalog_error">无法更新模型，请重试。</string>
     <string name="robot_play">逗逗 Suzent</string>
+    <string name="menu_copy">复制</string>
+    <string name="menu_select">选择</string>
+    <string name="menu_edit">编辑</string>
+    <string name="menu_retry">重新生成</string>
+    <string name="menu_share">分享</string>
+    <string name="menu_fork">分支</string>
+    <string name="menu_sources">来源</string>
+    <string name="message_select">选择文字</string>
 </resources>
