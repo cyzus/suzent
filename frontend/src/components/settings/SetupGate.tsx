@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useChatCoreStore } from '../../hooks/useChatStore';
 import { getApiBase } from '../../lib/api';
+import { TitleBar } from '../TitleBar';
 import { Onboarding } from './Onboarding';
 
 export function SetupGate({ children }: { children: React.ReactNode }): React.ReactElement {
@@ -36,28 +37,31 @@ export function SetupGate({ children }: { children: React.ReactNode }): React.Re
 
   if (path !== '/setup') return <>{children}</>;
   return (
-    <main className="h-full w-full overflow-y-auto bg-white text-black dark:bg-zinc-950 dark:text-white">
-      <Onboarding
-        onExit={() => {
-          setDismissed(true);
-          try {
-            localStorage.removeItem(pendingKey);
-          } catch {
-            /* Storage may be unavailable. */
-          }
-          window.location.hash = '#/';
-        }}
-        onComplete={(model) => {
-          beginNewChat();
-          setConfig((previous) => ({ ...previous, model }));
-          try {
-            localStorage.removeItem(pendingKey);
-          } catch {
-            /* Storage can be unavailable. */
-          }
-          window.location.hash = '#/';
-        }}
-      />
-    </main>
+    <div className="flex h-full w-full flex-col bg-white text-black dark:bg-zinc-950 dark:text-white">
+      <TitleBar startup />
+      <main className="min-h-0 flex-1 overflow-y-auto">
+        <Onboarding
+          onExit={() => {
+            setDismissed(true);
+            try {
+              localStorage.removeItem(pendingKey);
+            } catch {
+              /* Storage may be unavailable. */
+            }
+            window.location.hash = '#/';
+          }}
+          onComplete={(model) => {
+            beginNewChat();
+            setConfig((previous) => ({ ...previous, model }));
+            try {
+              localStorage.removeItem(pendingKey);
+            } catch {
+              /* Storage can be unavailable. */
+            }
+            window.location.hash = '#/';
+          }}
+        />
+      </main>
+    </div>
   );
 }
