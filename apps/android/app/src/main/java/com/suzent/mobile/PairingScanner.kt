@@ -181,9 +181,10 @@ fun PairingScanner(model: MobileModel, close: () -> Unit) {
                 }
             }
         }
-        if (paste) AlertDialog(onDismissRequest = { paste = false }, title = { Text(stringResource(R.string.paste_invitation)) }, text = {
-            OutlinedTextField(model.invitationText, { model.invitationText = it }, minLines = 3, label = { Text(stringResource(R.string.pairing_invitation)) })
-        }, confirmButton = { SuzentTextButton(onClick = { paste = false; model.stageInvitation(model.invitationText) }, enabled = !model.busy && model.invitationText.isNotBlank()) { Text(stringResource(R.string.review_invitation)) } })
+        if (paste) SuzentInputSheet(title = stringResource(R.string.paste_invitation), value = model.invitationText,
+            onValueChange = { model.invitationText = it }, placeholder = stringResource(R.string.pairing_invitation),
+            saveLabel = stringResource(R.string.review_invitation), saveEnabled = !model.busy && model.invitationText.isNotBlank(),
+            dismiss = { paste = false }, save = { paste = false; model.stageInvitation(model.invitationText) }, multiline = true)
     }
 }
 
