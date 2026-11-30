@@ -1338,8 +1338,10 @@ struct ContentView: View {
                 if loading || action == .connecting { ProgressView().tint(tint) }
                 else { Image(systemName: symbol).font(.system(size: action == .stop ? 14 : 20, weight: .bold)) }
             }.foregroundStyle(tint).frame(width: 36, height: 36)
-                .background(fill, in: Rectangle())
-                .overlay(Rectangle().stroke(Color.suzentOutline, lineWidth: 1.5))
+                // Rounded like the composer frame around it; only the pale queue button needs a line to stand out.
+                .background(fill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(action == .queue ? Color.suzentLine : .clear, lineWidth: 1))
                 .padding(4).contentShape(Rectangle())
         }.buttonStyle(.plain).disabled(loading).accessibilityLabel(label)
     }

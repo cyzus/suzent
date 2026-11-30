@@ -53,7 +53,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
 import kotlin.math.roundToInt
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -1404,8 +1403,10 @@ private fun ComposerButton(action: ComposerAction, model: MobileModel, chat: Cha
             ComposerAction.QUEUE -> MaterialTheme.colorScheme.onSurface
             else -> Color.White
         }
-        Box(Modifier.size(36.dp).background(fill, RectangleShape)
-            .border(1.5.dp, MaterialTheme.colorScheme.outline, RectangleShape), contentAlignment = Alignment.Center) {
+        // Rounded like the composer frame around it; only the pale queue button needs a line to stand out.
+        val shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp)
+        Box(Modifier.size(36.dp).background(fill, shape)
+            .then(if (action == ComposerAction.QUEUE) Modifier.border(1.dp, suzentLine, shape) else Modifier), contentAlignment = Alignment.Center) {
             if (loading || action == ComposerAction.CONNECTING) CircularProgressIndicator(Modifier.size(18.dp), color = tint, strokeWidth = 2.dp)
             else Icon(painterResource(when (action) {
                 ComposerAction.STOP -> R.drawable.ic_stop
