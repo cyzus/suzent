@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
   CompactSummaryStrip,
+  TrendChart,
   computePeriodDelta,
   formatCost,
   formatTokens,
@@ -19,7 +20,7 @@ vi.mock('../../i18n', async (importOriginal) => ({
   }),
 }));
 
-describe('UsageTab helpers & CompactSummaryStrip', () => {
+describe('UsageTab helpers, CompactSummaryStrip & TrendChart', () => {
   it('formats costs and token counts accurately across scales', () => {
     expect(formatCost(0)).toBe('$0.00');
     expect(formatCost(0.0042)).toBe('$0.0042');
@@ -41,7 +42,7 @@ describe('UsageTab helpers & CompactSummaryStrip', () => {
   });
 
   it('formats local date keys using local calendar fields', () => {
-    const dt = new Date(2026, 10, 5, 2, 15, 0); // Nov 5, 2026 02:15 local
+    const dt = new Date(2026, 10, 5, 2, 15, 0);
     expect(localDateKey(dt)).toBe('2026-11-05');
   });
 
@@ -73,7 +74,6 @@ describe('UsageTab helpers & CompactSummaryStrip', () => {
       />
     );
 
-    // Divides $18.00 by actual 18-day span ($1.00/day), NOT 365
     expect(html).toContain('总花费');
     expect(html).toContain('跨度 18 天 · 日均 $1.00');
     expect(html).toContain('80.0%');
@@ -81,6 +81,49 @@ describe('UsageTab helpers & CompactSummaryStrip', () => {
     expect(html).toContain('连续 5 天');
     expect(html).toContain('最长 9天');
     expect(html).not.toContain(' max');
+  });
+
+  it('renders TrendChart with fixed h-36 viewport across all ranges and metrics', () => {
+    activeLocale = 'zh-CN';
+    const todayKey = localDateKey(new Date());
+    const sampleDaily = [
+      {
+        date: todayKey,
+        cost_usd: 12.5,
+        input_tokens: 400_000,
+        output_tokens: 20_000,
+        cache_read_tokens: 320_000,
+        calls: 45,
+      },
+    ];
+    const sampleHourly = [
+      {
+        date: new Date().toISOString(),
+        cost_usd: 4.2,
+        input_tokens: 120_000,
+        output_tokens: 8_000,
+        cache_read_tokens: 90_000,
+        calls: 12,
+      },
+    ];
+
+    for (const r of [1, 7, 30, 90, 'all'] as const) {
+      for (const m of ['cost', 'tokens', 'calls'] as const) {
+        const html = renderToStaticMarkup(
+          <TrendChart
+            daily={sampleDaily}
+            hourly={sampleHourly}
+            range={r}
+            spanDays={30}
+            metric={m}
+            onMetricChange={() => {}}
+          />
+        );
+        expect(html).toContain('h-36');
+        expect(html).toContain('均值');
+        expect(html).not.toContain('settings.usage.');
+      }
+    }
   });
 
   it('has matching i18n keys in English without raw fallback keys', () => {
