@@ -2486,6 +2486,10 @@ export const en = {
       noAgents: 'No ACP agents',
       createFailed: 'Could not create ACP session',
       resumeFailed: 'Could not resume ACP session',
+      sessionInUseTitle: 'Already open in another chat',
+      sessionInUse:
+        'This session is already open in “{title}”. Use that chat instead, so two agents do not write to the same session.',
+      openExisting: 'Open that chat',
       discoveredTitle: 'Recent {agent} sessions in this workspace',
       adoptAction: 'Take over',
       adopting: 'Loading…',
