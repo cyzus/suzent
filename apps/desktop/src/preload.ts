@@ -31,6 +31,8 @@ const invoke = (command: string, args?: Record<string, unknown>): Promise<unknow
 
 contextBridge.exposeInMainWorld('suzentDesktop', {
   platform: process.platform,
+  nativeWindowsControls:
+    process.platform === 'win32' && process.argv.includes('--suzent-native-windows-controls'),
   invoke,
   on,
   window: {

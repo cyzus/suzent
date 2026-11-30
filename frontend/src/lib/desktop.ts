@@ -19,6 +19,7 @@ export interface OpenDialogOptions {
 
 export interface ElectronDesktopBridge {
   platform: string;
+  nativeWindowsControls?: boolean;
   invoke(command: string, args?: Record<string, unknown>): Promise<unknown>;
   on(event: string, callback: (payload: unknown) => void): Unlisten;
   window: {
@@ -52,6 +53,16 @@ function electron(): ElectronDesktopBridge | undefined {
   return typeof window === 'undefined' ? undefined : window.suzentDesktop;
 }
 
+export function hasNativeWindowsControls(): boolean {
+  if (electron()?.nativeWindowsControls !== true) return false;
+  const overlay =
+    typeof navigator === 'undefined'
+      ? undefined
+      : (navigator as Navigator & { windowControlsOverlay?: { visible?: boolean } })
+          .windowControlsOverlay;
+  return overlay ? overlay.visible === true : true;
+}
+
 export async function invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
   const bridge = electron();
   if (bridge) return (await bridge.invoke(command, args)) as T;
@@ -67,18 +78,27 @@ export async function listen<T>(event: string, callback: (payload: T) => void): 
 }
 
 export const desktopWindow = {
+  async setTitleBarTheme(dark: boolean): Promise<void> {
+    if (hasNativeWindowsControls()) await invoke<void>('window_set_titlebar_theme', { dark });
+  },
   async minimize(): Promise<void> {
     const bridge = electron();
     if (bridge) return bridge.window.minimize();
     await window.__TAURI__?.window.getCurrentWindow().minimize();
   },
-  async toggleMaximize(): Promise<void> {
+  async isMaximized(): Promise<boolean> {
     const bridge = electron();
-    if (bridge) {
-      await bridge.window.toggleMaximize();
-      return;
-    }
-    await window.__TAURI__?.window.getCurrentWindow().toggleMaximize();
+    if (bridge) return invoke<boolean>('window_is_maximized');
+    const { getCurrentWindow } = await import('@tauri-apps/api/window');
+    return getCurrentWindow().isMaximized();
+  },
+  async toggleMaximize(): Promise<boolean> {
+    const bridge = electron();
+    if (bridge) return bridge.window.toggleMaximize();
+    const { getCurrentWindow } = await import('@tauri-apps/api/window');
+    const currentWindow = getCurrentWindow();
+    await currentWindow.toggleMaximize();
+    return currentWindow.isMaximized();
   },
   async close(): Promise<void> {
     const bridge = electron();

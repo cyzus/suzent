@@ -3428,8 +3428,12 @@ html[data-motion='reduced'] .reasoning-thinking-label::after {
   }
 }
 
-/* Electron unions every drag region regardless of stacking, so controls that
-   float over one (the startup title bar) must opt out themselves. */
+/* The overlay reports the safe area in viewport coordinates, even with a sidebar open. */
+.windows-titlebar-inset {
+  margin-right: max(0px, calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw)));
+}
+
+/* Window controls must stay clickable even inside a draggable header. */
 html.electron-shell [data-no-drag] {
   app-region: no-drag;
 }
