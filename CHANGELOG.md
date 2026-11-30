@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Parallel edits to the same file no longer fail as stale or overwrite each other.
 - Ensure unused voice-call chats are still removed when a voice WebSocket disconnects or cancels mid-teardown.
 - Sidebar projects stay in alphabetical order with live status marks on collapsed project headers, live auto-title and prompt updates, and accurate background unread counts.
+- The sidebar puts New chat and Search on one row, with Search as an icon button.
 - Keep expanded subagent sessions grouped beneath their parent chat in the sidebar with single-line inline toggles and tree-elbow connectors.
 - Prefer the active chat model in visual analysis via pydantic-ai and inherit canonical capabilities for unregistered third-party relay models.
 - A voice call that never sends anything to Suzent no longer leaves an empty chat in the chat list.
