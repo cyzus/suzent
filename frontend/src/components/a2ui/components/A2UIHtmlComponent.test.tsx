@@ -107,12 +107,12 @@ describe('HTML iframe resize messages', () => {
       style: { setProperty: vi.fn() },
       _cs: { backgroundImage: 'none', backgroundColor: 'rgb(250, 250, 250)' },
     };
-    const scriptMatch = fixedDoc.match(/<script>\n([\s\S]*?)\n<\/script>$/);
+    const scriptMatch = fixedDoc.match(/<script>\n([\s\S]*?)\n<\/script>/);
     expect(scriptMatch).not.toBeNull();
     const runBlend = new Function('window', 'document', 'getComputedStyle', scriptMatch![1]);
     runBlend(
       { addEventListener: vi.fn() },
-      { documentElement: docEl, body },
+      { readyState: 'complete', documentElement: docEl, body },
       (el: { _cs: Record<string, string> }) => el._cs
     );
     expect(body.style.setProperty).toHaveBeenCalledWith(
@@ -128,6 +128,7 @@ describe('HTML iframe resize messages', () => {
     runBlend(
       { addEventListener: vi.fn() },
       {
+        readyState: 'complete',
         documentElement: docEl,
         body: {
           ...body,

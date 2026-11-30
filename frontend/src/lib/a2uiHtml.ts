@@ -64,7 +64,7 @@ const BLEND_BACKGROUND_SCRIPT = `<script>
       }
     }
   }
-  blend();
+  if (document.readyState !== 'loading') blend();
   window.addEventListener('DOMContentLoaded', blend);
   window.addEventListener('load', blend);
 })();
@@ -73,18 +73,18 @@ const BLEND_BACKGROUND_SCRIPT = `<script>
 const DOCTYPE = /^\s*<!doctype[^>]*>/i;
 
 function withBaseStyle(html: string): string {
+  const head = `${BASE_STYLE}\n${BLEND_BACKGROUND_SCRIPT}`;
   const doctype = html.match(DOCTYPE);
-  if (!doctype) return `${BASE_STYLE}\n${html}`;
-  return `${doctype[0]}\n${BASE_STYLE}${html.slice(doctype[0].length)}`;
+  if (!doctype) return `${head}\n${html}`;
+  return `${doctype[0]}\n${head}${html.slice(doctype[0].length)}`;
 }
 
 export function buildHtmlDocument(html: string, autoSize: boolean): string {
-  if (!autoSize) return `${withBaseStyle(html)}\n${BLEND_BACKGROUND_SCRIPT}`;
+  if (!autoSize) return withBaseStyle(html);
   // Standards mode prevents a fragment's body height from inheriting the iframe viewport.
   const document = withBaseStyle(DOCTYPE.test(html) ? html : `<!DOCTYPE html>\n${html}`);
   return `${document}
 <style>html, body { height: auto !important; min-height: 0 !important; }</style>
-${BLEND_BACKGROUND_SCRIPT}
 <script>
 (function () {
   var pending = false;
