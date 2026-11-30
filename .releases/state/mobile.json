@@ -55,6 +55,7 @@
     ".releases/changes/mobile-conversation-home.json",
     ".releases/changes/mobile-demo-copy.json",
     ".releases/changes/mobile-desktop-composer.json",
+    ".releases/changes/mobile-desktop-message-sync.json",
     ".releases/changes/mobile-device-name.json",
     ".releases/changes/mobile-event-label-names.json",
     ".releases/changes/mobile-event-status-clarity.json",

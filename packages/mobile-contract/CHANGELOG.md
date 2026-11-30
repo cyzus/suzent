@@ -4,6 +4,7 @@
 
 ### Release notes
 - Conversations read more like chatting: your messages are plain yellow bubbles, replies use calmer headings and tables, and Regent's chat shows its replies and the things it sends you as messenger-style bubbles and cards.
+- When you send a message from the desktop to a conversation open on your phone, the phone now shows that message right away instead of only after the reply finishes.
 - Long conversations stay light on phones: tool activity opens in a sheet that starts at the latest step, long tool output loads only when you open it, and the phone re-downloads a conversation only when it changes, so live replies keep streaming.
 - Phones show tool steps as commands, diffs, matches and links instead of raw JSON, name who sent a relayed prompt and which external agent a chat runs on, and mark branched conversations like the desktop does.
 - Regent on the home screen now wears its crown and acts out what it is doing, with smooth changes between states; working chats show a small conveyor belt, and the desktop switcher uses simple text cards.
