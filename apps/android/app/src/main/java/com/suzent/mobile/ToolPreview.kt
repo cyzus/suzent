@@ -122,6 +122,14 @@ private fun jsonFields(value: JSONObject): ToolBody.Items = items(value.keys().a
     scalar(value.opt(key))?.let { ToolItem(key.replace('_', ' '), it.lineSequence().first().take(200)) }
 }.toList())
 
+/** The file change a pending edit or write would make, read from its arguments alone. */
+fun approvalChange(name: String, args: String): ToolBody.Diff? {
+    if (canonicalActivityTool(name) !in setOf("edit_file", "write_file")) return null
+    val values = decode(args) as? JSONObject ?: return null
+    val new = (values.opt("new_string") ?: values.opt("content")) as? String ?: return null
+    return lineDiff(values.opt("old_string") as? String ?: "", new)
+}
+
 /** Builds the preview from the call's name (canonicalised), arguments and output, using only fields the tools actually return. */
 fun toolPreview(name: String, args: String, output: String): ToolPreview {
     val tool = canonicalActivityTool(name)

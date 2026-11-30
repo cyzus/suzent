@@ -86,7 +86,6 @@
 "Running" = "执行中";
 "Approval required" = "等待审批";
 "Approve tool requests" = "审批工具请求";
-"Via connected desktop" = "通过已连接的桌面执行";
 "Allow once" = "允许本次";
 "Reject" = "拒绝";
 "Choose for each pending tool to continue." = "为每个待审批工具选择后继续执行。";

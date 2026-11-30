@@ -69,6 +69,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -431,6 +432,13 @@ private val toolIconDrawables = mapOf(
     "signal" to R.drawable.ic_tool_signal, "speaker-wave" to R.drawable.ic_tool_speaker_wave, "squares-2x2" to R.drawable.ic_tool_squares_2x2,
     "stop" to R.drawable.ic_tool_stop, "user-group" to R.drawable.ic_tool_user_group, "wrench-screwdriver" to R.drawable.ic_tool_wrench_screwdriver,
 )
+
+/** The tool's own Heroicon, still. */
+@Composable
+internal fun ToolIconImage(tool: String, color: Color, size: Dp = 18.dp) {
+    Icon(painterResource(toolIconDrawables[activityToolIcon(tool)] ?: R.drawable.ic_tool_wrench_screwdriver),
+        contentDescription = null, tint = color, modifier = Modifier.size(size))
+}
 
 /** Desktop's ToolGroupIcon: the tool's Heroicon, moving while it runs; reasoning keeps the spark. */
 @Composable

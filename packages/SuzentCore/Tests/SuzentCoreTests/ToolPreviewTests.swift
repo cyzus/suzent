@@ -69,3 +69,15 @@ private func envelope(_ message: String, _ metadata: [String: Any] = [:], succes
     #expect(shown.last?.role == "user" && shown.last?.text == "Ship the release" && shown.last?.sentBy == regentName)
     #expect(regentRequestText("[Agent message from Builder (chat-2)]\nDone") == nil)
 }
+
+@Test func aPendingEditShowsTheChangeItWouldMake() {
+    let change = approvalChange(name: "Edit", args: #"{"file_path":"a.py","old_string":"a\nold","new_string":"a\nnew"}"#)
+    #expect(change == .diff([DiffLine(kind: " ", text: "a"), DiffLine(kind: "-", text: "old"), DiffLine(kind: "+", text: "new")], more: 0))
+}
+
+@Test func aPendingWriteShowsItsContentAndOtherToolsShowNoChange() {
+    guard case .diff(let lines, _)? = approvalChange(name: "write_file", args: #"{"file_path":"b","content":"x\ny"}"#) else { Issue.record("no diff"); return }
+    #expect(lines.contains(DiffLine(kind: "+", text: "y")))
+    #expect(approvalChange(name: "run_command", args: #"{"content":"ls"}"#) == nil)
+}
+
