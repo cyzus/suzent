@@ -385,11 +385,11 @@ function DreamWidget({ onOpenMemorySettings }: { onOpenMemorySettings?: () => vo
           : t('settings.memoryConfig.statusBarIdle');
 
   const badgeClass = running
-    ? 'bg-brutal-blue text-white animate-pulse border-2 border-brutal-black dark:border-neutral-500'
+    ? 'rounded bg-brutal-blue text-white animate-pulse'
     : failed
-      ? 'bg-brutal-red text-white border-2 border-brutal-black dark:border-neutral-500'
+      ? 'rounded bg-brutal-red text-white'
       : pending > 0
-        ? 'bg-brutal-yellow text-brutal-black border-2 border-brutal-black dark:border-neutral-500'
+        ? 'rounded bg-brutal-yellow text-brutal-black'
         : 'text-neutral-600 dark:text-neutral-300';
 
   const title =
@@ -522,10 +522,7 @@ function BackendServiceWidget() {
       className="flex min-w-0 items-center gap-2 text-neutral-500 dark:text-neutral-400"
       title={details}
     >
-      <span
-        className={`h-2.5 w-2.5 flex-shrink-0 border border-brutal-black dark:border-neutral-300 ${dotClass}`}
-        aria-hidden="true"
-      />
+      <span className={`h-2 w-2 flex-shrink-0 rounded-full ${dotClass}`} aria-hidden="true" />
       <span className={state === 'online' ? 'sr-only' : 'hidden truncate lg:inline'}>{label}</span>
     </div>
   );
