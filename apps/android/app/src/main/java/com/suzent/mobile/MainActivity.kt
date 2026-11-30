@@ -1412,7 +1412,7 @@ private fun ComposerButton(action: ComposerAction, model: MobileModel, chat: Cha
                 ComposerAction.STOP -> R.drawable.ic_stop
                 ComposerAction.HANG_UP -> R.drawable.ic_hang_up
                 ComposerAction.VOICE -> R.drawable.ic_voice
-                ComposerAction.QUEUE -> R.drawable.ic_clock
+                ComposerAction.QUEUE -> R.drawable.ic_queue_add
                 ComposerAction.REDIRECT -> R.drawable.ic_redirect
                 else -> R.drawable.ic_send
             }), contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))

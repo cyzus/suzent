@@ -1297,7 +1297,7 @@ struct ContentView: View {
         case .stop: "stop.fill"
         case .hangUp: "phone.down.fill"
         case .voice: "waveform"
-        case .queue: "clock"
+        case .queue: "text.badge.plus"
         case .redirect: "arrow.uturn.right"
         default: "arrow.up"
         }
