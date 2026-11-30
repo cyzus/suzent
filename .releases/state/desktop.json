@@ -52,6 +52,7 @@
     ".releases/changes/cache-model-catalog.json",
     ".releases/changes/cached-compaction-summaries.json",
     ".releases/changes/camera-optional.json",
+    ".releases/changes/canvas-bg-blend.json",
     ".releases/changes/canvas-page-dropdown.json",
     ".releases/changes/canvas-render-ui-schema.json",
     ".releases/changes/canvas-scroll-fullscreen.json",
