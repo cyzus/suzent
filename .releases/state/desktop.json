@@ -328,6 +328,7 @@
     ".releases/changes/regent-worker-tool-review.json",
     ".releases/changes/relay-agent.json",
     ".releases/changes/remove-dead-compat-shims.json",
+    ".releases/changes/remove-model-roles-voice-button.json",
     ".releases/changes/resolve-from-regent.json",
     ".releases/changes/resonance-state-cues.json",
     ".releases/changes/restart-into-staged-update.json",
