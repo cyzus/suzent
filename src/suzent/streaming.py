@@ -2421,10 +2421,30 @@ async def stream_agent_responses(
                                 _model_id = getattr(
                                     agent, "_model_id", None
                                 ) or getattr(agent, "model", None)
+                                _cost_role = "heartbeat" if is_heartbeat else "primary"
+                                if _cost_role == "primary" and chat_id:
+                                    if chat_id == "system-dream-lint":
+                                        _cost_role = "dream"
+                                    else:
+                                        try:
+                                            from suzent.database import get_database
+
+                                            _chat_cfg = await asyncio.to_thread(
+                                                get_database().get_chat_config, chat_id
+                                            )
+                                            _plat = (
+                                                _chat_cfg.get("platform")
+                                                if isinstance(_chat_cfg, dict)
+                                                else None
+                                            )
+                                            if _plat in ("subagent", "dream", "cron"):
+                                                _cost_role = _plat
+                                        except Exception:
+                                            pass
                                 await get_cost_tracker().log_cost(
                                     chat_id=chat_id,
                                     model=str(_model_id or "unknown"),
-                                    role="primary",
+                                    role=_cost_role,
                                     input_tokens=usage.input_tokens or 0,
                                     output_tokens=usage.output_tokens or 0,
                                     cache_write_tokens=usage.cache_write_tokens or 0,

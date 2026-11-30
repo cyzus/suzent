@@ -167,7 +167,7 @@ async def judge_turn(
     a judgement that a newer turn has overtaken is dropped.
     """
     from suzent.core.role_router import get_role_router
-    from suzent.llm import LLMClient
+    from suzent.llm import LLMClient, llm_usage_context
 
     model = get_role_router().get_model_id("decision")
     if not model or not reply.strip():
@@ -178,13 +178,14 @@ async def judge_turn(
         "Respond with JSON only."
     )
     try:
-        raw = await LLMClient(model=model).complete(
-            prompt=prompt,
-            system=JUDGE_SYSTEM_PROMPT,
-            temperature=0.0,
-            max_tokens=200,
-            reasoning_effort="none",
-        )
+        with llm_usage_context(role="decision", chat_id=chat_id):
+            raw = await LLMClient(model=model).complete(
+                prompt=prompt,
+                system=JUDGE_SYSTEM_PROMPT,
+                temperature=0.0,
+                max_tokens=200,
+                reasoning_effort="none",
+            )
     except Exception as exc:
         logger.warning(f"[chat_status] judge call failed for {chat_id}: {exc}")
         return
