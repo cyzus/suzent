@@ -1174,7 +1174,7 @@ fun ActivityContent(parts: List<MessagePart>, live: Boolean, citationSources: Li
 fun ApprovalCards(model: MobileModel) {
     val canDecide = model.device?.permissions?.approveTools == true
     Column(verticalArrangement = Arrangement.spacedBy(PresentationTokens.spaceSmall.dp)) {
-        model.pendingApprovals.forEach { request -> key(request.id) { ApprovalCard(model, request, canDecide) } }
+        model.pendingApprovals.forEach { request -> key(request.id) { ApprovalCard(model, request, canDecide, Modifier.weight(1f, fill = false)) } }
         val muted = MaterialTheme.colorScheme.onSurfaceVariant
         if (!canDecide) Text(stringResource(R.string.approval_desktop_only), fontSize = PresentationTokens.typeMeta.sp, color = muted)
         else if (model.pendingApprovals.size > 1) Text(stringResource(R.string.approval_batch), fontSize = PresentationTokens.typeMeta.sp, color = muted)
@@ -1183,7 +1183,7 @@ fun ApprovalCards(model: MobileModel) {
 
 /** One pending tool call: what it is, what it will run with, and the choices, laid out like the tool step it becomes. */
 @Composable
-private fun ApprovalCard(model: MobileModel, request: ApprovalRequest, canDecide: Boolean) {
+private fun ApprovalCard(model: MobileModel, request: ApprovalRequest, canDecide: Boolean, modifier: Modifier = Modifier) {
     val view = LocalView.current
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val input = remember(request.toolName, request.args) { toolPreview(request.toolName, request.args, "").input }
@@ -1192,7 +1192,7 @@ private fun ApprovalCard(model: MobileModel, request: ApprovalRequest, canDecide
     // Framed like the composer below it: a light line and soft corners, no offset shadow.
     val shape = RoundedCornerShape(8.dp)
     val chosen = model.approvalChoices[request.id]
-    Column(Modifier.fillMaxWidth().clip(shape).background(MaterialTheme.colorScheme.surface)
+    Column(modifier.fillMaxWidth().clip(shape).background(MaterialTheme.colorScheme.surface)
         .border(1.dp, suzentLine, shape).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1202,6 +1202,8 @@ private fun ApprovalCard(model: MobileModel, request: ApprovalRequest, canDecide
             Text(approvalToolTitle(request.toolName), fontWeight = FontWeight.SemiBold, fontSize = PresentationTokens.typeControl.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         }
+        // Only the details scroll, in whatever height is left: the tool's name above and the choices below always stay in view.
+        Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         val main = input?.main?.takeIf(String::isNotEmpty) ?: request.args.takeIf { input == null }?.trim().orEmpty()
         if (main.isNotEmpty()) {
             val code = input?.code ?: true
@@ -1239,10 +1241,11 @@ private fun ApprovalCard(model: MobileModel, request: ApprovalRequest, canDecide
         if (showAll && input != null) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(stringResource(R.string.activity_input).uppercase(), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = muted)
             SelectionContainer {
-                Text(request.args, Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(rememberScrollState())
+                Text(request.args, Modifier.fillMaxWidth()
                     .background(MaterialTheme.colorScheme.onSurface.copy(alpha = .05f), RoundedCornerShape(6.dp)).padding(8.dp),
                     fontFamily = FontFamily.Monospace, fontSize = PresentationTokens.typeMeta.sp, lineHeight = 17.sp)
             }
+        }
         }
         if (input != null || overflowing || showAll) SuzentTextButton(onClick = { showAll = !showAll }, contentPadding = PaddingValues(vertical = 2.dp)) {
             Text(stringResource(if (showAll) R.string.approval_show_less else R.string.approval_show_all),

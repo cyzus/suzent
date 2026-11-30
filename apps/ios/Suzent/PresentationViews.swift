@@ -1146,7 +1146,6 @@ private struct ApprovalCard: View {
     var body: some View {
         let input = input
         let main = input.map(\.main) ?? request.args.trimmingCharacters(in: .whitespacesAndNewlines)
-        let code = input?.code ?? true
         let fields = input?.fields ?? []
         let long = main.count > 160 || main.split(separator: "\n", omittingEmptySubsequences: false).count > 4 || fields.count > 3
         VStack(alignment: .leading, spacing: 10) {
@@ -1158,6 +1157,41 @@ private struct ApprovalCard: View {
                 Text(title).suzentFont(PresentationTokens.typeControl, weight: .semibold).lineLimit(1)
                 Spacer(minLength: 0)
             }
+            // Only the details scroll, in whatever height is left: the tool's name above and the choices below always stay in view.
+            ViewThatFits(in: .vertical) {
+                details(input)
+                ScrollView { details(input) }
+            }
+            if long || input != nil {
+                Button(showAll ? String(localized: "Show less") : String(localized: "Show all")) { showAll.toggle() }
+                    .font(.caption.bold()).foregroundStyle(Color.suzentText).buttonStyle(.plain).frame(minHeight: 32)
+            }
+            if !request.reason.isEmpty {
+                HStack(spacing: 8) {
+                    Rectangle().fill(Color.suzentYellow).frame(width: 3)
+                    Text(request.reason).suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted)
+                }.fixedSize(horizontal: false, vertical: true)
+            }
+            if canDecide && !request.actions.isEmpty {
+                // Allow sits last, under the thumb; choices with long ACP labels stack instead of squeezing.
+                let actions = request.actions.filter { $0.behavior != "allow" } + request.actions.filter { $0.behavior == "allow" }
+                if actions.count <= 2 && actions.allSatisfy({ ($0.label ?? "").count <= 16 }) {
+                    HStack(spacing: 8) { ForEach(actions) { choiceButton($0) } }
+                } else {
+                    VStack(spacing: 6) { ForEach(actions) { choiceButton($0) } }
+                }
+            }
+        // Framed like the composer below it: a light line and soft corners, no offset shadow.
+        }.padding(12).background(Color.suzentSurface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.suzentLine, lineWidth: 1))
+            .suzentFeedback(trigger: choices) { _, _ in allowed ? .success : .warning }
+    }
+
+    @ViewBuilder private func details(_ input: ToolInput?) -> some View {
+        let main = input.map(\.main) ?? request.args.trimmingCharacters(in: .whitespacesAndNewlines)
+        let code = input?.code ?? true
+        let fields = input?.fields ?? []
+        VStack(alignment: .leading, spacing: 10) {
             if !main.isEmpty {
                 if code {
                     Text(main).suzentFont(PresentationTokens.typeMeta, design: .monospaced).textSelection(.enabled).lineLimit(showAll ? nil : 4)
@@ -1196,36 +1230,12 @@ private struct ApprovalCard: View {
             if showAll && input != nil {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(String(localized: "Input").uppercased()).font(.system(size: 10, weight: .semibold)).foregroundStyle(Color.suzentMuted)
-                    ScrollView {
-                        Text(request.args).suzentFont(PresentationTokens.typeMeta, design: .monospaced).textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }.frame(maxHeight: 240).padding(8)
+                    Text(request.args).suzentFont(PresentationTokens.typeMeta, design: .monospaced).textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(8)
                         .background(Color.suzentText.opacity(0.05), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                 }
             }
-            if long || input != nil {
-                Button(showAll ? String(localized: "Show less") : String(localized: "Show all")) { showAll.toggle() }
-                    .font(.caption.bold()).foregroundStyle(Color.suzentText).buttonStyle(.plain).frame(minHeight: 32)
-            }
-            if !request.reason.isEmpty {
-                HStack(spacing: 8) {
-                    Rectangle().fill(Color.suzentYellow).frame(width: 3)
-                    Text(request.reason).suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted)
-                }.fixedSize(horizontal: false, vertical: true)
-            }
-            if canDecide && !request.actions.isEmpty {
-                // Allow sits last, under the thumb; choices with long ACP labels stack instead of squeezing.
-                let actions = request.actions.filter { $0.behavior != "allow" } + request.actions.filter { $0.behavior == "allow" }
-                if actions.count <= 2 && actions.allSatisfy({ ($0.label ?? "").count <= 16 }) {
-                    HStack(spacing: 8) { ForEach(actions) { choiceButton($0) } }
-                } else {
-                    VStack(spacing: 6) { ForEach(actions) { choiceButton($0) } }
-                }
-            }
-        // Framed like the composer below it: a light line and soft corners, no offset shadow.
-        }.padding(12).background(Color.suzentSurface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.suzentLine, lineWidth: 1))
-            .suzentFeedback(trigger: choices) { _, _ in allowed ? .success : .warning }
+        }
     }
 
     private func choiceButton(_ action: ApprovalAction) -> some View {
