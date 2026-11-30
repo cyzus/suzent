@@ -1,0 +1,1 @@
+{"products": {"desktop": "patch"}, "summary": "Each chat now keeps its own unsent draft, images attached while steering reach the agent, and queued messages no longer misfire after switching chats and coming back."}

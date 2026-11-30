@@ -875,6 +875,8 @@ async def stream_acp_steer(
     message: str,
     config_override: dict[str, Any] | None = None,
     *,
+    files: list[Any] | None = None,
+    file_mentions: list[Any] | None = None,
     replay: Any | None = None,
     prewritten: bool = False,
 ) -> AsyncGenerator[str, None]:
@@ -889,7 +891,13 @@ async def stream_acp_steer(
     except Exception:
         pass  # Nothing running is fine; we'll still send the new turn.
     async for event in stream_acp_turn(
-        chat_id, message, config_override, replay=replay, prewritten=prewritten
+        chat_id,
+        message,
+        config_override,
+        files=files,
+        file_mentions=file_mentions,
+        replay=replay,
+        prewritten=prewritten,
     ):
         yield event
 
