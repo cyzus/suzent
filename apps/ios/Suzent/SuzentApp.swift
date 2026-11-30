@@ -1102,8 +1102,14 @@ struct ContentView: View {
                         }
                         if hasLiveMessage {
                             VStack(alignment: .leading, spacing: 10) {
-                                ActivityTurn(parts: chat.isRegent ? regentDisplayParts(model.liveParts, live: model.streaming) : model.liveParts,
-                                             live: model.streaming, regent: chat.isRegent)
+                                // The live turn wears the saved reply's layout, so finishing never shifts or rewraps it.
+                                if chat.isRegent {
+                                    RegentReplyRow {
+                                        ActivityTurn(parts: regentDisplayParts(model.liveParts, live: model.streaming), live: model.streaming, regent: true)
+                                    }
+                                } else {
+                                    ActivityTurn(parts: model.liveParts, live: model.streaming, regent: false)
+                                }
                             }
                             .environment(\.railScope, railScope(chatId: chat.id, messageKey: "live\(streamGeneration)"))
                         }
@@ -1131,12 +1137,9 @@ struct ContentView: View {
             toastHost(conversationVisible)
             composer(chat).readingWidth()
         }.frame(width: viewport.size.width, height: viewport.size.height)
-            .offset(y: attachmentsExpanded ? -200 : 0)
-        if !chat.isRegent { AttachmentPanel(model: model, expanded: $attachmentsExpanded)
-            .frame(height: 200).offset(y: attachmentsExpanded ? 0 : 200)
-            .allowsHitTesting(attachmentsExpanded).accessibilityHidden(!attachmentsExpanded) }
+        // A sheet like the chat info: it covers the conversation instead of pushing it up.
+        if !chat.isRegent { AttachmentPanel(model: model, expanded: $attachmentsExpanded) }
         }.clipped()
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: attachmentsExpanded)
         }.onChange(of: composing) { _, focused in if focused { attachmentsExpanded = false } }
             .onChange(of: chat.id) { _, _ in
                 attachmentsExpanded = false
@@ -1202,13 +1205,16 @@ struct ContentView: View {
                             if attachmentsExpanded { composing = false }
                         }
                     } label: {
-                        Image(systemName: "plus").font(.system(size: 20)).frame(width: 44, height: 44)
+                        // The plus turns into a close mark while the tray is open.
+                        Image(systemName: "plus").font(.system(size: 20)).foregroundStyle(Color.suzentMuted)
+                            .rotationEffect(.degrees(attachmentsExpanded ? 45 : 0)).frame(width: 44, height: 44)
                     }.buttonStyle(.plain).accessibilityLabel("Attach")
                         .disabled(model.busy || model.attachments.count >= maxAttachments)
                 }
                 TextField("Message", text: $model.draft, axis: .vertical).lineLimit(composing ? 1...6 : 1...1).focused($composing)
                     .tint(Color.suzentLink)
-                    .suzentFont(PresentationTokens.typeChat).padding(.horizontal, 4).padding(.vertical, 12).frame(minHeight: 44).disabled(model.busy)
+                    // One line is exactly 44pt, the height of the buttons beside it, so the send button lines up with it.
+                    .suzentFont(PresentationTokens.typeChat).padding(.horizontal, 4).padding(.vertical, 10).frame(minHeight: 44).disabled(model.busy)
                 Color.clear.frame(width: actionWidth, height: 44)
             }
             if composing { HStack(spacing: 8) {
@@ -1223,29 +1229,25 @@ struct ContentView: View {
                 .disabled(model.busy || model.streaming || (chat.model == nil && (chat.models ?? []).isEmpty) || model.device?.permissions.send != true)
                 Spacer(minLength: 8)
                 Color.clear.frame(width: actionWidth, height: 44)
-            }.transition(.opacity) }
-        }.padding(10).background(Color.suzentSurface, in: RoundedRectangle(cornerRadius: PresentationTokens.radiusCard, style: .continuous))
+            }.transition(.move(edge: .top).combined(with: .opacity)) }
+        }.padding(.horizontal, 10).padding(.vertical, 4)
+            // A light frame, so the conversation above stays the focus; the send button keeps its own colour.
+            .background(Color.suzentSurface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .dynamicTypeSize(...DynamicTypeSize.accessibility3)
-            .animation(reduceMotion ? nil : .smooth(duration: 0.28, extraBounce: 0), value: composing)
+            // The keyboard's own spring, so the second row grows with the keyboard instead of racing it.
+            .animation(reduceMotion ? nil : .interpolatingSpring(mass: 3, stiffness: 1000, damping: 500), value: composing)
             .overlay(alignment: .bottomTrailing) {
                 HStack(spacing: 0) {
                     // Redirect is the main action mid-turn, as Enter is on desktop; waiting for the turn to end sits beside it.
                     if composerAction(chat) == .redirect { sendAction(chat, action: .queue) }
                     sendAction(chat, action: composerAction(chat))
-                }.padding(10)
+                }.padding(.horizontal, 10).padding(.vertical, 4)
             }
             .task(id: QueueRelease(chat: chat.id, queued: model.queued.map(\.id), busy: model.busy || model.approvalBusy,
                                    running: model.streaming || chat.isRunning == true, waiting: !model.pendingApprovals.isEmpty)) {
                 model.releaseQueued()
             }
-            .overlay(RoundedRectangle(cornerRadius: PresentationTokens.radiusCard, style: .continuous)
-                .stroke(Color.suzentOutline, lineWidth: PresentationTokens.borderWidth))
-            .background {
-                RoundedRectangle(cornerRadius: PresentationTokens.radiusCard, style: .continuous)
-                    .fill(Color.suzentShadow)
-                    .offset(x: PresentationTokens.shadowOffset, y: PresentationTokens.shadowOffset)
-            }
-            .padding(.trailing, PresentationTokens.shadowOffset).padding(.bottom, PresentationTokens.shadowOffset)
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.suzentLine, lineWidth: 1))
             .padding(.horizontal, 12).padding(.bottom, 8)
     }
 
@@ -1336,8 +1338,10 @@ struct ContentView: View {
                 if loading || action == .connecting { ProgressView().tint(tint) }
                 else { Image(systemName: symbol).font(.system(size: action == .stop ? 14 : 20, weight: .bold)) }
             }.foregroundStyle(tint).frame(width: 36, height: 36)
-                .background(fill, in: Rectangle())
-                .overlay(Rectangle().stroke(Color.suzentOutline, lineWidth: 1.5))
+                // Rounded like the composer frame around it; only the pale queue button needs a line to stand out.
+                .background(fill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(action == .queue ? Color.suzentLine : .clear, lineWidth: 1))
                 .padding(4).contentShape(Rectangle())
         }.buttonStyle(.plain).disabled(loading).accessibilityLabel(label)
     }

@@ -11,7 +11,6 @@
 "Mobile conversation" = "移动端对话";
 "Forget connection" = "忘记连接";
 "To revoke access, also remove its credentials on the desktop." = "若要撤销访问权限，还需在桌面端移除相应凭证。";
-"You" = "你";
 "Working…" = "正在处理…";
 "Message" = "消息";
 "Send" = "发送";
@@ -472,3 +471,4 @@
 "Context shown to the agent · %d KB" = "发给 agent 的背景信息 · %d KB";
 "Continued from %@" = "延续自「%@」";
 "Continued from another conversation" = "延续自另一个对话";
+"Add attachment" = "添加附件";
