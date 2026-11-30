@@ -773,7 +773,8 @@ private fun SidebarChat(chat: Chat, selected: Boolean, model: MobileModel, open:
     Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)
         .padding(horizontal = 8.dp, vertical = 2.dp)) {
     Row(Modifier.fillMaxWidth().background(
-        if (pressed) suzentYellow() else if (selected) selection else Color.Transparent,
+        // While its menu is open the row stays tinted, so it is clear which chat the actions are for.
+        if (pressed) suzentYellow() else if (menu) MaterialTheme.colorScheme.onSurface.copy(alpha = .07f) else if (selected) selection else Color.Transparent,
         androidx.compose.foundation.shape.RoundedCornerShape(PresentationTokens.radiusControl.dp))
         .recordPressInWindow {
             menuAnchor = it
@@ -791,7 +792,6 @@ private fun SidebarChat(chat: Chat, selected: Boolean, model: MobileModel, open:
         .heightIn(min = 44.dp).padding(start = if (nested) 32.dp else 12.dp, end = 12.dp,
             top = PresentationTokens.spaceRow.dp, bottom = PresentationTokens.spaceRow.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        if (chat.pinned) Icon(painterResource(R.drawable.ic_chat_pin), null, tint = foreground, modifier = Modifier.padding(end = 6.dp).size(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             val unread = chat.unread > 0 && !(model.chatVisible && chat.id == model.selected?.id)
             Text(chat.title, color = foreground, fontSize = PresentationTokens.typeCaption.sp, lineHeight = 18.sp,
@@ -820,24 +820,17 @@ private fun SidebarChat(chat: Chat, selected: Boolean, model: MobileModel, open:
     SuzentMenu(expanded = menu, onDismissRequest = { menu = false }, anchorInWindow = menuAnchor) {
         if (!canManage) {
             Text(stringResource(R.string.manage_permission_hint), modifier = Modifier.padding(16.dp), fontSize = 13.sp)
-        } else if (moving) {
-            SuzentMenuItem(stringResource(R.string.move_to_project), R.drawable.ic_chat_back) { moving = false }
-            SuzentMenuDivider()
-            model.projects.forEach { project ->
-                val current = project.id == chat.projectId
-                SuzentMenuItem(project.name, R.drawable.ic_chat_folder,
-                    enabled = !current && !model.busy, selected = current) {
-                    menu = false; model.manageChat(chat, "move", project.id)
-                }
-            }
         } else {
             SuzentMenuItem(stringResource(if (chat.pinned) R.string.unpin_chat else R.string.pin_chat), R.drawable.ic_chat_pin) { menu = false; togglePin() }
             SuzentMenuItem(stringResource(R.string.rename_chat), R.drawable.ic_chat_rename) { menu = false; title = chat.title; renaming = true }
-            SuzentMenuItem(stringResource(R.string.move_to_project), R.drawable.ic_chat_folder, enabled = !chat.running && model.projects.isNotEmpty()) { moving = true }
+            SuzentMenuItem(stringResource(R.string.move_to_project), R.drawable.ic_chat_folder, enabled = !chat.running && model.projects.isNotEmpty()) { menu = false; moving = true }
             SuzentMenuDivider()
             SuzentMenuItem(stringResource(R.string.delete_chat), R.drawable.ic_chat_delete, enabled = !chat.running, danger = true) { menu = false; deleting = true }
         }
     }
+    // Projects open in a sheet that scrolls, instead of replacing the menu in place.
+    if (moving) SuzentSelectionPanel(stringResource(R.string.move_to_project), model.projects.map { it.id to it.name }, chat.projectId.orEmpty(),
+        dismiss = { moving = false }) { id -> moving = false; if (id != chat.projectId) model.manageChat(chat, "move", id) }
     }
     if (renaming) SuzentInputSheet(title = stringResource(R.string.rename_chat), value = title, onValueChange = { title = it },
         placeholder = stringResource(R.string.conversation_title), saveLabel = stringResource(R.string.save_chat),

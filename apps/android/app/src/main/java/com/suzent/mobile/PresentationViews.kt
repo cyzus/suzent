@@ -48,6 +48,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.Color
@@ -442,6 +443,7 @@ fun MessageView(message: DisplayMessage, regent: Boolean = false, isLatest: Bool
     val view = LocalView.current
     var menu by remember { mutableStateOf(false) }
     var menuAnchor by remember { mutableStateOf<Offset?>(null) }
+    var menuBottom by remember { mutableStateOf<Float?>(null) }
     val actionsLabel = stringResource(R.string.message_actions)
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
     if (message.role in listOf("system_triggered", "trigger")) {
@@ -474,14 +476,19 @@ fun MessageView(message: DisplayMessage, regent: Boolean = false, isLatest: Bool
                     .onGloballyPositioned { bubbleCoords = it }
                     .pointerInput(Unit) {
                         detectTapGestures(onLongPress = { local ->
-                            menuAnchor = bubbleCoordsState.value?.localToWindow(local)
+                            val coords = bubbleCoordsState.value
+                            val top = coords?.localToWindow(Offset.Zero)
+                            menuAnchor = coords?.localToWindow(local)?.let { Offset(it.x, top?.y ?: it.y) }
+                            menuBottom = top?.let { it.y + coords.size.height }
                             view.suzentHaptic(SuzentHaptic.LongPress)
                             menu = true
                         })
                     }
                     .semantics { onLongClick(actionsLabel) { menuAnchor = bubbleCoords?.positionInWindow(); menu = true; true } }
+                    // The message being acted on darkens a little while its actions are open.
+                    .drawWithContent { drawContent(); if (menu) drawRect(Color.Black.copy(alpha = .08f)) }
                     .padding(horizontal = 14.dp, vertical = 9.dp)) {
-                    SelectionContainer { Text(message.text, color = foreground, fontSize = PresentationTokens.typeChat.sp, lineHeight = 21.sp) }
+                    Text(message.text, color = foreground, fontSize = PresentationTokens.typeChat.sp, lineHeight = 21.sp)
                 }
             }
             message.context?.let { context -> PromptContext(context) }
@@ -491,7 +498,7 @@ fun MessageView(message: DisplayMessage, regent: Boolean = false, isLatest: Bool
         // Regent's bubbles open the reply actions on a long press, like the user's own messages.
         val turn = @Composable {
             ActivityTurn(message.parts, regent = regent, compact = !isLatest, workedSeconds = message.workedSeconds, citationSources = message.citationSources,
-                onBubbleLongPress = if (regent) ({ point -> menuAnchor = point; view.suzentHaptic(SuzentHaptic.LongPress); menu = true }) else null)
+                onBubbleLongPress = { point -> menuAnchor = point; menuBottom = null; view.suzentHaptic(SuzentHaptic.LongPress); menu = true })
         }
         if (regent) RegentReplyRow(turn) else turn()
     }
@@ -512,8 +519,8 @@ fun MessageView(message: DisplayMessage, regent: Boolean = false, isLatest: Bool
             .semantics { contentDescription = label })
     }
     if (message.role in listOf("user", "assistant")) MessageFooter(message, fallbackModel, canRetry, canEdit, canFork,
-        showActions = isLatest, showBot = message.role == "assistant" && botPlacement(message.parts, false, isLatest, regent) == BotPlacement.Footer, menu = menu, menuAnchor = menuAnchor, onMenu = { menu = it },
-        onAnchor = { menuAnchor = it }, onAction = onAction)
+        showActions = isLatest, showBot = message.role == "assistant" && botPlacement(message.parts, false, isLatest, regent) == BotPlacement.Footer, menu = menu, menuAnchor = menuAnchor, menuBottom = menuBottom, onMenu = { menu = it },
+        onAnchor = { menuAnchor = it; menuBottom = null }, onAction = onAction)
     }
 }
 
@@ -644,7 +651,7 @@ private fun TriggerReferenceView(entries: List<TriggerEntry>, sources: List<Cita
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MessageFooter(message: DisplayMessage, fallbackModel: String?, canRetry: Boolean, canEdit: Boolean,
-                          canFork: Boolean, showActions: Boolean, showBot: Boolean, menu: Boolean, menuAnchor: Offset?,
+                          canFork: Boolean, showActions: Boolean, showBot: Boolean, menu: Boolean, menuAnchor: Offset?, menuBottom: Float?,
                           onMenu: (Boolean) -> Unit, onAnchor: (Offset?) -> Unit,
                           onAction: (String, String?) -> Unit) {
     val context = LocalContext.current
@@ -653,6 +660,7 @@ private fun MessageFooter(message: DisplayMessage, fallbackModel: String?, canRe
     var action by remember { mutableStateOf<String?>(null) }
     var edited by remember(message.text) { mutableStateOf(message.text) }
     var sourcesOpen by remember { mutableStateOf(false) }
+    var selecting by remember { mutableStateOf(false) }
     var modelDetails by remember { mutableStateOf<String?>(null) }
     val user = message.role == "user"
     val ink = MaterialTheme.colorScheme.onSurfaceVariant
@@ -727,15 +735,21 @@ private fun MessageFooter(message: DisplayMessage, fallbackModel: String?, canRe
             }
         }
         }
-        SuzentMenu(expanded = menu && hasMenu, onDismissRequest = { onMenu(false) }, anchorInWindow = menuAnchor) {
+        // Your own message: copy, select, and on the latest one edit or regenerate. A reply: copy, select, share,
+        // branch and its sources; regenerating a reply stays in the row of icons under the latest one.
+        SuzentActionBar(expanded = menu && hasMenu, onDismissRequest = { onMenu(false) }, anchorInWindow = menuAnchor, belowInWindow = menuBottom) {
             if (hasText) {
-                SuzentMenuItem(stringResource(R.string.message_copy), R.drawable.ic_message_copy) { onMenu(false); copy() }
-                SuzentMenuItem(stringResource(R.string.message_share), R.drawable.ic_share) { onMenu(false); shareText(context, message.text) }
+                SuzentBarItem(stringResource(R.string.menu_copy), R.drawable.ic_message_copy) { onMenu(false); copy() }
+                SuzentBarItem(stringResource(R.string.menu_select), R.drawable.ic_tool_document_text) { onMenu(false); selecting = true }
             }
-            if (canEdit) SuzentMenuItem(stringResource(R.string.message_edit), R.drawable.ic_chat_rename) { onMenu(false); edited = message.text; action = "edit" }
-            if (canRetry) SuzentMenuItem(stringResource(R.string.message_retry), R.drawable.ic_message_retry) { onMenu(false); action = "retry" }
-            if (canFork) SuzentMenuItem(stringResource(R.string.message_fork), R.drawable.ic_message_fork) { onMenu(false); action = "fork" }
-            if (hasSources) SuzentMenuItem(stringResource(R.string.message_sources, message.citationSources.size), R.drawable.ic_globe) { onMenu(false); sourcesOpen = true }
+            if (user) {
+                if (canEdit) SuzentBarItem(stringResource(R.string.menu_edit), R.drawable.ic_chat_rename) { onMenu(false); edited = message.text; action = "edit" }
+                if (canRetry) SuzentBarItem(stringResource(R.string.menu_retry), R.drawable.ic_message_retry) { onMenu(false); action = "retry" }
+            } else {
+                if (hasText) SuzentBarItem(stringResource(R.string.menu_share), R.drawable.ic_share) { onMenu(false); shareText(context, message.text) }
+                if (canFork) SuzentBarItem(stringResource(R.string.menu_fork), R.drawable.ic_message_fork) { onMenu(false); action = "fork" }
+                if (hasSources) SuzentBarItem(stringResource(R.string.menu_sources), R.drawable.ic_globe) { onMenu(false); sourcesOpen = true }
+            }
         }
     }
     modelDetails?.let { model ->
@@ -756,6 +770,12 @@ private fun MessageFooter(message: DisplayMessage, fallbackModel: String?, canRe
                 text = { Text(stringResource(if (selected == "fork") R.string.message_fork_help else R.string.message_retry_help)) },
                 confirmButton = { TextButton(onClick = { onAction(selected, null); action = null }) { Text(title) } },
                 dismissButton = { TextButton(onClick = { action = null }) { Text(stringResource(R.string.cancel_link)) } })
+        }
+    }
+    if (selecting) SuzentDetailSheet(stringResource(R.string.message_select), dismiss = { selecting = false }) {
+        SelectionContainer(Modifier.weight(1f, fill = false)) {
+            Text(message.text, Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
+                fontSize = PresentationTokens.typeChat.sp, lineHeight = 22.sp, color = MaterialTheme.colorScheme.onSurface)
         }
     }
     if (sourcesOpen) CitationSourcesSheet(message.citationSources.distinctBy { it.id }, dismiss = { sourcesOpen = false })
@@ -850,7 +870,18 @@ private fun CitationSourcesSheet(sources: List<CitationSource>, dismiss: () -> U
  */
 @Composable
 fun SuzentMenu(expanded: Boolean, onDismissRequest: () -> Unit, anchorInWindow: Offset? = null,
-               content: @Composable ColumnScope.() -> Unit) {
+               content: @Composable ColumnScope.() -> Unit) =
+    SuzentPopupMenu(expanded, onDismissRequest, anchorInWindow, horizontal = false, column = content)
+
+/** A message's actions as one row of icons with short labels, opened by a long press on the bubble. */
+@Composable
+fun SuzentActionBar(expanded: Boolean, onDismissRequest: () -> Unit, anchorInWindow: Offset? = null, belowInWindow: Float? = null,
+                    content: @Composable RowScope.() -> Unit) =
+    SuzentPopupMenu(expanded, onDismissRequest, anchorInWindow, horizontal = true, belowY = belowInWindow, row = content)
+
+@Composable
+private fun SuzentPopupMenu(expanded: Boolean, onDismissRequest: () -> Unit, anchorInWindow: Offset?, horizontal: Boolean,
+                            belowY: Float? = null, column: @Composable ColumnScope.() -> Unit = {}, row: @Composable RowScope.() -> Unit = {}) {
     val density = LocalDensity.current
     val direction = LocalLayoutDirection.current
     val configuration = LocalConfiguration.current
@@ -868,8 +899,11 @@ fun SuzentMenu(expanded: Boolean, onDismissRequest: () -> Unit, anchorInWindow: 
     val maxHeight = with(density) { (windowHeight - insetTop - insetBottom - margin * 2).coerceAtLeast(0).toDp() }
     val pressX = anchorInWindow?.x?.roundToInt()
     val pressY = anchorInWindow?.y?.roundToInt()
-    val provider = remember(pressX, pressY, insetLeft, insetTop, insetRight, insetBottom, margin) {
-        PressMenuPositionProvider(pressX, pressY, insetLeft, insetTop, insetRight, insetBottom, margin)
+    val gap = with(density) { 12.dp.roundToPx() }
+    val below = belowY?.roundToInt()
+    val provider = remember(pressX, pressY, insetLeft, insetTop, insetRight, insetBottom, margin, horizontal, below) {
+        if (horizontal) BarPositionProvider(pressX, pressY, below ?: pressY, insetTop, insetBottom, margin, gap)
+        else PressMenuPositionProvider(pressX, pressY, insetLeft, insetTop, insetRight, insetBottom, margin)
     }
     val visibility = remember { MutableTransitionState(false) }
     visibility.targetState = expanded
@@ -878,22 +912,12 @@ fun SuzentMenu(expanded: Boolean, onDismissRequest: () -> Unit, anchorInWindow: 
         AnimatedVisibility(visibleState = visibility,
             enter = fadeIn(tween(140)) + scaleIn(tween(180, easing = FastOutSlowInEasing), initialScale = .94f),
             exit = fadeOut(tween(100)) + scaleOut(tween(100), targetScale = .97f)) {
-            val outline = MaterialTheme.colorScheme.outline
-            val menuShadow = suzentShadow
-            val menuSurface = MaterialTheme.colorScheme.surface
-            val menuShadowSize = PresentationTokens.shadowOffsetOverlay.dp
-            val shape = RoundedCornerShape(PresentationTokens.radiusCard.dp)
-            Box(Modifier.width(minOf(244.dp, maxWidth)).heightIn(max = maxHeight).drawBehind {
-                val offset = menuShadowSize.toPx()
-                val radius = PresentationTokens.radiusCard.dp.toPx()
-                drawRoundRect(menuShadow, topLeft = Offset(offset, offset),
-                    size = androidx.compose.ui.geometry.Size(size.width - offset, size.height - offset),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius, radius))
-            }.padding(end = menuShadowSize, bottom = menuShadowSize)) {
-                Column(Modifier.fillMaxWidth().heightIn(max = (maxHeight - menuShadowSize).coerceAtLeast(0.dp))
-                    .verticalScroll(scroll).background(menuSurface, shape).border(1.dp, outline, shape)
-                    .padding(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp), content = content)
-            }
+            // A light line and soft corners, no offset shadow: it floats over the chat without shouting.
+            val shape = RoundedCornerShape(10.dp)
+            val frame = Modifier.background(MaterialTheme.colorScheme.surface, shape).border(1.dp, suzentLine, shape)
+            if (horizontal) Row(frame.widthIn(max = maxWidth).horizontalScroll(rememberScrollState()).padding(4.dp), content = row)
+            else Column(Modifier.width(minOf(200.dp, maxWidth)).heightIn(max = maxHeight).then(frame)
+                .verticalScroll(scroll).padding(4.dp), content = column)
         }
     }
 }
@@ -910,6 +934,24 @@ private class PressMenuPositionProvider(private val pressX: Int?, private val pr
             windowSize.width, windowSize.height, insetLeft, insetTop, insetRight, insetBottom, margin,
             touchGap = if (pressY != null) margin else 0)
         return IntOffset(placed.x, placed.y)
+    }
+}
+
+/**
+ * Puts an action bar above [top] (the message's top edge or the finger), so neither the finger nor the bar hides the
+ * message; below [bottom] when there is no room above. Centred on the press and kept inside the screen.
+ */
+private class BarPositionProvider(private val pressX: Int?, private val top: Int?, private val bottom: Int?,
+                                  private val insetTop: Int, private val insetBottom: Int, private val margin: Int,
+                                  private val gap: Int) : PopupPositionProvider {
+    override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection,
+                                   popupContentSize: IntSize): IntOffset {
+        val x = ((pressX ?: anchorBounds.center.x) - popupContentSize.width / 2)
+            .coerceIn(margin, (windowSize.width - margin - popupContentSize.width).coerceAtLeast(margin))
+        val above = (top ?: anchorBounds.top) - gap - popupContentSize.height
+        val y = if (above >= insetTop + margin) above
+            else ((bottom ?: anchorBounds.bottom) + gap).coerceAtMost(windowSize.height - insetBottom - margin - popupContentSize.height)
+        return IntOffset(x, y)
     }
 }
 
@@ -933,16 +975,13 @@ fun SuzentMenuItem(label: String, icon: Int, enabled: Boolean = true, danger: Bo
                    selected: Boolean = false, action: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val error = MaterialTheme.colorScheme.error
-    val background = if (pressed && enabled) {
-        if (danger) error else suzentYellow()
-    } else if (danger) error.copy(alpha = .07f) else Color.Transparent
-    val foreground = (if (pressed && enabled) { if (danger) MaterialTheme.colorScheme.onError else Color.Black } else if (danger) error else MaterialTheme.colorScheme.onSurface)
+    val foreground = (if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
         .copy(alpha = if (enabled) 1f else DisabledAlpha)
-    Row(Modifier.fillMaxWidth().background(background, RoundedCornerShape(PresentationTokens.radiusControl.dp))
+    Row(Modifier.fillMaxWidth().background(if (pressed && enabled) MaterialTheme.colorScheme.onSurface.copy(alpha = .07f) else Color.Transparent,
+        RoundedCornerShape(6.dp))
         .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = action)
-        .heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-        Icon(painterResource(icon), null, tint = foreground, modifier = Modifier.size(20.dp))
+        .heightIn(min = 44.dp).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        Icon(painterResource(icon), null, tint = foreground, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(12.dp))
         Text(label, modifier = Modifier.weight(1f), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = foreground)
         if (selected) Icon(painterResource(R.drawable.ic_message_check), null, tint = foreground,
@@ -950,10 +989,26 @@ fun SuzentMenuItem(label: String, icon: Int, enabled: Boolean = true, danger: Bo
     }
 }
 
+/** One action in a [SuzentActionBar]: an icon over a short label. */
+@Composable
+fun SuzentBarItem(label: String, icon: Int, enabled: Boolean = true, action: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val foreground = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else DisabledAlpha)
+    Column(Modifier.widthIn(min = 56.dp).background(if (pressed && enabled) MaterialTheme.colorScheme.onSurface.copy(alpha = .07f) else Color.Transparent,
+        RoundedCornerShape(6.dp))
+        .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = action)
+        .padding(horizontal = 6.dp, vertical = 8.dp), horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Icon(painterResource(icon), null, tint = foreground, modifier = Modifier.size(20.dp))
+        Text(label, fontSize = 11.sp, color = foreground, maxLines = 1)
+    }
+}
+
 @Composable
 fun SuzentMenuDivider() {
-    HorizontalDivider(modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-        thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
+    HorizontalDivider(modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+        thickness = 1.dp, color = suzentLine)
 }
 
 /** Text-input flow (rename, edit and resend): square sheet with title, field and Cancel/Save. */
@@ -1130,7 +1185,8 @@ fun SuzentWordmark(leading: Boolean = false) {
 @Composable
 private fun ActivityText(text: String, citationSources: List<CitationSource>, regent: Boolean,
                          onBubbleLongPress: ((Offset) -> Unit)?, regentItem: Boolean = false) {
-    val bubbleMenu = onBubbleLongPress.takeIf { regent }
+    // A long press on a reply opens its actions; picking out part of the text is the Select action.
+    val bubbleMenu = onBubbleLongPress
     val bubbleMenuState = rememberUpdatedState(bubbleMenu)
     var bubbleCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val bubbleCoordsState = rememberUpdatedState(bubbleCoords)

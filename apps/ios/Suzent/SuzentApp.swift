@@ -122,7 +122,6 @@ private struct ChatSidebarRow: View {
     var body: some View {
         Button(action: open) {
             HStack(spacing: 6) {
-                if pinned { Image(systemName: "pin.fill").font(.system(size: 10)) }
                 VStack(alignment: .leading, spacing: 0) {
                     Text(chat.title).suzentFont(PresentationTokens.typeCaption, weight: unread ? .heavy : .medium)
                         .lineLimit(1).truncationMode(.tail)
