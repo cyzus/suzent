@@ -1,6 +1,6 @@
 # Mobile changelog
 
-## [mobile-v0.11.0] - 2026-11-29
+## [mobile-v0.11.0] - 2026-11-30
 
 ### Release notes
 - Long conversations stay light on phones: tool activity opens in a sheet that starts at the latest step, long tool output loads only when you open it, and the phone re-downloads a conversation only when it changes, so live replies keep streaming.
