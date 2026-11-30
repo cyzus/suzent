@@ -37,9 +37,9 @@ import {
   PhotoIcon,
   PlayIcon,
   QuestionMarkCircleIcon,
+  RectangleGroupIcon,
   SignalIcon,
   SpeakerWaveIcon,
-  Squares2X2Icon,
   StopIcon,
   UserGroupIcon,
   WrenchScrewdriverIcon,
@@ -102,7 +102,7 @@ const EXACT_TOOL_ICONS = {
   search_tools: MagnifyingGlassIcon,
 
   // Multimodal & Interaction
-  render_ui: Squares2X2Icon,
+  render_ui: RectangleGroupIcon,
   ask_question: QuestionMarkCircleIcon,
   generate_image: PhotoIcon,
   edit_image: PaintBrushIcon,
