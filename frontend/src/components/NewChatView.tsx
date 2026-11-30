@@ -245,7 +245,7 @@ const ProjectPicker: React.FC = () => {
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className="inline-flex max-w-full items-center gap-2 px-3 py-1.5 text-xs font-extrabold uppercase tracking-wider border-2 border-brutal-black bg-white dark:bg-zinc-800 dark:text-white hover:bg-brutal-yellow brutal-btn"
+        className="inline-flex max-w-full items-center gap-2 px-3 py-1.5 text-xs font-extrabold uppercase tracking-wider border-2 border-brutal-black bg-white dark:bg-zinc-800 dark:text-white hover:bg-brutal-yellow"
       >
         <svg
           className="w-3 h-3"
@@ -369,7 +369,7 @@ const ExternalSessionDiscoveryTray: React.FC<{
   const agentName = formatAcpAgentName(agentId);
 
   return (
-    <div className="mt-4 w-full text-left border-2 border-brutal-black dark:border-zinc-700 bg-white dark:bg-zinc-800/90 shadow-brutal-sm dark:shadow-none">
+    <div className="mt-4 w-full text-left border-2 border-brutal-black dark:border-zinc-700 bg-white dark:bg-zinc-800/90">
       <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-neutral-200 dark:border-zinc-700 bg-neutral-50 dark:bg-zinc-900/60">
         <div className="flex items-center gap-2 min-w-0">
           <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center text-brutal-black dark:text-neutral-100">

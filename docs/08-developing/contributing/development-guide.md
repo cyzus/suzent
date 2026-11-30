@@ -177,29 +177,35 @@ machine. Data lives in `~/.suzent`, shared with every other way of running
 Suzent. See [Desktop shell](../architecture/desktop-shell.md) for how the shell
 finds its backend.
 
-## Surface and shadow hierarchy
+## Surface, border, and shadow hierarchy
 
-Suzent's neo-brutalist identity comes from sharp `0px` corners, crisp borders,
-monospace metadata, and high-contrast selection fills — not from putting hard drop
-shadows on every button and box. All desktop (`frontend/`) and mobile
-(`packages/presentation/`) surfaces follow a three-tier shadow budget:
+Suzent's neo-brutalist identity comes from sharp `0px` corners, structural pane rules,
+monospace metadata, and high-contrast yellow/black selection accents — not from putting
+hard drop shadows and `2px` black boxes around every element. Desktop (`frontend/`) and
+mobile (`packages/presentation/`) surfaces pair a three-tier shadow budget with selective
+border discipline:
 
-| Tier | Token | Allowed on | Never on |
+| Tier | Shadow token | Border rule | Allowed on |
 | --- | --- | --- | --- |
-| **L0 · Flat in-panel chrome** | `shadow-none` | Header/toolbar icon buttons (`BrutalIconButton`), mode toggles (`BrutalButton surface="flat"`), segmented tabs, filter pills, search inputs, list rows, static cards | — |
-| **L1 · Primary action / focal surface** | `shadow-brutal-sm` (`shadowOffset`: `2px`) | At most one primary CTA per view (e.g. unsaved `Save`, composer submit, approval decision) and interactive cards that settle onto their shadow on press (`.brutal-btn`) | Secondary toolbar buttons, icon-only header actions, or non-interactive static containers |
-| **L2 · Floating overlay** | `shadow-brutal-overlay` / `shadow-brutal` (`3px` / `4px`) | Context menus, dropdown panels, popovers, modals, and floating badges detached from document flow | Inline panels or docked toolbars |
+| **L0 · Calm chrome & editorial sections** | `shadow-none` | **Icon actions (`BrutalIconButton`, close `×`, delete)**: `0px` borderless at rest, hover fill only.<br/>**Settings sections (`SettingsCard`)**: `0px` outer box; separate sections with `1px` top hairlines (`border-neutral-200` / `dark:border-zinc-800`) and whitespace.<br/>**Neo-brutalist UI cards, icon stamps, badges, inputs, switches, selects & flat buttons**: uniform `2px` `border-brutal-black` (`dark:border-zinc-600`) without drop shadows (`SettingsListItem`, `GridCard`, `<details>`, `SectionCardHeader` icon tiles, `ProviderIcon`, `BrutalButton surface="flat"`, `BrutalSelect`, `BrutalOnOff`, `BrutalSegmentedTabs`). | Header/toolbar icons, settings pages, discrete item/provider cards, filter bars, search inputs, mode toggles |
+| **L1 · Primary action / focal surface** | `shadow-brutal-sm` (`shadowOffset`: `2px`) | `2px` `border-brutal-black` | At most one primary CTA per view (e.g. unsaved `Save`, composer submit, approval decision, `+ Add`), user message bubbles, composer, and pressable interactive cards (`.brutal-btn`) |
+| **L2 · Floating overlay** | `shadow-brutal-overlay` / `shadow-brutal` (`3px` / `4px`) | `2px–3px` `border-brutal-black` | Context menus, dropdown panels, popovers, modals, and floating badges detached from document flow |
 
-Layout rules that pair with the shadow budget:
+Where neo-brutalist framing stays bold and deliberate:
 
-- **Single-bar panel headers.** Merge view-level toggles (such as `Edit` / `Preview` /
-  `Wrap`) into the panel's header bar before a `1px` vertical divider and trailing
-  `BrutalIconButton` actions, rather than stacking a second shadowed sub-toolbar
-  underneath.
-- **Full-bleed content panes.** Code gutters, tables, and embedded documents sit
-  flush with the panel edges under the header border; apply reading padding inside
-  prose containers (`.file-document`) rather than wrapping the whole preview body
-  in an outer margin.
+- **Architectural shell rules (`3px`).** Major column and header boundaries (left sidebar
+  trailing edge, right sidebar leading edge across every tab including overview, top app/panel
+  header rules, status bar rule, and active navigation `border-l-4` + `bg-brutal-yellow`
+  highlight) retain uniform `3px` black orthogonal lines and `0px` radii.
+- **No outer-section box nesting, uniform `2px` control borders.** Settings sections
+  (`SettingsCard`) carry no outer 4-sided box so discrete cards (`SettingsListItem`,
+  `GridCard`, `<details>`), colored icon stamps, inputs, selects, and `surface="flat"`
+  buttons inside them share a single consistent `2px` `border-brutal-black` weight — never
+  mixing `1px` gray outlines next to `2px` black controls or jumping border width on expand.
+- **Single-bar panel headers & full-bleed panes.** Merge view-level toggles (`Edit` /
+  `Preview` / `Wrap`) into the panel's header bar before a `1px` vertical divider and
+  borderless `BrutalIconButton` actions; align code gutters, tables, and page headings
+  flush with the content edge.
 - **Token enforcement.** `frontend/src/brutalShadows.test.ts` rejects arbitrary
   `shadow-[...]` box-shadow classes; always use the `packages/presentation/tokens.json`
   scale via Tailwind tokens or `BrutalButton`.

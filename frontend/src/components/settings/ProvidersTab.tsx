@@ -107,7 +107,7 @@ export function ProviderIcon({ provider }: { provider: ApiProvider }) {
   const initials = getProviderInitials(provider.label);
   return (
     <div
-      className="w-9 h-9 border-2 border-brutal-black flex items-center justify-center flex-shrink-0 shadow-brutal-sm"
+      className="w-9 h-9 border-2 border-brutal-black dark:border-zinc-500 flex items-center justify-center flex-shrink-0"
       style={{ backgroundColor: `#${color}` }}
     >
       {logoUrl && !imgFailed ? (
@@ -305,7 +305,7 @@ function AddProviderForm({ onSave, onCancel }: AddProviderFormProps) {
   };
 
   return (
-    <div className="space-y-4 border-2 border-brutal-black bg-white p-4 shadow-brutal-sm dark:bg-zinc-800 sm:p-5">
+    <div className="space-y-4 border-2 border-brutal-black bg-white p-4 dark:bg-zinc-800 sm:p-5">
       <div>
         <h3 className="font-black uppercase text-lg tracking-wide dark:text-white">
           {t('settings.providers.addForm.title')}
@@ -568,8 +568,8 @@ function ChatGPTProviderCard({
     : t('settings.providers.chatgpt.signIn');
 
   return (
-    <details className="border-2 border-brutal-black bg-white shadow-brutal-sm dark:border-zinc-600 dark:bg-zinc-800 dark:text-white dark:shadow-none">
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 bg-neutral-50 p-3 dark:bg-zinc-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brutal-blue">
+    <details className="group border-2 border-brutal-black bg-white dark:border-zinc-600 dark:bg-zinc-900 dark:text-white">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-3.5 py-3 hover:bg-neutral-50/80 dark:hover:bg-zinc-800/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brutal-blue">
         <div className="flex min-w-0 flex-1 items-center gap-3">
           <ProviderIcon provider={provider} />
           <div className="flex flex-col min-w-0">
@@ -589,12 +589,17 @@ function ChatGPTProviderCard({
           <span className="text-[10px] font-bold">
             {t('settings.providers.enabledCount', { count: config.enabled_models.length })}
           </span>
-          <span aria-hidden="true">▾</span>
+          <span
+            aria-hidden="true"
+            className="inline-block transition-transform group-open:rotate-180"
+          >
+            ▾
+          </span>
         </div>
       </summary>
 
       <div className="flex flex-1 flex-col gap-4 border-t-2 border-brutal-black p-4 dark:border-zinc-600">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-2 border-brutal-black bg-neutral-50 p-3 dark:bg-zinc-900">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-2 border-brutal-black bg-neutral-50 p-3 dark:border-zinc-600 dark:bg-zinc-800/70">
           <div className="flex min-w-0 items-center gap-2" role="status">
             <span
               className={`h-3 w-3 shrink-0 border-2 border-brutal-black ${connected ? 'bg-brutal-green' : 'bg-neutral-300'}`}
@@ -740,12 +745,12 @@ const ProviderCatalog = React.forwardRef<HTMLElement, ProviderCatalogProps>(
     // The backend already puts China first for Chinese users.
     const order = [...new Set([...providers.map((p) => p.group ?? 'global'), ...CATALOG_GROUPS])];
     const tile =
-      'flex min-w-0 cursor-pointer items-center gap-3 border-2 border-brutal-black bg-white p-2.5 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-brutal-black dark:border-zinc-600 dark:bg-zinc-900 dark:text-white dark:focus-visible:outline-white';
+      'flex min-w-0 cursor-pointer items-center gap-3 border-2 border-brutal-black bg-white p-2.5 text-left hover:bg-neutral-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brutal-black dark:border-zinc-600 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800 dark:focus-visible:outline-white';
     return (
       <section
         ref={ref}
         aria-labelledby="provider-catalog-title"
-        className="space-y-4 border-2 border-brutal-black bg-neutral-50 p-4 shadow-brutal-sm dark:border-zinc-600 dark:bg-zinc-800 dark:shadow-none"
+        className="space-y-4 border-t border-neutral-200 pt-5 dark:border-zinc-800"
       >
         <div>
           <h3
@@ -988,10 +993,10 @@ export function ProvidersTab({
           providerPanels.current[provider.id] = element;
         }}
         key={provider.id}
-        className={`${visible ? '' : 'hidden'} border-2 border-brutal-black bg-white shadow-brutal-sm dark:border-zinc-600 dark:bg-zinc-800 dark:text-white dark:shadow-none`}
+        className={`${visible ? '' : 'hidden'} group border-2 border-brutal-black bg-white dark:border-zinc-600 dark:bg-zinc-900 dark:text-white`}
       >
         {/* Provider Header */}
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 bg-neutral-50 p-3 dark:bg-zinc-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brutal-blue">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-3.5 py-3 hover:bg-neutral-50/80 dark:hover:bg-zinc-800/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brutal-blue">
           <div className="flex flex-1 items-center gap-3 min-w-0">
             <ProviderIcon provider={provider} />
             <div className="flex flex-col min-w-0">
@@ -1018,7 +1023,12 @@ export function ProvidersTab({
             <span className="text-[10px] font-bold">
               {t('settings.providers.enabledCount', { count: conf.enabled_models.length })}
             </span>
-            <span aria-hidden="true">▾</span>
+            <span
+              aria-hidden="true"
+              className="inline-block transition-transform group-open:rotate-180"
+            >
+              ▾
+            </span>
             <div
               className={`w-4 h-4 rounded-full border-2 border-brutal-black dark:border-zinc-500 ${isEnabled ? 'bg-brutal-green' : 'bg-transparent'}`}
             ></div>
@@ -1026,16 +1036,16 @@ export function ProvidersTab({
         </summary>
 
         {/* Tabs */}
-        <div className="flex border-b-2 border-brutal-black bg-brutal-black">
+        <div className="flex border-y-2 border-brutal-black bg-neutral-50 dark:border-zinc-600 dark:bg-zinc-800/60">
           <button
             onClick={() => onTabChange(provider.id, 'credentials')}
-            className={`flex-1 border-r-2 border-brutal-black p-2 text-xs font-bold uppercase tracking-wider transition-colors ${activeTab === 'credentials' ? 'bg-brutal-black text-white dark:bg-zinc-900' : 'bg-white text-brutal-black hover:bg-neutral-100 dark:bg-zinc-800 dark:text-white dark:hover:bg-zinc-700'}`}
+            className={`flex-1 border-r-2 border-brutal-black p-2 text-xs font-bold uppercase tracking-wider transition-colors dark:border-zinc-600 ${activeTab === 'credentials' ? 'bg-brutal-black text-white dark:bg-zinc-100 dark:text-zinc-900' : 'bg-transparent text-brutal-black hover:bg-neutral-100 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-white'}`}
           >
             {t('settings.providers.apiKeysTab')}
           </button>
           <button
             onClick={() => onTabChange(provider.id, 'models')}
-            className={`flex-1 p-2 font-bold uppercase text-xs tracking-wider transition-colors ${activeTab === 'models' ? 'bg-brutal-black text-white dark:bg-zinc-900' : 'bg-white dark:bg-zinc-800 text-brutal-black dark:text-white hover:bg-neutral-100 dark:hover:bg-zinc-700'}`}
+            className={`flex-1 p-2 font-bold uppercase text-xs tracking-wider transition-colors ${activeTab === 'models' ? 'bg-brutal-black text-white dark:bg-zinc-100 dark:text-zinc-900' : 'bg-transparent text-brutal-black hover:bg-neutral-100 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-white'}`}
           >
             {t('settings.providers.modelsTab')}
           </button>
@@ -1376,14 +1386,14 @@ export function ProvidersTab({
     <SettingsPage>
       {!onboarding && <SettingsHeader title={t('settings.providers.title')} />}
 
-      <details className="border-2 border-brutal-black bg-white shadow-brutal-sm dark:border-zinc-600 dark:bg-zinc-800 dark:text-white dark:shadow-none">
-        <summary className="cursor-pointer p-3 text-sm font-bold focus-visible:outline focus-visible:outline-2 focus-visible:outline-brutal-blue">
+      <details className="border-2 border-brutal-black bg-white dark:border-zinc-600 dark:bg-zinc-900 dark:text-white">
+        <summary className="cursor-pointer px-3.5 py-3 text-sm font-bold hover:bg-neutral-50/80 dark:hover:bg-zinc-800/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brutal-blue">
           {t('settings.providers.enabledSummary', {
             models: enabledCount,
             providers: enabledGroups.length,
           })}
         </summary>
-        <div className="space-y-3 border-t-2 border-brutal-black p-3 dark:border-zinc-600">
+        <div className="space-y-3 border-t-2 border-brutal-black p-3.5 dark:border-zinc-600">
           <p className="text-xs text-neutral-500 dark:text-neutral-400">
             {t('settings.providers.enabledSummaryHint')}
           </p>
@@ -1400,6 +1410,7 @@ export function ProvidersTab({
                     <BrutalButton
                       key={id}
                       size="xs"
+                      surface="flat"
                       title={id}
                       onClick={() => {
                         setQuery('');
@@ -1426,7 +1437,7 @@ export function ProvidersTab({
         onChange={(event) => setQuery(event.target.value)}
         aria-label={t('settings.providers.searchProviders')}
         placeholder={t('settings.providers.searchProviders')}
-        className="w-full border-2 border-brutal-black bg-white px-3 py-2 text-sm dark:border-zinc-600 dark:bg-zinc-800 dark:text-white dark:placeholder-zinc-400"
+        className="w-full border-2 border-brutal-black focus:outline-none bg-white px-3 py-2 text-sm dark:border-zinc-600 dark:bg-zinc-800 dark:text-white dark:placeholder-zinc-400"
       />
       {!providers.some(matches) && (
         <p className="text-sm dark:text-white">{t('settings.providers.noMatchingProviders')}</p>

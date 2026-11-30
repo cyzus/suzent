@@ -1,0 +1,1 @@
+{"products": {"desktop": "patch", "mobile": "none"}, "reason": "Shared presentation README documents the existing mobile border and shadow rules without changing mobile runtime code.", "summary": "Calm redundant drop shadows and nested borders across desktop settings, toolbars, selects, and panels while preserving neo-brutalist shell and primary-action accents."}

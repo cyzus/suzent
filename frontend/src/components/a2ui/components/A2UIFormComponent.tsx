@@ -488,6 +488,7 @@ function PagedForm({ component, values, setValues, onSubmit }: PagedFormProps) {
           <BrutalButton
             type="button"
             variant="default"
+            surface="flat"
             size="sm"
             onClick={() => setPage((p) => p - 1)}
           >

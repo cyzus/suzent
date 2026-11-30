@@ -323,6 +323,7 @@ export function BrowserView({ onStreamActive, visible = true }: BrowserViewProps
         >
           <BrutalButton
             size="sm"
+            surface="flat"
             className="min-w-0 flex-1 basis-36 break-words"
             aria-pressed={previewEnabled}
             disabled={!details || (details.mode === 'extension' && !details.connected)}
@@ -339,6 +340,7 @@ export function BrowserView({ onStreamActive, visible = true }: BrowserViewProps
             <BrutalButton
               onClick={toggleControl}
               size="sm"
+              surface="flat"
               variant={isControlling ? 'danger' : 'warning'}
               aria-pressed={isControlling}
               className="min-w-0 flex-1 basis-36 break-words"

@@ -1912,7 +1912,6 @@ code {
     100% 0,
     0 0;
   animation: brutal-stripes-move 1.35s linear infinite;
-  box-shadow: theme('boxShadow.brutal-sm');
   position: relative;
   overflow: hidden;
 }
@@ -1968,7 +1967,6 @@ code {
     100% 0,
     0 0;
   animation: brutal-dots-flow 1.4s linear infinite;
-  box-shadow: theme('boxShadow.brutal-sm');
   position: relative;
   overflow: hidden;
 }
@@ -2013,7 +2011,6 @@ code {
   );
   background-size: 200% 100%;
   animation: brutal-scan-sweep 1.2s linear infinite;
-  box-shadow: theme('boxShadow.brutal-sm');
   position: relative;
   overflow: hidden;
 }
