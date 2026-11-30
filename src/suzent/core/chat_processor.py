@@ -632,6 +632,7 @@ class ChatProcessor:
         resume_approvals: List[Dict] = None,
         is_heartbeat: bool = False,
         _message_history_override: list = None,
+        _runtime_prompt_prefix: str = "",
         system_reminders: list[str] = None,
         incoming_citation_sources: list[dict] = None,
         counts_toward_goal: Optional[bool] = None,
@@ -1273,12 +1274,18 @@ class ChatProcessor:
         # Only append a new user message if there's actual content or attachments
         # (For stateless resume, we might just be submitting tool results)
         full_prompt = ""
-        if message_content or files:
+        if message_content or files or _runtime_prompt_prefix:
             full_prompt = message_content + attachment_context
+            # Steering text authored (and sanitized) by process_steer. It shares
+            # the attachments' request so the transcript shows one message with
+            # its images, not the steer followed by an empty bubble holding them.
+            prompt_text = "\n\n".join(
+                text for text in (_runtime_prompt_prefix, full_prompt) if text
+            )
             if agent_images:
-                content = [full_prompt, *agent_images]
+                content = [prompt_text, *agent_images]
             else:
-                content = full_prompt
+                content = prompt_text
             parts = [make_user_prompt_part(content, runtime_authored=True)]
             new_request = ModelRequest(
                 parts=parts,
@@ -2048,6 +2055,8 @@ class ChatProcessor:
         user_id: str,
         steer_message: str,
         config_override: Dict = None,
+        files: List[Any] = None,
+        file_mentions: List[Any] = None,
     ) -> AsyncGenerator[str, None]:
         """
         Interrupt the current run and redirect the agent.
@@ -2102,19 +2111,24 @@ class ChatProcessor:
         from suzent.core.system_reminder import make_user_prompt_part
 
         steering_text = build_steering_text(steer_message)
-        message_history.append(
-            ModelRequest(
-                parts=[make_user_prompt_part(steering_text, runtime_authored=True)]
+        carries_attachments = bool(files or file_mentions)
+        if not carries_attachments:
+            message_history.append(
+                ModelRequest(
+                    parts=[make_user_prompt_part(steering_text, runtime_authored=True)]
+                )
             )
-        )
 
         # 5. Start new agent run via process_turn with pre-built history
         async for chunk in self.process_turn(
             chat_id=chat_id,
             user_id=user_id,
             message_content="",
+            files=files,
+            file_mentions=file_mentions,
             config_override=config_override,
             _message_history_override=message_history,
+            _runtime_prompt_prefix=steering_text if carries_attachments else "",
             # The steering text goes straight into history, so message_content is
             # empty — but this is user-initiated work that can trigger another
             # continuation, so it spends a slot like any other turn.
