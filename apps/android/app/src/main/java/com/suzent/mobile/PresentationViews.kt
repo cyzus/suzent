@@ -1220,7 +1220,31 @@ private fun ApprovalCard(model: MobileModel, request: ApprovalRequest, canDecide
                 }
             }
         }
-        if (overflowing || showAll || (input?.fields?.size ?: 0) > 3) SuzentTextButton(onClick = { showAll = !showAll }, contentPadding = PaddingValues(vertical = 2.dp)) {
+        val change = remember(request.toolName, request.args) { approvalChange(request.toolName, request.args) }
+        change?.let { diff ->
+            val lines = if (showAll) diff.lines else diff.lines.take(8)
+            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.onSurface.copy(alpha = .05f), RoundedCornerShape(6.dp))
+                .horizontalScroll(rememberScrollState()).padding(vertical = 6.dp)) {
+                lines.forEach { line ->
+                    val tint = when (line.kind) { '+' -> Color(0xFF2E7D32); '-' -> MaterialTheme.colorScheme.error; else -> Color.Transparent }
+                    Text("${line.kind} ${line.text}", fontSize = PresentationTokens.typeMeta.sp, lineHeight = 17.sp, fontFamily = FontFamily.Monospace,
+                        color = if (line.kind == ' ') muted else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.background(tint.copy(alpha = if (line.kind == ' ') 0f else .14f)).padding(horizontal = 8.dp))
+                }
+                val hidden = diff.lines.size - lines.size + diff.more
+                if (hidden > 0) Text(stringResource(R.string.tool_more, hidden), fontSize = PresentationTokens.typeMeta.sp, color = muted, modifier = Modifier.padding(horizontal = 8.dp))
+            }
+        }
+        // The summary above trims long values; everything being authorised stays one tap away, untrimmed.
+        if (showAll && input != null) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(stringResource(R.string.activity_input).uppercase(), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = muted)
+            SelectionContainer {
+                Text(request.args, Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(rememberScrollState())
+                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = .05f), RoundedCornerShape(6.dp)).padding(8.dp),
+                    fontFamily = FontFamily.Monospace, fontSize = PresentationTokens.typeMeta.sp, lineHeight = 17.sp)
+            }
+        }
+        if (input != null || overflowing || showAll) SuzentTextButton(onClick = { showAll = !showAll }, contentPadding = PaddingValues(vertical = 2.dp)) {
             Text(stringResource(if (showAll) R.string.approval_show_less else R.string.approval_show_all),
                 fontSize = PresentationTokens.typeLabel.sp, fontWeight = FontWeight.SemiBold, color = suzentLink)
         }

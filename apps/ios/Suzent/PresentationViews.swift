@@ -1173,7 +1173,37 @@ private struct ApprovalCard: View {
                     Text(field.value).lineLimit(showAll ? nil : 2)
                 }.suzentFont(PresentationTokens.typeMeta)
             }
-            if long {
+            if case .diff(let lines, let more)? = approvalChange(name: request.toolName, args: request.args) {
+                let shown = showAll ? lines : Array(lines.prefix(8))
+                ScrollView(.horizontal) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(shown.enumerated()), id: \.offset) { _, line in
+                            Text("\(String(line.kind)) \(line.text)").suzentFont(PresentationTokens.typeMeta, design: .monospaced)
+                                .foregroundStyle(line.kind == " " ? Color.suzentMuted : Color.suzentText)
+                                .padding(.horizontal, 8)
+                                .background(line.kind == "+" ? Color.green.opacity(0.14) : line.kind == "-" ? Color.suzentDanger.opacity(0.14) : .clear)
+                        }
+                        let hidden = lines.count - shown.count + more
+                        if hidden > 0 {
+                            Text(String(format: String(localized: "%d more"), hidden)).suzentFont(PresentationTokens.typeMeta)
+                                .foregroundStyle(Color.suzentMuted).padding(.horizontal, 8)
+                        }
+                    }.padding(.vertical, 6)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.suzentText.opacity(0.05), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            }
+            // The summary above trims long values; everything being authorised stays one tap away, untrimmed.
+            if showAll && input != nil {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(String(localized: "Input").uppercased()).font(.system(size: 10, weight: .semibold)).foregroundStyle(Color.suzentMuted)
+                    ScrollView {
+                        Text(request.args).suzentFont(PresentationTokens.typeMeta, design: .monospaced).textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }.frame(maxHeight: 240).padding(8)
+                        .background(Color.suzentText.opacity(0.05), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                }
+            }
+            if long || input != nil {
                 Button(showAll ? String(localized: "Show less") : String(localized: "Show all")) { showAll.toggle() }
                     .font(.caption.bold()).foregroundStyle(Color.suzentText).buttonStyle(.plain).frame(minHeight: 32)
             }
