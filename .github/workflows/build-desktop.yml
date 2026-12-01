@@ -141,14 +141,10 @@ jobs:
             asset: suzent-macos-aarch64
             binary: src-tauri/target/release/suzent
             installer_asset: suzent-installer-macos-aarch64
-            installer_binary: apps/suzent-installer/target/universal-apple-darwin/release/suzent-installer
-            installer_app: apps/suzent-installer/target/universal-apple-darwin/release/bundle/macos/Suzent Installer.app
-            installer_dmg_asset: suzent-installer-macos.dmg
-          - os: macos-15-intel
-            asset: suzent-macos-x86_64
-            binary: src-tauri/target/release/suzent
-            installer_asset: suzent-installer-macos-x86_64
             installer_binary: apps/suzent-installer/target/release/suzent-installer
+            installer_app: apps/suzent-installer/target/release/bundle/macos/Suzent Installer.app
+            # Apple Silicon (arm64) disk image; also mirrored to suzent-installer-macos-aarch64.dmg.
+            installer_dmg_asset: suzent-installer-macos.dmg
           - os: ubuntu-22.04
             asset: suzent-linux-x86_64
             binary: src-tauri/target/release/suzent
@@ -171,11 +167,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
         with:
           toolchain: stable
-          targets: ${{ matrix.installer_dmg_asset && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          workdir: src-tauri
+          workspaces: |
+            src-tauri
+            apps/suzent-installer
 
       - name: Install Linux system dependencies
         if: runner.os == 'Linux'
@@ -209,7 +206,7 @@ jobs:
         shell: bash
         run: |
           if [[ -n "$INSTALLER_DMG" ]]; then
-            npx tauri build --target universal-apple-darwin
+            npx tauri build --bundles app
           else
             # Only the raw executable ships from this runner.
             npx tauri build --no-bundle
@@ -250,8 +247,7 @@ jobs:
           assets=("${{ matrix.asset }}" "${{ matrix.installer_asset }}")
           if [[ -n "$INSTALLER_DMG" ]]; then
             cp "$INSTALLER_DMG" suzent-installer-macos-aarch64.dmg
-            cp "$INSTALLER_DMG" suzent-installer-macos-x86_64.dmg
-            assets+=("$INSTALLER_DMG" suzent-installer-macos-aarch64.dmg suzent-installer-macos-x86_64.dmg)
+            assets+=("$INSTALLER_DMG" suzent-installer-macos-aarch64.dmg)
           fi
           gh release upload "$RELEASE_TAG" "${assets[@]}" --clobber
         env:
@@ -325,7 +321,8 @@ jobs:
           gh release download "$previous_tag" --pattern 'suzent-*' --dir reused-assets
           # The web UI is rebuilt from this tag by build-webui.
           rm -f reused-assets/suzent-webui.zip
-          if [[ "$(find reused-assets -maxdepth 1 -type f | wc -l)" -lt 8 ]]; then
+          # Three platforms (Windows x64, macOS arm64, Linux x64) × 2 raw binaries.
+          if [[ "$(find reused-assets -maxdepth 1 -type f | wc -l)" -lt 6 ]]; then
             echo "::error::Previous release $previous_tag does not contain all desktop and installer assets"
             exit 1
           fi
@@ -455,13 +452,9 @@ jobs:
         include:
           - os: macos-latest
             arch: aarch64
-            installer_target: universal-apple-darwin
-            installer_binary: apps/suzent-installer/target/universal-apple-darwin/release/suzent-installer
-            installer_app: apps/suzent-installer/target/universal-apple-darwin/release/bundle/macos/Suzent Installer.app
-            installer_dmg_asset: suzent-installer-macos.dmg
-          - os: macos-15-intel
-            arch: x86_64
             installer_binary: apps/suzent-installer/target/release/suzent-installer
+            installer_app: apps/suzent-installer/target/release/bundle/macos/Suzent Installer.app
+            installer_dmg_asset: suzent-installer-macos.dmg
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -470,22 +463,15 @@ jobs:
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
         with:
           toolchain: stable
-          targets: ${{ matrix.installer_target && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          workdir: apps/suzent-installer
+          workspaces: apps/suzent-installer
       # The installer app bundle is not a release asset yet, so build it from this ref.
       - name: Build installer app
         working-directory: apps/suzent-installer
         run: |
           npm ci
-          if [[ -n "$INSTALLER_TARGET" ]]; then
-            npx tauri build --target "$INSTALLER_TARGET" --bundles app
-          else
-            npx tauri build --no-bundle
-          fi
-        env:
-          INSTALLER_TARGET: ${{ matrix.installer_target }}
+          npx tauri build --bundles app
       - name: Download existing release binaries
         shell: bash
         run: |
