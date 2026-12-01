@@ -52,7 +52,7 @@ There are two kinds of memory:
 
 | | What it holds | Where |
 |---|---|---|
-| **Conversation memory** | Facts about you, gathered automatically | `/shared/memory/` (this computer only) |
+| **Conversation memory** | Facts about you, gathered automatically | Daily logs in a folder of your notebook for each computer |
 | **Notebook** | Knowledge pages, your profile and the memory map | `/mnt/notebook/` |
 
 The notebook is an Obsidian-compatible vault. See [Notebook](./llm-wiki.md).
@@ -66,24 +66,26 @@ The notebook is an Obsidian-compatible vault. See [Notebook](./llm-wiki.md).
   Suzent/                # What the agent carries into every conversation
     MEMORY.md            # The map of your memory the agent always sees
     persona.md, user.md  # Editable profile notes
-
-/shared/memory/          # This computer only
-  archive/
-    2026-08-24.md        # One log per day of newly noticed facts
+  .state/devices/
+    DESKTOP-1234/        # One hidden folder per computer, named after it
+      logs/
+        2026-08-24.md    # One log per day of newly noticed facts
 ```
 
 These files are the real memory. Open them in any text editor. The search
 index is rebuilt from them, so a line you delete here is gone.
 
-Everything worth keeping lives in the notebook folder, so that folder is all you
-need to back up or carry to another computer. The daily logs are a short-lived
-inbox: each computer files its own logs into the notebook, usually within a day.
+Everything lives in the notebook folder, so that folder is all you need to back
+up or carry to another computer. Each computer writes its daily logs to its own
+folder under `.state/devices/` and files only those into the notebook pages,
+usually within a day. The folder starts with a dot, so Obsidian hides it.
 
 ### Keeping memory in a synced folder
 
 The notebook folder can live in a folder that OneDrive, iCloud Drive, Dropbox,
 Syncthing or Nutstore keeps in step across your computers. Each computer files its
-own conversations into the shared notebook. The periodic review of the whole
+own conversations into the shared notebook, and keeps its daily logs in its own
+folder, so the computers never write over each other's logs. The periodic review of the whole
 notebook runs on whichever computer gets to it first, because each one reads in
 the notebook when the last review ran.
 

@@ -28,8 +28,10 @@ logger = get_logger(__name__)
 # Files only ever appended to, so a union of both copies' lines is the right merge.
 APPEND_ONLY = frozenset({"log.md", ".state/rejected.jsonl", ".state/tombstones.jsonl"})
 
-# Device names, one empty file each, so a OneDrive copy named "<page>-<DEVICE>.md"
-# can be told apart from a page whose name happens to end in a capitalised word.
+# One folder per computer, holding what only that computer writes: its daily logs
+# and its consolidation progress. The folder names also let a OneDrive copy named
+# "<page>-<DEVICE>.md" be told apart from a page whose name happens to end in a
+# capitalised word.
 DEVICES_DIR = ".state/devices"
 
 # Unambiguous suffixes: the service names the copy as a conflict.
@@ -65,14 +67,23 @@ def device_name() -> str:
     return name.split(".")[0].strip() or "device"
 
 
+def device_folder() -> str:
+    """This computer's folder name under DEVICES_DIR."""
+    return _safe_name(device_name())
+
+
+def device_dir(vault: Path) -> Path:
+    """The vault folder only this computer writes to."""
+    return vault / DEVICES_DIR / device_folder()
+
+
 def register_device(vault: Path) -> None:
-    """Record this computer's name in the vault (best-effort, never raises)."""
+    """Create this computer's folder in the vault (best-effort, never raises)."""
+    folder = device_dir(vault)
     try:
-        folder = vault / DEVICES_DIR
+        if folder.is_file():  # an empty marker from before devices had folders
+            folder.unlink()
         folder.mkdir(parents=True, exist_ok=True)
-        marker = folder / _safe_name(device_name())
-        if not marker.exists():
-            marker.touch()
     except OSError as e:
         logger.debug(f"Could not register device in vault: {e}")
 
@@ -81,7 +92,7 @@ def known_devices(vault: Path) -> set[str]:
     names = {device_name().casefold()}
     folder = vault / DEVICES_DIR
     try:
-        names.update(p.name.casefold() for p in folder.iterdir() if p.is_file())
+        names.update(p.name.casefold() for p in folder.iterdir())
     except OSError:
         pass
     return names

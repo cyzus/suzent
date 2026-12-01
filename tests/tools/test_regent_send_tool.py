@@ -74,7 +74,7 @@ def test_the_dream_reports_to_regent_but_messages_no_one_else() -> None:
 
 
 def test_dream_and_lint_are_told_when_to_report() -> None:
-    roots = DreamRoots(memory_root="/memory", notebook_root="/notebook")
+    roots = DreamRoots(notebook_root="/notebook")
 
     for prompt in (build_dream_system_prompt(roots), build_lint_system_prompt(roots)):
         assert "regent_send" in prompt

@@ -56,14 +56,22 @@ core_watcher_gate = asyncio.Event()
 core_watcher_gate.set()
 
 
-# Runtime files that moved from the vault's .state to this computer's own .state.
-_LOCAL_STATE_FILES = (
-    "recall_log.jsonl",
-    "capture_dropped.jsonl",
-    "superseded.txt",
-    "confirmations.jsonl",
-    "dream_ops.md",
-)
+# Files that moved out of the vault's shared .state: hand-off files and pacing go to
+# this computer's own vault folder, diagnostics leave the vault altogether.
+_DEVICE_STATE_FILES = ("superseded.txt", "confirmations.jsonl", "dream_ops.md")
+_LOCAL_STATE_FILES = ("recall_log.jsonl", "capture_dropped.jsonl")
+
+
+def _append_into(legacy, target) -> bool:
+    """Append *legacy* onto *target* and delete it, so nothing queued is lost."""
+    with open(legacy, encoding="utf-8", errors="replace") as src:
+        text = src.read()
+    if text.strip():
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with open(target, "a", encoding="utf-8") as dst:
+            dst.write(text if text.endswith("\n") else text + "\n")
+    legacy.unlink()
+    return True
 
 
 def migrate_to_vault_layout(markdown_store) -> list[str]:
@@ -71,8 +79,9 @@ def migrate_to_vault_layout(markdown_store) -> list[str]:
 
     The core files (MEMORY.md, persona.md, user.md) used to sit next to the daily
     logs in /shared/memory; they are durable knowledge, so they move to the
-    vault's Suzent/ folder. Runtime state moves the other way, out of the vault, along with the
-    consolidation watermark, which used to be read from log.md.
+    vault's Suzent/ folder. The daily logs, hand-off files and consolidation
+    progress move to this computer's own vault folder (.state/devices/<name>/),
+    along with the watermark, which used to be read from log.md.
 
     Safe to run on every start: a file is only moved when its destination is
     missing, and an existing destination is never overwritten.
@@ -108,29 +117,46 @@ def migrate_to_vault_layout(markdown_store) -> list[str]:
         except OSError as e:
             logger.warning(f"Memory migration: could not move {name}: {e}")
 
-    for name in _LOCAL_STATE_FILES:
-        legacy = store.notebook_state_dir / name
-        if not legacy.is_file():
-            continue
-        target = store.local_state_dir / name
+    legacy_logs = store.base_dir / "archive"
+    if legacy_logs.is_dir():
+        count = 0
+        for log in sorted(legacy_logs.glob("*.md")):
+            try:
+                target = store.archive_dir / log.name
+                if target.exists():
+                    _append_into(log, target)
+                else:
+                    shutil.move(str(log), str(target))
+                count += 1
+            except OSError as e:
+                logger.warning(f"Memory migration: could not move {log.name}: {e}")
         try:
-            # Hand-off queues and logs: append, so nothing queued is lost.
-            with open(legacy, encoding="utf-8", errors="replace") as src:
-                text = src.read()
-            if text.strip():
-                with open(target, "a", encoding="utf-8") as dst:
-                    dst.write(text if text.endswith("\n") else text + "\n")
-            legacy.unlink()
-            moved.append(f".state/{name} → local")
-        except OSError as e:
-            logger.warning(f"Memory migration: could not move .state/{name}: {e}")
+            legacy_logs.rmdir()
+        except OSError:
+            pass
+        if count:
+            moved.append(f"{count} daily logs → device folder")
+
+    for names, folder, label in (
+        (_DEVICE_STATE_FILES, store.device_dir, "device folder"),
+        (_LOCAL_STATE_FILES, store.local_state_dir, "local"),
+    ):
+        for name in names:
+            legacy = store.notebook_state_dir / name
+            if not legacy.is_file():
+                continue
+            try:
+                _append_into(legacy, folder / name)
+                moved.append(f".state/{name} → {label}")
+            except OSError as e:
+                logger.warning(f"Memory migration: could not move .state/{name}: {e}")
 
     legacy_state = store.notebook_state_dir / "dream_state.json"
     try:
         if legacy_state.is_file():
             if not store.dream_state_path.exists():
                 shutil.move(str(legacy_state), str(store.dream_state_path))
-                moved.append(".state/dream_state.json → local")
+                moved.append(".state/dream_state.json → device folder")
             else:
                 legacy_state.unlink()
     except OSError as e:
@@ -140,7 +166,7 @@ def migrate_to_vault_layout(markdown_store) -> list[str]:
         watermark = store.read_log_watermark()
         if watermark:
             store._update_dream_state(watermark=watermark)
-            moved.append(f"watermark {watermark} → local")
+            moved.append(f"watermark {watermark} → device folder")
 
     if moved:
         logger.info(f"Memory layout migration: {', '.join(moved)}")

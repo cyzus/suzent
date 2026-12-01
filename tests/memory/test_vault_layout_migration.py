@@ -105,3 +105,41 @@ def test_a_computer_joining_a_shared_vault_keeps_its_own_backlog(store):
     migrate_to_vault_layout(store)
 
     assert store.read_watermark() is None
+
+
+def test_daily_logs_move_into_this_computers_vault_folder(store):
+    legacy = store.base_dir / "archive"
+    legacy.mkdir()
+    (legacy / "2026-11-28.md").write_text("- [goal] x\n", encoding="utf-8")
+
+    migrate_to_vault_layout(store)
+
+    assert store.archive_dir.parent == store.device_dir
+    assert store.device_dir.parent == store.notebook_dir / ".state" / "devices"
+    assert (store.archive_dir / "2026-11-28.md").read_text(
+        encoding="utf-8"
+    ) == "- [goal] x\n"
+    assert not legacy.exists()
+
+
+def test_hand_off_files_and_progress_live_in_the_device_folder(store):
+    for path in (
+        store.confirmations_path,
+        store.dream_state_path,
+        store.superseded_path,
+    ):
+        assert path.parent == store.device_dir
+    assert store.recall_log_path.parent == store.local_state_dir
+
+
+def test_an_old_device_marker_file_becomes_its_folder(tmp_path, monkeypatch):
+    from suzent.memory import sync_conflicts
+
+    monkeypatch.setattr(sync_conflicts, "device_name", lambda: "LAPTOP-ONE")
+    marker = tmp_path / "vault" / ".state" / "devices" / "LAPTOP-ONE"
+    marker.parent.mkdir(parents=True)
+    marker.touch()
+
+    sync_conflicts.register_device(tmp_path / "vault")
+
+    assert marker.is_dir()

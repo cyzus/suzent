@@ -146,7 +146,7 @@ def test_an_icloud_stub_is_a_placeholder(tmp_path):
 
 
 def test_the_dream_brief_lists_page_copies_to_merge():
-    roots = memory_context.DreamRoots("/shared/memory", "/mnt/notebook")
+    roots = memory_context.DreamRoots("/mnt/notebook")
     brief = memory_context.build_dream_instructions(
         roots,
         start="2026-11-30",

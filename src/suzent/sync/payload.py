@@ -9,8 +9,8 @@ from suzent.config import CONFIG, get_data_dir
 
 PAYLOAD_DIR_NAME = "suzent-sync"
 PORTABLE_CONFIG_FILES = frozenset({"config.yaml", "default.yaml", "skills.json"})
-# The vault syncs as `notebook/`: pages, core files and the shared .state files.
-NOTEBOOK_SUFFIXES = {".md", ".jsonl"}
+# The vault syncs as `notebook/`: pages, core files, .state and each computer's folder.
+NOTEBOOK_SUFFIXES = {".md", ".jsonl", ".json"}
 
 EXCLUDED_NAMES = {
     ".env",

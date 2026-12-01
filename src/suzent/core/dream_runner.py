@@ -48,7 +48,7 @@ class DreamRunner(BaseBrain):
         # Ephemeral pacing state (NOT the watermark, which lives in log.md).
         self._last_attempt_at: float = 0.0
         # batch-end-date -> consecutive no-op count. Mirrors the durable copy in
-        # the vault's .state/dream_state.json; see _load_failures.
+        # this computer's vault folder (dream_state.json); see _load_failures.
         self._failures: dict = {}
         self._failures_loaded = False
         self._last_started_at: Optional[str] = None

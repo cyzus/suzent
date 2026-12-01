@@ -10,6 +10,7 @@ from functools import cache
 from typing import Dict, List, Any, Optional
 
 from suzent.config import PROJECT_DIR
+from suzent.memory.sync_conflicts import DEVICES_DIR, device_folder
 
 # The dream loads no skills, so the notebook skill's filing reference is inlined: one
 # source for where memory goes, shared with agents that do load the skill.
@@ -114,14 +115,13 @@ def format_core_memory_section(
             "- `/mnt/notebook/Suzent/user.md` — user preferences, tech stack, communication habits\n"
             "- `/mnt/notebook/Suzent/MEMORY.md` — map of your notebook: which page holds what, and when to read it\n"
             f"- `{_context_path}` — **this project's** memory and file index\n"
-            "- `/shared/memory/archive/YYYY-MM-DD.md` — this computer's daily knowledge logs (auto-written, append-only)"
+            f"- `/mnt/notebook/{device_logs_rel()}/YYYY-MM-DD.md` — this computer's daily knowledge logs (auto-written, append-only)"
         )
         notebook_hint = _notebook_hint(
             "## Notebook (/mnt/notebook/)", "/mnt/notebook", notebook_skill_available
         )
         curated_memory_hint = "- Follow `MEMORY.md` to the page that holds what you need before answering from memory"
     else:
-        _shared = shared_path or "${SHARED_PATH}"
         _notebook = mount_notebook
         _context_path = project_context_path or "${PROJECT_PATH}/context.md"
         memory_workspace_title = "## Memory Workspace (Host Paths)"
@@ -131,7 +131,7 @@ def format_core_memory_section(
             f"- `{_vault}/Suzent/user.md` — user preferences, tech stack, communication habits\n"
             f"- `{_vault}/Suzent/MEMORY.md` — map of your notebook: which page holds what, and when to read it\n"
             f"- `{_context_path}` — **this project's** memory and file index\n"
-            f"- `{_shared}/memory/archive/YYYY-MM-DD.md` — this computer's daily knowledge logs (auto-written, append-only)"
+            f"- `{_vault}/{device_logs_rel()}/YYYY-MM-DD.md` — this computer's daily knowledge logs (auto-written, append-only)"
         )
         notebook_hint = _notebook_hint(
             "## Notebook (Host-Mounted Paths)", _notebook, notebook_skill_available
@@ -262,12 +262,16 @@ def format_local_date(moment: datetime) -> str:
     return moment.astimezone().strftime("%Y-%m-%d (%A, UTC%z)")
 
 
+def device_logs_rel() -> str:
+    """This computer's daily-log folder, relative to the vault root."""
+    return f"{DEVICES_DIR}/{device_folder()}/logs"
+
+
 # ===== Dream consolidation (autonomous wiki keeper) =====
 
 # Sandbox roots for the dream/lint prompts. Only used when the agent is actually
 # in a sandbox — see DreamRoots, which picks the vocabulary the agent's own
 # filesystem speaks.
-DREAM_MEMORY_ROOT = "/shared/memory"  # this computer's logs and hand-off files
 DREAM_NOTEBOOK_ROOT = "/mnt/notebook"  # the vault; Suzent/ holds MEMORY.md, user.md
 
 # Where the dream drops fact lines it has folded into the vault and wants dropped
@@ -279,7 +283,7 @@ DREAM_SUPERSEDED_FILENAME = "superseded.txt"
 
 @dataclass(frozen=True)
 class DreamRoots:
-    """Where the dream agent's two directories are, in its own vocabulary.
+    """Where the dream agent's vault is, in its own vocabulary.
 
     Host paths in host mode, sandbox paths in sandbox mode — the same rule the
     rest of the prompt follows. These used to be fixed virtual constants for
@@ -290,18 +294,27 @@ class DreamRoots:
     one directory two ways.
     """
 
-    memory_root: str
     notebook_root: str
+
+    @property
+    def device_root(self) -> str:
+        """This computer's own vault folder: its logs and hand-off files."""
+        return f"{self.notebook_root}/{DEVICES_DIR}/{device_folder()}"
+
+    @property
+    def logs_root(self) -> str:
+        """This computer's daily logs, the dream's candidates."""
+        return f"{self.device_root}/logs"
 
     @property
     def superseded_path(self) -> str:
         """Where the agent appends facts it has folded into the vault."""
-        return f"{self.memory_root}/.state/{DREAM_SUPERSEDED_FILENAME}"
+        return f"{self.device_root}/{DREAM_SUPERSEDED_FILENAME}"
 
     @property
     def dream_ops_path(self) -> str:
         """Where the agent records each operation; the runner moves it to log.md."""
-        return f"{self.memory_root}/.state/dream_ops.md"
+        return f"{self.device_root}/dream_ops.md"
 
     @property
     def review_queue_path(self) -> str:
@@ -317,7 +330,7 @@ def resolve_dream_roots(sandbox_enabled: bool, path_resolver: Any = None) -> Dre
     half-resolved host path that exists nowhere.
     """
     if sandbox_enabled or path_resolver is None:
-        return DreamRoots(DREAM_MEMORY_ROOT, DREAM_NOTEBOOK_ROOT)
+        return DreamRoots(DREAM_NOTEBOOK_ROOT)
 
     def _host(virtual: str, fallback: str) -> str:
         try:
@@ -340,7 +353,6 @@ def resolve_dream_roots(sandbox_enabled: bool, path_resolver: Any = None) -> Dre
         return host
 
     return DreamRoots(
-        memory_root=_host(DREAM_MEMORY_ROOT, DREAM_MEMORY_ROOT),
         notebook_root=_host(DREAM_NOTEBOOK_ROOT, DREAM_NOTEBOOK_ROOT),
     )
 
@@ -369,7 +381,7 @@ the vault keeps. You create, update and retire page content.
 
 Tools: read_file, write_file, edit_file, glob_search, grep_search, memory_search, regent_send.
 Filesystem:
-- Candidates (READ-ONLY): {roots.memory_root}/archive/YYYY-MM-DD.md — NEVER edit or delete these.
+- Candidates (READ-ONLY): {roots.logs_root}/YYYY-MM-DD.md — NEVER edit or delete these.
 - The map: {roots.notebook_root}/Suzent/MEMORY.md — one line per page or folder: what it holds, when to read it.
 - The vault (your workspace): {roots.notebook_root}/ — schema.md, index.md, log.md, zoned pages.
 - Your op log: {roots.dream_ops_path} — append only.
@@ -437,7 +449,7 @@ def build_dream_instructions(
     return f"""Judge the memory candidates in the daily logs dated after {start} through {end}.
 
 1. Orient: read schema.md, index.md and {roots.notebook_root}/Suzent/MEMORY.md; glob_search {roots.notebook_root} for existing pages.
-2. Read the logs: {roots.memory_root}/archive/*.md dated after {start} through {end}. Each candidate is
+2. Read the logs: {roots.logs_root}/*.md dated after {start} through {end}. Each candidate is
    `- [category] content` with backtick tags, often followed by a `> "..."` evidence line. Route by
    tag to a page type, placed as the filing reference says:
    - `kind:user` -> a `type: personal` page, in the user's own terms. Never what the agent made or proposed.

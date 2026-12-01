@@ -18,6 +18,13 @@ from suzent.logger import get_logger
 logger = get_logger(__name__)
 
 
+def _daily_logs_dir() -> Path:
+    from suzent.memory.lifecycle import resolve_notebook_dir
+    from suzent.memory.sync_conflicts import device_dir
+
+    return device_dir(Path(resolve_notebook_dir())) / "logs"
+
+
 async def get_session_state(request: Request) -> JSONResponse:
     """
     Get a session's stored agent state as JSON.
@@ -83,9 +90,7 @@ async def get_memory_daily_log(request: Request) -> JSONResponse:
                 status_code=400,
             )
 
-        # Read from archive subdirectory
-        shared_memory_dir = Path(CONFIG.sandbox_data_path) / "shared" / "memory"
-        log_path = shared_memory_dir / "archive" / f"{date_str}.md"
+        log_path = _daily_logs_dir() / f"{date_str}.md"
 
         if not log_path.exists():
             return JSONResponse(
@@ -116,7 +121,7 @@ async def list_memory_daily_logs(request: Request) -> JSONResponse:
         JSONResponse with list of dates that have daily logs
     """
     try:
-        archive_dir = Path(CONFIG.sandbox_data_path) / "shared" / "memory" / "archive"
+        archive_dir = _daily_logs_dir()
 
         if not archive_dir.exists():
             return JSONResponse({"dates": [], "count": 0})

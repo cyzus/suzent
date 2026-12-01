@@ -9,11 +9,14 @@ Two places, split by whether a file may leave this computer:
 - The notebook vault (``/mnt/notebook``) holds everything durable: the pages,
   the shared ``.state`` files, and in ``Suzent/`` what the agent reads every
   turn: ``MEMORY.md`` (a map of the pages, see memory_map.py), ``persona.md``
-  and ``user.md``. It may sit in a folder a sync
-  service keeps in step across the user's computers.
-- The local memory directory (``/shared/memory``) holds this computer's daily
-  logs (``archive/YYYY-MM-DD.md``, append-only) and its runtime state
-  (``.state/``). Each computer folds its own logs into the shared vault.
+  and ``user.md``. It may sit in a folder a sync service keeps in step across
+  the user's computers. Each computer also has its own vault folder,
+  ``.state/devices/<name>/``, with its daily logs (``logs/YYYY-MM-DD.md``,
+  append-only) and consolidation progress. Only that computer writes there, so
+  the folders never conflict, and each computer folds only its own logs into
+  the shared pages.
+- The local memory directory (``/shared/memory``) holds diagnostics that never
+  leave this computer (``.state/recall_log.jsonl``, ``.state/capture_dropped.jsonl``).
 """
 
 import asyncio
@@ -27,6 +30,7 @@ from suzent.logger import get_logger
 from suzent.memory.sync_conflicts import (
     atomic_write_text,
     conflict_original,
+    device_dir,
     is_cloud_placeholder,
     known_devices,
     register_device,
@@ -70,10 +74,7 @@ class MarkdownMemoryStore:
         """
         self.base_dir = Path(base_dir)
         self.base_dir.mkdir(parents=True, exist_ok=True)
-        # Daily logs live in a dedicated subdirectory so the root stays clean
-        self.archive_dir = self.base_dir / "archive"
-        self.archive_dir.mkdir(parents=True, exist_ok=True)
-        # Runtime state for this computer only: hand-off files, pacing, telemetry.
+        # Diagnostics for this computer only; never synced.
         self.local_state_dir = self.base_dir / ".state"
         self.local_state_dir.mkdir(parents=True, exist_ok=True)
         # The notebook vault (durable wiki) — always-on, separate from operational memory.
@@ -85,6 +86,9 @@ class MarkdownMemoryStore:
         self.notebook_state_dir.mkdir(parents=True, exist_ok=True)
         self.core_dir.mkdir(parents=True, exist_ok=True)
         register_device(self.notebook_dir)
+        self.device_dir = device_dir(self.notebook_dir)
+        self.archive_dir = self.device_dir / "logs"
+        self.archive_dir.mkdir(parents=True, exist_ok=True)
         self._write_lock = asyncio.Lock()
         logger.info(
             f"MarkdownMemoryStore initialized at {self.base_dir} (notebook: {self.notebook_dir})"
@@ -343,7 +347,7 @@ class MarkdownMemoryStore:
 
     @property
     def dream_ops_path(self) -> Path:
-        return self.local_state_dir / "dream_ops.md"
+        return self.device_dir / "dream_ops.md"
 
     async def flush_dream_ops(self) -> int:
         """Move the operations the dream recorded into log.md; returns how many.
@@ -380,7 +384,7 @@ class MarkdownMemoryStore:
 
     @property
     def superseded_path(self) -> Path:
-        return self.local_state_dir / "superseded.txt"
+        return self.device_dir / "superseded.txt"
 
     def read_superseded(self) -> List[str]:
         """Fact lines the dream folded into the vault and wants out of the index.
@@ -417,7 +421,7 @@ class MarkdownMemoryStore:
 
     @property
     def confirmations_path(self) -> Path:
-        return self.local_state_dir / "confirmations.jsonl"
+        return self.device_dir / "confirmations.jsonl"
 
     async def append_confirmation(
         self, content: str, matched: str, date: str, chat_id: str = ""
@@ -559,7 +563,7 @@ class MarkdownMemoryStore:
 
     @property
     def dream_state_path(self) -> Path:
-        return self.local_state_dir / "dream_state.json"
+        return self.device_dir / "dream_state.json"
 
     def read_dream_failures(self) -> dict:
         """Consecutive no-op counts per batch end date, `{"YYYY-MM-DD": int}`.

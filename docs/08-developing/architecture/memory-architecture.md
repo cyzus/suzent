@@ -12,7 +12,7 @@ behaves from the outside, [Memory internals](./memory-internals.md) for the clas
 
 | tier | location | job | who writes it |
 | --- | --- | --- | --- |
-| Capture buffer | `sandbox/shared/memory/archive/YYYY-MM-DD.md` (this computer only) | Lossless and fast. Never reasoned over at write time. | write path, append only |
+| Capture buffer | `<vault>/.state/devices/<computer>/logs/YYYY-MM-DD.md` (written only by that computer) | Lossless and fast. Never reasoned over at write time. | write path, append only |
 | Knowledge base | `~/.suzent/notebook/**/*.md`, including `Suzent/MEMORY.md`, `Suzent/user.md`, `Suzent/persona.md` | Consolidated claims with provenance and lifecycle. May be shared by several computers. | the dream, via file tools |
 | Search index | `~/.suzent/memory` (LanceDB) | Derived. Rebuilt per file, never authored. | the indexer, exclusively |
 
@@ -23,7 +23,7 @@ index feeds retrieval. Nothing reads back up the chain.
 %%{init: {'theme':'neutral'}}%%
 flowchart LR
     subgraph capture["Capture"]
-        LOG[("archive/<br/>YYYY-MM-DD.md")]
+        LOG[("devices/&lt;computer&gt;/logs/<br/>YYYY-MM-DD.md")]
     end
     subgraph knowledge["Knowledge"]
         VAULT[("notebook/<br/>vault pages")]
@@ -250,7 +250,7 @@ open review questions (not to be asked again; an answered one is applied and del
 and the deterministic lint findings from `memory_map.lint_store`. The lint pass gets the
 findings too.
 
-The agent records every operation in `/shared/memory/.state/dream_ops.md` (`- update`, `- create`,
+The agent records every operation in `.state/devices/<computer>/dream_ops.md` (`- update`, `- create`,
 `- retire`, `- skip <candidate>: <reason>`). After a good ingest or lint the runner
 appends it to `log.md` under the run's entry and clears it (`flush_dream_ops`); the
 agent itself never writes `log.md`.
@@ -268,7 +268,7 @@ already failed waits out the hours rather than retrying on volume.
 ### Why the reconcile belongs to the runner
 
 The agent's only declared capability is writing files. It hands the runner a list of log
-facts it has folded into pages, in `/shared/memory/.state/superseded.txt`; the runner
+facts it has folded into pages, in `.state/devices/<computer>/superseded.txt`; the runner
 tombstones each line, reindexes each affected day, and truncates the file last so a crash
 replays rather than loses.
 
@@ -284,9 +284,11 @@ The layout is split so that nothing in the vault is one computer's private state
 
 - **Each computer consolidates its own logs.** Daily logs, the watermark
   (`dream_state.json`) and the hand-off files (`confirmations.jsonl`,
-  `superseded.txt`, `dream_ops.md`) live in `/shared/memory/.state/`, never in the
-  vault. A watermark in a shared `log.md` would let one computer's run skip another
-  computer's unconsolidated days. A fact captured on one computer reaches the others
+  `superseded.txt`, `dream_ops.md`) live in the computer's own vault folder,
+  `.state/devices/<computer>/`, which no other computer writes. They sync with the
+  vault, so they are backed up and another computer can read what this one
+  captured, but they never conflict. A watermark in a shared `log.md` would let
+  one computer's run skip another computer's unconsolidated days. A fact captured on one computer reaches the others
   once that computer's dream files it.
 - **Lint coordinates through `log.md`.** Its cadence gate reads the last
   `## [date] lint` entry from the shared `log.md`, so a lint on one computer
