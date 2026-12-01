@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [v0.29.0] - 2026-11-30
+## [v0.29.0] - 2026-12-01
 
 ### Release notes
 - Polish ACP session composer layout and brand badges, filter Codex attached side-threads, prevent duplicate session adoptions, and preserve conversation timestamps.
@@ -38,6 +38,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The sidebar puts New chat and Search on one row, with Search as an icon button.
 - Keep expanded subagent sessions grouped beneath their parent chat in the sidebar with single-line inline toggles and tree-elbow connectors.
 - Fixed a sidebar update loop when opening a chat with unread messages.
+- Open sub-agents directly in a side conversation and inspect shell task status and output in a clearer terminal view.
+- Task panels now use more consistent status styling and make long background task descriptions easier to read.
 - The tray icon's status dot now uses the app's colours: yellow when a chat needs your answer, blue while one is running, grey while one waits for a reply.
 - Calm redundant drop shadows and nested borders across desktop settings, toolbars, selects, and panels while preserving neo-brutalist shell and primary-action accents.
 - Settings > Usage now includes a compact summary bar with period-over-period deltas, prompt cache hit rate and estimated savings, local-timezone trend and activity charts with Spend/Tokens/Calls switching (including stacked token bars for $0 local or proxy models and 90-day / true all-time spans), five-way breakdowns across models, projects, top chats, roles, and providers, auxiliary LLM cost logging (auto-title, compaction, memory, embeddings, routing, and sub-agent role attribution), and a single-line cumulative chat spend readout in the context stats sidebar.
