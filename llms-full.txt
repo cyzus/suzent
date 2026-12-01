@@ -12984,21 +12984,37 @@ carries (what electron-updater installs),
 installed and started on its runner before it is attached, and `SHA256SUMS`
 covers them.
 
-Git-checkout installs keep updating through Git until a release carries an
-`installer-migration.json` asset. When it does, the updater moves them to the
-standard installer instead: it downloads and checks that platform's installer,
-stops the old install, removes its shortcuts and `suzent` command, installs the
-app and moves the background service onto it; `~/.suzent` is shared, so data
-carries over. Attach the marker only after testing the installers on real
-machines:
+Git-checkout installs keep updating through Git until a release carries a valid
+`installer-migration.json` asset (`schema: 1`; an empty `{}` or malformed file
+fails closed and skips migration). Eligible installs are gated by `min_version`,
+`exclude_china_mirror`, and a local deterministic bucket (`0..99` persisted in
+`~/.suzent/migration-bucket`) compared against each platform's `rollout_percent`
+(start at `0`, or override locally with `SUZENT_MIGRATE_INSTALLER=0|1`). If
+downloading or verifying the installer fails, the updater logs a warning and
+falls back to an ordinary Git update; old launchers, `suzent` shims, and the old
+background service are only removed after the new app installs successfully
+(`~/.suzent` is shared, so data carries over). Attach the marker only after
+testing the installers on real machines:
 
 ```bash
-echo '{}' > installer-migration.json
+cat <<'EOF' > installer-migration.json
+{
+  "schema": 1,
+  "min_version": "0.18.0",
+  "exclude_china_mirror": true,
+  "platforms": {
+    "windows-x86_64": {"rollout_percent": 0},
+    "macos-aarch64": {"rollout_percent": 0},
+    "linux-x86_64": {"rollout_percent": 0}
+  }
+}
+EOF
 gh release upload vX.Y.Z installer-migration.json
 ```
 
-Removing the asset stops further moves. Each move is recorded in the old
-checkout's `.suzent/migrated-to-installer.json`.
+Removing the asset or setting `rollout_percent` back to `0` stops further moves.
+Each completed move is recorded in the old checkout's
+`.suzent/migrated-to-installer.json`.
 
 Once the release is published, the `publish-npm` job copies its files into four
 npm packages, `@suzent/desktop-win32-x64`, `desktop-darwin-arm64`,
