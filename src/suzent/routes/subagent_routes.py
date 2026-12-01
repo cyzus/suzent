@@ -44,8 +44,12 @@ def _task_to_dict(task: SubAgentTask) -> dict:
         "result_summary": task.result_summary,
         "error": task.error,
         "model_override": task.model_override,
-        "started_at": task.started_at.isoformat() if task.started_at else None,
-        "finished_at": task.finished_at.isoformat() if task.finished_at else None,
+        "started_at": task.started_at.astimezone().isoformat()
+        if task.started_at
+        else None,
+        "finished_at": task.finished_at.astimezone().isoformat()
+        if task.finished_at
+        else None,
     }
 
 

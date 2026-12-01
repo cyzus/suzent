@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowPathIcon, CommandLineIcon, StopIcon, XMarkIcon } from '@heroicons/react/24/outline';
+import { BackgroundTaskElapsed } from './BackgroundTaskElapsed';
 import { getApiBase } from '../../lib/api';
 import { useI18n } from '../../i18n';
 import { BackgroundTaskSummary, useBackgroundTasks } from '../../hooks/useBackgroundTasks';
@@ -114,6 +115,7 @@ function ShellCommandView({ taskId, onClose }: Props): React.ReactElement {
               </h2>
               <div className="flex flex-wrap items-center gap-2">
                 <SubAgentStatusBadge status={task.status} t={t} />
+                <BackgroundTaskElapsed task={task} />
                 {task.exit_code != null && (
                   <span>{t('backgroundTasks.exitCode', { code: task.exit_code })}</span>
                 )}

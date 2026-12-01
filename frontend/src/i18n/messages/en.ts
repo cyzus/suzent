@@ -809,6 +809,7 @@ export const en = {
     },
   },
   backgroundTasks: {
+    elapsed: 'Elapsed {duration}',
     commandId: 'Command ID',
     started: 'Started',
     finished: 'Finished',

@@ -772,6 +772,7 @@ export const zhCN = {
     },
   },
   backgroundTasks: {
+    elapsed: '耗时 {duration}',
     commandId: '命令 ID',
     started: '开始时间',
     finished: '结束时间',
