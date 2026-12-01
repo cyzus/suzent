@@ -248,7 +248,7 @@ pub fn run(args: &[String], repair: bool) -> i32 {
                 if let (Some(relaunch), Some(root)) =
                     (flag_value(args, "--relaunch"), flag_value(args, "--dir"))
                 {
-                    let _ = launch_app(&PathBuf::from(relaunch), Path::new(&root));
+                    let _ = launch_app(&PathBuf::from(relaunch), Some(Path::new(&root)));
                 }
             }
             1
@@ -342,7 +342,7 @@ pub(crate) fn run_inner(args: &[String], repair: bool) -> Result<(), String> {
         }
         result?;
         if let Some(relaunch) = flag_value(args, "--relaunch") {
-            launch_app(&PathBuf::from(relaunch), &root)?;
+            launch_app(&PathBuf::from(relaunch), Some(&root))?;
         }
         return Ok(());
     }
@@ -396,13 +396,16 @@ pub(crate) fn run_inner(args: &[String], repair: bool) -> Result<(), String> {
         ReleaseUpdateOutcome::Migrated(app) => {
             if flag_value(args, "--relaunch").is_some() || !args.iter().any(|arg| arg == "--silent")
             {
-                launch_app(&app, &paths.root)?;
+                // Do not set current_dir to the old checkout (`paths.root`):
+                // on Windows that holds a handle on `~/suzent` and prevents
+                // the user from deleting the old checkout until the app exits.
+                launch_app(&app, None)?;
             }
             println!("Suzent {target_tag} is installed at {}", app.display());
         }
         ReleaseUpdateOutcome::GitUpdated => {
             if let Some(relaunch) = flag_value(args, "--relaunch") {
-                launch_app(&PathBuf::from(relaunch), &paths.root)?;
+                launch_app(&PathBuf::from(relaunch), Some(&paths.root))?;
             }
             println!("Suzent is ready on {target_tag}");
         }
@@ -2628,9 +2631,33 @@ fn command_failure_detail(stdout: &[u8], stderr: &[u8]) -> Option<String> {
     Some(detail)
 }
 
-fn launch_app(executable: &Path, root: &Path) -> Result<(), String> {
-    background_command(executable)
-        .current_dir(root)
+/// Working directory for a newly installed standalone app: its own directory,
+/// else the user's home directory, else the system temp directory — never the
+/// old Git checkout that the user may delete right after migrating.
+fn migrated_launch_dir(executable: &Path, home: Option<&Path>) -> Option<PathBuf> {
+    if let Some(parent) = executable.parent().filter(|dir| dir.is_dir()) {
+        return Some(parent.to_path_buf());
+    }
+    if let Some(home) = home.filter(|dir| dir.is_dir()) {
+        return Some(home.to_path_buf());
+    }
+    let temp = std::env::temp_dir();
+    temp.is_dir().then_some(temp)
+}
+
+fn launch_app(executable: &Path, working_dir: Option<&Path>) -> Result<(), String> {
+    let mut command = background_command(executable);
+    let resolved = match working_dir {
+        Some(dir) => Some(dir.to_path_buf()),
+        None => {
+            let home = dirs::home_dir().or_else(|| Some(crate::dirs_home()));
+            migrated_launch_dir(executable, home.as_deref())
+        }
+    };
+    if let Some(dir) = resolved {
+        command.current_dir(dir);
+    }
+    command
         .spawn()
         .map_err(|error| format!("failed to relaunch Suzent: {error}"))?;
     Ok(())
@@ -3701,5 +3728,26 @@ mod tests {
         .expect("migration should succeed");
 
         assert_eq!(outcome, super::ReleaseUpdateOutcome::Migrated(installed));
+    }
+
+    #[test]
+    fn migrated_launch_dir_prefers_app_dir_then_home_and_never_uses_old_root() {
+        let temp = tempfile::tempdir().unwrap();
+        let app_dir = temp.path().join("Programs").join("SUZENT");
+        let home_dir = temp.path().join("home");
+        fs::create_dir_all(&app_dir).unwrap();
+        fs::create_dir_all(&home_dir).unwrap();
+
+        let installed = app_dir.join("SUZENT.exe");
+        assert_eq!(
+            super::migrated_launch_dir(&installed, Some(&home_dir)),
+            Some(app_dir)
+        );
+
+        let missing_parent_exe = temp.path().join("nonexistent").join("SUZENT.exe");
+        assert_eq!(
+            super::migrated_launch_dir(&missing_parent_exe, Some(&home_dir)),
+            Some(home_dir)
+        );
     }
 }

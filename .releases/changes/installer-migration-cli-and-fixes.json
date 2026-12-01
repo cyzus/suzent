@@ -1,0 +1,6 @@
+{
+  "products": {
+    "desktop": "patch"
+  },
+  "summary": "Fix Windows directory lock and service handoff during desktop migration, preserve Linux AppImage CLI and systemd service, write the shared desktop migration marker, and add `suzent migrate-to-desktop`."
+}

@@ -268,10 +268,135 @@ struct Migrated<'a> {
     migrated_at: u64,
 }
 
+/// Shared marker written to `<data_dir>/desktop/migrated-from-source.json`
+/// so the Electron app can show a first-run migration summary.
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+struct MigratedFromSource {
+    schema: u32,
+    old_root: String,
+    target_tag: String,
+    migrated_at: String,
+    warnings: Vec<String>,
+}
+
+/// Formats Unix epoch seconds as an RFC 3339 UTC timestamp (`YYYY-MM-DDTHH:MM:SSZ`).
+fn format_rfc3339_utc(epoch_secs: u64) -> String {
+    let days = (epoch_secs / 86_400) as i64;
+    let secs_of_day = epoch_secs % 86_400;
+    let hour = secs_of_day / 3_600;
+    let minute = (secs_of_day % 3_600) / 60;
+    let second = secs_of_day % 60;
+
+    // Howard Hinnant's civil-from-days algorithm (proleptic Gregorian calendar).
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = y + i64::from(month <= 2);
+
+    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z")
+}
+
+fn now_rfc3339_utc() -> String {
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    format_rfc3339_utc(secs)
+}
+
+fn shared_migration_marker_path(install_root: &Path) -> PathBuf {
+    crate::plugin_extras::resolved_data_dir(install_root)
+        .join("desktop")
+        .join("migrated-from-source.json")
+}
+
+fn read_status_warnings(paths: &UpdatePaths) -> Vec<String> {
+    fs::read(&paths.status)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<UpdateStatus>(&bytes).ok())
+        .map(|status| status.warnings)
+        .unwrap_or_default()
+}
+
+fn write_shared_migration_marker(
+    marker_path: &Path,
+    old_root: &Path,
+    tag: &str,
+    migrated_at: String,
+    warnings: Vec<String>,
+) -> Result<(), String> {
+    if let Some(parent) = marker_path.parent() {
+        fs::create_dir_all(parent).map_err(display_io(
+            "create shared desktop migration marker directory",
+        ))?;
+    }
+    let clean_root = crate::without_verbatim_prefix(old_root.to_path_buf());
+    write_json_atomic(
+        marker_path,
+        &MigratedFromSource {
+            schema: SUPPORTED_SCHEMA,
+            old_root: clean_root.display().to_string(),
+            target_tag: tag.to_string(),
+            migrated_at,
+            warnings,
+        },
+        "record the shared desktop migration marker",
+    )
+}
+
+/// Whether this platform's standalone installer exposes a stable on-disk
+/// `resources/runtime` directory capable of hosting the background service and
+/// CLI shim. Linux installs an AppImage whose runtime lives in a temporary FUSE
+/// mount on each launch, so nothing persistent can point into it.
+fn platform_installer_supports_service() -> bool {
+    cfg!(any(windows, target_os = "macos"))
+}
+
+fn app_resources_dir(app: &Path) -> Option<PathBuf> {
+    if cfg!(target_os = "macos") {
+        app.parent()
+            .and_then(Path::parent)
+            .map(|contents| contents.join("Resources"))
+    } else {
+        app.parent().map(|dir| dir.join("resources"))
+    }
+}
+
+pub(super) fn app_has_stable_runtime(app: &Path) -> bool {
+    app_resources_dir(app).is_some_and(|resources| resources.join("runtime").is_dir())
+}
+
+fn prefetch_service_block_reason(
+    platform_supports_service: bool,
+    service_installed: bool,
+) -> Option<&'static str> {
+    if !platform_supports_service && service_installed {
+        Some(
+            "Linux AppImage cannot host the systemd background service; install the .deb \
+            package from GitHub Releases for bundled service and CLI support, or run \
+            `suzent service uninstall` before migrating to AppImage.",
+        )
+    } else {
+        None
+    }
+}
+
 /// Downloads and checks the installer ahead of time, so the move itself
 /// only has to install. Failures here leave the existing install untouched so
 /// callers can fall back to an ordinary Git update.
 pub(super) fn prefetch(paths: &UpdatePaths, tag: &str) -> Result<PathBuf, String> {
+    if let Some(reason) = prefetch_service_block_reason(
+        platform_installer_supports_service(),
+        service_definition_exists(),
+    ) {
+        return Err(reason.into());
+    }
     let meta_bases = metadata_bases(tag);
     let download_bases = installer_bases(tag);
     let asset = installer_asset(tag);
@@ -319,9 +444,20 @@ trait MigrationOps {
     fn restart_service(&mut self) -> Result<(), String>;
     fn stop_processes(&mut self) -> Result<(), String>;
     fn install_app(&mut self, installer: &Path) -> Result<PathBuf, String>;
-    fn remove_old_launchers(&mut self, paths: &UpdatePaths) -> Result<(), String>;
+    fn app_has_stable_runtime(&self, app: &Path) -> bool;
+    fn remove_old_launchers(
+        &mut self,
+        paths: &UpdatePaths,
+        remove_shims: bool,
+    ) -> Result<(), String>;
     fn uninstall_old_service(&mut self) -> Result<(), String>;
+    /// Platform-specific fallback cleanup when `uninstall_old_service()` fails.
+    /// Returns `Ok(true)` if the old checkout's owned service definition was
+    /// removed directly, `Ok(false)` if no fallback applies, or `Err` if a
+    /// foreign installation owns the definition and must not be overwritten.
+    fn fallback_cleanup_old_service(&mut self) -> Result<bool, String>;
     fn install_new_service(&mut self, app: &Path) -> Result<(), String>;
+    fn shared_marker_path(&self) -> PathBuf;
 }
 
 struct SystemMigrationOps<'a> {
@@ -349,16 +485,32 @@ impl MigrationOps for SystemMigrationOps<'_> {
         install(installer)
     }
 
-    fn remove_old_launchers(&mut self, paths: &UpdatePaths) -> Result<(), String> {
-        remove_old_launchers(paths)
+    fn app_has_stable_runtime(&self, app: &Path) -> bool {
+        app_has_stable_runtime(app)
+    }
+
+    fn remove_old_launchers(
+        &mut self,
+        paths: &UpdatePaths,
+        remove_shims: bool,
+    ) -> Result<(), String> {
+        remove_old_launchers(paths, remove_shims)
     }
 
     fn uninstall_old_service(&mut self) -> Result<(), String> {
         run_service_command(self.root, "uninstall")
     }
 
+    fn fallback_cleanup_old_service(&mut self) -> Result<bool, String> {
+        cleanup_owned_windows_service(self.root)
+    }
+
     fn install_new_service(&mut self, app: &Path) -> Result<(), String> {
         install_service(app)
+    }
+
+    fn shared_marker_path(&self) -> PathBuf {
+        shared_migration_marker_path(self.root)
     }
 }
 
@@ -434,24 +586,69 @@ fn apply_with(
         }
     };
 
+    let has_stable_runtime = ops.app_has_stable_runtime(&app);
+
     write_status(paths, "cleanup", 80, "Removing the old launchers", tag)?;
-    if let Err(error) = ops.remove_old_launchers(paths) {
+    if let Err(error) = ops.remove_old_launchers(paths, has_stable_runtime) {
         push_status_warning(paths, format!("Old launchers not removed: {error}"))?;
+    }
+    if !has_stable_runtime {
+        push_status_warning(
+            paths,
+            "Kept existing ~/.local/bin/suzent CLI shim because AppImage installs do not expose a stable external CLI path; install the .deb package for a bundled CLI and background service."
+                .into(),
+        )?;
     }
 
     if service_was_installed {
         write_status(paths, "service", 90, "Moving the background service", tag)?;
-        if let Err(error) = ops.uninstall_old_service() {
+        if !has_stable_runtime {
             push_status_warning(
                 paths,
-                format!("Old background service not removed: {error}"),
+                "Kept your existing background service definition because this app format cannot host an external systemd service; install the .deb package for a bundled background service, or manage the existing service from your previous checkout."
+                    .into(),
             )?;
-        }
-        if let Err(error) = ops.install_new_service(&app) {
-            push_status_warning(
-                paths,
-                format!("Turn the background service on again in Settings: {error}"),
-            )?;
+        } else {
+            let mut can_install_new_service = true;
+            if let Err(error) = ops.uninstall_old_service() {
+                match ops.fallback_cleanup_old_service() {
+                    Ok(true) => {
+                        push_status_warning(
+                            paths,
+                            format!(
+                                "Old background service CLI uninstall failed ({error}); cleared the old checkout's service definition directly."
+                            ),
+                        )?;
+                    }
+                    Ok(false) => {
+                        push_status_warning(
+                            paths,
+                            format!("Old background service not removed: {error}"),
+                        )?;
+                    }
+                    Err(cleanup_err) => {
+                        can_install_new_service = false;
+                        push_status_warning(
+                            paths,
+                            format!("Old background service not removed ({error}; {cleanup_err})"),
+                        )?;
+                    }
+                }
+            }
+            if can_install_new_service {
+                if let Err(error) = ops.install_new_service(&app) {
+                    push_status_warning(
+                        paths,
+                        format!("Turn the background service on again in Settings: {error}"),
+                    )?;
+                }
+            } else {
+                push_status_warning(
+                    paths,
+                    "Skipped installing the new background service because the previous service definition could not be cleared safely. Remove the existing service first, then turn it on in Settings."
+                        .into(),
+                )?;
+            }
         }
     }
 
@@ -464,6 +661,20 @@ fn apply_with(
         },
         "record the move to the standard installer",
     )?;
+    let warnings = read_status_warnings(paths);
+    let shared_marker = ops.shared_marker_path();
+    if let Err(error) = write_shared_migration_marker(
+        &shared_marker,
+        &paths.root,
+        tag,
+        now_rfc3339_utc(),
+        warnings,
+    ) {
+        push_status_warning(
+            paths,
+            format!("Desktop first-run migration marker not written: {error}"),
+        )?;
+    }
     let _ = fs::remove_file(installer);
     write_status(
         paths,
@@ -492,7 +703,7 @@ fn file_sha256(path: &Path) -> Result<String, String> {
     Ok(format!("{:x}", hasher.finalize()))
 }
 
-fn remove_old_launchers(paths: &UpdatePaths) -> Result<(), String> {
+fn remove_old_launchers(paths: &UpdatePaths, remove_shims: bool) -> Result<(), String> {
     let python = service_python(&paths.root);
     if python.exists() {
         if let Err(error) = run_checked(
@@ -507,13 +718,188 @@ fn remove_old_launchers(paths: &UpdatePaths) -> Result<(), String> {
     if let Err(error) = remove_windows_shortcuts(&paths.root) {
         push_status_warning(paths, format!("Old shortcuts not removed: {error}"))?;
     }
-    if let Some(home) = dirs::home_dir().or_else(home_dir) {
-        let bin = home.join(".local").join("bin");
-        if let Err(error) = remove_old_shims_in(&bin, &paths.root) {
-            push_status_warning(paths, format!("Old suzent command not removed: {error}"))?;
+    if remove_shims {
+        if let Some(home) = dirs::home_dir().or_else(home_dir) {
+            let bin = home.join(".local").join("bin");
+            if let Err(error) = remove_old_shims_in(&bin, &paths.root) {
+                push_status_warning(paths, format!("Old suzent command not removed: {error}"))?;
+            }
         }
     }
     Ok(())
+}
+
+fn normalized_windows_path(path: &Path) -> String {
+    let clean = crate::without_verbatim_prefix(path.to_path_buf());
+    clean
+        .to_string_lossy()
+        .replace('/', "\\")
+        .trim_end_matches('\\')
+        .to_ascii_lowercase()
+}
+
+fn parse_python_string_literal(raw: &str) -> Option<String> {
+    let bytes = raw.as_bytes();
+    if bytes.len() < 2 {
+        return None;
+    }
+    let quote = bytes[0];
+    if quote != b'\'' && quote != b'"' {
+        return None;
+    }
+    if *bytes.last()? != quote {
+        return None;
+    }
+    let mut out = String::new();
+    let mut chars = raw[1..raw.len() - 1].chars();
+    while let Some(ch) = chars.next() {
+        if ch == '\\' {
+            match chars.next()? {
+                '\\' => out.push('\\'),
+                '\'' => out.push('\''),
+                '"' => out.push('"'),
+                other => {
+                    out.push('\\');
+                    out.push(other);
+                }
+            }
+        } else {
+            out.push(ch);
+        }
+    }
+    Some(out)
+}
+
+/// Checks whether a Windows `service-supervisor.pyw` definition file belongs to
+/// `root` (its `PYTHON = ...` assignment points at `root\.venv\Scripts\python.exe`).
+#[allow(dead_code)]
+fn windows_supervisor_owned_by_checkout(contents: &str, root: &Path) -> bool {
+    let expected = normalized_windows_path(&root.join(".venv").join("Scripts").join("python.exe"));
+    contents.lines().any(|line| {
+        let Some(rhs) = line.trim().strip_prefix("PYTHON") else {
+            return false;
+        };
+        let Some(rhs) = rhs.trim_start().strip_prefix('=') else {
+            return false;
+        };
+        let Some(value) = parse_python_string_literal(rhs.trim()) else {
+            return false;
+        };
+        normalized_windows_path(Path::new(&value)) == expected
+    })
+}
+
+#[allow(dead_code)]
+fn windows_autostart_owned_by_checkout(
+    registered: &str,
+    root: &Path,
+    supervisor_owned: bool,
+) -> bool {
+    let lower = registered.replace('/', "\\").to_ascii_lowercase();
+    let pythonw = normalized_windows_path(&root.join(".venv").join("Scripts").join("pythonw.exe"));
+    if lower.contains(&pythonw) {
+        return true;
+    }
+    supervisor_owned
+        && (lower.contains("service-supervisor.pyw")
+            || lower.contains("service-launcher.pyw")
+            || lower.contains("service-supervisor.cmd"))
+}
+
+/// Fallback Windows service cleanup when the old checkout's `service uninstall`
+/// fails: clears `service-supervisor.pyw` and `HKCU\...\Run\Suzent Service` ONLY
+/// after verifying they belong to `root`, so `WindowsServiceManager.assert_definition_owned()`
+/// does not block the new bundled app from installing its service. Foreign
+/// installations are left untouched.
+#[allow(dead_code)]
+fn cleanup_owned_windows_service_with<FRead, FDelete>(
+    root: &Path,
+    runtime_dir: &Path,
+    read_autostart: FRead,
+    delete_autostart: FDelete,
+) -> Result<bool, String>
+where
+    FRead: FnOnce() -> Option<String>,
+    FDelete: FnOnce() -> Result<(), String>,
+{
+    let supervisor_path = runtime_dir.join("service-supervisor.pyw");
+    let supervisor_exists = supervisor_path.exists();
+    let supervisor_owned = if supervisor_exists {
+        let contents = fs::read_to_string(&supervisor_path)
+            .map_err(display_io("read Windows service definition"))?;
+        windows_supervisor_owned_by_checkout(&contents, root)
+    } else {
+        false
+    };
+
+    let registered = read_autostart();
+    if !supervisor_exists && registered.is_none() {
+        return Ok(true);
+    }
+    if supervisor_exists && !supervisor_owned {
+        return Err(
+            "registered Windows service belongs to another installation; leaving it untouched"
+                .into(),
+        );
+    }
+    if let Some(ref value) = registered {
+        if !windows_autostart_owned_by_checkout(value, root, supervisor_owned) {
+            return Err(
+                "registered Windows autostart entry belongs to another installation; leaving it untouched"
+                    .into(),
+            );
+        }
+        delete_autostart()?;
+    }
+    for name in [
+        "service-supervisor.pyw",
+        "service-supervisor.cmd",
+        "service-launcher.pyw",
+        "service-stop.request",
+    ] {
+        let path = runtime_dir.join(name);
+        if let Err(error) = fs::remove_file(&path) {
+            if error.kind() != io::ErrorKind::NotFound {
+                return Err(format!("failed to remove {}: {error}", path.display()));
+            }
+        }
+    }
+    Ok(true)
+}
+
+#[cfg(windows)]
+fn cleanup_owned_windows_service(root: &Path) -> Result<bool, String> {
+    use winreg::enums::{HKEY_CURRENT_USER, KEY_SET_VALUE};
+    use winreg::RegKey;
+
+    const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+    const RUN_VALUE: &str = "Suzent Service";
+
+    let runtime_dir = crate::plugin_extras::resolved_data_dir(root).join("runtime");
+    cleanup_owned_windows_service_with(
+        root,
+        &runtime_dir,
+        || {
+            RegKey::predef(HKEY_CURRENT_USER)
+                .open_subkey(RUN_KEY)
+                .and_then(|key| key.get_value::<String, _>(RUN_VALUE))
+                .ok()
+        },
+        || match RegKey::predef(HKEY_CURRENT_USER).open_subkey_with_flags(RUN_KEY, KEY_SET_VALUE) {
+            Ok(key) => match key.delete_value(RUN_VALUE) {
+                Ok(()) => Ok(()),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+                Err(error) => Err(format!("failed to remove Windows autostart entry: {error}")),
+            },
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(format!("failed to open Windows autostart key: {error}")),
+        },
+    )
+}
+
+#[cfg(not(windows))]
+fn cleanup_owned_windows_service(_root: &Path) -> Result<bool, String> {
+    Ok(false)
 }
 
 fn remove_old_shims_in(bin_dir: &Path, root: &Path) -> Result<(), String> {
@@ -734,14 +1120,7 @@ fn install(installer: &Path) -> Result<PathBuf, String> {
 
 /// Runs `suzent service install` from the new app's bundled runtime.
 fn install_service(app: &Path) -> Result<(), String> {
-    let resources = if cfg!(target_os = "macos") {
-        app.parent()
-            .and_then(Path::parent)
-            .map(|contents| contents.join("Resources"))
-    } else {
-        app.parent().map(|dir| dir.join("resources"))
-    };
-    let resources = resources.ok_or("could not find the app's resources")?;
+    let resources = app_resources_dir(app).ok_or("could not find the app's resources")?;
     if !resources.join("runtime").is_dir() {
         // An AppImage keeps its runtime inside the image; the app offers the
         // service again in Settings.
@@ -756,6 +1135,8 @@ fn install_service(app: &Path) -> Result<(), String> {
             .join("bin")
             .join("python3")
     };
+    let home = dirs::home_dir().or_else(home_dir);
+    let service_cwd = super::migrated_launch_dir(app, home.as_deref());
     let cli = |args: &[&str]| {
         let mut command = background_command(&python);
         command
@@ -763,6 +1144,11 @@ fn install_service(app: &Path) -> Result<(), String> {
             .args(args)
             .env("PYTHONNOUSERSITE", "1")
             .env("PYTHONDONTWRITEBYTECODE", "1");
+        // Never let the newly installed service inherit the updater's cwd
+        // (the old ~/suzent checkout), or Windows keeps the old dir locked.
+        if let Some(ref dir) = service_cwd {
+            command.current_dir(dir);
+        }
         command
     };
     run_checked(&mut cli(&["install"]), "install the background service")?;
@@ -1000,9 +1386,33 @@ mod tests {
 
     struct MockMigrationOps {
         service_installed: bool,
+        stable_runtime: bool,
         install_result: Result<PathBuf, String>,
+        uninstall_result: Result<(), String>,
+        fallback_cleanup_result: Result<bool, String>,
         bin_dir: PathBuf,
+        shared_marker: PathBuf,
         events: Vec<&'static str>,
+    }
+
+    impl MockMigrationOps {
+        fn new(
+            service_installed: bool,
+            install_result: Result<PathBuf, String>,
+            bin_dir: PathBuf,
+            shared_marker: PathBuf,
+        ) -> Self {
+            Self {
+                service_installed,
+                stable_runtime: true,
+                install_result,
+                uninstall_result: Ok(()),
+                fallback_cleanup_result: Ok(false),
+                bin_dir,
+                shared_marker,
+                events: Vec::new(),
+            }
+        }
     }
 
     impl MigrationOps for MockMigrationOps {
@@ -1030,19 +1440,39 @@ mod tests {
             self.install_result.clone()
         }
 
-        fn remove_old_launchers(&mut self, paths: &UpdatePaths) -> Result<(), String> {
+        fn app_has_stable_runtime(&self, _app: &Path) -> bool {
+            self.stable_runtime
+        }
+
+        fn remove_old_launchers(
+            &mut self,
+            paths: &UpdatePaths,
+            remove_shims: bool,
+        ) -> Result<(), String> {
             self.events.push("remove_old_launchers");
-            remove_old_shims_in(&self.bin_dir, &paths.root)
+            if remove_shims {
+                remove_old_shims_in(&self.bin_dir, &paths.root)?;
+            }
+            Ok(())
         }
 
         fn uninstall_old_service(&mut self) -> Result<(), String> {
             self.events.push("uninstall_old_service");
-            Ok(())
+            self.uninstall_result.clone()
+        }
+
+        fn fallback_cleanup_old_service(&mut self) -> Result<bool, String> {
+            self.events.push("fallback_cleanup_old_service");
+            self.fallback_cleanup_result.clone()
         }
 
         fn install_new_service(&mut self, _app: &Path) -> Result<(), String> {
             self.events.push("install_new_service");
             Ok(())
+        }
+
+        fn shared_marker_path(&self) -> PathBuf {
+            self.shared_marker.clone()
         }
     }
 
@@ -1051,6 +1481,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("checkout");
         let bin_dir = dir.path().join("local-bin");
+        let shared_marker = dir
+            .path()
+            .join("data")
+            .join("desktop")
+            .join("migrated-from-source.json");
         fs::create_dir_all(&root).unwrap();
         fs::create_dir_all(&bin_dir).unwrap();
 
@@ -1070,12 +1505,12 @@ mod tests {
         let installer = paths.staging_dir.join("Suzent-0.29.0.exe");
         fs::write(&installer, b"installer").unwrap();
 
-        let mut ops = MockMigrationOps {
-            service_installed: true,
-            install_result: Err("installer exited with code 2".into()),
-            bin_dir: bin_dir.clone(),
-            events: Vec::new(),
-        };
+        let mut ops = MockMigrationOps::new(
+            true,
+            Err("installer exited with code 2".into()),
+            bin_dir.clone(),
+            shared_marker.clone(),
+        );
 
         let error = apply_with(&paths, "v0.29.0", &installer, &mut ops).unwrap_err();
         assert_eq!(
@@ -1093,6 +1528,7 @@ mod tests {
         );
         assert!(installer.is_file(), "staged installer stays for retry");
         assert!(!paths.state_dir.join("migrated-to-installer.json").exists());
+        assert!(!shared_marker.exists());
         assert!(error.contains("installer exited with code 2"));
         assert!(error.contains("uv run suzent shortcuts"));
         assert!(error.contains("releases/tag/v0.29.0"));
@@ -1103,6 +1539,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("checkout");
         let bin_dir = dir.path().join("local-bin");
+        let shared_marker = dir
+            .path()
+            .join("data")
+            .join("desktop")
+            .join("migrated-from-source.json");
         fs::create_dir_all(&root).unwrap();
         fs::create_dir_all(&bin_dir).unwrap();
 
@@ -1123,12 +1564,12 @@ mod tests {
         fs::write(&installer, b"installer").unwrap();
         let installed_app = dir.path().join("Programs").join("SUZENT.exe");
 
-        let mut ops = MockMigrationOps {
-            service_installed: true,
-            install_result: Ok(installed_app.clone()),
-            bin_dir: bin_dir.clone(),
-            events: Vec::new(),
-        };
+        let mut ops = MockMigrationOps::new(
+            true,
+            Ok(installed_app.clone()),
+            bin_dir.clone(),
+            shared_marker.clone(),
+        );
 
         let app = apply_with(&paths, "v0.29.0", &installer, &mut ops).unwrap();
         assert_eq!(app, installed_app);
@@ -1148,7 +1589,270 @@ mod tests {
             "old checkout shim is removed after install succeeds"
         );
         assert!(paths.state_dir.join("migrated-to-installer.json").is_file());
+        assert!(shared_marker.is_file());
+        let shared: MigratedFromSource =
+            serde_json::from_slice(&fs::read(&shared_marker).unwrap()).unwrap();
+        assert_eq!(shared.schema, 1);
+        assert_eq!(shared.old_root, root.display().to_string());
+        assert_eq!(shared.target_tag, "v0.29.0");
+        assert!(shared.migrated_at.ends_with('Z'));
+        assert!(shared.migrated_at.contains('T'));
+        assert!(shared.warnings.is_empty());
         assert!(!installer.exists());
+    }
+
+    #[test]
+    fn format_rfc3339_utc_formats_known_timestamps() {
+        assert_eq!(format_rfc3339_utc(0), "1970-01-01T00:00:00Z");
+        assert_eq!(format_rfc3339_utc(951_782_400), "2000-02-29T00:00:00Z");
+        assert_eq!(format_rfc3339_utc(1_709_251_199), "2024-02-29T23:59:59Z");
+        assert_eq!(format_rfc3339_utc(1_796_083_200), "2026-12-01T00:00:00Z");
+    }
+
+    #[test]
+    fn prefetch_blocks_unsupported_service_platform_when_service_is_installed() {
+        assert!(prefetch_service_block_reason(true, true).is_none());
+        assert!(prefetch_service_block_reason(true, false).is_none());
+        assert!(prefetch_service_block_reason(false, false).is_none());
+        let reason = prefetch_service_block_reason(false, true).unwrap();
+        assert!(reason.contains("AppImage"));
+        assert!(reason.contains(".deb"));
+    }
+
+    #[test]
+    fn linux_appimage_without_stable_runtime_preserves_cli_shim_and_service_unit() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("checkout");
+        let bin_dir = dir.path().join("local-bin");
+        let shared_marker = dir
+            .path()
+            .join("data")
+            .join("desktop")
+            .join("migrated-from-source.json");
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(&bin_dir).unwrap();
+
+        let shim = bin_dir.join("suzent");
+        fs::write(
+            &shim,
+            format!(
+                "#!/bin/sh\ncd \"{}\"\nexec uv run suzent \"$@\"\n",
+                root.display()
+            ),
+        )
+        .unwrap();
+
+        let paths = UpdatePaths::new(root.clone(), "v0.29.1");
+        fs::create_dir_all(&paths.state_dir).unwrap();
+        fs::create_dir_all(&paths.staging_dir).unwrap();
+        let installer = paths
+            .staging_dir
+            .join("Suzent-0.29.1-linux-x86_64.AppImage");
+        fs::write(&installer, b"appimage").unwrap();
+        let installed_app = dir.path().join("Applications").join("Suzent.AppImage");
+
+        let mut ops = MockMigrationOps::new(
+            true,
+            Ok(installed_app.clone()),
+            bin_dir.clone(),
+            shared_marker.clone(),
+        );
+        ops.stable_runtime = false;
+
+        let app = apply_with(&paths, "v0.29.1", &installer, &mut ops).unwrap();
+        assert_eq!(app, installed_app);
+        assert_eq!(
+            ops.events,
+            vec![
+                "stop_service",
+                "stop_processes",
+                "install_app",
+                "remove_old_launchers",
+            ]
+        );
+        assert!(
+            shim.is_file(),
+            "AppImage migration must not delete the existing CLI shim"
+        );
+        let shared: MigratedFromSource =
+            serde_json::from_slice(&fs::read(&shared_marker).unwrap()).unwrap();
+        assert_eq!(shared.schema, 1);
+        assert_eq!(shared.target_tag, "v0.29.1");
+        assert!(shared
+            .warnings
+            .iter()
+            .any(|w| w.contains("CLI shim") && w.contains(".deb")));
+        assert!(shared
+            .warnings
+            .iter()
+            .any(|w| w.contains("background service") && w.contains(".deb")));
+    }
+
+    #[test]
+    fn windows_service_fallback_cleanup_clears_owned_checkout_and_allows_new_service_install() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("suzent");
+        let runtime_dir = dir.path().join("data").join("runtime");
+        fs::create_dir_all(&runtime_dir).unwrap();
+
+        let old_python = root.join(".venv").join("Scripts").join("python.exe");
+        let old_pythonw = root.join(".venv").join("Scripts").join("pythonw.exe");
+        let supervisor = runtime_dir.join("service-supervisor.pyw");
+        fs::write(
+            &supervisor,
+            format!(
+                "import subprocess\nPYTHON = '{}'\n",
+                old_python.display().to_string().replace('\\', "\\\\")
+            ),
+        )
+        .unwrap();
+        let legacy_cmd = runtime_dir.join("service-supervisor.cmd");
+        fs::write(&legacy_cmd, "@echo off\n").unwrap();
+
+        let autostart = format!("\"{}\" \"{}\"", old_pythonw.display(), supervisor.display());
+        let mut deleted = false;
+        let cleared = cleanup_owned_windows_service_with(
+            &root,
+            &runtime_dir,
+            || Some(autostart.clone()),
+            || {
+                deleted = true;
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert!(cleared);
+        assert!(deleted);
+        assert!(!supervisor.exists());
+        assert!(!legacy_cmd.exists());
+
+        // End-to-end in apply_with: uninstall fails, fallback clears owned service,
+        // and install_new_service proceeds cleanly.
+        let paths = UpdatePaths::new(root.clone(), "v0.29.1");
+        fs::create_dir_all(&paths.state_dir).unwrap();
+        fs::create_dir_all(&paths.staging_dir).unwrap();
+        let installer = paths.staging_dir.join("Suzent-0.29.1-win-x64.exe");
+        fs::write(&installer, b"installer").unwrap();
+        let installed_app = dir.path().join("Programs").join("SUZENT.exe");
+        let shared_marker = dir
+            .path()
+            .join("data")
+            .join("desktop")
+            .join("migrated-from-source.json");
+
+        let mut ops = MockMigrationOps::new(
+            true,
+            Ok(installed_app.clone()),
+            dir.path().join("bin"),
+            shared_marker.clone(),
+        );
+        ops.uninstall_result = Err("old venv python missing".into());
+        ops.fallback_cleanup_result = Ok(true);
+
+        apply_with(&paths, "v0.29.1", &installer, &mut ops).unwrap();
+        assert_eq!(
+            ops.events,
+            vec![
+                "stop_service",
+                "stop_processes",
+                "install_app",
+                "remove_old_launchers",
+                "uninstall_old_service",
+                "fallback_cleanup_old_service",
+                "install_new_service",
+            ]
+        );
+        let shared: MigratedFromSource =
+            serde_json::from_slice(&fs::read(&shared_marker).unwrap()).unwrap();
+        assert!(shared
+            .warnings
+            .iter()
+            .any(|w| w.contains("cleared the old checkout's service definition directly")));
+    }
+
+    #[test]
+    fn windows_service_fallback_cleanup_refuses_foreign_installation() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("suzent");
+        let other = dir.path().join("other-suzent");
+        let runtime_dir = dir.path().join("data").join("runtime");
+        fs::create_dir_all(&runtime_dir).unwrap();
+
+        let other_python = other.join(".venv").join("Scripts").join("python.exe");
+        let other_pythonw = other.join(".venv").join("Scripts").join("pythonw.exe");
+        let supervisor = runtime_dir.join("service-supervisor.pyw");
+        fs::write(
+            &supervisor,
+            format!(
+                "PYTHON = '{}'\n",
+                other_python.display().to_string().replace('\\', "\\\\")
+            ),
+        )
+        .unwrap();
+
+        let autostart = format!(
+            "\"{}\" \"{}\"",
+            other_pythonw.display(),
+            supervisor.display()
+        );
+        let mut deleted = false;
+        let err = cleanup_owned_windows_service_with(
+            &root,
+            &runtime_dir,
+            || Some(autostart.clone()),
+            || {
+                deleted = true;
+                Ok(())
+            },
+        )
+        .unwrap_err();
+        assert!(err.contains("another installation"));
+        assert!(!deleted);
+        assert!(
+            supervisor.is_file(),
+            "foreign supervisor file must remain untouched"
+        );
+
+        // In apply_with: when fallback reports a foreign service, install_new_service is skipped.
+        let paths = UpdatePaths::new(root.clone(), "v0.29.1");
+        fs::create_dir_all(&paths.state_dir).unwrap();
+        fs::create_dir_all(&paths.staging_dir).unwrap();
+        let installer = paths.staging_dir.join("Suzent-0.29.1-win-x64.exe");
+        fs::write(&installer, b"installer").unwrap();
+        let installed_app = dir.path().join("Programs").join("SUZENT.exe");
+        let shared_marker = dir
+            .path()
+            .join("data")
+            .join("desktop")
+            .join("migrated-from-source.json");
+
+        let mut ops = MockMigrationOps::new(
+            true,
+            Ok(installed_app),
+            dir.path().join("bin"),
+            shared_marker.clone(),
+        );
+        ops.uninstall_result = Err("belongs to another installation".into());
+        ops.fallback_cleanup_result = Err(err);
+
+        apply_with(&paths, "v0.29.1", &installer, &mut ops).unwrap();
+        assert_eq!(
+            ops.events,
+            vec![
+                "stop_service",
+                "stop_processes",
+                "install_app",
+                "remove_old_launchers",
+                "uninstall_old_service",
+                "fallback_cleanup_old_service",
+            ]
+        );
+        let shared: MigratedFromSource =
+            serde_json::from_slice(&fs::read(&shared_marker).unwrap()).unwrap();
+        assert!(shared
+            .warnings
+            .iter()
+            .any(|w| w.contains("Skipped installing the new background service")));
     }
 
     #[test]
