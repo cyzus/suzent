@@ -7,7 +7,7 @@ extracted facts to them, and LanceDB is a search index derived from them.
 
 Two places, split by whether a file may leave this computer:
 - The notebook vault (``/mnt/notebook``) holds everything durable: the pages,
-  the shared ``.state`` files, and in ``Suzent/`` what the agent reads every
+  the shared ``.state`` files, and in ``sovereign-brain/`` what the agent reads every
   turn: ``MEMORY.md`` (a map of the pages, see memory_map.py), ``persona.md``
   and ``user.md``. It may sit in a folder a sync service keeps in step across
   the user's computers. Each computer also has its own vault folder,
@@ -99,7 +99,9 @@ class MarkdownMemoryStore:
     _NAV_FILES = {"schema.md", "index.md", "log.md", "SCHEMA.md", "INDEX.md", "LOG.md"}
     # What the agent carries on every turn, in one visible folder of the vault so the
     # root stays the user's notebook. Indexed and injected on their own.
-    CORE_DIR = "Suzent"
+    CORE_DIR = "sovereign-brain"
+    # Name of the core folder before it was renamed; moved on start.
+    LEGACY_CORE_DIR = "Suzent"
     CORE_FILES = {"MEMORY.md", "persona.md", "user.md"}
 
     def list_notebook_pages(self) -> List[Path]:
@@ -156,7 +158,10 @@ class MarkdownMemoryStore:
 
     async def write_watermark_entry(self, run_date: str, watermark: str) -> None:
         """Advance this computer's watermark and record the run in log.md."""
-        self._update_dream_state(watermark=watermark)
+        self._update_dream_state(
+            watermark=watermark,
+            tidied_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        )
         await self.append_notebook_log(
             f"\n## [{run_date}] ingest | daily logs  watermark={watermark}"
         )

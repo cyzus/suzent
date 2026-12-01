@@ -13,7 +13,7 @@ behaves from the outside, [Memory internals](./memory-internals.md) for the clas
 | tier | location | job | who writes it |
 | --- | --- | --- | --- |
 | Capture buffer | `<vault>/.state/devices/<computer>/logs/YYYY-MM-DD.md` (written only by that computer) | Lossless and fast. Never reasoned over at write time. | write path, append only |
-| Knowledge base | `~/.suzent/notebook/**/*.md`, including `Suzent/MEMORY.md`, `Suzent/user.md`, `Suzent/persona.md` | Consolidated claims with provenance and lifecycle. May be shared by several computers. | the dream, via file tools |
+| Knowledge base | `~/.suzent/notebook/**/*.md`, including `sovereign-brain/MEMORY.md`, `sovereign-brain/user.md`, `sovereign-brain/persona.md` | Consolidated claims with provenance and lifecycle. May be shared by several computers. | the dream, via file tools |
 | Search index | `~/.suzent/memory` (LanceDB) | Derived. Rebuilt per file, never authored. | the indexer, exclusively |
 
 The direction of travel is one-way: logs feed the vault, both feed the index, and the

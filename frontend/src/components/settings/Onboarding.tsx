@@ -4,6 +4,7 @@ import { useChatStore } from '../../hooks/useChatStore';
 import { isImeComposing } from '../../lib/ime';
 import { BrutalButton } from '../BrutalButton';
 import { BrutalSelect } from '../BrutalSelect';
+import { NotebookJoinPrompt } from './NotebookSection';
 import { ProviderIcon, ProvidersTab, baseUrlField, regionName } from './ProvidersTab';
 
 import {
@@ -545,6 +546,9 @@ export function Onboarding({
             <p className="text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
               {t('onboarding.rolesAuto')}
             </p>
+          </div>
+          <div className="mt-4">
+            <NotebookJoinPrompt />
           </div>
           <div className="mt-8 flex flex-wrap justify-between gap-3 border-t border-neutral-200 pt-5 dark:border-zinc-700">
             <BrutalButton surface="flat" onClick={() => setScreen('pick')}>

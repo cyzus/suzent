@@ -649,7 +649,9 @@ class HandoffRouter:
             return cfg, runtime
 
         chat_config, effective_runtime = await asyncio.to_thread(_load_chat_config)
-        config_override = build_agent_config(chat_config, require_social_tool=False)
+        config_override = build_agent_config(
+            chat_config, require_social_tool=False, from_client=True
+        )
 
         # The same path as /chat/send: the user row is written up front through
         # the revision-safe helper, and the turn streams on the background bus,

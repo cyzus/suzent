@@ -153,7 +153,7 @@ async def get_memory_file(request: Request) -> JSONResponse:
     try:
         from suzent.memory.lifecycle import resolve_notebook_dir
 
-        memory_path = Path(resolve_notebook_dir()) / "Suzent" / "MEMORY.md"
+        memory_path = Path(resolve_notebook_dir()) / "sovereign-brain" / "MEMORY.md"
 
         if not memory_path.exists():
             return JSONResponse({"error": "MEMORY.md not found"}, status_code=404)
