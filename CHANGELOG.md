@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.29.1] - 2026-12-01
+
+<!-- highlights -->
+### Highlights
+
+- **Safer migration for existing Git-checkout installs.** Installer migration now uses a fail-closed staged rollout schema (`installer-migration.json`), falls back cleanly to normal Git updates if downloading or verifying the installer fails, and removes old shortcuts, CLI shims, and background services only after the new installer succeeds — restarting the previous service (and restoring `SUZENT.app.bak` on macOS) if installation fails.
+- **Unblocked desktop release builds.** Legacy Tauri build steps now run with `--no-bundle` where only raw executables are shipped, eliminating NSIS hash-mismatch stalls during Windows releases, and desktop icons and version sources are decoupled from `src-tauri/`.
+- **Intel Mac builds retired.** Desktop releases and npm mirror packages now target three platforms — Windows x64, macOS Apple Silicon (`arm64`), and Linux x64 — as upstream dependencies no longer publish `macosx_x86_64` wheels. Website download links and getting-started docs now point to the Electron installers.
+
+**中文版：**
+
+- **老用户迁移更安全。** Git 检出安装迁移至标准安装包改用 fail-closed 灰度配置（`installer-migration.json`）；安装包下载或校验失败时自动回退至常规 Git 更新，不再阻断自动更新；旧快捷方式、CLI 入口与后台服务改在**新版本安装成功后**才清理，安装失败会保留旧入口并重启原后台服务（macOS 同步恢复 `SUZENT.app.bak`）。
+- **发版流水线不再因 Tauri NSIS 卡死。** 仅需裸二进制的旧 Tauri 构建步骤改为 `--no-bundle`，避免 Windows 发版因 NSIS 哈希校验失败而卡死，同时将桌面图标与版本号主源从 `src-tauri/` 解耦。
+- **Intel Mac 平台下线。** 由于上游依赖不再提供 `macosx_x86_64` 预编译包，桌面发版与 npm 国内镜像包正式收敛为 Windows x64、macOS Apple Silicon（`arm64`）、Linux x64 三个平台；官网下载入口与入门文档已切换为 Electron 安装包。
+<!-- /highlights -->
+
+### Release notes
+- Add staged rollout gating, download-failure fallback to Git updates, and post-install cleanup ordering to Git-checkout installer migrations.
+
 ## [v0.29.0] - 2026-12-01
 
 <!-- highlights -->
