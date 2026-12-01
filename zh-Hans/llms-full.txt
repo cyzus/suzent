@@ -12795,8 +12795,11 @@ gh release upload vX.Y.Z installer-migration.json
 ```
 
 Removing the asset or setting `rollout_percent` back to `0` stops further moves.
-Each completed move is recorded in the old checkout's
-`.suzent/migrated-to-installer.json`.
+Git-checkout users can also trigger migration explicitly with
+`suzent migrate-to-desktop` (`--yes`, `--version <tag>`). Each completed move is
+recorded in both `<old_root>/.suzent/migrated-to-installer.json` and the shared
+`<data_dir>/desktop/migrated-from-source.json` marker for the desktop app's
+first-run notice.
 
 Once the release is published, the `publish-npm` job copies its files into three
 npm packages, `@suzent/desktop-win32-x64`, `desktop-darwin-arm64`
