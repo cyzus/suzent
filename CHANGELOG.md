@@ -5,6 +5,36 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.29.2] - 2026-12-01
+
+<!-- highlights -->
+### Highlights
+
+- **Cross-device memory inside your synced notebook.** Durable memory now lives entirely inside your notebook folder — with the memory map and profile under `Suzent/` and each computer's daily logs in its own hidden folder — so you can share it across machines via OneDrive, iCloud, Dropbox, or Syncthing. Suzent automatically merges sync conflict copies, and GitHub sync now carries the notebook as well.
+- **Cloudflare R2 mirror for faster downloads and updates in China.** Electron desktop installers, blockmaps, and updater feeds are now mirrored to `dl.suzent.com` with built-in China download and auto-update fallback.
+- **Smoother desktop migration with first-launch confirmation.** Added the `suzent migrate-to-desktop` command, a dismissible first-launch notice in the Electron app showing the old Git checkout path and any follow-up warnings, and fixes for Windows directory locks, Windows/Linux service handoffs, and Linux AppImage CLI/systemd preservation.
+- **Everyday desktop polish.** Right-click image previews or thumbnails to copy, save, or open full size; the preview close button now sits clear of the Windows title bar; the macOS icon matches Apple's Dock/Finder grid; running conversations keep their sidebar order while streaming; and background shell tasks show live elapsed time and return you to where you opened them.
+
+**中文版：**
+
+- **持久记忆全量迁入可云同步 Notebook。** 记忆索引与个人画像统一存放在 Notebook 的 `Suzent/` 目录下，各设备每日日志独立写入各自隐藏目录，可直接放在 OneDrive、iCloud、Dropbox 或 Syncthing 中跨电脑同步；Suzent 会自动合并同步冲突副本，GitHub 同步也已纳入 Notebook。
+- **Cloudflare R2 国内镜像与自动更新回退。** Electron 桌面安装包、blockmap 与自动更新源新增镜像至 Cloudflare R2（`dl.suzent.com`），内置国内网络下载与自动更新回退。
+- **更稳妥的桌面迁移体验与首启提示。** 新增 `suzent migrate-to-desktop` 命令；从 Git 源码安装迁移后，Electron 桌面端首次启动会展示可关闭的迁移提示（附原目录路径与后续提醒）；同步修复 Windows 目录占用锁、Windows/Linux 后台服务交接以及 Linux AppImage CLI 与 systemd 服务保留等实坑。
+- **多项日常体验修复。** 图片预览与缩略图支持右键复制/保存原图或全尺寸打开，预览关闭按钮移至 Windows 标题栏下方防误触；macOS 图标尺寸对齐系统 Dock/Finder 网格；运行中对话在流式输出时保持侧边栏位置稳定；后台任务新增实时耗时显示，关闭详情时回到原入口视图。
+<!-- /highlights -->
+
+### Release notes
+- Show live elapsed time for background tasks and their final duration when finished.
+- Closing shell task details restores the sidebar overview or the full task list according to where the task was opened.
+- Show a dismissible first-launch notice in the Electron desktop app after migrating from a Git source install, with the old folder path and any follow-up warnings.
+- Right-click a preview or thumbnail to copy or save the original image, or open a thumbnail at full size.
+- The image preview close button now sits below the Windows title bar to prevent accidental window closures.
+- Fix Windows directory lock and service handoff during desktop migration, preserve Linux AppImage CLI and systemd service, write the shared desktop migration marker, and add `suzent migrate-to-desktop`.
+- The Suzent icon in the macOS Dock and Finder is now the same size as other apps' icons.
+- Your memory now lives entirely in the notebook folder: the memory map and profile under Suzent/, and each computer's daily logs in its own hidden folder, so the notebook can sit in a OneDrive, iCloud, Dropbox or Syncthing folder and be shared by your computers; Suzent merges the sync app's conflict copies, and GitHub sync now carries the notebook.
+- Mirror Electron desktop installers, blockmaps, and updater feeds to Cloudflare R2 (dl.suzent.com) with built-in China download and auto-update fallback.
+- Running conversations keep their sidebar positions while responses stream.
+
 ## [v0.29.1] - 2026-12-01
 
 <!-- highlights -->
