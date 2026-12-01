@@ -384,6 +384,9 @@ function Find-ReleaseAsset {
             $parts = $line.Trim() -split '\s+', 2
             if ($parts.Count -eq 2 -and $parts[1].TrimStart("*") -match $Pattern) { return $parts[1].TrimStart("*") }
         }
+        # The flat R2 mirror always reflects the newest release; if it advanced
+        # after $ReleaseTag was resolved, keep checking tag-pinned sources.
+        if ($base -eq $DesktopMirrorBase) { continue }
         return ""
     }
     return ""
@@ -425,7 +428,8 @@ function Remove-StaleSourceShim {
 function Install-SuzentApp {
     if (-not $ReleaseTag) { return $false }
     if ($env:PROCESSOR_ARCHITECTURE -ne "AMD64" -and $env:PROCESSOR_ARCHITEW6432 -ne "AMD64" -and $env:PROCESSOR_ARCHITECTURE -ne "ARM64") { return $false }
-    $asset = Find-ReleaseAsset '^Suzent-Setup-.*-win-x64\.exe$'
+    $ver = [regex]::Escape($ReleaseTag.TrimStart("v"))
+    $asset = Find-ReleaseAsset "^Suzent-Setup-$ver-win-x64\.exe$"
     if (-not $asset) { return $false }
     $staging = Join-Path ([System.IO.Path]::GetTempPath()) ("suzent-setup-" + [guid]::NewGuid())
     New-Item -ItemType Directory -Force -Path $staging | Out-Null

@@ -352,6 +352,14 @@ APP_SHIM_MARKER="# managed-by: suzent-desktop"
 PACKAGE_NOTE=""
 LINUX_APP_DIR="$HOME/.local/share/suzent/app"
 
+release_version_regex() {
+    if [ -n "$RELEASE_TAG" ]; then
+        printf '%s' "${RELEASE_TAG#v}" | sed 's/\./\\./g'
+    else
+        printf '.*'
+    fi
+}
+
 # release_asset_matching <regex>: the name of the release file that matches,
 # read from the release's SHA256SUMS, so only files the release vouches for.
 release_asset_matching() {
@@ -361,6 +369,9 @@ release_asset_matching() {
         [ -n "$sums" ] || continue
         name="$(printf '%s\n' "$sums" | awk '{ file = $2; sub(/^\*/, "", file); print file }' | grep -E "$1" | head -n 1 || true)"
         [ -n "$name" ] && { echo "$name"; return 0; }
+        # The flat R2 mirror always reflects the newest release; if it advanced
+        # after RELEASE_TAG was resolved, keep checking tag-pinned sources.
+        [ "$base" = "$DESKTOP_MIRROR_BASE" ] && continue
         return 1
     done
     return 1
@@ -427,9 +438,10 @@ app_is_running() {  # args: pgrep -f pattern
 }
 
 install_macos_app() {
-    local asset dest dmg mount app_dir
+    local ver asset dest dmg mount app_dir
     [ "$(uname -m)" = "arm64" ] || { info "No installer for Intel Macs; installing from source."; return 1; }
-    asset="$(release_asset_matching '^Suzent-.*-mac-arm64\.dmg$')" || return 1
+    ver="$(release_version_regex)"
+    asset="$(release_asset_matching "^Suzent-${ver}-mac-arm64\\.dmg\$")" || return 1
     if [ -d "/Applications/SUZENT.app" ] || { [ ! -d "$HOME/Applications/SUZENT.app" ] && [ -w /Applications ]; }; then
         app_dir="/Applications"
     else
@@ -471,13 +483,14 @@ linux_is_headless() {
 
 # Desktop Debian/Ubuntu: the .deb, which the app updates itself.
 install_linux_deb() {
-    local asset staging sudo_cmd=()
+    local ver asset staging sudo_cmd=()
     command -v apt-get &>/dev/null && command -v dpkg &>/dev/null || return 1
     if [ "$(id -u)" -ne 0 ]; then
         command -v sudo &>/dev/null || return 1
         sudo_cmd=(sudo)
     fi
-    asset="$(release_asset_matching '^Suzent-.*-linux-amd64\.deb$')" || return 1
+    ver="$(release_version_regex)"
+    asset="$(release_asset_matching "^Suzent-${ver}-linux-amd64\\.deb\$")" || return 1
     staging="$(mktemp -d)"
     download_installer "$asset" "$staging/$asset" || { rm -rf "$staging"; return 1; }
     chmod 755 "$staging"
@@ -497,8 +510,9 @@ install_linux_deb() {
 # Servers and other distributions: the AppImage unpacked into a fixed folder,
 # with no FUSE, root or display needed. Running this script again updates it.
 install_linux_portable() {
-    local asset staging icon
-    asset="$(release_asset_matching '^Suzent-.*\.AppImage$')" || return 1
+    local ver asset staging icon
+    ver="$(release_version_regex)"
+    asset="$(release_asset_matching "^Suzent-${ver}-.*\\.AppImage\$")" || return 1
     staging="$(dirname "$LINUX_APP_DIR")/.staging"
     rm -rf "$staging" && mkdir -p "$staging"
     download_installer "$asset" "$staging/$asset" || { rm -rf "$staging"; return 1; }
