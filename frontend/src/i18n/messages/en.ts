@@ -809,6 +809,10 @@ export const en = {
     },
   },
   backgroundTasks: {
+    commandId: 'Command ID',
+    started: 'Started',
+    finished: 'Finished',
+    noOutput: 'No output yet',
     memoryProcessing: 'Saving to memory…',
     heading: 'Background tasks ({count})',
     empty: 'No background tasks in this session',

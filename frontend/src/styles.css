@@ -2120,10 +2120,7 @@ code {
     display: none;
   }
   .task-panel .task-header {
-    padding: 10px 12px;
-  }
-  .task-panel .task-header > * {
-    margin-top: 0;
+    padding: 6px 12px;
   }
   .task-panel .task-empty {
     padding: 24px 4px;
@@ -2143,13 +2140,23 @@ code {
     padding: 12px;
   }
   .task-panel .task-row {
-    padding: 14px 12px;
+    padding: 10px 12px;
     gap: 8px;
   }
   .task-panel .task-row h3 {
     white-space: normal;
   }
-  .task-panel .task-row p {
+  .task-panel .task-row h3,
+  .task-panel .task-waiting-summary {
+    overflow-wrap: anywhere;
+  }
+  .task-panel .task-waiting-summary {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+  }
+  .task-panel .task-row p:not(.task-waiting-summary) {
     display: none;
   }
   .task-panel .task-row time {
