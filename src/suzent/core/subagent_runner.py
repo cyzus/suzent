@@ -181,8 +181,12 @@ def _task_to_sse_dict(task: SubAgentTask) -> dict:
         "description": task.description,
         "tools_allowed": task.tools_allowed,
         "status": task.status,
-        "started_at": task.started_at.isoformat() if task.started_at else None,
-        "finished_at": task.finished_at.isoformat() if task.finished_at else None,
+        "started_at": task.started_at.astimezone().isoformat()
+        if task.started_at
+        else None,
+        "finished_at": task.finished_at.astimezone().isoformat()
+        if task.finished_at
+        else None,
         "result_summary": task.result_summary,
         "error": task.error,
         "model_override": task.model_override,
@@ -226,10 +230,10 @@ def _persist_task_state(task: SubAgentTask) -> None:
             "isolation": task.isolation,
             "worktree_path": task.worktree_path,
             "worktree_branch": task.worktree_branch,
-            "subagent_started_at": task.started_at.isoformat()
+            "subagent_started_at": task.started_at.astimezone().isoformat()
             if task.started_at
             else None,
-            "subagent_finished_at": task.finished_at.isoformat()
+            "subagent_finished_at": task.finished_at.astimezone().isoformat()
             if task.finished_at
             else None,
         }

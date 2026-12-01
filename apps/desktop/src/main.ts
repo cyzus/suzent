@@ -41,6 +41,7 @@ import { EmbeddedPages, isWebUrl } from './embeddedPages';
 import { fetchHealth, isSuzentOk, SERVICE_PORT } from './health';
 import { installShim } from './cliShim';
 import { resolveLayout, type Layout } from './layout';
+import { dismissMigrationNotice, readMigrationNotice } from './migrationNotice';
 import { extractJsonPayload, runServiceCli } from './service';
 import { keepShellLog } from './shellLog';
 import {
@@ -61,7 +62,7 @@ const WINDOWS_TITLE_BAR_HEIGHT = 45;
 const NATIVE_WINDOWS_CONTROLS_FLAG = '--suzent-native-windows-controls';
 const CSP = [
   "default-src 'self'",
-  "connect-src 'self' http://localhost:* ws://localhost:* http://127.0.0.1:* ws://127.0.0.1:*",
+  "connect-src 'self' blob: data: http://localhost:* ws://localhost:* http://127.0.0.1:* ws://127.0.0.1:*",
   "img-src 'self' data: blob: http://localhost:* http://127.0.0.1:*",
   "frame-src 'self' http://localhost:* http://127.0.0.1:*",
   "media-src 'self' blob: http://localhost:* http://127.0.0.1:*",
@@ -446,6 +447,8 @@ const commands: Record<string, Handler> = {
   },
   get_service_log_path: () => path.join(layout.dataDir, 'runtime', 'server.log'),
   get_desktop_about: () => desktopAbout(),
+  get_migration_notice: () => readMigrationNotice(layout.dataDir),
+  dismiss_migration_notice: () => dismissMigrationNotice(layout.dataDir),
   show_notification: (args) =>
     showNotification(
       stringArg(args, 'title'),

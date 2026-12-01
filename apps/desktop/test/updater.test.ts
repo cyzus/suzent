@@ -5,6 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 
 import {
+  DEFAULT_UPDATE_MIRROR,
   DesktopUpdater,
   isMissingFeed,
   isNewer,
@@ -75,16 +76,35 @@ test('auto-update is on by default and remembers being turned off', () => {
   assert.equal(loadAutoUpdate(dir, {}), false);
 });
 
-test('mirror comes from the environment or the data dir, https only', () => {
+test('mirror defaults to R2, supports env/file overrides, https only, and can be disabled', () => {
   const dir = dataDir();
-  assert.equal(loadMirror(dir, {}), null);
+  assert.equal(loadMirror(dir, {}), DEFAULT_UPDATE_MIRROR);
   assert.equal(loadMirror(dir, { SUZENT_UPDATE_MIRROR: 'http://plain' }), null);
+  assert.equal(loadMirror(dir, { SUZENT_UPDATE_MIRROR: 'off' }), null);
   fs.mkdirSync(path.dirname(mirrorPath(dir)), { recursive: true });
   fs.writeFileSync(mirrorPath(dir), 'https://mirror.example/suzent/\n');
   assert.equal(loadMirror(dir, {}), 'https://mirror.example/suzent');
 });
 
-test('check falls back to the mirror when GitHub fails', async () => {
+test('check falls back to the built-in R2 mirror when GitHub fails', async () => {
+  const fake = new FakeUpdater();
+  fake.failures = 1;
+  const updater = new DesktopUpdater(fake, {
+    currentVersion: '1.0.0',
+    dataDir: dataDir(),
+    env: {},
+    beforeInstall: async () => {},
+  });
+  const status = await updater.check();
+  assert.deepEqual(fake.feeds, [DEFAULT_UPDATE_MIRROR]);
+  assert.deepEqual(status, {
+    current_version: '1.0.0',
+    latest_version: '1.2.0',
+    update_available: true,
+  });
+});
+
+test('check falls back to a custom mirror when GitHub fails', async () => {
   const dir = dataDir();
   fs.mkdirSync(path.dirname(mirrorPath(dir)), { recursive: true });
   fs.writeFileSync(mirrorPath(dir), 'https://mirror.example/suzent');
@@ -105,9 +125,36 @@ test('check falls back to the mirror when GitHub fails', async () => {
   });
 });
 
-test('a failed check without a mirror reports the error', async () => {
+test('a failed check with mirror disabled reports the error', async () => {
   const fake = new FakeUpdater();
   fake.failures = 1;
+  const updater = new DesktopUpdater(fake, {
+    currentVersion: '1.0.0',
+    dataDir: dataDir(),
+    env: { SUZENT_UPDATE_MIRROR: 'off' },
+    beforeInstall: async () => {},
+  });
+  const status = await updater.check();
+  assert.equal(status.update_available, false);
+  assert.match(status.error ?? '', /TIMED_OUT/);
+});
+
+test('whitespace-only SUZENT_UPDATE_MIRROR still checks GitHub first', async () => {
+  const fake = new FakeUpdater();
+  const updater = new DesktopUpdater(fake, {
+    currentVersion: '1.0.0',
+    dataDir: dataDir(),
+    env: { SUZENT_UPDATE_MIRROR: '   ' },
+    beforeInstall: async () => {},
+  });
+  const status = await updater.check();
+  assert.deepEqual(fake.feeds, []);
+  assert.equal(status.update_available, true);
+});
+
+test('a failed check when both GitHub and mirror fail reports the mirror error', async () => {
+  const fake = new FakeUpdater();
+  fake.failures = 2;
   const updater = new DesktopUpdater(fake, {
     currentVersion: '1.0.0',
     dataDir: dataDir(),
@@ -115,6 +162,7 @@ test('a failed check without a mirror reports the error', async () => {
     beforeInstall: async () => {},
   });
   const status = await updater.check();
+  assert.deepEqual(fake.feeds, [DEFAULT_UPDATE_MIRROR]);
   assert.equal(status.update_available, false);
   assert.match(status.error ?? '', /TIMED_OUT/);
 });

@@ -27,13 +27,15 @@ describe('Background task details', () => {
       description: 'Build project',
       tools_allowed: [],
       status: 'failed',
-      started_at: null,
+      started_at: '2026-12-01T10:00:00Z',
+      finished_at: '2026-12-01T10:01:05Z',
       exit_code: 7,
       result_summary: '<script>bad</script>',
       error: 'Command failed',
     };
     const html = renderToStaticMarkup(<BackgroundTaskView taskId="shell_abc" />);
     expect(html).toContain('Build project');
+    expect(html).toContain('1m 5s');
     expect(html).toContain('backgroundTasks.commandId');
     expect(html).toContain('backgroundTasks.exitCode');
     expect(html).toContain('&quot;code&quot;:7');

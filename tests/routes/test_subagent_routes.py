@@ -1,9 +1,19 @@
 import json
+from datetime import datetime
 from types import SimpleNamespace
 
 import pytest
 
 from suzent.routes import subagent_routes
+
+
+def test_live_task_timestamps_include_server_offset() -> None:
+    start = datetime(2026, 1, 1, 12, 30)
+    task = subagent_routes.SubAgentTask("sub_1", "parent", "work", [], started_at=start)
+    for serialize in (subagent_routes._task_to_dict, subagent_routes._task_to_sse_dict):
+        payload = serialize(task)
+        assert datetime.fromisoformat(payload["started_at"]) == start.astimezone()
+        assert payload["finished_at"] is None
 
 
 def _record(task_id: str, status: str = "completed") -> dict:

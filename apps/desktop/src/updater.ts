@@ -33,6 +33,8 @@ export interface UpdateStatus {
 
 const CHECK_EVERY_MS = 6 * 60 * 60 * 1000;
 const FIRST_CHECK_AFTER_MS = 15_000;
+export const DEFAULT_UPDATE_MIRROR = 'https://dl.suzent.com/desktop';
+const DISABLED_MIRROR_VALUES = new Set(['0', 'false', 'off', 'none']);
 
 export function autoUpdatePath(dataDir: string): string {
   return path.join(dataDir, 'desktop', 'auto-update');
@@ -59,19 +61,22 @@ export function saveAutoUpdate(dataDir: string, enabled: boolean): void {
   fs.writeFileSync(file, enabled ? 'on' : 'off');
 }
 
-/** SUZENT_UPDATE_MIRROR, else the URL in desktop/update-mirror, else none. */
+/** SUZENT_UPDATE_MIRROR, else desktop/update-mirror, else the built-in R2 mirror. */
 export function loadMirror(dataDir: string, env: NodeJS.ProcessEnv): string | null {
-  const candidates = [env.SUZENT_UPDATE_MIRROR];
+  const candidates: Array<string | undefined> = [env.SUZENT_UPDATE_MIRROR];
   try {
     candidates.push(fs.readFileSync(mirrorPath(dataDir), 'utf8'));
   } catch {
-    // No mirror configured.
+    // No custom mirror configured.
   }
   for (const raw of candidates) {
     const value = raw?.trim();
-    if (value && /^https:\/\//.test(value)) return value.replace(/\/+$/, '');
+    if (!value) continue;
+    if (DISABLED_MIRROR_VALUES.has(value.toLowerCase())) return null;
+    if (/^https:\/\//.test(value)) return value.replace(/\/+$/, '');
+    return null;
   }
-  return null;
+  return DEFAULT_UPDATE_MIRROR;
 }
 
 export function isNewer(candidate: string, current: string): boolean {
@@ -200,14 +205,15 @@ export class DesktopUpdater {
 
   private async checkWithFallback(): Promise<{ updateInfo: UpdateInfoLike } | null> {
     const mirror = loadMirror(this.options.dataDir, this.options.env);
-    if (mirror && !this.usingMirror && this.options.env.SUZENT_UPDATE_MIRROR) {
+    if (mirror && !this.usingMirror && this.options.env.SUZENT_UPDATE_MIRROR?.trim()) {
       this.useMirror(mirror);
     }
     try {
       return await this.updater.checkForUpdates();
     } catch (error) {
-      if (!mirror || this.usingMirror) throw error;
-      this.log(`GitHub update check failed (${String(error)}); trying ${mirror}`);
+      const message = error instanceof Error ? error.message : String(error);
+      if (!mirror || this.usingMirror || isMissingFeed(message)) throw error;
+      this.log(`GitHub update check failed (${message}); trying ${mirror}`);
       this.useMirror(mirror);
       return await this.updater.checkForUpdates();
     }

@@ -1,3 +1,4 @@
+import { showImageMenu } from './ImageContextMenu';
 import React, { useCallback, useEffect, useRef } from 'react';
 
 export interface ImageTransform {
@@ -162,6 +163,7 @@ export function ZoomableImage({
         ref={imageRef}
         src={src}
         alt={alt}
+        onContextMenu={(e) => showImageMenu(e, { src })}
         draggable={false}
         onLoad={measure}
         className="max-h-[calc(100%-2rem)] max-w-[calc(100%-2rem)] object-contain will-change-transform"

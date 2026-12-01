@@ -40,6 +40,7 @@ SUZENT_BRANCH_EXPLICIT="${SUZENT_BRANCH+x}"
 SUZENT_BRANCH="${SUZENT_BRANCH:-main}"
 MIN_NODE_MAJOR=20
 STATE_DIR="$HOME/.suzent"
+DESKTOP_MIRROR_BASE="https://dl.suzent.com/desktop"
 MIRROR_RELEASE_BASE="https://registry.npmmirror.com/-/binary/suzent"
 NPM_MIRROR_REGISTRY="https://registry.npmmirror.com"
 GITHUB_RELEASE_BASE="https://github.com/cyzus/suzent/releases/download"
@@ -138,6 +139,17 @@ npm_release_platform() {
     esac
 }
 
+DESKTOP_MIRROR_TAG_LOADED=0
+DESKTOP_MIRROR_TAG=""
+load_desktop_mirror_tag() {
+    if [ "$DESKTOP_MIRROR_TAG_LOADED" -eq 0 ]; then
+        DESKTOP_MIRROR_TAG_LOADED=1
+        DESKTOP_MIRROR_TAG="$(curl -fsSL --max-time 15 "$DESKTOP_MIRROR_BASE/latest.json" 2>/dev/null \
+            | grep -oE '"tag": *"v[0-9]+\.[0-9]+\.[0-9]+"' \
+            | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+' | head -n 1 || true)"
+    fi
+}
+
 INSTALL_REF="$SUZENT_BRANCH"
 RELEASE_TAG=""
 if [ -z "$SUZENT_BRANCH_EXPLICIT" ] && [ "${SUZENT_DEV_SETUP:-0}" != "1" ]; then
@@ -146,6 +158,10 @@ if [ -z "$SUZENT_BRANCH_EXPLICIT" ] && [ "${SUZENT_DEV_SETUP:-0}" != "1" ]; then
         info "Resolving latest stable release..."
         # The mirrors first in China mode, so the version is one they can serve.
         if china_mirror_enabled; then
+            load_desktop_mirror_tag
+            RELEASE_TAG="$DESKTOP_MIRROR_TAG"
+        fi
+        if [ -z "$RELEASE_TAG" ] && china_mirror_enabled; then
             RELEASE_TAG="$(curl -fsSL --max-time 15 "$NPM_MIRROR_REGISTRY/-/package/@suzent/desktop-$(npm_release_platform)/dist-tags" 2>/dev/null \
                 | grep -oE '"latest": *"[0-9]+\.[0-9]+\.[0-9]+"' \
                 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | grep -vx '0\.0\.0' | sed 's/^/v/' || true)"
@@ -175,7 +191,12 @@ if [ -n "$RELEASE_BASE_URL" ]; then
 elif [ -z "$RELEASE_TAG" ]; then
     RELEASE_BASES=("https://github.com/cyzus/suzent/releases/latest/download")
 elif china_mirror_enabled; then
-    RELEASE_BASES=("$MIRROR_RELEASE_BASE/$RELEASE_TAG" "$GITHUB_RELEASE_BASE/$RELEASE_TAG")
+    load_desktop_mirror_tag
+    if [ "$DESKTOP_MIRROR_TAG" = "$RELEASE_TAG" ]; then
+        RELEASE_BASES=("$DESKTOP_MIRROR_BASE" "$MIRROR_RELEASE_BASE/$RELEASE_TAG" "$GITHUB_RELEASE_BASE/$RELEASE_TAG")
+    else
+        RELEASE_BASES=("$MIRROR_RELEASE_BASE/$RELEASE_TAG" "$GITHUB_RELEASE_BASE/$RELEASE_TAG")
+    fi
 else
     RELEASE_BASES=("$GITHUB_RELEASE_BASE/$RELEASE_TAG")
 fi
@@ -331,6 +352,14 @@ APP_SHIM_MARKER="# managed-by: suzent-desktop"
 PACKAGE_NOTE=""
 LINUX_APP_DIR="$HOME/.local/share/suzent/app"
 
+release_version_regex() {
+    if [ -n "$RELEASE_TAG" ]; then
+        printf '%s' "${RELEASE_TAG#v}" | sed 's/\./\\./g'
+    else
+        printf '.*'
+    fi
+}
+
 # release_asset_matching <regex>: the name of the release file that matches,
 # read from the release's SHA256SUMS, so only files the release vouches for.
 release_asset_matching() {
@@ -340,6 +369,9 @@ release_asset_matching() {
         [ -n "$sums" ] || continue
         name="$(printf '%s\n' "$sums" | awk '{ file = $2; sub(/^\*/, "", file); print file }' | grep -E "$1" | head -n 1 || true)"
         [ -n "$name" ] && { echo "$name"; return 0; }
+        # The flat R2 mirror always reflects the newest release; if it advanced
+        # after RELEASE_TAG was resolved, keep checking tag-pinned sources.
+        [ "$base" = "$DESKTOP_MIRROR_BASE" ] && continue
         return 1
     done
     return 1
@@ -406,9 +438,10 @@ app_is_running() {  # args: pgrep -f pattern
 }
 
 install_macos_app() {
-    local asset dest dmg mount app_dir
+    local ver asset dest dmg mount app_dir
     [ "$(uname -m)" = "arm64" ] || { info "No installer for Intel Macs; installing from source."; return 1; }
-    asset="$(release_asset_matching '^Suzent-.*-mac-arm64\.dmg$')" || return 1
+    ver="$(release_version_regex)"
+    asset="$(release_asset_matching "^Suzent-${ver}-mac-arm64\\.dmg\$")" || return 1
     if [ -d "/Applications/SUZENT.app" ] || { [ ! -d "$HOME/Applications/SUZENT.app" ] && [ -w /Applications ]; }; then
         app_dir="/Applications"
     else
@@ -450,13 +483,14 @@ linux_is_headless() {
 
 # Desktop Debian/Ubuntu: the .deb, which the app updates itself.
 install_linux_deb() {
-    local asset staging sudo_cmd=()
+    local ver asset staging sudo_cmd=()
     command -v apt-get &>/dev/null && command -v dpkg &>/dev/null || return 1
     if [ "$(id -u)" -ne 0 ]; then
         command -v sudo &>/dev/null || return 1
         sudo_cmd=(sudo)
     fi
-    asset="$(release_asset_matching '^Suzent-.*-linux-amd64\.deb$')" || return 1
+    ver="$(release_version_regex)"
+    asset="$(release_asset_matching "^Suzent-${ver}-linux-amd64\\.deb\$")" || return 1
     staging="$(mktemp -d)"
     download_installer "$asset" "$staging/$asset" || { rm -rf "$staging"; return 1; }
     chmod 755 "$staging"
@@ -476,8 +510,9 @@ install_linux_deb() {
 # Servers and other distributions: the AppImage unpacked into a fixed folder,
 # with no FUSE, root or display needed. Running this script again updates it.
 install_linux_portable() {
-    local asset staging icon
-    asset="$(release_asset_matching '^Suzent-.*\.AppImage$')" || return 1
+    local ver asset staging icon
+    ver="$(release_version_regex)"
+    asset="$(release_asset_matching "^Suzent-${ver}-.*\\.AppImage\$")" || return 1
     staging="$(dirname "$LINUX_APP_DIR")/.staging"
     rm -rf "$staging" && mkdir -p "$staging"
     download_installer "$asset" "$staging/$asset" || { rm -rf "$staging"; return 1; }

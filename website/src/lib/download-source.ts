@@ -2,11 +2,11 @@
 import { useEffect, useState } from "react";
 import downloads from "../../content/downloads.json";
 import {
-  buildDesktopReleaseFromTag,
   FALLBACK_DESKTOP_RELEASE,
   GITHUB_RELEASES_API,
   GITHUB_RELEASES_LATEST_PAGE,
   GITHUB_RELEASES_PAGE,
+  parseMirrorDesktopManifest,
   readCachedDesktopRelease,
   resolveLatestDesktopRelease,
   type DesktopDownloadTarget,
@@ -27,8 +27,7 @@ export {
 
 export const GITHUB_LATEST =
   "https://github.com/cyzus/suzent/releases/latest/download";
-export const MIRROR_RELEASES = "https://registry.npmmirror.com/-/binary/suzent";
-const RELEASE_TAG = /^v(\d+)\.(\d+)\.(\d+)$/;
+export const MIRROR_RELEASES = "https://dl.suzent.com/desktop";
 export const MS_STORE_URL = downloads.microsoftStore;
 export const GOOGLE_PLAY_URL = downloads.googlePlay;
 
@@ -50,31 +49,21 @@ async function reachable(url: string, ms: number): Promise<boolean> {
   }
 }
 
-function newestMirroredTag(entries: unknown): string | null {
-  if (!Array.isArray(entries)) return null;
-  const versions = entries
-    .map((entry) =>
-      String((entry as { name?: unknown })?.name ?? "").replace(/\/$/, ""),
-    )
-    .filter((tag) => RELEASE_TAG.test(tag))
-    .map((tag) => ({ tag, parts: tag.slice(1).split(".").map(Number) }));
-  versions.sort(
-    (a, b) =>
-      b.parts[0] - a.parts[0] ||
-      b.parts[1] - a.parts[1] ||
-      b.parts[2] - a.parts[2],
-  );
-  return versions[0]?.tag ?? null;
-}
-
-function mirroredAssetNames(entries: unknown): ReadonlySet<string> | null {
-  if (!Array.isArray(entries)) return null;
-  const names = new Set<string>();
-  for (const entry of entries) {
-    const name = String((entry as { name?: unknown })?.name ?? "");
-    if (name && !name.endsWith("/")) names.add(name);
+async function fetchMirrorManifest(ms: number): Promise<DesktopRelease | null> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), ms);
+  try {
+    const response = await fetch(`${MIRROR_RELEASES}/latest.json`, {
+      cache: "no-store",
+      signal: controller.signal,
+    });
+    if (!response.ok) return null;
+    return parseMirrorDesktopManifest(await response.json(), MIRROR_RELEASES);
+  } catch {
+    return null;
+  } finally {
+    window.clearTimeout(timer);
   }
-  return names.size > 0 ? names : null;
 }
 
 export interface DownloadSourceState {
@@ -87,7 +76,7 @@ export interface DownloadSourceState {
  * Resolves the latest Electron desktop release at runtime (cached in
  * sessionStorage to stay well within GitHub's 60 req/hr unauthenticated limit,
  * with automatic fallback to the GitHub Releases page on failure) and detects
- * mainland China networks for mirror selection.
+ * mainland China networks for Cloudflare R2 mirror selection.
  *
  * Initial render always uses FALLBACK_DESKTOP_RELEASE so static-export HTML
  * and client hydration match cleanly with no SSR errors or layout flicker.
@@ -116,44 +105,17 @@ export function useDownloadSource(): DownloadSourceState {
 
     void (async () => {
       if (await reachable("https://www.google.com/generate_204", 4000)) return;
-      if (!(await reachable(`${MIRROR_RELEASES}/`, 4000))) return;
-      let mirrorTag: string | null = null;
-      let mirroredRelease: DesktopRelease | null = null;
-      try {
-        const response = await fetch(`${MIRROR_RELEASES}/`, {
-          cache: "no-store",
-        });
-        if (response.ok) mirrorTag = newestMirroredTag(await response.json());
-        if (mirrorTag) {
-          const listing = await fetch(`${MIRROR_RELEASES}/${mirrorTag}/`, {
-            cache: "no-store",
-          });
-          if (listing.ok) {
-            const names = mirroredAssetNames(await listing.json());
-            if (names) {
-              const candidate = buildDesktopReleaseFromTag(
-                mirrorTag,
-                `${MIRROR_RELEASES}/${mirrorTag}`,
-                names,
-              );
-              const hasAnyElectronAsset = Object.values(candidate.urls).some(
-                (url) => url !== GITHUB_RELEASES_LATEST_PAGE,
-              );
-              if (hasAnyElectronAsset) mirroredRelease = candidate;
-            }
-          }
-        }
-      } catch {
-        // Not mirrored yet, or the listing is not readable cross-origin.
-      }
-      if (!cancelled) {
-        if (mirroredRelease) appliedMirror = true;
-        setState((prev) => ({
-          china: true,
-          mirrorTag,
-          desktopRelease: mirroredRelease ?? prev.desktopRelease,
-        }));
-      }
+      const mirroredRelease = await fetchMirrorManifest(5000);
+      const mirrorReachable =
+        mirroredRelease !== null ||
+        (await reachable("https://registry.npmmirror.com/", 4000));
+      if (!mirrorReachable || cancelled) return;
+      if (mirroredRelease) appliedMirror = true;
+      setState((prev) => ({
+        china: true,
+        mirrorTag: mirroredRelease?.tag ?? null,
+        desktopRelease: mirroredRelease ?? prev.desktopRelease,
+      }));
     })();
 
     return () => {

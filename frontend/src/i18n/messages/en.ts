@@ -809,6 +809,7 @@ export const en = {
     },
   },
   backgroundTasks: {
+    elapsed: 'Elapsed {duration}',
     commandId: 'Command ID',
     started: 'Started',
     finished: 'Finished',
@@ -880,6 +881,19 @@ export const en = {
     quit: 'Quit Suzent',
     remember: 'Remember my choice',
     rememberHint: 'You can change this in Settings → Background Service.',
+  },
+  migrationNotice: {
+    title: 'Upgraded to the desktop app',
+    body: 'Your chats, memory, and settings stayed in your data directory. Future updates will install automatically.',
+    oldDirHint:
+      'Once everything looks right, you can remove the old source folder to free up disk space:',
+    oldDirHintWithWarnings:
+      'Previous source folder (keep it until the warnings below are resolved):',
+    copyOldPath: 'Copy old folder path',
+    warningsTitle: 'Action needed',
+    openServiceSettings: 'Open Background Service settings',
+    dismiss: 'Got it',
+    close: 'Dismiss migration notice',
   },
   updates: {
     sectionTitle: 'Software updates',
@@ -3529,6 +3543,11 @@ export const en = {
     clickToView: 'Click to view {path} (Shift+Click for full screen)',
   },
   imageViewer: {
+    menu: 'Image actions',
+    open: 'Open full image',
+    copy: 'Copy image',
+    save: 'Save image as…',
+    actionFailed: 'Image action failed. Please try again.',
     previous: 'Previous image',
     next: 'Next image',
     close: 'Close',

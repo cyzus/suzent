@@ -9,6 +9,7 @@ import {
   MAX_RATE_LIMIT_BACKOFF_MS,
   electronAssetName,
   parseLatestDesktopRelease,
+  parseMirrorDesktopManifest,
   readCachedDesktopRelease,
   resetDesktopReleaseCache,
   resolveLatestDesktopRelease,
@@ -250,4 +251,41 @@ test("resolveLatestDesktopRelease deduplicates concurrent in-flight requests", a
   assert.equal(a.version, "0.29.0");
   assert.deepEqual(a, b);
   resetDesktopReleaseCache();
+});
+
+test("parseMirrorDesktopManifest builds direct R2 URLs and rejects invalid payloads", () => {
+  const base = "https://dl.suzent.com/desktop";
+  const parsed = parseMirrorDesktopManifest(
+    {
+      tag: "v0.29.1",
+      version: "0.29.1",
+      assets: [
+        "Suzent-Setup-0.29.1-win-x64.exe",
+        "Suzent-0.29.1-mac-arm64.dmg",
+        "Suzent-0.29.1-linux-x86_64.AppImage",
+        "Suzent-0.29.1-linux-amd64.deb",
+      ],
+    },
+    base,
+  );
+  assert.ok(parsed);
+  assert.equal(parsed.tag, "v0.29.1");
+  assert.equal(parsed.version, "0.29.1");
+  assert.equal(parsed.urls.windows, `${base}/Suzent-Setup-0.29.1-win-x64.exe`);
+  assert.equal(parsed.urls.macos, `${base}/Suzent-0.29.1-mac-arm64.dmg`);
+  assert.equal(
+    parsed.urls["linux-appimage"],
+    `${base}/Suzent-0.29.1-linux-x86_64.AppImage`,
+  );
+  assert.equal(parsed.urls["linux-deb"], `${base}/Suzent-0.29.1-linux-amd64.deb`);
+
+  assert.equal(parseMirrorDesktopManifest({ tag: "bad", assets: ["a"] }, base), null);
+  assert.equal(parseMirrorDesktopManifest({ tag: "v0.29.1", assets: [] }, base), null);
+  assert.equal(
+    parseMirrorDesktopManifest(
+      { tag: "v0.29.1", assets: ["../Suzent-0.29.1-mac-arm64.dmg"] },
+      base,
+    ),
+    null,
+  );
 });

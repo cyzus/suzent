@@ -772,6 +772,7 @@ export const zhCN = {
     },
   },
   backgroundTasks: {
+    elapsed: '耗时 {duration}',
     commandId: '命令 ID',
     started: '开始时间',
     finished: '结束时间',
@@ -843,6 +844,17 @@ export const zhCN = {
     quit: '退出 Suzent',
     remember: '记住我的选择',
     rememberHint: '之后可以在 设置 → 后台服务 中修改。',
+  },
+  migrationNotice: {
+    title: '已升级到桌面标准版',
+    body: '原有的聊天记录、记忆和配置已保留在数据目录中，后续将自动更新。',
+    oldDirHint: '确认运行正常后，可手动删除旧源码目录以释放磁盘空间：',
+    oldDirHintWithWarnings: '旧源码目录（请先确认并处理下方提示，不再依赖旧目录后再删除）：',
+    copyOldPath: '复制旧目录路径',
+    warningsTitle: '需要注意',
+    openServiceSettings: '前往后台服务设置',
+    dismiss: '知道了',
+    close: '关闭迁移提示',
   },
   updates: {
     sectionTitle: '软件更新',
@@ -3427,6 +3439,11 @@ export const zhCN = {
     clickToView: '点击查看 {path}（按住 Shift 点击全屏）',
   },
   imageViewer: {
+    menu: '图片操作',
+    open: '打开大图',
+    copy: '复制图片',
+    save: '图片另存为…',
+    actionFailed: '图片操作失败，请重试。',
     previous: '上一张',
     next: '下一张',
     close: '关闭',

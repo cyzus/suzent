@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 import { getApiBase } from '../../lib/api';
 import type { BackgroundTaskSummary } from '../../hooks/useBackgroundTasks';
 import { isSubAgentActive, SubAgentStatusBadge } from '../chat/subAgentStatus';
+import { BackgroundTaskElapsed } from './BackgroundTaskElapsed';
 import { AgentAvatar } from './subAgentDisplay';
 import { toolLabel } from '../chat/toolSummary';
 import { useI18n } from '../../i18n';
@@ -11,19 +12,6 @@ interface BackgroundTaskListProps {
   tasks: BackgroundTaskSummary[];
   loading: boolean;
   onSelect: (taskId: string, chatId: string) => void;
-}
-
-function formatDuration(
-  startedAt: string | null | undefined,
-  finishedAt: string | null | undefined
-): string {
-  if (!startedAt) return '';
-  const end = finishedAt ? new Date(finishedAt).getTime() : Date.now();
-  const ms = end - new Date(startedAt).getTime();
-  if (ms < 0) return '';
-  const s = Math.floor(ms / 1000);
-  if (s < 60) return `${s}s`;
-  return `${Math.floor(s / 60)}m ${s % 60}s`;
 }
 
 async function stopBackgroundTask(taskId: string): Promise<void> {
@@ -81,7 +69,6 @@ export const BackgroundTaskList: React.FC<BackgroundTaskListProps> = ({
       <div className="flex-1 overflow-y-auto scrollbar-thin p-3 space-y-2 min-h-0">
         {tasks.map((task) => {
           const isActive = isSubAgentActive(task.status);
-          const duration = formatDuration(task.started_at, task.finished_at);
           const hasWorktree = task.isolation === 'worktree';
 
           return (
@@ -175,11 +162,7 @@ export const BackgroundTaskList: React.FC<BackgroundTaskListProps> = ({
                       </span>
                     )}
 
-                    {duration && !isActive && (
-                      <span className="text-[10px] tabular-nums text-neutral-500 dark:text-neutral-400">
-                        {duration}
-                      </span>
-                    )}
+                    <BackgroundTaskElapsed task={task} />
                   </div>
 
                   {/* What it was allowed to do. Named, not counted: "1 tools"

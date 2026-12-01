@@ -1,3 +1,4 @@
+import { showImageMenu } from '../ImageContextMenu';
 import { FOCAL_CHAT_ID } from '../../lib/focalAgent';
 import { useChatImages } from '../ChatImageGallery';
 import React, { useEffect, useRef, useState } from 'react';
@@ -177,6 +178,12 @@ function UserImageGallery({
     setIndex((i) => (i + delta + images.length) % images.length);
   };
 
+  const imageMenu = (e: React.MouseEvent): void =>
+    showImageMenu(e, {
+      src: current.fullSrc,
+      name: current.filename,
+      open: openImage && (() => openImage(current.fullSrc)),
+    });
   const renderThumb = (img: UserImage) =>
     img.data ? (
       <LazyImage
@@ -206,7 +213,7 @@ function UserImageGallery({
   if (images.length === 1) {
     return (
       <div ref={gallery.ref} className="flex flex-wrap gap-3 justify-end">
-        <div className="relative group animate-brutal-pop">
+        <div onContextMenu={imageMenu} className="relative group animate-brutal-pop">
           {renderThumb(current)}
           {current.filename && (
             <div className="absolute bottom-0 left-0 right-0 bg-brutal-black text-brutal-white text-xs px-2 py-1 font-bold opacity-0 group-hover:opacity-100 transition-opacity duration-100">
@@ -221,7 +228,7 @@ function UserImageGallery({
   return (
     <div ref={gallery.ref} className="flex justify-end">
       <div className="relative group animate-brutal-pop inline-block">
-        {renderThumb(current)}
+        <div onContextMenu={imageMenu}>{renderThumb(current)}</div>
 
         {/* Prev / next controls */}
         <button

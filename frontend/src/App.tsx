@@ -1,5 +1,6 @@
 import { useMobileNavigation } from './hooks/useMobileNavigation';
 import { WorkspacePanelHost, WorkspacePanelProvider } from './components/WorkspacePanel';
+import { ImageContextMenu } from './components/ImageContextMenu';
 import { DesktopContextMenu } from './components/DesktopContextMenu';
 import { SetupGate } from './components/settings/SetupGate';
 import React, { useState } from 'react';
@@ -25,6 +26,7 @@ import { ChatWindow, hasUnsentComposerWork } from './components/ChatWindow';
 import { BackendLoadingScreen } from './components/BackendLoadingScreen';
 import { ClosePrompt } from './components/ClosePrompt';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { MigrationNoticeBanner } from './components/MigrationNoticeBanner';
 import { RobotAvatar } from './components/chat/RobotAvatar';
 import { SidebarToggleIcon } from './components/SidebarToggleIcon';
 import { SuzentLogo } from './components/SuzentLogo';
@@ -798,6 +800,7 @@ function AppInner(): React.ReactElement {
           showMacWindowControls && desktopShell() === 'tauri' ? 'macos-tauri-webview' : ''
         }`}
       >
+        <ImageContextMenu />
         {isDesktop() && <DesktopContextMenu onSettings={() => openSettings()} />}
         <TitleBar />
         <div className={`flex h-full relative ${showStandaloneTitleBar ? 'pt-8' : ''}`}>
@@ -935,6 +938,7 @@ function AppInner(): React.ReactElement {
                 )}
               </div>
             </header>
+            <MigrationNoticeBanner onOpenSettings={(category) => openSettings(category)} />
             <WorkspacePanelHost />
             {mainView === 'chat' && (
               <div

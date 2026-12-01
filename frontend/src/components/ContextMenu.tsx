@@ -5,6 +5,7 @@ import { menuFrame, placeMenu } from '../lib/menuPlacement';
 
 interface ContextMenuProps {
   anchor: { x: number; y: number } | { rect: DOMRect };
+  portalRoot?: Element | null;
   boundary?: DOMRect | null;
   children: React.ReactNode;
   onClose: () => void;
@@ -17,6 +18,7 @@ interface ContextMenuProps {
 
 export function ContextMenu({
   anchor,
+  portalRoot,
   boundary,
   children,
   onClose,
@@ -117,6 +119,6 @@ export function ContextMenu({
     >
       {children}
     </div>,
-    document.fullscreenElement ?? document.body
+    portalRoot ?? document.fullscreenElement ?? document.body
   );
 }
