@@ -1250,7 +1250,7 @@ def _macos_workspace(tmp_path: Path) -> Path:
     (tmp_path / "pyproject.toml").write_text(
         '[project]\nname = "suzent"\nversion = "0.7.13"\n', encoding="utf-8"
     )
-    icons = tmp_path / "src-tauri" / "icons"
+    icons = tmp_path / "apps" / "desktop" / "icons"
     icons.mkdir(parents=True)
     (icons / "icon.icns").write_bytes(b"icns-payload")
     binary = tmp_path / "bin" / "suzent-ui"

@@ -1,0 +1,7 @@
+{
+  "products": {
+    "desktop": "none"
+  },
+  "summary": "Move desktop icons to apps/desktop/icons, switch the canonical desktop version source to apps/desktop/package.json, and remove src-tauri/tauri.conf.store.json.",
+  "reason": "Internal build and release-tooling decoupling from Tauri; shipped binaries, icons, and user-visible behavior are unchanged."
+}
