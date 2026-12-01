@@ -995,9 +995,31 @@ export const ChatList: React.FC<ChatListProps> = ({
     });
   };
 
+  const previousRunningTimes = useRef(new Map<string, number>());
+  const runningTimes = useMemo(() => {
+    const times = new Map<string, number>();
+    for (const chat of filteredChats) {
+      if (isChatRunning(chat.id, chat.isRunning)) {
+        times.set(
+          chat.id,
+          previousRunningTimes.current.get(chat.id) ?? (Date.parse(chat.updatedAt) || 0)
+        );
+      }
+    }
+    return times;
+  }, [filteredChats, activeStreams, isChatRunning]);
+  React.useLayoutEffect(() => {
+    previousRunningTimes.current = runningTimes;
+  }, [runningTimes]);
   const chatDisplayGroups = useMemo(
-    () => buildChatDisplayGroups(filteredChats, subagentsByParent, expandedSubagentParents),
-    [expandedSubagentParents, filteredChats, subagentsByParent]
+    () =>
+      buildChatDisplayGroups(
+        filteredChats,
+        subagentsByParent,
+        expandedSubagentParents,
+        runningTimes
+      ),
+    [expandedSubagentParents, filteredChats, subagentsByParent, runningTimes]
   );
 
   const visibleChats = useMemo(
@@ -1078,9 +1100,20 @@ export const ChatList: React.FC<ChatListProps> = ({
         agentKey,
         chats: bucket.chats,
         external: bucket.external,
-        groups: buildChatDisplayGroups(bucket.chats, subagentsByParent, expandedSubagentParents),
+        groups: buildChatDisplayGroups(
+          bucket.chats,
+          subagentsByParent,
+          expandedSubagentParents,
+          runningTimes
+        ),
       }));
-  }, [allExternalSessions, expandedSubagentParents, filteredChats, subagentsByParent]);
+  }, [
+    allExternalSessions,
+    expandedSubagentParents,
+    filteredChats,
+    subagentsByParent,
+    runningTimes,
+  ]);
 
   // Range selection follows the order rows appear on screen.
   const selectableOrder = useMemo(() => {

@@ -313,36 +313,6 @@ def _ui_launch_env(extra: dict[str, str] | None = None) -> dict[str, str]:
     return env
 
 
-def _has_unreleased_ui_changes(root: Path) -> bool:
-    """Return True when local backend/Tauri changes are not represented by releases."""
-    if not (root / ".git").exists():
-        return False
-
-    watched_paths = [
-        "src-tauri",
-    ]
-
-    commands = [
-        ["git", "diff", "--name-only", "--", *watched_paths],
-        ["git", "diff", "--name-only", "main...HEAD", "--", *watched_paths],
-    ]
-    for command in commands:
-        try:
-            result = subprocess.run(
-                command,
-                cwd=root,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-        except OSError:
-            continue
-        if result.returncode == 0 and result.stdout.strip():
-            return True
-
-    return False
-
-
 def _is_suzent_server_running(
     host: str, port: int, timeout: float = 1.0, attempts: int = 1
 ) -> bool:
@@ -826,6 +796,7 @@ def _delegate_installer_update(
     repair: bool = False,
     headless: bool = False,
     silent: bool = False,
+    extra_env: dict[str, str] | None = None,
 ) -> None:
     typer.echo("  • Preparing standalone updater...")
     try:
@@ -854,7 +825,10 @@ def _delegate_installer_update(
     if silent:
         command.append("--silent")
 
-    kwargs: dict = {"cwd": root, "env": os.environ.copy()}
+    env = os.environ.copy()
+    if extra_env:
+        env.update(extra_env)
+    kwargs: dict = {"cwd": root, "env": env}
     if IS_WINDOWS:
         kwargs["creationflags"] = getattr(
             subprocess, "CREATE_NEW_CONSOLE", 0
@@ -2919,6 +2893,118 @@ def register_commands(app: typer.Typer):
             relaunch=None,
             repair=True,
             headless=headless,
+        )
+
+    @app.command("migrate-to-desktop")
+    def migrate_to_desktop(
+        yes: bool = typer.Option(
+            False,
+            "--yes",
+            "-y",
+            help="Skip confirmation and start migrating immediately.",
+        ),
+        version_tag: str | None = typer.Option(
+            None,
+            "--version",
+            help="Target release version or tag (e.g. 0.29.1 or v0.29.1). Defaults to the latest release.",
+        ),
+        headless: bool = typer.Option(
+            False,
+            "--headless",
+            help="Run the standalone updater in the terminal without a window.",
+        ),
+    ) -> None:
+        """Migrate this Git-checkout installation to the standard desktop installer."""
+        from suzent.version import get_runtime_kind
+
+        if get_runtime_kind() == "bundled" or os.environ.get("SUZENT_PACKAGED_UI"):
+            typer.echo(
+                "This Suzent installation is already a packaged desktop app (Electron/MSIX); "
+                "no migration is needed."
+            )
+            raise typer.Exit(code=1)
+
+        root = get_project_root()
+        if not (root / ".git").exists():
+            typer.echo(
+                f"{root} is not a Git-checkout installation; download the standard "
+                "desktop installer directly from https://suzent.com."
+            )
+            raise typer.Exit(code=1)
+
+        interrupted = _interrupted_update_message(root)
+        if interrupted:
+            typer.echo(f"❌ {interrupted}")
+            raise typer.Exit(code=1)
+
+        if version_tag is not None:
+            normalized = _normalize_version_tag(version_tag)
+            release_tag = f"v{normalized}" if normalized else ""
+            if not re.fullmatch(r"v\d+\.\d+\.\d+", release_tag):
+                typer.echo(
+                    f"❌ Invalid release version {version_tag!r}; expected X.Y.Z or vX.Y.Z."
+                )
+                raise typer.Exit(code=2)
+        else:
+            try:
+                release_tag = str(_fetch_latest_release().get("tag_name", "")).strip()
+            except Exception as error:
+                typer.echo(f"❌ Could not resolve the latest release: {error}")
+                raise typer.Exit(code=1)
+            if not re.fullmatch(r"v\d+\.\d+\.\d+", release_tag):
+                typer.echo(
+                    f"❌ Latest release returned an invalid tag: {release_tag!r}."
+                )
+                raise typer.Exit(code=1)
+
+        data_dir = os.environ.get("SUZENT_DATA_DIR", "").strip() or "~/.suzent"
+        typer.echo(f"📦 Migrate Suzent checkout to the {release_tag} desktop installer")
+        typer.echo("")
+        typer.echo("Steps:")
+        typer.echo(
+            f"  1. Download and verify the {release_tag} desktop installer against SHA256SUMS."
+        )
+        typer.echo(
+            "  2. Stop running Suzent processes and install the standard desktop application."
+        )
+        typer.echo(
+            "  3. Clean up old checkout shortcuts (and move the background service on Windows/macOS) "
+            "only after installation succeeds."
+        )
+        typer.echo("")
+        typer.echo("Safety:")
+        typer.echo(
+            f"  • Your data in {data_dir} (chats, memory, skills, settings) is shared and preserved."
+        )
+        typer.echo(
+            f"  • Your old checkout directory ({root}) will NOT be deleted; you may remove it "
+            "yourself once the new app works."
+        )
+        if (
+            sys.platform.startswith("linux")
+            and (
+                Path.home() / ".config" / "systemd" / "user" / "suzent.service"
+            ).exists()
+        ):
+            typer.echo(
+                "  • Note (Linux): a systemd user service is currently installed. The AppImage "
+                "cannot host a systemd unit directly; install the .deb package for a bundled "
+                "service and CLI, or run `suzent service uninstall` before migrating to AppImage."
+            )
+
+        if not yes and not typer.confirm(
+            f"\nProceed with migrating to Suzent {release_tag}?", default=False
+        ):
+            typer.echo("Migration cancelled.")
+            return
+
+        _delegate_installer_update(
+            root,
+            release_tag=release_tag,
+            relaunch=None,
+            repair=False,
+            headless=headless,
+            extra_env={"SUZENT_MIGRATE_INSTALLER": "1"},
         )
 
     @app.command()

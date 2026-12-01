@@ -251,3 +251,19 @@ it('keeps expanded subagents attached right beneath their parent regardless of o
     'sub-orphan',
   ]);
 });
+
+it('keeps three streaming chats in order across sidebar refreshes', () => {
+  const chats = ['a', 'b', 'c'].map((id, i) => ({
+    id,
+    title: id,
+    createdAt: '',
+    updatedAt: new Date(3000 - i * 1000).toISOString(),
+    messageCount: 1,
+  }));
+  const times = new Map(chats.map((chat) => [chat.id, Date.parse(chat.updatedAt)]));
+  for (const chat of chats) {
+    chat.updatedAt = new Date(9000).toISOString();
+    const groups = buildChatDisplayGroups([...chats].reverse(), new Map(), new Set(), times);
+    expect(groups.map((group) => group.lead.id)).toEqual(['a', 'b', 'c']);
+  }
+});

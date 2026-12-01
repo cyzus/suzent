@@ -31,20 +31,45 @@ pub fn venv_python(root: &Path) -> PathBuf {
 /// backend runs, not against wherever this helper's subprocess runs (a
 /// temporary release worktree during prefetch).
 pub fn plugin_state_file(install_root: &Path) -> PathBuf {
-    let dir = data_dir(env::var("SUZENT_DATA_DIR").ok(), &crate::dirs_home());
-    let dir = if dir.is_absolute() {
+    resolved_data_dir(install_root)
+        .join("config")
+        .join("plugins.json")
+}
+
+/// Resolved user data directory (`SUZENT_DATA_DIR`, else `~/<SUZENT_DATA_DIR_NAME|.suzent>`).
+/// Relative overrides are resolved against `install_root`.
+pub(crate) fn resolved_data_dir(install_root: &Path) -> PathBuf {
+    let dir = data_dir_with_name(
+        env::var("SUZENT_DATA_DIR").ok(),
+        env::var("SUZENT_DATA_DIR_NAME").ok(),
+        &crate::dirs_home(),
+    );
+    if dir.is_absolute() {
         dir
     } else {
         install_root.join(dir)
-    };
-    dir.join("config").join("plugins.json")
+    }
 }
 
 /// Suzent's data directory, resolved like `suzent.config.paths.get_data_dir`:
 /// the `SUZENT_DATA_DIR` override with a leading `~` expanded, else `~/.suzent`.
+#[cfg(test)]
 fn data_dir(override_value: Option<String>, home: &Path) -> PathBuf {
+    data_dir_with_name(override_value, None, home)
+}
+
+pub(crate) fn data_dir_with_name(
+    override_value: Option<String>,
+    dir_name: Option<String>,
+    home: &Path,
+) -> PathBuf {
     let Some(value) = override_value.filter(|value| !value.trim().is_empty()) else {
-        return home.join(".suzent");
+        let name = dir_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .unwrap_or(".suzent");
+        return home.join(name);
     };
     let value = value.trim();
     if value == "~" {
@@ -232,6 +257,20 @@ mod tests {
         assert_eq!(
             data_dir(Some("data/~x".into()), home),
             PathBuf::from("data/~x")
+        );
+        // SUZENT_DATA_DIR_NAME selects an alternate dot-dir under home when
+        // SUZENT_DATA_DIR is unset, while SUZENT_DATA_DIR always takes precedence.
+        assert_eq!(
+            data_dir_with_name(None, Some(".suzent-preview".into()), home),
+            home.join(".suzent-preview")
+        );
+        assert_eq!(
+            data_dir_with_name(
+                Some("/custom/data".into()),
+                Some(".suzent-preview".into()),
+                home
+            ),
+            PathBuf::from("/custom/data")
         );
     }
 
