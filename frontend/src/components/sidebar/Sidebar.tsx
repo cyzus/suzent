@@ -82,18 +82,6 @@ export function Sidebar({
         ${isOpen ? 'translate-x-0 lg:ml-0' : '-translate-x-full lg:translate-x-0'}
       `}
       >
-        {isDesktop && isOpen && (
-          <PanelResizeHandle
-            panelRef={panelRef}
-            side="left"
-            width={width}
-            minWidth={MIN_LEFT_SIDEBAR_WIDTH_PX}
-            maxWidth={maxWidth}
-            defaultWidth={LEFT_SIDEBAR_WIDTH_PX}
-            onWidthChange={onWidthChange}
-            onCollapse={onClose}
-          />
-        )}
         <div
           className="h-12 flex items-center justify-start px-4 border-b-3 border-brutal-black bg-white dark:bg-zinc-800 sticky top-0 z-10 shrink-0"
           onMouseDown={handleSidebarHeaderMouseDown}
@@ -117,7 +105,19 @@ export function Sidebar({
           {headerActions}
         </div>
 
-        <div className="flex-1 flex flex-col overflow-hidden min-h-0 border-r-3 border-brutal-black">
+        <div className="relative flex-1 flex flex-col min-h-0 border-r-3 border-brutal-black">
+          {isDesktop && isOpen && (
+            <PanelResizeHandle
+              panelRef={panelRef}
+              side="left"
+              width={width}
+              minWidth={MIN_LEFT_SIDEBAR_WIDTH_PX}
+              maxWidth={maxWidth}
+              defaultWidth={LEFT_SIDEBAR_WIDTH_PX}
+              onWidthChange={onWidthChange}
+              onCollapse={onClose}
+            />
+          )}
           <div className="h-full min-h-0 flex flex-col">{chatsContent}</div>
 
           {/* User / Global Settings - Bottom Stick */}
