@@ -1,7 +1,7 @@
 {
   "name": "suzent-frontend",
   "private": true,
-  "version": "0.28.2",
+  "version": "0.29.1",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -62,7 +62,7 @@
     "typescript": "^5.5.4",
     "typescript-eslint": "^8.68.0",
     "vite": "^8.3.4",
-    "vitest": "^4.1.11"
+    "vitest": "^4.1.12"
   },
   "overrides": {
     "dompurify": "$dompurify"

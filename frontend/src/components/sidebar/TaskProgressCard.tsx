@@ -1,6 +1,7 @@
 import React from 'react';
 import type { Task } from '../../types/api';
 import { useI18n } from '../../i18n';
+import { planStatusColor } from '../chat/SidebarOverview';
 import { hoverText } from '../../lib/hoverText';
 
 interface TaskProgressCardProps {
@@ -68,16 +69,12 @@ export function TaskProgressCard({
             role="img"
             aria-label={t(`task.status.${statusKey}`)}
             title={t(`task.status.${statusKey}`)}
-            className={`pointer-events-none flex h-5 w-5 shrink-0 items-center justify-center border-2 border-brutal-black text-xs font-black ${done ? 'bg-brutal-green text-brutal-black' : waiting ? 'bg-brutal-yellow text-brutal-black' : task.status === 'in_progress' ? 'bg-brutal-blue text-white' : 'bg-white dark:bg-zinc-800'}`}
-          >
-            <span aria-hidden="true">
-              {done ? '✓' : waiting ? '!' : task.status === 'in_progress' ? '›' : ''}
-            </span>
-          </span>
+            className={`pointer-events-none mt-1.5 self-start h-1.5 w-1.5 shrink-0 rounded-full ${planStatusColor(task.status)}`}
+          />
         )}
         <div className="min-w-0 flex-1 pointer-events-none">
           <h3
-            className={`truncate text-sm font-bold ${checklist && done ? 'line-through text-neutral-500 dark:text-zinc-400' : ''}`}
+            className={`truncate text-[13px] font-medium leading-snug ${checklist && done ? 'text-neutral-600 dark:text-zinc-400' : ''}`}
             title={task.title}
           >
             {task.title}
@@ -85,7 +82,7 @@ export function TaskProgressCard({
           {summary && (
             <p
               title={hoverText(summary)}
-              className="mt-1 truncate text-sm text-neutral-500 dark:text-zinc-400"
+              className={`mt-1 truncate text-xs text-neutral-600 dark:text-zinc-400 ${waiting ? 'task-waiting-summary' : ''}`}
             >
               {summary}
             </p>

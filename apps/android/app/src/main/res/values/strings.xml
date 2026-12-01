@@ -13,7 +13,6 @@
     <string name="mobile_conversation">Mobile conversation</string>
     <string name="forget">Forget connection</string>
     <string name="revoke_help">To revoke access, also remove its credentials on the desktop.</string>
-    <string name="you">You</string>
     <string name="working">Working…</string>
     <string name="message">Message</string>
     <string name="send">Send</string>
@@ -75,7 +74,6 @@
     <string name="activity_running">Running</string>
     <string name="approval_required">Approval required</string>
     <string name="approve_tools">Approve tool requests</string>
-    <string name="approval_backend">Via connected desktop</string>
     <string name="allow_once">Allow once</string>
     <string name="reject_tool">Reject</string>
     <string name="approval_batch">Choose for each pending tool to continue.</string>
@@ -156,6 +154,7 @@
     <string name="message_fork_help">Create a new conversation from this message.</string>
     <string name="message_model">Model</string>
     <string name="attach">Attach</string>
+    <string name="attach_title">Add attachment</string>
     <string name="attach_camera">Camera</string>
     <string name="attach_photo">Take photo</string>
     <string name="attach_media">Photos and videos</string>
@@ -416,4 +415,30 @@
     <string name="remove_model_favorite">Remove favorite</string>
     <string name="model_catalog_error">Could not update models. Try again.</string>
     <string name="robot_play">Play with Suzent</string>
+    <string name="menu_copy">Copy</string>
+    <string name="menu_select">Select</string>
+    <string name="menu_edit">Edit</string>
+    <string name="menu_retry">Regenerate</string>
+    <string name="menu_share">Share</string>
+    <string name="menu_fork">Branch</string>
+    <string name="menu_sources">Sources</string>
+    <string name="message_select">Select text</string>
+    <string name="mailbox_more_commits">+%1$d more commits</string>
+    <string name="mailbox_expand_body">Show full text</string>
+    <string name="mailbox_collapse_body">Show less</string>
+    <string name="mailbox_open_github">Open on GitHub</string>
+    <string name="mailbox_open_external">Open source</string>
+    <string name="mailbox_raw_payload">Raw payload</string>
+    <string name="mailbox_structured_view">Hide raw payload</string>
+    <string name="mailbox_copy">Copy</string>
+    <string name="mailbox_field_actor">Actor</string>
+    <string name="mailbox_field_branch">Branch</string>
+    <string name="mailbox_field_commit">Commit</string>
+    <string name="mailbox_field_workflow">Check</string>
+    <string name="mailbox_field_repo">Repository</string>
+    <string name="mailbox_field_assignees">Assignees</string>
+    <string name="mailbox_field_events">Events</string>
+    <string name="mailbox_field_from">From</string>
+    <string name="mailbox_field_account">Mailbox</string>
+    <string name="mailbox_field_date">Date</string>
 </resources>

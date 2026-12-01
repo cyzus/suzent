@@ -1,0 +1,1 @@
+{"products": {"mobile": "none"}, "reason": "Test-only change: makes the SuzentCore ConnectionUpgrade tests deterministic; nothing ships.", "summary": "Make the SuzentCore connection upgrade tests deterministic."}

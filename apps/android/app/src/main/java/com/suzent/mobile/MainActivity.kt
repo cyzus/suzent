@@ -9,19 +9,16 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.gestures.scrollBy
@@ -53,8 +50,9 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
+import kotlin.math.roundToInt
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -384,12 +382,8 @@ private fun ReconnectView(model: MobileModel, repair: () -> Unit) {
 
 @Composable
 private fun ForgetConnectionDialog(model: MobileModel, dismiss: () -> Unit) {
-    AlertDialog(onDismissRequest = dismiss, title = { Text(stringResource(R.string.forget)) },
-        text = { Text(stringResource(R.string.forget_warning)) },
-        confirmButton = { TextButton(onClick = { dismiss(); model.forget() }, enabled = !model.busy) {
-            Text(stringResource(R.string.forget), color = MaterialTheme.colorScheme.error)
-        } },
-        dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(android.R.string.cancel)) } })
+    SuzentConfirmDialog(stringResource(R.string.forget), stringResource(R.string.forget_warning), stringResource(R.string.forget),
+        onConfirm = { model.forget() }, dismiss = dismiss, destructive = true, enabled = !model.busy)
 }
 
 @Composable
@@ -775,7 +769,8 @@ private fun SidebarChat(chat: Chat, selected: Boolean, model: MobileModel, open:
     Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)
         .padding(horizontal = 8.dp, vertical = 2.dp)) {
     Row(Modifier.fillMaxWidth().background(
-        if (pressed) suzentYellow() else if (selected) selection else Color.Transparent,
+        // While its menu is open the row stays tinted, so it is clear which chat the actions are for.
+        if (pressed) suzentYellow() else if (menu) MaterialTheme.colorScheme.onSurface.copy(alpha = .07f) else if (selected) selection else Color.Transparent,
         androidx.compose.foundation.shape.RoundedCornerShape(PresentationTokens.radiusControl.dp))
         .recordPressInWindow {
             menuAnchor = it
@@ -793,7 +788,6 @@ private fun SidebarChat(chat: Chat, selected: Boolean, model: MobileModel, open:
         .heightIn(min = 44.dp).padding(start = if (nested) 32.dp else 12.dp, end = 12.dp,
             top = PresentationTokens.spaceRow.dp, bottom = PresentationTokens.spaceRow.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        if (chat.pinned) Icon(painterResource(R.drawable.ic_chat_pin), null, tint = foreground, modifier = Modifier.padding(end = 6.dp).size(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             val unread = chat.unread > 0 && !(model.chatVisible && chat.id == model.selected?.id)
             Text(chat.title, color = foreground, fontSize = PresentationTokens.typeCaption.sp, lineHeight = 18.sp,
@@ -822,35 +816,25 @@ private fun SidebarChat(chat: Chat, selected: Boolean, model: MobileModel, open:
     SuzentMenu(expanded = menu, onDismissRequest = { menu = false }, anchorInWindow = menuAnchor) {
         if (!canManage) {
             Text(stringResource(R.string.manage_permission_hint), modifier = Modifier.padding(16.dp), fontSize = 13.sp)
-        } else if (moving) {
-            SuzentMenuItem(stringResource(R.string.move_to_project), R.drawable.ic_chat_back) { moving = false }
-            SuzentMenuDivider()
-            model.projects.forEach { project ->
-                val current = project.id == chat.projectId
-                SuzentMenuItem(project.name, R.drawable.ic_chat_folder,
-                    enabled = !current && !model.busy, selected = current) {
-                    menu = false; model.manageChat(chat, "move", project.id)
-                }
-            }
         } else {
             SuzentMenuItem(stringResource(if (chat.pinned) R.string.unpin_chat else R.string.pin_chat), R.drawable.ic_chat_pin) { menu = false; togglePin() }
             SuzentMenuItem(stringResource(R.string.rename_chat), R.drawable.ic_chat_rename) { menu = false; title = chat.title; renaming = true }
-            SuzentMenuItem(stringResource(R.string.move_to_project), R.drawable.ic_chat_folder, enabled = !chat.running && model.projects.isNotEmpty()) { moving = true }
+            SuzentMenuItem(stringResource(R.string.move_to_project), R.drawable.ic_chat_folder, enabled = !chat.running && model.projects.isNotEmpty()) { menu = false; moving = true }
             SuzentMenuDivider()
             SuzentMenuItem(stringResource(R.string.delete_chat), R.drawable.ic_chat_delete, enabled = !chat.running, danger = true) { menu = false; deleting = true }
         }
     }
+    // Projects open in a sheet that scrolls, instead of replacing the menu in place.
+    if (moving) SuzentSelectionPanel(stringResource(R.string.move_to_project), model.projects.map { it.id to it.name }, chat.projectId.orEmpty(),
+        dismiss = { moving = false }) { id -> moving = false; if (id != chat.projectId) model.manageChat(chat, "move", id) }
     }
     if (renaming) SuzentInputSheet(title = stringResource(R.string.rename_chat), value = title, onValueChange = { title = it },
         placeholder = stringResource(R.string.conversation_title), saveLabel = stringResource(R.string.save_chat),
         saveEnabled = title.trim().isNotEmpty() && title.length <= 200 && !model.busy,
         dismiss = { renaming = false }, save = { renaming = false; model.manageChat(chat, "rename", title.trim()) })
-    if (deleting) AlertDialog(onDismissRequest = { deleting = false }, title = { Text(stringResource(R.string.delete_chat)) },
-        text = { Text(stringResource(R.string.delete_chat_warning)) },
-        confirmButton = { TextButton(onClick = { deleting = false; model.manageChat(chat, "delete") }, enabled = !model.busy) {
-            Text(stringResource(R.string.delete_chat), color = MaterialTheme.colorScheme.error)
-        } },
-        dismissButton = { TextButton(onClick = { deleting = false }) { Text(stringResource(android.R.string.cancel)) } })
+    if (deleting) SuzentConfirmDialog(stringResource(R.string.delete_chat), stringResource(R.string.delete_chat_warning),
+        stringResource(R.string.delete_chat), onConfirm = { model.manageChat(chat, "delete") }, dismiss = { deleting = false },
+        destructive = true, enabled = !model.busy)
 }
 
 @Composable
@@ -1023,7 +1007,8 @@ private fun ColumnScope.Conversation(model: MobileModel) {
         sawStreaming = streamStep.second
     }
     var attachmentsExpanded by remember(chat.id) { mutableStateOf(false) }
-    val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    // The keyboard's target state, so the second row starts growing with the keyboard instead of after it.
+    @OptIn(ExperimentalLayoutApi::class) val keyboardVisible = WindowInsets.isImeVisible
     val expanded = keyboardVisible && !attachmentsExpanded
     val liveTools = model.liveParts.filter { it.type == "tool" }.map { it.toolCallId }.toSet()
     val prepared by produceState<PreparedMessages?>(null, chat.id, chat.messages, liveTools) {
@@ -1043,7 +1028,6 @@ private fun ColumnScope.Conversation(model: MobileModel) {
     val historyAlpha = animateFloatAsState(if (loadingHistory) 0f else 1f,
         animationSpec = tween(160, easing = FastOutSlowInEasing), label = "history reveal")
     LaunchedEffect(keyboardVisible) { if (keyboardVisible) attachmentsExpanded = false }
-    androidx.activity.compose.BackHandler(enabled = attachmentsExpanded) { attachmentsExpanded = false }
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -1081,7 +1065,15 @@ private fun ColumnScope.Conversation(model: MobileModel) {
     LaunchedEffect(scroll) {
         snapshotFlow { scroll.isScrollInProgress }.collect { moving -> if (!moving && dragged) { dragged = false; following = !scroll.canScrollForward } }
     }
-    LaunchedEffect(scroll) { snapshotFlow { scroll.layoutInfo.viewportSize.height }.collect { if (following) toEnd() } }
+    // The keyboard resizes the list every frame while it slides. Scroll by exactly the change so the end stays put:
+    // jumping to the last item and back each frame dropped and rebuilt every message on screen, Markdown and all.
+    LaunchedEffect(scroll) {
+        var previous = -1
+        snapshotFlow { scroll.layoutInfo.viewportSize.height }.collect { height ->
+            if (following) { if (previous > 0) scroll.scrollBy((previous - height).toFloat()) else toEnd() }
+            previous = height
+        }
+    }
     // Messages render their Markdown views after the first layout and grow, so keep following growth for a moment
     // after opening or sending, and while a reply streams; otherwise a disclosure the reader opens stays put.
     var settleUntil by remember(chat.id) { mutableLongStateOf(0L) }
@@ -1100,9 +1092,6 @@ private fun ColumnScope.Conversation(model: MobileModel) {
             following = true; settleUntil = System.nanoTime() + 1_500_000_000L; toEnd()
         }
     }
-    val trayHeight by androidx.compose.animation.core.animateDpAsState(
-        targetValue = if (attachmentsExpanded) 200.dp else 0.dp,
-        animationSpec = androidx.compose.animation.core.tween(220), label = "attachment tray")
     if (chat.isRegent) {
         val sessions = model.chats.filter { it.parentChatId == chat.id }.take(5)
         var sessionsExpanded by remember(chat.id) { mutableStateOf(false) }
@@ -1125,9 +1114,10 @@ private fun ColumnScope.Conversation(model: MobileModel) {
     CompositionLocalProvider(LocalRailChoices provides railChoices, LocalMediaLoader provides mediaLoader,
         LocalRailSheet provides railSheet, LocalToolDetails provides toolDetails) {
     RailSheet(railSheet)
-    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
-    val viewportHeight = maxHeight
-    Column(Modifier.fillMaxWidth().requiredHeight(viewportHeight).offset(y = -trayHeight)) {
+    // A plain Box: BoxWithConstraints recomposed the whole conversation on every frame of the keyboard
+    // animation, because the keyboard changes this area's height each frame.
+    Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
+    Column(Modifier.fillMaxSize()) {
     val messages = remember(savedMessages, chat.isRegent, model.liveParts) { if (chat.isRegent) regentMessages(savedMessages, model.liveParts) else savedMessages }
     val live = model.streaming || model.liveParts.isNotEmpty()
     lastItem = (if (chat.id.isEmpty()) 1 else 0) + (if (chat.isRegent && messages.isEmpty() && !model.streaming) 1 else 0) +
@@ -1143,14 +1133,8 @@ private fun ColumnScope.Conversation(model: MobileModel) {
     LaunchedEffect(model.liveParts, messages.size) { if (following && chat.id.isNotEmpty()) toEnd() }
     LazyColumn(Modifier.weight(1f).fillMaxWidth().graphicsLayer {
         alpha = if (loadingHistory) 1f else historyAlpha.value
-    }.pointerInput(attachmentsExpanded) {
-        if (attachmentsExpanded) awaitEachGesture {
-            // Observe before selectable text and message controls consume the touch.
-            awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-            attachmentsExpanded = false
-        }
     }.pointerInput(Unit) {
-        detectTapGestures(onTap = { attachmentsExpanded = false; keyboard?.hide(); focus.clearFocus() })
+        detectTapGestures(onTap = { keyboard?.hide(); focus.clearFocus() })
     }, state = scroll, contentPadding = PaddingValues(16.dp),
         // Short conversations sit at the bottom, as they did when the list was reversed.
         verticalArrangement = Arrangement.spacedBy(PresentationTokens.spaceLarge.dp, if (chat.id.isEmpty()) Alignment.Top else Alignment.Bottom)) {
@@ -1168,43 +1152,43 @@ private fun ColumnScope.Conversation(model: MobileModel) {
             val newest = index == messages.lastIndex
             val canReplay = !chat.isRegent && idle && (chat.model != null || chat.models.isNotEmpty()) && lastUser >= 0 && model.device?.permissions?.send == true && model.device?.permissions?.manageChats == true
             CompositionLocalProvider(LocalRailScope provides railScope(chat.id, "m${message.messageIndex}")) {
+            // Its own layer: when the keyboard slides the list, a message moves without re-recording its content.
+            Box(Modifier.graphicsLayer()) {
             MessageView(message, regent = chat.isRegent, isLatest = newest && !model.streaming && model.liveParts.isEmpty(), fallbackModel = chat.model,
                 canRetry = canReplay && (message.messageIndex == lastUser || (newest && message.role == "assistant")),
                 canEdit = canReplay && message.role == "user" && message.messageIndex == lastUser,
                 canFork = !chat.isRegent && idle && message.role == "assistant" && model.device?.permissions?.createChats == true,
                 onAction = { action, text -> model.messageAction(message, action, text) })
             }
+            }
         }
         if (live) item(key = "live") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 CompositionLocalProvider(LocalRailScope provides railScope(chat.id, "live$streamGeneration")) {
-                ActivityTurn(if (chat.isRegent) regentDisplayParts(model.liveParts, model.streaming) else model.liveParts,
-                    live = model.streaming, regent = chat.isRegent)
+                val liveTurn = @Composable {
+                    ActivityTurn(if (chat.isRegent) regentDisplayParts(model.liveParts, model.streaming) else model.liveParts,
+                        live = model.streaming, regent = chat.isRegent)
+                }
+                if (chat.isRegent) RegentReplyRow(liveTurn) else liveTurn()
                 }
             }
         }
     }
-    if (model.pendingApprovals.isNotEmpty()) Box(Modifier.fillMaxWidth().heightIn(max = viewportHeight * .4f)
-        .verticalScroll(rememberScrollState()).padding(horizontal = 12.dp).padding(top = 8.dp)) { ApprovalCards(model) }
+    // Not scrolled as a whole: each card scrolls its own details so its choices never leave the screen.
+    if (model.pendingApprovals.isNotEmpty()) Box(Modifier.fillMaxWidth().maxHeightFraction(.5f)
+        .padding(horizontal = 12.dp).padding(top = 8.dp)) { ApprovalCards(model) }
     SuzentErrorHost(model)
-    val composerOutline = MaterialTheme.colorScheme.outline
-    val composerShadow = suzentShadow
-    val composerShape = androidx.compose.foundation.shape.RoundedCornerShape(PresentationTokens.radiusCard.dp)
-    Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).drawBehind {
-        val offset = PresentationTokens.shadowOffset.dp.toPx()
-        val radius = PresentationTokens.radiusCard.dp.toPx()
-        drawRoundRect(composerShadow, topLeft = androidx.compose.ui.geometry.Offset(offset, offset),
-            size = androidx.compose.ui.geometry.Size((size.width - offset).coerceAtLeast(0f), (size.height - offset).coerceAtLeast(0f)),
-            cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius, radius))
-    }.padding(end = PresentationTokens.shadowOffset.dp, bottom = PresentationTokens.shadowOffset.dp)) {
+    // A light frame, so the conversation above stays the focus; the send button keeps its own colour.
+    val composerShape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp)
+    Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+    // Each part that comes and goes animates its own height; sizing the whole panel as well chased the
+    // keyboard frame by frame and stuttered.
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, composerShape)
-        .border(PresentationTokens.borderWidth.dp, composerOutline, composerShape)
-        .animateContentSize(
-            animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
-            alignment = Alignment.BottomCenter
-        ).padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        .border(1.dp, suzentLine, composerShape)
+        .padding(horizontal = 10.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         QueuedMessages(model)
-        if (model.voice.active) {
+        AnimatedVisibility(model.voice.active, enter = expandVertically(composerMotion()) + fadeIn(), exit = shrinkVertically(composerMotion()) + fadeOut()) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             VoiceCubeView(model.voice.animationState, model.voice.working, model.voice.micLevel, Modifier.fillMaxWidth().height(112.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -1214,27 +1198,33 @@ private fun ColumnScope.Conversation(model: MobileModel) {
 
             }
         }
+        }
         PendingAttachmentStrip(model)
+        // The two rows share a column with no spacing: the gap above the second row is inside it and closes with it,
+        // so a closed composer is exactly one 44dp row and the send button sits centred on it.
+        Column {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         if (!chat.isRegent && model.attachmentsSupported && model.device?.permissions?.send == true)
             SuzentIconButton(onClick = {
                 attachmentsExpanded = !attachmentsExpanded
                 if (attachmentsExpanded) { focus.clearFocus(); keyboard?.hide() }
             }, label = stringResource(R.string.attach), enabled = !model.busy && model.attachments.size < MAX_ATTACHMENTS) {
-                Icon(painterResource(R.drawable.ic_attach), null)
+                // The plus turns into a close mark while the tray is open.
+                val turn by animateFloatAsState(if (attachmentsExpanded) 45f else 0f, composerMotion(), label = "attach turn")
+                Icon(painterResource(R.drawable.ic_attach), null, Modifier.graphicsLayer { rotationZ = turn },
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         BasicTextField(value = model.draft, onValueChange = { model.draft = it }, enabled = !model.busy,
-            modifier = Modifier.weight(1f).heightIn(min = 44.dp).padding(horizontal = 4.dp, vertical = 12.dp), minLines = 1, maxLines = if (expanded) 6 else 1,
+            // One line is exactly 44dp, the height of the buttons beside it, so the send button lines up with it.
+            modifier = Modifier.weight(1f).padding(horizontal = 4.dp, vertical = 10.dp).heightIn(min = 24.dp), minLines = 1, maxLines = if (expanded) 6 else 1,
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Default),
             textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = PresentationTokens.typeChat.sp, color = MaterialTheme.colorScheme.onSurface),
             cursorBrush = androidx.compose.ui.graphics.SolidColor(suzentLink),
-            decorationBox = { inner -> Box { if (model.draft.isEmpty()) Text(stringResource(R.string.message), fontSize = PresentationTokens.typeChat.sp, color = MaterialTheme.colorScheme.onSurfaceVariant); inner() } })
+            decorationBox = { inner -> Box(Modifier.heightIn(min = 24.dp), contentAlignment = Alignment.CenterStart) { if (model.draft.isEmpty()) Text(stringResource(R.string.message), fontSize = PresentationTokens.typeChat.sp, color = MaterialTheme.colorScheme.onSurfaceVariant); inner() } })
         Spacer(Modifier.width(if (composerAction(model, chat) == ComposerAction.REDIRECT) 88.dp else 44.dp))
         }
-        AnimatedVisibility(visible = expanded,
-            enter = fadeIn(tween(160, delayMillis = 40)),
-            exit = fadeOut(tween(90))) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        // Opens exactly as far as the keyboard has: one motion with the keyboard instead of a second animation of its own.
+        Row(Modifier.fillMaxWidth().keyboardReveal().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) {
                 SuzentTextButton(onClick = { modelsExpanded = true; focus.clearFocus(); keyboard?.hide() },
                     enabled = !model.busy && !model.streaming && (chat.model != null || chat.models.isNotEmpty()) && model.device?.permissions?.send == true) {
@@ -1251,16 +1241,13 @@ private fun ColumnScope.Conversation(model: MobileModel) {
         }
     }
     // One persistent action stays at the animated panel's bottom edge in both layouts.
-    Box(Modifier.align(Alignment.BottomEnd).padding(10.dp)) {
+    Box(Modifier.align(Alignment.BottomEnd).padding(horizontal = 10.dp, vertical = 4.dp)) {
         SendAction(model, chat, startVoice)
     }
     }
     }
-    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(trayHeight).clipToBounds()) {
-        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().requiredHeight(200.dp)) {
-            if (!chat.isRegent) AttachmentPanel(model, close = { attachmentsExpanded = false })
-        }
-    }
+    // A bottom sheet like the chat info: it covers the conversation instead of pushing it up.
+    if (!chat.isRegent) AttachmentPanel(model, open = attachmentsExpanded, close = { attachmentsExpanded = false })
     }
     LaunchedEffect(modelsExpanded) {
         if (modelsExpanded) model.loadModelCatalog()
@@ -1309,6 +1296,37 @@ private fun HistoryLoadingIndicator() {
         }
     }
 }
+
+/**
+ * Shows the child as far as the keyboard has risen toward where it is heading (0 hidden, 1 fully open), so the
+ * child grows and fades with the keyboard frame by frame. The insets are read during layout and placement, so the
+ * keyboard's motion relayouts this row without recomposing anything.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Modifier.keyboardReveal(): Modifier {
+    val ime = WindowInsets.ime
+    val target = WindowInsets.imeAnimationTarget
+    val source = WindowInsets.imeAnimationSource
+    return clipToBounds().layout { measurable, constraints ->
+        val full = maxOf(target.getBottom(this), source.getBottom(this))
+        val shown = if (full > 0) (ime.getBottom(this).toFloat() / full).coerceIn(0f, 1f) else 0f
+        val placeable = measurable.measure(constraints)
+        layout(placeable.width, (placeable.height * shown).roundToInt()) {
+            placeable.placeWithLayer(0, 0) { alpha = shown }
+        }
+    }
+}
+
+/** Caps a child at a fraction of the height it is offered, read at layout time so it never recomposes on resize. */
+private fun Modifier.maxHeightFraction(fraction: Float) = this.layout { measurable, constraints ->
+    val cap = if (constraints.hasBoundedHeight) (constraints.maxHeight * fraction).toInt() else constraints.maxHeight
+    val placeable = measurable.measure(constraints.copy(maxHeight = cap.coerceAtLeast(constraints.minHeight)))
+    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+}
+
+/** The keyboard's own pace (about 250ms, decelerating), so the composer grows and shrinks alongside it. */
+private fun <T> composerMotion() = tween<T>(250, easing = androidx.compose.animation.core.FastOutSlowInEasing)
 
 private fun composerAction(model: MobileModel, chat: Chat) = ComposerAction.resolve(model.draft.isNotBlank() || model.attachments.isNotEmpty(),
     model.busy, model.streaming || chat.running, model.voice.active, model.voice.animationState == "connecting",
@@ -1372,14 +1390,16 @@ private fun ComposerButton(action: ComposerAction, model: MobileModel, chat: Cha
             ComposerAction.QUEUE -> MaterialTheme.colorScheme.onSurface
             else -> Color.White
         }
-        Box(Modifier.size(36.dp).background(fill, RectangleShape)
-            .border(1.5.dp, MaterialTheme.colorScheme.outline, RectangleShape), contentAlignment = Alignment.Center) {
+        // Rounded like the composer frame around it; only the pale queue button needs a line to stand out.
+        val shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp)
+        Box(Modifier.size(36.dp).background(fill, shape)
+            .then(if (action == ComposerAction.QUEUE) Modifier.border(1.dp, suzentLine, shape) else Modifier), contentAlignment = Alignment.Center) {
             if (loading || action == ComposerAction.CONNECTING) CircularProgressIndicator(Modifier.size(18.dp), color = tint, strokeWidth = 2.dp)
             else Icon(painterResource(when (action) {
                 ComposerAction.STOP -> R.drawable.ic_stop
                 ComposerAction.HANG_UP -> R.drawable.ic_hang_up
                 ComposerAction.VOICE -> R.drawable.ic_voice
-                ComposerAction.QUEUE -> R.drawable.ic_clock
+                ComposerAction.QUEUE -> R.drawable.ic_queue_add
                 ComposerAction.REDIRECT -> R.drawable.ic_redirect
                 else -> R.drawable.ic_send
             }), contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
@@ -1457,8 +1477,9 @@ private enum class HomeTab(val label: Int, val icon: Int) {
 /** Phone home: one page per tab above a bottom bar. A pushed conversation covers the bar entirely. */
 @Composable
 private fun TabHome(tab: HomeTab, select: (HomeTab) -> Unit, unread: Int = 0, page: @Composable (HomeTab) -> Unit) {
-    // The keyboard covers the bar anyway; dropping it keeps the page's own ime padding exact.
-    val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    // The keyboard covers the bar anyway; dropping it keeps the page's own ime padding exact. The target state,
+    // not the animated height, so this recomposes once per keyboard change rather than every frame.
+    @OptIn(ExperimentalLayoutApi::class) val keyboardVisible = WindowInsets.isImeVisible
     val indicator = suzentYellow()
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f).fillMaxWidth()) { page(tab) }
@@ -1557,12 +1578,9 @@ private fun DesktopsView(model: MobileModel, back: () -> Unit) {
     if (scanner) PairingScanner(model) { scanner = false }
     var forgetting by remember { mutableStateOf<SavedDesktop?>(null) }
     forgetting?.let { desktop ->
-        AlertDialog(onDismissRequest = { forgetting = null }, title = { Text(stringResource(R.string.forget_desktop_title, desktop.name)) },
-            text = { Text(stringResource(R.string.forget_warning)) },
-            confirmButton = { TextButton(onClick = { forgetting = null; model.forgetDesktop(desktop.id) }, enabled = !model.busy) {
-                Text(stringResource(R.string.forget_desktop), color = MaterialTheme.colorScheme.error)
-            } },
-            dismissButton = { TextButton(onClick = { forgetting = null }) { Text(stringResource(android.R.string.cancel)) } })
+        SuzentConfirmDialog(stringResource(R.string.forget_desktop_title, desktop.name), stringResource(R.string.forget_warning),
+            stringResource(R.string.forget_desktop), onConfirm = { model.forgetDesktop(desktop.id) }, dismiss = { forgetting = null },
+            destructive = true, enabled = !model.busy)
     }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -1,0 +1,1 @@
+{"products":{"desktop":"patch"},"summary":"Use native Windows title bar controls via Electron Window Controls Overlay and align the header across startup, setup, and main screens."}

@@ -5,6 +5,79 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.29.1] - 2026-12-01
+
+<!-- highlights -->
+### Highlights
+
+- **Safer migration for existing Git-checkout installs.** Installer migration now uses a fail-closed staged rollout schema (`installer-migration.json`), falls back cleanly to normal Git updates if downloading or verifying the installer fails, and removes old shortcuts, CLI shims, and background services only after the new installer succeeds — restarting the previous service (and restoring `SUZENT.app.bak` on macOS) if installation fails.
+- **Unblocked desktop release builds.** Legacy Tauri build steps now run with `--no-bundle` where only raw executables are shipped, eliminating NSIS hash-mismatch stalls during Windows releases, and desktop icons and version sources are decoupled from `src-tauri/`.
+- **Intel Mac builds retired.** Desktop releases and npm mirror packages now target three platforms — Windows x64, macOS Apple Silicon (`arm64`), and Linux x64 — as upstream dependencies no longer publish `macosx_x86_64` wheels. Website download links and getting-started docs now point to the Electron installers.
+
+**中文版：**
+
+- **老用户迁移更安全。** Git 检出安装迁移至标准安装包改用 fail-closed 灰度配置（`installer-migration.json`）；安装包下载或校验失败时自动回退至常规 Git 更新，不再阻断自动更新；旧快捷方式、CLI 入口与后台服务改在**新版本安装成功后**才清理，安装失败会保留旧入口并重启原后台服务（macOS 同步恢复 `SUZENT.app.bak`）。
+- **发版流水线不再因 Tauri NSIS 卡死。** 仅需裸二进制的旧 Tauri 构建步骤改为 `--no-bundle`，避免 Windows 发版因 NSIS 哈希校验失败而卡死，同时将桌面图标与版本号主源从 `src-tauri/` 解耦。
+- **Intel Mac 平台下线。** 由于上游依赖不再提供 `macosx_x86_64` 预编译包，桌面发版与 npm 国内镜像包正式收敛为 Windows x64、macOS Apple Silicon（`arm64`）、Linux x64 三个平台；官网下载入口与入门文档已切换为 Electron 安装包。
+<!-- /highlights -->
+
+### Release notes
+- Add staged rollout gating, download-failure fallback to Git updates, and post-install cleanup ordering to Git-checkout installer migrations.
+
+## [v0.29.0] - 2026-12-01
+
+<!-- highlights -->
+### Highlights
+
+- **Read and edit your files without leaving Suzent.** The unified file viewer now opens real editor tabs: syntax highlighting, line numbers, folding and search, jump from a chat tool link straight to the line it touched, and save with `Ctrl/Cmd+S` — with an ETag conflict check and a side-by-side diff when the file changed underneath you. Markdown, Mermaid and HTML preview while you type, and UTF-8/UTF-16 files (including BOMs) save back without damage.
+- **Your editor's agent sessions come home.** Suzent finds past Claude Code and Codex sessions on this machine without waking them up, replays the full transcript into a chat, and lets you branch across engines — switch to another ACP agent or a native model and the history is handed off, with nobody touching the original CLI session. A `Ctrl+K` search now covers chats, artifacts, external CLIs, memory, projects and schedules.
+- **A real browser inside the app.** The Browser panel gained tabs, an address bar and back/forward/reload, and the agent follows whichever tab you are looking at — it can open and close tabs too. Settings → Browser controls whether it keeps sign-ins and can clear its data, and Chromium is no longer downloaded when Chrome or Edge is already installed.
+- **Better numbers on long work.** Settings → Usage now opens with period-over-period deltas, prompt-cache hit rate and estimated savings, and local-timezone trend and activity charts that switch between spend, tokens and calls. Breakdowns cover models, projects, top chats, roles and providers, auxiliary calls (auto-titles, compaction, memory, routing) are logged separately, and running chats no longer pile up empty side threads.
+<!-- /highlights -->
+
+### Release notes
+- Polish ACP session composer layout and brand badges, filter Codex attached side-threads, prevent duplicate session adoptions, and preserve conversation timestamps.
+- Support cross-engine conversation branching, history handoff snapshots, and standard ACP session config options.
+- Opening an external agent session no longer stalls other chats, and you now see a clear notice when it is already open in another chat or fails to load.
+- Discover and adopt past external ACP agent sessions (Claude Code, Codex, etc.) with full transcript replay via session/load.
+- Background tasks and sub-agents that finish at about the same time now wake the agent once with all their results, and each result says how long the task ran.
+- Make Canvas and A2UI surfaces borderless across inline chat, sidebar, and fullscreen views, differentiate the Canvas icon, and unify borderless header activity dots
+- The built-in browser has tabs and an address bar, the agent follows the tab you pick and can open and close tabs, and you can choose whether it keeps sign-ins or clear its data in Settings → Browser.
+- Blend default light HTML surface backgrounds into the host canvas while preserving inner cards, dark themes, and explicit data-keep-bg opt-ins
+- Keep white content wrappers opaque when html or body retains an intentional dark, colored, or gradient background
+- Use native Windows title bar controls via Electron Window Controls Overlay and align the header across startup, setup, and main screens.
+- Read and edit code in the unified single-bar file viewer, compare changes, and preview Markdown, Mermaid, and HTML while typing.
+- Expand built-in external ACP agents with official registry catalog and SVG icons, unify Claude Code under the official adapter, add zero-wakeup on-disk state/auth inspection and seamless npm adapter installation, and streamline the External Agents settings tab.
+- Forking a conversation from a message now opens the new branch right away, with no confirmation dialog.
+- Hide empty task and background task sections in the chat sidebar overview.
+- Clicking an Inbox notification opens its thread directly, notifications gain Mark unread and one-shot hand-offs to Regent or a project, and expanded webhooks render structured summary cards with source links and a raw payload toggle.
+- Moving a Git install to the standard app now also removes the old desktop shortcut when the desktop folder has a non-English name, such as OneDrive\桌面.
+- After moving a Git install to the standard app, the app now opens only once the background service is ready, so it no longer starts a second backend beside it.
+- Inbox events on the phone read like the desktop's: status badges, branch and author, commits, the message text and an Open on GitHub link, with the raw payload behind a toggle.
+- Long conversations stay light on phones: tool activity opens in a sheet that starts at the latest step, long tool output loads only when you open it, and the phone re-downloads a conversation only when it changes, so live replies keep streaming.
+- Phones show tool steps as commands, diffs, matches and links instead of raw JSON, name who sent a relayed prompt and which external agent a chat runs on, and mark branched conversations like the desktop does.
+- Opening Suzent from an editor over ACP, starting `suzent agent chat`, or a phone voice call that sends nothing no longer leaves an empty chat.
+- Each chat now keeps its own unsent draft, images attached while steering reach the agent, and queued messages no longer misfire after switching chats and coming back.
+- Remove the duplicate Voice settings button from the Model Roles page.
+- Parallel edits to the same file no longer fail as stale or overwrite each other.
+- Restore 2px neo-brutalist borders on framed icon actions, copy/refresh controls, and standalone buttons across settings tabs while keeping chrome icons borderless.
+- Ensure unused voice-call chats are still removed when a voice WebSocket disconnects or cancels mid-teardown.
+- Sidebar projects stay in alphabetical order with live status marks on collapsed project headers, live auto-title and prompt updates, and accurate background unread counts.
+- The sidebar puts New chat and Search on one row, with Search as an icon button.
+- Keep the left sidebar resize highlight below the header.
+- Keep expanded subagent sessions grouped beneath their parent chat in the sidebar with single-line inline toggles and tree-elbow connectors.
+- Fixed a sidebar update loop when opening a chat with unread messages.
+- Open sub-agents directly in a side conversation and inspect shell task status and output in a clearer terminal view.
+- Task panels now use more consistent status styling and make long background task descriptions easier to read.
+- The tray icon's status dot now uses the app's colours: yellow when a chat needs your answer, blue while one is running, grey while one waits for a reply.
+- Calm redundant drop shadows and nested borders across desktop settings, toolbars, selects, and panels while preserving neo-brutalist shell and primary-action accents.
+- Settings > Usage now includes a compact summary bar with period-over-period deltas, prompt cache hit rate and estimated savings, local-timezone trend and activity charts with Spend/Tokens/Calls switching (including stacked token bars for $0 local or proxy models and 90-day / true all-time spans), five-way breakdowns across models, projects, top chats, roles, and providers, auxiliary LLM cost logging (auto-title, compaction, memory, embeddings, routing, and sub-agent role attribution), and a single-line cumulative chat spend readout in the context stats sidebar.
+- Settings > Usage removes the redundant activity heatmap in favor of a streamlined fixed-height trend bar chart, simplifies breakdown sort controls, and fixes SQLite integer interval binning in CostTracker.
+- Prefer the active chat model in visual analysis via pydantic-ai and inherit canonical capabilities for unregistered third-party relay models.
+- A voice call that never sends anything to Suzent no longer leaves an empty chat in the chat list.
+- The web UI now uses the desktop app's layout: one sidebar whose chat list switches to the settings list, with the connected host shown under the sidebar and troubleshooting pages that still open when the host is down.
+- Fix the web console failing to open voice, wake-word and browser preview sockets when the page address has a #/ route.
+
 ## [v0.28.2] - 2026-11-27
 
 ### Release notes

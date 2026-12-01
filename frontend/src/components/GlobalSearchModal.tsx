@@ -90,6 +90,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
   const [activeTab, setActiveTab] = useState<GlobalSearchTab>('all');
   const [activeIndex, setActiveIndex] = useState(0);
   const [adoptingId, setAdoptingId] = useState<string | null>(null);
+  const [adoptError, setAdoptError] = useState<{ sessionId: string; message: string } | null>(null);
 
   const [searchedChats, setSearchedChats] = useState<ChatSummary[]>([]);
   const [externalSessions, setExternalSessions] = useState<DiscoveredExternalSession[]>([]);
@@ -182,6 +183,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
       if (adoptingId || adoptingLockRef.current) return;
       adoptingLockRef.current = true;
       setAdoptingId(ext.session_id);
+      setAdoptError(null);
       try {
         const res = await adoptAcpSession({
           agentId: ext.agent_id,
@@ -191,17 +193,20 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
           updatedAt: ext.updated_at,
           mtime: ext.mtime,
         });
-        await refreshChatList(undefined, true);
         onClose();
         onOpenChat(res.chat_id);
-      } catch {
-        // Ignore transient adopt error
+        void refreshChatList(undefined, true);
+      } catch (error) {
+        setAdoptError({
+          sessionId: ext.session_id,
+          message: (error as Error).message || t('newChat.acp.resumeFailed'),
+        });
       } finally {
         adoptingLockRef.current = false;
         setAdoptingId(null);
       }
     },
-    [adoptingId, onClose, onOpenChat, refreshChatList]
+    [adoptingId, onClose, onOpenChat, refreshChatList, t]
   );
 
   const items = useMemo<SearchListItem[]>(() => {
@@ -268,14 +273,17 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
             .pop() || ext.cwd
         : '';
       const busy = adoptingId === ext.session_id;
+      const failure = adoptError?.sessionId === ext.session_id ? adoptError.message : null;
       return {
         key: `ext:${ext.agent_id}:${ext.session_id}`,
         group,
         title: ext.title,
-        subtitle: [formatAcpAgentName(ext.agent_id), folder].filter(Boolean).join(' · '),
+        subtitle: failure ?? [formatAcpAgentName(ext.agent_id), folder].filter(Boolean).join(' · '),
         badge: busy
           ? t('newChat.acp.adopting')
-          : `${t('newChat.acp.adoptAction')} · ${ext.session_id.slice(0, 7)}`,
+          : failure
+            ? t('newChat.acp.resumeFailed')
+            : `${t('newChat.acp.adoptAction')} · ${ext.session_id.slice(0, 7)}`,
         icon: <AcpAgentIcon id={ext.agent_id} className="h-4 w-4 shrink-0" />,
         onSelect: () => handleAdoptExternal(ext),
       };
@@ -419,6 +427,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
   }, [
     activeTab,
     adoptingId,
+    adoptError,
     artifacts,
     chats,
     cronJobs,

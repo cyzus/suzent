@@ -42,11 +42,12 @@ describe('Project task overview', () => {
       />
     );
     expect(html).toContain('<ol');
-    expect(html).toContain('line-through');
+    expect(html).toContain('1/3');
     expect(html).toContain('task.status.completed');
     expect(html).toContain('task.status.inprogress');
-    expect(html.indexOf('Task 1')).toBeLessThan(html.indexOf('Task 2'));
-    expect(html.indexOf('Task 2')).toBeLessThan(html.indexOf('Task 3'));
+    const checklist = html.slice(html.indexOf('<ol'));
+    expect(checklist.indexOf('Task 1')).toBeLessThan(checklist.indexOf('Task 2'));
+    expect(checklist.indexOf('Task 2')).toBeLessThan(checklist.indexOf('Task 3'));
     expect(html).not.toContain('Task 4');
     expect(html).not.toContain('<details');
     expect(html).not.toContain('taskFlow.groups.');

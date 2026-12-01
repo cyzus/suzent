@@ -362,46 +362,100 @@ pub(crate) fn run_inner(args: &[String], repair: bool) -> Result<(), String> {
 
     let paths = UpdatePaths::new(root, &target_tag);
 
-    if !paths.journal.exists() && migrate::offered(&target_tag) {
-        let app = migrate::run(&paths, &target_tag).map_err(|error| {
-            record_failure(&paths, &target_tag, &error);
-            error
-        })?;
-        if flag_value(args, "--relaunch").is_some() || !args.iter().any(|arg| arg == "--silent") {
-            launch_app(&app, &paths.root)?;
-        }
-        println!("Suzent {target_tag} is installed at {}", app.display());
-        return Ok(());
-    }
-
-    let recovered_snapshot = if paths.journal.exists() {
-        if !repair {
-            return Err(format!(
-                "an interrupted update is recorded in {}; run 'suzent repair' before updating again",
-                paths.journal.display()
-            ));
-        }
-        recover_interrupted_update(&paths)?
-    } else {
-        None
-    };
-
-    if let Err(error) = run_transaction(
+    let migration_offered = !paths.journal.exists() && migrate::offered(&paths, &target_tag);
+    let outcome = execute_release_update(
         &paths,
         &target_tag,
-        args.iter().any(|arg| arg == "--backup-conflicts"),
-        recovered_snapshot,
-        None,
-    ) {
-        record_failure(&paths, &target_tag, &error);
-        return Err(error);
+        migration_offered,
+        || migrate::prefetch(&paths, &target_tag),
+        |installer| migrate::apply(&paths, &target_tag, installer),
+        |initial_warnings| {
+            let recovered_snapshot = if paths.journal.exists() {
+                if !repair {
+                    return Err(format!(
+                        "an interrupted update is recorded in {}; run 'suzent repair' before updating again",
+                        paths.journal.display()
+                    ));
+                }
+                recover_interrupted_update(&paths)?
+            } else {
+                None
+            };
+            run_transaction_with_warnings(
+                &paths,
+                &target_tag,
+                args.iter().any(|arg| arg == "--backup-conflicts"),
+                recovered_snapshot,
+                None,
+                initial_warnings,
+            )
+        },
+    )?;
+
+    match outcome {
+        ReleaseUpdateOutcome::Migrated(app) => {
+            if flag_value(args, "--relaunch").is_some() || !args.iter().any(|arg| arg == "--silent")
+            {
+                launch_app(&app, &paths.root)?;
+            }
+            println!("Suzent {target_tag} is installed at {}", app.display());
+        }
+        ReleaseUpdateOutcome::GitUpdated => {
+            if let Some(relaunch) = flag_value(args, "--relaunch") {
+                launch_app(&PathBuf::from(relaunch), &paths.root)?;
+            }
+            println!("Suzent is ready on {target_tag}");
+        }
+    }
+    Ok(())
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum ReleaseUpdateOutcome {
+    Migrated(PathBuf),
+    GitUpdated,
+}
+
+/// Runs installer migration when offered; if downloading or verifying the
+/// installer fails before touching the existing install, records a warning and
+/// falls back to the normal Git update so users are not blocked from patches.
+fn execute_release_update<FPrefetch, FApply, FGit>(
+    paths: &UpdatePaths,
+    target_tag: &str,
+    migration_offered: bool,
+    prefetch_installer: FPrefetch,
+    apply_migration: FApply,
+    run_git_update: FGit,
+) -> Result<ReleaseUpdateOutcome, String>
+where
+    FPrefetch: FnOnce() -> Result<PathBuf, String>,
+    FApply: FnOnce(&Path) -> Result<PathBuf, String>,
+    FGit: FnOnce(&[String]) -> Result<(), String>,
+{
+    let mut fallback_warnings = Vec::new();
+    if !paths.journal.exists() && migration_offered {
+        match prefetch_installer() {
+            Ok(installer) => {
+                let app = apply_migration(&installer).map_err(|error| {
+                    record_failure(paths, target_tag, &error);
+                    error
+                })?;
+                return Ok(ReleaseUpdateOutcome::Migrated(app));
+            }
+            Err(error) => {
+                let warning =
+                    format!("Installer migration skipped (falling back to Git update): {error}");
+                eprintln!("Warning: {warning}");
+                fallback_warnings.push(warning);
+            }
+        }
     }
 
-    if let Some(relaunch) = flag_value(args, "--relaunch") {
-        launch_app(&PathBuf::from(relaunch), &paths.root)?;
+    if let Err(error) = run_git_update(&fallback_warnings) {
+        record_failure(paths, target_tag, &error);
+        return Err(error);
     }
-    println!("Suzent is ready on {target_tag}");
-    Ok(())
+    Ok(ReleaseUpdateOutcome::GitUpdated)
 }
 
 /// Downloads everything a stable update needs while Suzent keeps running:
@@ -477,14 +531,21 @@ fn run_prefetch_inner(args: &[String]) -> Result<(), String> {
         "Preparing update download",
         &target_tag,
     )?;
-    if migrate::offered(&target_tag) {
-        migrate::prefetch(&paths, &target_tag).map_err(|error| {
-            record_failure(&paths, &target_tag, &error);
-            error
-        })?;
-        write_status(&paths, "staged", 100, "Update ready to apply", &target_tag)?;
-        println!("Suzent {target_tag} is staged");
-        return Ok(());
+    if migrate::offered(&paths, &target_tag) {
+        match migrate::prefetch(&paths, &target_tag) {
+            Ok(_) => {
+                write_status(&paths, "staged", 100, "Update ready to apply", &target_tag)?;
+                println!("Suzent {target_tag} is staged");
+                return Ok(());
+            }
+            Err(error) => {
+                let warning = format!(
+                    "Installer migration download failed (falling back to Git update): {error}"
+                );
+                eprintln!("Warning: {warning}");
+                push_status_warning(&paths, warning)?;
+            }
+        }
     }
     let target_commit = prepare_target(&paths, &target_tag).map_err(|error| {
         record_failure(&paths, &target_tag, &error);
@@ -622,9 +683,30 @@ fn run_transaction(
     recovered_snapshot: Option<String>,
     development_target: Option<&DevelopmentTarget>,
 ) -> Result<(), String> {
+    run_transaction_with_warnings(
+        paths,
+        target_tag,
+        backup_conflicts,
+        recovered_snapshot,
+        development_target,
+        &[],
+    )
+}
+
+fn run_transaction_with_warnings(
+    paths: &UpdatePaths,
+    target_tag: &str,
+    backup_conflicts: bool,
+    recovered_snapshot: Option<String>,
+    development_target: Option<&DevelopmentTarget>,
+    initial_warnings: &[String],
+) -> Result<(), String> {
     let development = development_target.is_some();
     let mut service_guard = ServiceRestartGuard::detect(&paths.root);
     write_status(paths, "preflight", 5, "Preparing update", target_tag)?;
+    for warning in initial_warnings {
+        push_status_warning(paths, warning.clone())?;
+    }
     let repository_hazard =
         repository_hazard(&paths.root)?.or(if development && has_local_changes(&paths.root)? {
             Some("Local changes must be backed up before updating this workspace".into())
@@ -3559,5 +3641,65 @@ mod tests {
         assert_eq!(fs::read(root.join("conflicted.txt")).unwrap(), old_content);
         assert_eq!(fs::read(root.join("local-note.txt")).unwrap(), b"keep me\n");
         assert_eq!(fs::read(root.join(".env")).unwrap(), b"PRIVATE=keep\n");
+    }
+
+    #[test]
+    fn migration_download_failure_records_warning_and_falls_back_to_git_update() {
+        let temp = tempfile::tempdir().unwrap();
+        let paths = UpdatePaths::new(temp.path().to_path_buf(), "v0.29.1");
+        fs::create_dir_all(&paths.state_dir).unwrap();
+
+        let mut git_ran = false;
+        let outcome = super::execute_release_update(
+            &paths,
+            "v0.29.1",
+            true,
+            || Err("checksum mismatch for Suzent-0.29.1-win-x64.exe".into()),
+            |_| panic!("apply must not run when prefetch fails"),
+            |initial_warnings| {
+                git_ran = true;
+                write_status(&paths, "preflight", 5, "Preparing update", "v0.29.1")?;
+                for warning in initial_warnings {
+                    super::push_status_warning(&paths, warning.clone())?;
+                }
+                write_status(&paths, "complete", 100, "Update complete", "v0.29.1")?;
+                Ok(())
+            },
+        )
+        .expect("download failure should fall back to Git update");
+
+        assert_eq!(outcome, super::ReleaseUpdateOutcome::GitUpdated);
+        assert!(git_ran);
+        let status: UpdateStatus =
+            serde_json::from_slice(&fs::read(&paths.status).unwrap()).unwrap();
+        assert_eq!(status.phase, "complete");
+        assert!(!status.failed);
+        assert_eq!(status.warnings.len(), 1);
+        assert!(status.warnings[0].contains("falling back to Git update"));
+        assert!(status.warnings[0].contains("checksum mismatch"));
+    }
+
+    #[test]
+    fn migration_prefetch_success_runs_apply_without_git_fallback() {
+        let temp = tempfile::tempdir().unwrap();
+        let paths = UpdatePaths::new(temp.path().to_path_buf(), "v0.29.1");
+        fs::create_dir_all(&paths.state_dir).unwrap();
+        let staged = temp.path().join("Suzent-0.29.1-win-x64.exe");
+        let installed = temp.path().join("Programs").join("SUZENT.exe");
+
+        let outcome = super::execute_release_update(
+            &paths,
+            "v0.29.1",
+            true,
+            || Ok(staged.clone()),
+            |installer| {
+                assert_eq!(installer, staged.as_path());
+                Ok(installed.clone())
+            },
+            |_| panic!("Git update must not run when installer migration succeeds"),
+        )
+        .expect("migration should succeed");
+
+        assert_eq!(outcome, super::ReleaseUpdateOutcome::Migrated(installed));
     }
 }

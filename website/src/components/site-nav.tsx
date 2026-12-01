@@ -56,7 +56,7 @@ function SunIcon() {
   );
 }
 
-/** Half sun / half moon — indicates "follow system preference". */
+/** Desktop monitor — indicates "follow system preference". */
 function AutoIcon() {
   return (
     <svg
@@ -65,12 +65,13 @@ function AutoIcon() {
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth="2.5"
+      strokeWidth="2.2"
       strokeLinecap="square"
+      strokeLinejoin="miter"
     >
-      <circle cx="12" cy="12" r="9" />
-      <path d="M12 3v18" />
-      <path d="M12 7a5 5 0 0 1 0 10" fill="currentColor" stroke="none" />
+      <rect x="2.5" y="3.5" width="19" height="13" />
+      <line x1="8" y1="20.5" x2="16" y2="20.5" />
+      <line x1="12" y1="16.5" x2="12" y2="20.5" />
     </svg>
   );
 }

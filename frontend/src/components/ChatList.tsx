@@ -1,6 +1,7 @@
 import { ChatStatusMark } from './ChatStatusMark';
 import {
   buildChatDisplayGroups,
+  clearChatUnread,
   collectCollapsedProjectRows,
   pickHigherChatStatus,
   sortProjectsByName,
@@ -14,9 +15,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ChatBubbleLeftRightIcon,
   CheckIcon,
-  CommandLineIcon,
   MagnifyingGlassIcon,
-  XMarkIcon,
   ChevronRightIcon,
   CircleStackIcon,
   EllipsisVerticalIcon,
@@ -587,9 +586,7 @@ export const ChatList: React.FC<ChatListProps> = ({
     (chatId: string) => {
       const chat = chatsRef.current.find((c) => c.id === chatId);
       if (chat) chat.unreadCount = 0;
-      setProjectChats((prev) =>
-        prev.map((item) => (item.id === chatId ? { ...item, unreadCount: 0 } : item))
-      );
+      setProjectChats((prev) => clearChatUnread(prev, chatId));
       void markChatRead(chatId).then(() => {
         void refreshProjects();
         if (chatId === FOCAL_CHAT_ID) void refreshFocalStatus();
@@ -609,16 +606,22 @@ export const ChatList: React.FC<ChatListProps> = ({
     return chat.unreadCount ?? 0;
   };
 
+  const visibleUnread = visibleChatId ? (knownChats.get(visibleChatId)?.unreadCount ?? 0) : 0;
+  const projectUnreadCount = visibleChatId
+    ? projects.reduce(
+        (max, project) => Math.max(max, project.unreadChatCounts?.[visibleChatId] ?? 0),
+        0
+      )
+    : 0;
   useEffect(() => {
-    if (!visibleChatId || visibleChatId === FOCAL_CHAT_ID) return;
-    const known = knownChats.get(visibleChatId);
-    const hasUnreadInProject = projects.some(
-      (project) => (project.unreadChatCounts?.[visibleChatId] ?? 0) > 0
-    );
-    if ((known?.unreadCount ?? 0) > 0 || hasUnreadInProject) {
+    if (
+      visibleChatId &&
+      visibleChatId !== FOCAL_CHAT_ID &&
+      (visibleUnread > 0 || projectUnreadCount > 0)
+    ) {
       markRead(visibleChatId);
     }
-  }, [knownChats, markRead, projects, visibleChatId]);
+  }, [markRead, projectUnreadCount, visibleChatId, visibleUnread]);
 
   // A turn counts as unread when post-processing saves it, after the reply has
   // streamed in. Regent is not in `chats`, so the refresh that re-marks an open
@@ -636,8 +639,9 @@ export const ChatList: React.FC<ChatListProps> = ({
     []
   );
   const [allExternalSessions, setAllExternalSessions] = useState<DiscoveredExternalSession[]>([]);
-  const [adoptingExternalId, setAdoptingExternalId] = useState<string | null>(null);
-  const [expandedProjectCli, setExpandedProjectCli] = useState<Set<string>>(() => new Set());
+  const [adoptingExternalIds, setAdoptingExternalIds] = useState<ReadonlySet<string>>(
+    () => new Set()
+  );
   const [unassignedCliOpen, setUnassignedCliOpen] = useState(false);
 
   const refreshExternalSessions = useCallback(() => {
@@ -700,13 +704,17 @@ export const ChatList: React.FC<ChatListProps> = ({
     return () => clearTimeout(timeout);
   }, [localSearchQuery]);
 
-  const adoptingExternalLockRef = useRef(false);
+  const adoptingExternalRef = useRef(new Set<string>());
+  // Only the most recent click navigates, so a slow agent finishing late never
+  // yanks the user away from a session they opened after it.
+  const latestAdoptRef = useRef<string | null>(null);
 
   const handleAdoptFromSearch = useCallback(
     async (item: DiscoveredExternalSession, targetProjectId?: string | null) => {
-      if (adoptingExternalId || adoptingExternalLockRef.current) return;
-      adoptingExternalLockRef.current = true;
-      setAdoptingExternalId(item.session_id);
+      if (adoptingExternalRef.current.has(item.session_id)) return;
+      adoptingExternalRef.current.add(item.session_id);
+      latestAdoptRef.current = item.session_id;
+      setAdoptingExternalIds(new Set(adoptingExternalRef.current));
       try {
         const res = await adoptAcpSession({
           agentId: item.agent_id,
@@ -719,21 +727,24 @@ export const ChatList: React.FC<ChatListProps> = ({
         });
         setExternalSearchSessions((prev) => prev.filter((s) => s.session_id !== item.session_id));
         setAllExternalSessions((prev) => prev.filter((s) => s.session_id !== item.session_id));
-        await Promise.all([
-          refreshChatList(localSearchQuery, true),
-          targetProjectId ? fetchProjectChats(targetProjectId) : Promise.resolve(),
-        ]);
+        void refreshChatList(localSearchQuery, true);
+        if (targetProjectId) void fetchProjectChats(targetProjectId);
+        if (latestAdoptRef.current !== item.session_id) return;
         if (switchToView) switchToView('chat');
         onOpenChat?.();
         await loadChat(res.chat_id, { force: true });
-      } catch {
-        // Ignore transient adopt errors in sidebar
+      } catch (error) {
+        setDialog({
+          title: t('newChat.acp.resumeFailed'),
+          message: (error as Error).message || t('newChat.acp.resumeFailed'),
+          actions: [{ label: t('common.close') }],
+        });
       } finally {
-        adoptingExternalLockRef.current = false;
-        setAdoptingExternalId(null);
+        adoptingExternalRef.current.delete(item.session_id);
+        setAdoptingExternalIds(new Set(adoptingExternalRef.current));
       }
     },
-    [adoptingExternalId, localSearchQuery, loadChat, onOpenChat, refreshChatList, switchToView]
+    [localSearchQuery, loadChat, onOpenChat, refreshChatList, switchToView, t]
   );
 
   useEffect(() => {
@@ -1802,7 +1813,7 @@ export const ChatList: React.FC<ChatListProps> = ({
     targetProjectId?: string | null,
     nested = true
   ) => {
-    const busy = adoptingExternalId === ext.session_id;
+    const busy = adoptingExternalIds.has(ext.session_id);
     const folder = ext.cwd
       ? ext.cwd
           .replace(/[\\/]+$/, '')
@@ -1813,7 +1824,7 @@ export const ChatList: React.FC<ChatListProps> = ({
       <button
         key={`ext:${ext.agent_id}:${ext.session_id}`}
         type="button"
-        disabled={Boolean(adoptingExternalId)}
+        disabled={busy}
         onClick={() => void handleAdoptFromSearch(ext, targetProjectId)}
         title={`${formatAcpAgentName(ext.agent_id)} · ${ext.title}${ext.cwd ? `\n${ext.cwd}` : ''}`}
         className={`group relative w-full text-left transition-colors hover:bg-neutral-100 dark:hover:bg-zinc-700/80 disabled:opacity-50 ${
@@ -2017,12 +2028,12 @@ export const ChatList: React.FC<ChatListProps> = ({
                 the input keeps focus as the first keystroke turns searching on. */}
           {/* On Regent's queue both live in the icon row below; only an open search stays here. */}
           <div
-            className={`chat-list-actions order-0 border-t border-neutral-200 px-1.5 py-1 dark:border-zinc-700 ${regentConsole ? 'hidden' : ''}`}
+            className={`chat-list-actions order-0 flex items-center gap-1 border-t border-neutral-200 px-1.5 py-1 dark:border-zinc-700 ${regentConsole ? 'hidden' : ''}`}
           >
             <button
               type="button"
               onClick={openNewChat}
-              className={regentConsole ? 'hidden' : sidebarNavRowClass(false)}
+              className={`${sidebarNavRowClass(false)} min-w-0 flex-1`}
             >
               <PencilSquareIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span className="flex-1 truncate">{t('chatList.newChat')}</span>
@@ -2030,15 +2041,11 @@ export const ChatList: React.FC<ChatListProps> = ({
             <button
               type="button"
               onClick={() => onSearchOpenChange?.(true)}
-              className={regentConsole ? 'hidden' : sidebarNavRowClass(searchOpen)}
+              aria-label={t('chatList.search')}
+              title={mobile ? t('chatList.search') : `${t('chatList.search')} (Ctrl+K)`}
+              className={`${sidebarNavRowClass(searchOpen)} !w-auto shrink-0 justify-center`}
             >
               <MagnifyingGlassIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span className="flex-1 truncate">{t('chatList.search')}</span>
-              {!mobile && (
-                <kbd className="text-[10px] font-mono text-neutral-400 dark:text-neutral-500">
-                  Ctrl+K
-                </kbd>
-              )}
             </button>
           </div>
         </div>
@@ -2093,7 +2100,7 @@ export const ChatList: React.FC<ChatListProps> = ({
                   </div>
                   <div className="divide-y divide-neutral-200/70 dark:divide-zinc-700/70">
                     {externalSearchSessions.map((ext) => {
-                      const busy = adoptingExternalId === ext.session_id;
+                      const busy = adoptingExternalIds.has(ext.session_id);
                       const folderName = ext.cwd
                         ? ext.cwd
                             .replace(/[\\/]+$/, '')
@@ -2104,7 +2111,7 @@ export const ChatList: React.FC<ChatListProps> = ({
                         <button
                           key={`${ext.agent_id}:${ext.session_id}`}
                           type="button"
-                          disabled={Boolean(adoptingExternalId)}
+                          disabled={busy}
                           onClick={() => void handleAdoptFromSearch(ext)}
                           className="w-full text-left px-3.5 py-2.5 hover:bg-neutral-100 dark:hover:bg-zinc-700/60 transition-colors disabled:opacity-50"
                         >

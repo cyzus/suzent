@@ -330,6 +330,7 @@ export function AcpAgentsTab(): React.ReactElement {
               <>
                 <BrutalButton
                   size="sm"
+                  surface="flat"
                   onClick={() => void handleProbe(agent)}
                   disabled={probe?.status === 'probing' || busy}
                 >
@@ -364,13 +365,18 @@ export function AcpAgentsTab(): React.ReactElement {
                     : t(signedIn ? 'settings.acp.signInAgain' : 'settings.acp.login')}
                 </BrutalButton>
                 {isLoginActive(login) && (
-                  <BrutalButton size="sm" onClick={() => void handleCancelLogin(agent.id)}>
+                  <BrutalButton
+                    size="sm"
+                    surface="flat"
+                    onClick={() => void handleCancelLogin(agent.id)}
+                  >
                     {t('common.cancel')}
                   </BrutalButton>
                 )}
                 {agent.login_command && (
                   <BrutalButton
                     size="sm"
+                    surface="flat"
                     onClick={() => handleCopy(`login-${agent.id}`, agent.login_command!.join(' '))}
                   >
                     {copiedId === `login-${agent.id}`
@@ -447,6 +453,7 @@ export function AcpAgentsTab(): React.ReactElement {
           description={t('settings.acp.registeredDesc')}
           actions={
             <RefreshButton
+              variant="default"
               spinning={loading || refreshing}
               disabled={loading || refreshing}
               onClick={() => void loadAgents()}
@@ -461,7 +468,7 @@ export function AcpAgentsTab(): React.ReactElement {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={t('settings.acp.searchPlaceholder')}
-              className="w-full px-3 py-2 text-xs font-medium border-2 border-brutal-black bg-white dark:bg-zinc-800 text-brutal-black dark:text-white placeholder:text-neutral-400 focus:outline-none"
+              className="w-full px-3 py-2 text-xs font-medium border-2 border-brutal-black bg-white dark:border-zinc-600 dark:bg-zinc-800 text-brutal-black dark:text-white placeholder:text-neutral-400 focus:outline-none"
             />
           </div>
         )}
@@ -551,6 +558,7 @@ function ExternalAction({
       target="_blank"
       rel="noreferrer noopener"
       variant={primary ? 'primary' : 'default'}
+      surface={primary ? 'raised' : 'flat'}
       size="sm"
     >
       {content}

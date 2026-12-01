@@ -14,6 +14,7 @@ import {
   dialog,
   globalShortcut,
   ipcMain,
+  nativeTheme,
   net,
   protocol,
   shell,
@@ -55,6 +56,9 @@ const APP_ID = 'com.suzent.app';
 const SCHEME = 'suzent';
 const APP_ORIGIN = `${SCHEME}://app`;
 const CLOSE_PROMPT_ACK_MS = 1500;
+// The 48px app header reserves its bottom 3px for the divider.
+const WINDOWS_TITLE_BAR_HEIGHT = 45;
+const NATIVE_WINDOWS_CONTROLS_FLAG = '--suzent-native-windows-controls';
 const CSP = [
   "default-src 'self'",
   "connect-src 'self' http://localhost:* ws://localhost:* http://127.0.0.1:* ws://127.0.0.1:*",
@@ -204,13 +208,28 @@ async function stopBackend(): Promise<void> {
   await current?.stop();
 }
 
-type NotificationTarget = { chatId: string } | { view: 'mailbox' };
+type NotificationTarget =
+  | { chatId: string }
+  | { view: 'mailbox'; mailboxItemId?: number; filter?: 'notifications' };
 
 function notificationTarget(value: unknown): NotificationTarget | null {
   if (!value || typeof value !== 'object') return null;
   const target = value as Record<string, unknown>;
   if (typeof target.chatId === 'string' && target.chatId) return { chatId: target.chatId };
-  if (target.view === 'mailbox') return { view: 'mailbox' };
+  if (target.view === 'mailbox') {
+    const out: NotificationTarget = { view: 'mailbox' };
+    if (
+      typeof target.mailboxItemId === 'number' &&
+      Number.isInteger(target.mailboxItemId) &&
+      target.mailboxItemId > 0
+    ) {
+      out.mailboxItemId = target.mailboxItemId;
+    }
+    if (target.filter === 'notifications') {
+      out.filter = 'notifications';
+    }
+    return out;
+  }
   return null;
 }
 
@@ -453,7 +472,13 @@ const commands: Record<string, Handler> = {
     if (choice === 'quit') quit();
     else mainWindow?.hide();
   },
+  window_set_titlebar_theme: (args) => {
+    if (process.platform === 'win32' && typeof args.dark === 'boolean') {
+      mainWindow?.setTitleBarOverlay(windowsTitleBarOverlay(args.dark));
+    }
+  },
   window_minimize: () => mainWindow?.minimize(),
+  window_is_maximized: () => mainWindow?.isMaximized() ?? false,
   window_toggle_maximize: () => {
     if (!mainWindow) return false;
     if (mainWindow.isMaximized()) mainWindow.unmaximize();
@@ -592,8 +617,17 @@ function windowIcon(): string | undefined {
   return undefined;
 }
 
+function windowsTitleBarOverlay(dark: boolean): Electron.TitleBarOverlay {
+  return {
+    height: WINDOWS_TITLE_BAR_HEIGHT,
+    color: '#00000000',
+    symbolColor: dark ? '#ffffff' : '#18181b',
+  };
+}
+
 function createWindow(): BrowserWindow {
   const mac = process.platform === 'darwin';
+  const windows = process.platform === 'win32';
   const window = new BrowserWindow({
     title: 'SUZENT - Your Personal Agent',
     width: 1040,
@@ -603,10 +637,9 @@ function createWindow(): BrowserWindow {
     show: false,
     backgroundColor: '#fafafa',
     icon: windowIcon(),
-    // Windows and Linux draw their own title bar in the page. macOS keeps its
-    // native traffic lights floating over the page header.
-    frame: mac,
-    titleBarStyle: mac ? 'hidden' : undefined,
+    frame: mac || windows,
+    titleBarStyle: mac || windows ? 'hidden' : undefined,
+    titleBarOverlay: windows ? windowsTitleBarOverlay(nativeTheme.shouldUseDarkColors) : undefined,
     trafficLightPosition: mac ? { x: 16, y: 17 } : undefined,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -614,6 +647,7 @@ function createWindow(): BrowserWindow {
       sandbox: true,
       nodeIntegration: false,
       spellcheck: false,
+      additionalArguments: windows ? [NATIVE_WINDOWS_CONTROLS_FLAG] : undefined,
     },
   });
   window.setMenuBarVisibility(false);

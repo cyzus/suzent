@@ -1,25 +1,17 @@
-/** Shared task list; polling repairs state after a dropped event stream. */
 import { ArrowPathIcon, CommandLineIcon, StopIcon } from '@heroicons/react/24/outline';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useState } from 'react';
 import { getApiBase } from '../../lib/api';
-import { isDocumentHidden } from '../../lib/visiblePolling';
-import { useBackgroundTasks, BackgroundTaskSummary } from '../../hooks/useBackgroundTasks';
-import { isStreamStateStale, isSubAgentActive, SubAgentStatusBadge } from '../chat/subAgentStatus';
+import type { BackgroundTaskSummary } from '../../hooks/useBackgroundTasks';
+import { isSubAgentActive, SubAgentStatusBadge } from '../chat/subAgentStatus';
 import { AgentAvatar } from './subAgentDisplay';
 import { toolLabel } from '../chat/toolSummary';
 import { useI18n } from '../../i18n';
 
 interface BackgroundTaskListProps {
-  chatId: string;
-  onSelect: (taskId: string) => void;
+  tasks: BackgroundTaskSummary[];
+  loading: boolean;
+  onSelect: (taskId: string, chatId: string) => void;
 }
-
-type BackgroundTaskRow = BackgroundTaskSummary;
-
-// The event stream carries new and changing tasks; the poll only repairs a
-// dropped stream, so it can relax once nothing is running.
-const ACTIVE_POLL_MS = 3000;
-const IDLE_POLL_MS = 30_000;
 
 function formatDuration(
   startedAt: string | null | undefined,
@@ -34,16 +26,6 @@ function formatDuration(
   return `${Math.floor(s / 60)}m ${s % 60}s`;
 }
 
-/** Newest first, with anything still working pinned to the top. */
-function sortRows(rows: BackgroundTaskRow[]): BackgroundTaskRow[] {
-  return [...rows].sort((a, b) => {
-    const activeDelta = Number(isSubAgentActive(b.status)) - Number(isSubAgentActive(a.status));
-    if (activeDelta !== 0) return activeDelta;
-    const key = (r: BackgroundTaskRow) => r.finished_at || r.started_at || '';
-    return key(b).localeCompare(key(a));
-  });
-}
-
 async function stopBackgroundTask(taskId: string): Promise<void> {
   const res = await fetch(`${getApiBase()}/background-tasks/${encodeURIComponent(taskId)}/stop`, {
     method: 'POST',
@@ -51,72 +33,16 @@ async function stopBackgroundTask(taskId: string): Promise<void> {
   if (!res.ok) throw new Error();
 }
 
-export const BackgroundTaskList: React.FC<BackgroundTaskListProps> = ({ chatId, onSelect }) => {
+export const BackgroundTaskList: React.FC<BackgroundTaskListProps> = ({
+  tasks,
+  loading,
+  onSelect,
+}) => {
   const { t } = useI18n();
-  const [historicTasks, setHistoricTasks] = useState<BackgroundTaskRow[]>([]);
   const [stopError, setStopError] = useState(false);
-  const [loading, setLoading] = useState(true);
   const [stopping, setStopping] = useState<Set<string>>(new Set());
-  const { taskStates } = useBackgroundTasks();
 
-  const liveTasks = Object.values(taskStates).filter((task) => task.parent_chat_id === chatId);
-  const anyActive =
-    liveTasks.some((task) => isSubAgentActive(task.status)) ||
-    historicTasks.some((task) => isSubAgentActive(task.status));
-  const anyActiveRef = useRef(anyActive);
-  useEffect(() => {
-    anyActiveRef.current = anyActive;
-  }, [anyActive]);
-
-  useEffect(() => {
-    setLoading(true);
-    setHistoricTasks([]);
-    let active = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const refresh = async () => {
-      try {
-        const res = await fetch(
-          `${getApiBase()}/background-tasks?parent_chat_id=${encodeURIComponent(chatId)}`
-        );
-        if (res.ok && active) {
-          const data = await res.json();
-          if (active) setHistoricTasks(data.tasks ?? []);
-        }
-      } catch {
-        // Backend restarting or offline; the next tick retries.
-      } finally {
-        if (active) setLoading(false);
-      }
-    };
-    const tick = async () => {
-      if (!isDocumentHidden()) await refresh();
-      if (!active) return;
-      timer = setTimeout(() => void tick(), anyActiveRef.current ? ACTIVE_POLL_MS : IDLE_POLL_MS);
-    };
-    const onVisibilityChange = () => {
-      if (!isDocumentHidden()) void refresh();
-    };
-    void refresh();
-    timer = setTimeout(() => void tick(), ACTIVE_POLL_MS);
-    document.addEventListener('visibilitychange', onVisibilityChange);
-    return () => {
-      active = false;
-      clearTimeout(timer);
-      document.removeEventListener('visibilitychange', onVisibilityChange);
-    };
-  }, [chatId]);
-
-  const liveById = new Map(liveTasks.map((task) => [task.task_id, task]));
-  const merged = [
-    ...liveTasks.map((task) => {
-      const fetched = historicTasks.find((h) => h.task_id === task.task_id);
-      return isStreamStateStale(task.status, fetched?.status) ? fetched! : { ...fetched, ...task };
-    }),
-    ...historicTasks.filter((task) => !liveById.has(task.task_id)),
-  ];
-  const tasks = sortRows(merged as BackgroundTaskRow[]);
-
-  if (loading) {
+  if (loading && tasks.length === 0) {
     return (
       <div className="flex items-center justify-center h-full text-[10px] font-bold uppercase tracking-widest font-mono text-neutral-400 animate-pulse">
         {t('subAgents.loading')}
@@ -152,7 +78,7 @@ export const BackgroundTaskList: React.FC<BackgroundTaskListProps> = ({ chatId, 
           {t('backgroundTasks.stopFailed')}
         </p>
       )}
-      <div className="flex-1 overflow-y-auto scrollbar-thin p-2 space-y-1 min-h-0">
+      <div className="flex-1 overflow-y-auto scrollbar-thin p-3 space-y-2 min-h-0">
         {tasks.map((task) => {
           const isActive = isSubAgentActive(task.status);
           const duration = formatDuration(task.started_at, task.finished_at);
@@ -163,17 +89,17 @@ export const BackgroundTaskList: React.FC<BackgroundTaskListProps> = ({ chatId, 
               key={task.task_id}
               role="button"
               tabIndex={0}
-              onClick={() => onSelect(task.task_id)}
+              onClick={() => onSelect(task.task_id, task.chat_id)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();
-                  onSelect(task.task_id);
+                  onSelect(task.task_id, task.chat_id);
                 }
               }}
-              className={`w-full text-left px-2 py-2 rounded-sm border-2 transition-colors cursor-pointer group ${
+              className={`w-full text-left px-3 py-2.5 border-2 border-brutal-black transition-colors cursor-pointer group ${
                 isActive
-                  ? 'bg-white dark:bg-zinc-800 border-brutal-blue'
-                  : 'bg-neutral-50 dark:bg-zinc-800 border-neutral-200 dark:border-zinc-600 hover:border-brutal-black dark:hover:border-white'
+                  ? 'bg-white dark:bg-zinc-800 hover:bg-neutral-50 dark:hover:bg-zinc-700'
+                  : 'bg-neutral-50 dark:bg-zinc-800 hover:bg-neutral-100 dark:hover:bg-zinc-700'
               }`}
             >
               <div className="flex items-start gap-2">
@@ -184,7 +110,7 @@ export const BackgroundTaskList: React.FC<BackgroundTaskListProps> = ({ chatId, 
                 )}
                 <div className="flex-1 min-w-0">
                   {/* What this agent was sent to do -- its name, in effect. */}
-                  <div className="text-[11px] font-bold text-neutral-800 dark:text-neutral-100 leading-snug line-clamp-2 group-hover:text-neutral-900 dark:group-hover:text-white">
+                  <div className="font-sans text-xs font-semibold break-words text-neutral-800 dark:text-neutral-100 leading-snug line-clamp-2 group-hover:text-neutral-900 dark:group-hover:text-white">
                     {task.description}
                   </div>
 
@@ -244,13 +170,15 @@ export const BackgroundTaskList: React.FC<BackgroundTaskListProps> = ({ chatId, 
                     )}
 
                     {task.started_at && (
-                      <span className="text-[9px] text-neutral-400">
+                      <span className="text-[10px] tabular-nums text-neutral-500 dark:text-neutral-400">
                         {new Date(task.started_at).toLocaleTimeString()}
                       </span>
                     )}
 
                     {duration && !isActive && (
-                      <span className="text-[9px] text-neutral-400">{duration}</span>
+                      <span className="text-[10px] tabular-nums text-neutral-500 dark:text-neutral-400">
+                        {duration}
+                      </span>
                     )}
                   </div>
 
@@ -269,7 +197,7 @@ export const BackgroundTaskList: React.FC<BackgroundTaskListProps> = ({ chatId, 
                         </span>
                       ))}
                       {task.tools_allowed.length > 3 && (
-                        <span className="text-[9px] text-neutral-400">
+                        <span className="text-[10px] tabular-nums text-neutral-500 dark:text-neutral-400">
                           +{task.tools_allowed.length - 3}
                         </span>
                       )}

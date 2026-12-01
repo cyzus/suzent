@@ -42,7 +42,7 @@ export function ExpandedSurfaceCard({
     <header
       ref={header}
       style={padding}
-      className="flex min-w-0 shrink-0 items-center gap-1.5 border-b-3 border-brutal-black bg-white px-3 py-1.5 dark:bg-zinc-800"
+      className="flex min-h-12 min-w-0 shrink-0 items-center gap-1.5 border-b-3 border-brutal-black bg-white px-4 py-1.5 sm:px-6 dark:bg-zinc-800"
     >
       <div className="min-w-0 min-h-7 flex-1 flex flex-col justify-center pr-1">
         {navigation ?? (
@@ -66,24 +66,10 @@ export function ExpandedSurfaceCard({
       <FullscreenButton expanded onClick={onShrink} disabled={shrinkDisabled} />
     </header>
   );
-  const cardClass =
-    'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden border-2 border-brutal-black bg-white dark:bg-zinc-900';
-  const surroundClass = 'flex min-h-0 flex-1 bg-neutral-100 p-2 sm:p-4 dark:bg-zinc-950';
-  if (dockedToolbar)
-    return (
-      <div className="flex min-h-0 flex-1 flex-col">
-        {toolbar}
-        <div className={surroundClass}>
-          <article className={cardClass}>{children}</article>
-        </div>
-      </div>
-    );
   return (
-    <div className={surroundClass}>
-      <article className={cardClass}>
-        {toolbar}
-        {children}
-      </article>
-    </div>
+    <article className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-neutral-50 dark:bg-zinc-900">
+      {toolbar}
+      {children}
+    </article>
   );
 }

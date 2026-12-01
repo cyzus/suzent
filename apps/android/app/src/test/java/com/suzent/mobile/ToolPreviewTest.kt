@@ -71,4 +71,14 @@ class ToolPreviewTest {
     @Test fun plainTextOutputStaysText() {
         assertEquals(ToolBody.Code("hello"), toolPreview("Read", "{}", "hello\n").body)
     }
+
+    @Test fun aPendingEditShowsTheChangeItWouldMake() {
+        val diff = approvalChange("Edit", """{"file_path":"a.py","old_string":"a\nold","new_string":"a\nnew"}""")!!
+        assertEquals(listOf(DiffLine(' ', "a"), DiffLine('-', "old"), DiffLine('+', "new")), diff.lines)
+    }
+
+    @Test fun aPendingWriteShowsItsContentAndOtherToolsShowNoChange() {
+        assertTrue(approvalChange("write_file", """{"file_path":"b","content":"x\ny"}""")!!.lines.any { it == DiffLine('+', "y") })
+        assertEquals(null, approvalChange("run_command", """{"content":"ls"}"""))
+    }
 }

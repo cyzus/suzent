@@ -4,6 +4,7 @@ import { resolvedCompactionFailures } from '../lib/compactionNotices';
 import { ModelWaitNotice } from './chat/ModelWaitNotice';
 import { parseModelWait, requestModelWaitExtension, type ModelWaitState } from '../lib/modelWait';
 import { createSpeechJob, speechQueue } from '../lib/speechPlayback';
+import { ComposerDraftStore, NEW_CHAT_DRAFT_KEY } from '../lib/composerDrafts';
 import { parseToolResultEnvelope } from './chat/ToolCallBlock';
 import React, { useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo } from 'react';
 import { ChatScopeProvider, useChatStore } from '../hooks/useChatStore';
@@ -25,7 +26,7 @@ import {
   mergeLiveToolContinuation,
   reconcileToolCallMessages,
 } from '../lib/toolCallReconciliation';
-import type { Message, FileAttachment } from '../types/api';
+import type { Message, FileAttachment, ImageAttachment } from '../types/api';
 import { conversationTimeLabel, type ContentBlock } from '../lib/chatUtils';
 import { requestStopTurn } from '../lib/stopStream';
 import { buildMessageRenderPlan, buildTurnWorkedSeconds } from '../lib/messageRenderPlan';
@@ -79,7 +80,10 @@ import { QueuedMessages, type QueuedMessage } from './chat/QueuedMessages';
 import { formatQuestionAnswer } from '../lib/questionAnswer';
 import { useI18n } from '../i18n';
 import { useHeartbeatRunning } from '../hooks/useHeartbeatRunning';
-import { useSubAgentStatus } from '../hooks/useSubAgentStatus';
+import { SubAgentSteerBox } from './chat/SubAgentSteerBox';
+import { isSubAgentActive, isSubAgentTerminal, SubAgentStatusBadge } from './chat/subAgentStatus';
+import { useSubAgentActivity } from '../hooks/useSubAgentActivity';
+import { useSubAgentStatus, watchSubAgentTask } from '../hooks/useSubAgentStatus';
 import {
   useEventBus,
   isBusStreaming,
@@ -116,6 +120,15 @@ const LOAD_MORE_MESSAGES = 20;
 // instead of at the moment they hit the top, so the page lands before they
 // arrive rather than as a visible stall once they have nowhere left to scroll.
 const LOAD_MORE_SCROLL_THRESHOLD_PX = 600;
+
+interface ForkRequest {
+  messageIndex?: number;
+  targetRuntime?: 'native' | 'acp';
+  targetModel?: string;
+  targetAcpAgentId?: string;
+  targetAcpAgentName?: string;
+  targetLabel?: string;
+}
 
 interface ForkOrigin {
   chatId: string;
@@ -861,19 +874,11 @@ const MessageList: React.FC<{
 const MessageListMemo = React.memo(MessageList);
 
 /**
- * The composer's unsent text, kept across a ChatWindow unmount.
- *
- * In the console, chat and settings are destinations rather than a window with
- * a modal over it, so opening settings takes this component off screen and
- * coming back mounts a new one. A half-written prompt is the one piece of local
- * state a user would notice losing on that trip. Module scope rather than
- * storage: it is a draft within a session, not a document, and it clears on
- * send like every other copy of it.
+ * The main window's unsent composer content, one draft per chat, kept across a
+ * ChatWindow unmount: in the console, opening settings takes this component off
+ * screen and coming back mounts a new one.
  */
-const composerDraft: { input: string; mentions: FileMentionSelection[] } = {
-  input: '',
-  mentions: [],
-};
+const composerDrafts = new ComposerDraftStore<FileMentionSelection>();
 
 /**
  * Queued messages, kept at module scope for the same reason as the draft:
@@ -887,8 +892,7 @@ const queueListeners = new Set<(queues: Record<string, QueuedMessage[]>) => void
 /** Whether anything typed or queued would be lost if the app restarted now. */
 export function hasUnsentComposerWork(): boolean {
   return (
-    composerDraft.input.trim() !== '' ||
-    composerDraft.mentions.length > 0 ||
+    composerDrafts.hasUnsentWork() ||
     Object.values(queuedMessageStore).some((queue) => queue.length > 0)
   );
 }
@@ -909,6 +913,7 @@ interface ChatWindowProps {
    * -- to the main window.
    */
   embedded?: boolean;
+  onPeekChild?: (chatId: string) => void;
 }
 
 /** The plan and task data of the chat a ChatScopeProvider points at. */
@@ -950,6 +955,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   viewportWidthPx,
   rightSidebarForceFullView = false,
   embedded = false,
+  onPeekChild,
 }) => {
   const seeds = embedded ? NO_STREAM_SEEDS : STREAM_SEEDS;
   // A chat in Regent's side panel has no sidebar; what would open there opens
@@ -1025,21 +1031,26 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   const setHeartbeatRunning = useHeartbeatRunning((s) => s.setRunning);
 
   // Local state
-  // The module draft survives the main window's remounts; a side panel's
-  // composer is a different conversation's and keeps its own.
-  const draft = useRef<typeof composerDraft>(
-    embedded ? { input: '', mentions: [] } : composerDraft
+  // The module drafts survive the main window's remounts; a side panel keeps
+  // its own, so the two windows never write into each other's composer.
+  const drafts = useRef(
+    embedded ? new ComposerDraftStore<FileMentionSelection>() : composerDrafts
   ).current;
-  const [input, setInputState] = useState(draft.input);
+  const draftKey = currentChatId ?? NEW_CHAT_DRAFT_KEY;
+  // The chat the composer state belongs to. It moves in a layout effect after
+  // a switch, so updates queued for the previous chat still land in its draft.
+  const draftKeyRef = useRef(draftKey);
+  const mountDraft = useRef(drafts.read(draftKey)).current;
+  const [input, setInputState] = useState(mountDraft.input);
   const setInput = useCallback(
     (value: React.SetStateAction<string>) => {
       setInputState((current) => {
         const next = typeof value === 'function' ? value(current) : value;
-        draft.input = next;
+        drafts.write(draftKeyRef.current, { input: next });
         return next;
       });
     },
-    [draft]
+    [drafts]
   );
   // Messages held back until the running turn ends, keyed by chat.
   const [messageQueues, setMessageQueuesState] = useState(queuedMessageStore);
@@ -1064,15 +1075,9 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     anchor?: DOMRect;
     line?: number;
   } | null>(null);
-  const [pendingFork, setPendingFork] = useState<{
-    messageIndex?: number;
-    targetRuntime?: 'native' | 'acp';
-    targetModel?: string;
-    targetAcpAgentId?: string;
-    targetAcpAgentName?: string;
-    targetLabel?: string;
-  } | null>(null);
+  const [pendingFork, setPendingFork] = useState<ForkRequest | null>(null);
   const [forkBusy, setForkBusy] = useState(false);
+  const forkBusyRef = useRef(false);
   const [forkError, setForkError] = useState<string | null>(null);
   // `nonce` bumps on every click so re-selecting the *same* file re-triggers the
   // preview even after the user navigated back to the file list.
@@ -1099,16 +1104,18 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   // Bumped each time the user pops a chat surface out to the side panel.
   const [canvasRequestNonce, setCanvasRequestNonce] = useState(0);
   const [canvasExpandNonce, setCanvasExpandNonce] = useState(0);
-  const [fileMentions, setFileMentionsState] = useState<FileMentionSelection[]>(draft.mentions);
+  const [fileMentions, setFileMentionsState] = useState<FileMentionSelection[]>(
+    mountDraft.mentions
+  );
   const setFileMentions = useCallback(
     (value: React.SetStateAction<FileMentionSelection[]>) => {
       setFileMentionsState((current) => {
         const next = typeof value === 'function' ? value(current) : value;
-        draft.mentions = next;
+        drafts.write(draftKeyRef.current, { mentions: next });
         return next;
       });
     },
-    [draft]
+    [drafts]
   );
   const [cronModelSelection, setCronModelSelection] = useState<{
     jobId: number;
@@ -1120,10 +1127,18 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   const messagesRef = useRef<Message[]>(messages || []);
   const compactNoticeMessageRef = useRef<{ chatId: string; index: number } | null>(null);
   const {
+    taskStates: agentTasks,
     onSpawned: onSubAgentSpawned,
     onCompleted: onSubAgentCompleted,
     onFailed: onSubAgentFailed,
   } = useSubAgentStatus();
+  const childTaskId = currentChatId?.startsWith('subagent-') ? currentChatId.slice(9) : null;
+  const childTask = childTaskId ? agentTasks[childTaskId] : undefined;
+  useEffect(() => (childTaskId ? watchSubAgentTask(childTaskId) : undefined), [childTaskId]);
+  useSubAgentActivity(
+    childTaskId ? (currentChatId ?? undefined) : undefined,
+    !!childTaskId && !isSubAgentTerminal(childTask?.status)
+  );
   const notify = useNativeNotification();
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const stopInFlightRef = useRef(false);
@@ -2052,7 +2067,47 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     uploadProgress,
     isUploading,
     error: fileError,
-  } = useUnifiedFileUpload();
+  } = useUnifiedFileUpload(mountDraft.files);
+
+  // Set while a send from the new-chat composer waits for its chat to exist
+  // (holding the ids of already-existing chats so switching to one does not
+  // steal the draft), or the created chat's id once known.
+  const carryNewChatDraftRef = useRef<{ knownIds: Set<string>; createdId: string | null } | null>(
+    null
+  );
+  // The attachments a chat switch loaded, until `selectedFiles` holds them: the
+  // render that switched still carries the previous chat's, which must not be
+  // filed under the new one.
+  const loadingDraftFilesRef = useRef<File[] | null>(null);
+  useEffect(() => {
+    if (loadingDraftFilesRef.current) {
+      if (selectedFiles !== loadingDraftFilesRef.current) return;
+      loadingDraftFilesRef.current = null;
+    }
+    drafts.write(draftKeyRef.current, { files: selectedFiles });
+  }, [drafts, selectedFiles]);
+  useLayoutEffect(() => {
+    const previousKey = draftKeyRef.current;
+    if (previousKey === draftKey) return;
+    drafts.write(previousKey, { files: selectedFiles });
+    const carry = carryNewChatDraftRef.current;
+    if (
+      carry &&
+      previousKey === NEW_CHAT_DRAFT_KEY &&
+      (carry.createdId ? carry.createdId === draftKey : !carry.knownIds.has(draftKey))
+    ) {
+      carryNewChatDraftRef.current = null;
+      drafts.move(previousKey, draftKey);
+    }
+    draftKeyRef.current = draftKey;
+    const next = drafts.read(draftKey);
+    loadingDraftFilesRef.current = next.files;
+    setInputState(next.input);
+    setFileMentionsState(next.mentions);
+    setSelectedFiles(next.files);
+    // Only a chat switch moves the composer to another draft.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftKey]);
 
   const safeBackendConfig = backendConfig || null;
   const streamingForCurrentChat = isStreaming && activeStreamingChatId === currentChatId;
@@ -2161,23 +2216,6 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     citationSourcesRef.current = map;
     return map;
   }, [messages, streamingParts, showTransientAssistant]);
-  // The Agents tab is disabled unless the chat "has" sub-agents, and that was
-  // read only from `subAgentTasks` -- live SSE state, cleared on every chat
-  // switch. So reopening a chat with a long sub-agent history left the tab
-  // greyed out and unclickable, even though the panel behind it fetches its
-  // own history from /subagents and would have shown all of them. The
-  // transcript is the durable record: if a turn called the agent tool, this
-  // chat has sub-agents whether or not the stream has said so this session.
-  const transcriptHasSubAgentCall = useMemo(
-    () =>
-      safeMessages.some((message) =>
-        (message.parts || []).some(
-          (part) => part.type === 'tool' && ['agent', 'start_command'].includes(part.toolName || '')
-        )
-      ),
-    [safeMessages]
-  );
-
   const hasHiddenOlderMessages = visibleMessageStartIndex > 0;
   const _prefs = backendConfig?.userPreferences;
   const _base = config || { model: '', agent: '', tools: [] as string[] };
@@ -2426,14 +2464,23 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     else startVoiceHandsFree();
   });
 
-  const handleOpenSubAgentSidebar = useCallback(
-    (taskId: string) => {
-      setViewingSubAgentTaskId(taskId);
-      if (embedded) setPeekPopup({ kind: 'subagent', taskId });
-      else onRightSidebarToggle(true);
-    },
-    [embedded, onRightSidebarToggle]
-  );
+  const [peekChatId, setPeekChatId] = useState<string | null>(null);
+  const peekParents = useRef<string[]>([]);
+  const openChild = (chatId: string): void => {
+    if (peekChatId === chatId) return;
+    if (peekChatId) peekParents.current.push(peekChatId);
+    else peekParents.current = [];
+    setPeekChatId(chatId);
+  };
+  const handleOpenSubAgentSidebar = (taskId: string, chatId?: string): void => {
+    if (!taskId.startsWith('shell_')) {
+      (onPeekChild ?? openChild)(chatId || agentTasks[taskId]?.chat_id || `subagent-${taskId}`);
+      return;
+    }
+    setViewingSubAgentTaskId(taskId);
+    if (embedded) setPeekPopup({ kind: 'subagent', taskId });
+    else onRightSidebarToggle(true);
+  };
 
   // Turns saved before the runtime stamped a per-message model fall back to
   // the chat's engine -- which for an ACP chat is the agent, not the unused
@@ -2477,8 +2524,8 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   // instead of leaving, and the panel's expand button still switches over.
   // The side panel and the right sidebar share the right slot -- opening one
   // closes the other.
-  const [peekChatId, setPeekChatId] = useState<string | null>(null);
   const openPeekChat = useCallback((chatId: string | null) => {
+    peekParents.current = [];
     if (chatId) requestRightSidebarRef.current(false);
     setPeekChatId(chatId);
   }, []);
@@ -2659,6 +2706,11 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   const isBackgroundChat = !!currentChatSummary?.platform || !!currentChatSummary?.heartbeatEnabled;
   // Keep useEventBus subscribed so the singleton EventSource stays open.
   const { memoryChats } = useEventBus();
+  // Set to `currentChatId` once switching into a chat has finished probing
+  // `/chat/live`, validating pending approvals, and reloading abandoned turns.
+  // Until then the queue must wait so a queued prompt cannot race a still-live
+  // turn, supersede an unrestored approval, or get wiped by the entry reload.
+  const [entrySettledChatId, setEntrySettledChatId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!currentChatId) return;
@@ -2698,38 +2750,39 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     // A seed is only a local fast path. Always validate it against the
     // backend-owned approval contracts: a completed stream may have left a stale
     // sessionStorage snapshot even though its tool calls are already resolved.
-    if (!isBusStreaming(chatIdAtMount)) {
-      getChatPermissionState(chatIdAtMount)
-        .then((state) => {
-          if (cancelled || isBusStreaming(chatIdAtMount)) return;
-          if (state.pendingApprovals.length > 0) {
-            restorePendingApprovals(
-              chatIdAtMount,
-              permissionApprovalsToParts(state.pendingApprovals)
-            );
-            return;
-          }
+    const permissionCheckPromise: Promise<void> = !isBusStreaming(chatIdAtMount)
+      ? getChatPermissionState(chatIdAtMount)
+          .then((state) => {
+            if (cancelled || isBusStreaming(chatIdAtMount)) return;
+            if (state.pendingApprovals.length > 0) {
+              restorePendingApprovals(
+                chatIdAtMount,
+                permissionApprovalsToParts(state.pendingApprovals)
+              );
+              return;
+            }
 
-          const hasRestoredApprovals = getStreamingParts().some(
-            (part) =>
-              part.type === 'tool' && part.state === 'approval-requested' && !!part.approvalId
-          );
-          if (hasRestoredApprovals && streamingChatIdRef.current === chatIdAtMount) {
-            setIsStreaming(false, chatIdAtMount);
-            streamingChatIdRef.current = null;
-            abandonedPartsRef.current.delete(chatIdAtMount);
-            streamStartByChatRef.current.delete(chatIdAtMount);
-            clearParts();
-          }
-        })
-        .catch(() => {
-          // Keep the local seed visible when authoritative validation fails.
-        });
-    }
+            const hasRestoredApprovals = getStreamingParts().some(
+              (part) =>
+                part.type === 'tool' && part.state === 'approval-requested' && !!part.approvalId
+            );
+            if (hasRestoredApprovals && streamingChatIdRef.current === chatIdAtMount) {
+              setIsStreaming(false, chatIdAtMount);
+              streamingChatIdRef.current = null;
+              abandonedPartsRef.current.delete(chatIdAtMount);
+              streamStartByChatRef.current.delete(chatIdAtMount);
+              clearParts();
+            }
+          })
+          .catch(() => {
+            // Keep the local seed visible when authoritative validation fails.
+          })
+      : Promise.resolve();
 
     // On entry: reload from DB so any stream that completed while we were away
     // is visible. Covers platform/heartbeat chats and regular chats whose live
     // stream we abandoned on a previous navigation.
+    let entryReloadPromise: Promise<void> = Promise.resolve();
     if (isBackgroundChat || abandonedStreamChatsRef.current.has(chatIdAtMount)) {
       abandonedStreamChatsRef.current.delete(chatIdAtMount);
       // If the stream already finished while we were away, the DB has the full
@@ -2738,7 +2791,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
         abandonedPartsRef.current.delete(chatIdAtMount);
         streamStartByChatRef.current.delete(chatIdAtMount);
       }
-      loadChat(chatIdAtMount, { force: true }).catch(() => {});
+      entryReloadPromise = loadChat(chatIdAtMount, { force: true }).catch(() => {});
     }
 
     const tryConnect = async (): Promise<void> => {
@@ -2882,7 +2935,12 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
 
     // If a stream is already active when this chat is opened, connect immediately.
     // Probe even before the event-bus snapshot arrives (including pending persistence).
-    tryConnect();
+    const initialProbePromise = tryConnect();
+    void Promise.allSettled([permissionCheckPromise, entryReloadPromise, initialProbePromise]).then(
+      () => {
+        if (!cancelled) setEntrySettledChatId(chatIdAtMount);
+      }
+    );
 
     // Expose tryConnect so handleSend can call it directly after /chat/send 202,
     // without depending on stream_started arriving from the event bus.
@@ -2919,6 +2977,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
 
     return () => {
       cancelled = true;
+      setEntrySettledChatId(null);
       // A probe still waiting on /chat/live belongs to this chat too. Left
       // running, it attaches after the switch, streams this chat's turn into
       // the parts buffer the next chat shows, and pins the global streaming
@@ -3071,22 +3130,39 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     const item = currentQueue?.find((queued) => queued.id === id);
     if (!item || sendInFlightRef.current) return;
     removeQueuedMessage(id);
-    // A redirect carries text only, as with Enter mid-turn: hand the
-    // attachments back to the composer rather than drop them.
-    if (item.files.length > 0) setSelectedFiles((prev) => [...item.files, ...prev]);
     void send(item, true);
   };
 
   // Release the next queued message once this chat's turn has fully ended.
   // `isStreaming` is global: a send while any stream is watched is refused.
+  // Both `entrySettledChatId` and `busStreamingHere` protect switching back to
+  // a chat: the entry probe, approval check, and reload must finish before the
+  // queue fires, otherwise it races a live turn (409), supersedes an approval,
+  // or gets overwritten by the reload.
+  const busStreamingHere = currentChatId ? isBusStreaming(currentChatId) : false;
   useEffect(() => {
     if (!currentChatId || !currentQueue?.length || !configReady) return;
-    if (isStreaming || hasPendingTransientApprovals || sendInFlightRef.current) return;
-    const [next, ...rest] = currentQueue;
-    setMessageQueues((prev) => ({ ...prev, [currentChatId]: rest }));
+    if (entrySettledChatId !== currentChatId) return;
+    if (isStreaming || busStreamingHere || hasPendingTransientApprovals || sendInFlightRef.current)
+      return;
+    const next = currentQueue[0];
+    // By id, not by slicing this render's copy, which would drop anything queued
+    // since that render.
+    setMessageQueues((prev) => ({
+      ...prev,
+      [currentChatId]: (prev[currentChatId] ?? []).filter((item) => item.id !== next.id),
+    }));
     void send(next);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentChatId, currentQueue, configReady, isStreaming, hasPendingTransientApprovals]);
+  }, [
+    currentChatId,
+    currentQueue,
+    configReady,
+    entrySettledChatId,
+    isStreaming,
+    busStreamingHere,
+    hasPendingTransientApprovals,
+  ]);
 
   const sendTurn = async (queued?: QueuedMessage, steerNow = false) => {
     const prompt = queued ? queued.text : input.trim();
@@ -3100,38 +3176,98 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
       (streamingForCurrentChat || hasPendingTransientApprovals) &&
       currentChatId
     ) {
-      const interruptedMessage = aguiPartsToStoreMessage(
-        finalizeInterruptedParts(streamingParts),
-        currentUsage,
-        streamDisplayRoleRef.current,
-        safeConfig.model
-      );
-      if (interruptedMessage.content.trim()) {
-        addMessage(interruptedMessage, currentChatId);
-      }
-      if (!queued) setInput('');
-      addMessage(
-        { role: 'user', content: prompt, timestamp: new Date().toISOString() },
-        currentChatId
-      );
-      setCurrentUsage(null);
-
-      steeringRef.current = true;
-      setIsStreaming(true, currentChatId);
-      activeChatIdRef.current = currentChatId;
-      retireStopAttempt();
-
-      // Abort the current live connection silently, then start steer via the
-      // background queue (/chat/steer-send → 202 → /chat/live) so it is
-      // reconnectable after a page refresh.
-      const steerSeedParts = getStreamingParts();
-      stopAGUIStreamSilently();
-      clearParts();
-      // Clear after abort so tryConnect isn't blocked when stream_started arrives.
-      streamingChatIdRef.current = null;
-      isLiveStreamRef.current = false;
-
       const steerChatId = currentChatId;
+      // The redirect carries its attachments like any other prompt. They are
+      // uploaded while the interrupted turn keeps running, so a failed upload
+      // leaves both that turn and the composer as they were.
+      const steerFiles = queued ? queued.files : [...selectedFiles];
+      const steerMentions = queued
+        ? queued.fileMentions
+        : extractSelectedFileMentions(prompt, fileMentions);
+      let steerFileMetadata: FileAttachment[] | undefined;
+      let steerImagePreviews: ImageAttachment[] | undefined;
+      if (steerFiles.length > 0) {
+        try {
+          const uploaded = await uploadFiles(steerFiles, steerChatId);
+          steerFileMetadata = uploaded.fileMetadata;
+          if (uploaded.imagePreviews.length > 0) steerImagePreviews = uploaded.imagePreviews;
+        } catch (error) {
+          console.error('Error uploading steer attachments:', error);
+          if (queued) {
+            if (draftKeyRef.current === steerChatId) {
+              setSelectedFiles((prev) => [...queued.files, ...prev]);
+              if (queued.fileMentions.length > 0) {
+                setFileMentions((prev) => [...queued.fileMentions, ...prev]);
+              }
+              if (prompt) {
+                setInput((current) => (current.trim() ? `${prompt}\n\n${current}` : prompt));
+              }
+            } else {
+              const existing = drafts.read(steerChatId);
+              drafts.write(steerChatId, {
+                input:
+                  prompt && existing.input.trim()
+                    ? `${prompt}\n\n${existing.input}`
+                    : prompt || existing.input,
+                files: [...queued.files, ...existing.files],
+                mentions: [...queued.fileMentions, ...existing.mentions],
+              });
+            }
+          }
+          return;
+        }
+      }
+      const stillOnSteerChat = activeChatIdRef.current === steerChatId;
+      if (stillOnSteerChat) {
+        const interruptedMessage = aguiPartsToStoreMessage(
+          finalizeInterruptedParts(getStreamingParts()),
+          currentUsage,
+          streamDisplayRoleRef.current,
+          safeConfig.model
+        );
+        if (interruptedMessage.content.trim()) {
+          addMessage(interruptedMessage, steerChatId);
+        }
+      }
+      if (!queued) {
+        if (draftKeyRef.current === steerChatId) {
+          setInput('');
+          clearFiles();
+          setFileMentions([]);
+        } else {
+          drafts.write(steerChatId, { input: '', files: [], mentions: [] });
+        }
+      }
+      addMessage(
+        {
+          role: 'user',
+          content: prompt,
+          timestamp: new Date().toISOString(),
+          images: steerFileMetadata ? undefined : steerImagePreviews,
+          files: steerFileMetadata,
+        },
+        steerChatId
+      );
+
+      let steerSeedParts: AGUIPart[] | undefined;
+      if (stillOnSteerChat) {
+        setCurrentUsage(null);
+        steeringRef.current = true;
+        setIsStreaming(true, steerChatId);
+        activeChatIdRef.current = steerChatId;
+        retireStopAttempt();
+
+        // Abort the current live connection silently, then start steer via the
+        // background queue (/chat/steer-send → 202 → /chat/live) so it is
+        // reconnectable after a page refresh.
+        steerSeedParts = getStreamingParts();
+        stopAGUIStreamSilently();
+        clearParts();
+        // Clear after abort so tryConnect isn't blocked when stream_started arrives.
+        streamingChatIdRef.current = null;
+        isLiveStreamRef.current = false;
+      }
+
       const steerRunToken = mintRunToken(steerChatId);
       // Before the POST: a fast turn can end before its 202 arrives.
       watchForReply(steerChatId);
@@ -3146,13 +3282,15 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
             message: prompt,
             config: safeConfig,
             client_run_token: steerRunToken,
+            ...(steerFileMetadata ? { files: steerFileMetadata } : {}),
+            ...(steerMentions.length > 0 ? { file_mentions: steerMentions } : {}),
           }),
         })
           .then((resp) => {
             if (!resp.ok) {
               recoverFromSendFailure(steerChatId, resp.status, 'steer', {
                 seedParts: steerSeedParts,
-                restoreInput: prompt,
+                restoreInput: steerFiles.length === 0 ? prompt : undefined,
                 runToken: steerRunToken,
               });
               return;
@@ -3202,7 +3340,16 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
         setSelectedFiles((current) => [...draft.files, ...current]);
         setFileMentions((current) => [...draft.mentions, ...current]);
       };
+      carryNewChatDraftRef.current = {
+        knownIds: new Set([...chats.map((c) => c.id), ...pinnedChats.map((c) => c.id)]),
+        createdId: null,
+      };
       chatIdForSend = await createNewChat();
+      if (carryNewChatDraftRef.current) {
+        carryNewChatDraftRef.current = chatIdForSend
+          ? { ...carryNewChatDraftRef.current, createdId: chatIdForSend }
+          : null;
+      }
       if (!chatIdForSend) {
         abandonPendingFirstMessage();
         console.error('Unable to initialize chat before sending message.');
@@ -3345,32 +3492,45 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     );
   };
 
-  const requestFork = useCallback((messageIndex?: number) => {
-    setForkError(null);
-    setPendingFork({ messageIndex });
-  }, []);
+  const runFork = useCallback(
+    async (request: ForkRequest) => {
+      if (!currentChatId || forkBusyRef.current) return;
+      forkBusyRef.current = true;
+      setForkBusy(true);
+      setForkError(null);
+      try {
+        const result = await forkChat(currentChatId, {
+          messageIndex: request.messageIndex,
+          targetRuntime: request.targetRuntime,
+          targetModel: request.targetModel,
+          targetAcpAgentId: request.targetAcpAgentId,
+          targetAcpAgentName: request.targetAcpAgentName,
+        });
+        setPendingFork(null);
+        // Open the branch first; the sidebar list can catch up in the background.
+        void refreshChatListSilently(undefined, true);
+        await loadChat(result.new_chat_id, { force: true });
+      } catch (error) {
+        setPendingFork(request);
+        setForkError((error as Error).message);
+      } finally {
+        forkBusyRef.current = false;
+        setForkBusy(false);
+      }
+    },
+    [currentChatId, loadChat, refreshChatListSilently]
+  );
 
-  const confirmFork = useCallback(async () => {
-    if (!currentChatId || !pendingFork || forkBusy) return;
-    setForkBusy(true);
-    setForkError(null);
-    try {
-      const result = await forkChat(currentChatId, {
-        messageIndex: pendingFork.messageIndex,
-        targetRuntime: pendingFork.targetRuntime,
-        targetModel: pendingFork.targetModel,
-        targetAcpAgentId: pendingFork.targetAcpAgentId,
-        targetAcpAgentName: pendingFork.targetAcpAgentName,
-      });
-      await refreshChatListSilently(undefined, true);
-      await loadChat(result.new_chat_id, { force: true });
-      setPendingFork(null);
-    } catch (error) {
-      setForkError((error as Error).message);
-    } finally {
-      setForkBusy(false);
-    }
-  }, [currentChatId, forkBusy, loadChat, pendingFork, refreshChatListSilently]);
+  const requestFork = useCallback(
+    (messageIndex?: number) => {
+      void runFork({ messageIndex });
+    },
+    [runFork]
+  );
+
+  const confirmFork = useCallback(() => {
+    if (pendingFork) void runFork(pendingFork);
+  }, [pendingFork, runFork]);
 
   // Retry handler — restores last checkpoint and re-runs the original message.
   // Uses the background queue (/chat/send) so the stream is reconnectable after
@@ -3888,7 +4048,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                         : 'h-full overflow-y-auto overflow-x-hidden px-4 md:px-6 pt-3 pb-6 scrollbar-thin bg-neutral-50 dark:bg-zinc-900'
                     }
                   >
-                    {safeMessages.length === 0 && !showTransientAssistant ? (
+                    {!childTaskId && safeMessages.length === 0 && !showTransientAssistant ? (
                       <NewChatView
                         input={input}
                         setInput={setInput}
@@ -3912,7 +4072,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                         briefing={currentChatId === FOCAL_CHAT_ID ? <FocalBriefing /> : undefined}
                         voice={voice}
                         onAdoptSession={async (adoptedChatId) => {
-                          await refreshChatListSilently(undefined, true);
+                          void refreshChatListSilently(undefined, true);
                           await loadChat(adoptedChatId, { force: true });
                         }}
                         onFileMentionSelected={(mention) =>
@@ -3978,8 +4138,36 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                   )}
                 </div>
 
-                {/* Existing and live conversations share the same composer. */}
-                {(safeMessages.length > 0 || showTransientAssistant) && (
+                {childTaskId && (
+                  <div className="shrink-0 space-y-2 border-t border-neutral-200 p-3 dark:border-zinc-700">
+                    {childTask && (
+                      <div className="flex items-center justify-between">
+                        <SubAgentStatusBadge status={childTask.status} t={t} />
+                        {isSubAgentActive(childTask.status) && (
+                          <button
+                            type="button"
+                            className="px-2 py-1 text-xs font-bold text-red-600"
+                            onClick={() => void handleStopSubAgent(childTaskId)}
+                          >
+                            {t('subAgents.stop')}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                    {childTask?.error && (
+                      <p className="max-h-24 overflow-y-auto break-words text-xs text-neutral-600 dark:text-neutral-300">
+                        {childTask.error}
+                      </p>
+                    )}
+                    <SubAgentSteerBox
+                      taskId={childTaskId}
+                      canSend={!childTask || isSubAgentActive(childTask.status)}
+                    />
+                  </div>
+                )}
+                {(childTaskId
+                  ? isSubAgentTerminal(childTask?.status)
+                  : safeMessages.length > 0 || showTransientAssistant) && (
                   <div
                     className={`px-2 pt-2 pb-1 flex flex-col gap-2 bg-neutral-50 dark:bg-zinc-900 relative z-10 shrink-0 ${showConnectionOverlay ? 'invisible' : ''}`}
                   >
@@ -4064,12 +4252,15 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
               <ChatPeekPanel
                 key="chat-peek"
                 chatId={peekChatId}
-                title={[...pinnedChats, ...chats].find((chat) => chat.id === peekChatId)?.title}
+                title={
+                  [...pinnedChats, ...chats].find((chat) => chat.id === peekChatId)?.title ??
+                  (peekChatId.startsWith('subagent-') ? t('subAgents.title') : undefined)
+                }
                 projectName={
                   [...pinnedChats, ...chats].find((chat) => chat.id === peekChatId)?.projectName
                 }
                 maxWidthPx={peekMaxWidthPx}
-                onClose={() => setPeekChatId(null)}
+                onClose={() => setPeekChatId(peekParents.current.pop() ?? null)}
                 onExpand={(chatId) => {
                   expandedPeek.current = chatId;
                   void switchToChat(chatId);
@@ -4089,7 +4280,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                     )}
                   >
                     <ScopedGoalTasks chatId={chatId}>
-                      <ChatWindow embedded />
+                      <ChatWindow embedded onPeekChild={openChild} />
                     </ScopedGoalTasks>
                   </ChatScopeProvider>
                 )}
@@ -4153,14 +4344,8 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                 onCanvasDispatch={handleCanvasDispatch}
                 viewingSubAgentTaskId={viewingSubAgentTaskId}
                 onCloseSubAgent={() => setViewingSubAgentTaskId(null)}
-                onSelectSubAgent={(taskId) => setViewingSubAgentTaskId(taskId)}
+                onSelectSubAgent={handleOpenSubAgentSidebar}
                 currentChatId={currentChatId}
-                hasSubAgents={
-                  Object.keys(subAgentTasks).length > 0 ||
-                  currentChatSummary?.platform === 'subagent' ||
-                  safeConfig?.platform === 'subagent'
-                }
-                hasSubAgentHistory={transcriptHasSubAgentCall}
                 messages={safeMessages}
                 onOpenFile={handleFileClick}
                 forcedWebContextId={forcedWebContextId}

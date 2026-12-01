@@ -40,7 +40,7 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     release.git(tmp_path, "init", "-b", "main")
     release.git(tmp_path, "config", "user.name", "Release Test")
     release.git(tmp_path, "config", "user.email", "release@example.invalid")
-    release.write(tmp_path, "src-tauri/tauri.conf.json", {"version": "0.14.0"})
+    release.write(tmp_path, release.DESKTOP_SOURCE, {"version": "0.14.0"})
     release.write(tmp_path, release.MOBILE_SOURCE, {"version": "0.1.0", "build": 7})
     release.write(
         tmp_path,
@@ -57,7 +57,7 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(
         release.desktop,
         "VERSION_FILES",
-        (release.desktop.VersionFile("src-tauri/tauri.conf.json", "json"),),
+        (release.desktop.VersionFile(release.DESKTOP_SOURCE, "json"),),
     )
     commit(tmp_path)
     release.git(tmp_path, "tag", "v0.14.0")

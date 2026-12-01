@@ -144,9 +144,7 @@ export function ContextUsageSummary({
     <section
       aria-label={t('contextPanel.usage')}
       className={
-        plain
-          ? 'space-y-3'
-          : 'space-y-3 border-2 border-brutal-black bg-white p-3 shadow-brutal-sm dark:bg-zinc-800'
+        plain ? 'space-y-3' : 'space-y-3 border-2 border-brutal-black bg-white p-3 dark:bg-zinc-800'
       }
     >
       {!plain && (

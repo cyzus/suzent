@@ -16,7 +16,7 @@ export function SettingsHeader({
   actions,
 }: SettingsHeaderProps): React.ReactElement {
   return (
-    <header className="relative flex flex-col gap-3 border-b-2 border-brutal-black px-1 py-3 text-brutal-black dark:text-white sm:flex-row sm:items-center sm:justify-between sm:px-5">
+    <header className="relative flex flex-col gap-3 pb-2 text-brutal-black dark:text-white sm:flex-row sm:items-center sm:justify-between">
       <div className="min-w-0">
         <h2 className="font-brutal text-xl uppercase leading-none tracking-tight sm:text-2xl">
           {title}

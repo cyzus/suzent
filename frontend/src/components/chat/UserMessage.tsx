@@ -183,7 +183,7 @@ function UserImageGallery({
         data={img.data}
         mimeType={img.mimeType}
         alt={img.filename}
-        className="max-w-sm max-h-64 border-4 border-brutal-black shadow-brutal-lg object-contain bg-white"
+        className="max-w-sm max-h-64 border-2 border-brutal-black object-contain bg-white"
         title={img.filename}
         onClick={() => openImage?.(img.fullSrc)}
         style={{ cursor: onImageClick ? 'pointer' : 'default' }}
@@ -192,7 +192,7 @@ function UserImageGallery({
       <img
         src={img.fullSrc}
         alt={img.filename}
-        className="max-w-sm max-h-64 border-4 border-brutal-black shadow-brutal-lg object-contain bg-white"
+        className="max-w-sm max-h-64 border-2 border-brutal-black object-contain bg-white"
         title={img.filename}
         onClick={() => openImage?.(img.fullSrc)}
         style={{ cursor: onImageClick ? 'pointer' : 'default' }}
@@ -452,7 +452,7 @@ const UserMessageComponent: React.FC<UserMessageProps> = ({
               return (
                 <div
                   key={fileIdx}
-                  className="bg-white dark:bg-zinc-800 border-3 border-brutal-black shadow-brutal px-4 py-3 flex items-center gap-3 max-w-md w-full animate-brutal-pop"
+                  className="bg-white dark:bg-zinc-800 border-3 border-brutal-black px-4 py-3 flex items-center gap-3 max-w-md w-full animate-brutal-pop"
                 >
                   <FileIcon mimeType={file.mime_type} className="w-6 h-6 shrink-0" />
                   <div className="flex-1 min-w-0">
@@ -542,14 +542,14 @@ const UserMessageComponent: React.FC<UserMessageProps> = ({
                 resendEditing();
               }
             }}
-            className="w-full resize-none bg-neutral-100 dark:bg-zinc-800 border-2 border-brutal-blue shadow-brutal-sm px-4 py-2.5 text-sm leading-relaxed font-sans text-brutal-black dark:text-zinc-200 focus:outline-none"
+            className="w-full resize-none bg-neutral-100 dark:bg-zinc-800 border-2 border-brutal-blue px-4 py-2.5 text-sm leading-relaxed font-sans text-brutal-black dark:text-zinc-200 focus:outline-none"
           />
           <div className="flex flex-wrap items-center justify-between gap-3">
             <span className="min-w-0 basis-40 text-xs text-neutral-500 dark:text-neutral-400 flex-1">
               {t('chatMessage.editHint')}
             </span>
             <div className="flex gap-2 shrink-0">
-              <BrutalButton onClick={cancelEditing} type="button" size="sm">
+              <BrutalButton onClick={cancelEditing} type="button" size="sm" surface="flat">
                 {t('chatMessage.cancel')}
               </BrutalButton>
               <BrutalButton

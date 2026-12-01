@@ -422,3 +422,35 @@ def test_windows_removal_checks_target(
     )
     assert path.exists() is helper_fails
     assert report.ok is not helper_fails
+
+
+def test_linux_icons_resolve_from_desktop_icons_dir(workspace, linux, tmp_path):
+    icons = workspace / "apps" / "desktop" / "icons"
+    icons.mkdir(parents=True)
+    (icons / "128x128.png").write_bytes(b"png-128")
+    (icons / "128x128@2x.png").write_bytes(b"png-256")
+
+    icon_name = shortcuts._install_linux_icons(workspace)
+
+    assert icon_name == shortcuts._DESKTOP_ID
+    hicolor = tmp_path / "home" / ".local" / "share" / "icons" / "hicolor"
+    assert (
+        hicolor / "128x128" / "apps" / f"{shortcuts._DESKTOP_ID}.png"
+    ).read_bytes() == b"png-128"
+    assert (
+        hicolor / "256x256" / "apps" / f"{shortcuts._DESKTOP_ID}.png"
+    ).read_bytes() == b"png-256"
+
+
+def test_macos_bundle_uses_desktop_icons_dir(workspace, macos, tmp_path):
+    icons = workspace / "apps" / "desktop" / "icons"
+    icons.mkdir(parents=True)
+    (icons / "icon.icns").write_bytes(b"icns-data")
+
+    report = shortcuts.install_or_repair(workspace)
+
+    assert report.ok
+    bundle = tmp_path / "home" / "Applications" / f"{shortcuts._APP_NAME}.app"
+    assert (
+        bundle / "Contents" / "Resources" / "icon.icns"
+    ).read_bytes() == b"icns-data"

@@ -80,7 +80,7 @@
     "description": "Feature card title"
   },
   "homepage.features.modelAgnostic.desc": {
-    "message": "模型是可替换的引擎。更换提供商时，定义智能体的身份、记忆、技能和工作区仍然属于你。",
+    "message": "模型只是可替换的引擎。即便更换提供商，身份、记忆、技能与工作区依然归你所有。",
     "description": "Feature card description"
   },
   "homepage.features.memory.arcana": {
@@ -96,7 +96,7 @@
     "description": "Feature card description"
   },
   "homepage.features.private.arcana": {
-    "message": "II · 主权权力",
+    "message": "II · 主权边界",
     "description": "Feature card arcana label"
   },
   "homepage.features.private.title": {
@@ -104,7 +104,7 @@
     "description": "Feature card title"
   },
   "homepage.features.private.desc": {
-    "message": "权限、作用域规则、沙箱边界和可检查的活动记录，让每一次行动始终处于你的权力之下。",
+    "message": "权限、作用域规则、沙箱边界与可审计的活动轨迹，让每次行动始终在你的掌控之中。",
     "description": "Feature card description"
   },
   "homepage.features.automation.arcana": {
@@ -116,7 +116,7 @@
     "description": "Feature card title"
   },
   "homepage.features.automation.desc": {
-    "message": "控制运行环境，隔离项目工作区，挂载你自己的文件夹，并且只把智能体扩展到经过批准的设备。",
+    "message": "由你掌控运行环境、隔离项目工作区并挂载本地目录，仅向受信任的设备延伸智能体。",
     "description": "Feature card description"
   },
   "homepage.features.skills.arcana": {
@@ -140,7 +140,7 @@
     "description": "Feature card title"
   },
   "homepage.features.crossPlatform.desc": {
-    "message": "迁移记忆、技能和配置，同时将凭证留在本地。模型和设备可以改变，你的智能体仍然存在。",
+    "message": "记忆、技能与配置皆可自由迁移，凭证始终留在本机。模型与设备会变，你的智能体常在。",
     "description": "Feature card description"
   },
   "homepage.howItWorks.heading": {
@@ -288,7 +288,10 @@
     "message": "下载 Windows 版"
   },
   "homepage.download.for.linux": {
-    "message": "下载 Linux 版"
+    "message": "下载 Linux AppImage"
+  },
+  "homepage.download.for.linux-deb": {
+    "message": "下载 Linux .deb"
   },
   "homepage.difference.title": {
     "message": "始终属于你的"
@@ -318,16 +321,16 @@
     "message": "终端"
   },
   "homepage.openSource.description": {
-    "message": "主权始于拥有。你的智能体、你的数据、你选择的模型——由你做主。"
+    "message": "主权始于拥有。你的智能体、数据与模型选择，皆由你做主。"
   },
   "homepage.openSource.action": {
-    "message": "探索源代码"
+    "message": "浏览源代码"
   },
   "homepage.openSource.free": {
-    "message": "100% 免费。"
+    "message": "100% 免费"
   },
   "homepage.openSource.open": {
-    "message": "完全开源。"
+    "message": "完全开源"
   },
   "homepage.download.mobile": {
     "message": "移动端"

@@ -226,7 +226,7 @@ export function BackgroundServiceTab(): React.ReactElement {
           </div>
         )}
 
-        <div className="flex flex-wrap gap-3 mt-6">
+        <div className="flex flex-wrap items-center gap-3 mt-6">
           <BrutalButton
             variant="warning"
             disabled={busy || !status?.installed || Boolean(status.error)}
@@ -235,6 +235,8 @@ export function BackgroundServiceTab(): React.ReactElement {
             {t('settings.service.restart')}
           </BrutalButton>
           <BrutalIconButton
+            variant="default"
+            size="icon-lg"
             disabled={busy}
             onClick={() => void copyLogPath()}
             label={t('settings.service.copyLogPath')}

@@ -106,38 +106,38 @@ extension Date {
     }
 }
 
-private struct RegentMessageBubble: ViewModifier {
+/// Regent's chat reads as a conversation: its replies are bubbles with a tail toward its mark.
+private let regentReplyShape = UnevenRoundedRectangle(topLeadingRadius: 16, bottomLeadingRadius: 4, bottomTrailingRadius: 16, topTrailingRadius: 16)
+/// The user's bubble in Regent's chat, tailed toward the right edge.
+private let regentUserShape = UnevenRoundedRectangle(topLeadingRadius: 16, bottomLeadingRadius: 16, bottomTrailingRadius: 4, topTrailingRadius: 16)
+/// A normal chat's user bubble: plain yellow, lightly rounded.
+private let userBubbleShape = RoundedRectangle(cornerRadius: 4)
+/// Each thing Regent sends you is a card; its own words stay a bubble.
+private let regentItemShape = RoundedRectangle(cornerRadius: 10)
+
+private struct RegentMessageBubble<S: InsettableShape>: ViewModifier {
     var enabled = true
+    let shape: S
     @Environment(\.colorScheme) private var colorScheme
 
     func body(content: Content) -> some View {
         if enabled {
             content
-                .background(Color.suzentSurface, in: RoundedRectangle(cornerRadius: PresentationTokens.radiusBubble, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: PresentationTokens.radiusBubble, style: .continuous).strokeBorder(
-                    colorScheme == .dark ? Color.white.opacity(0.14) : Color.suzentLine, lineWidth: 1))
+                .background(Color.suzentSurface, in: shape)
+                .overlay(shape.strokeBorder(colorScheme == .dark ? Color.white.opacity(0.14) : Color.suzentLine, lineWidth: 1))
         } else { content }
     }
 }
 
-private struct UserMessageBubble: ViewModifier {
-    var enabled = true
-    @Environment(\.colorScheme) private var colorScheme
+/// Regent's reply beside its small crowned mark, like a contact in a messenger; the reply never runs full width.
+struct RegentReplyRow<Content: View>: View {
+    @ViewBuilder let content: Content
 
-    func body(content: Content) -> some View {
-        if enabled {
-            content
-                .background(Color.suzentYellow, in: RoundedRectangle(cornerRadius: PresentationTokens.radiusBubble, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: PresentationTokens.radiusBubble, style: .continuous)
-                    .strokeBorder(colorScheme == .dark ? Color.black.opacity(0.35) : Color.black, lineWidth: PresentationTokens.borderWidth))
-                .background {
-                    RoundedRectangle(cornerRadius: PresentationTokens.radiusBubble, style: .continuous)
-                        .fill(Color.suzentShadow)
-                        .offset(x: PresentationTokens.shadowOffset, y: PresentationTokens.shadowOffset)
-                }
-                .padding(.trailing, PresentationTokens.shadowOffset)
-                .padding(.bottom, PresentationTokens.shadowOffset)
-        } else { content }
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 8) {
+            RegentMark(size: 20).padding(.bottom, 2)
+            content.padding(.trailing, 28).frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 }
 
@@ -158,6 +158,7 @@ struct MessageView: View {
     @State private var edited = ""
     @State private var confirming: String?
     @State private var sourcesOpen = false
+    @State private var selecting = false
     @State private var modelDetails: String?
 
     var body: some View {
@@ -191,12 +192,12 @@ struct MessageView: View {
                         AttachmentChip(name: file.filename, mimeType: file.mimeType, foreground: .userMessageText)
                     }
                     if !message.text.isEmpty {
-                        Text(message.text).suzentFont(PresentationTokens.typeChat)
-                            .padding(.horizontal, 16).padding(.vertical, 10)
-                            .foregroundStyle(regent ? Color.userMessageText : Color.black)
-                            .modifier(RegentMessageBubble(enabled: regent))
-                            .modifier(UserMessageBubble(enabled: !regent))
-                            .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: PresentationTokens.radiusBubble, style: .continuous))
+                        // Plain yellow, no border or offset shadow: the message reads as something said, not a form field.
+                        Text(message.text).suzentFont(PresentationTokens.typeChat).lineSpacing(3)
+                            .padding(.horizontal, 14).padding(.vertical, 9)
+                            .foregroundStyle(Color.black)
+                            .background(Color.suzentYellow, in: regent ? AnyShape(regentUserShape) : AnyShape(userBubbleShape))
+                            .contentShape(.contextMenuPreview, regent ? AnyShape(regentUserShape) : AnyShape(userBubbleShape))
                             .contextMenu { menuItems }
                     }
                     if let context = message.context { PromptContextView(context: context) }
@@ -208,9 +209,16 @@ struct MessageView: View {
                 if !message.triggers.isEmpty {
                     TriggerReferenceView(entries: message.triggers, citationSources: message.citationSources)
                 }
-                ActivityTurn(parts: message.parts, regent: regent, compact: !isLatest,
-                             workedSeconds: message.workedSeconds, citationSources: message.citationSources,
-                             bubbleMenu: regent ? AnyView(menuItems) : nil)
+                if regent {
+                    RegentReplyRow {
+                        ActivityTurn(parts: message.parts, regent: regent, compact: !isLatest,
+                                     workedSeconds: message.workedSeconds, citationSources: message.citationSources,
+                                     bubbleMenu: AnyView(menuItems))
+                    }
+                } else {
+                    ActivityTurn(parts: message.parts, regent: regent, compact: !isLatest,
+                                 workedSeconds: message.workedSeconds, citationSources: message.citationSources, bubbleMenu: nil)
+                }
             }.frame(maxWidth: .infinity, alignment: .leading)
         }
         if let reaction = message.reaction, !reaction.isEmpty {
@@ -264,6 +272,15 @@ struct MessageView: View {
                     }
             }.presentationDetents([.medium, .large]).presentationCornerRadius(PresentationTokens.radius)
         }
+        .sheet(isPresented: $selecting) {
+            NavigationStack {
+                ScrollView {
+                    Text(message.text).suzentFont(PresentationTokens.typeChat).textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(20)
+                }.navigationTitle("Select text").navigationBarTitleDisplayMode(.inline)
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Dismiss") { selecting = false } } }
+            }.presentationDetents([.medium, .large]).presentationCornerRadius(PresentationTokens.radius)
+        }
         .sheet(isPresented: $sourcesOpen) {
             NavigationStack {
                 ScrollView {
@@ -285,16 +302,22 @@ struct MessageView: View {
         }
     }
 
+    /// Your own message: copy, select, and on the latest one edit or regenerate. A reply: copy, select, share,
+    /// branch and its sources; regenerating a reply stays in the row of icons under the latest one.
     @ViewBuilder private var menuItems: some View {
         if !message.text.isEmpty {
             Button { copy() } label: { Label("Copy", systemImage: "doc.on.doc") }
-            ShareLink(item: message.text) { Label("Share", systemImage: "square.and.arrow.up") }
+            Button { selecting = true } label: { Label("Select text", systemImage: "selection.pin.in.out") }
         }
-        if canEdit { Button { startEditing() } label: { Label("Edit and resend", systemImage: "pencil") } }
-        if canRetry { Button { confirming = "retry" } label: { Label("Retry reply", systemImage: "arrow.clockwise") } }
-        if canFork { Button { confirming = "fork" } label: { Label("Branch conversation", systemImage: "arrow.triangle.branch") } }
-        if !user && !message.citationSources.isEmpty {
-            Button { sourcesOpen = true } label: { Label("Sources", systemImage: "globe") }
+        if user {
+            if canEdit { Button { startEditing() } label: { Label("Edit and resend", systemImage: "pencil") } }
+            if canRetry { Button { confirming = "retry" } label: { Label("Retry reply", systemImage: "arrow.clockwise") } }
+        } else {
+            if !message.text.isEmpty { ShareLink(item: message.text) { Label("Share", systemImage: "square.and.arrow.up") } }
+            if canFork { Button { confirming = "fork" } label: { Label("Branch conversation", systemImage: "arrow.triangle.branch") } }
+            if !message.citationSources.isEmpty {
+                Button { sourcesOpen = true } label: { Label("Sources", systemImage: "globe") }
+            }
         }
     }
 
@@ -346,7 +369,6 @@ struct MessageView: View {
                 if let raw = message.timestamp {
                     if let date = suzentParseDate(raw) { Text(date.suzentStamp) } else { Text(raw) }
                 }
-                if user { Text("You") }
             }.suzentFont(PresentationTokens.typeMeta).lineLimit(1).layoutPriority(1)
         }
         }.frame(maxWidth: .infinity, alignment: .trailing)
@@ -989,6 +1011,20 @@ struct SuzentMarkdown: View {
 
     private var suzentMarkdownTheme: Theme {
         Theme.gitHub
+                // Chat-sized headings without rules under them, so a reply reads as a message rather than a document.
+                .heading1 { configuration in
+                    configuration.label.markdownTextStyle { FontWeight(.semibold); FontSize(.em(1.3)) }.markdownMargin(top: 8, bottom: 4)
+                }
+                .heading2 { configuration in
+                    configuration.label.markdownTextStyle { FontWeight(.semibold); FontSize(.em(1.18)) }.markdownMargin(top: 8, bottom: 4)
+                }
+                .heading3 { configuration in
+                    configuration.label.markdownTextStyle { FontWeight(.semibold); FontSize(.em(1.08)) }.markdownMargin(top: 6, bottom: 4)
+                }
+                .table { configuration in
+                    configuration.label.markdownTableBorderStyle(.init(color: Color.suzentLine)).markdownTableBackgroundStyle(.clear)
+                        .markdownMargin(top: 0, bottom: 12)
+                }
                 .paragraph { configuration in
                     if configuration.content.renderMarkdown().contains("suzent-citation://") {
                         CitationParagraph(markdown: configuration.content.renderMarkdown(), selectedURL: pendingLink, sources: citationSources, icons: icons.images) { pendingLink = $0 }
@@ -1062,10 +1098,22 @@ struct ActivityContent: View {
         VStack(alignment: .leading, spacing: 12) {
             ForEach(Array(chunks.enumerated()), id: \.offset) { index, chunk in
                 if chunk.first?.type == "text" {
-                    let shape = RoundedRectangle(cornerRadius: 10)
-                    let bubble = SuzentMarkdown(text: chunk.first?.text ?? "", citationSources: citationSources, selectable: bubbleMenu == nil)
-                        .padding(.horizontal, regent ? 16 : 0).padding(.vertical, regent ? 10 : 0)
-                        .modifier(RegentMessageBubble(enabled: regent))
+                    let item = chunk.first?.regentBubble == true
+                    let shape = item ? AnyShape(regentItemShape) : AnyShape(regentReplyShape)
+                    let markdown = SuzentMarkdown(text: chunk.first?.text ?? "", citationSources: citationSources, selectable: bubbleMenu == nil)
+                    let bubble = Group {
+                        if regent && item {
+                            HStack(alignment: .top, spacing: 10) {
+                                RoundedRectangle(cornerRadius: 2).fill(Color.suzentYellow).frame(width: 8, height: 8)
+                                    .overlay(RoundedRectangle(cornerRadius: 2).strokeBorder(Color.black.opacity(0.25), lineWidth: 1))
+                                    .padding(.top, 7).accessibilityHidden(true)
+                                markdown
+                            }
+                        } else { markdown }
+                    }
+                    .padding(.horizontal, regent ? 14 : 0).padding(.vertical, regent ? 10 : 0)
+                    .modifier(RegentMessageBubble(enabled: regent && item, shape: regentItemShape))
+                    .modifier(RegentMessageBubble(enabled: regent && !item, shape: regentReplyShape))
                     if regent, let bubbleMenu {
                         bubble.contentShape(.contextMenuPreview, shape).contextMenu { bubbleMenu }
                     } else { bubble }
@@ -1084,63 +1132,147 @@ struct ActivityContent: View {
 
 struct ApprovalCards: View {
     let model: MobileModel
+    private var canDecide: Bool { model.device?.permissions.approveTools == true }
     var body: some View {
-        VStack(spacing: 8) {
-            ForEach(model.pendingApprovals) { request in ApprovalCard(model: model, request: request) }
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(model.pendingApprovals) { request in ApprovalCard(model: model, request: request, canDecide: canDecide) }
+            if !canDecide {
+                Text("Approve on desktop, or pair again with tool approval access.").suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted)
+            } else if model.pendingApprovals.count > 1 {
+                Text("Choose for each pending tool to continue.").suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted)
+            }
         }
     }
 }
 
+/// One pending tool call: what it is, what it will run with, and the choices, laid out like the tool step it becomes.
 private struct ApprovalCard: View {
     let model: MobileModel
     let request: ApprovalRequest
+    let canDecide: Bool
     @State private var showAll = false
     @State private var choices = 0
     @State private var allowed = false
-    private var long: Bool { request.args.count > 160 || request.args.split(separator: "\n", omittingEmptySubsequences: false).count > 3 }
+    private var input: ToolInput? { toolPreview(name: request.toolName, args: request.args, output: "").input }
+    private var title: String {
+        let name = canonicalActivityTool(request.toolName).replacingOccurrences(of: "_", with: " ").trimmingCharacters(in: .whitespaces)
+        return name.isEmpty ? request.toolName : name.prefix(1).uppercased() + name.dropFirst()
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("Approval required").font(.headline).frame(maxWidth: .infinity, alignment: .leading)
-                .padding(12).foregroundStyle(.black).background(Color.suzentYellow)
-            VStack(alignment: .leading, spacing: 10) {
-                Text(request.toolName).font(.system(.headline, design: .monospaced))
-                Text("Via connected desktop").font(.caption).foregroundStyle(Color.suzentMuted)
-                Text(request.args).font(.system(.footnote, design: .monospaced)).textSelection(.enabled)
-                    .lineLimit(showAll ? nil : 3)
-                if long {
-                    Button(showAll ? String(localized: "Show less") : String(localized: "Show all")) { showAll.toggle() }
-                        .font(.caption.bold()).foregroundStyle(Color.suzentText).buttonStyle(.plain).frame(minHeight: 44)
+        let input = input
+        let main = input.map(\.main) ?? request.args.trimmingCharacters(in: .whitespacesAndNewlines)
+        let fields = input?.fields ?? []
+        let long = main.count > 160 || main.split(separator: "\n", omittingEmptySubsequences: false).count > 4 || fields.count > 3
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                Image("Tools/\(activityToolIcon(request.toolName))").resizable().renderingMode(.template).frame(width: 18, height: 18)
+                    .foregroundStyle(.black).frame(width: 28, height: 28)
+                    .background(Color.suzentYellow, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .accessibilityHidden(true)
+                Text(title).suzentFont(PresentationTokens.typeControl, weight: .semibold).lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            // Only the details scroll, in whatever height is left: the tool's name above and the choices below always stay in view.
+            ViewThatFits(in: .vertical) {
+                details(input)
+                ScrollView { details(input) }
+            }
+            if long || input != nil {
+                Button(showAll ? String(localized: "Show less") : String(localized: "Show all")) { showAll.toggle() }
+                    .font(.caption.bold()).foregroundStyle(Color.suzentText).buttonStyle(.plain).frame(minHeight: 32)
+            }
+            if !request.reason.isEmpty {
+                HStack(spacing: 8) {
+                    Rectangle().fill(Color.suzentYellow).frame(width: 3)
+                    Text(request.reason).suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted)
+                }.fixedSize(horizontal: false, vertical: true)
+            }
+            if canDecide && !request.actions.isEmpty {
+                // Allow sits last, under the thumb; choices with long ACP labels stack instead of squeezing.
+                let actions = request.actions.filter { $0.behavior != "allow" } + request.actions.filter { $0.behavior == "allow" }
+                if actions.count <= 2 && actions.allSatisfy({ ($0.label ?? "").count <= 16 }) {
+                    HStack(spacing: 8) { ForEach(actions) { choiceButton($0) } }
+                } else {
+                    VStack(spacing: 6) { ForEach(actions) { choiceButton($0) } }
                 }
-                if !request.reason.isEmpty { Text(request.reason).font(.footnote) }
-                if model.device?.permissions.approveTools == true && !request.actions.isEmpty {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 12) { choiceButtons }
-                        VStack(alignment: .leading, spacing: 12) { choiceButtons }
-                    }
-                    Text("Choose for each pending tool to continue.").font(.caption).foregroundStyle(Color.suzentMuted)
-                } else { Text("Approve on desktop, or pair again with tool approval access.").font(.footnote) }
-            }.padding(12)
-        }.background(Color.suzentSurface)
-            .clipShape(RoundedRectangle(cornerRadius: PresentationTokens.radiusCard, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: PresentationTokens.radiusCard, style: .continuous)
-                .stroke(Color.suzentOutline, lineWidth: PresentationTokens.borderWidth))
+            }
+        // Framed like the composer below it: a light line and soft corners, no offset shadow.
+        }.padding(12).background(Color.suzentSurface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.suzentLine, lineWidth: 1))
             .suzentFeedback(trigger: choices) { _, _ in allowed ? .success : .warning }
     }
 
-    private var choiceButtons: some View {
-        ForEach(request.actions) { action in
-            Button {
-                allowed = action.behavior == "allow"
-                choices += 1
-                Task { await model.chooseApproval(request, action: action) }
-            } label: {
-                HStack {
-                    if model.approvalChoices[request.id] == action.id { Image(systemName: "checkmark") }
-                    Text(action.label.flatMap { $0.isEmpty ? nil : $0 } ?? (action.behavior == "allow" ? String(localized: "Allow once") : String(localized: "Reject")))
+    @ViewBuilder private func details(_ input: ToolInput?) -> some View {
+        let main = input.map(\.main) ?? request.args.trimmingCharacters(in: .whitespacesAndNewlines)
+        let code = input?.code ?? true
+        let fields = input?.fields ?? []
+        VStack(alignment: .leading, spacing: 10) {
+            if !main.isEmpty {
+                if code {
+                    Text(main).suzentFont(PresentationTokens.typeMeta, design: .monospaced).textSelection(.enabled).lineLimit(showAll ? nil : 4)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(8)
+                        .background(Color.suzentText.opacity(0.05), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                } else {
+                    Text(main).suzentFont(PresentationTokens.typeLabel).textSelection(.enabled).lineLimit(showAll ? nil : 4)
                 }
-            }.buttonStyle(SuzentButtonStyle(prominent: action.behavior == "allow", compact: true)).disabled(model.approvalBusy)
+            }
+            ForEach(showAll ? fields : Array(fields.prefix(3)), id: \.self) { field in
+                HStack(alignment: .top, spacing: 10) {
+                    Text(field.label).foregroundStyle(Color.suzentMuted).lineLimit(1).frame(width: 84, alignment: .leading)
+                    Text(field.value).lineLimit(showAll ? nil : 2)
+                }.suzentFont(PresentationTokens.typeMeta)
+            }
+            if case .diff(let lines, let more)? = approvalChange(name: request.toolName, args: request.args) {
+                let shown = showAll ? lines : Array(lines.prefix(8))
+                ScrollView(.horizontal) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(shown.enumerated()), id: \.offset) { _, line in
+                            Text("\(String(line.kind)) \(line.text)").suzentFont(PresentationTokens.typeMeta, design: .monospaced)
+                                .foregroundStyle(line.kind == " " ? Color.suzentMuted : Color.suzentText)
+                                .padding(.horizontal, 8)
+                                .background(line.kind == "+" ? Color.green.opacity(0.14) : line.kind == "-" ? Color.suzentDanger.opacity(0.14) : .clear)
+                        }
+                        let hidden = lines.count - shown.count + more
+                        if hidden > 0 {
+                            Text(String(format: String(localized: "%d more"), hidden)).suzentFont(PresentationTokens.typeMeta)
+                                .foregroundStyle(Color.suzentMuted).padding(.horizontal, 8)
+                        }
+                    }.padding(.vertical, 6)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.suzentText.opacity(0.05), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            }
+            // The summary above trims long values; everything being authorised stays one tap away, untrimmed.
+            if showAll && input != nil {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(String(localized: "Input").uppercased()).font(.system(size: 10, weight: .semibold)).foregroundStyle(Color.suzentMuted)
+                    Text(request.args).suzentFont(PresentationTokens.typeMeta, design: .monospaced).textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(8)
+                        .background(Color.suzentText.opacity(0.05), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                }
+            }
         }
+    }
+
+    private func choiceButton(_ action: ApprovalAction) -> some View {
+        Button {
+            allowed = action.behavior == "allow"
+            choices += 1
+            Task { await model.chooseApproval(request, action: action) }
+        } label: {
+            let allow = action.behavior == "allow"
+            HStack(spacing: 6) {
+                if model.approvalChoices[request.id] == action.id { Image(systemName: "checkmark").font(.footnote.bold()) }
+                Text(action.label.flatMap { $0.isEmpty ? nil : $0 } ?? (allow ? String(localized: "Allow once") : String(localized: "Reject")))
+                    .lineLimit(2)
+            }.suzentFont(PresentationTokens.typeControl, weight: .semibold)
+                .foregroundStyle(allow ? Color.white : Color.suzentText)
+                .padding(.horizontal, 12).padding(.vertical, 8).frame(maxWidth: .infinity, minHeight: 40)
+                .background(allow ? Color(presentation: PresentationTokens.blue) : Color.suzentSurface,
+                            in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(allow ? Color.clear : Color.suzentLine, lineWidth: 1))
+                .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        }.buttonStyle(.plain).opacity(model.approvalBusy ? PresentationTokens.disabledAlpha : 1).disabled(model.approvalBusy)
     }
 }
 

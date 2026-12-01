@@ -741,3 +741,37 @@ async def test_adopt_acp_session_preserves_timestamp_and_deduplicates_concurrent
     temp_db.merge_chat_config(b1["chat_id"], {"acp_cwd": "D:\\workspace\\suzent"})
     reloaded = temp_db.get_chat(b1["chat_id"])
     assert reloaded.updated_at == adopted.updated_at
+
+
+@pytest.mark.asyncio
+async def test_adopting_into_a_chat_refuses_a_session_another_chat_holds(temp_db):
+    """Two chats on one external session would each run an agent on its transcript."""
+    owner = temp_db.create_chat(
+        "Owner",
+        {
+            "runtime": "acp",
+            "acp_agent_id": "claude-code",
+            "acp_session_id": "ext-1",
+        },
+    )
+    target = temp_db.create_chat("New Chat", {})
+    manager = MagicMock()
+    manager.resume = AsyncMock()
+
+    with (
+        patch.object(acp_routes, "get_database", return_value=temp_db),
+        patch.object(acp_routes, "get_acp_manager", return_value=manager),
+    ):
+        response = await acp_routes.adopt_acp_session(
+            _Request(
+                {"agent_id": "claude-code", "session_id": "ext-1", "chat_id": target}
+            )
+        )
+
+    assert response.status_code == 409
+    body = _body(response)
+    assert body["code"] == "session_in_use"
+    assert body["chat_id"] == owner
+    assert body["title"] == "Owner"
+    manager.resume.assert_not_awaited()
+    assert temp_db.get_chat(target).config.get("acp_session_id") is None

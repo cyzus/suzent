@@ -120,9 +120,7 @@ export const CanvasView: React.FC<CanvasViewProps> = ({ canvas, onDispatch }) =>
   );
 
   const content = (
-    <div
-      className={`min-w-0 ${fixedHtml ? 'h-full' : ''} ${activeSurface.component.type === 'html' ? '' : 'p-4'}`}
-    >
+    <div className={`min-w-0 ${fixedHtml ? 'h-full' : 'px-4 py-3 sm:px-5'}`}>
       {activeSurface.component.type === 'html' ? (
         <A2UIHtmlComponent
           component={activeSurface.component}
@@ -130,15 +128,20 @@ export const CanvasView: React.FC<CanvasViewProps> = ({ canvas, onDispatch }) =>
           framed={false}
         />
       ) : (
-        <A2UIRenderer component={activeSurface.component} onAction={dispatchAction} />
+        <A2UIRenderer
+          component={activeSurface.component}
+          onAction={dispatchAction}
+          unboxRoot
+          surfaceTitle={activeSurface.title ?? activeSurface.id}
+        />
       )}
     </div>
   );
 
   return (
     <>
-      <div className="flex flex-col h-full min-h-0 min-w-0">
-        <div className="flex items-center border-b-2 border-brutal-black shrink-0 bg-white dark:bg-zinc-800">
+      <div className="flex flex-col h-full min-h-0 min-w-0 bg-neutral-50 dark:bg-zinc-900">
+        <div className="flex items-center border-b border-neutral-200 dark:border-zinc-800 shrink-0 bg-white dark:bg-zinc-900">
           <div className="flex-1 min-w-0 pl-1">{surfaceNav}</div>
           <div className="px-3 py-2 flex items-start justify-center gap-2 shrink-0">
             <SaveSurfaceButton surface={activeSurface} />

@@ -352,7 +352,7 @@ export function AutomationTab({ models, tools = [] }: AutomationTabProps): React
       <SettingsHeader title={t('settings.automation.title')} />
 
       {/* Compact status strip: this is a summary, not a full settings section. */}
-      <div className="flex items-center gap-3 border-2 border-brutal-black bg-white p-3 shadow-brutal-sm dark:bg-zinc-800 dark:text-white">
+      <div className="flex items-center gap-3 border-2 border-brutal-black bg-white p-3 dark:bg-zinc-800 dark:text-white">
         <div
           className={`flex h-9 w-9 shrink-0 items-center justify-center border-2 border-brutal-black ${status?.scheduler_running ? 'bg-brutal-green' : 'bg-neutral-300'}`}
         >
@@ -653,6 +653,7 @@ export function AutomationTab({ models, tools = [] }: AutomationTabProps): React
                           <CheckIcon className="h-4 w-4 stroke-[2.5]" />
                         </BrutalIconButton>
                         <BrutalIconButton
+                          variant="default"
                           onClick={cancelEdit}
                           disabled={loading}
                           label={t('common.cancel')}
@@ -723,6 +724,7 @@ export function AutomationTab({ models, tools = [] }: AutomationTabProps): React
                           </BrutalIconButton>
                           {job.schedule_kind === 'webhook' && (
                             <BrutalIconButton
+                              variant="default"
                               onClick={() => handleRegenerateWebhook(job)}
                               disabled={loading}
                               label={t('settings.automation.webhookRegenerate')}
@@ -733,6 +735,7 @@ export function AutomationTab({ models, tools = [] }: AutomationTabProps): React
                           {!isReadOnly(job) && (
                             <>
                               <BrutalIconButton
+                                variant="default"
                                 onClick={() => startEdit(job)}
                                 disabled={loading}
                                 label={t('common.edit')}
@@ -787,6 +790,7 @@ export function AutomationTab({ models, tools = [] }: AutomationTabProps): React
                           ))}
                           <div className="flex justify-end">
                             <BrutalIconButton
+                              variant="default"
                               onClick={() => setRevealedWebhook(null)}
                               label={t('common.close')}
                             >

@@ -78,3 +78,15 @@ def to_serializable(obj: Any) -> Any:
         JSON-serializable representation of the object.
     """
     return json.loads(json.dumps(obj, cls=CustomJsonEncoder))
+
+
+def format_elapsed(seconds: float) -> str:
+    """Render a duration the way a person would say it, e.g. ``1h 02m 05s``."""
+    total = max(0, round(seconds))
+    hours, remainder = divmod(total, 3600)
+    minutes, secs = divmod(remainder, 60)
+    if hours:
+        return f"{hours}h {minutes:02d}m {secs:02d}s"
+    if minutes:
+        return f"{minutes}m {secs:02d}s"
+    return f"{secs}s"

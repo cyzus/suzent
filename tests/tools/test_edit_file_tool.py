@@ -125,3 +125,25 @@ def test_counts_stay_exact_in_files_full_of_repeated_lines(tmp_path):
 
     assert result.success
     assert (result.metadata["added_lines"], result.metadata["removed_lines"]) == (1, 1)
+
+
+def test_parallel_edits_to_one_file_all_land(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    file_path = tmp_path / "sample.txt"
+    names = [f"<{i:02d}>" for i in range(16)]
+    file_path.write_text("\n".join(names * 200) + "\n", encoding="utf-8")
+    ctx = _ctx(tmp_path)
+
+    def edit(name: str):
+        return EditFileTool().forward(
+            ctx, str(file_path), name, f"[{name[1:3]}]", replace_all=True
+        )
+
+    with ThreadPoolExecutor(max_workers=len(names)) as pool:
+        results = list(pool.map(edit, names))
+
+    assert [r.error_code for r in results if not r.success] == []
+    content = file_path.read_text(encoding="utf-8")
+    assert "<" not in content
+    assert content.count("[07]") == 200

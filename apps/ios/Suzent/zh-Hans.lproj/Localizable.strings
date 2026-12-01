@@ -11,7 +11,6 @@
 "Mobile conversation" = "移动端对话";
 "Forget connection" = "忘记连接";
 "To revoke access, also remove its credentials on the desktop." = "若要撤销访问权限，还需在桌面端移除相应凭证。";
-"You" = "你";
 "Working…" = "正在处理…";
 "Message" = "消息";
 "Send" = "发送";
@@ -87,7 +86,6 @@
 "Running" = "执行中";
 "Approval required" = "等待审批";
 "Approve tool requests" = "审批工具请求";
-"Via connected desktop" = "通过已连接的桌面执行";
 "Allow once" = "允许本次";
 "Reject" = "拒绝";
 "Choose for each pending tool to continue." = "为每个待审批工具选择后继续执行。";
@@ -472,3 +470,21 @@
 "Context shown to the agent · %d KB" = "发给 agent 的背景信息 · %d KB";
 "Continued from %@" = "延续自「%@」";
 "Continued from another conversation" = "延续自另一个对话";
+"Add attachment" = "添加附件";
+"Select text" = "选择文字";
+"Actor" = "触发者";
+"Branch" = "分支";
+"Commit" = "提交";
+"Check" = "检查项";
+"Repository" = "仓库";
+"Assignees" = "负责人";
+"Events" = "监听事件";
+"From" = "发件人";
+"Mailbox" = "接收邮箱";
+"Date" = "时间";
+"Open on GitHub" = "在 GitHub 查看";
+"Open source" = "打开原链接";
+"Raw payload" = "原始数据";
+"Hide raw payload" = "收起原始数据";
+"Show full text" = "展开全文";
+"+%lld more commits" = "另有 %lld 个提交";

@@ -1,5 +1,21 @@
 # Mobile changelog
 
+## [mobile-v0.11.0] - 2026-12-01
+
+### Release notes
+- On Android, confirming a regenerate, branch, delete or forget uses the app's own dialog style instead of the stock system dialog.
+- Pending tool approvals on the phone show the tool, its command or arguments in readable form, and full-width Reject and Allow buttons instead of raw JSON.
+- Canvases in chat sit on a soft card without a border, with small tables shown as rows and one full-width main button.
+- Conversations read more like chatting: your messages are plain yellow bubbles, replies use calmer headings and tables, and Regent's chat shows its replies and the things it sends you as messenger-style bubbles and cards.
+- When you send a message from the desktop to a conversation open on your phone, the phone now shows that message right away instead of only after the reply finishes.
+- Inbox events on the phone read like the desktop's: status badges, branch and author, commits, the message text and an Open on GitHub link, with the raw payload behind a toggle.
+- Long conversations stay light on phones: tool activity opens in a sheet that starts at the latest step, long tool output loads only when you open it, and the phone re-downloads a conversation only when it changes, so live replies keep streaming.
+- Long-press menus are lighter and fit each message: a row of icons above the message, a Select text action instead of fighting the system selection, a project sheet for moving chats, and no extra pin mark on pinned chats.
+- The button that queues a message until the current reply ends now shows an add-to-list icon instead of a clock.
+- On Android, Select text on a reply shows the reply as it reads, not its Markdown source.
+- Phones show tool steps as commands, diffs, matches and links instead of raw JSON, name who sent a relayed prompt and which external agent a chat runs on, and mark branched conversations like the desktop does.
+- Regent on the home screen now wears its crown and acts out what it is doing, with smooth changes between states; working chats show a small conveyor belt, and the desktop switcher uses simple text cards.
+
 ## [mobile-v0.10.3] - 2026-11-28
 
 ### Release notes

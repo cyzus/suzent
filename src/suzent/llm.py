@@ -6,6 +6,8 @@ Provides unified interface for:
 - LLM completions (for fact extraction, etc.)
 """
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import List, Dict, Any, Optional, Type, TypeVar
 import asyncio
 import json
@@ -231,6 +233,94 @@ def _parse_json_response(content: str) -> Any:
     return json.loads(stripped)
 
 
+def _safe_token_int(val: Any) -> int:
+    """Return a non-negative token count, ignoring mocks or non-numeric values."""
+    if isinstance(val, bool) or not isinstance(val, (int, float)):
+        return 0
+    return max(0, int(val))
+
+
+def _usage_field(obj: Any, key: str) -> Any:
+    if obj is None:
+        return None
+    if isinstance(obj, dict):
+        return obj.get(key)
+    return getattr(obj, key, None)
+
+
+_USAGE_ROLE_VAR: ContextVar[Optional[str]] = ContextVar("llm_usage_role", default=None)
+_USAGE_CHAT_ID_VAR: ContextVar[Optional[str]] = ContextVar(
+    "llm_usage_chat_id", default=None
+)
+
+
+@contextmanager
+def llm_usage_context(*, role: Optional[str] = None, chat_id: Optional[str] = None):
+    """Bind cost-ledger role and chat_id for nested LLMClient / EmbeddingGenerator calls."""
+    role_token = _USAGE_ROLE_VAR.set(role) if role is not None else None
+    chat_token = _USAGE_CHAT_ID_VAR.set(chat_id) if chat_id is not None else None
+    try:
+        yield
+    finally:
+        if role_token is not None:
+            _USAGE_ROLE_VAR.reset(role_token)
+        if chat_token is not None:
+            _USAGE_CHAT_ID_VAR.reset(chat_token)
+
+
+async def _record_litellm_usage(
+    response: Any,
+    *,
+    model: Optional[str],
+    role: Optional[str],
+    chat_id: Optional[str] = None,
+) -> None:
+    """Record LiteLLM completion/embedding token usage to the cost ledger."""
+    if not model or response is None:
+        return
+    effective_role = role or _USAGE_ROLE_VAR.get() or "auxiliary"
+    effective_chat_id = chat_id if chat_id is not None else _USAGE_CHAT_ID_VAR.get()
+    try:
+        usage = _usage_field(response, "usage")
+        if usage is None:
+            return
+        input_tokens = _safe_token_int(
+            _usage_field(usage, "prompt_tokens") or _usage_field(usage, "input_tokens")
+        )
+        output_tokens = _safe_token_int(
+            _usage_field(usage, "completion_tokens")
+            or _usage_field(usage, "output_tokens")
+        )
+        if input_tokens == 0 and output_tokens == 0:
+            return
+
+        details = _usage_field(usage, "prompt_tokens_details")
+        cache_read_tokens = _safe_token_int(
+            _usage_field(details, "cached_tokens")
+            or _usage_field(usage, "cache_read_input_tokens")
+            or _usage_field(usage, "cache_read_tokens")
+        )
+        cache_write_tokens = _safe_token_int(
+            _usage_field(details, "cache_creation_tokens")
+            or _usage_field(usage, "cache_creation_input_tokens")
+            or _usage_field(usage, "cache_write_tokens")
+        )
+
+        from suzent.core.cost_tracker import get_cost_tracker
+
+        await get_cost_tracker().log_cost(
+            chat_id=effective_chat_id,
+            model=str(model),
+            role=effective_role,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            cache_write_tokens=cache_write_tokens,
+            cache_read_tokens=cache_read_tokens,
+        )
+    except Exception as exc:
+        logger.debug(f"Failed to record auxiliary LLM usage ({effective_role}): {exc}")
+
+
 # Type variable for Pydantic models
 T = TypeVar("T", bound=BaseModel)
 
@@ -238,7 +328,14 @@ T = TypeVar("T", bound=BaseModel)
 class EmbeddingGenerator:
     """Generate embeddings for memory content using LiteLLM."""
 
-    def __init__(self, model: str = None, dimension: int = 0):
+    def __init__(
+        self,
+        model: str = None,
+        dimension: int = 0,
+        *,
+        role: Optional[str] = "embedding",
+        chat_id: Optional[str] = None,
+    ):
         """Initialize embedding generator.
 
         Args:
@@ -246,6 +343,8 @@ class EmbeddingGenerator:
                    RoleRouter "embedding" role. Callers should check
                    ``self.model`` before use; pass None means not configured.
             dimension: Expected embedding dimension (0 = auto-detect).
+            role: Cost ledger role identifier.
+            chat_id: Optional chat session ID associated with the request.
         """
         if model:
             self.model = model
@@ -258,6 +357,8 @@ class EmbeddingGenerator:
                 self.model = None
         self.dimension = dimension or CONFIG.embedding_dimension
         self.timeout = CONFIG.embedding_timeout
+        self.role = role
+        self.chat_id = chat_id
 
     async def generate(self, text: str) -> List[float]:
         """Generate embedding for a single text."""
@@ -281,6 +382,9 @@ class EmbeddingGenerator:
                     **auth_kwargs,
                 ),
                 timeout=self.timeout,
+            )
+            await _record_litellm_usage(
+                response, model=self.model, role=self.role, chat_id=self.chat_id
             )
 
             embedding = response.data[0]["embedding"]
@@ -448,13 +552,23 @@ class ImageGenerator:
 class LLMClient:
     """LiteLLM client for structured completions with Pydantic model support."""
 
-    def __init__(self, model: str = None):
+    def __init__(
+        self,
+        model: str = None,
+        *,
+        role: Optional[str] = None,
+        chat_id: Optional[str] = None,
+    ):
         """Initialize LLM client.
 
         Args:
             model: LiteLLM model identifier (defaults to CONFIG default model)
+            role: Cost ledger role identifier (e.g. title, compaction, memory)
+            chat_id: Optional chat session ID associated with the request
         """
         self.model = model
+        self.role = role
+        self.chat_id = chat_id
 
     async def complete(
         self,
@@ -504,6 +618,9 @@ class LLMClient:
                 completion_kwargs["reasoning_effort"] = reasoning_effort
 
             response = await _litellm().acompletion(**completion_kwargs)
+            await _record_litellm_usage(
+                response, model=self.model, role=self.role, chat_id=self.chat_id
+            )
 
             return response.choices[0].message.content
 
@@ -548,6 +665,9 @@ class LLMClient:
                 completion_kwargs.pop(param_name, None)
                 try:
                     response = await _litellm().acompletion(**completion_kwargs)
+                    await _record_litellm_usage(
+                        response, model=self.model, role=self.role, chat_id=self.chat_id
+                    )
                     return response.choices[0].message.content
                 except Exception as current_error:
                     if isinstance(current_error, non_retryable_errors):
@@ -564,6 +684,9 @@ class LLMClient:
                 ]
                 try:
                     response = await _litellm().acompletion(**completion_kwargs)
+                    await _record_litellm_usage(
+                        response, model=self.model, role=self.role, chat_id=self.chat_id
+                    )
                     return response.choices[0].message.content
                 except Exception as current_error:
                     if isinstance(current_error, non_retryable_errors):
@@ -618,6 +741,9 @@ class LLMClient:
                     response_format=response_model,
                     **auth_kwargs,
                     **_chat_template_kwargs(self.model),
+                )
+                await _record_litellm_usage(
+                    response, model=self.model, role=self.role, chat_id=self.chat_id
                 )
 
                 content = response.choices[0].message.content

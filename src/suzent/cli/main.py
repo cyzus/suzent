@@ -287,7 +287,7 @@ def _macos_launch_target(root: Path, binary: Path) -> Path:
                 binary.name, _normalize_version_tag(_current_version(root))
             ),
         )
-        icon = root / "src-tauri" / "icons" / "icon.icns"
+        icon = root / "apps" / "desktop" / "icons" / "icon.icns"
         if icon.exists():
             _write_bundle_file(resources / "icon.icns", icon.read_bytes())
 

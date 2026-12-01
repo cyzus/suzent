@@ -120,7 +120,10 @@ class ACPManager:
     def __init__(self, registry: ACPAgentRegistry | None = None):
         self.registry = registry or ACPAgentRegistry()
         self._sessions: dict[str, ManagedSession] = {}
-        self._lock = asyncio.Lock()
+        # Per chat, so one agent spawning or replaying a long session never
+        # holds up opening, creating or closing any other ACP chat.
+        self._chat_locks: dict[str, asyncio.Lock] = {}
+        self._shutting_down = False
         self._authenticated: dict[str, tuple[ACPClient, dict[str, Any]]] = {}
         from .authentication import ACPLogins
 
@@ -457,14 +460,23 @@ class ACPManager:
             if not retained:
                 await client.close()
 
+    def _chat_lock(self, chat_id: str) -> asyncio.Lock:
+        return self._chat_locks.setdefault(chat_id, asyncio.Lock())
+
+    async def _register(self, managed: ManagedSession) -> ManagedSession:
+        if self._shutting_down:
+            await managed.client.close()
+            raise RuntimeError("ACP manager is shutting down")
+        self._sessions[managed.chat_id] = managed
+        return managed
+
     async def create(
         self, chat_id: str, agent_id: str, cwd: str, permission_mode: str = ""
     ) -> ManagedSession:
-        async with self._lock:
+        async with self._chat_lock(chat_id):
             await self._close_unlocked(chat_id)
             managed = await self._connect(chat_id, agent_id, cwd, None, permission_mode)
-            self._sessions[chat_id] = managed
-            return managed
+            return await self._register(managed)
 
     async def resume(
         self,
@@ -474,23 +486,30 @@ class ACPManager:
         cwd: str,
         permission_mode: str = "",
     ) -> ManagedSession:
-        current = self._sessions.get(chat_id)
-        if (
-            current
-            and current.agent_id == agent_id
-            and current.session_id == session_id
-            and current.client.is_running
-        ):
-            current.permission_mode = permission_mode
-            current.resumed = True
+        def reusable() -> ManagedSession | None:
+            current = self._sessions.get(chat_id)
+            if (
+                current
+                and current.agent_id == agent_id
+                and current.session_id == session_id
+                and current.client.is_running
+            ):
+                current.permission_mode = permission_mode
+                current.resumed = True
+                return current
+            return None
+
+        if current := reusable():
             return current
-        async with self._lock:
+        async with self._chat_lock(chat_id):
+            # A concurrent resume of this chat may have connected while we waited.
+            if current := reusable():
+                return current
             await self._close_unlocked(chat_id)
             managed = await self._connect(
                 chat_id, agent_id, cwd, session_id, permission_mode
             )
-            self._sessions[chat_id] = managed
-            return managed
+            return await self._register(managed)
 
     async def ensure(self, chat_id: str, config: dict[str, Any]) -> ManagedSession:
         agent_id = str(config.get("acp_agent_id") or "").strip()
@@ -542,14 +561,14 @@ class ACPManager:
         return current.config_options
 
     async def close(self, chat_id: str) -> None:
-        async with self._lock:
+        async with self._chat_lock(chat_id):
             await self._close_unlocked(chat_id)
 
     async def shutdown(self) -> None:
+        self._shutting_down = True
         await self.logins.shutdown()
-        async with self._lock:
-            sessions = list(self._sessions.values())
-            self._sessions.clear()
+        sessions = list(self._sessions.values())
+        self._sessions.clear()
         broker = get_permission_broker()
         for item in sessions:
             broker.cancel_chat(item.chat_id)
@@ -561,7 +580,7 @@ class ACPManager:
         await asyncio.gather(*(client.close() for client, _ in authenticated))
 
     async def stop(self, chat_id: str) -> None:
-        async with self._lock:
+        async with self._chat_lock(chat_id):
             await self._close_unlocked(chat_id)
 
     async def _connect(

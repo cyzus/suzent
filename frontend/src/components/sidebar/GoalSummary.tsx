@@ -1,21 +1,13 @@
 import React, { useState } from 'react';
-import type { Goal, Task } from '../../types/api';
+import type { Goal } from '../../types/api';
 import { useI18n } from '../../i18n';
 import { useGoalTasks } from '../../hooks/useGoalTasks';
 
-export function GoalSummary({
-  goal: currentGoal,
-  tasks,
-}: {
-  goal: Goal;
-  tasks: Task[];
-}): React.ReactElement {
+export function GoalSummary({ goal: currentGoal }: { goal: Goal }): React.ReactElement {
   const { t } = useI18n();
   const { goalAction } = useGoalTasks();
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
-  const visible = tasks.filter((task) => task.status !== 'cancelled');
-  const completed = visible.filter((task) => task.status === 'completed');
   const action = async (value: 'pause' | 'resume'): Promise<void> => {
     setBusy(true);
     setFeedback(null);
@@ -34,22 +26,6 @@ export function GoalSummary({
         {t(`goal.status.${currentGoal.status}`)}
       </div>
       <h3 className="text-base font-black break-words">{currentGoal.objective}</h3>
-      {visible.length > 0 && (
-        <div>
-          <p className="text-xs mb-2">
-            {t('taskFlow.steps', {
-              completed: String(completed.length),
-              total: String(visible.length),
-            })}
-          </p>
-          <progress
-            className="w-full h-1.5 accent-blue-600"
-            value={completed.length}
-            max={visible.length}
-            aria-label={t('taskFlow.stepProgress')}
-          />
-        </div>
-      )}
       {(currentGoal.subgoals.length > 0 || currentGoal.maxTurns != null) && (
         <details className="text-xs">
           <summary className="cursor-pointer text-neutral-600 dark:text-zinc-300">
@@ -74,7 +50,7 @@ export function GoalSummary({
         <button
           disabled={busy}
           onClick={() => void action(currentGoal.status === 'active' ? 'pause' : 'resume')}
-          className="border-2 border-brutal-black bg-white dark:bg-zinc-800 px-3 py-1.5 text-xs font-bold font-mono shadow-brutal-sm hover:bg-brutal-yellow/20 disabled:opacity-50"
+          className="border-2 border-brutal-black bg-white dark:bg-zinc-800 px-3 py-1.5 text-xs font-bold font-mono hover:bg-brutal-yellow/20 disabled:opacity-50"
         >
           {busy
             ? t('taskFlow.working')

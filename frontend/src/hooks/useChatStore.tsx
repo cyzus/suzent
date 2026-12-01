@@ -424,6 +424,10 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
   const [activeStreamingChatId, setActiveStreamingChatId] = useState<string | null>(null);
   const activeStreamingChatIdRef = useRef<string | null>(null); // Ref for synchronous access
   const [currentChatId, setCurrentChatId] = useState<string | null>(null);
+  // Read after a load's fetch resolves, so a slower load for a chat the user
+  // already left cannot overwrite the active chat's title or config.
+  const currentChatIdRef = useRef<string | null>(currentChatId);
+  currentChatIdRef.current = currentChatId;
   const [currentChatTitle, setCurrentChatTitle] = useState<string>('New Chat');
   const [chats, setChats] = useState<ChatSummary[]>([]);
   const [pinnedChats, setPinnedChats] = useState<ChatSummary[]>([]);
@@ -1483,6 +1487,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
       const key = keyForChat(chatId);
       const cachedMessages = messagesByChatRef.current[key];
       if (!background) {
+        currentChatIdRef.current = chatId;
         setCurrentChatId(chatId);
         setShouldResetNext(false);
       }
@@ -1512,9 +1517,10 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
           validatedResponse ?? (await fetch(`${getApiBase()}${resourcePaths.chat(chatId)}`));
         if (res.ok) {
           const chat: Chat = await res.json();
+          const ownsActiveChat = !background && currentChatIdRef.current === chatId;
           markChatLoad(chatId, false);
           setLoadedChatProjects((previous) => ({ ...previous, [chatId]: chat.projectId ?? null }));
-          if (!background) setCurrentChatTitle(chat.title);
+          if (ownsActiveChat) setCurrentChatTitle(chat.title);
 
           if (chat.contextUsage || chat.contextTokens) {
             const contextUsageStore = useContextUsageStore.getState();
@@ -1549,7 +1555,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
             computeDefaultConfig()
           );
           setConfigByChat((prev) => ({ ...prev, [key]: loadedConfig }));
-          if (!background) setConfigState(loadedConfig);
+          if (ownsActiveChat) setConfigState(loadedConfig);
           // The backend config listing is fetched once on mount, so a backend that
           // restarted (or gained a model) since then leaves this window holding a
           // listing that can't size the chat's model — which is how the context
@@ -1567,7 +1573,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
             void fetchConfigWithRetry(1, 5, false);
           }
           // Save reusable preferences for the next new chat without chat-scoped state.
-          if (!background) {
+          if (ownsActiveChat) {
             try {
               localStorage.setItem(
                 LAST_CONFIG_KEY,

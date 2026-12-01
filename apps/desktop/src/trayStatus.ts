@@ -26,10 +26,6 @@ export function snapshotFromRows(rows: ChatRow[]): Snapshot {
   };
 }
 
-export function needsAttention(snapshot: Snapshot): boolean {
-  return snapshot.kind === 'ready' && snapshot.waiting.length > 0;
-}
-
 export function sameSnapshot(a: Snapshot | null, b: Snapshot): boolean {
   return a !== null && JSON.stringify(a) === JSON.stringify(b);
 }
@@ -130,9 +126,39 @@ export function menuEntries(snapshot: Snapshot, zh: boolean): MenuEntry[] {
 
 const BADGE_RADIUS = 0.19;
 const BADGE_GAP = 0.06;
+const BADGE_RING = 0.05;
 const OFFLINE_OPACITY = 0.45;
-/** The attention dot, in the BGRA order of Electron's native bitmaps. */
-export const ATTENTION_BGRA: [number, number, number] = [61, 77, 255];
+
+type Bgr = [number, number, number];
+
+/** A tray badge, in the BGRA order of Electron's native bitmaps. */
+export interface Badge {
+  fill: Bgr;
+  /** Edge drawn inside the dot so a pale fill still reads on a light taskbar. */
+  ring?: Bgr;
+}
+
+/** The desktop's status marks (ChatStatusMark): yellow needs input, blue runs, grey waits. */
+export const BADGES = {
+  needsInput: { fill: [102, 230, 255], ring: [0, 160, 196] },
+  running: { fill: [255, 102, 0] },
+  waiting: { fill: [115, 115, 115] },
+} satisfies Record<string, Badge>;
+
+/**
+ * The badge the desktop would show for this snapshot: a question or approval
+ * outranks a running chat, which outranks one only waiting for a reply.
+ */
+export function badgeFor(snapshot: Snapshot): Badge | null {
+  if (snapshot.kind !== 'ready') return null;
+  const { waiting, running } = snapshot;
+  if (waiting.some((row) => row.waitingKind === 'question' || row.waitingKind === 'approval')) {
+    return BADGES.needsInput;
+  }
+  if (running.length > 0) return BADGES.running;
+  if (waiting.length > 0) return BADGES.waiting;
+  return null;
+}
 
 const clamp01 = (value: number): number => Math.min(1, Math.max(0, value));
 
@@ -140,16 +166,12 @@ const clamp01 = (value: number): number => Math.min(1, Math.max(0, value));
  * A copy of a BGRA bitmap with a coloured dot in the bottom-right corner and
  * a transparent gap around it, so the dot reads on any tray background.
  */
-export function badged(
-  bitmap: Buffer,
-  width: number,
-  height: number,
-  color: [number, number, number] = ATTENTION_BGRA
-): Buffer {
+export function badged(bitmap: Buffer, width: number, height: number, badge: Badge): Buffer {
   const out = Buffer.from(bitmap);
   const size = Math.min(width, height);
   const radius = size * BADGE_RADIUS;
   const gap = Math.max(size * BADGE_GAP, 1);
+  const ringWidth = Math.max(size * BADGE_RING, 1);
   const cx = width - radius - 0.5;
   const cy = height - radius - 0.5;
   for (let y = 0; y < height; y += 1) {
@@ -158,6 +180,7 @@ export function badged(
       const pixel = (y * width + x) * 4;
       const keep = clamp01(distance - radius - gap + 0.5);
       const dot = clamp01(radius - distance + 0.5);
+      const edge = badge.ring ? clamp01(distance - (radius - ringWidth) + 0.5) : 0;
       const under = (out[pixel + 3] / 255) * keep;
       const alpha = dot + under * (1 - dot);
       if (alpha <= 0) {
@@ -165,7 +188,8 @@ export function badged(
         continue;
       }
       for (let channel = 0; channel < 3; channel += 1) {
-        const over = color[channel] * dot;
+        const ink = badge.fill[channel] * (1 - edge) + (badge.ring?.[channel] ?? 0) * edge;
+        const over = ink * dot;
         const below = out[pixel + channel] * under * (1 - dot);
         out[pixel + channel] = Math.round((over + below) / alpha);
       }

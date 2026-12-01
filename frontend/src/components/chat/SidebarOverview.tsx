@@ -182,6 +182,14 @@ export function OverviewBackBar({
   );
 }
 
+export function planStatusColor(status: string): string {
+  return status === 'completed'
+    ? 'bg-brutal-green'
+    : status === 'in_progress'
+      ? 'bg-brutal-yellow'
+      : 'bg-neutral-300 dark:bg-zinc-600';
+}
+
 interface PlanProgressProps {
   statuses: string[];
   caption?: string;
@@ -192,16 +200,7 @@ export function PlanProgress({ statuses, caption }: PlanProgressProps): React.Re
     <>
       <div className="mt-2 flex gap-0.5">
         {statuses.map((status, index) => (
-          <span
-            key={index}
-            className={`h-1.5 flex-1 rounded-full ${
-              status === 'completed'
-                ? 'bg-brutal-green'
-                : status === 'in_progress'
-                  ? 'bg-brutal-yellow'
-                  : 'bg-neutral-300 dark:bg-zinc-600'
-            }`}
-          />
+          <span key={index} className={`h-1.5 flex-1 rounded-full ${planStatusColor(status)}`} />
         ))}
       </div>
       {caption && (
@@ -269,7 +268,7 @@ export function HeaderMoreMenu({
       >
         <Icon className="h-4 w-4" />
         {hasActivity && !open && (
-          <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full border border-brutal-black bg-brutal-yellow" />
+          <span className="absolute top-0.5 right-0.5 h-1.5 w-1.5 rounded-full bg-brutal-yellow" />
         )}
       </button>
       {open && (

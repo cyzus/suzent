@@ -13,7 +13,6 @@
     <string name="mobile_conversation">移动端对话</string>
     <string name="forget">忘记连接</string>
     <string name="revoke_help">若要撤销访问权限，还需在桌面端移除相应凭证。</string>
-    <string name="you">你</string>
     <string name="working">正在处理…</string>
     <string name="message">消息</string>
     <string name="send">发送</string>
@@ -75,7 +74,6 @@
     <string name="activity_running">执行中</string>
     <string name="approval_required">等待审批</string>
     <string name="approve_tools">审批工具请求</string>
-    <string name="approval_backend">通过已连接的桌面执行</string>
     <string name="allow_once">允许本次</string>
     <string name="reject_tool">拒绝</string>
     <string name="approval_batch">为每个待审批工具选择后继续执行。</string>
@@ -155,6 +153,7 @@
     <string name="message_fork_help">从这条消息创建新的分支对话。</string>
     <string name="message_model">模型</string>
     <string name="attach">添加附件</string>
+    <string name="attach_title">添加附件</string>
     <string name="attach_camera">相机</string>
     <string name="attach_photo">拍照</string>
     <string name="attach_media">照片和视频</string>
@@ -414,4 +413,30 @@
     <string name="remove_model_favorite">取消收藏</string>
     <string name="model_catalog_error">无法更新模型，请重试。</string>
     <string name="robot_play">逗逗 Suzent</string>
+    <string name="menu_copy">复制</string>
+    <string name="menu_select">选择</string>
+    <string name="menu_edit">编辑</string>
+    <string name="menu_retry">重新生成</string>
+    <string name="menu_share">分享</string>
+    <string name="menu_fork">分支</string>
+    <string name="menu_sources">来源</string>
+    <string name="message_select">选择文字</string>
+    <string name="mailbox_more_commits">另有 %1$d 个提交</string>
+    <string name="mailbox_expand_body">展开全文</string>
+    <string name="mailbox_collapse_body">收起</string>
+    <string name="mailbox_open_github">在 GitHub 查看</string>
+    <string name="mailbox_open_external">打开原链接</string>
+    <string name="mailbox_raw_payload">原始数据</string>
+    <string name="mailbox_structured_view">收起原始数据</string>
+    <string name="mailbox_copy">复制</string>
+    <string name="mailbox_field_actor">触发者</string>
+    <string name="mailbox_field_branch">分支</string>
+    <string name="mailbox_field_commit">提交</string>
+    <string name="mailbox_field_workflow">检查项</string>
+    <string name="mailbox_field_repo">仓库</string>
+    <string name="mailbox_field_assignees">负责人</string>
+    <string name="mailbox_field_events">监听事件</string>
+    <string name="mailbox_field_from">发件人</string>
+    <string name="mailbox_field_account">接收邮箱</string>
+    <string name="mailbox_field_date">时间</string>
 </resources>

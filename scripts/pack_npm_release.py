@@ -28,16 +28,16 @@ from pathlib import Path
 SCOPE = "@suzent"
 REPOSITORY = "https://github.com/cyzus/suzent"
 # npm platform name -> the suffix the release assets of that platform carry.
+# Intel Mac (darwin-x64) is not published: lancedb provides no macosx_x86_64 wheels.
 PLATFORMS = {
     "win32-x64": "windows-x86_64",
     "darwin-arm64": "macos-aarch64",
-    "darwin-x64": "macos-x86_64",
     "linux-x64": "linux-x86_64",
 }
 # Platform-independent files every package carries.
 SHARED = ("SHA256SUMS", "suzent-webui.zip")
 BOOTSTRAP_VERSION = "0.0.0"
-UNIVERSAL_MACOS_DMG = "suzent-installer-macos.dmg"
+MACOS_DMG = "suzent-installer-macos.dmg"
 
 
 def package_name(platform: str) -> str:
@@ -49,10 +49,10 @@ def platform_assets(assets: list[str], suffix: str) -> list[str]:
     ``suzent-installer-macos-aarch64.dmg``."""
     pattern = re.compile(rf"^suzent-(installer-)?{re.escape(suffix)}(\.exe|\.dmg)?$")
     matched = [name for name in assets if pattern.match(name)]
-    # The per-architecture disk images are copies of the universal one.
-    if suffix.startswith("macos-") and UNIVERSAL_MACOS_DMG in assets:
+    # suzent-installer-macos-aarch64.dmg is a copy of the canonical Apple Silicon disk image.
+    if suffix.startswith("macos-") and MACOS_DMG in assets:
         matched = [name for name in matched if not name.endswith(".dmg")]
-        matched.append(UNIVERSAL_MACOS_DMG)
+        matched.append(MACOS_DMG)
     return sorted(matched)
 
 

@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Suzent Installer",
-  "version": "0.28.2",
+  "version": "0.29.1",
   "identifier": "com.suzent.installer",
   "build": {
     "frontendDist": "ui"
@@ -29,11 +29,11 @@
     "active": true,
     "targets": "all",
     "icon": [
-      "../../src-tauri/icons/32x32.png",
-      "../../src-tauri/icons/128x128.png",
-      "../../src-tauri/icons/128x128@2x.png",
-      "../../src-tauri/icons/icon.icns",
-      "../../src-tauri/icons/icon.ico"
+      "../desktop/icons/32x32.png",
+      "../desktop/icons/128x128.png",
+      "../desktop/icons/128x128@2x.png",
+      "../desktop/icons/icon.icns",
+      "../desktop/icons/icon.ico"
     ],
     "macOS": {
       "minimumSystemVersion": "10.13"

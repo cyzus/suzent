@@ -950,6 +950,7 @@ export async function adoptAcpSession(params: {
   cwd: string;
   title?: string;
   imported_messages?: number;
+  already_adopted?: boolean;
 }> {
   const res = await fetch(`${getApiBase()}/acp/sessions/adopt`, {
     method: 'POST',
@@ -967,6 +968,9 @@ export async function adoptAcpSession(params: {
   });
   const payload = await res.json().catch(() => ({}));
   if (!res.ok) {
+    if (payload?.code === 'session_in_use' && typeof payload.chat_id === 'string') {
+      throw new AcpSessionInUseError(payload.chat_id, String(payload.title || ''));
+    }
     throw new Error(
       typeof payload?.error === 'string' && payload.error
         ? payload.error
@@ -974,6 +978,17 @@ export async function adoptAcpSession(params: {
     );
   }
   return payload;
+}
+
+/** The external session is already bound to another Suzent chat. */
+export class AcpSessionInUseError extends Error {
+  constructor(
+    readonly chatId: string,
+    readonly chatTitle: string
+  ) {
+    super('This session is already open in another chat');
+    this.name = 'AcpSessionInUseError';
+  }
 }
 
 // ─── Nodes / Devices ─────────────────────────────────────────────────
@@ -1745,6 +1760,8 @@ export interface CronNotification {
   job_id: number | null;
   /** The chat a click on the notification opens. */
   chat_id?: string | null;
+  /** The Mailbox item a click on a Mailbox notification focuses. */
+  mailbox_item_id?: number | null;
   job_name: string;
   result: string;
   source?: string;
@@ -1919,6 +1936,7 @@ export interface MailboxRule {
 
 export interface MailboxListResponse {
   items: MailboxItem[];
+  has_more?: boolean;
   counts: { all: number; routed: number; unrouted: number; unread: number };
   destinations: MailboxDestination[];
   endpoint: WebhookUrls;
@@ -1945,15 +1963,33 @@ export async function markMailboxRead(ids?: number[]): Promise<number> {
   return unread;
 }
 
+export async function markMailboxUnread(ids: number[]): Promise<number> {
+  const res = await fetch(`${getApiBase()}/mailbox/unread`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ids }),
+  });
+  if (!res.ok) throw new Error('Failed to mark mailbox notifications unread');
+  const { unread } = (await res.json()) as { marked: number; unread: number };
+  window.dispatchEvent(new CustomEvent(MAILBOX_UNREAD_EVENT, { detail: unread }));
+  return unread;
+}
+
 export async function fetchMailboxItems(params?: {
   route_status?: string;
   source_kind?: string;
+  exclude_source_kind?: string;
+  unread_only?: boolean;
+  offset?: number;
   limit?: number;
 }): Promise<MailboxListResponse> {
   const q = new URLSearchParams();
   if (params?.route_status && params.route_status !== 'all')
     q.set('route_status', params.route_status);
   if (params?.source_kind) q.set('source_kind', params.source_kind);
+  if (params?.exclude_source_kind) q.set('exclude_source_kind', params.exclude_source_kind);
+  if (params?.unread_only) q.set('unread_only', '1');
+  if (params?.offset) q.set('offset', String(params.offset));
   if (params?.limit) q.set('limit', String(params.limit));
   const qs = q.toString();
   const res = await fetch(`${getApiBase()}/mailbox/items${qs ? `?${qs}` : ''}`);
@@ -2024,7 +2060,17 @@ export async function rotateMailboxEndpoint(): Promise<WebhookUrls> {
   return res.json();
 }
 
-export async function markChatRead(chatId: string): Promise<void> {
+const pendingReadRequests = new Map<string, Promise<void>>();
+
+export function markChatRead(chatId: string): Promise<void> {
+  const pending = pendingReadRequests.get(chatId);
+  if (pending) return pending;
+  const request = postChatRead(chatId).finally(() => pendingReadRequests.delete(chatId));
+  pendingReadRequests.set(chatId, request);
+  return request;
+}
+
+async function postChatRead(chatId: string): Promise<void> {
   try {
     await fetch(`${getApiBase()}${resourcePaths.markRead(chatId)}`, {
       method: 'POST',
@@ -2260,12 +2306,28 @@ export async function saveHeartbeatGlobalConfig(cfg: HeartbeatGlobalConfig): Pro
 // Cost Tracking
 // -----------------------------------------------------------------------------
 
+export function getLocalTzOffsetMinutes(): number {
+  return -new Date().getTimezoneOffset();
+}
+
+export interface CostPreviousPeriod {
+  total_cost_usd: number;
+  total_tokens: number;
+  total_calls: number;
+}
+
 export interface CostGlobal {
   total_cost_usd: number;
   total_input_tokens: number;
   total_output_tokens: number;
+  total_cache_read_tokens?: number;
+  total_cache_write_tokens?: number;
+  estimated_cache_savings_usd?: number;
   total_calls: number;
+  active_days?: number;
+  span_days?: number;
   days: number;
+  previous?: CostPreviousPeriod | null;
 }
 
 export interface CostDaily {
@@ -2273,50 +2335,162 @@ export interface CostDaily {
   cost_usd: number;
   input_tokens: number;
   output_tokens: number;
+  cache_read_tokens?: number;
+  cache_write_tokens?: number;
   calls: number;
 }
 
-export async function fetchGlobalCost(days = 30): Promise<CostGlobal> {
-  const res = await fetch(`${getApiBase()}/config/cost/global?days=${days}`);
+export interface ChatCostSummary {
+  chat_id: string;
+  total_cost_usd: number;
+  total_input_tokens: number;
+  total_output_tokens: number;
+  total_cache_write_tokens: number;
+  total_cache_read_tokens: number;
+  total_calls?: number;
+}
+
+export async function fetchGlobalCost(
+  days: number | 'all' = 30,
+  tzOffsetMinutes = getLocalTzOffsetMinutes()
+): Promise<CostGlobal> {
+  const daysParam = days === 'all' ? 'all' : String(days);
+  const res = await fetch(
+    `${getApiBase()}/config/cost/global?days=${daysParam}&tz_offset=${tzOffsetMinutes}`
+  );
   if (!res.ok) throw new Error('Failed to fetch global cost');
   return res.json();
 }
 
-export async function fetchDailyCost(days = 30): Promise<CostDaily[]> {
-  const res = await fetch(`${getApiBase()}/config/cost/daily?days=${days}`);
+export async function fetchChatCost(chatId: string): Promise<ChatCostSummary> {
+  const res = await fetch(`${getApiBase()}/config/cost/chat/${encodeURIComponent(chatId)}`);
+  if (!res.ok) throw new Error('Failed to fetch chat cost');
+  return res.json();
+}
+
+export async function fetchDailyCost(
+  days: number | 'all' = 30,
+  tzOffsetMinutes = getLocalTzOffsetMinutes()
+): Promise<CostDaily[]> {
+  const daysParam = days === 'all' ? 'all' : String(days);
+  const res = await fetch(
+    `${getApiBase()}/config/cost/daily?days=${daysParam}&tz_offset=${tzOffsetMinutes}`
+  );
   if (!res.ok) throw new Error('Failed to fetch daily cost');
   return res.json();
 }
 
-export async function fetchActivityGrid(range: string): Promise<CostDaily[]> {
-  const res = await fetch(`${getApiBase()}/config/cost/activity-grid?range=${range}`);
+export async function fetchHourlyCost(days = 1): Promise<CostDaily[]> {
+  const res = await fetch(`${getApiBase()}/config/cost/hourly?days=${days}`);
+  if (!res.ok) throw new Error('Failed to fetch hourly cost');
+  return res.json();
+}
+
+export async function fetchActivityGrid(
+  range: string,
+  tzOffsetMinutes = getLocalTzOffsetMinutes()
+): Promise<CostDaily[]> {
+  const res = await fetch(
+    `${getApiBase()}/config/cost/activity-grid?range=${encodeURIComponent(range)}&tz_offset=${tzOffsetMinutes}`
+  );
   if (!res.ok) throw new Error('Failed to fetch activity grid');
   return res.json();
 }
 
 export interface CostModel {
   model: string;
+  provider?: string;
   cost_usd: number;
   input_tokens: number;
   output_tokens: number;
+  cache_read_tokens?: number;
+  cache_write_tokens?: number;
+  estimated_savings_usd?: number;
   calls: number;
 }
 
-export async function fetchModelsCost(days = 30): Promise<CostModel[]> {
-  const res = await fetch(`${getApiBase()}/config/cost/models?days=${days}`);
+export interface CostProvider {
+  provider: string;
+  model_count: number;
+  cost_usd: number;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+  estimated_savings_usd: number;
+  calls: number;
+}
+
+export interface CostProject {
+  project_id: string;
+  project_name: string;
+  kind: 'project' | 'system' | 'deleted';
+  chat_count: number;
+  cost_usd: number;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  calls: number;
+}
+
+export interface CostChat {
+  chat_id: string;
+  title: string;
+  deleted: boolean;
+  project_name: string | null;
+  kind: 'chat' | 'subagent' | 'cron' | 'dream' | 'focal';
+  cost_usd: number;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  calls: number;
+}
+
+export interface CostRole {
+  role: string;
+  cost_usd: number;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  calls: number;
+}
+
+export interface UsageBreakdowns {
+  models: CostModel[];
+  providers: CostProvider[];
+  projects: CostProject[];
+  chats: CostChat[];
+  roles: CostRole[];
+}
+
+export async function fetchModelsCost(days: number | 'all' = 30): Promise<CostModel[]> {
+  const daysParam = days === 'all' ? 'all' : String(days);
+  const res = await fetch(`${getApiBase()}/config/cost/models?days=${daysParam}`);
   if (!res.ok) throw new Error('Failed to fetch models cost');
+  return res.json();
+}
+
+export async function fetchUsageBreakdowns(days: number | 'all' = 30): Promise<UsageBreakdowns> {
+  const daysParam = days === 'all' ? 'all' : String(days);
+  const res = await fetch(`${getApiBase()}/config/cost/breakdowns?days=${daysParam}`);
+  if (!res.ok) throw new Error('Failed to fetch usage breakdowns');
   return res.json();
 }
 
 export interface ActivityStats {
   cumulative_tokens: number;
+  cumulative_cost_usd?: number;
+  cumulative_calls?: number;
+  active_days?: number;
   peak_tokens: number;
   current_streak: number;
   longest_streak: number;
 }
 
-export async function fetchActivityStats(): Promise<ActivityStats> {
-  const res = await fetch(`${getApiBase()}/config/cost/activity`);
+export async function fetchActivityStats(
+  tzOffsetMinutes = getLocalTzOffsetMinutes()
+): Promise<ActivityStats> {
+  const res = await fetch(`${getApiBase()}/config/cost/activity?tz_offset=${tzOffsetMinutes}`);
   if (!res.ok) throw new Error('Failed to fetch activity stats');
   return res.json();
 }

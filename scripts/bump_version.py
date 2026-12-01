@@ -22,15 +22,16 @@ class VersionFile:
     package: str | None = None
 
 
+CANONICAL_VERSION_FILE = "apps/desktop/package.json"
+
 VERSION_FILES = (
+    VersionFile("apps/desktop/package.json", "json"),
     VersionFile("src-tauri/tauri.conf.json", "json"),
     VersionFile("src-tauri/tauri.conf.prod.json", "json"),
-    VersionFile("src-tauri/tauri.conf.store.json", "json"),
     VersionFile("src-tauri/package.json", "json"),
     VersionFile("frontend/package.json", "json"),
     VersionFile("apps/suzent-installer/tauri.conf.json", "json"),
     VersionFile("apps/suzent-installer/package.json", "json"),
-    VersionFile("apps/desktop/package.json", "json"),
     VersionFile("src-tauri/Cargo.toml", "toml"),
     VersionFile("apps/suzent-installer/Cargo.toml", "toml"),
     VersionFile("pyproject.toml", "toml"),
@@ -51,7 +52,7 @@ TOML_VERSION_PATTERN = re.compile(r'(?m)^(version\s*=\s*")(\d+\.\d+\.\d+)(")')
 
 
 def get_current_version(root: Path) -> str:
-    path = root / "src-tauri/tauri.conf.json"
+    path = root / CANONICAL_VERSION_FILE
     return json.loads(path.read_text(encoding="utf-8"))["version"]
 
 

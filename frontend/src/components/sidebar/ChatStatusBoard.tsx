@@ -1,27 +1,15 @@
 import React, { useCallback, useState } from 'react';
 import { useI18n } from '../../i18n';
 import { refreshChatStates, resolveChat, useChatStates } from '../../hooks/useChatStates';
-import {
-  CHAT_STATES,
-  canResolve,
-  chatProjects,
-  type ChatState,
-  type ChatStateRow,
-} from '../../lib/chatStates';
+import { CHAT_STATES, canResolve, chatProjects, type ChatStateRow } from '../../lib/chatStates';
 import { formatRelativeTime } from '../../lib/chatUtils';
 import { BrutalSelect } from '../BrutalSelect';
 import { BoardRowMenu, type BoardRowMenuItem } from './BoardRowMenu';
 import { freshPointerPoint } from '../../lib/menuPlacement';
+import { chatStateDotColor } from './RegentBoardSummary';
 import { ChatStatusMark } from '../ChatStatusMark';
 
 const ALL_PROJECTS = '__all__';
-
-const BADGE: Record<ChatState, string> = {
-  waiting: 'bg-neutral-100 text-brutal-black',
-  running: 'bg-brutal-blue text-white',
-  idle: 'bg-white text-brutal-black',
-  resolved: 'bg-brutal-green text-brutal-black',
-};
 
 interface ChatStatusBoardProps {
   projectFilter: string;
@@ -161,7 +149,7 @@ export function ChatStatusBoard({
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-white text-brutal-black dark:bg-zinc-900 dark:text-white">
-      <header className="shrink-0 space-y-2 border-b-2 border-brutal-black bg-white px-4 py-3 dark:bg-zinc-800">
+      <header className="shrink-0 space-y-2 border-b-3 border-brutal-black bg-white px-4 py-3 dark:bg-zinc-800">
         {projects.length > 1 && (
           <BrutalSelect
             label={t('taskFlow.projectFilter')}
@@ -182,7 +170,7 @@ export function ChatStatusBoard({
           </p>
         )}
       </header>
-      <div className="task-scroll min-h-0 flex-1 space-y-5 overflow-auto p-4 [scrollbar-gutter:stable] md:p-6">
+      <div className="task-scroll min-h-0 flex-1 space-y-2 overflow-auto p-4 [scrollbar-gutter:stable] md:p-6">
         {actionFailed && (
           <p
             role="alert"
@@ -220,23 +208,25 @@ export function ChatStatusBoard({
                     previous[state] === closed ? previous : { ...previous, [state]: closed }
                   );
                 }}
-                className="group/chat-state"
+                className="group/chat-state border-2 border-brutal-black bg-white dark:bg-zinc-900"
               >
-                <summary className="flex cursor-pointer select-none list-none items-center gap-2 px-1 pb-1.5 font-mono text-[11px] font-bold uppercase tracking-wider text-brutal-black hover:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brutal-blue dark:text-white [&::-webkit-details-marker]:hidden">
+                <summary className="flex cursor-pointer select-none list-none items-center gap-2 bg-neutral-50 px-3 py-2 text-xs font-semibold text-brutal-black hover:bg-neutral-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brutal-blue dark:text-white [&::-webkit-details-marker]:hidden">
                   <span
                     aria-hidden="true"
                     className="inline-block text-neutral-400 transition-transform group-open/chat-state:rotate-90"
                   >
                     ▸
                   </span>
-                  {t(`chatBoard.groups.${state}`)}
                   <span
-                    className={`ml-auto min-w-5 border border-brutal-black px-1 text-center ${BADGE[state]}`}
-                  >
+                    aria-hidden="true"
+                    className={`h-1.5 w-1.5 rounded-full ${chatStateDotColor[state]}`}
+                  />
+                  {t(`chatBoard.groups.${state}`)}
+                  <span className="ml-auto font-mono text-[11px] tabular-nums text-neutral-500 dark:text-neutral-400">
                     {group.length}
                   </span>
                 </summary>
-                <div className="border-2 border-brutal-black bg-white dark:bg-zinc-800">
+                <div className="border-t border-neutral-200 dark:border-zinc-700">
                   {group.map(renderRow)}
                 </div>
               </details>

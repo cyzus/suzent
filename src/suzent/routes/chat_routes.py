@@ -560,6 +560,8 @@ async def steer_chat_send(request: Request) -> JSONResponse:
     chat_id = data.get("chat_id")
     message = data.get("message", "").strip()
     config = data.get("config", {})
+    files_list = data.get("files") or []
+    file_mentions = data.get("file_mentions") or []
 
     if not chat_id:
         return JSONResponse({"error": "chat_id is required"}, status_code=400)
@@ -567,7 +569,11 @@ async def steer_chat_send(request: Request) -> JSONResponse:
         return JSONResponse(
             {"error": "chat_id and client_run_token must be strings"}, status_code=400
         )
-    if not message:
+    if not isinstance(files_list, list) or not isinstance(file_mentions, list):
+        return JSONResponse(
+            {"error": "files and file_mentions must be lists"}, status_code=400
+        )
+    if not message and not files_list:
         return JSONResponse({"error": "message is required"}, status_code=400)
 
     from suzent.core.chat_processor import ChatProcessor
@@ -577,7 +583,7 @@ async def steer_chat_send(request: Request) -> JSONResponse:
     config_override = build_agent_config(config, require_social_tool=False)
     effective_runtime = _resolve_chat_runtime(chat_id, config)
     stop_stream(chat_id, reason="Steered by user")
-    message, prewritten = prewrite_prompt(chat_id, message)
+    message, prewritten = prewrite_prompt(chat_id, message, files_list)
 
     stream_queue = register_background_stream(chat_id)
     attach_client_token(chat_id, stream_queue.replay, data.get("client_run_token"))
@@ -592,6 +598,8 @@ async def steer_chat_send(request: Request) -> JSONResponse:
                     chat_id,
                     message,
                     {**config, **config_override},
+                    files=files_list or None,
+                    file_mentions=file_mentions or None,
                     replay=stream_queue.replay,
                     prewritten=prewritten,
                 )
@@ -601,6 +609,8 @@ async def steer_chat_send(request: Request) -> JSONResponse:
                     user_id=CONFIG.user_id,
                     steer_message=message,
                     config_override=config_override,
+                    files=files_list or None,
+                    file_mentions=file_mentions or None,
                 )
             async for chunk in generator:
                 await stream_queue.put(chunk)
@@ -650,7 +660,8 @@ async def fork_chat_route(request: Request) -> JSONResponse:
             extra_kwargs["target_acp_agent_id"] = payload.target_acp_agent_id
         if payload.target_acp_agent_name is not None:
             extra_kwargs["target_acp_agent_name"] = payload.target_acp_agent_name
-        new_chat_id, restored = fork_chat(
+        new_chat_id, restored = await asyncio.to_thread(
+            fork_chat,
             request.path_params["chat_id"],
             title=payload.title,
             message_index=payload.message_index,

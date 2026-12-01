@@ -35,7 +35,7 @@ export function BrutalOnOff({
       aria-label={ariaLabel}
       onClick={() => onChange(!checked)}
       disabled={disabled}
-      className={`relative shrink-0 border-2 border-brutal-black shadow-brutal-sm active:shadow-none active:translate-x-[1px] active:translate-y-[1px] transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${sm ? 'w-12 h-5' : 'w-16 h-7'} ${
+      className={`relative shrink-0 border-2 border-brutal-black shadow-none transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${sm ? 'w-12 h-5' : 'w-16 h-7'} ${
         checked
           ? 'bg-brutal-green'
           : 'bg-white dark:bg-zinc-700 hover:bg-neutral-100 dark:hover:bg-zinc-600'

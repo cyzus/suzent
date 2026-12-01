@@ -1,0 +1,4 @@
+{
+  "products": {"desktop": "minor"},
+  "summary": "Settings > Usage now includes a compact summary bar with period-over-period deltas, prompt cache hit rate and estimated savings, local-timezone trend and activity charts with Spend/Tokens/Calls switching (including stacked token bars for $0 local or proxy models and 90-day / true all-time spans), five-way breakdowns across models, projects, top chats, roles, and providers, auxiliary LLM cost logging (auto-title, compaction, memory, embeddings, routing, and sub-agent role attribution), and a single-line cumulative chat spend readout in the context stats sidebar."
+}

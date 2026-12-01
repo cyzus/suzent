@@ -49,7 +49,8 @@ internal fun MailboxSourceMark(item: MailboxItem, size: Dp = 32.dp) {
         "agent_inbox" -> R.drawable.ic_tool_chat_bubble_left_right
         "peer" -> R.drawable.ic_desktop
         "email" -> R.drawable.ic_mail
-        else -> if (item.display.icon == "code") R.drawable.ic_event_branch else null
+        else -> if (item.source.equals("github", ignoreCase = true)) R.drawable.ic_github
+            else if (item.display.icon == "code") R.drawable.ic_event_branch else null
     }
     val shape = androidx.compose.foundation.shape.RoundedCornerShape(PresentationTokens.radiusControl.dp)
     Box(Modifier.size(size).background(MaterialTheme.colorScheme.surface, shape)
@@ -106,32 +107,38 @@ internal fun MailboxThreadRow(thread: MailboxThread, target: Chat?, open: () -> 
     val unread = thread.unreadIds.isNotEmpty()
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val source = latest.display.context ?: latest.display.source
+    // Like the desktop row: the title first, then where it came from, how many and how long ago.
     Column {
-        Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open).padding(horizontal = 20.dp, vertical = 16.dp),
+        Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open).padding(horizontal = 20.dp, vertical = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box {
-                MailboxSourceMark(latest, 36.dp)
-                if (unread) Box(Modifier.align(Alignment.TopEnd).size(8.dp)
-                    .background(suzentYellow(), androidx.compose.foundation.shape.CircleShape))
-            }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(source, Modifier.weight(1f), fontSize = 11.sp, color = muted,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(formattedTimestamp(latest.createdAt), fontSize = 10.sp, color = muted, maxLines = 1)
+            MailboxSourceMark(latest, 36.dp)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (unread) Box(Modifier.padding(top = 6.dp).size(9.dp).background(suzentYellow())
+                        .border(1.dp, MaterialTheme.colorScheme.outline))
+                    Text(latest.display.title, Modifier.weight(1f), fontSize = 15.sp, lineHeight = 21.sp,
+                        fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
-                Text(latest.display.title, fontSize = 15.sp, lineHeight = 21.sp,
-                    fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Row(Modifier.padding(top = 3.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(Modifier.weight(1f, fill = false)) { MailboxStatusPill(latest.status, target) }
-                    if (thread.items.size > 1) Text("×${thread.items.size}", fontSize = 10.sp, color = muted)
-                }
+                Text(listOfNotNull(source, "×${thread.items.size}".takeIf { thread.items.size > 1 }, relativeStamp(latest.createdAt))
+                    .joinToString(" · "), fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = muted,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Box(Modifier.padding(top = 2.dp)) { MailboxStatusPill(latest.status, target) }
             }
         }
         HorizontalDivider(Modifier.padding(start = 68.dp, end = 20.dp), thickness = 1.dp, color = suzentRowDivider)
     }
+}
+
+/** How long ago, in the phone's language ("5分钟前", "5 min. ago"); a date once it is older than a week. */
+@Composable
+internal fun relativeStamp(iso: String): String {
+    val time = runCatching { java.time.OffsetDateTime.parse(iso).toInstant().toEpochMilli() }.getOrNull() ?: return iso
+    val now = System.currentTimeMillis()
+    if (now - time > 7 * android.text.format.DateUtils.DAY_IN_MILLIS) return formattedTimestamp(iso)
+    // A desktop clock a little ahead of the phone's still reads as just now, never as "in 6 hours".
+    return android.text.format.DateUtils.getRelativeTimeSpanString(minOf(time, now), now, android.text.format.DateUtils.MINUTE_IN_MILLIS,
+        android.text.format.DateUtils.FORMAT_ABBREV_RELATIVE).toString()
 }
 
 /** One inbox thread on its own page: what it is, where it went, its history and the latest raw event. */
@@ -185,17 +192,126 @@ internal fun MailboxThreadDetail(model: MobileModel, key: String, back: () -> Un
                     HorizontalDivider(thickness = 1.dp, color = suzentRowDivider.copy(alpha = .6f))
                 }
             }
-            if (latest.payload.isNotBlank()) {
-                MailboxSection(stringResource(R.string.mailbox_original))
-                SelectionContainer {
-                    Text(latest.payload, Modifier.fillMaxWidth().heightIn(max = 240.dp).background(Color(PresentationTokens.background_dark))
-                        .border(1.dp, MaterialTheme.colorScheme.outline).verticalScroll(rememberScrollState()).padding(12.dp),
-                        fontSize = 12.sp, lineHeight = 18.sp, fontFamily = FontFamily.Monospace, color = Color(PresentationTokens.text_dark))
+            val card = latest.card?.takeUnless { it.isEmpty }
+            if (card != null) MailboxCardView(card, latest.eventType)
+            if (latest.payload.isNotBlank()) MailboxRawPayload(latest.payload, latest.eventType, collapsed = card != null)
+        }
+    }
+}
+
+/** The desktop's summary of an event: status badges, labelled facts, commits, the text and a link out. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MailboxCardView(card: MailboxCard, eventType: String) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+    Column(Modifier.padding(top = 20.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (card.badges.isNotEmpty() || eventType.isNotBlank()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (eventType.isNotBlank()) Text(eventType, Modifier.border(1.dp, suzentLine).padding(horizontal = 6.dp, vertical = 2.dp),
+                fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = muted)
+            card.badges.forEach { MailboxBadgeChip(it) }
+        }
+        if (card.facts.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            card.facts.forEach { fact ->
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(if (fact.raw) fact.label else mailboxFieldLabel(fact.label), Modifier.width(72.dp), fontSize = 12.sp,
+                        color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    SelectionContainer(Modifier.weight(1f)) {
+                        Text(fact.value, fontSize = 12.sp, lineHeight = 17.sp, fontFamily = if (fact.mono) FontFamily.Monospace else FontFamily.Default,
+                            color = MaterialTheme.colorScheme.onSurface)
+                    }
                 }
-                Text(latest.eventType, Modifier.padding(top = 6.dp), fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = muted)
+            }
+        }
+        if (card.commits.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            card.commits.forEach { commit ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(commit.sha, fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = suzentLink)
+                    Text(commit.message, Modifier.weight(1f), fontSize = 12.sp, lineHeight = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    commit.author?.let { Text("@$it", fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = muted, maxLines = 1) }
+                }
+            }
+            if (card.moreCommits > 0) Text(stringResource(R.string.mailbox_more_commits, card.moreCommits), fontSize = 12.sp, color = muted)
+        }
+        card.body?.let { body ->
+            var expanded by remember(body) { mutableStateOf(false) }
+            val long = body.length > 560 || body.lines().size > 8
+            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.onSurface.copy(alpha = .04f))
+                .drawBehind { drawRect(suzentYellowColor, size = size.copy(width = 3.dp.toPx())) }.padding(start = 14.dp, end = 12.dp, top = 10.dp, bottom = 10.dp)) {
+                Box(if (expanded || !long) Modifier else Modifier.heightIn(max = 180.dp)) {
+                    MarkdownText(if (expanded || !long) body else body.take(560), textSize = 13f)
+                }
+                if (long) SuzentTextButton(onClick = { expanded = !expanded }, contentPadding = PaddingValues(vertical = 2.dp)) {
+                    Text(stringResource(if (expanded) R.string.mailbox_collapse_body else R.string.mailbox_expand_body),
+                        fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = suzentLink)
+                }
+            }
+        }
+        card.link?.let { link ->
+            SuzentTextButton(onClick = { runCatching { uriHandler.openUri(link) } }, contentPadding = PaddingValues(vertical = 2.dp)) {
+                Icon(painterResource(if (card.github) R.drawable.ic_github else R.drawable.ic_open_external), null, Modifier.size(14.dp), tint = suzentLink)
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(if (card.github) R.string.mailbox_open_github else R.string.mailbox_open_external),
+                    fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = suzentLink)
             }
         }
     }
+}
+
+private val suzentYellowColor = Color(PresentationTokens.yellow)
+
+/** A status word coloured by what it means: red for failures, green for success, amber while waiting. */
+@Composable
+private fun MailboxBadgeChip(badge: MailboxBadge) {
+    val (fill, ink) = when (badge.tone) {
+        "success" -> Color(PresentationTokens.green).copy(alpha = .22f) to MaterialTheme.colorScheme.onSurface
+        "danger" -> MaterialTheme.colorScheme.error.copy(alpha = .14f) to MaterialTheme.colorScheme.error
+        "warning" -> suzentWarning.copy(alpha = .16f) to MaterialTheme.colorScheme.onSurface
+        "info" -> suzentInfo.copy(alpha = .14f) to suzentInfo
+        else -> MaterialTheme.colorScheme.onSurface.copy(alpha = .06f) to MaterialTheme.colorScheme.onSurface
+    }
+    Text(badge.label, Modifier.background(fill).padding(horizontal = 6.dp, vertical = 2.dp), fontSize = 11.sp,
+        fontFamily = if (badge.mono) FontFamily.Monospace else FontFamily.Default, fontWeight = FontWeight.Medium, color = ink, maxLines = 1)
+}
+
+/** The payload as sent, behind a toggle when the summary above already reads it out; it can be copied. */
+@Composable
+private fun MailboxRawPayload(payload: String, eventType: String, collapsed: Boolean) {
+    var open by remember(payload) { mutableStateOf(!collapsed) }
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(Modifier.padding(top = 20.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        SuzentTextButton(onClick = { open = !open }, contentPadding = PaddingValues(vertical = 2.dp)) {
+            Text(stringResource(if (open) R.string.mailbox_structured_view else R.string.mailbox_raw_payload), fontSize = 12.sp,
+                fontFamily = FontFamily.Monospace, color = muted)
+        }
+        Spacer(Modifier.weight(1f))
+        if (open) SuzentTextButton(onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(payload)) },
+            contentPadding = PaddingValues(vertical = 2.dp)) {
+            Text(stringResource(R.string.mailbox_copy), fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = muted)
+        }
+    }
+    if (open) SelectionContainer {
+        Text(payload, Modifier.fillMaxWidth().heightIn(max = 320.dp).background(Color(PresentationTokens.background_dark))
+            .verticalScroll(rememberScrollState()).padding(12.dp),
+            fontSize = 12.sp, lineHeight = 18.sp, fontFamily = FontFamily.Monospace, color = Color(PresentationTokens.text_dark))
+    }
+}
+
+@Composable
+private fun mailboxFieldLabel(key: String): String = when (key) {
+    "actor" -> stringResource(R.string.mailbox_field_actor)
+    "branch" -> stringResource(R.string.mailbox_field_branch)
+    "commit" -> stringResource(R.string.mailbox_field_commit)
+    "workflow" -> stringResource(R.string.mailbox_field_workflow)
+    "repo" -> stringResource(R.string.mailbox_field_repo)
+    "assignees" -> stringResource(R.string.mailbox_field_assignees)
+    "events" -> stringResource(R.string.mailbox_field_events)
+    "from" -> stringResource(R.string.mailbox_field_from)
+    "account" -> stringResource(R.string.mailbox_field_account)
+    "date" -> stringResource(R.string.mailbox_field_date)
+    else -> key
 }
 
 /** The related conversation, drawn like a row in the conversation list. */

@@ -4,10 +4,42 @@ Shared helpers for file-oriented tools.
 
 import difflib
 import os
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from suzent.core.agent_deps import AgentDeps
+
+
+_path_locks: dict[str, tuple[threading.Lock, int]] = {}
+_path_locks_guard = threading.Lock()
+
+
+@contextmanager
+def file_write_lock(path: Path) -> Iterator[None]:
+    """Serialize read-modify-write cycles on one file within this process.
+
+    Parallel tool calls run in separate worker threads. Without this, sibling
+    edits to the same file race: one wins, the others see the mtime move and
+    fail as stale, or read the file mid-truncate and find no match.
+    """
+    key = os.path.normcase(os.path.realpath(path))
+    with _path_locks_guard:
+        lock, holders = _path_locks.get(key, (threading.Lock(), 0))
+        _path_locks[key] = (lock, holders + 1)
+    try:
+        with lock:
+            yield
+    finally:
+        with _path_locks_guard:
+            lock, holders = _path_locks[key]
+            if holders == 1:
+                del _path_locks[key]
+            else:
+                _path_locks[key] = (lock, holders - 1)
 
 
 def get_or_create_path_resolver(deps: "AgentDeps"):
