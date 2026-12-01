@@ -1,0 +1,6 @@
+{
+  "products": {
+    "desktop": "patch"
+  },
+  "summary": "Add staged rollout gating, download-failure fallback to Git updates, and post-install cleanup ordering to Git-checkout installer migrations."
+}
