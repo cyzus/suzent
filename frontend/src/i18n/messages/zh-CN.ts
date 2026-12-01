@@ -848,6 +848,7 @@ export const zhCN = {
     title: '已升级到桌面标准版',
     body: '原有的聊天记录、记忆和配置已保留在数据目录中，后续将自动更新。',
     oldDirHint: '确认运行正常后，可手动删除旧源码目录以释放磁盘空间：',
+    oldDirHintWithWarnings: '旧源码目录（请先确认并处理下方提示，不再依赖旧目录后再删除）：',
     copyOldPath: '复制旧目录路径',
     warningsTitle: '需要注意',
     openServiceSettings: '前往后台服务设置',

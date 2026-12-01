@@ -120,13 +120,15 @@ describe('MigrationNoticeCard', () => {
     expect(html).toContain('Upgraded to the desktop app');
     expect(html).toContain('v0.29.2');
     expect(html).toContain('/Users/suzy/suzent');
+    expect(html).toContain('remove the old source folder');
+    expect(html).not.toContain('keep it until the warnings below are resolved');
     expect(html).toContain('Copy old folder path');
     expect(html).toContain('Got it');
     expect(html).not.toContain('open-service-settings');
     expect(html).not.toContain('Action needed');
   });
 
-  it('renders warnings and a button to jump to Background Service settings', () => {
+  it('renders warnings, withholds removal advice, and shows a button to jump to Background Service settings', () => {
     const notice: MigrationNotice = {
       ...BASE_NOTICE,
       warnings: ['Turn the background service on again in Settings'],
@@ -142,6 +144,8 @@ describe('MigrationNoticeCard', () => {
 
     expect(html).toContain('Action needed');
     expect(html).toContain('Turn the background service on again in Settings');
+    expect(html).toContain('keep it until the warnings below are resolved');
+    expect(html).not.toContain('remove the old source folder');
     expect(html).toContain('Open Background Service settings');
     expect(html).toContain('open-service-settings');
   });
@@ -162,6 +166,8 @@ describe('MigrationNoticeCard', () => {
 
     expect(html).toContain('已升级到桌面标准版');
     expect(html).toContain('原有的聊天记录、记忆和配置已保留在数据目录中');
+    expect(html).toContain('请先确认并处理下方提示');
+    expect(html).not.toContain('可手动删除旧源码目录');
     expect(html).toContain('复制旧目录路径');
     expect(html).toContain('需要注意');
     expect(html).toContain('前往后台服务设置');

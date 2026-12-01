@@ -48,7 +48,11 @@ export function MigrationNoticeCard({
           {oldRoot && (
             <div className="space-y-1">
               <p className="text-xs text-neutral-600 dark:text-zinc-400">
-                {t('migrationNotice.oldDirHint')}
+                {t(
+                  hasWarnings
+                    ? 'migrationNotice.oldDirHintWithWarnings'
+                    : 'migrationNotice.oldDirHint'
+                )}
               </p>
               <div className="flex items-center gap-2">
                 <code className="min-w-0 flex-1 select-all break-all border border-neutral-300 bg-white px-2 py-1 font-mono text-xs text-neutral-800 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-200">

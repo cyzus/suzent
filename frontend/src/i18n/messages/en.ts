@@ -886,6 +886,8 @@ export const en = {
     body: 'Your chats, memory, and settings stayed in your data directory. Future updates will install automatically.',
     oldDirHint:
       'Once everything looks right, you can remove the old source folder to free up disk space:',
+    oldDirHintWithWarnings:
+      'Previous source folder (keep it until the warnings below are resolved):',
     copyOldPath: 'Copy old folder path',
     warningsTitle: 'Action needed',
     openServiceSettings: 'Open Background Service settings',
