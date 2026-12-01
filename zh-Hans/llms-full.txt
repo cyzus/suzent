@@ -12730,7 +12730,7 @@ first does not lose the desktop portion. The ledger is recorded atomically with
 the release-plan merge, so a refresh cannot open a duplicate release while the
 desktop tagging workflow is still starting.
 
-The desktop canonical version remains `src-tauri/tauri.conf.json`, synchronized
+The desktop canonical version is `apps/desktop/package.json`, synchronized
 across Python, npm, Cargo and installer manifests/locks. The mobile source remains
 `packages/mobile-contract/version.json`; release preparation increments its stored
 build number once and regenerates iOS/Android version settings. Repeated refreshes
