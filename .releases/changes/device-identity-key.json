@@ -1,0 +1,1 @@
+{"products": {"desktop": "patch"}, "summary": "Each computer now has its own device identity key, kept in the system keychain, as the first step toward one identity across all your devices (see it with `suzent identity show`)."}

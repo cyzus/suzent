@@ -19,12 +19,13 @@ _SERVICE_NAME = "suzent"
 #: commands the agent runs would inherit them: MCP OAuth tokens and the
 #: tokens plugin integrations are connected with, and the relay's
 #: registration key and channel tokens, and secrets plugins keep through
-#: ``ctx.secrets``, such as mailbox passwords.
+#: ``ctx.secrets``, such as mailbox passwords, and this device's identity key.
 PRIVATE_KEY_PREFIXES = (
     "SUZENT_MCP_OAUTH::",
     "SUZENT_MCP_TOKEN::",
     "SUZENT_RELAY::",
     "SUZENT_PLUGIN::",
+    "SUZENT_IDENTITY::",
 )
 
 

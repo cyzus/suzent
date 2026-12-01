@@ -265,6 +265,12 @@ Pair other computers and phones, and let devices use each other. See
 | `suzent nodes disconnect <url>` | Stop one of those connections. | |
 | `suzent nodes host` | Offer this computer's speaker and camera to Suzent, until you press Ctrl+C. The camera needs the Camera plugin (`suzent plugin install camera`). | `--name` / `-n`, `--capabilities` / `-c`, `--url` |
 
+## Identity
+
+| Command | What it does |
+| --- | --- |
+| `suzent identity show` | Show this device's public key and fingerprint, and whether it vouches for the relay key. |
+
 ## Editors (ACP)
 
 | Command | What it does | Key options |

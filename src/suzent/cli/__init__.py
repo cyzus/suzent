@@ -30,6 +30,7 @@ from suzent.cli.main import (
 from suzent.cli.cron import cron_app
 from suzent.cli.run import register_run_command
 from suzent.cli.heartbeat import heartbeat_app
+from suzent.cli.identity import identity_app
 from suzent.cli.mcp import mcp_app
 from suzent.cli.memory import memory_app
 from suzent.cli.node import node_app
@@ -91,6 +92,7 @@ app.add_typer(chats_app, name="chats")
 app.add_typer(config_app, name="config")
 app.add_typer(cron_app, name="cron")
 app.add_typer(heartbeat_app, name="heartbeat")
+app.add_typer(identity_app, name="identity")
 app.add_typer(pair_app, name="pair")
 app.add_typer(mcp_app, name="mcp")
 app.add_typer(memory_app, name="memory")
