@@ -176,7 +176,9 @@ export const BackgroundTaskList: React.FC<BackgroundTaskListProps> = ({
                     )}
 
                     {duration && !isActive && (
-                      <span className="text-[10px] tabular-nums text-neutral-500 dark:text-neutral-400">{duration}</span>
+                      <span className="text-[10px] tabular-nums text-neutral-500 dark:text-neutral-400">
+                        {duration}
+                      </span>
                     )}
                   </div>
 
