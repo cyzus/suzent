@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { Children, type ReactElement } from 'react';
-import { ImageContextMenu } from './ImageContextMenu';
+import { Children, type MouseEvent, type ReactElement } from 'react';
+import { ImageContextMenu, showImageMenu } from './ImageContextMenu';
 
 const state = vi.hoisted(() => ({
   target: {
@@ -19,6 +19,16 @@ vi.mock('../i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }));
 function items(): ReactElement[] {
   return Children.toArray(ImageContextMenu()!.props.children) as ReactElement[];
 }
+
+it('preserves the native menu for images hosted outside the app and backend', () => {
+  vi.stubGlobal('document', { baseURI: 'https://suzent.test/' });
+  vi.stubGlobal('location', { origin: 'https://suzent.test' });
+  vi.stubGlobal('window', {});
+  const event = { preventDefault: vi.fn(), stopPropagation: vi.fn() };
+  showImageMenu(event as unknown as MouseEvent, { src: 'https://external.test/photo.jpg' });
+  expect(event.preventDefault).not.toHaveBeenCalled();
+  expect(event.stopPropagation).not.toHaveBeenCalled();
+});
 
 afterEach(() => {
   state.target.open = undefined;

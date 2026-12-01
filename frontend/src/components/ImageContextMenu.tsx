@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useI18n } from '../i18n';
+import { getApiBase } from '../lib/api';
 import { ContextMenu } from './ContextMenu';
 import { itemBase, itemDefault } from './contextMenuStyles';
 
@@ -18,6 +19,15 @@ interface ImageMenuRequest extends ImageMenuTarget {
 const eventName = 'suzent:image-menu';
 
 export function showImageMenu(event: React.MouseEvent, target: ImageMenuTarget): void {
+  const source = new URL(target.src, document.baseURI);
+  // External images can render without granting the renderer access to their bytes.
+  if (
+    (source.protocol === 'https:' || source.protocol === 'http:') &&
+    source.origin !== location.origin &&
+    source.origin !== new URL(getApiBase(), document.baseURI).origin
+  ) {
+    return;
+  }
   event.preventDefault();
   event.stopPropagation();
   window.dispatchEvent(
