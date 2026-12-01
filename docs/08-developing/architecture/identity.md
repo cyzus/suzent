@@ -20,8 +20,12 @@ Each install has one Ed25519 device key (`suzent.identity.device`).
   encrypted SQLite fallback), never in a file under `~/.suzent`. The
   `SUZENT_IDENTITY::` prefix is private: it is never exported to the
   environment that agent commands inherit.
-- An unreadable stored seed raises instead of being replaced, because a new
-  key would silently make this a different device.
+- The public key is also written to `config/device_key.pub`. The secret
+  backends report a failed read (locked keychain, wrong encryption key) as a
+  missing value, so this record is what tells "never created" apart from
+  "could not be read". An unreadable or missing seed with a record present
+  raises instead of being replaced, because a new key would silently make this
+  a different device.
 - `/system/version` reports the public key as `device_key`;
   `suzent identity show` prints it with a 16-hex-digit fingerprint.
 
