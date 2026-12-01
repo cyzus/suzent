@@ -9,7 +9,7 @@ import { DotCube, type DotFieldPointer } from "./DotSphere";
 import { ProductPreview } from "./ProductPreview";
 import { FeatureShowcase } from "./FeatureShowcase";
 import styles from "./index.module.css";
-import { GITHUB_LATEST, GOOGLE_PLAY_URL, MIRROR_RELEASES, MS_STORE_URL, useDownloadSource } from "../../lib/download-source";
+import { GOOGLE_PLAY_URL, MS_STORE_URL, useDownloadSource } from "../../lib/download-source";
 import { detectDownloadPlatform, type DownloadPlatform } from "../../lib/download-platform";
 
 const UNIX_CMD = `curl -fsSL https://raw.githubusercontent.com/cyzus/suzent/main/scripts/setup.sh | bash`;
@@ -195,7 +195,7 @@ function ScrambleTitle({ text }: { text: string }): ReactNode {
   );
 }
 
-type InstallerOS = DownloadPlatform;
+type InstallerOS = DownloadPlatform | "linux-deb";
 
 function OSIcon({ os }: { os: InstallerOS }): ReactNode {
   return (
@@ -266,7 +266,7 @@ function InstallerDownloads(): ReactNode {
   const [os, setOS] = useState<InstallerOS | null>(null);
   const [detecting, setDetecting] = useState(true);
   const [terminalOS, setTerminalOS] = useState<"unix" | "windows" | null>(null);
-  const { china, mirrorTag } = useDownloadSource();
+  const { china, desktopRelease } = useDownloadSource();
   useEffect(() => {
     const revealTerminal = (): void => {
       if (window.location.hash === "#terminal") {
@@ -297,14 +297,6 @@ function InstallerDownloads(): ReactNode {
       window.clearTimeout(timer);
     };
   }, []);
-  const name =
-    os === "macos" ? "macOS" : os === "windows" ? "Windows" : "Linux";
-  const asset =
-    os === "macos"
-      ? "suzent-installer-macos.dmg"
-      : os === "windows"
-        ? "suzent-installer-windows-x86_64.exe"
-        : "suzent-installer-linux-x86_64";
   const activeTerminal = terminalOS ?? (os === "windows" ? "windows" : "unix");
   const cmd =
     activeTerminal === "windows"
@@ -314,12 +306,17 @@ function InstallerDownloads(): ReactNode {
       : china
         ? CN_UNIX_CMD
         : UNIX_CMD;
-  const downloadUrl = mirrorTag
-    ? `${MIRROR_RELEASES}/${mirrorTag}/${asset}`
-    : `${GITHUB_LATEST}/${asset}`;
-  const primaryUrl = os === "ios" ? "/download/ios/"
-    : os === "android" ? (china ? "/download/android/" : GOOGLE_PLAY_URL)
-    : os === "windows" ? MS_STORE_URL : downloadUrl;
+  const primaryUrl = os === "ios"
+    ? "/download/ios/"
+    : os === "android"
+      ? (china ? "/download/android/" : GOOGLE_PLAY_URL)
+      : os === "windows"
+        ? MS_STORE_URL
+        : os === "macos"
+          ? desktopRelease.urls.macos
+          : os === "linux-deb"
+            ? desktopRelease.urls["linux-deb"]
+            : desktopRelease.urls["linux-appimage"];
   const primaryLabel = os === "ios"
     ? t({ id: "homepage.download.appStore", message: "Download on the App Store" })
     : os === "android"
@@ -328,7 +325,11 @@ function InstallerDownloads(): ReactNode {
         : t({ id: "homepage.download.googlePlay", message: "Get it on Google Play" })
       : os === "windows"
         ? t({ id: "homepage.download.microsoftStore", message: "Microsoft Store" })
-        : t({ id: `homepage.download.for.${os}`, message: `Download for ${name}` });
+        : os === "macos"
+          ? t({ id: "homepage.download.for.macos", message: "Download for macOS" })
+          : os === "linux-deb"
+            ? t({ id: "homepage.download.for.linux-deb", message: "Download Linux .deb" })
+            : t({ id: "homepage.download.for.linux", message: "Download Linux AppImage" });
   return (
     <section
       id="download"
@@ -385,9 +386,10 @@ function InstallerDownloads(): ReactNode {
             </option>
             <option value="ios">iOS · App Store</option>
             <option value="android">Android · Google Play</option>
-            <option value="macos">macOS · Universal</option>
+            <option value="macos">macOS · Apple Silicon (M1+)</option>
             <option value="windows">Windows · x86_64</option>
-            <option value="linux">Linux · x86_64</option>
+            <option value="linux">Linux · AppImage (x86_64)</option>
+            <option value="linux-deb">Linux · .deb (x86_64)</option>
           </select>
         </div>
       </div>
