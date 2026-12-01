@@ -1,5 +1,6 @@
 import { useMobileNavigation } from './hooks/useMobileNavigation';
 import { WorkspacePanelHost, WorkspacePanelProvider } from './components/WorkspacePanel';
+import { ImageContextMenu } from './components/ImageContextMenu';
 import { DesktopContextMenu } from './components/DesktopContextMenu';
 import { SetupGate } from './components/settings/SetupGate';
 import React, { useState } from 'react';
@@ -798,6 +799,7 @@ function AppInner(): React.ReactElement {
           showMacWindowControls && desktopShell() === 'tauri' ? 'macos-tauri-webview' : ''
         }`}
       >
+        <ImageContextMenu />
         {isDesktop() && <DesktopContextMenu onSettings={() => openSettings()} />}
         <TitleBar />
         <div className={`flex h-full relative ${showStandaloneTitleBar ? 'pt-8' : ''}`}>

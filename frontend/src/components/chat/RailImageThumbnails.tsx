@@ -1,3 +1,4 @@
+import { showImageMenu } from '../ImageContextMenu';
 import React, { useState } from 'react';
 import { getApiBase, getSandboxParams } from '../../lib/api';
 import { useChatStore } from '../../hooks/useChatStore';
@@ -22,6 +23,9 @@ export function RailImageThumbnails({ paths }: { paths: string[] }): React.React
         <button
           key={src}
           type="button"
+          onContextMenu={(e) =>
+            showImageMenu(e, { src, open: () => (gallery.open ?? setSelected)(src) })
+          }
           title={paths[index]}
           onClick={() => (gallery.open ?? setSelected)(src)}
           className="h-10 w-14 shrink-0 cursor-zoom-in overflow-hidden rounded-sm border border-neutral-200 bg-neutral-100 transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brutal-blue dark:border-zinc-700 dark:bg-zinc-900"
