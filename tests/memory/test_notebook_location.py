@@ -221,3 +221,32 @@ async def test_switching_moves_the_default_aside_and_points_config_at_the_new_fo
         "sandbox_volumes": ["/data:/mnt/data"],
     }
     assert CONFIG.notebook_dir == str(target.resolve())
+
+
+async def test_a_failed_config_write_leaves_the_default_notebook_in_place(
+    tmp_path, monkeypatch
+):
+    from suzent import config as config_module
+    from suzent.memory import lifecycle
+
+    data_dir = tmp_path / "data"
+    default = data_dir / "notebook"
+    _write(default / "2_Wiki" / "tea.md", "black\n")
+
+    async def _noop():
+        return True
+
+    def _fail(_target):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(config_module, "DATA_DIR", data_dir)
+    monkeypatch.setattr(lifecycle, "resolve_notebook_dir", lambda: str(default))
+    monkeypatch.setattr(lifecycle, "shutdown_memory_system", _noop)
+    monkeypatch.setattr(lifecycle, "init_memory_system", _noop)
+    monkeypatch.setattr(notebook_location, "_persist_location", _fail)
+
+    with pytest.raises(OSError):
+        await notebook_location.switch_notebook(tmp_path / "new", MergeMode.MERGE)
+
+    assert (default / "2_Wiki" / "tea.md").read_text(encoding="utf-8") == "black\n"
+    assert not (data_dir / "notebook-backups").exists()

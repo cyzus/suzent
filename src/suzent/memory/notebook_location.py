@@ -410,12 +410,14 @@ async def switch_notebook(target: Path, mode: MergeMode) -> MergeReport:
     await lifecycle.shutdown_memory_system()
     try:
         report = await asyncio.to_thread(merge_into, current, target, mode)
+        # Commit the new location before moving anything away, so a failed
+        # write leaves memory on the old folder, untouched.
+        await asyncio.to_thread(_persist_location, target)
         if current == default_notebook_dir():
             backup = await asyncio.to_thread(
                 back_up_default, current, DATA_DIR / "notebook-backups"
             )
             report.backup = str(backup) if backup else None
-        await asyncio.to_thread(_persist_location, target)
     finally:
         await lifecycle.init_memory_system()
     global _reindex_task

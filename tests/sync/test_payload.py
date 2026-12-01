@@ -333,3 +333,13 @@ def test_preview_hashes_preserve_committed_memory_without_copying_payload(
 
     assert set(hashes) == {"config/default.yaml", "memory/committed.md"}
     assert (payload_memory / "committed.md").read_text(encoding="utf-8") == "keep\n"
+
+
+def test_notebook_path_follows_a_moved_notebook(tmp_path, monkeypatch):
+    from suzent.memory import lifecycle
+
+    builder = SyncPayloadBuilder()
+    monkeypatch.setattr(lifecycle, "resolve_notebook_dir", lambda: str(tmp_path / "a"))
+    assert builder.notebook_dir == tmp_path / "a"
+    monkeypatch.setattr(lifecycle, "resolve_notebook_dir", lambda: str(tmp_path / "b"))
+    assert builder.notebook_dir == tmp_path / "b"
