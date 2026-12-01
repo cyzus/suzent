@@ -457,6 +457,9 @@ jobs:
       - publish-release
     runs-on: ubuntu-24.04
     environment: r2
+    concurrency:
+      group: desktop-r2-mirror
+      cancel-in-progress: false
     permissions:
       contents: read
     steps:
