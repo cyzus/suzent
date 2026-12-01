@@ -772,6 +772,10 @@ export const zhCN = {
     },
   },
   backgroundTasks: {
+    commandId: '命令 ID',
+    started: '开始时间',
+    finished: '结束时间',
+    noOutput: '暂无输出',
     memoryProcessing: '正在写入记忆…',
     heading: '后台任务（{count}）',
     empty: '当前会话暂无后台任务',

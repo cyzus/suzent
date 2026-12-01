@@ -80,7 +80,10 @@ import { QueuedMessages, type QueuedMessage } from './chat/QueuedMessages';
 import { formatQuestionAnswer } from '../lib/questionAnswer';
 import { useI18n } from '../i18n';
 import { useHeartbeatRunning } from '../hooks/useHeartbeatRunning';
-import { useSubAgentStatus } from '../hooks/useSubAgentStatus';
+import { SubAgentSteerBox } from './chat/SubAgentSteerBox';
+import { isSubAgentActive, isSubAgentTerminal, SubAgentStatusBadge } from './chat/subAgentStatus';
+import { useSubAgentActivity } from '../hooks/useSubAgentActivity';
+import { useSubAgentStatus, watchSubAgentTask } from '../hooks/useSubAgentStatus';
 import {
   useEventBus,
   isBusStreaming,
@@ -910,6 +913,7 @@ interface ChatWindowProps {
    * -- to the main window.
    */
   embedded?: boolean;
+  onPeekChild?: (chatId: string) => void;
 }
 
 /** The plan and task data of the chat a ChatScopeProvider points at. */
@@ -951,6 +955,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   viewportWidthPx,
   rightSidebarForceFullView = false,
   embedded = false,
+  onPeekChild,
 }) => {
   const seeds = embedded ? NO_STREAM_SEEDS : STREAM_SEEDS;
   // A chat in Regent's side panel has no sidebar; what would open there opens
@@ -1122,10 +1127,18 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   const messagesRef = useRef<Message[]>(messages || []);
   const compactNoticeMessageRef = useRef<{ chatId: string; index: number } | null>(null);
   const {
+    taskStates: agentTasks,
     onSpawned: onSubAgentSpawned,
     onCompleted: onSubAgentCompleted,
     onFailed: onSubAgentFailed,
   } = useSubAgentStatus();
+  const childTaskId = currentChatId?.startsWith('subagent-') ? currentChatId.slice(9) : null;
+  const childTask = childTaskId ? agentTasks[childTaskId] : undefined;
+  useEffect(() => (childTaskId ? watchSubAgentTask(childTaskId) : undefined), [childTaskId]);
+  useSubAgentActivity(
+    childTaskId ? (currentChatId ?? undefined) : undefined,
+    !!childTaskId && !isSubAgentTerminal(childTask?.status)
+  );
   const notify = useNativeNotification();
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const stopInFlightRef = useRef(false);
@@ -2451,14 +2464,23 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     else startVoiceHandsFree();
   });
 
-  const handleOpenSubAgentSidebar = useCallback(
-    (taskId: string) => {
-      setViewingSubAgentTaskId(taskId);
-      if (embedded) setPeekPopup({ kind: 'subagent', taskId });
-      else onRightSidebarToggle(true);
-    },
-    [embedded, onRightSidebarToggle]
-  );
+  const [peekChatId, setPeekChatId] = useState<string | null>(null);
+  const peekParents = useRef<string[]>([]);
+  const openChild = (chatId: string): void => {
+    if (peekChatId === chatId) return;
+    if (peekChatId) peekParents.current.push(peekChatId);
+    else peekParents.current = [];
+    setPeekChatId(chatId);
+  };
+  const handleOpenSubAgentSidebar = (taskId: string, chatId?: string): void => {
+    if (!taskId.startsWith('shell_')) {
+      (onPeekChild ?? openChild)(chatId || agentTasks[taskId]?.chat_id || `subagent-${taskId}`);
+      return;
+    }
+    setViewingSubAgentTaskId(taskId);
+    if (embedded) setPeekPopup({ kind: 'subagent', taskId });
+    else onRightSidebarToggle(true);
+  };
 
   // Turns saved before the runtime stamped a per-message model fall back to
   // the chat's engine -- which for an ACP chat is the agent, not the unused
@@ -2502,8 +2524,8 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   // instead of leaving, and the panel's expand button still switches over.
   // The side panel and the right sidebar share the right slot -- opening one
   // closes the other.
-  const [peekChatId, setPeekChatId] = useState<string | null>(null);
   const openPeekChat = useCallback((chatId: string | null) => {
+    peekParents.current = [];
     if (chatId) requestRightSidebarRef.current(false);
     setPeekChatId(chatId);
   }, []);
@@ -4026,7 +4048,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                         : 'h-full overflow-y-auto overflow-x-hidden px-4 md:px-6 pt-3 pb-6 scrollbar-thin bg-neutral-50 dark:bg-zinc-900'
                     }
                   >
-                    {safeMessages.length === 0 && !showTransientAssistant ? (
+                    {!childTaskId && safeMessages.length === 0 && !showTransientAssistant ? (
                       <NewChatView
                         input={input}
                         setInput={setInput}
@@ -4116,8 +4138,36 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                   )}
                 </div>
 
-                {/* Existing and live conversations share the same composer. */}
-                {(safeMessages.length > 0 || showTransientAssistant) && (
+                {childTaskId && (
+                  <div className="shrink-0 space-y-2 border-t border-neutral-200 p-3 dark:border-zinc-700">
+                    {childTask && (
+                      <div className="flex items-center justify-between">
+                        <SubAgentStatusBadge status={childTask.status} t={t} />
+                        {isSubAgentActive(childTask.status) && (
+                          <button
+                            type="button"
+                            className="px-2 py-1 text-xs font-bold text-red-600"
+                            onClick={() => void handleStopSubAgent(childTaskId)}
+                          >
+                            {t('subAgents.stop')}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                    {childTask?.error && (
+                      <p className="max-h-24 overflow-y-auto break-words text-xs text-neutral-600 dark:text-neutral-300">
+                        {childTask.error}
+                      </p>
+                    )}
+                    <SubAgentSteerBox
+                      taskId={childTaskId}
+                      canSend={!childTask || isSubAgentActive(childTask.status)}
+                    />
+                  </div>
+                )}
+                {(childTaskId
+                  ? isSubAgentTerminal(childTask?.status)
+                  : safeMessages.length > 0 || showTransientAssistant) && (
                   <div
                     className={`px-2 pt-2 pb-1 flex flex-col gap-2 bg-neutral-50 dark:bg-zinc-900 relative z-10 shrink-0 ${showConnectionOverlay ? 'invisible' : ''}`}
                   >
@@ -4202,12 +4252,15 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
               <ChatPeekPanel
                 key="chat-peek"
                 chatId={peekChatId}
-                title={[...pinnedChats, ...chats].find((chat) => chat.id === peekChatId)?.title}
+                title={
+                  [...pinnedChats, ...chats].find((chat) => chat.id === peekChatId)?.title ??
+                  (peekChatId.startsWith('subagent-') ? t('subAgents.title') : undefined)
+                }
                 projectName={
                   [...pinnedChats, ...chats].find((chat) => chat.id === peekChatId)?.projectName
                 }
                 maxWidthPx={peekMaxWidthPx}
-                onClose={() => setPeekChatId(null)}
+                onClose={() => setPeekChatId(peekParents.current.pop() ?? null)}
                 onExpand={(chatId) => {
                   expandedPeek.current = chatId;
                   void switchToChat(chatId);
@@ -4227,7 +4280,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                     )}
                   >
                     <ScopedGoalTasks chatId={chatId}>
-                      <ChatWindow embedded />
+                      <ChatWindow embedded onPeekChild={openChild} />
                     </ScopedGoalTasks>
                   </ChatScopeProvider>
                 )}
@@ -4291,7 +4344,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                 onCanvasDispatch={handleCanvasDispatch}
                 viewingSubAgentTaskId={viewingSubAgentTaskId}
                 onCloseSubAgent={() => setViewingSubAgentTaskId(null)}
-                onSelectSubAgent={(taskId) => setViewingSubAgentTaskId(taskId)}
+                onSelectSubAgent={handleOpenSubAgentSidebar}
                 currentChatId={currentChatId}
                 messages={safeMessages}
                 onOpenFile={handleFileClick}
