@@ -36,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Ensure unused voice-call chats are still removed when a voice WebSocket disconnects or cancels mid-teardown.
 - Sidebar projects stay in alphabetical order with live status marks on collapsed project headers, live auto-title and prompt updates, and accurate background unread counts.
 - The sidebar puts New chat and Search on one row, with Search as an icon button.
+- Keep the left sidebar resize highlight below the header.
 - Keep expanded subagent sessions grouped beneath their parent chat in the sidebar with single-line inline toggles and tree-elbow connectors.
 - Fixed a sidebar update loop when opening a chat with unread messages.
 - Open sub-agents directly in a side conversation and inspect shell task status and output in a clearer terminal view.

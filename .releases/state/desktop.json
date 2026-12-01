@@ -376,6 +376,7 @@
     ".releases/changes/sidebar-project-row-actions.json",
     ".releases/changes/sidebar-project-visual-hierarchy.json",
     ".releases/changes/sidebar-projects-recent-order.json",
+    ".releases/changes/sidebar-resize-highlight-below-header.json",
     ".releases/changes/sidebar-resize-settle.json",
     ".releases/changes/sidebar-subagent-tree.json",
     ".releases/changes/sidebar-unread-only.json",
