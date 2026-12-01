@@ -98,7 +98,7 @@ Use one way of syncing a notebook at a time. If the folder is already synced by
 one of these apps, leave GitHub sync off for it.
 
 **Choosing the folder.** Open **Settings › Memory System** and use **Change
-location…** under **Notebook**. The card shows which sync app keeps the folder in
+location…** under **Memory vault**. The card shows which sync app keeps the folder in
 step, whether there are conflict copies or online-only files, and which computers
 share the notebook and when each last tidied up. What happens next depends on the
 folder you pick:

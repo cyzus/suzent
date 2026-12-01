@@ -45,14 +45,14 @@ describe('moving the notebook', () => {
     const html = render({ ...base, kind: 'suzent', pages: 212, last_device: 'LAPTOP-TWO' });
     expect(html).toContain('212 pages, last tidied by LAPTOP-TWO');
     expect(html).toContain('Merge in');
-    expect(html).toContain('Use only that notebook');
+    expect(html).toContain('Use only that vault');
     expect(html).toContain('Nothing is overwritten');
   });
 
   it('uses an Obsidian vault as it is, with no subfolder suggestion', () => {
     const html = render({ ...base, kind: 'obsidian', pages: 1840 }, false);
     expect(html).toContain('Obsidian vault (1840 notes)');
-    expect(html).toContain('The whole folder becomes your notebook');
+    expect(html).toContain('The whole folder becomes your memory vault');
     expect(html).not.toContain('type="radio"');
     expect(html).toContain('stays as it is');
   });

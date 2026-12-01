@@ -189,8 +189,8 @@ export const en = {
   onboarding: {
     notebookQuestion: 'Used Suzent on another computer?',
     notebookHint:
-      'If your notebook is in OneDrive, iCloud or another synced folder, choose it to pick up where you left off. You can also do this later in Settings › Memory System.',
-    notebookChoose: 'Choose notebook folder',
+      'If your memory vault is in OneDrive, iCloud or another synced folder, choose it to pick up where you left off. You can also do this later in Settings › Memory System.',
+    notebookChoose: 'Choose memory vault folder',
     exit: 'Exit setup',
     progress: 'Setup progress',
     restart: 'Setup guide',
@@ -1088,11 +1088,6 @@ export const en = {
       systemConfigTitle: 'System Configuration',
       systemConfigDesc: 'Configure the notebook mount path for your workspace.',
       globalMemory: 'Global Memory',
-      modelsLabel: 'Models',
-      editInModelRoles: 'Model Roles',
-      embeddingModelLabel: 'Embedding model',
-      extractionModelLabel: 'Extraction model',
-      modelNotConfigured: 'Not configured',
       dreamTitle: 'Memory organizing',
       statusBarIdle: 'Memory idle',
       openMemorySettings: 'Open memory settings',
@@ -1476,7 +1471,7 @@ export const en = {
     data: {
       title: 'Data',
       notebook: {
-        title: 'Notebook',
+        title: 'Memory vault',
         description:
           'Your memory lives in this folder. Put it in OneDrive, iCloud or another synced folder to share it across computers.',
         syncedBy: 'Synced by {name}',
@@ -1504,19 +1499,19 @@ export const en = {
         move: {
           title: 'Use this folder?',
           emptyHeadline: 'This folder is empty.',
-          emptyBody: 'Your notebook moves here.',
-          suzentHeadline: 'A Suzent notebook is here ({pages} pages).',
+          emptyBody: 'Your memory vault moves here.',
+          suzentHeadline: 'A Suzent memory vault is here ({pages} pages).',
           suzentHeadlineDevice:
-            'A Suzent notebook is here ({pages} pages, last tidied by {device}).',
+            'A Suzent memory vault is here ({pages} pages, last tidied by {device}).',
           suzentBody: 'What about this computer’s memory?',
           obsidianHeadline: 'An Obsidian vault ({pages} notes).',
           otherHeadline: '{pages} notes already here.',
           folderBody:
-            'The whole folder becomes your notebook; Suzent can find and link your notes. This computer’s memory is copied in.',
+            'The whole folder becomes your memory vault; Suzent can find and link your notes. This computer’s memory is copied in.',
           chooseLegend: 'What to do with this computer’s memory',
           mergeLabel: 'Merge in',
           mergeDesc: 'Keep both.',
-          theirsLabel: 'Use only that notebook',
+          theirsLabel: 'Use only that vault',
           theirsDesc: 'Don’t copy this computer’s memory.',
           neverOverwrite:
             'Nothing is overwritten; differing pages are kept as copies and merged at the next tidy-up.',

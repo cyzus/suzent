@@ -611,11 +611,6 @@ export function SettingsModal({
         <MemoryTab
           memoryEnabled={memoryEnabled}
           onMemoryEnabledChange={handleMemoryEnabledChange}
-          embeddingModel={roleModels.embedding?.[0]}
-          extractionModel={
-            roleModels.memory_extraction?.[0] || roleModels.cheap?.[0] || roleModels.primary?.[0]
-          }
-          onOpenModelRoles={() => selectCategory('roles')}
         />
       )}
 
