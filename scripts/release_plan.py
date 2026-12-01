@@ -21,6 +21,7 @@ else:
 
 PRODUCTS = ("desktop", "mobile", "browser")
 TAG_PREFIXES = {"desktop": "v", "mobile": "mobile-v", "browser": "browser-v"}
+DESKTOP_SOURCE = desktop.CANONICAL_VERSION_FILE
 BROWSER_SOURCE = "extensions/browser/manifest.json"
 RANK = {"none": 0, "patch": 1, "minor": 2, "major": 3}
 CHANGES = ".releases/changes/"
@@ -131,7 +132,7 @@ def declarations(root: Path, source: str | None = None) -> dict[str, dict[str, A
 
 def product_version(root: Path, product: str, source: str | None = None) -> str:
     path = {
-        "desktop": "src-tauri/tauri.conf.json",
+        "desktop": DESKTOP_SOURCE,
         "mobile": MOBILE_SOURCE,
         "browser": BROWSER_SOURCE,
     }[product]
