@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.30.0] - 2026-12-01
+
+### Release notes
+- Choose where your notebook lives in Settings › Memory System: move it to a OneDrive, iCloud or Dropbox folder, merge in a notebook from another computer, or use an Obsidian vault; the card shows which sync app keeps it in step and which computers share it, and setup on a new computer can join your existing notebook.
+
 ## [v0.29.2] - 2026-12-01
 
 <!-- highlights -->

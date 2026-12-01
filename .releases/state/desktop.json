@@ -1,5 +1,5 @@
 {
-  "version": "0.29.2",
+  "version": "0.30.0",
   "consumed": [
     ".releases/changes/3d-loading-redesign.json",
     ".releases/changes/about-install-identity.json",
@@ -277,6 +277,7 @@
     ".releases/changes/no-bundle-tauri-release.json",
     ".releases/changes/no-empty-acp-cli-chats.json",
     ".releases/changes/no-flash-project-regent.json",
+    ".releases/changes/notebook-location-setting.json",
     ".releases/changes/notification-audio-resume.json",
     ".releases/changes/notifications-skip-stop-steer.json",
     ".releases/changes/npm-release-mirror.json",
