@@ -7,8 +7,9 @@ extracted facts to them, and LanceDB is a search index derived from them.
 
 Two places, split by whether a file may leave this computer:
 - The notebook vault (``/mnt/notebook``) holds everything durable: the pages,
-  ``MEMORY.md`` (a map of the pages, see memory_map.py), ``persona.md``,
-  ``user.md`` and the shared ``.state`` files. It may sit in a folder a sync
+  the shared ``.state`` files, and in ``Suzent/`` what the agent reads every
+  turn: ``MEMORY.md`` (a map of the pages, see memory_map.py), ``persona.md``
+  and ``user.md``. It may sit in a folder a sync
   service keeps in step across the user's computers.
 - The local memory directory (``/shared/memory``) holds this computer's daily
   logs (``archive/YYYY-MM-DD.md``, append-only) and its runtime state
@@ -82,6 +83,7 @@ class MarkdownMemoryStore:
         self.notebook_dir.mkdir(parents=True, exist_ok=True)
         self.notebook_state_dir = self.notebook_dir / ".state"
         self.notebook_state_dir.mkdir(parents=True, exist_ok=True)
+        self.core_dir.mkdir(parents=True, exist_ok=True)
         register_device(self.notebook_dir)
         self._write_lock = asyncio.Lock()
         logger.info(
@@ -91,7 +93,9 @@ class MarkdownMemoryStore:
     # --- Notebook vault: pages, log.md, watermark ---
 
     _NAV_FILES = {"schema.md", "index.md", "log.md", "SCHEMA.md", "INDEX.md", "LOG.md"}
-    # Core memory files at the vault root, indexed and injected on their own.
+    # What the agent carries on every turn, in one visible folder of the vault so the
+    # root stays the user's notebook. Indexed and injected on their own.
+    CORE_DIR = "Suzent"
     CORE_FILES = {"MEMORY.md", "persona.md", "user.md"}
 
     def list_notebook_pages(self) -> List[Path]:
@@ -106,9 +110,9 @@ class MarkdownMemoryStore:
             rel = p.relative_to(self.notebook_dir)
             if any(part.startswith(".") for part in rel.parts):
                 continue
-            if len(rel.parts) == 1 and (
-                p.name in self._NAV_FILES or p.name in self.CORE_FILES
-            ):
+            if len(rel.parts) == 1 and p.name in self._NAV_FILES:
+                continue
+            if rel.parts[:-1] == (self.CORE_DIR,) and p.name in self.CORE_FILES:
                 continue
             if is_cloud_placeholder(p) or conflict_original(p, devices) is not None:
                 continue
@@ -756,8 +760,12 @@ class MarkdownMemoryStore:
 
     @property
     def memory_file_path(self) -> Path:
-        """Path to the memory map, at the vault root."""
-        return self.notebook_dir / "MEMORY.md"
+        """Path to the memory map, in the vault's core folder."""
+        return self.core_dir / "MEMORY.md"
+
+    @property
+    def core_dir(self) -> Path:
+        return self.notebook_dir / self.CORE_DIR
 
     def core_memory_revision(self, chat_id: Optional[str] = None) -> tuple:
         """Cheap fingerprint of every file that feeds the core-memory prompt.
@@ -828,8 +836,8 @@ class MarkdownMemoryStore:
     # --- Core Memory Blocks (persona.md, user.md, etc.) ---
 
     def _block_path(self, label: str) -> Path:
-        """Get path for a named block file (e.g., persona.md), at the vault root."""
-        return self.notebook_dir / f"{label}.md"
+        """Get path for a named block file (e.g., persona.md), in the core folder."""
+        return self.core_dir / f"{label}.md"
 
     def _context_path(self, chat_id: str) -> Path:
         """Get path for the project-scoped context.md.

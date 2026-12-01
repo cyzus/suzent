@@ -15,25 +15,25 @@ def store(tmp_path):
     )
 
 
-def test_core_files_move_to_the_vault_root(store):
+def test_core_files_move_to_the_vault_core_folder(store):
     (store.base_dir / "MEMORY.md").write_text("- [[tea]] — drinks\n", encoding="utf-8")
     (store.base_dir / "user.md").write_text("Suzy\n", encoding="utf-8")
 
     migrate_to_vault_layout(store)
 
-    assert store.memory_file_path == store.notebook_dir / "MEMORY.md"
+    assert store.memory_file_path == store.notebook_dir / "Suzent" / "MEMORY.md"
     assert store.memory_file_path.read_text(encoding="utf-8") == "- [[tea]] — drinks\n"
-    assert (store.notebook_dir / "user.md").read_text(encoding="utf-8") == "Suzy\n"
+    assert (store.core_dir / "user.md").read_text(encoding="utf-8") == "Suzy\n"
     assert not (store.base_dir / "MEMORY.md").exists()
 
 
 def test_an_existing_vault_file_is_never_overwritten(store):
-    (store.notebook_dir / "user.md").write_text("from the vault\n", encoding="utf-8")
+    (store.core_dir / "user.md").write_text("from the vault\n", encoding="utf-8")
     (store.base_dir / "user.md").write_text("from this computer\n", encoding="utf-8")
 
     migrate_to_vault_layout(store)
 
-    assert (store.notebook_dir / "user.md").read_text(
+    assert (store.core_dir / "user.md").read_text(
         encoding="utf-8"
     ) == "from the vault\n"
     assert (store.base_dir / "user.legacy.md").read_text(

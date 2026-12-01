@@ -24,11 +24,12 @@ This page describes the implementation-level structure of Suzent memory as it ex
 DATA_DIR/
   memory/                         # LanceDB derived index (this computer)
   notebook/                       # default vault; may sit in a file-sync folder
-    MEMORY.md                     # memory map, injected every turn
-    persona.md
-    user.md
+    Suzent/                       # read by the agent every turn
+      MEMORY.md                   # memory map, injected every turn
+      persona.md
+      user.md
     schema.md
-    index.md
+    index.md                      # catalogue of pages, for the user
     log.md                        # run history (also the last lint date)
     .state/                       # shared between computers
       tombstones.jsonl

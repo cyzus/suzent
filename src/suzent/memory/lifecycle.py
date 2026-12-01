@@ -70,8 +70,8 @@ def migrate_to_vault_layout(markdown_store) -> list[str]:
     """Move files to where they live since the vault became shareable.
 
     The core files (MEMORY.md, persona.md, user.md) used to sit next to the daily
-    logs in /shared/memory; they are durable knowledge, so they move to the vault
-    root. Runtime state moves the other way, out of the vault, along with the
+    logs in /shared/memory; they are durable knowledge, so they move to the
+    vault's Suzent/ folder. Runtime state moves the other way, out of the vault, along with the
     consolidation watermark, which used to be read from log.md.
 
     Safe to run on every start: a file is only moved when its destination is
@@ -90,9 +90,10 @@ def migrate_to_vault_layout(markdown_store) -> list[str]:
         legacy = store.base_dir / name
         if not legacy.is_file():
             continue
-        target = store.notebook_dir / name
+        target = store.core_dir / name
         try:
             if not target.exists():
+                target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.move(str(legacy), str(target))
                 moved.append(f"{name} → vault")
             elif target.read_bytes() == legacy.read_bytes():
