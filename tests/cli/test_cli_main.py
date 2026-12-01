@@ -1956,3 +1956,168 @@ def test_silent_delegation_runs_headless_without_a_window(monkeypatch, tmp_path)
 
     assert len(popen_calls) == 1
     assert {"--headless", "--silent"} <= set(popen_calls[0][0])
+
+
+def _cli_app() -> typer.Typer:
+    app = typer.Typer()
+    cli_main.register_commands(app)
+    return app
+
+
+def test_migrate_to_desktop_refuses_bundled_and_msix_installs(monkeypatch):
+    import suzent.version as version_mod
+
+    app = _cli_app()
+    monkeypatch.setattr(version_mod, "get_runtime_kind", lambda: "bundled")
+    monkeypatch.delenv("SUZENT_PACKAGED_UI", raising=False)
+    result = runner.invoke(app, ["migrate-to-desktop", "--yes"])
+    assert result.exit_code == 1
+    assert "already a packaged desktop app" in result.output
+
+    monkeypatch.setattr(version_mod, "get_runtime_kind", lambda: "source")
+    monkeypatch.setenv("SUZENT_PACKAGED_UI", "/fake/SUZENT.exe")
+    result = runner.invoke(app, ["migrate-to-desktop", "--yes"])
+    assert result.exit_code == 1
+    assert "already a packaged desktop app" in result.output
+
+
+def test_migrate_to_desktop_refuses_non_git_checkout(monkeypatch, tmp_path):
+    import suzent.version as version_mod
+
+    app = _cli_app()
+    monkeypatch.setattr(version_mod, "get_runtime_kind", lambda: "source")
+    monkeypatch.delenv("SUZENT_PACKAGED_UI", raising=False)
+    monkeypatch.setattr(cli_main, "get_project_root", lambda: tmp_path)
+
+    result = runner.invoke(app, ["migrate-to-desktop", "--yes"])
+    assert result.exit_code == 1
+    assert "not a Git-checkout installation" in result.output
+
+
+def test_migrate_to_desktop_refuses_interrupted_update(monkeypatch, tmp_path):
+    import suzent.version as version_mod
+
+    app = _cli_app()
+    (tmp_path / ".git").mkdir()
+    state = tmp_path / ".suzent"
+    state.mkdir()
+    (state / "update-transaction.json").write_text(
+        json.dumps({"target_tag": "v0.29.0", "phase": "switching"}),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(version_mod, "get_runtime_kind", lambda: "source")
+    monkeypatch.delenv("SUZENT_PACKAGED_UI", raising=False)
+    monkeypatch.setattr(cli_main, "get_project_root", lambda: tmp_path)
+
+    result = runner.invoke(app, ["migrate-to-desktop", "--yes"])
+    assert result.exit_code == 1
+    assert "suzent repair" in result.output
+
+
+def test_migrate_to_desktop_rejects_invalid_version(monkeypatch, tmp_path):
+    import suzent.version as version_mod
+
+    app = _cli_app()
+    (tmp_path / ".git").mkdir()
+    monkeypatch.setattr(version_mod, "get_runtime_kind", lambda: "source")
+    monkeypatch.delenv("SUZENT_PACKAGED_UI", raising=False)
+    monkeypatch.setattr(cli_main, "get_project_root", lambda: tmp_path)
+
+    result = runner.invoke(
+        app, ["migrate-to-desktop", "--yes", "--version", "not-a-tag"]
+    )
+    assert result.exit_code == 2
+    assert "Invalid release version" in result.output
+
+
+def test_migrate_to_desktop_cancels_when_user_declines(monkeypatch, tmp_path):
+    import suzent.version as version_mod
+
+    app = _cli_app()
+    (tmp_path / ".git").mkdir()
+    delegated = []
+    monkeypatch.setattr(version_mod, "get_runtime_kind", lambda: "source")
+    monkeypatch.delenv("SUZENT_PACKAGED_UI", raising=False)
+    monkeypatch.setattr(cli_main, "get_project_root", lambda: tmp_path)
+    monkeypatch.setattr(
+        cli_main,
+        "_delegate_installer_update",
+        lambda *args, **kwargs: delegated.append((args, kwargs)),
+    )
+
+    result = runner.invoke(
+        app,
+        ["migrate-to-desktop", "--version", "0.29.1"],
+        input="n\n",
+    )
+    assert result.exit_code == 0
+    assert "Migration cancelled." in result.output
+    assert delegated == []
+
+
+def test_migrate_to_desktop_delegates_with_forced_migration_env(monkeypatch, tmp_path):
+    import suzent.version as version_mod
+
+    app = _cli_app()
+    (tmp_path / ".git").mkdir()
+    delegated = []
+    monkeypatch.setattr(version_mod, "get_runtime_kind", lambda: "source")
+    monkeypatch.delenv("SUZENT_PACKAGED_UI", raising=False)
+    monkeypatch.delenv("SUZENT_DATA_DIR", raising=False)
+    monkeypatch.setattr(cli_main, "get_project_root", lambda: tmp_path)
+    monkeypatch.setattr(
+        cli_main,
+        "_delegate_installer_update",
+        lambda root, **kwargs: delegated.append((root, kwargs)),
+    )
+
+    result = runner.invoke(
+        app,
+        ["migrate-to-desktop", "--yes", "--version", "0.29.1", "--headless"],
+    )
+    assert result.exit_code == 0
+    assert "~/.suzent" in result.output
+    assert "NOT be deleted" in result.output
+    assert len(delegated) == 1
+    root_arg, kwargs = delegated[0]
+    assert root_arg == tmp_path
+    assert kwargs["release_tag"] == "v0.29.1"
+    assert kwargs["repair"] is False
+    assert kwargs["headless"] is True
+    assert kwargs["extra_env"] == {"SUZENT_MIGRATE_INSTALLER": "1"}
+
+
+def test_migrate_to_desktop_resolves_latest_version_and_passes_env_to_popen(
+    monkeypatch, tmp_path
+):
+    import suzent.version as version_mod
+
+    app = _cli_app()
+    (tmp_path / ".git").mkdir()
+    updater = tmp_path / "updater" / "suzent-installer"
+    updater.parent.mkdir()
+    updater.write_bytes(b"")
+    popen_calls = []
+
+    monkeypatch.setattr(version_mod, "get_runtime_kind", lambda: "source")
+    monkeypatch.delenv("SUZENT_PACKAGED_UI", raising=False)
+    monkeypatch.setattr(cli_main, "get_project_root", lambda: tmp_path)
+    monkeypatch.setattr(
+        cli_main, "_fetch_latest_release", lambda: {"tag_name": "v0.29.2"}
+    )
+    monkeypatch.setattr(cli_main, "IS_WINDOWS", False)
+    monkeypatch.setattr(cli_main, "_graphical_update_available", lambda: False)
+    monkeypatch.setattr(cli_main, "_install_release_updater", lambda tag: updater)
+    monkeypatch.setattr(
+        cli_main.subprocess,
+        "Popen",
+        lambda command, **kwargs: popen_calls.append((command, kwargs)),
+    )
+
+    result = runner.invoke(app, ["migrate-to-desktop", "--yes"])
+    assert result.exit_code == 0
+    assert len(popen_calls) == 1
+    command, kwargs = popen_calls[0]
+    assert "--update" in command
+    assert "--target" in command and "v0.29.2" in command
+    assert kwargs["env"]["SUZENT_MIGRATE_INSTALLER"] == "1"
