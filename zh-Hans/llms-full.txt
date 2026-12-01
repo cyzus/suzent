@@ -12138,19 +12138,19 @@ Source: https://suzent.com/zh-Hans/docs/developing/contributing/macos-releases
 
 
 
-The desktop workflow publishes raw Mach-O executables for the main app and the
-installer, plus a universal disk image (`suzent-installer-macos.dmg`, mirrored to
-`suzent-installer-macos-<arch>.dmg` for compatibility) for browser downloads. Everything must be signed with a
+The desktop workflow publishes raw Apple Silicon Mach-O executables for the main app and the
+installer, plus a disk image (`suzent-installer-macos.dmg`, mirrored to
+`suzent-installer-macos-aarch64.dmg` for compatibility) for browser downloads. Everything must be signed with a
 **Developer ID Application** certificate, with hardened runtime and a secure
 timestamp, and accepted by Apple's notary service before upload. An iOS Apple
 Distribution certificate does not work here.
 
 | Asset | Consumer |
 | --- | --- |
-| `suzent-macos-<arch>` | `setup.sh`, the installer, and `suzent update` |
-| `suzent-installer-macos-<arch>` | `setup.sh` and `suzent update` (standalone updater) |
-| `suzent-installer-macos.dmg` | Browser downloads (universal disk image) |
-| `suzent-installer-macos-<arch>.dmg` | Copies of the universal image for links that still name an architecture |
+| `suzent-macos-aarch64` | `setup.sh`, the installer, and `suzent update` |
+| `suzent-installer-macos-aarch64` | `setup.sh` and `suzent update` (standalone updater) |
+| `suzent-installer-macos.dmg` | Browser downloads (Apple Silicon disk image) |
+| `suzent-installer-macos-aarch64.dmg` | Copy of the disk image for links that still name the architecture |
 
 Browsers drop the execute bit, so a downloaded raw executable appears as a
 "Document" in Finder. The disk image contains `Suzent Installer.app`, which
@@ -12750,7 +12750,8 @@ incompatible API change or changed desktop assets requires `build`.
 
 The desktop GitHub Release stays a draft until every required platform build,
 asset upload, and checksum succeeds. Verify the published release, version,
-notes, all eight application/installer assets, the `suzent-webui.zip` web UI
+notes, all desktop application and installer assets (Windows x64, macOS arm64,
+and Linux x64), the `suzent-webui.zip` web UI
 bundle (rebuilt from the tag in both asset modes), and `SHA256SUMS`. Do not manually
 publish a partially populated draft.
 
@@ -12797,9 +12798,9 @@ Removing the asset or setting `rollout_percent` back to `0` stops further moves.
 Each completed move is recorded in the old checkout's
 `.suzent/migrated-to-installer.json`.
 
-Once the release is published, the `publish-npm` job copies its files into four
-npm packages, `@suzent/desktop-win32-x64`, `desktop-darwin-arm64`,
-`desktop-darwin-x64` and `desktop-linux-x64`, each holding that platform's app
+Once the release is published, the `publish-npm` job copies its files into three
+npm packages, `@suzent/desktop-win32-x64`, `desktop-darwin-arm64`
+and `desktop-linux-x64`, each holding that platform's app
 and installer plus the web UI bundle and `SHA256SUMS`. npmmirror copies every
 npm package without review, so on a mainland China network the installer,
 updater, setup scripts and `suzent update` download these packages from
