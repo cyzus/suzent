@@ -37,11 +37,11 @@
     "resources": [],
     "externalBin": [],
     "icon": [
-      "icons/32x32.png",
-      "icons/128x128.png",
-      "icons/128x128@2x.png",
-      "icons/icon.icns",
-      "icons/icon.ico"
+      "../apps/desktop/icons/32x32.png",
+      "../apps/desktop/icons/128x128.png",
+      "../apps/desktop/icons/128x128@2x.png",
+      "../apps/desktop/icons/icon.icns",
+      "../apps/desktop/icons/icon.ico"
     ],
     "macOS": {
       "minimumSystemVersion": "10.13"

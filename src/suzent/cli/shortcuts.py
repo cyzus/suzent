@@ -490,7 +490,7 @@ def _write_macos_bundle(
     """Build the wrapper .app that gives the bare release binary a name and icon."""
     launcher = f'#!/bin/sh\ncd {shlex.quote(str(root))}\nexec {shlex.quote(str(binary))} "$@"\n'
     plist = _macos_plist(_workspace_version(root))
-    icon = root / "src-tauri" / "icons" / "icon.icns"
+    icon = root / "apps" / "desktop" / "icons" / "icon.icns"
     icon_bytes = icon.read_bytes() if icon.exists() else None
 
     if not bundle.is_symlink() and _macos_bundle_matches(
@@ -705,8 +705,8 @@ def _linux_desktop_dir() -> Path:
 def _install_linux_icons(root: Path) -> str:
     """Install the app icon into the hicolor theme, falling back to the binary."""
     sources = {
-        "128x128": root / "src-tauri" / "icons" / "128x128.png",
-        "256x256": root / "src-tauri" / "icons" / "128x128@2x.png",
+        "128x128": root / "apps" / "desktop" / "icons" / "128x128.png",
+        "256x256": root / "apps" / "desktop" / "icons" / "128x128@2x.png",
     }
     hicolor = Path.home() / ".local" / "share" / "icons" / "hicolor"
     installed = False
@@ -723,7 +723,7 @@ def _install_linux_icons(root: Path) -> str:
         except OSError:
             continue
     if not installed:
-        return str(root / "src-tauri" / "icons" / "icon.png")
+        return str(root / "apps" / "desktop" / "icons" / "icon.png")
     if shutil.which("gtk-update-icon-cache"):
         _run(["gtk-update-icon-cache", "--quiet", "--ignore-theme-index", str(hicolor)])
     return _DESKTOP_ID

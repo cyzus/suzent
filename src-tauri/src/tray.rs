@@ -172,11 +172,11 @@ pub fn copy_for_language(language: &str) -> TrayCopy {
 }
 
 pub fn macos_template_bytes() -> &'static [u8] {
-    include_bytes!("../icons/tray-template.png")
+    include_bytes!("../../apps/desktop/icons/tray-template.png")
 }
 
 pub fn windows_tray_bytes() -> &'static [u8] {
-    include_bytes!("../icons/32x32.png")
+    include_bytes!("../../apps/desktop/icons/32x32.png")
 }
 
 pub fn mark_exiting() {
