@@ -55,13 +55,13 @@ export const ImageViewer: React.FC<ImageViewerProps> = ({
     <Dialog open onClose={onClose} className="relative z-[1000]">
       <div className="fixed inset-0 bg-black/80 backdrop-blur-sm" aria-hidden="true" />
       <div className="fixed inset-0">
-        <Dialog.Panel className="relative h-full w-full overflow-hidden">
+        <Dialog.Panel data-image-viewer-panel className="relative h-full w-full overflow-hidden">
           <Dialog.Title className="sr-only">{t('imageViewer.fullScreenAlt')}</Dialog.Title>
           <BrutalIconButton
             variant="ghost"
             onClick={onClose}
             label={t('imageViewer.close')}
-            className={`absolute right-4 top-4 z-10 ${viewerButtonClass}`}
+            className={`absolute right-4 top-[calc(1rem_+_env(titlebar-area-height,0px))] z-10 ${viewerButtonClass}`}
           >
             <XMarkIcon className="h-5 w-5" strokeWidth={1.5} />
           </BrutalIconButton>

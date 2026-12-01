@@ -3427,6 +3427,11 @@ export const zhCN = {
     clickToView: '点击查看 {path}（按住 Shift 点击全屏）',
   },
   imageViewer: {
+    menu: '图片操作',
+    open: '打开大图',
+    copy: '复制图片',
+    save: '图片另存为…',
+    actionFailed: '图片操作失败，请重试。',
     previous: '上一张',
     next: '下一张',
     close: '关闭',

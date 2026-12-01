@@ -61,7 +61,7 @@ const WINDOWS_TITLE_BAR_HEIGHT = 45;
 const NATIVE_WINDOWS_CONTROLS_FLAG = '--suzent-native-windows-controls';
 const CSP = [
   "default-src 'self'",
-  "connect-src 'self' http://localhost:* ws://localhost:* http://127.0.0.1:* ws://127.0.0.1:*",
+  "connect-src 'self' blob: data: http://localhost:* ws://localhost:* http://127.0.0.1:* ws://127.0.0.1:*",
   "img-src 'self' data: blob: http://localhost:* http://127.0.0.1:*",
   "frame-src 'self' http://localhost:* http://127.0.0.1:*",
   "media-src 'self' blob: http://localhost:* http://127.0.0.1:*",
