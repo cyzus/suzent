@@ -702,7 +702,7 @@ if (!app.requestSingleInstanceLock()) {
   app.setAppUserModelId(APP_ID);
 
   app.whenReady().then(() => {
-    if (!app.isPackaged) app.dock?.setIcon(iconPath('icon.png'));
+    if (!app.isPackaged) app.dock?.setIcon(iconPath('icon-macos.png'));
     serveFrontend();
     mainWindow = createWindow();
     embedded = new EmbeddedPages(mainWindow);
