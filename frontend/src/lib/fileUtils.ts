@@ -106,7 +106,47 @@ export function isBinaryServedFile(filename: string): boolean {
 /**
  * Get programming language for syntax highlighting
  */
-export function getLanguageForFile(filename: string): string {
-  const ext = getFileExtension(filename);
-  return isCodeFile(filename) ? ext : 'text';
-}
+export const getLanguageForFile = (filePath: string): string => {
+  const ext = filePath.split('.').pop()?.toLowerCase();
+  switch (ext) {
+    case 'py':
+      return 'python';
+    case 'ts':
+    case 'tsx':
+      return 'typescript';
+    case 'js':
+    case 'jsx':
+      return 'javascript';
+    case 'htm':
+    case 'html':
+      return 'html';
+    case 'css':
+      return 'css';
+    case 'json':
+      return 'json';
+    case 'md':
+      return 'markdown';
+    case 'sh':
+    case 'bash':
+      return 'shell';
+    case 'yml':
+    case 'yaml':
+      return 'yaml';
+    case 'toml':
+      return 'toml';
+    case 'sql':
+      return 'sql';
+    case 'rs':
+      return 'rust';
+    case 'go':
+      return 'go';
+    case 'c':
+      return 'c';
+    case 'xml':
+      return 'xml';
+    case 'cpp':
+      return 'cpp';
+    default:
+      return 'plaintext';
+  }
+};

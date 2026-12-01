@@ -1,11 +1,21 @@
+import { ChatStatusMark } from './ChatStatusMark';
+import {
+  buildChatDisplayGroups,
+  clearChatUnread,
+  collectCollapsedProjectRows,
+  pickHigherChatStatus,
+  sortProjectsByName,
+  useChatsNeedingInput,
+  type ActiveChatStatus,
+} from '../lib/sidebarChatStatus';
+import { subscribeToBusPayloads, useEventBus } from '../hooks/useEventBus';
+import { useChatStates } from '../hooks/useChatStates';
 import { resourcePaths } from '../lib/resourceAPI.generated';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChatBubbleLeftRightIcon,
   CheckIcon,
-  CommandLineIcon,
   MagnifyingGlassIcon,
-  XMarkIcon,
   ChevronRightIcon,
   CircleStackIcon,
   EllipsisVerticalIcon,
@@ -19,8 +29,7 @@ import {
 } from '@heroicons/react/24/outline';
 import { useChatStore } from '../hooks/useChatStore';
 import { useProjects } from '../hooks/useProjects';
-import { useEventBus } from '../hooks/useEventBus';
-import type { ChatKindCounts, ChatSummary, Project } from '../types/api';
+import type { ChatKindCounts, ChatSummary, DiscoveredExternalSession, Project } from '../types/api';
 import { RobotAvatar } from './chat/RobotAvatar';
 import { FocalAgentCardView } from './FocalAgentCard';
 import { RegentQueue } from './sidebar/RegentQueue';
@@ -28,7 +37,16 @@ import { refreshFocalStatus, useFocalStatus } from '../hooks/useFocalStatus';
 import { FOCAL_CHAT_ID } from '../lib/focalAgent';
 import { markOpenedFromRegent, openBesideRegent } from '../lib/regentReturn';
 import { useI18n } from '../i18n';
-import { getApiBase, markChatRead, fetchMailboxUnread, MAILBOX_UNREAD_EVENT } from '../lib/api';
+import {
+  getApiBase,
+  markChatRead,
+  fetchMailboxUnread,
+  MAILBOX_UNREAD_EVENT,
+  discoverAcpSessions,
+  adoptAcpSession,
+} from '../lib/api';
+import { AcpAgentIcon } from './AcpAgentIcon';
+import { formatAcpAgentName } from './chat/AssistantMessage';
 import { detectDesktopPlatform } from '../lib/titleBarPlatform';
 import {
   applySelection,
@@ -54,29 +72,11 @@ const PROJECT_PREFETCH_LIMIT = 30;
 const ORGANIZATION_STORAGE_KEY = 'suzent-chat-organization';
 const EMPTY_SELECTION: SelectionState = { selected: new Set(), anchor: null };
 type ChatKind = 'you' | 'subagent' | 'scheduled';
-type ChatOrganization = 'projects' | 'list';
+type ChatOrganization = 'projects' | 'agents' | 'list';
 
 const MoreActionsIcon = (): React.ReactElement => (
   <EllipsisVerticalIcon className="h-4 w-4 stroke-[2.5]" />
 );
-
-/**
- * A chat's status: unread is carried by bold text, so the only
- * mark is a blue square while something runs. What waits on the user lives on
- * Regent's board, not in the sidebar.
- */
-function RunningMark({ running }: { running?: boolean }): React.ReactElement | null {
-  const { t } = useI18n();
-  if (!running) return null;
-  return (
-    <span
-      className="h-2 w-2 flex-shrink-0 bg-brutal-blue animate-pulse"
-      role="img"
-      aria-label={t('chatList.labels.running')}
-      title={t('chatList.labels.running')}
-    />
-  );
-}
 
 function SidebarRowSkeleton({ compact = false }: { compact?: boolean }): React.ReactElement {
   return (
@@ -103,6 +103,7 @@ interface ChatListProps {
   onOpenAutomation?: () => void;
   /** The main area's current view, so its sidebar entry reads as selected. */
   activeView?: string;
+  chatVisible?: boolean;
   onOpenView?: (view: Exclude<SidebarView, 'chat'>) => void;
   /** Search opens from the row under Regent, or its keyboard shortcut. */
   searchOpen?: boolean;
@@ -151,6 +152,7 @@ export const ChatList: React.FC<ChatListProps> = ({
   onOpenChat,
   onOpenAutomation,
   activeView,
+  chatVisible = activeView === undefined || activeView === 'chat',
   onOpenView,
   searchOpen = false,
   onSearchOpenChange,
@@ -160,6 +162,7 @@ export const ChatList: React.FC<ChatListProps> = ({
     pinnedChats,
     archivedCount,
     chatTotal,
+    chatKindTotals,
     loadingChats,
     loadingMoreChats,
     refreshingChats,
@@ -179,15 +182,13 @@ export const ChatList: React.FC<ChatListProps> = ({
   // last fetched, so a run that starts or ends afterwards leaves a stale badge
   // in the sidebar. The event bus carries the same signal live, so prefer it
   // once its snapshot has landed and fall back to the fetched flag until then.
-  const { activeStreams, snapshotReady } = useEventBus();
-  const isChatRunning = useCallback(
-    (chatId: string, fetched?: boolean): boolean =>
-      snapshotReady ? activeStreams.has(chatId) : !!fetched,
-    [activeStreams, snapshotReady]
-  );
+  const { activeStreams, isChatRunning } = useEventBus();
+  const { states: chatStates } = useChatStates();
+  const chatsNeedingInput = useChatsNeedingInput();
 
   const {
     projects,
+    currentProjectId,
     setCurrentProjectId,
     createProject,
     renameProject,
@@ -197,20 +198,9 @@ export const ChatList: React.FC<ChatListProps> = ({
     moveAllChats,
     refresh: refreshProjects,
   } = useProjects();
-  // The fetched order goes stale as soon as a chat updates, so fold in the
-  // live chat timestamps to keep the most recently active project on top.
-  const sortedProjects = useMemo(() => {
-    const activity = new Map<string, number>();
-    for (const project of projects) {
-      activity.set(project.id, Date.parse(project.lastActivityAt ?? project.createdAt) || 0);
-    }
-    for (const chat of chats) {
-      if (!chat.projectId || !activity.has(chat.projectId)) continue;
-      const updated = Date.parse(chat.updatedAt) || 0;
-      if (updated > activity.get(chat.projectId)!) activity.set(chat.projectId, updated);
-    }
-    return [...projects].sort((a, b) => activity.get(b.id)! - activity.get(a.id)!);
-  }, [projects, chats]);
+  // Keep project folders in a stable alphabetical order so concurrent streams
+  // and switching between projects never shuffle folder positions under the cursor.
+  const sortedProjects = useMemo(() => sortProjectsByName(projects), [projects]);
 
   const unreadSummaryKey = JSON.stringify(chats.map((chat) => [chat.id, chat.unreadCount ?? 0]));
   useEffect(() => {
@@ -247,11 +237,13 @@ export const ChatList: React.FC<ChatListProps> = ({
   const organizationMenuRef = useRef<HTMLDivElement | null>(null);
   const [organization, setOrganization] = useState<ChatOrganization>(() => {
     try {
-      return localStorage.getItem(ORGANIZATION_STORAGE_KEY) === 'list' ? 'list' : 'projects';
+      const saved = localStorage.getItem(ORGANIZATION_STORAGE_KEY);
+      return saved === 'list' || saved === 'agents' ? saved : 'projects';
     } catch {
       return 'projects';
     }
   });
+  const [expandedAgentId, setExpandedAgentId] = useState<string>('claude-code');
 
   // Dialog state — replaces window.alert / window.confirm so we keep
   // brutalist styling and never get blocked by browser dialog rendering.
@@ -279,19 +271,75 @@ export const ChatList: React.FC<ChatListProps> = ({
   const [loadingArchived, setLoadingArchived] = useState(false);
   // Grows by a page per "load more"; a refetch covers everything already shown.
   const [archivedLimit, setArchivedLimit] = useState(ARCHIVED_PAGE_SIZE);
-  const knownChats = useMemo(
+  // Reopening a project shows its last list at once while a fresh one loads.
+  const projectChatCacheRef = useRef(
+    new Map<string, { chats: ChatSummary[]; totals: ChatKindCounts; hasMore?: boolean }>()
+  );
+  // Outlives the project's chat list, so collapsing or leaving a project keeps open/active rows.
+  const [retainedChats, setRetainedChats] = useState<Map<string, ChatSummary>>(() => new Map());
+  const liveKnownChats = useMemo(
     () =>
       new Map(
         [...archivedChats, ...projectChats, ...pinnedChats, ...chats].map((chat) => [chat.id, chat])
       ),
     [archivedChats, chats, pinnedChats, projectChats]
   );
-  // Outlives the project's chat list, so collapsing the project keeps the open chat's row.
-  const [currentChatSummary, setCurrentChatSummary] = useState<ChatSummary | null>(null);
+  const knownChats = useMemo(() => {
+    const map = new Map(retainedChats);
+    for (const [id, chat] of liveKnownChats) map.set(id, chat);
+    return map;
+  }, [liveKnownChats, retainedChats]);
+  const evictRetainedAndCachedChats = useCallback(
+    (shouldEvict: (chat: ChatSummary) => boolean): void => {
+      for (const page of projectChatCacheRef.current.values()) {
+        if (page.chats.some(shouldEvict)) {
+          page.chats = page.chats.filter((chat) => !shouldEvict(chat));
+        }
+      }
+      setRetainedChats((prev) => {
+        let changed = false;
+        const next = new Map<string, ChatSummary>();
+        for (const [id, chat] of prev) {
+          if (shouldEvict(chat)) changed = true;
+          else next.set(id, chat);
+        }
+        return changed ? next : prev;
+      });
+    },
+    []
+  );
   useEffect(() => {
-    const known = currentChatId ? knownChats.get(currentChatId) : undefined;
-    if (known) setCurrentChatSummary(known);
-  }, [currentChatId, knownChats]);
+    setRetainedChats((prev) => {
+      const lookup = new Map<string, ChatSummary>(prev);
+      for (const page of projectChatCacheRef.current.values()) {
+        for (const chat of page.chats) lookup.set(chat.id, chat);
+      }
+      for (const [id, chat] of liveKnownChats) lookup.set(id, chat);
+
+      const next = new Map<string, ChatSummary>();
+      const keep = (chat: ChatSummary | undefined): void => {
+        if (!chat || chat.archived) return;
+        next.set(chat.id, chat);
+        if (chat.parentChatId) {
+          const parent = lookup.get(chat.parentChatId);
+          if (parent && !parent.archived) next.set(parent.id, parent);
+        }
+      };
+      if (currentChatId) keep(lookup.get(currentChatId));
+      for (const chat of lookup.values()) {
+        if (chatsNeedingInput.has(chat.id) || isChatRunning(chat.id, chat.isRunning)) {
+          keep(chat);
+        }
+      }
+      if (
+        next.size === prev.size &&
+        Array.from(next.entries()).every(([id, chat]) => prev.get(id) === chat)
+      ) {
+        return prev;
+      }
+      return next;
+    });
+  }, [activeStreams, chatsNeedingInput, currentChatId, isChatRunning, liveKnownChats]);
 
   // When a chat opens from outside the sidebar (the task board, a link), open
   // its project and bring its row into view so the list shows where you are.
@@ -416,7 +464,7 @@ export const ChatList: React.FC<ChatListProps> = ({
   const selectOrganization = (next: ChatOrganization): void => {
     setOrganization(next);
     setOrganizationMenuOpen(false);
-    if (next === 'list') setFilterId(ALL_PROJECTS_FILTER);
+    if (next !== 'projects') setFilterId(ALL_PROJECTS_FILTER);
     try {
       localStorage.setItem(ORGANIZATION_STORAGE_KEY, next);
     } catch {
@@ -436,12 +484,27 @@ export const ChatList: React.FC<ChatListProps> = ({
 
   useEffect(() => {
     if (initialProjectSelectedRef.current || projects.length === 0) return;
-    const selectedProjectId = chats.find((chat) => chat.id === currentChatId)?.projectId;
-    if (selectedProjectId && projects.some((project) => project.id === selectedProjectId)) {
-      setFilterId(selectedProjectId);
+    if (organization === 'projects') {
+      const selectedProjectId = chats.find((chat) => chat.id === currentChatId)?.projectId;
+      if (selectedProjectId && projects.some((project) => project.id === selectedProjectId)) {
+        setFilterId(selectedProjectId);
+      }
     }
     initialProjectSelectedRef.current = true;
-  }, [chats, currentChatId, projects]);
+  }, [chats, currentChatId, organization, projects]);
+
+  // When a new-chat draft is explicitly switched to a specific project (e.g. via
+  // GlobalSearchModal), keep the sidebar's project filter aligned with that project.
+  useEffect(() => {
+    if (
+      !currentChatId &&
+      organization === 'projects' &&
+      currentProjectId &&
+      projects.some((project) => project.id === currentProjectId)
+    ) {
+      setFilterId(currentProjectId);
+    }
+  }, [currentChatId, currentProjectId, organization, projects]);
 
   // Whenever the chat list changes (create / delete / move), the server-side
   // project chat counts may be stale. Refresh them so the dropdown shows
@@ -454,21 +517,48 @@ export const ChatList: React.FC<ChatListProps> = ({
   // project filter is active (new chat added, or title/fields updated locally).
   const prevChatsLengthRef = useRef(chats.length);
   useEffect(() => {
-    if (filterId === ALL_PROJECTS_FILTER) return;
-
     const prevLen = prevChatsLengthRef.current;
     prevChatsLengthRef.current = chats.length;
 
     if (chats.length > prevLen) {
-      // A chat was added — prepend it if it belongs to the active project.
       const newest = chats[0];
-      if (!newest || newest.projectId !== filterId) return;
+      if (newest?.projectId) {
+        const cachedPage = projectChatCacheRef.current.get(newest.projectId);
+        if (cachedPage && !cachedPage.chats.some((c) => c.id === newest.id)) {
+          cachedPage.chats = [newest, ...cachedPage.chats];
+          cachedPage.totals = {
+            ...cachedPage.totals,
+            all: cachedPage.totals.all + 1,
+            you: cachedPage.totals.you + 1,
+          };
+        }
+      }
+      if (filterId === ALL_PROJECTS_FILTER || !newest || newest.projectId !== filterId) return;
       setProjectChats((prev) => {
         if (prev.some((c) => c.id === newest.id)) return prev;
         return [newest, ...prev];
       });
       setProjectChatKindTotals((prev) => ({ ...prev, all: prev.all + 1, you: prev.you + 1 }));
     } else {
+      for (const page of projectChatCacheRef.current.values()) {
+        let pageChanged = false;
+        const nextPageChats = page.chats.map((pc) => {
+          const updated = chats.find((c) => c.id === pc.id);
+          if (
+            updated &&
+            (updated.title !== pc.title ||
+              updated.updatedAt !== pc.updatedAt ||
+              updated.unreadCount !== pc.unreadCount ||
+              updated.isRunning !== pc.isRunning)
+          ) {
+            pageChanged = true;
+            return { ...pc, ...updated };
+          }
+          return pc;
+        });
+        if (pageChanged) page.chats = nextPageChats;
+      }
+      if (filterId === ALL_PROJECTS_FILTER) return;
       // No length change — propagate live summary fields such as title, unread,
       // and running state to the project-scoped list.
       setProjectChats((prev) => {
@@ -496,9 +586,7 @@ export const ChatList: React.FC<ChatListProps> = ({
     (chatId: string) => {
       const chat = chatsRef.current.find((c) => c.id === chatId);
       if (chat) chat.unreadCount = 0;
-      setProjectChats((prev) =>
-        prev.map((item) => (item.id === chatId ? { ...item, unreadCount: 0 } : item))
-      );
+      setProjectChats((prev) => clearChatUnread(prev, chatId));
       void markChatRead(chatId).then(() => {
         void refreshProjects();
         if (chatId === FOCAL_CHAT_ID) void refreshFocalStatus();
@@ -507,8 +595,9 @@ export const ChatList: React.FC<ChatListProps> = ({
     [refreshProjects]
   );
 
+  const visibleChatId = chatVisible ? currentChatId : null;
   const isUnread = (chat: ChatSummary) => {
-    if (chat.id === currentChatId) return false;
+    if (chat.id === visibleChatId) return false;
     return (chat.unreadCount ?? 0) > 0;
   };
 
@@ -517,29 +606,146 @@ export const ChatList: React.FC<ChatListProps> = ({
     return chat.unreadCount ?? 0;
   };
 
+  const visibleUnread = visibleChatId ? (knownChats.get(visibleChatId)?.unreadCount ?? 0) : 0;
+  const projectUnreadCount = visibleChatId
+    ? projects.reduce(
+        (max, project) => Math.max(max, project.unreadChatCounts?.[visibleChatId] ?? 0),
+        0
+      )
+    : 0;
   useEffect(() => {
-    if (currentChatId) markRead(currentChatId);
-  }, [currentChatId, chats, markRead]);
+    if (
+      visibleChatId &&
+      visibleChatId !== FOCAL_CHAT_ID &&
+      (visibleUnread > 0 || projectUnreadCount > 0)
+    ) {
+      markRead(visibleChatId);
+    }
+  }, [markRead, projectUnreadCount, visibleChatId, visibleUnread]);
 
   // A turn counts as unread when post-processing saves it, after the reply has
   // streamed in. Regent is not in `chats`, so the refresh that re-marks an open
   // chat read never reaches it; watch its own count while its chat is on screen.
   const focalUnread = focalStatus?.unread ?? 0;
   useEffect(() => {
-    if (regentOpen && focalUnread > 0) markRead(FOCAL_CHAT_ID);
-  }, [regentOpen, focalUnread, markRead]);
+    if (visibleChatId === FOCAL_CHAT_ID && focalUnread > 0) markRead(FOCAL_CHAT_ID);
+  }, [visibleChatId, focalUnread, markRead]);
 
   useEffect(() => {
     setLocalSearchQuery(searchQuery);
   }, []);
 
+  const [externalSearchSessions, setExternalSearchSessions] = useState<DiscoveredExternalSession[]>(
+    []
+  );
+  const [allExternalSessions, setAllExternalSessions] = useState<DiscoveredExternalSession[]>([]);
+  const [adoptingExternalIds, setAdoptingExternalIds] = useState<ReadonlySet<string>>(
+    () => new Set()
+  );
+  const [unassignedCliOpen, setUnassignedCliOpen] = useState(false);
+
+  const refreshExternalSessions = useCallback(() => {
+    discoverAcpSessions({ limit: 50 })
+      .then((res) => setAllExternalSessions(res.sessions))
+      .catch(() => {});
+  }, []);
+
   useEffect(() => {
+    refreshExternalSessions();
+  }, [refreshExternalSessions, chats.length]);
+
+  const normalizeCwd = (p?: string | null): string =>
+    (p || '').trim().replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+
+  const { externalByProject, unassignedExternalSessions } = useMemo(() => {
+    const byProj = new Map<string, DiscoveredExternalSession[]>();
+    const unassigned: DiscoveredExternalSession[] = [];
+    const projDirs = projects
+      .map((p) => ({ id: p.id, dir: normalizeCwd(p.workingDirectory) }))
+      .filter((p) => Boolean(p.dir))
+      // Match the most specific (longest) project directory first
+      .sort((a, b) => b.dir.length - a.dir.length);
+
+    for (const ext of allExternalSessions) {
+      const extDir = normalizeCwd(ext.cwd);
+      let matchedProjectId: string | null = null;
+      if (extDir) {
+        for (const p of projDirs) {
+          if (extDir === p.dir || extDir.startsWith(`${p.dir}/`)) {
+            matchedProjectId = p.id;
+            break;
+          }
+        }
+      }
+      if (matchedProjectId) {
+        const list = byProj.get(matchedProjectId) ?? [];
+        list.push(ext);
+        byProj.set(matchedProjectId, list);
+      } else {
+        unassigned.push(ext);
+      }
+    }
+    return { externalByProject: byProj, unassignedExternalSessions: unassigned };
+  }, [allExternalSessions, projects]);
+
+  useEffect(() => {
+    const q = localSearchQuery.trim();
     const timeout = setTimeout(() => {
       setSearchQuery(localSearchQuery);
       refreshChatList(localSearchQuery, true);
+      if (q) {
+        discoverAcpSessions({ query: q })
+          .then((res) => setExternalSearchSessions(res.sessions.slice(0, 8)))
+          .catch(() => setExternalSearchSessions([]));
+      } else {
+        setExternalSearchSessions([]);
+      }
     }, 300);
     return () => clearTimeout(timeout);
   }, [localSearchQuery]);
+
+  const adoptingExternalRef = useRef(new Set<string>());
+  // Only the most recent click navigates, so a slow agent finishing late never
+  // yanks the user away from a session they opened after it.
+  const latestAdoptRef = useRef<string | null>(null);
+
+  const handleAdoptFromSearch = useCallback(
+    async (item: DiscoveredExternalSession, targetProjectId?: string | null) => {
+      if (adoptingExternalRef.current.has(item.session_id)) return;
+      adoptingExternalRef.current.add(item.session_id);
+      latestAdoptRef.current = item.session_id;
+      setAdoptingExternalIds(new Set(adoptingExternalRef.current));
+      try {
+        const res = await adoptAcpSession({
+          agentId: item.agent_id,
+          sessionId: item.session_id,
+          projectId: targetProjectId || undefined,
+          cwd: item.cwd,
+          title: item.title,
+          updatedAt: item.updated_at,
+          mtime: item.mtime,
+        });
+        setExternalSearchSessions((prev) => prev.filter((s) => s.session_id !== item.session_id));
+        setAllExternalSessions((prev) => prev.filter((s) => s.session_id !== item.session_id));
+        void refreshChatList(localSearchQuery, true);
+        if (targetProjectId) void fetchProjectChats(targetProjectId);
+        if (latestAdoptRef.current !== item.session_id) return;
+        if (switchToView) switchToView('chat');
+        onOpenChat?.();
+        await loadChat(res.chat_id, { force: true });
+      } catch (error) {
+        setDialog({
+          title: t('newChat.acp.resumeFailed'),
+          message: (error as Error).message || t('newChat.acp.resumeFailed'),
+          actions: [{ label: t('common.close') }],
+        });
+      } finally {
+        adoptingExternalRef.current.delete(item.session_id);
+        setAdoptingExternalIds(new Set(adoptingExternalRef.current));
+      }
+    },
+    [localSearchQuery, loadChat, onOpenChat, refreshChatList, switchToView, t]
+  );
 
   useEffect(() => {
     let timeout: NodeJS.Timeout | null = null;
@@ -553,31 +759,59 @@ export const ChatList: React.FC<ChatListProps> = ({
     };
   }, [refreshingChats]);
 
-  // Reopening a project shows its last list at once while a fresh one loads.
-  const projectChatCacheRef = useRef(
-    new Map<string, { chats: ChatSummary[]; totals: ChatKindCounts }>()
-  );
   const projectChatRequestRef = useRef<string | null>(null);
+  useEffect(
+    () =>
+      subscribeToBusPayloads((event) => {
+        if (event.event !== 'chat_title_updated' || typeof event.title !== 'string') return;
+        const rename = (rows: ChatSummary[]): ChatSummary[] =>
+          rows.some((row) => row.id === event.chat_id && row.title !== event.title)
+            ? rows.map((row) => (row.id === event.chat_id ? { ...row, title: event.title } : row))
+            : rows;
+        setProjectChats(rename);
+        setArchivedChats(rename);
+        setRetainedChats((prev) => {
+          const existing = prev.get(event.chat_id);
+          if (!existing || existing.title === event.title) return prev;
+          const next = new Map(prev);
+          next.set(event.chat_id, { ...existing, title: event.title });
+          return next;
+        });
+        for (const page of projectChatCacheRef.current.values()) {
+          page.chats = rename(page.chats);
+        }
+      }),
+    []
+  );
+  const projectChatOffsetRef = useRef(0);
+  const [projectHasMore, setProjectHasMore] = useState(false);
   // Which project projectChats holds; until it matches the open one, that project is still loading.
   const [projectChatsFor, setProjectChatsFor] = useState<string | null>(null);
   const fetchProjectChats = useCallback(
-    async (projectId: string, options?: { offset?: number; append?: boolean }) => {
+    async (
+      projectId: string,
+      options?: { offset?: number; append?: boolean; keepWindow?: boolean }
+    ) => {
       const offset = options?.offset ?? 0;
       const append = !!options?.append;
+      const keepWindow = !!options?.keepWindow;
+      const pageLimit = keepWindow ? Math.max(50, projectChatOffsetRef.current + 50) : 50;
       if (append) setLoadingMoreProjectChats(true);
-      else {
+      else if (!keepWindow) {
         projectChatRequestRef.current = projectId;
         const cached = projectChatCacheRef.current.get(projectId);
         setLoadingProjectChats(!cached);
         setProjectChatsFor(cached ? projectId : null);
         setProjectChats(cached?.chats ?? []);
         setProjectChatKindTotals(cached?.totals ?? { you: 0, scheduled: 0, all: 0 });
+        setProjectHasMore(cached?.hasMore ?? false);
+        projectChatOffsetRef.current = 0;
         setProjectChatOffset(0);
       }
 
       try {
         const params = new URLSearchParams({
-          limit: '50',
+          limit: String(pageLimit),
           offset: String(offset),
           project_id: projectId,
         });
@@ -590,14 +824,28 @@ export const ChatList: React.FC<ChatListProps> = ({
         if (projectChatRequestRef.current !== projectId) return;
         const nextChats: ChatSummary[] = data.chats || [];
         const totals: ChatKindCounts = data.kindCounts ?? {
-          you: nextChats.filter((chat) => (chat.platform || '').toLowerCase() !== 'cron').length,
+          you: nextChats.filter(
+            (chat) => !['cron', 'subagent'].includes((chat.platform || '').toLowerCase())
+          ).length,
           scheduled: nextChats.filter((chat) => (chat.platform || '').toLowerCase() === 'cron')
             .length,
           all: data.total ?? nextChats.length,
         };
-        if (!append) projectChatCacheRef.current.set(projectId, { chats: nextChats, totals });
+        const rawTotal = data.total ?? totals.all;
+        const more = nextChats.length === pageLimit && offset + nextChats.length < rawTotal;
+        if (!append) {
+          projectChatCacheRef.current.set(projectId, {
+            chats: nextChats,
+            totals,
+            hasMore: more,
+          });
+        }
         setProjectChatKindTotals(totals);
-        setProjectChatOffset(offset);
+        setProjectHasMore(more);
+        if (!keepWindow) {
+          projectChatOffsetRef.current = offset;
+          setProjectChatOffset(offset);
+        }
         setProjectChatsFor(projectId);
         setProjectChats((prev) => {
           if (!append) return nextChats;
@@ -607,10 +855,12 @@ export const ChatList: React.FC<ChatListProps> = ({
         });
       } catch (error) {
         console.error('Error fetching project chats:', error);
-        if (!append && projectChatRequestRef.current === projectId) {
+        if (!append && !keepWindow && projectChatRequestRef.current === projectId) {
           setProjectChatsFor(projectId);
           setProjectChats([]);
           setProjectChatKindTotals({ you: 0, scheduled: 0, all: 0 });
+          setProjectHasMore(false);
+          projectChatOffsetRef.current = 0;
           setProjectChatOffset(0);
         }
       } finally {
@@ -663,11 +913,20 @@ export const ChatList: React.FC<ChatListProps> = ({
       setProjectChatsFor(null);
       setProjectChats([]);
       setProjectChatKindTotals({ you: 0, scheduled: 0, all: 0 });
+      setProjectHasMore(false);
+      projectChatOffsetRef.current = 0;
       setProjectChatOffset(0);
       return;
     }
     void fetchProjectChats(filterId);
-  }, [filterId, fetchProjectChats, chatTotal]);
+  }, [filterId, fetchProjectChats]);
+
+  useEffect(() => {
+    if (filterId === ALL_PROJECTS_FILTER) return;
+    if (projectChatRequestRef.current === filterId) {
+      void fetchProjectChats(filterId, { keepWindow: true });
+    }
+  }, [chatTotal, filterId, fetchProjectChats]);
 
   const fetchArchivedChats = useCallback(async () => {
     setLoadingArchived(true);
@@ -736,61 +995,125 @@ export const ChatList: React.FC<ChatListProps> = ({
     });
   };
 
-  const visibleChats = useMemo(() => {
-    const source = filteredChats;
-
-    const childIds = new Set<string>();
-    for (const chat of source) {
-      if (getChatKind(chat) === 'subagent' && chat.parentChatId) {
-        childIds.add(chat.id);
+  const previousRunningTimes = useRef(new Map<string, number>());
+  const runningTimes = useMemo(() => {
+    const times = new Map<string, number>();
+    for (const chat of filteredChats) {
+      if (isChatRunning(chat.id, chat.isRunning)) {
+        times.set(
+          chat.id,
+          previousRunningTimes.current.get(chat.id) ?? (Date.parse(chat.updatedAt) || 0)
+        );
       }
     }
-
-    const arranged: ChatSummary[] = [];
-    for (const chat of source) {
-      if (childIds.has(chat.id)) continue;
-      arranged.push(chat);
-      const childChats = subagentsByParent.get(chat.id);
-      if (childChats && expandedSubagentParents.has(chat.id)) {
-        arranged.push(...childChats);
-      }
-    }
-
-    for (const chat of source) {
-      if (childIds.has(chat.id) && !arranged.some((item) => item.id === chat.id)) {
-        const parentId = chat.parentChatId;
-        const parentInSource = parentId ? source.some((p) => p.id === parentId) : false;
-        if (!parentInSource) {
-          arranged.push(chat);
-        }
-      }
-    }
-    return arranged;
-  }, [expandedSubagentParents, filteredChats, subagentsByParent]);
-
-  // The open chat's row, shown under its project while that project is collapsed.
-  const keptChat =
-    currentChatSummary &&
-    currentChatSummary.id === currentChatId &&
-    currentChatSummary.projectId &&
-    currentChatSummary.projectId !== filterId &&
-    getChatKind(currentChatSummary) !== 'scheduled'
-      ? currentChatSummary
-      : null;
-
-  // The kept chat's subagents stay reachable through its own expand toggle.
-  const keptRows = useMemo(
+    return times;
+  }, [filteredChats, activeStreams, isChatRunning]);
+  React.useLayoutEffect(() => {
+    previousRunningTimes.current = runningTimes;
+  }, [runningTimes]);
+  const chatDisplayGroups = useMemo(
     () =>
-      keptChat
-        ? [
-            keptChat,
-            ...(expandedSubagentParents.has(keptChat.id)
-              ? (subagentsByParent.get(keptChat.id) ?? [])
-              : []),
-          ]
-        : [],
-    [expandedSubagentParents, keptChat, subagentsByParent]
+      buildChatDisplayGroups(
+        filteredChats,
+        subagentsByParent,
+        expandedSubagentParents,
+        runningTimes
+      ),
+    [expandedSubagentParents, filteredChats, subagentsByParent, runningTimes]
   );
+
+  const visibleChats = useMemo(
+    () => chatDisplayGroups.flatMap((group) => group.rows),
+    [chatDisplayGroups]
+  );
+
+  // Collapsed projects keep only the selected chat row and roll other active chats onto the header.
+  const {
+    byId: allKnownChats,
+    subagentsByParent: knownSubagentsByParent,
+    keptRowsByProject,
+    projectStatuses,
+  } = useMemo(
+    () =>
+      collectCollapsedProjectRows({
+        knownChats: knownChats.values(),
+        trackedChats: chatStates?.chats ?? [],
+        openProjectId: filterId,
+        currentChatId,
+        expandedSubagentParents,
+        getChatStatus: (chat) =>
+          chatsNeedingInput.get(chat.id) ??
+          (isChatRunning(chat.id, chat.isRunning) ? 'running' : null),
+      }),
+    [
+      chatStates?.chats,
+      chatsNeedingInput,
+      currentChatId,
+      expandedSubagentParents,
+      filterId,
+      isChatRunning,
+      knownChats,
+    ]
+  );
+
+  const agentBuckets = useMemo(() => {
+    const presentIds = new Set(filteredChats.map((chat) => chat.id));
+    const topLevelNonScheduled = filteredChats.filter(
+      (chat) =>
+        getChatKind(chat) !== 'scheduled' &&
+        !(
+          getChatKind(chat) === 'subagent' &&
+          chat.parentChatId &&
+          presentIds.has(chat.parentChatId)
+        )
+    );
+    const normalizeAgentBucket = (id?: string | null): string => {
+      const raw = (id || '').trim().toLowerCase();
+      if (!raw) return 'suzent';
+      if (raw.startsWith('claude')) return 'claude-code';
+      return raw;
+    };
+    const bucketMap = new Map<
+      string,
+      { chats: ChatSummary[]; external: DiscoveredExternalSession[] }
+    >();
+    const ensureBucket = (id: string) => {
+      let b = bucketMap.get(id);
+      if (!b) {
+        b = { chats: [], external: [] };
+        bucketMap.set(id, b);
+      }
+      return b;
+    };
+    ensureBucket('suzent');
+    ensureBucket('claude-code');
+    ensureBucket('codex');
+    for (const c of topLevelNonScheduled) {
+      ensureBucket(normalizeAgentBucket(c.acpAgentId)).chats.push(c);
+    }
+    for (const ext of allExternalSessions) {
+      ensureBucket(normalizeAgentBucket(ext.agent_id)).external.push(ext);
+    }
+    return Array.from(bucketMap.entries())
+      .filter(([, b]) => b.chats.length > 0 || b.external.length > 0)
+      .map(([agentKey, bucket]) => ({
+        agentKey,
+        chats: bucket.chats,
+        external: bucket.external,
+        groups: buildChatDisplayGroups(
+          bucket.chats,
+          subagentsByParent,
+          expandedSubagentParents,
+          runningTimes
+        ),
+      }));
+  }, [
+    allExternalSessions,
+    expandedSubagentParents,
+    filteredChats,
+    subagentsByParent,
+    runningTimes,
+  ]);
 
   // Range selection follows the order rows appear on screen.
   const selectableOrder = useMemo(() => {
@@ -799,22 +1122,39 @@ export const ChatList: React.FC<ChatListProps> = ({
     const listed =
       organization === 'list'
         ? openRows
-        : sortedProjects.flatMap((project) =>
-            project.id === filterId ? openRows : keptChat?.projectId === project.id ? keptRows : []
-          );
+        : organization === 'agents'
+          ? agentBuckets.flatMap((bucket) =>
+              bucket.agentKey === expandedAgentId
+                ? bucket.groups.flatMap((group) => group.rows)
+                : bucket.groups
+                    .filter(
+                      (group) =>
+                        group.rows.some((row) => row.id === currentChatId) ||
+                        (subagentsByParent.get(group.lead.id) ?? []).some(
+                          (sub) => sub.id === currentChatId
+                        )
+                    )
+                    .flatMap((group) => group.rows)
+            )
+          : sortedProjects.flatMap((project) =>
+              project.id === filterId ? openRows : (keptRowsByProject.get(project.id) ?? [])
+            );
     const archived = archivedOpen ? archivedChats : [];
     return [...new Set([...pinnedChats, ...listed, ...archived].map((chat) => chat.id))];
   }, [
+    agentBuckets,
     archivedChats,
     archivedOpen,
     chats,
+    currentChatId,
+    expandedAgentId,
     filterId,
-    keptChat,
-    keptRows,
+    keptRowsByProject,
     localSearchQuery,
     organization,
     pinnedChats,
     sortedProjects,
+    subagentsByParent,
     visibleChats,
   ]);
 
@@ -836,7 +1176,7 @@ export const ChatList: React.FC<ChatListProps> = ({
     projectChatsRef.current.find((c) => c.id === chatId) ??
     pinnedChats.find((c) => c.id === chatId) ??
     archivedChats.find((c) => c.id === chatId) ??
-    (keptChat?.id === chatId ? keptChat : undefined);
+    allKnownChats.get(chatId);
 
   const clearSelection = (): void => {
     setSelection(EMPTY_SELECTION);
@@ -873,7 +1213,9 @@ export const ChatList: React.FC<ChatListProps> = ({
     const ids = [...selection.selected];
     if (ids.length === 0) return;
     const idSet = new Set(ids);
-    const hasSubagents = ids.some((id) => (subagentsByParent.get(id)?.length ?? 0) > 0);
+    const hasSubagents = ids.some(
+      (id) => ((subagentsByParent.get(id) ?? knownSubagentsByParent.get(id))?.length ?? 0) > 0
+    );
     const doDelete = async (cascade: boolean) => {
       // A cascading delete already removes selected sub-agents along with their parent.
       const targets = cascade
@@ -883,11 +1225,10 @@ export const ChatList: React.FC<ChatListProps> = ({
           })
         : ids;
       clearSelection();
-      setProjectChats((prev) =>
-        prev.filter(
-          (c) => !idSet.has(c.id) && !(cascade && c.parentChatId && idSet.has(c.parentChatId))
-        )
-      );
+      const shouldDrop = (c: ChatSummary): boolean =>
+        idSet.has(c.id) || Boolean(cascade && c.parentChatId && idSet.has(c.parentChatId));
+      setProjectChats((prev) => prev.filter((c) => !shouldDrop(c)));
+      evictRetainedAndCachedChats(shouldDrop);
       for (const id of targets) {
         try {
           await deleteChat(id, { cascade });
@@ -930,13 +1271,15 @@ export const ChatList: React.FC<ChatListProps> = ({
   const handleBulkMove = async (projectId: string): Promise<void> => {
     const ids = [...selection.selected];
     clearSelection();
-    let moved = 0;
+    const movedIds = new Set<string>();
     for (const id of ids) {
       const chat = findChatSummary(id);
       if (!chat || chat.projectId === projectId) continue;
-      if (await moveChat(id, projectId, chat.projectId)) moved += 1;
+      if (await moveChat(id, projectId, chat.projectId)) movedIds.add(id);
     }
-    if (moved === 0) return;
+    if (movedIds.size === 0) return;
+    evictRetainedAndCachedChats((chat) => movedIds.has(chat.id));
+    projectChatCacheRef.current.delete(projectId);
     await Promise.all([
       refreshChatList(undefined, true),
       refreshProjects(),
@@ -992,12 +1335,13 @@ export const ChatList: React.FC<ChatListProps> = ({
   });
 
   const handleRequestDelete = (chatId: string) => {
-    const hasSubagents = (subagentsByParent.get(chatId)?.length ?? 0) > 0;
+    const hasSubagents =
+      ((subagentsByParent.get(chatId) ?? knownSubagentsByParent.get(chatId))?.length ?? 0) > 0;
     const doDelete = async (cascade: boolean) => {
-      setProjectChats((prev) => {
-        const filtered = prev.filter((c) => c.id !== chatId);
-        return cascade ? filtered.filter((c) => c.parentChatId !== chatId) : filtered;
-      });
+      const shouldDrop = (c: ChatSummary): boolean =>
+        c.id === chatId || Boolean(cascade && c.parentChatId === chatId);
+      setProjectChats((prev) => prev.filter((c) => !shouldDrop(c)));
+      evictRetainedAndCachedChats(shouldDrop);
       try {
         await deleteChat(chatId, { cascade });
       } catch {
@@ -1089,8 +1433,12 @@ export const ChatList: React.FC<ChatListProps> = ({
   const handleSetArchived = async (chatIds: string[], archived: boolean): Promise<void> => {
     if (chatIds.length === 0) return;
     const ids = new Set(chatIds);
-    if (archived) setProjectChats((prev) => prev.filter((chat) => !ids.has(chat.id)));
-    else setArchivedChats((prev) => prev.filter((chat) => !ids.has(chat.id)));
+    if (archived) {
+      setProjectChats((prev) => prev.filter((chat) => !ids.has(chat.id)));
+      evictRetainedAndCachedChats((chat) => ids.has(chat.id));
+    } else {
+      setArchivedChats((prev) => prev.filter((chat) => !ids.has(chat.id)));
+    }
     const results = await Promise.allSettled(
       chatIds.map(async (chatId) => {
         const response = await fetch(`${getApiBase()}${resourcePaths.chat(chatId)}`, {
@@ -1129,6 +1477,8 @@ export const ChatList: React.FC<ChatListProps> = ({
     if (!chat || chat.projectId === projectId) return;
     const ok = await moveChat(chatId, projectId, chat.projectId);
     if (ok) {
+      evictRetainedAndCachedChats((item) => item.id === chatId);
+      projectChatCacheRef.current.delete(projectId);
       await Promise.all([
         refreshChatList(undefined, true),
         refreshProjects(),
@@ -1163,7 +1513,9 @@ export const ChatList: React.FC<ChatListProps> = ({
     chat: ChatSummary,
     showProject = false,
     nested = false,
-    compact = false
+    compact = false,
+    attachedSubagent = false,
+    isLastSubagent = true
   ) => {
     const unread = unreadMessages(chat);
     const chatKind = getChatKind(chat);
@@ -1173,18 +1525,23 @@ export const ChatList: React.FC<ChatListProps> = ({
         chats.find((item) => item.id === relatedChatId)?.title ??
         chat.forkedFromChatTitle)
       : null;
-    const childSubagents = subagentsByParent.get(chat.id) ?? [];
+    const childSubagents =
+      subagentsByParent.get(chat.id) ?? knownSubagentsByParent.get(chat.id) ?? [];
     const hasCollapsedChildren = childSubagents.length > 0;
     const childrenExpanded = expandedSubagentParents.has(chat.id);
     const isSelected = selection.selected.has(chat.id);
-    const rowSurface = isSelected
-      ? 'bg-blue-50 border-blue-200 dark:bg-blue-950/40 dark:border-blue-900 shadow-[inset_3px_0_0_#2563eb] dark:shadow-[inset_3px_0_0_#60a5fa]'
-      : currentChatId === chat.id
-        ? 'bg-neutral-200/70 dark:bg-zinc-700 border-neutral-300 dark:border-zinc-600'
-        : chat.heartbeatEnabled
-          ? 'bg-yellow-50 border-neutral-200 dark:bg-zinc-800 dark:border-zinc-700 shadow-[inset_4px_0_0_var(--brutal-yellow)] hover:bg-yellow-100/70 dark:hover:bg-zinc-700/80'
-          : chatKind === 'subagent'
-            ? 'bg-neutral-50 border-neutral-200 dark:bg-zinc-800/80 dark:border-zinc-700 hover:bg-neutral-100 dark:hover:bg-zinc-700/80'
+    const rowSurface = attachedSubagent
+      ? isSelected
+        ? 'bg-blue-50 dark:bg-blue-950/40 shadow-[inset_2px_0_0_#2563eb] dark:shadow-[inset_2px_0_0_#60a5fa]'
+        : currentChatId === chat.id
+          ? 'bg-neutral-200/70 dark:bg-zinc-700'
+          : 'hover:bg-neutral-100/80 dark:hover:bg-zinc-700/60'
+      : isSelected
+        ? 'bg-blue-50 border-blue-200 dark:bg-blue-950/40 dark:border-blue-900 shadow-[inset_3px_0_0_#2563eb] dark:shadow-[inset_3px_0_0_#60a5fa]'
+        : currentChatId === chat.id
+          ? 'bg-neutral-200/70 dark:bg-zinc-700 border-neutral-300 dark:border-zinc-600'
+          : chat.heartbeatEnabled
+            ? 'bg-yellow-50 border-neutral-200 dark:bg-zinc-800 dark:border-zinc-700 shadow-[inset_4px_0_0_var(--brutal-yellow)] hover:bg-yellow-100/70 dark:hover:bg-zinc-700/80'
             : chatKind === 'scheduled'
               ? 'border-neutral-200 dark:border-zinc-700 hover:bg-neutral-50 dark:hover:bg-zinc-700/80'
               : isUnread(chat)
@@ -1195,17 +1552,64 @@ export const ChatList: React.FC<ChatListProps> = ({
       (chat as any).acp_agent_name ||
       chat.acpAgentId ||
       (chat as any).acp_agent_id;
-    const metaParts = [
-      showProject ? chat.projectName : null,
-      !nested && chatKind === 'subagent' && parentTitle
-        ? t('chatList.labels.subagentOf', { name: parentTitle })
-        : null,
-    ].filter(Boolean);
+    const metaParts = attachedSubagent
+      ? []
+      : [
+          showProject ? chat.projectName : null,
+          !nested && chatKind === 'subagent' && parentTitle
+            ? t('chatList.labels.subagentOf', { name: parentTitle })
+            : null,
+        ].filter(Boolean);
     const menuOpen = openMenu?.chatId === chat.id;
     const openRowMenu = (e: React.MouseEvent<HTMLButtonElement>): void => {
       e.stopPropagation();
       openChatMenu(chat.id, { rect: e.currentTarget.getBoundingClientRect() });
     };
+    const collapsedChildStatus = !childrenExpanded
+      ? (childSubagents.map((sub) => chatsNeedingInput.get(sub.id)).find(Boolean) ??
+        (childSubagents.some((sub) => isChatRunning(sub.id, sub.isRunning)) ? 'running' : null))
+      : null;
+    const status =
+      chatsNeedingInput.get(chat.id) ??
+      collapsedChildStatus ??
+      (isChatRunning(chat.id, chat.isRunning) ? 'running' : null);
+    const subagentToggle =
+      !compact && !attachedSubagent && hasCollapsedChildren && !localSearchQuery.trim() ? (
+        <button
+          type="button"
+          aria-expanded={childrenExpanded}
+          aria-label={t('chatList.labels.subagentsCount', { count: childSubagents.length })}
+          title={t('chatList.labels.subagentsCount', { count: childSubagents.length })}
+          onClick={(event) => {
+            event.stopPropagation();
+            toggleSubagentParent(chat.id);
+          }}
+          className={`inline-flex shrink-0 items-center gap-0.5 rounded px-1 py-0.5 -my-0.5 text-[10px] font-medium tabular-nums transition-colors ${
+            childrenExpanded
+              ? 'bg-neutral-200/80 text-neutral-700 dark:bg-zinc-600/80 dark:text-neutral-100'
+              : 'text-neutral-400 hover:bg-neutral-200/70 hover:text-neutral-700 dark:text-neutral-500 dark:hover:bg-zinc-700 dark:hover:text-neutral-200'
+          }`}
+        >
+          <svg
+            className="h-2.5 w-2.5 shrink-0 opacity-80"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.75"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M4 3v6a2 2 0 0 0 2 2h6" />
+            <path d="M9.5 8.5 12 11l-2.5 2.5" />
+          </svg>
+          <span>{childSubagents.length}</span>
+          <ChevronRightIcon
+            className={`h-2.5 w-2.5 transition-transform ${childrenExpanded ? 'rotate-90' : ''}`}
+            aria-hidden="true"
+          />
+        </button>
+      ) : null;
     const trailing = (
       <span className="relative flex shrink-0 items-center justify-end gap-1.5 min-w-6">
         <span
@@ -1213,8 +1617,8 @@ export const ChatList: React.FC<ChatListProps> = ({
         >
           {/* A running chat's time is always "now", so the mark takes its place
               rather than pushing it out of line with the rows below. */}
-          {isChatRunning(chat.id, chat.isRunning) ? (
-            <RunningMark running />
+          {status ? (
+            <ChatStatusMark status={status} />
           ) : (
             <span
               className={`text-[10px] font-medium uppercase tabular-nums ${currentChatId === chat.id ? 'text-neutral-600 dark:text-neutral-300' : 'text-neutral-400 dark:text-neutral-500'}`}
@@ -1283,10 +1687,16 @@ export const ChatList: React.FC<ChatListProps> = ({
         </svg>
       </span>
     ) : acpAgent ? (
-      <span title={`ACP · ${acpAgent}`} className="shrink-0 text-neutral-400 dark:text-neutral-500">
-        <CommandLineIcon className="h-3.5 w-3.5" aria-hidden="true" />
+      <span
+        title={`External · ${acpAgent}`}
+        className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center text-neutral-500 dark:text-neutral-400"
+      >
+        <AcpAgentIcon
+          id={chat.acpAgentId || acpAgent}
+          className={attachedSubagent ? 'h-3 w-3 shrink-0' : 'h-3.5 w-3.5 shrink-0'}
+        />
       </span>
-    ) : chat.platform ? (
+    ) : chat.platform && chatKind !== 'subagent' && chatKind !== 'scheduled' ? (
       <span
         title={platformLabel(chat.platform) ?? undefined}
         className="shrink-0 text-neutral-400 dark:text-neutral-500"
@@ -1294,7 +1704,7 @@ export const ChatList: React.FC<ChatListProps> = ({
         <ChatBubbleLeftRightIcon className="h-3.5 w-3.5" aria-hidden="true" />
       </span>
     ) : null;
-    const hangKindIcon = kindIcon !== null && (nested || chatKind === 'subagent');
+    const hangKindIcon = kindIcon !== null && nested && !attachedSubagent;
     const isRenaming = renamingChatId === chat.id;
     const renameInput = (
       <SidebarRenameInput
@@ -1340,38 +1750,18 @@ export const ChatList: React.FC<ChatListProps> = ({
             renameInput
           ) : (
             <h3
-              className={`text-xs leading-snug truncate flex-1 min-w-0 transition-colors ${isUnread(chat) ? 'font-extrabold' : 'font-medium'} ${currentChatId === chat.id ? 'text-brutal-black dark:text-white' : isUnread(chat) ? 'text-neutral-950 dark:text-white' : 'text-neutral-700 dark:text-neutral-200 group-hover:text-brutal-black dark:group-hover:text-white'}`}
+              title={chat.title || t('chatList.untitled')}
+              className={`${attachedSubagent ? 'text-[11px]' : 'text-xs'} leading-snug truncate flex-1 min-w-0 transition-colors ${isUnread(chat) ? 'font-extrabold' : 'font-medium'} ${currentChatId === chat.id ? 'text-brutal-black dark:text-white' : isUnread(chat) ? 'text-neutral-950 dark:text-white' : attachedSubagent ? 'text-neutral-500 dark:text-neutral-400 group-hover:text-brutal-black dark:group-hover:text-white' : 'text-neutral-700 dark:text-neutral-200 group-hover:text-brutal-black dark:group-hover:text-white'}`}
             >
               {chat.title || t('chatList.untitled')}
             </h3>
           )}
+          {!isRenaming && subagentToggle}
           {!isRenaming && trailing}
         </div>
-        {(hasCollapsedChildren || metaParts.length > 0) && (
+        {metaParts.length > 0 && (
           <div className="flex items-center gap-1.5 overflow-hidden text-[10px] text-neutral-500 dark:text-neutral-400">
-            {hasCollapsedChildren && (
-              <button
-                type="button"
-                aria-expanded={childrenExpanded}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  toggleSubagentParent(chat.id);
-                }}
-                className={`inline-flex shrink-0 items-center gap-0.5 transition-colors ${childrenExpanded ? 'text-brutal-black dark:text-white' : 'hover:text-brutal-black dark:hover:text-white'}`}
-              >
-                {t('chatList.labels.subagentsCount', { count: childSubagents.length })}
-                <ChevronRightIcon
-                  className={`h-3 w-3 transition-transform ${childrenExpanded ? 'rotate-90' : ''}`}
-                  aria-hidden="true"
-                />
-              </button>
-            )}
-            {metaParts.length > 0 && (
-              <span className="truncate">
-                {hasCollapsedChildren && '· '}
-                {metaParts.join(' · ')}
-              </span>
-            )}
+            <span className="truncate">{metaParts.join(' · ')}</span>
           </div>
         )}
       </div>
@@ -1410,15 +1800,91 @@ export const ChatList: React.FC<ChatListProps> = ({
             freshPointerPoint(e) ?? { x: rect.left + 16, y: rect.top + rect.height / 2 }
           );
         }}
-        className={`group relative transition-colors ${compact ? 'min-h-9 px-2.5 py-2 rounded-sm' : nested ? 'py-2 rounded-sm border-transparent' : 'py-2 border-b last:border-b-0'}
-          ${compact ? '' : chatKind === 'subagent' ? (nested ? 'pl-10 pr-2' : 'pl-8 pr-3.5') : nested ? 'pl-7 pr-2' : 'px-3.5'}
+        className={`group relative transition-colors ${
+          compact
+            ? 'min-h-9 px-2.5 py-2 rounded-sm'
+            : attachedSubagent
+              ? nested
+                ? 'py-1.5 rounded-sm'
+                : isLastSubagent
+                  ? 'py-1.5 border-b last:border-b-0'
+                  : 'py-1.5'
+              : nested
+                ? 'py-2 rounded-sm border-transparent'
+                : childrenExpanded && hasCollapsedChildren && !localSearchQuery.trim()
+                  ? 'py-2'
+                  : 'py-2 border-b last:border-b-0'
+        }
+          ${compact ? '' : attachedSubagent ? (nested ? 'ml-5 pl-6 pr-2' : 'pl-8 pr-3.5') : nested ? 'pl-7 pr-2' : 'px-3.5'}
           ${renamingChatId === chat.id ? 'cursor-default' : 'cursor-pointer'}
           ${rowSurface} ${locatedChatId === chat.id ? 'chat-row-located' : ''}`}
       >
+        {!compact && attachedSubagent && (
+          <span
+            aria-hidden="true"
+            className={`pointer-events-none absolute ${nested ? 'left-2.5' : 'left-4'} top-0 bottom-0 w-2.5`}
+          >
+            {isLastSubagent ? (
+              <span className="absolute left-0 top-0 h-1/2 w-2 rounded-bl-[2px] border-b border-l border-neutral-300 dark:border-zinc-600" />
+            ) : (
+              <>
+                <span className="absolute left-0 top-0 bottom-0 w-px bg-neutral-300 dark:bg-zinc-600" />
+                <span className="absolute left-0 top-1/2 h-px w-2 bg-neutral-300 dark:bg-zinc-600" />
+              </>
+            )}
+          </span>
+        )}
         {rowContent}
 
         {/* Three-dot menu button — appears on hover; right-click anywhere on the row also opens it */}
       </div>
+    );
+  };
+
+  const renderExternalSessionRow = (
+    ext: DiscoveredExternalSession,
+    targetProjectId?: string | null,
+    nested = true
+  ) => {
+    const busy = adoptingExternalIds.has(ext.session_id);
+    const folder = ext.cwd
+      ? ext.cwd
+          .replace(/[\\/]+$/, '')
+          .split(/[\\/]/)
+          .pop() || ext.cwd
+      : '';
+    return (
+      <button
+        key={`ext:${ext.agent_id}:${ext.session_id}`}
+        type="button"
+        disabled={busy}
+        onClick={() => void handleAdoptFromSearch(ext, targetProjectId)}
+        title={`${formatAcpAgentName(ext.agent_id)} · ${ext.title}${ext.cwd ? `\n${ext.cwd}` : ''}`}
+        className={`group relative w-full text-left transition-colors hover:bg-neutral-100 dark:hover:bg-zinc-700/80 disabled:opacity-50 ${
+          nested
+            ? 'pl-7 pr-2 py-2 rounded-sm border-transparent'
+            : 'px-3.5 py-2 border-b border-neutral-200 dark:border-zinc-700 last:border-b-0'
+        }`}
+      >
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span
+            className={`${nested ? '-ml-5 ' : ''}inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center text-neutral-400 dark:text-neutral-500`}
+          >
+            <AcpAgentIcon id={ext.agent_id} className="h-3.5 w-3.5 shrink-0" />
+          </span>
+          <span className="min-w-0 flex-1 truncate text-xs leading-snug font-medium text-neutral-700 dark:text-neutral-200 group-hover:text-brutal-black dark:group-hover:text-white">
+            {ext.title}
+          </span>
+          {!targetProjectId && folder && (
+            <span className="max-w-[4.5rem] truncate text-[9px] font-medium text-neutral-400 dark:text-neutral-500">
+              {folder}
+            </span>
+          )}
+          <span className="shrink-0 text-[10px] font-medium uppercase tabular-nums text-neutral-400 dark:text-neutral-500">
+            {busy ? '…' : ext.updated_at ? formatDate(ext.updated_at) : 'CLI'}
+          </span>
+        </div>
+      </button>
     );
   };
 
@@ -1447,19 +1913,26 @@ export const ChatList: React.FC<ChatListProps> = ({
     return renderListSkeleton();
   }
 
-  const filteredTotal = filterId === ALL_PROJECTS_FILTER ? chatTotal : projectChatKindTotals.all;
-  const remaining = Math.max(0, filteredTotal - filteredChats.length);
+  const filteredTotal =
+    filterId === ALL_PROJECTS_FILTER ? chatKindTotals.you || chatTotal : projectChatKindTotals.you;
+  const loadedYouCount = filteredChats.filter((c) => getChatKind(c) === 'you').length;
+  const remaining =
+    filterId === ALL_PROJECTS_FILTER
+      ? Math.max(0, filteredTotal - loadedYouCount)
+      : projectHasMore
+        ? Math.max(0, filteredTotal - loadedYouCount)
+        : 0;
   const isSearching = localSearchQuery.trim().length > 0;
   const projectUnread = (project: Project): number =>
     Object.entries(project.unreadChatCounts ?? {}).reduce(
-      (total, [chatId, count]) => total + (chatId === currentChatId ? 0 : count),
+      (total, [chatId, count]) => total + (chatId === visibleChatId ? 0 : count),
       0
     );
 
   const openChatById = (chatId: string): void => {
     pickedInSidebarRef.current = chatId;
     markRead(chatId);
-    const chat = chats.find((item) => item.id === chatId);
+    const chat = allKnownChats.get(chatId);
     loadChat(chatId, { authoritative: !isChatRunning(chatId, chat?.isRunning) });
     if (switchToView) switchToView('chat');
     onOpenChat?.();
@@ -1588,12 +2061,12 @@ export const ChatList: React.FC<ChatListProps> = ({
                 the input keeps focus as the first keystroke turns searching on. */}
           {/* On Regent's queue both live in the icon row below; only an open search stays here. */}
           <div
-            className={`chat-list-actions order-0 border-t border-neutral-200 px-1.5 py-1 dark:border-zinc-700 ${regentConsole && !searchOpen && !localSearchQuery ? 'hidden' : ''}`}
+            className={`chat-list-actions order-0 flex items-center gap-1 border-t border-neutral-200 px-1.5 py-1 dark:border-zinc-700 ${regentConsole ? 'hidden' : ''}`}
           >
             <button
               type="button"
               onClick={openNewChat}
-              className={regentConsole ? 'hidden' : sidebarNavRowClass(false)}
+              className={`${sidebarNavRowClass(false)} min-w-0 flex-1`}
             >
               <PencilSquareIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span className="flex-1 truncate">{t('chatList.newChat')}</span>
@@ -1601,56 +2074,12 @@ export const ChatList: React.FC<ChatListProps> = ({
             <button
               type="button"
               onClick={() => onSearchOpenChange?.(true)}
-              className={
-                mobile || regentConsole
-                  ? 'hidden'
-                  : sidebarNavRowClass(searchOpen || Boolean(localSearchQuery))
-              }
+              aria-label={t('chatList.search')}
+              title={mobile ? t('chatList.search') : `${t('chatList.search')} (Ctrl+K)`}
+              className={`${sidebarNavRowClass(searchOpen)} !w-auto shrink-0 justify-center`}
             >
               <MagnifyingGlassIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span className="flex-1 truncate">{t('chatList.search')}</span>
             </button>
-            {(mobile || searchOpen || localSearchQuery) && (
-              <div className="px-0.5 pt-1 pb-1">
-                <div className="relative">
-                  <input
-                    type="text"
-                    autoFocus={!mobile}
-                    value={localSearchQuery}
-                    onChange={(e) => setLocalSearchQuery(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (isImeComposing(e)) return;
-                      if (e.key === 'Escape') {
-                        setLocalSearchQuery('');
-                        onSearchOpenChange?.(false);
-                      }
-                    }}
-                    onBlur={() => {
-                      if (!localSearchQuery.trim()) onSearchOpenChange?.(false);
-                    }}
-                    placeholder={t('chatList.searchChatsPlaceholder')}
-                    className="h-9 w-full px-3 pl-9 pr-8 bg-white dark:bg-zinc-700 dark:text-white dark:placeholder-neutral-500 border border-brutal-black dark:border-neutral-300 font-medium text-xs placeholder-neutral-400 focus:outline-none transition-colors"
-                  />
-                  <MagnifyingGlassIcon
-                    className="absolute left-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-brutal-black dark:text-neutral-400 pointer-events-none"
-                    aria-hidden="true"
-                  />
-                  <button
-                    type="button"
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => {
-                      setLocalSearchQuery('');
-                      onSearchOpenChange?.(false);
-                    }}
-                    className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 hover:bg-neutral-100 dark:hover:bg-zinc-600 transition-colors"
-                    title={t('chatList.clearSearch')}
-                    aria-label={t('chatList.clearSearch')}
-                  >
-                    <XMarkIcon className="w-3.5 h-3.5 text-brutal-black dark:text-white" />
-                  </button>
-                </div>
-              </div>
-            )}
           </div>
         </div>
         <div
@@ -1667,7 +2096,7 @@ export const ChatList: React.FC<ChatListProps> = ({
                   {chatTotal}
                 </span>
               </div>
-              {chats.length === 0 ? (
+              {chats.length === 0 && externalSearchSessions.length === 0 ? (
                 <div className="px-6 py-10 text-center">
                   <RobotAvatar variant="ghost" />
                   <p className="mt-3 text-xs font-extrabold uppercase text-brutal-black dark:text-white">
@@ -1691,6 +2120,55 @@ export const ChatList: React.FC<ChatListProps> = ({
                     ? t('chatList.loadingMore')
                     : t('chatList.loadMore', { count: chatTotal - chats.length })}
                 </button>
+              )}
+              {externalSearchSessions.length > 0 && (
+                <div className="mt-1">
+                  <div className="flex items-center justify-between px-3 py-1.5 border-y border-neutral-200 dark:border-zinc-700 bg-neutral-50 dark:bg-zinc-800/80">
+                    <h3 className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-neutral-400 dark:text-neutral-500">
+                      {t('chatList.sections.externalSessions')}
+                    </h3>
+                    <span className="text-[10px] font-bold tabular-nums text-neutral-500 dark:text-neutral-400">
+                      {externalSearchSessions.length}
+                    </span>
+                  </div>
+                  <div className="divide-y divide-neutral-200/70 dark:divide-zinc-700/70">
+                    {externalSearchSessions.map((ext) => {
+                      const busy = adoptingExternalIds.has(ext.session_id);
+                      const folderName = ext.cwd
+                        ? ext.cwd
+                            .replace(/[\\/]+$/, '')
+                            .split(/[\\/]/)
+                            .pop() || ext.cwd
+                        : '';
+                      return (
+                        <button
+                          key={`${ext.agent_id}:${ext.session_id}`}
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handleAdoptFromSearch(ext)}
+                          className="w-full text-left px-3.5 py-2.5 hover:bg-neutral-100 dark:hover:bg-zinc-700/60 transition-colors disabled:opacity-50"
+                        >
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center text-neutral-500 dark:text-neutral-400">
+                              <AcpAgentIcon id={ext.agent_id} className="w-3.5 h-3.5 shrink-0" />
+                            </span>
+                            <span className="min-w-0 flex-1 truncate text-xs font-medium text-neutral-800 dark:text-neutral-100">
+                              {ext.title}
+                            </span>
+                            <span className="shrink-0 px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wider border border-brutal-black dark:border-zinc-500 bg-white dark:bg-zinc-800 text-brutal-black dark:text-neutral-200">
+                              {busy ? t('newChat.acp.adopting') : t('newChat.acp.adoptAction')}
+                            </span>
+                          </div>
+                          <div className="mt-1 flex items-center gap-1.5 text-[10px] font-mono text-neutral-400 dark:text-neutral-500 truncate">
+                            <span>{formatAcpAgentName(ext.agent_id)}</span>
+                            <span>· {ext.session_id.slice(0, 8)}</span>
+                            {folderName && <span className="truncate">· {folderName}</span>}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               )}
             </section>
           ) : (
@@ -1749,11 +2227,15 @@ export const ChatList: React.FC<ChatListProps> = ({
                       >
                         {organization === 'projects'
                           ? t('chatList.sections.projects')
-                          : t('chatList.sections.chats')}
+                          : organization === 'agents'
+                            ? t('chatList.sections.agents')
+                            : t('chatList.sections.chats')}
                         <ChevronRightIcon className="h-3 w-3 rotate-90" aria-hidden="true" />
                       </button>
                     ) : organization === 'projects' ? (
                       t('chatList.sections.projects')
+                    ) : organization === 'agents' ? (
+                      t('chatList.sections.agents')
                     ) : (
                       t('chatList.sections.chats')
                     )}
@@ -1774,7 +2256,7 @@ export const ChatList: React.FC<ChatListProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        if (organization === 'list') {
+                        if (organization !== 'projects') {
                           beginNewChat();
                           if (switchToView) switchToView('chat');
                           onOpenChat?.();
@@ -1784,10 +2266,14 @@ export const ChatList: React.FC<ChatListProps> = ({
                       }}
                       className="w-6 h-6 flex items-center justify-center text-neutral-500 hover:bg-brutal-yellow hover:text-brutal-black dark:text-neutral-400"
                       title={
-                        organization === 'list' ? t('chatList.newChat') : t('chatList.newProject')
+                        organization !== 'projects'
+                          ? t('chatList.newChat')
+                          : t('chatList.newProject')
                       }
                       aria-label={
-                        organization === 'list' ? t('chatList.newChat') : t('chatList.newProject')
+                        organization !== 'projects'
+                          ? t('chatList.newChat')
+                          : t('chatList.newProject')
                       }
                     >
                       <PlusIcon className="w-4 h-4 stroke-[3]" />
@@ -1801,7 +2287,7 @@ export const ChatList: React.FC<ChatListProps> = ({
                       <div className="px-3 py-1.5 text-[9px] font-extrabold uppercase tracking-[0.14em] text-neutral-400 dark:text-neutral-500">
                         {t('chatList.organization.title')}
                       </div>
-                      {(['projects', 'list'] as const).map((mode) => (
+                      {(['projects', 'agents', 'list'] as const).map((mode) => (
                         <button
                           key={mode}
                           type="button"
@@ -1817,7 +2303,9 @@ export const ChatList: React.FC<ChatListProps> = ({
                           </span>
                           {mode === 'projects'
                             ? t('chatList.organization.byProject')
-                            : t('chatList.organization.singleList')}
+                            : mode === 'agents'
+                              ? t('chatList.organization.byAgent')
+                              : t('chatList.organization.singleList')}
                         </button>
                       ))}
                       <div role="separator" className="my-1 h-px bg-neutral-200 dark:bg-zinc-700" />
@@ -1863,6 +2351,10 @@ export const ChatList: React.FC<ChatListProps> = ({
                     <div className="space-y-0.5 px-2 pb-2">
                       {sortedProjects.map((project) => {
                         const isOpen = filterId === project.id;
+                        const unread = projectUnread(project);
+                        const projectStatus = !isOpen
+                          ? (projectStatuses.get(project.id) ?? null)
+                          : null;
                         const isRenaming = renamingProjectId === project.id;
                         return (
                           <div key={project.id}>
@@ -1923,10 +2415,26 @@ export const ChatList: React.FC<ChatListProps> = ({
                                       />
                                     )}
                                     <span
-                                      className={`min-w-0 truncate text-[11px] ${projectUnread(project) > 0 ? 'font-extrabold text-brutal-black dark:text-white' : 'font-medium text-neutral-500 dark:text-neutral-400'}`}
+                                      className={`min-w-0 truncate text-[11px] ${unread > 0 ? 'font-extrabold text-brutal-black dark:text-white' : 'font-medium text-neutral-500 dark:text-neutral-400'}`}
                                     >
                                       {project.name}
                                     </span>
+                                    {!isOpen && unread > 0 && (
+                                      <span
+                                        aria-label={t('chatList.labels.unreadCount', {
+                                          count: unread,
+                                        })}
+                                        title={t('chatList.labels.unreadCount', { count: unread })}
+                                        className="shrink-0 rounded-sm bg-neutral-100 px-1 text-[10px] font-bold tabular-nums text-neutral-700 dark:bg-zinc-700 dark:text-neutral-200"
+                                      >
+                                        {unread}
+                                      </span>
+                                    )}
+                                    {mobile && projectStatus && (
+                                      <span className="ml-auto flex shrink-0 items-center pr-1">
+                                        <ChatStatusMark status={projectStatus} />
+                                      </span>
+                                    )}
                                   </button>
                                   <span className="relative flex items-center justify-center">
                                     <button
@@ -1965,6 +2473,17 @@ export const ChatList: React.FC<ChatListProps> = ({
                                       />
                                     </button>
                                   </span>
+                                  {!mobile && projectStatus && (
+                                    <span
+                                      className={`pointer-events-none absolute right-2 top-1/2 flex -translate-y-1/2 items-center transition-opacity ${
+                                        projectMenu?.projectId === project.id
+                                          ? 'opacity-0'
+                                          : 'group-hover/proj:opacity-0 group-focus-within/proj:opacity-0'
+                                      }`}
+                                    >
+                                      <ChatStatusMark status={projectStatus} />
+                                    </span>
+                                  )}
                                 </>
                               )}
                             </div>
@@ -1975,7 +2494,8 @@ export const ChatList: React.FC<ChatListProps> = ({
                                 (projectListPending &&
                                   !projectChatCacheRef.current.has(project.id)) ? (
                                   renderListSkeleton()
-                                ) : visibleChats.length === 0 ? (
+                                ) : visibleChats.length === 0 &&
+                                  (externalByProject.get(project.id)?.length ?? 0) === 0 ? (
                                   <div className="px-4 py-6 text-center">
                                     <p className="text-[10px] font-bold uppercase text-neutral-400">
                                       {t('chatList.empty.noChatsTitle')}
@@ -1994,9 +2514,30 @@ export const ChatList: React.FC<ChatListProps> = ({
                                   </div>
                                 ) : (
                                   <>
-                                    {visibleChats
-                                      .filter((chat) => getChatKind(chat) !== 'scheduled')
-                                      .map((chat) => renderChatRow(chat, false, true))}
+                                    {[
+                                      ...chatDisplayGroups.map((group) => ({
+                                        time: group.time,
+                                        nodes: group.rows.map((chat, idx) =>
+                                          renderChatRow(
+                                            chat,
+                                            false,
+                                            true,
+                                            false,
+                                            idx > 0,
+                                            idx === group.rows.length - 1
+                                          )
+                                        ),
+                                      })),
+                                      ...(externalByProject.get(project.id) ?? []).map((ext) => ({
+                                        time:
+                                          (ext.mtime ? ext.mtime * 1000 : 0) ||
+                                          Date.parse(ext.updated_at || '') ||
+                                          0,
+                                        nodes: [renderExternalSessionRow(ext, project.id, true)],
+                                      })),
+                                    ]
+                                      .sort((a, b) => b.time - a.time)
+                                      .flatMap((entry) => entry.nodes)}
                                     {remaining > 0 && (
                                       <button
                                         type="button"
@@ -2013,18 +2554,167 @@ export const ChatList: React.FC<ChatListProps> = ({
                                 )}
                               </div>
                             )}
-                            {keptChat?.projectId === project.id &&
-                              keptRows.map((chat) => renderChatRow(chat, false, true))}
+                            {!isOpen &&
+                              (keptRowsByProject.get(project.id) ?? []).map((chat, idx, rows) =>
+                                renderChatRow(
+                                  chat,
+                                  false,
+                                  true,
+                                  false,
+                                  idx > 0,
+                                  idx === rows.length - 1
+                                )
+                              )}
                           </div>
                         );
                       })}
                     </div>
                   </>
+                ) : organization === 'agents' ? (
+                  <div className="space-y-0.5 px-2 pb-2">
+                    {agentBuckets.map(({ agentKey, chats: bucketChats, external, groups }) => {
+                      const isOpen = expandedAgentId === agentKey;
+                      const label = agentKey === 'suzent' ? 'Suzent' : formatAcpAgentName(agentKey);
+                      const totalCount = bucketChats.length + external.length;
+                      let bucketStatus: ActiveChatStatus | null = null;
+                      if (!isOpen) {
+                        for (const chat of bucketChats) {
+                          const children = subagentsByParent.get(chat.id) ?? [];
+                          if (
+                            chat.id === currentChatId ||
+                            children.some((sub) => sub.id === currentChatId)
+                          ) {
+                            continue;
+                          }
+                          for (const member of [chat, ...children]) {
+                            const st =
+                              chatsNeedingInput.get(member.id) ??
+                              (isChatRunning(member.id, member.isRunning) ? 'running' : null);
+                            bucketStatus = pickHigherChatStatus(bucketStatus, st);
+                          }
+                        }
+                      }
+                      return (
+                        <div key={agentKey}>
+                          <button
+                            type="button"
+                            aria-expanded={isOpen}
+                            onClick={() =>
+                              setExpandedAgentId((prev) => (prev === agentKey ? '' : agentKey))
+                            }
+                            className="w-full flex items-center justify-between gap-1.5 px-2 py-1.5 text-left transition-colors hover:bg-neutral-100 dark:hover:bg-zinc-700"
+                          >
+                            <span className="min-w-0 flex items-center gap-1.5">
+                              {agentKey === 'suzent' ? (
+                                <SparklesIcon className="h-3.5 w-3.5 shrink-0 text-neutral-500 dark:text-neutral-400" />
+                              ) : (
+                                <span className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center text-neutral-500 dark:text-neutral-400">
+                                  <AcpAgentIcon id={agentKey} className="h-3.5 w-3.5 shrink-0" />
+                                </span>
+                              )}
+                              <span className="truncate text-[11px] font-medium text-neutral-600 dark:text-neutral-300">
+                                {label}
+                              </span>
+                            </span>
+                            <span className="flex items-center gap-1.5 text-[10px] font-bold tabular-nums text-neutral-400 dark:text-neutral-500">
+                              {bucketStatus && <ChatStatusMark status={bucketStatus} />}
+                              {totalCount}
+                              <ChevronRightIcon
+                                className={`h-3 w-3 transition-transform ${isOpen ? 'rotate-90' : ''}`}
+                              />
+                            </span>
+                          </button>
+                          {isOpen ? (
+                            <div>
+                              {[
+                                ...groups.map((group) => ({
+                                  time: group.time,
+                                  nodes: group.rows.map((chat, idx) =>
+                                    renderChatRow(
+                                      chat,
+                                      true,
+                                      true,
+                                      false,
+                                      idx > 0,
+                                      idx === group.rows.length - 1
+                                    )
+                                  ),
+                                })),
+                                ...external.map((ext) => ({
+                                  time:
+                                    (ext.mtime ? ext.mtime * 1000 : 0) ||
+                                    Date.parse(ext.updated_at || '') ||
+                                    0,
+                                  nodes: [renderExternalSessionRow(ext, null, true)],
+                                })),
+                              ]
+                                .sort((a, b) => b.time - a.time)
+                                .flatMap((entry) => entry.nodes)}
+                            </div>
+                          ) : (
+                            groups
+                              .filter(
+                                (group) =>
+                                  group.rows.some((row) => row.id === currentChatId) ||
+                                  (subagentsByParent.get(group.lead.id) ?? []).some(
+                                    (sub) => sub.id === currentChatId
+                                  )
+                              )
+                              .flatMap((group) =>
+                                group.rows.map((chat, idx) =>
+                                  renderChatRow(
+                                    chat,
+                                    true,
+                                    true,
+                                    false,
+                                    idx > 0,
+                                    idx === group.rows.length - 1
+                                  )
+                                )
+                              )
+                          )}
+                        </div>
+                      );
+                    })}
+                    {remaining > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => void handleLoadMore()}
+                        disabled={loadingMoreChats}
+                        className="w-full border-t border-neutral-200 py-2.5 text-[10px] font-extrabold uppercase text-neutral-500 hover:bg-neutral-50 hover:text-brutal-black disabled:opacity-50 dark:border-zinc-700 dark:hover:bg-zinc-700 dark:hover:text-white"
+                      >
+                        {loadingMoreChats
+                          ? t('chatList.loadingMore')
+                          : t('chatList.loadMore', { count: remaining })}
+                      </button>
+                    )}
+                  </div>
                 ) : (
                   <div className="border-t border-neutral-200 dark:border-zinc-700">
-                    {visibleChats
-                      .filter((chat) => getChatKind(chat) !== 'scheduled')
-                      .map((chat) => renderChatRow(chat, true))}
+                    {[
+                      ...chatDisplayGroups.map((group) => ({
+                        time: group.time,
+                        nodes: group.rows.map((chat, idx) =>
+                          renderChatRow(
+                            chat,
+                            true,
+                            false,
+                            false,
+                            idx > 0,
+                            idx === group.rows.length - 1
+                          )
+                        ),
+                      })),
+                      ...allExternalSessions.map((ext) => ({
+                        time:
+                          (ext.mtime ? ext.mtime * 1000 : 0) ||
+                          Date.parse(ext.updated_at || '') ||
+                          0,
+                        nodes: [renderExternalSessionRow(ext, null, false)],
+                      })),
+                    ]
+                      .sort((a, b) => b.time - a.time)
+                      .flatMap((entry) => entry.nodes)}
                     {remaining > 0 && (
                       <button
                         type="button"
@@ -2040,6 +2730,36 @@ export const ChatList: React.FC<ChatListProps> = ({
                   </div>
                 )}
               </section>
+              {organization === 'projects' && unassignedExternalSessions.length > 0 && (
+                <section
+                  className={`order-2 border-t border-neutral-200 dark:border-zinc-700 ${regentRestClass}`}
+                >
+                  <button
+                    type="button"
+                    aria-expanded={unassignedCliOpen}
+                    onClick={() => setUnassignedCliOpen((v) => !v)}
+                    className="flex w-full items-center justify-between px-3 py-2 text-left hover:bg-neutral-100 dark:hover:bg-zinc-700"
+                  >
+                    <span className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-neutral-400 dark:text-neutral-500">
+                      {t('chatList.sections.externalSessions')}
+                    </span>
+                    <span className="flex items-center gap-1.5 text-[10px] font-bold tabular-nums text-neutral-500 dark:text-neutral-400">
+                      {unassignedExternalSessions.length}
+                      <ChevronRightIcon
+                        className={`h-3 w-3 transition-transform ${unassignedCliOpen ? 'rotate-90' : ''}`}
+                        aria-hidden="true"
+                      />
+                    </span>
+                  </button>
+                  {unassignedCliOpen && (
+                    <div className="px-1.5 pb-2">
+                      {unassignedExternalSessions.map((ext) =>
+                        renderExternalSessionRow(ext, null, true)
+                      )}
+                    </div>
+                  )}
+                </section>
+              )}
               {archivedOpen && (
                 <section
                   className={`order-2 border-t border-neutral-200 dark:border-zinc-700 ${regentRestClass}`}
@@ -2170,7 +2890,7 @@ export const ChatList: React.FC<ChatListProps> = ({
             chatsRef.current.find((c) => c.id === openMenu.chatId) ??
             projectChatsRef.current.find((c) => c.id === openMenu.chatId) ??
             archivedChats.find((c) => c.id === openMenu.chatId) ??
-            (keptChat?.id === openMenu.chatId ? keptChat : undefined);
+            allKnownChats.get(openMenu.chatId);
           if (!chat) return null;
           return (
             <ChatRowMenu

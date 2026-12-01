@@ -1,3 +1,4 @@
+import { showImageMenu } from '../ImageContextMenu';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   CheckIcon,
@@ -7,7 +8,7 @@ import {
   PlayIcon,
 } from '@heroicons/react/24/outline';
 import { useI18n } from '../../i18n';
-import { getApiBase } from '../../lib/api';
+import { copyHostFilePath, getApiBase } from '../../lib/api';
 import type { ChatArtifactKind } from '../../lib/chatArtifacts';
 import { BrutalIconButton } from '../BrutalButton';
 import presentation from '../../../../packages/presentation/tokens.json';
@@ -85,7 +86,7 @@ export const ArtifactCover: React.FC<CoverProps> = ({ kind, name, src }) => {
             className="h-full w-full bg-black object-cover"
           />
         )}
-        <span className="absolute inset-0 m-auto flex h-11 w-11 items-center justify-center border-2 border-brutal-black bg-white text-brutal-black shadow-brutal-sm transition-transform group-hover:scale-110">
+        <span className="absolute inset-0 m-auto flex h-11 w-11 items-center justify-center border-2 border-brutal-black bg-white text-brutal-black transition-transform group-hover:scale-110">
           <PlayIcon className="ml-0.5 h-5 w-5 stroke-[2.5]" />
         </span>
       </div>
@@ -121,7 +122,7 @@ export const ArtifactCover: React.FC<CoverProps> = ({ kind, name, src }) => {
           />
         ))}
       </div>
-      <span className="relative border-2 border-brutal-black bg-white px-2.5 py-1 font-brutal text-lg uppercase tracking-tight text-brutal-black shadow-brutal-sm">
+      <span className="relative border-2 border-brutal-black bg-white px-2.5 py-1 font-brutal text-lg uppercase tracking-tight text-brutal-black">
         {ext ? `.${ext}` : 'FILE'}
       </span>
     </div>
@@ -141,18 +142,22 @@ export const ArtifactActions: React.FC<{
   path: string;
   /** Resolves a chat-relative path such as /workspace/x; library paths need none. */
   chatId?: string | null;
+  volumes?: string[];
   copyable?: boolean;
-}> = ({ path, chatId, copyable = true }) => {
+}> = ({ path, chatId, volumes, copyable = true }) => {
   const { t } = useI18n();
   const [copied, setCopied] = useState(false);
 
+  const [copyFailed, setCopyFailed] = useState(false);
   const copyLocation = async (): Promise<void> => {
     try {
-      await navigator.clipboard.writeText(path);
+      await copyHostFilePath(path, chatId, volumes);
+      setCopyFailed(false);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1500);
     } catch {
       setCopied(false);
+      setCopyFailed(true);
     }
   };
 
@@ -164,6 +169,11 @@ export const ArtifactActions: React.FC<{
       >
         <FolderOpenIcon className="h-3.5 w-3.5 stroke-2" />
       </BrutalIconButton>
+      {copyFailed && (
+        <span role="alert" className="text-xs">
+          {t('sandbox.contextMenu.copyFailed')}
+        </span>
+      )}
       {copyable && (
         <BrutalIconButton
           onClick={() => void copyLocation()}
@@ -194,12 +204,15 @@ export const ArtifactCard: React.FC<
       type="button"
       onClick={onOpen}
       title={title}
+      onContextMenu={(e) =>
+        kind === 'image' && src && showImageMenu(e, { src, name, open: onOpen })
+      }
       aria-label={name}
       className={`relative block aspect-[4/3] w-full overflow-hidden border-b-2 border-brutal-black bg-neutral-100 dark:bg-zinc-900 ${kind === 'image' ? 'cursor-zoom-in' : ''}`}
     >
       <ArtifactCover kind={kind} name={name} src={src} />
     </button>
-    <div className="absolute right-2 top-2 flex gap-1 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+    <div className="absolute right-2 top-2 flex items-center gap-0.5 border border-neutral-300 bg-white/95 p-0.5 text-brutal-black opacity-0 backdrop-blur-xs transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 dark:border-zinc-600 dark:bg-zinc-900/95 dark:text-zinc-100">
       {actions}
     </div>
     <div className="flex min-w-0 flex-1 flex-col gap-1 px-3 py-2.5">

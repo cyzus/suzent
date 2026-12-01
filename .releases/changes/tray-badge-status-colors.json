@@ -1,0 +1,6 @@
+{
+  "products": {
+    "desktop": "patch"
+  },
+  "summary": "The tray icon's status dot now uses the app's colours: yellow when a chat needs your answer, blue while one is running, grey while one waits for a reply."
+}

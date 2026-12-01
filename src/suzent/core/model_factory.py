@@ -336,6 +336,11 @@ def _resolve_base_url(spec: ProviderSpec) -> str | None:
     return spec.base_url
 
 
+# OpenAI-compatible providers that accept inline `video_url` content parts on
+# `/chat/completions`, which pydantic-ai's stock OpenAIChatModel rejects.
+_OPENAI_COMPAT_VIDEO_PROVIDERS: frozenset[str] = frozenset({"dashscope"})
+
+
 def _create_openai_model(model_name: str, api_key: str, spec: ProviderSpec) -> object:
     from pydantic_ai.models.openai import OpenAIChatModel
     from pydantic_ai.providers.openai import OpenAIProvider
@@ -355,7 +360,18 @@ def _create_openai_model(model_name: str, api_key: str, spec: ProviderSpec) -> o
             settings=_openai_compat_settings(),
         )
 
-    model = OpenAIChatModel(
+    model_cls: type[OpenAIChatModel] = OpenAIChatModel
+    if spec.id in _OPENAI_COMPAT_VIDEO_PROVIDERS:
+
+        class _VideoOpenAIChatModel(OpenAIChatModel):
+            async def _map_binary_content_item(self, item: Any) -> Any:
+                if item.is_video:
+                    return {"type": "video_url", "video_url": {"url": item.data_uri}}
+                return await super()._map_binary_content_item(item)
+
+        model_cls = _VideoOpenAIChatModel
+
+    model = model_cls(
         model_name,
         provider=OpenAIProvider(api_key=api_key or "local", base_url=base_url),
         settings=_openai_compat_settings(),

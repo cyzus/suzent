@@ -123,6 +123,7 @@ from suzent.routes.config_routes import (
     get_hourly_cost,
     get_activity_grid,
     get_models_cost,
+    get_cost_breakdowns,
     get_activity_cost,
     get_role_models,
     save_role_models,
@@ -225,6 +226,7 @@ from suzent.routes.mailbox_routes import (
     list_mailbox_rules_route,
     mailbox_unread_route,
     mark_mailbox_read_route,
+    mark_mailbox_unread_route,
     rotate_mailbox_endpoint_route,
     route_mailbox_item_route,
     update_mailbox_rule_route,
@@ -236,6 +238,12 @@ from suzent.routes.system_routes import (
     open_in_explorer,
     host_path,
 )
+from suzent.routes.notebook_routes import (
+    get_notebook_status,
+    inspect_notebook_folder,
+    open_notebook_folder,
+    set_notebook_location,
+)
 from suzent.routes.session_routes import (
     get_session_state,
     get_memory_daily_log,
@@ -243,6 +251,7 @@ from suzent.routes.session_routes import (
     get_memory_file,
     reindex_memories,
 )
+from suzent.tools.browser.desktop import desktop_browser_websocket
 from suzent.routes.browser_routes import (
     browser_settings_endpoint,
     browser_status_endpoint,
@@ -317,12 +326,16 @@ from suzent.routes.heartbeat_routes import (
 )
 from suzent.routes.a2ui_routes import a2ui_action, a2ui_answer, a2ui_save
 from suzent.routes.acp_routes import (
+    adopt_acp_session,
     create_acp_session,
+    discover_acp_sessions,
+    install_acp_agent_adapter,
     list_acp_agents,
     list_acp_permissions,
     list_acp_sessions,
     resolve_acp_permission,
     resume_acp_session,
+    set_acp_session_config_option,
     probe_acp_agent,
     authenticate_acp_agent,
 )
@@ -410,6 +423,22 @@ agent_inbox_dispatcher = None
 
 
 _social_reload_lock = asyncio.Lock()
+
+
+def _warm_heavy_imports() -> None:
+    import importlib
+
+    for module in ("litellm", "litellm.llms.chatgpt.authenticator", "pydantic_ai"):
+        try:
+            importlib.import_module(module)
+        except Exception as e:
+            logger.debug(f"Warm import of {module} failed: {e}")
+    try:
+        from suzent.config import CONFIG
+
+        CONFIG.ensure_tool_options()
+    except Exception as e:
+        logger.debug(f"Warm tool discovery failed: {e}")
 
 
 async def health(_request: Request) -> JSONResponse:
@@ -611,9 +640,13 @@ async def deny_pairing(request: Request) -> JSONResponse:
     return JSONResponse({"success": True})
 
 
-async def _refresh_provider_models() -> None:
+async def _refresh_provider_models(import_warmer: asyncio.Task | None = None) -> None:
     """Background task: discover available models for all configured providers."""
     await asyncio.sleep(3)  # let server finish starting up
+    if import_warmer is not None:
+        # Providers import litellm on the loop; while the warmer thread holds the
+        # import lock that would stall every request.
+        await asyncio.wait({import_warmer})
 
     try:
         from suzent.core.providers import ProviderFactory, PROVIDER_REGISTRY
@@ -724,6 +757,12 @@ async def startup():
 
     logger.info("Application startup - initializing services")
     app.state.background_services_ready = False
+    # A cold litellm import takes seconds (minutes under antivirus scanning);
+    # paying it here in a thread keeps the first request that needs it from
+    # holding the event loop.
+    app.state.import_warmer = asyncio.create_task(
+        asyncio.to_thread(_warm_heavy_imports), name="import_warmer"
+    )
     _rebuild_webui_if_stale()
     if os.getenv("SUZENT_RUN_MODE") == "service":
         app.state.service_resource_guard = asyncio.create_task(
@@ -1017,7 +1056,9 @@ async def startup():
     asyncio.create_task(init_background_services(channel_manager, social_brain))
 
     # Silently refresh model lists for all configured providers in the background.
-    asyncio.create_task(_refresh_provider_models())
+    asyncio.create_task(
+        _refresh_provider_models(getattr(app.state, "import_warmer", None))
+    )
 
 
 def ensure_app_data():
@@ -1169,8 +1210,10 @@ async def shutdown():
         from suzent.tools.browser.tool import BrowserSessionManager
 
         from suzent.tools.browser.extension.session import session as extension_session
+        from suzent.tools.browser.desktop import desktop_session
 
         await _stop(extension_session.close(), "BrowserExtension")
+        await _stop(desktop_session.close(), "DesktopBrowser")
         await _stop(
             BrowserSessionManager.get_instance().close_session(), "BrowserSession"
         )
@@ -1198,13 +1241,13 @@ async def shutdown():
 # browser opened against the backend directly.
 _LOOPBACK_ORIGIN_REGEX = r"https?://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?"
 
-# The packaged desktop webview. Tauri v2 does not serve the app from loopback:
-# it uses a custom protocol whose origin is "tauri://localhost" on macOS/Linux
-# and "http://tauri.localhost" on Windows. Neither is a loopback origin, so
-# leaving them out here would let development pass while the released app loses
-# CORS access to its own backend. These are the same origins
-# ``local_setup_request`` already trusts for browser-extension setup.
-_TAURI_ORIGIN_REGEX = r"tauri://localhost|https?://tauri\.localhost"
+# The packaged desktop app does not serve its page from loopback. Electron
+# serves it from the custom "suzent://app" scheme; Tauri v2 used
+# "tauri://localhost" on macOS/Linux and "http://tauri.localhost" on Windows.
+# None is a loopback origin, so leaving them out here would let development
+# pass while the released app loses CORS access to its own backend. These are
+# the same origins ``local_setup_request`` trusts for browser-extension setup.
+_DESKTOP_ORIGIN_REGEX = r"suzent://app|tauri://localhost|https?://tauri\.localhost"
 
 
 def _allowed_origin_regex() -> str:
@@ -1220,7 +1263,7 @@ def _allowed_origin_regex() -> str:
         for o in os.getenv("SUZENT_ALLOWED_ORIGINS", "").split(",")
         if o.strip()
     ]
-    patterns = [_LOOPBACK_ORIGIN_REGEX, _TAURI_ORIGIN_REGEX] + [
+    patterns = [_LOOPBACK_ORIGIN_REGEX, _DESKTOP_ORIGIN_REGEX] + [
         _re.escape(o) for o in extra
     ]
     return "|".join(patterns)
@@ -1277,6 +1320,11 @@ app = Starlette(
         Route("/service/status", service_runtime_status, methods=["GET"]),
         Route("/service/stop", stop_service, methods=["POST"]),
         Route("/acp/agents", list_acp_agents, methods=["GET"]),
+        Route(
+            "/acp/agents/{agent_id}/install",
+            install_acp_agent_adapter,
+            methods=["POST"],
+        ),
         Route("/acp/agents/{agent_id}/probe", probe_acp_agent, methods=["POST"]),
         Route(
             "/acp/agents/{agent_id}/authenticate",
@@ -1285,7 +1333,14 @@ app = Starlette(
         ),
         Route("/acp/sessions", list_acp_sessions, methods=["GET"]),
         Route("/acp/sessions", create_acp_session, methods=["POST"]),
+        Route("/acp/sessions/discover", discover_acp_sessions, methods=["GET"]),
+        Route("/acp/sessions/adopt", adopt_acp_session, methods=["POST"]),
         Route("/acp/sessions/resume", resume_acp_session, methods=["POST"]),
+        Route(
+            "/acp/sessions/config",
+            set_acp_session_config_option,
+            methods=["POST"],
+        ),
         Route("/acp/permissions", list_acp_permissions, methods=["GET"]),
         Route(
             "/acp/permissions/{request_id}",
@@ -1387,6 +1442,7 @@ app = Starlette(
         Route("/config/cost/hourly", get_hourly_cost, methods=["GET"]),
         Route("/config/cost/activity-grid", get_activity_grid, methods=["GET"]),
         Route("/config/cost/models", get_models_cost, methods=["GET"]),
+        Route("/config/cost/breakdowns", get_cost_breakdowns, methods=["GET"]),
         Route("/config/cost/activity", get_activity_cost, methods=["GET"]),
         Route("/config/cost/chat/{chat_id}", get_chat_cost, methods=["GET"]),
         Route("/config/role-models", get_role_models, methods=["GET"]),
@@ -1485,6 +1541,10 @@ app = Starlette(
         Route("/memory/recent", get_recent_memory_changes, methods=["GET"]),
         Route("/memory/chat/{chat_id}", get_chat_memory_activity, methods=["GET"]),
         Route("/memory/stats", get_memory_stats, methods=["GET"]),
+        Route("/memory/notebook", get_notebook_status, methods=["GET"]),
+        Route("/memory/notebook/inspect", inspect_notebook_folder, methods=["POST"]),
+        Route("/memory/notebook/location", set_notebook_location, methods=["POST"]),
+        Route("/memory/notebook/open", open_notebook_folder, methods=["POST"]),
         Route("/memory/daily", list_memory_daily_logs, methods=["GET"]),
         Route("/memory/daily/{date}", get_memory_daily_log, methods=["GET"]),
         Route("/memory/file", get_memory_file, methods=["GET"]),
@@ -1539,6 +1599,7 @@ app = Starlette(
         Route("/browser/extension/connect", extension_connect_page),
         Route("/browser/extension/download", extension_download),
         WebSocketRoute("/ws/browser-extension", extension_websocket),
+        WebSocketRoute("/ws/browser-desktop", desktop_browser_websocket),
         Route("/browser/settings", browser_settings_endpoint, methods=["GET", "POST"]),
         Route("/browser/status", browser_status_endpoint, methods=["GET", "POST"]),
         Route("/browser/preview-tab", browser_preview_tab_endpoint, methods=["POST"]),
@@ -1650,6 +1711,7 @@ app = Starlette(
         Route("/hooks/{token}", receive_webhook, methods=["POST"]),
         Route("/mailbox/items", list_mailbox_items_route, methods=["GET"]),
         Route("/mailbox/unread", mailbox_unread_route, methods=["GET"]),
+        Route("/mailbox/unread", mark_mailbox_unread_route, methods=["POST"]),
         Route("/mailbox/read", mark_mailbox_read_route, methods=["POST"]),
         Route(
             "/mailbox/items/{item_id:int}/route",
@@ -1769,9 +1831,8 @@ if __name__ == "__main__":
     original_host, original_port = host, port
     # The desktop app always sets SUZENT_PORT, but only as a hint for its child
     # backend; any other SUZENT_PORT is the user's choice and must be honoured.
-    port_is_explicit = (
-        bool(_port_str) and os.getenv("SUZENT_RUN_MODE") != "desktop-child"
-    )
+    desktop_child = os.getenv("SUZENT_RUN_MODE") == "desktop-child"
+    port_is_explicit = bool(_port_str) and not desktop_child
     host, port = resolve_mesh_bind(
         host,
         port,
@@ -1809,6 +1870,12 @@ if __name__ == "__main__":
                 port_file.unlink()
         except Exception:
             pass
+        try:
+            from suzent.tools.browser.desktop import desktop_bridge
+
+            desktop_bridge.unpublish()
+        except OSError:
+            pass
 
     def report_port(effective_port: int) -> None:
         """Report the server port via multiple channels for reliability."""
@@ -1823,6 +1890,12 @@ if __name__ == "__main__":
 
         # Write to file for CLI discovery
         write_port_file(effective_port)
+        try:
+            from suzent.tools.browser.desktop import desktop_bridge
+
+            desktop_bridge.publish(effective_port)
+        except OSError as error:
+            logger.warning(f"The desktop app's browser cannot connect: {error}")
 
     import socket as _socket
     import threading
@@ -1832,20 +1905,49 @@ if __name__ == "__main__":
     # For explicit ports (e.g., 8000), this verifies the port is available immediately,
     # and if it fails (e.g., Windows Hyper-V reserved ports), we can forceful exit
     # before uvicorn/tokio start up, avoiding PyO3 panics during graceful shutdown.
+    def _bind(bind_host: str, bind_port: int) -> _socket.socket:
+        sock = _socket.socket(_socket.AF_INET, _socket.SOCK_STREAM)
+        try:
+            # On Windows SO_REUSEADDR lets a second server bind a port that is
+            # already listening, so two backends silently split the requests.
+            if sys.platform == "win32":
+                sock.setsockopt(_socket.SOL_SOCKET, _socket.SO_EXCLUSIVEADDRUSE, 1)
+            else:
+                sock.setsockopt(_socket.SOL_SOCKET, _socket.SO_REUSEADDR, 1)
+            sock.bind((bind_host, bind_port))
+            sock.listen()
+        except OSError:
+            sock.close()
+            raise
+        return sock
+
+    def _loopback_answers(probe_port: int) -> bool:
+        try:
+            with _socket.create_connection(("127.0.0.1", probe_port), timeout=0.5):
+                return True
+        except OSError:
+            return False
+
     _sock = None
     try:
-        _sock = _socket.socket(_socket.AF_INET, _socket.SOCK_STREAM)
-        # On Windows SO_REUSEADDR lets a second server bind a port that is
-        # already listening, so two backends silently split the requests.
-        if sys.platform == "win32":
-            _sock.setsockopt(_socket.SOL_SOCKET, _socket.SO_EXCLUSIVEADDRUSE, 1)
-        else:
-            _sock.setsockopt(_socket.SOL_SOCKET, _socket.SO_REUSEADDR, 1)
         try:
-            _sock.bind((host, port))
+            # On Windows a server listening on 127.0.0.1 alone does not stop a
+            # 0.0.0.0 bind, yet it still takes every loopback connection, so
+            # the window would talk to it instead of us.
+            if desktop_child and port != original_port and _loopback_answers(port):
+                raise OSError(f"another server answers on 127.0.0.1:{port}")
+            _sock = _bind(host, port)
         except OSError as e:
-            raise e
-        _sock.listen()
+            # Another Suzent (an older install, or a service from a checkout)
+            # holding the mesh port must not stop the desktop app opening.
+            if not (desktop_child and port != original_port):
+                raise
+            logger.warning(
+                f"Mesh port {port} is in use ({e}); this window runs on "
+                f"{original_host} without the device mesh until that port is free"
+            )
+            host, port = original_host, original_port
+            _sock = _bind(host, port)
         _sock.set_inheritable(True)
         effective_port = _sock.getsockname()[1]
         report_port(effective_port)
@@ -1873,8 +1975,48 @@ if __name__ == "__main__":
                 pass
         raise
 
+    def watch_event_loop(
+        loop: asyncio.AbstractEventLoop, stall_s: float = 10.0
+    ) -> None:
+        """Log the loop thread's stack when the event loop stops turning.
+
+        A blocking call on the loop leaves the port open but answers nothing,
+        which from outside looks like a backend that never started.
+        """
+        import time
+        import traceback
+
+        loop_thread = threading.get_ident()
+        last_beat = [time.monotonic()]
+
+        def beat() -> None:
+            last_beat[0] = time.monotonic()
+            loop.call_later(1.0, beat)
+
+        loop.call_soon_threadsafe(beat)
+
+        def watch() -> None:
+            reported = 0.0
+            while True:
+                time.sleep(1.0)
+                stalled = time.monotonic() - last_beat[0]
+                if stalled < stall_s:
+                    reported = 0.0
+                    continue
+                if stalled - reported < 30.0 and reported:
+                    continue
+                reported = stalled
+                frame = sys._current_frames().get(loop_thread)
+                stack = "".join(traceback.format_stack(frame)) if frame else "?"
+                logger.warning(
+                    f"Event loop blocked for {stalled:.0f}s; it is at:\n{stack}"
+                )
+
+        threading.Thread(target=watch, name="loop-watchdog", daemon=True).start()
+
     async def main():
-        if port == 0:
+        watch_event_loop(asyncio.get_running_loop())
+        if port == 0 or desktop_child:
             # Start process-lifetime monitors only when launched by Tauri (port=0 mode).
             # These threads must be started inside the async loop so os._exit() doesn't
             # fire before the event loop is running.
@@ -1993,3 +2135,11 @@ if __name__ == "__main__":
     except KeyboardInterrupt:
         # Graceful shutdown timed out or was interrupted a second time — force exit.
         os._exit(0)
+    # Interpreter exit joins worker threads and runs every job still queued on
+    # them (git status probes, tool calls), which can keep a stopped server
+    # alive until the desktop app kills it and its subprocesses are orphaned.
+    logger.info("Server stopped; exiting")
+    logger.complete()
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(0)

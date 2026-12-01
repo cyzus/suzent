@@ -341,18 +341,18 @@ export function SocialTab({
           return (
             <details
               key={key}
-              className={`${visible ? '' : 'hidden'} border-2 border-brutal-black bg-white shadow-brutal-sm dark:bg-zinc-800 dark:text-white`}
+              className={`${visible ? '' : 'hidden'} group border-2 border-brutal-black bg-white dark:border-zinc-600 dark:bg-zinc-900 dark:text-white`}
             >
-              <summary className="flex cursor-pointer list-none items-center justify-between gap-3 bg-neutral-50 p-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brutal-blue dark:bg-zinc-900">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-3.5 py-3 hover:bg-neutral-50/80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brutal-blue dark:hover:bg-zinc-800/60">
                 <span className="flex min-w-0 flex-1 items-center gap-3">
                   <SocialPlatformBadge id={key} />
-                  <span className="break-words text-xl font-black uppercase leading-tight tracking-wide">
+                  <span className="break-words text-lg font-black uppercase leading-tight tracking-wide">
                     {socialPlatformLabel(key)}
                   </span>
                 </span>
                 <span className="flex shrink-0 items-center gap-2">
                   <span
-                    className={`border-2 border-brutal-black px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider ${isEnabled ? 'bg-brutal-black text-white dark:bg-emerald-400/10 dark:text-emerald-300 dark:border-emerald-400/25' : 'dark:border-white/15 dark:text-zinc-400'}`}
+                    className={`border-2 border-brutal-black px-2 py-0.5 text-[9px] font-black uppercase tracking-wider ${isEnabled ? 'bg-brutal-black text-white dark:border-emerald-400/25 dark:bg-emerald-400/10 dark:text-emerald-300' : 'bg-neutral-100 text-neutral-500 dark:border-white/15 dark:bg-white/5 dark:text-zinc-400'}`}
                   >
                     {t(
                       isEnabled

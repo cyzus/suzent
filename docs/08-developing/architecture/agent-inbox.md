@@ -50,6 +50,16 @@ wrapper and runtime nonce.
 Sub-agent completion and failure wakeups use this inbox too, so restarting the
 backend no longer discards a completed child's parent notification.
 
+Task results (`subagent_result` and `background_task_result`) for one chat are
+batched. After claiming one, the dispatcher waits a short window (2 seconds),
+then leases every other pending task result for the same target with
+`claim_agent_messages_for_target` and delivers them all as one turn. The
+combined reminder leads with the extra rows' delivery markers and clips each
+result to its share of the reminder budget, so the budget cannot drop the last
+ones. Each row is still acknowledged or retried on its own. Agent messages are
+never batched. Each result says how long the task ran (`Elapsed:`), so the agent
+can plan how long to wait next time.
+
 ## Following Up With a Sub-agent
 
 A parent continues a finished sub-agent with `agent_send`, addressing it by

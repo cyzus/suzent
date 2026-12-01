@@ -453,23 +453,73 @@ def test_get_ui_binary_prefers_packaged_executable(monkeypatch, tmp_path):
     assert cli_main._get_ui_binary(tmp_path / "app") is None
 
 
-@pytest.mark.parametrize("development", [False, True])
-def test_get_ui_binary_selects_build_for_workspace(monkeypatch, tmp_path, development):
-    if not development:
-        (tmp_path / ".suzent-bootstrap-complete").touch()
+def test_get_ui_binary_ignores_local_tauri_builds(monkeypatch, tmp_path):
     monkeypatch.setattr(cli_main, "IS_WINDOWS", True)
-    managed = tmp_path / "bin" / "suzent-ui.exe"
     local_build = tmp_path / "src-tauri" / "target" / "release" / "suzent.exe"
-    managed.parent.mkdir(parents=True)
     local_build.parent.mkdir(parents=True)
+    local_build.write_bytes(b"local")
+    assert cli_main._get_ui_binary(tmp_path) is None
+
+    managed = tmp_path / "bin" / "suzent-ui.exe"
+    managed.parent.mkdir(parents=True)
     managed.write_bytes(b"managed")
     (managed.parent / "version.txt").write_text("v1.2.3", encoding="utf-8")
-    local_build.write_bytes(b"local")
-    local_build.touch()
+    assert cli_main._get_ui_binary(tmp_path) == managed
 
-    assert cli_main._get_ui_binary(tmp_path) == (
-        local_build if development else managed
+
+def _build_source_desktop(root):
+    electron = root / "apps" / "desktop" / "node_modules" / "electron"
+    (electron / "dist").mkdir(parents=True)
+    (electron / "path.txt").write_text("electron.exe", encoding="utf-8")
+    (electron / "dist" / "electron.exe").write_bytes(b"exe")
+    (root / "apps" / "desktop" / "dist").mkdir()
+    (root / "apps" / "desktop" / "dist" / "main.js").write_text("", encoding="utf-8")
+    (root / "frontend" / "dist").mkdir(parents=True)
+    (root / "frontend" / "dist" / "index.html").write_text("", encoding="utf-8")
+    return electron / "dist" / "electron.exe"
+
+
+def test_source_desktop_command_needs_shell_and_web_ui(tmp_path):
+    assert cli_main._source_desktop_command(tmp_path) is None
+    electron = _build_source_desktop(tmp_path)
+    assert cli_main._source_desktop_command(tmp_path) == [
+        str(electron),
+        str(tmp_path / "apps" / "desktop"),
+    ]
+    (tmp_path / "frontend" / "dist" / "index.html").unlink()
+    assert cli_main._source_desktop_command(tmp_path) is None
+
+
+@pytest.mark.parametrize("bootstrapped", [False, True])
+def test_start_runs_electron_from_a_development_checkout(
+    monkeypatch, tmp_path, bootstrapped
+):
+    if bootstrapped:
+        (tmp_path / ".suzent-bootstrap-complete").touch()
+    app = typer.Typer()
+    cli_main.register_commands(app)
+    electron = _build_source_desktop(tmp_path)
+    release_ui = tmp_path / "bin" / "suzent-ui.exe"
+    launches = []
+    monkeypatch.setattr(cli_main, "get_project_root", lambda: tmp_path)
+    monkeypatch.setattr(cli_main, "_notify_update_available", lambda root: None)
+    monkeypatch.setattr(cli_main, "_get_ui_binary", lambda root: release_ui)
+    monkeypatch.setattr(
+        cli_main,
+        "_launch_detached",
+        lambda cmd, **kwargs: launches.append((cmd, kwargs["env"])),
     )
+    monkeypatch.setattr(cli_main, "_report_detached", lambda *args, **kwargs: None)
+
+    result = runner.invoke(app, ["start"])
+
+    assert result.exit_code == 0
+    command, env = launches[0]
+    if bootstrapped:
+        assert command == [str(release_ui)]
+    else:
+        assert command == [str(electron), str(tmp_path / "apps" / "desktop")]
+        assert env["SUZENT_DIR"] == str(tmp_path)
 
 
 @pytest.mark.parametrize(
@@ -853,7 +903,7 @@ def test_dev_update_uses_upstream_and_never_downloads_release_ui(monkeypatch, tm
     assert not any(command[:2] == ["git", "switch"] for command in command_args)
     assert ["git", "merge", "--ff-only", "@{upstream}"] in command_args
     npm_ci_dirs = [cwd for command, cwd in commands if command == ["npm", "ci"]]
-    assert npm_ci_dirs == [tmp_path / "frontend", tmp_path / "src-tauri"]
+    assert npm_ci_dirs == [tmp_path / "frontend", tmp_path / "apps" / "desktop"]
     assert (["rebuild-desktop"], tmp_path) in commands
     assert cli_main._read_update_channel(tmp_path) == "dev"
 
@@ -1200,7 +1250,7 @@ def _macos_workspace(tmp_path: Path) -> Path:
     (tmp_path / "pyproject.toml").write_text(
         '[project]\nname = "suzent"\nversion = "0.7.13"\n', encoding="utf-8"
     )
-    icons = tmp_path / "src-tauri" / "icons"
+    icons = tmp_path / "apps" / "desktop" / "icons"
     icons.mkdir(parents=True)
     (icons / "icon.icns").write_bytes(b"icns-payload")
     binary = tmp_path / "bin" / "suzent-ui"
@@ -1906,3 +1956,168 @@ def test_silent_delegation_runs_headless_without_a_window(monkeypatch, tmp_path)
 
     assert len(popen_calls) == 1
     assert {"--headless", "--silent"} <= set(popen_calls[0][0])
+
+
+def _cli_app() -> typer.Typer:
+    app = typer.Typer()
+    cli_main.register_commands(app)
+    return app
+
+
+def test_migrate_to_desktop_refuses_bundled_and_msix_installs(monkeypatch):
+    import suzent.version as version_mod
+
+    app = _cli_app()
+    monkeypatch.setattr(version_mod, "get_runtime_kind", lambda: "bundled")
+    monkeypatch.delenv("SUZENT_PACKAGED_UI", raising=False)
+    result = runner.invoke(app, ["migrate-to-desktop", "--yes"])
+    assert result.exit_code == 1
+    assert "already a packaged desktop app" in result.output
+
+    monkeypatch.setattr(version_mod, "get_runtime_kind", lambda: "source")
+    monkeypatch.setenv("SUZENT_PACKAGED_UI", "/fake/SUZENT.exe")
+    result = runner.invoke(app, ["migrate-to-desktop", "--yes"])
+    assert result.exit_code == 1
+    assert "already a packaged desktop app" in result.output
+
+
+def test_migrate_to_desktop_refuses_non_git_checkout(monkeypatch, tmp_path):
+    import suzent.version as version_mod
+
+    app = _cli_app()
+    monkeypatch.setattr(version_mod, "get_runtime_kind", lambda: "source")
+    monkeypatch.delenv("SUZENT_PACKAGED_UI", raising=False)
+    monkeypatch.setattr(cli_main, "get_project_root", lambda: tmp_path)
+
+    result = runner.invoke(app, ["migrate-to-desktop", "--yes"])
+    assert result.exit_code == 1
+    assert "not a Git-checkout installation" in result.output
+
+
+def test_migrate_to_desktop_refuses_interrupted_update(monkeypatch, tmp_path):
+    import suzent.version as version_mod
+
+    app = _cli_app()
+    (tmp_path / ".git").mkdir()
+    state = tmp_path / ".suzent"
+    state.mkdir()
+    (state / "update-transaction.json").write_text(
+        json.dumps({"target_tag": "v0.29.0", "phase": "switching"}),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(version_mod, "get_runtime_kind", lambda: "source")
+    monkeypatch.delenv("SUZENT_PACKAGED_UI", raising=False)
+    monkeypatch.setattr(cli_main, "get_project_root", lambda: tmp_path)
+
+    result = runner.invoke(app, ["migrate-to-desktop", "--yes"])
+    assert result.exit_code == 1
+    assert "suzent repair" in result.output
+
+
+def test_migrate_to_desktop_rejects_invalid_version(monkeypatch, tmp_path):
+    import suzent.version as version_mod
+
+    app = _cli_app()
+    (tmp_path / ".git").mkdir()
+    monkeypatch.setattr(version_mod, "get_runtime_kind", lambda: "source")
+    monkeypatch.delenv("SUZENT_PACKAGED_UI", raising=False)
+    monkeypatch.setattr(cli_main, "get_project_root", lambda: tmp_path)
+
+    result = runner.invoke(
+        app, ["migrate-to-desktop", "--yes", "--version", "not-a-tag"]
+    )
+    assert result.exit_code == 2
+    assert "Invalid release version" in result.output
+
+
+def test_migrate_to_desktop_cancels_when_user_declines(monkeypatch, tmp_path):
+    import suzent.version as version_mod
+
+    app = _cli_app()
+    (tmp_path / ".git").mkdir()
+    delegated = []
+    monkeypatch.setattr(version_mod, "get_runtime_kind", lambda: "source")
+    monkeypatch.delenv("SUZENT_PACKAGED_UI", raising=False)
+    monkeypatch.setattr(cli_main, "get_project_root", lambda: tmp_path)
+    monkeypatch.setattr(
+        cli_main,
+        "_delegate_installer_update",
+        lambda *args, **kwargs: delegated.append((args, kwargs)),
+    )
+
+    result = runner.invoke(
+        app,
+        ["migrate-to-desktop", "--version", "0.29.1"],
+        input="n\n",
+    )
+    assert result.exit_code == 0
+    assert "Migration cancelled." in result.output
+    assert delegated == []
+
+
+def test_migrate_to_desktop_delegates_with_forced_migration_env(monkeypatch, tmp_path):
+    import suzent.version as version_mod
+
+    app = _cli_app()
+    (tmp_path / ".git").mkdir()
+    delegated = []
+    monkeypatch.setattr(version_mod, "get_runtime_kind", lambda: "source")
+    monkeypatch.delenv("SUZENT_PACKAGED_UI", raising=False)
+    monkeypatch.delenv("SUZENT_DATA_DIR", raising=False)
+    monkeypatch.setattr(cli_main, "get_project_root", lambda: tmp_path)
+    monkeypatch.setattr(
+        cli_main,
+        "_delegate_installer_update",
+        lambda root, **kwargs: delegated.append((root, kwargs)),
+    )
+
+    result = runner.invoke(
+        app,
+        ["migrate-to-desktop", "--yes", "--version", "0.29.1", "--headless"],
+    )
+    assert result.exit_code == 0
+    assert "~/.suzent" in result.output
+    assert "NOT be deleted" in result.output
+    assert len(delegated) == 1
+    root_arg, kwargs = delegated[0]
+    assert root_arg == tmp_path
+    assert kwargs["release_tag"] == "v0.29.1"
+    assert kwargs["repair"] is False
+    assert kwargs["headless"] is True
+    assert kwargs["extra_env"] == {"SUZENT_MIGRATE_INSTALLER": "1"}
+
+
+def test_migrate_to_desktop_resolves_latest_version_and_passes_env_to_popen(
+    monkeypatch, tmp_path
+):
+    import suzent.version as version_mod
+
+    app = _cli_app()
+    (tmp_path / ".git").mkdir()
+    updater = tmp_path / "updater" / "suzent-installer"
+    updater.parent.mkdir()
+    updater.write_bytes(b"")
+    popen_calls = []
+
+    monkeypatch.setattr(version_mod, "get_runtime_kind", lambda: "source")
+    monkeypatch.delenv("SUZENT_PACKAGED_UI", raising=False)
+    monkeypatch.setattr(cli_main, "get_project_root", lambda: tmp_path)
+    monkeypatch.setattr(
+        cli_main, "_fetch_latest_release", lambda: {"tag_name": "v0.29.2"}
+    )
+    monkeypatch.setattr(cli_main, "IS_WINDOWS", False)
+    monkeypatch.setattr(cli_main, "_graphical_update_available", lambda: False)
+    monkeypatch.setattr(cli_main, "_install_release_updater", lambda tag: updater)
+    monkeypatch.setattr(
+        cli_main.subprocess,
+        "Popen",
+        lambda command, **kwargs: popen_calls.append((command, kwargs)),
+    )
+
+    result = runner.invoke(app, ["migrate-to-desktop", "--yes"])
+    assert result.exit_code == 0
+    assert len(popen_calls) == 1
+    command, kwargs = popen_calls[0]
+    assert "--update" in command
+    assert "--target" in command and "v0.29.2" in command
+    assert kwargs["env"]["SUZENT_MIGRATE_INSTALLER"] == "1"

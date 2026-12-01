@@ -5,21 +5,14 @@ import { I18nProvider } from '../../i18n';
 import { MemoryTab } from './MemoryTab';
 
 describe('memory settings', () => {
-  it('keeps the memory controls and models without exposing host mounts', () => {
+  it('shows the vault without exposing host mounts', () => {
     const html = renderToStaticMarkup(
       <I18nProvider>
-        <MemoryTab
-          memoryEnabled
-          onMemoryEnabledChange={() => {}}
-          embeddingModel="provider/embedding"
-          extractionModel="provider/extraction"
-          onOpenModelRoles={() => {}}
-        />
+        <MemoryTab />
       </I18nProvider>
     );
-    expect(html).toContain('provider/embedding');
-    expect(html).toContain('provider/extraction');
-    expect(html).toContain('Model Roles');
+    expect(html).toContain('Memory vault');
+    expect(html).not.toContain('Model Roles');
     expect(html).not.toContain('/mnt/');
     expect(html).not.toContain('Host folder');
     expect(html).not.toContain('Choose folder');
@@ -28,7 +21,7 @@ describe('memory settings', () => {
   it('shows how to connect other agents and the write switch', () => {
     const html = renderToStaticMarkup(
       <I18nProvider>
-        <MemoryTab memoryEnabled onMemoryEnabledChange={() => {}} />
+        <MemoryTab />
       </I18nProvider>
     );
     expect(html).toContain('claude mcp add suzent -- suzent mcp serve');

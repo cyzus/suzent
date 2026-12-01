@@ -63,10 +63,19 @@ describe("Regent's sidebar queue", () => {
     ]);
     expect(html).toContain('询问用户是对相关商业投资标的感兴趣还是具体产品原型设计');
     expect(html).toContain('已提供确认Slack套餐的3种方法，等待用户查看后决定后续。');
-    expect(html).not.toContain('chatBoard.reason.reply');
+    expect(html).not.toContain('>chatBoard.reason.reply<');
   });
 
   it('says all clear when nothing waits or runs', () => {
     expect(render([row('a', { state: 'idle' })])).toContain('chatBoard.allClear');
+  });
+
+  it('distinguishes an approval from a question and an ordinary wait', () => {
+    expect(render([row('a', { waitingKind: 'approval' })])).toContain('bg-brutal-yellow');
+    expect(render([row('a', { waitingKind: 'question' })])).toContain('bg-brutal-yellow');
+    expect(render([row('a', { state: 'running', waitingKind: null })])).toContain('bg-brutal-blue');
+    for (const waitingKind of ['reply', 'task'] as const) {
+      expect(render([row('a', { waitingKind })])).toContain('border-2 border-neutral-500');
+    }
   });
 });

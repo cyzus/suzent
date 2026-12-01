@@ -1,3 +1,4 @@
+import { showImageMenu } from '../ImageContextMenu';
 import React, { useState } from 'react';
 import {
   ArrowTopRightOnSquareIcon,
@@ -36,6 +37,7 @@ const Thumbnail: React.FC<{ artifact: ChatArtifact; src: string; onOpen: () => v
   <button
     type="button"
     onClick={onOpen}
+    onContextMenu={(e) => showImageMenu(e, { src, name: artifact.name, open: onOpen })}
     title={artifact.displayPath}
     className="group relative aspect-square overflow-hidden border border-neutral-200 bg-neutral-100 cursor-zoom-in focus-visible:outline focus-visible:outline-2 focus-visible:outline-neutral-500 dark:border-zinc-700 dark:bg-zinc-800"
   >

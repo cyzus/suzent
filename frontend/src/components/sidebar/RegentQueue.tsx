@@ -5,6 +5,7 @@ import { resolveChat, useChatStates } from '../../hooks/useChatStates';
 import { canResolve, type ChatStateRow } from '../../lib/chatStates';
 import { BoardRowMenu, type BoardRowMenuItem } from './BoardRowMenu';
 import { freshPointerPoint } from '../../lib/menuPlacement';
+import { ChatStatusMark } from '../ChatStatusMark';
 
 const WAITING_PREVIEW = 4;
 const RUNNING_PREVIEW = 3;
@@ -74,12 +75,6 @@ export function RegentQueueView({ rows, onOpenChat }: RegentQueueViewProps): Rea
           row.summary ??
           (row.waitingKind ? t(`chatBoard.reason.${row.waitingKind}`) : null))
         : row.summary;
-    const dot =
-      row.state === 'running'
-        ? 'bg-brutal-blue animate-pulse'
-        : blocking(row) === 0
-          ? 'bg-brutal-red'
-          : 'bg-brutal-yellow';
     return (
       <li key={row.chatId}>
         <button
@@ -89,10 +84,11 @@ export function RegentQueueView({ rows, onOpenChat }: RegentQueueViewProps): Rea
           title={reason ?? row.title}
           className="flex w-full items-start gap-2 px-2 py-1.5 text-left transition-colors hover:bg-neutral-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brutal-blue dark:hover:bg-zinc-700"
         >
-          <span
-            aria-hidden="true"
-            className={`mt-1.5 h-2 w-2 shrink-0 border border-brutal-black ${dot}`}
-          />
+          <span className="mt-1.5 flex">
+            <ChatStatusMark
+              status={row.state === 'running' ? 'running' : (row.waitingKind ?? 'reply')}
+            />
+          </span>
           <span className="min-w-0 flex-1">
             <span className="block truncate text-xs font-medium text-brutal-black dark:text-white">
               {row.title}

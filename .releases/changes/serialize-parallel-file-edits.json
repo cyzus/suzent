@@ -1,0 +1,1 @@
+{"products": {"desktop": "patch"}, "summary": "Parallel edits to the same file no longer fail as stale or overwrite each other."}

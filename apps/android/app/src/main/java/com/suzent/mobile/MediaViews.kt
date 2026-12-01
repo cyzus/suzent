@@ -327,14 +327,14 @@ private fun ImageActions(file: File, expanded: Boolean, anchorInWindow: Offset?,
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     SuzentMenu(expanded = expanded, onDismissRequest = dismiss, anchorInWindow = anchorInWindow) {
-        if (canSaveToPhotos()) DropdownMenuItem(text = { Text(stringResource(R.string.media_save)) }, onClick = {
+        if (canSaveToPhotos()) SuzentMenuItem(stringResource(R.string.media_save), R.drawable.ic_tool_arrow_down_on_square) {
             dismiss()
             scope.launch { announceSave(context, saveToPhotos(context, file)) }
-        })
-        DropdownMenuItem(text = { Text(stringResource(R.string.media_share, file.name)) }, onClick = {
+        }
+        SuzentMenuItem(stringResource(R.string.media_share, file.name), R.drawable.ic_share) {
             dismiss()
             shareFile(context, file)
-        })
+        }
     }
 }
 

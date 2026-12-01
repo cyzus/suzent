@@ -90,7 +90,7 @@ def _sync_category(path: str) -> str:
         return "config"
     if path.startswith("skills/"):
         return "skills"
-    if path.startswith("memory/"):
+    if path.startswith(("memory/", "notebook/")):
         return "memory"
     return "other"
 
@@ -99,9 +99,9 @@ def _risk_for_change(path: str, category: str, change_type: str) -> str:
     if category == "memory" and change_type == "deleted":
         return "high"
     if category == "memory" and path in {
-        "memory/MEMORY.md",
-        "memory/persona.md",
-        "memory/user.md",
+        "notebook/sovereign-brain/MEMORY.md",
+        "notebook/sovereign-brain/persona.md",
+        "notebook/sovereign-brain/user.md",
     }:
         return "high"
     if change_type == "deleted":

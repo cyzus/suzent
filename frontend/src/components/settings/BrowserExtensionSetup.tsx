@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { openUrl } from '../../lib/desktop';
 import { useI18n } from '../../i18n';
 import { getApiBase } from '../../lib/api';
 import { BrutalButton } from '../BrutalButton';
@@ -46,12 +47,7 @@ export function BrowserExtensionSetup(): React.ReactElement {
     };
   }, []);
 
-  const openExternal = async (url: string): Promise<void> => {
-    if (window.__TAURI__) {
-      const { open } = await import('@tauri-apps/plugin-shell');
-      await open(url);
-    } else window.open(url, '_blank', 'noopener,noreferrer');
-  };
+  const openExternal = openUrl;
 
   const action = async (
     kind: 'chrome' | 'edge' | 'download' | 'pair' | 'revoke'
@@ -126,6 +122,7 @@ export function BrowserExtensionSetup(): React.ReactElement {
                 <BrutalButton
                   key={kind}
                   variant={kind === 'chrome' ? 'primary' : 'default'}
+                  surface="flat"
                   disabled={busy}
                   onClick={() => void action(kind)}
                 >
@@ -182,11 +179,21 @@ export function BrowserExtensionSetup(): React.ReactElement {
             />
           )}
           <div className="flex flex-wrap gap-2">
-            <BrutalButton size="sm" disabled={busy} onClick={() => void action('download')}>
+            <BrutalButton
+              size="sm"
+              surface="flat"
+              disabled={busy}
+              onClick={() => void action('download')}
+            >
               {t('settings.browser.extensionDownload')}
             </BrutalButton>
             {!connected && (
-              <BrutalButton size="sm" disabled={busy} onClick={() => void action('revoke')}>
+              <BrutalButton
+                size="sm"
+                surface="flat"
+                disabled={busy}
+                onClick={() => void action('revoke')}
+              >
                 {t('settings.browser.extensionRevoke')}
               </BrutalButton>
             )}

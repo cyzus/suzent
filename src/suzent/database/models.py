@@ -47,6 +47,9 @@ class ChatSummaryModel(BaseModel):
     forkedFromChatId: Optional[str] = None
     forkedFromChatTitle: Optional[str] = None
     forkedFromMessageIndex: Optional[int] = None
+    acpAgentId: Optional[str] = None
+    acpAgentName: Optional[str] = None
+    acpSessionId: Optional[str] = None
 
 
 class ProjectModel(SQLModel, table=True):
@@ -477,6 +480,10 @@ class BackgroundNotificationModel(SQLModel, table=True):
     title: str
     result: str
     job_id: Optional[int] = Field(default=None, index=True)
+    # The chat a click on the notification opens.
+    chat_id: Optional[str] = Field(default=None)
+    # The Mailbox item a click on a Mailbox notification focuses, when specific to one thread.
+    mailbox_item_id: Optional[int] = Field(default=None)
     created_at: datetime = Field(default_factory=lambda: datetime.now())
     delivered_at: Optional[datetime] = Field(default=None, index=True)
 

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { openUrl } from '../../lib/desktop';
 
 import { useI18n } from '../../i18n';
 import {
@@ -411,7 +412,7 @@ function SyncReviewPanel({
                                     onDiscardFile(file);
                                   }}
                                   title={t('settings.data.githubReviewDiscardFileTitle')}
-                                  className="border border-brutal-black/40 bg-white px-2 py-1 text-[9px] font-black uppercase text-neutral-700 hover:bg-neutral-100 disabled:opacity-40 dark:bg-zinc-900 dark:text-neutral-200 dark:hover:bg-zinc-800"
+                                  className="border-2 border-brutal-black bg-white px-2 py-1 text-[9px] font-black uppercase text-neutral-700 hover:bg-neutral-100 disabled:opacity-40 dark:border-zinc-600 dark:bg-zinc-900 dark:text-neutral-200 dark:hover:bg-zinc-800"
                                 >
                                   {t('settings.data.githubReviewDiscardFile')}
                                 </button>
@@ -512,18 +513,7 @@ export function GitHubSyncSection({
 }: GitHubSyncSectionProps): React.ReactElement {
   const { t } = useI18n();
 
-  const openExternal = useCallback(async (url: string) => {
-    try {
-      if (window.__TAURI__) {
-        const { open } = await import('@tauri-apps/plugin-shell');
-        await open(url);
-      } else {
-        window.open(url, '_blank', 'noopener,noreferrer');
-      }
-    } catch {
-      window.open(url, '_blank', 'noopener,noreferrer');
-    }
-  }, []);
+  const openExternal = useCallback((url: string) => openUrl(url), []);
   const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null);
   const [repoName, setRepoName] = useState('suzent-brain');
   const [repoPath, setRepoPath] = useState('');

@@ -13,7 +13,9 @@ import {
 // event stream.
 const POLL_MS = 30_000;
 const REFRESH_EVENTS = new Set([
+  'snapshot',
   'chat_status_changed',
+  'chat_title_updated',
   'goal_tasks_changed',
   'stream_started',
   'stream_ended',
@@ -41,7 +43,7 @@ function withPending(states: ChatStates): ChatStates {
     const change = pending.get(row.chatId);
     return change ? withResolved(row, change.resolved, now) : row;
   });
-  return { chats, counts: countStates(chats) };
+  return { ...states, chats, counts: countStates(chats) };
 }
 
 export async function refreshChatStates(): Promise<void> {
@@ -78,7 +80,7 @@ export async function resolveChat(chatId: string, resolved: boolean): Promise<vo
       pending.delete(chatId);
       if (current && previous) {
         const chats = current.chats.map((row) => (row.chatId === chatId ? previous : row));
-        current = { chats, counts: countStates(chats) };
+        current = { ...current, chats, counts: countStates(chats) };
       }
       publish();
     }

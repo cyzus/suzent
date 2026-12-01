@@ -42,7 +42,7 @@ export function SectionCardHeader({
       <div className="flex min-w-0 items-start gap-3">
         {icon && (
           <div
-            className={`flex h-9 w-9 shrink-0 items-center justify-center border-2 border-brutal-black shadow-brutal-sm ${ICON_TONE[iconTone]}`}
+            className={`flex h-9 w-9 shrink-0 items-center justify-center border-2 border-brutal-black dark:border-zinc-500 ${ICON_TONE[iconTone]}`}
           >
             {icon}
           </div>
@@ -77,9 +77,8 @@ interface GridCardProps {
 }
 
 /**
- * Grid card with a colored header strip and the standard surface shadow. Used by
- * the equally-sized cards laid out in responsive grids (model roles, social
- * platforms) where each tile reads as a discrete unit.
+ * Grid card laid out in responsive multi-column grids (model roles, social
+ * platforms) with a quiet hairline boundary rather than heavy nested black boxes.
  */
 export function GridCard({
   title,
@@ -91,9 +90,9 @@ export function GridCard({
 }: GridCardProps): React.ReactElement {
   return (
     <div
-      className={`flex flex-col border-2 border-brutal-black bg-white shadow-brutal-sm dark:bg-zinc-800 dark:text-white ${className}`}
+      className={`flex flex-col border-2 border-brutal-black bg-white dark:border-zinc-600 dark:bg-zinc-900 dark:text-white ${className}`}
     >
-      <div className="flex items-center justify-between gap-3 border-b-2 border-brutal-black bg-neutral-50 p-3 dark:bg-zinc-900">
+      <div className="flex items-center justify-between gap-3 border-b-2 border-brutal-black bg-neutral-50 p-3 dark:border-zinc-600 dark:bg-zinc-800/60">
         <div className="min-w-0">
           <div className="truncate text-base font-black uppercase tracking-wide">{title}</div>
           {subtitle && (
@@ -105,7 +104,7 @@ export function GridCard({
         {headerRight ??
           (active !== undefined && (
             <div
-              className={`w-4 h-4 rounded-full border-2 border-brutal-black flex-shrink-0 ${active ? 'bg-brutal-green' : 'bg-transparent'}`}
+              className={`w-3.5 h-3.5 border-2 border-brutal-black flex-shrink-0 ${active ? 'bg-brutal-green' : 'bg-transparent dark:border-zinc-500'}`}
             />
           ))}
       </div>
@@ -120,13 +119,13 @@ interface SettingsCardProps {
 }
 
 /**
- * Standard full-width section card. One border/shadow/padding convention shared
- * by every settings tab (matches the Usage/Appearance cards).
+ * Standard full-width settings section: borderless outer container separated by
+ * a clean 1px top hairline and vertical whitespace on a solid surface.
  */
 export function SettingsCard({ className = '', children }: SettingsCardProps): React.ReactElement {
   return (
     <div
-      className={`border-2 border-brutal-black bg-white p-3 shadow-brutal-sm dark:bg-zinc-800 dark:text-white sm:p-4 ${className}`}
+      className={`border-t border-neutral-200 bg-white pt-5 pb-2 first:border-t-0 first:pt-0 dark:border-zinc-800 dark:bg-zinc-900 dark:text-white ${className}`}
     >
       {children}
     </div>
@@ -140,7 +139,7 @@ interface SettingsPageProps {
 
 /** Consistent vertical rhythm and bottom breathing room for every settings tab. */
 export function SettingsPage({ className = '', children }: SettingsPageProps): React.ReactElement {
-  return <div className={`space-y-4 pb-3 ${className}`}>{children}</div>;
+  return <div className={`space-y-5 pb-10 ${className}`}>{children}</div>;
 }
 
 interface CollapsibleSettingsCardProps extends Omit<SectionCardHeaderProps, 'actions'> {
@@ -169,6 +168,7 @@ export function CollapsibleSettingsCard({
           <BrutalButton
             type="button"
             variant={open ? 'default' : 'primary'}
+            surface={open ? 'flat' : 'raised'}
             size="xs"
             aria-expanded={open}
             onClick={() => onOpenChange(!open)}
@@ -239,7 +239,7 @@ export function Badge({
   return (
     <span
       title={title}
-      className={`inline-flex items-center gap-1.5 px-2 py-1 border-2 border-brutal-black text-[10px] font-bold uppercase ${BADGE_TONE[tone]} ${className}`}
+      className={`inline-flex items-center gap-1.5 border-2 border-brutal-black px-2 py-0.5 text-[10px] font-bold uppercase ${BADGE_TONE[tone]} ${className}`}
     >
       {icon}
       {children}
@@ -268,18 +268,18 @@ export function SettingsListAction({
       'bg-brutal-black text-white border-brutal-black dark:bg-white/10 dark:text-zinc-100 dark:border-white/25';
   } else if (tone === 'blue') {
     colorClasses =
-      'border-brutal-black/20 dark:border-white/10 bg-transparent text-neutral-500 dark:text-neutral-400 hover:border-brutal-blue hover:text-brutal-blue dark:hover:border-blue-400 dark:hover:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/20';
+      'border-brutal-black dark:border-zinc-600 bg-transparent text-brutal-black dark:text-neutral-300 hover:border-brutal-blue hover:text-brutal-blue dark:hover:border-blue-400 dark:hover:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/20';
   } else if (tone === 'red') {
     colorClasses =
-      'border-brutal-black/20 dark:border-white/10 bg-transparent text-neutral-500 dark:text-neutral-400 hover:border-brutal-red hover:text-brutal-red dark:hover:border-red-400 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20';
+      'border-brutal-black dark:border-zinc-600 bg-transparent text-brutal-black dark:text-neutral-300 hover:border-brutal-red hover:text-brutal-red dark:hover:border-red-400 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20';
   } else {
     colorClasses =
-      'border-brutal-black/20 dark:border-white/10 bg-transparent text-neutral-500 dark:text-neutral-400 hover:border-brutal-black hover:text-brutal-black dark:hover:border-white/30 dark:hover:text-white hover:bg-neutral-100 dark:hover:bg-zinc-800';
+      'border-brutal-black dark:border-zinc-600 bg-transparent text-brutal-black dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-zinc-800';
   }
 
   return (
     <button
-      className={`px-3 py-1 border text-[11px] font-bold uppercase whitespace-nowrap transition-colors disabled:opacity-50 rounded-sm ${colorClasses} ${className}`}
+      className={`px-3 py-1 border-2 text-[11px] font-bold uppercase whitespace-nowrap transition-colors disabled:opacity-50 ${colorClasses} ${className}`}
       {...props}
     >
       {children}
@@ -293,8 +293,8 @@ interface SettingsListItemProps {
 }
 
 /**
- * Common wrapper for list items in settings (MCP servers, Cron Jobs).
- * Applies an opaque, untextured surface with the standard border and shadow.
+ * Common wrapper for discrete list items in settings (MCP servers, Cron Jobs, ACP agents).
+ * Uses a shadowless 2px Neo-Brutalist border on a solid surface inside borderless SettingsCard sections.
  */
 export function SettingsListItem({
   children,
@@ -302,7 +302,7 @@ export function SettingsListItem({
 }: SettingsListItemProps): React.ReactElement {
   return (
     <div
-      className={`group !animate-none relative overflow-hidden border-2 border-brutal-black bg-white text-neutral-900 shadow-brutal-sm dark:bg-zinc-900 dark:text-neutral-100 ${className}`}
+      className={`group !animate-none relative overflow-hidden border-2 border-brutal-black bg-white text-neutral-900 dark:border-zinc-600 dark:bg-zinc-900 dark:text-neutral-100 ${className}`}
     >
       <div className="relative z-10 w-full h-full flex flex-col">{children}</div>
     </div>

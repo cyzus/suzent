@@ -9,6 +9,22 @@ import Testing
     var discarded: [Int] = []
 }
 
+/// Polls instead of sleeping a fixed time: the upgrade loop's timing varies widely on CI runners.
+@MainActor private func waitUntil(
+    timeout: Duration = .seconds(5),
+    sourceLocation: SourceLocation = #_sourceLocation,
+    _ condition: @MainActor () -> Bool
+) async throws {
+    let deadline = ContinuousClock.now + timeout
+    while !condition() {
+        guard ContinuousClock.now < deadline else {
+            Issue.record("Condition not met within \(timeout)", sourceLocation: sourceLocation)
+            return
+        }
+        try await Task.sleep(for: .milliseconds(10))
+    }
+}
+
 @MainActor @Test func upgradeWaitsForIdleWithoutResettingSession() async throws {
     let state = UpgradeState()
     let upgrade = ConnectionUpgrade<Int>()
@@ -19,7 +35,7 @@ import Testing
     try await Task.sleep(for: .milliseconds(50))
     #expect(state.installed.isEmpty)
     state.idle = true
-    try await Task.sleep(for: .milliseconds(300))
+    try await waitUntil { !state.installed.isEmpty || !state.discarded.isEmpty }
     #expect(state.installed == [1])
     #expect(state.discarded.isEmpty)
     upgrade.cancel()
@@ -35,7 +51,7 @@ import Testing
     try await Task.sleep(for: .milliseconds(50))
     state.current = false
     state.idle = true
-    try await Task.sleep(for: .milliseconds(300))
+    try await waitUntil { !state.discarded.isEmpty || !state.installed.isEmpty }
     #expect(state.installed.isEmpty)
     #expect(state.discarded == [1])
     upgrade.cancel()
@@ -50,7 +66,7 @@ import Testing
     })
     try await Task.sleep(for: .milliseconds(50))
     upgrade.cancel()
-    try await Task.sleep(for: .milliseconds(50))
+    try await waitUntil { !state.discarded.isEmpty || !state.installed.isEmpty }
     #expect(state.installed.isEmpty)
     #expect(state.discarded == [1])
 }
@@ -77,7 +93,7 @@ import Testing
     try await Task.sleep(for: .milliseconds(50))
     #expect(!validated)
     state.idle = true
-    try await Task.sleep(for: .milliseconds(300))
+    try await waitUntil { !state.discarded.isEmpty || !state.installed.isEmpty }
     #expect(validated)
     #expect(state.installed.isEmpty)
     #expect(state.discarded == [1])
@@ -92,7 +108,7 @@ import Testing
         await Task.yield()
         state.current = false
     }, install: { state.installed.append($0) }, discard: { state.discarded.append($0) })
-    try await Task.sleep(for: .milliseconds(100))
+    try await waitUntil { !state.discarded.isEmpty || !state.installed.isEmpty }
     #expect(state.installed.isEmpty)
     #expect(state.discarded == [1])
     upgrade.cancel()
@@ -108,10 +124,10 @@ import Testing
         validations += 1
         if validations == 1 { state.idle = false }
     }, install: { state.installed.append($0) }, discard: { state.discarded.append($0) })
-    try await Task.sleep(for: .milliseconds(50))
+    try await waitUntil { validations == 1 }
     #expect(state.installed.isEmpty)
     state.idle = true
-    try await Task.sleep(for: .milliseconds(300))
+    try await waitUntil { !state.installed.isEmpty || !state.discarded.isEmpty }
     #expect(validations == 2)
     #expect(state.installed == [1])
     #expect(state.discarded.isEmpty)

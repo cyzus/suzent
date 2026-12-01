@@ -12,6 +12,7 @@ const translations = path.join(
   root,
   "i18n/zh-Hans/docusaurus-plugin-content-docs/current",
 );
+const posixRel = (from, to) => path.relative(from, to).replaceAll("\\", "/");
 export const locales = ["en", "zh-Hans"];
 export const normalize = (url) => url.replace(/\/$/, "") || "/";
 export const localize = (url, locale) =>
@@ -40,6 +41,7 @@ export function discover(dir) {
 export function docUrl(relative, slug) {
   if (slug) return normalize("/docs/" + String(slug).replace(/^\//, ""));
   const parts = relative
+    .replaceAll("\\", "/")
     .replace(/\.mdx?$/, "")
     .split("/")
     .map((p) => p.replace(/^\d+-/, ""));
@@ -48,7 +50,9 @@ export function docUrl(relative, slug) {
   return normalize("/docs/" + parts.join("/"));
 }
 function read(file) {
-  const { data, content } = matter(fs.readFileSync(file, "utf8"));
+  const { data, content } = matter(
+    fs.readFileSync(file, "utf8").replaceAll("\r\n", "\n"),
+  );
   const title =
     data.title || content.match(/^# (.+)$/m)?.[1] || path.basename(file, ".md");
   return { data, content, title };
@@ -92,7 +96,7 @@ export function createContent() {
   const files = discover(docsRoot);
   const translated = new Map(
     discover(translations).map((file) => [
-      docUrl(path.relative(translations, file), read(file).data.slug),
+      docUrl(posixRel(translations, file), read(file).data.slug),
       file,
     ]),
   );
@@ -101,10 +105,10 @@ export function createContent() {
       const { data, content, title } = read(file);
       return {
         kind: "doc",
-        url: docUrl(path.relative(docsRoot, file), data.slug),
+        url: docUrl(posixRel(docsRoot, file), data.slug),
         file,
-        source: path.relative(repo, file),
-        relative: path.relative(docsRoot, file),
+        source: posixRel(repo, file),
+        relative: posixRel(docsRoot, file),
         title,
         content,
         description: data.description || "",
@@ -136,7 +140,7 @@ export function createContent() {
             (title === "GitHub Sync" ? "github-sync" : kebab(title)),
           title,
           description: data.link?.description || "",
-          directory: path.relative(docsRoot, dir),
+          directory: posixRel(docsRoot, dir),
           position: data.position ?? 999,
           collapsed: !!data.collapsed,
         });
@@ -177,7 +181,7 @@ export function createContent() {
           : [data.authors || "suzent"],
         content,
         file,
-        source: path.relative(repo, file),
+        source: posixRel(repo, file),
       };
     })
     .sort((a, b) => b.date.localeCompare(a.date));
@@ -274,8 +278,8 @@ export function createContent() {
     }
     const sourceFile = path.resolve(path.dirname(doc.file), raw);
     if (isImage && fs.existsSync(sourceFile)) {
-      const rel = path.relative(repo, sourceFile);
-      if (rel.startsWith(".."))
+      const rel = posixRel(repo, sourceFile);
+      if (rel.startsWith("..") || path.isAbsolute(rel))
         throw new Error("Image outside repository: " + sourceFile);
       return "/content-assets/" + rel + suffix;
     }
@@ -288,18 +292,24 @@ export function createContent() {
       doc.relative &&
       /\/(README|index|[^/]+)\.md$/.test(doc.relative) &&
       docUrl(doc.relative) ===
-        docUrl(path.dirname(doc.relative) + "/README.md");
+        docUrl(path.posix.dirname(doc.relative) + "/README.md");
     const base = site + doc.url + (isIndex ? "/" : "");
     const candidateUrl = normalize(new URL(raw, base).pathname);
     if (urls.has(candidateUrl))
       return localize(candidateUrl, doc.locale) + suffix;
-    const sourceUrl = docUrl(path.relative(docsRoot, sourceFile));
+    const sourceUrl = docUrl(posixRel(docsRoot, sourceFile));
     if (docsByUrl.has(sourceUrl))
       return localize(sourceUrl, doc.locale) + suffix;
-    if (fs.existsSync(sourceFile) && sourceFile.startsWith(repo + "/"))
+    const repoRel = posixRel(repo, sourceFile);
+    if (
+      fs.existsSync(sourceFile) &&
+      repoRel &&
+      !repoRel.startsWith("..") &&
+      !path.isAbsolute(repoRel)
+    )
       return (
         "https://github.com/cyzus/suzent/blob/main/" +
-        path.relative(repo, sourceFile) +
+        repoRel +
         suffix
       );
     unresolved.push({ source: doc.source, target });
@@ -330,7 +340,7 @@ export function createContent() {
             content: tr.content,
             description: tr.data.description || original.description,
             translated: true,
-            translationSource: path.relative(repo, file),
+            translationSource: posixRel(repo, file),
           };
         }
       }

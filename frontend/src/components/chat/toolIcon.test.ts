@@ -24,9 +24,9 @@ import {
   PhotoIcon,
   PlayIcon,
   QuestionMarkCircleIcon,
+  RectangleGroupIcon,
   SignalIcon,
   SpeakerWaveIcon,
-  Squares2X2Icon,
   StopIcon,
   UserGroupIcon,
   WrenchScrewdriverIcon,
@@ -113,7 +113,7 @@ describe('ToolGroupIcon semantic icon & animation mapping', () => {
     expect(pickToolIcon('list_tasks')).toBe(ClipboardDocumentListIcon);
     expect(pickToolIcon('schedule_cron')).toBe(CalendarDaysIcon);
     expect(pickToolIcon('skill_execute')).toBe(BoltIcon);
-    expect(pickToolIcon('render_ui')).toBe(Squares2X2Icon);
+    expect(pickToolIcon('render_ui')).toBe(RectangleGroupIcon);
     expect(pickToolIcon('ask_question')).toBe(QuestionMarkCircleIcon);
     expect(pickToolIcon('generate_image')).toBe(PhotoIcon);
     expect(pickToolIcon('edit_image')).toBe(PaintBrushIcon);

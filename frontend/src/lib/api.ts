@@ -1,10 +1,10 @@
 import { createResourceClient } from './resources';
+import { isDesktop } from './desktop';
 import { resourcePaths } from './resourceAPI.generated';
 import {
   AcpAgentDescriptor,
   ChatGPTLoginResponse,
   ChatGPTStatusResponse,
-  ConfigOptions,
   PermissionMode,
   ThinkingEffort,
 } from '../types/api';
@@ -20,7 +20,7 @@ import socialExampleConfig from '../../../config/social.example.json';
 // set in sessionStorage when the module first loads.
 export function getApiBase(): string {
   // The backend port is injected by the main process into sessionStorage
-  if (window.__TAURI__) {
+  if (isDesktop()) {
     const injectedPort = (window as any).__SUZENT_BACKEND_PORT__;
     if (typeof injectedPort === 'number' && Number.isFinite(injectedPort)) {
       return `http://127.0.0.1:${injectedPort}`;
@@ -56,6 +56,20 @@ export function getApiBase(): string {
   // the channel connections. `VITE_SUZENT_BACKEND` overrides the search.
   if (!import.meta.env.DEV) return '';
   return import.meta.env.VITE_SUZENT_BACKEND || 'http://127.0.0.1:8000';
+}
+
+/**
+ * A `ws:`/`wss:` URL for a backend socket path. Built from the origin, not the
+ * page address: the console routes with `#/...`, and a WebSocket URL that keeps
+ * the fragment makes the constructor throw.
+ */
+export function getWebSocketUrl(path: string): URL {
+  const url = new URL(getApiBase() || window.location.origin);
+  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+  url.pathname = path;
+  url.search = '';
+  url.hash = '';
+  return url;
 }
 
 export interface ServiceRuntimeStatus {
@@ -265,18 +279,6 @@ export async function setDefaultPermissionMode(
   });
   if (!response.ok) {
     throw new Error(`Failed to set default permission mode: ${response.status}`);
-  }
-  return response.json();
-}
-
-export async function restoreChatPermissionMode(chatId: string): Promise<PermissionModeState> {
-  const response = await fetch(`${getApiBase()}${resourcePaths.permissionMode(chatId)}`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ restorePrevious: true }),
-  });
-  if (!response.ok) {
-    throw new Error(`Failed to restore permission mode: ${response.status}`);
   }
   return response.json();
 }
@@ -594,12 +596,6 @@ export async function fetchMailProviders(): Promise<MailProvider[]> {
   return (await res.json()).providers;
 }
 
-export async function fetchMailAccounts(): Promise<MailAccount[]> {
-  const res = await fetch(`${getApiBase()}/plugins/email/api/accounts`);
-  if (!res.ok) throw new Error('Failed to fetch mail accounts');
-  return (await res.json()).accounts;
-}
-
 export async function fetchMailState(): Promise<{
   accounts: MailAccount[];
   oauthSignIn?: MailOAuthSignIn | null;
@@ -639,20 +635,6 @@ export async function testMailAccount(id: string): Promise<MailProbeResult> {
 
 export async function removeMailAccount(id: string): Promise<void> {
   await postMail('accounts/remove', { id });
-}
-
-// -----------------------------------------------------------------------------
-// Configuration
-// -----------------------------------------------------------------------------
-
-export async function fetchBackendConfig(): Promise<ConfigOptions | null> {
-  try {
-    const res = await fetch(`${getApiBase()}/config`);
-    if (!res.ok) return null;
-    return await res.json();
-  } catch {
-    return null;
-  }
 }
 
 // ─── Agent Client Protocol (ACP) ─────────────────────────────────────
@@ -814,7 +796,19 @@ export async function fetchAcpAgents(): Promise<AcpAgentDescriptor[]> {
     executable_path: a.executable_path,
     builtin: a.builtin,
     auth_status: a.auth_status,
+    usage_summary: a.usage_summary,
   }));
+}
+
+export async function installAcpAgentAdapter(
+  id: string
+): Promise<{ status: string; package?: string | null; agent?: AcpAgentDescriptor }> {
+  const res = await fetch(`${getApiBase()}/acp/agents/${encodeURIComponent(id)}/install`, {
+    method: 'POST',
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Failed to install adapter: ${res.status}`);
+  return data;
 }
 
 export type ACPAgent = AcpAgentDescriptor & { available?: boolean };
@@ -836,23 +830,6 @@ function unwrapList<T>(payload: unknown, key: string): T[] {
     if (Array.isArray(value)) return value as T[];
   }
   return [];
-}
-
-function unwrapAcpSession(payload: unknown): ACPSession {
-  const record = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
-  const nested =
-    record.session && typeof record.session === 'object'
-      ? (record.session as Record<string, unknown>)
-      : record;
-  const id = nested.id ?? nested.session_id;
-  if (typeof id !== 'string' || !id)
-    throw new Error('ACP session response did not include a session id');
-  return {
-    ...(nested as unknown as ACPSession),
-    id,
-    agent_id: String(nested.agent_id ?? ''),
-    chat_id: typeof nested.chat_id === 'string' ? nested.chat_id : null,
-  };
 }
 
 export interface AcpProbeResult {
@@ -900,28 +877,118 @@ export async function fetchAcpSessions(agentId: string): Promise<AcpAgentSession
   return { saved, active: unwrapList<unknown>(payload, 'active').length };
 }
 
-export async function createAcpSession(agentId: string, chatId: string): Promise<ACPSession> {
-  const res = await fetch(`${getApiBase()}/acp/sessions`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ agent_id: agentId, chat_id: chatId }),
-  });
-  if (!res.ok) throw new Error((await res.text()) || `Failed to create ACP session: ${res.status}`);
-  return unwrapAcpSession(await res.json());
+export async function discoverAcpSessions(params: {
+  agentId?: string;
+  query?: string;
+  cwd?: string;
+  chatId?: string | null;
+  projectId?: string | null;
+  limit?: number;
+}): Promise<{
+  sessions: import('../types/api').DiscoveredExternalSession[];
+  cwd: string;
+}> {
+  const qs = new URLSearchParams();
+  if (params.agentId) qs.set('agent_id', params.agentId);
+  if (params.query) qs.set('query', params.query);
+  if (params.cwd) qs.set('cwd', params.cwd);
+  if (params.chatId) qs.set('chat_id', params.chatId);
+  if (params.projectId) qs.set('project_id', params.projectId);
+  if (params.limit) qs.set('limit', String(params.limit));
+  const res = await fetch(`${getApiBase()}/acp/sessions/discover?${qs.toString()}`);
+  if (!res.ok) return { sessions: [], cwd: '' };
+  const data = await res.json();
+  return {
+    sessions: Array.isArray(data?.sessions) ? data.sessions : [],
+    cwd: typeof data?.cwd === 'string' ? data.cwd : '',
+  };
 }
 
-export async function resumeAcpSession(
-  agentId: string,
-  sessionId: string,
-  chatId: string
-): Promise<ACPSession> {
-  const res = await fetch(`${getApiBase()}/acp/sessions/resume`, {
+export async function setAcpSessionConfigOption(params: {
+  chatId: string;
+  configId: string;
+  value: string;
+}): Promise<{
+  chat_id: string;
+  config_id: string;
+  value: string;
+  config_options: import('../types/api').AcpSessionConfigOption[];
+}> {
+  const res = await fetch(`${getApiBase()}/acp/sessions/config`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ agent_id: agentId, session_id: sessionId, chat_id: chatId }),
+    body: JSON.stringify({
+      chat_id: params.chatId,
+      config_id: params.configId,
+      value: params.value,
+    }),
   });
-  if (!res.ok) throw new Error((await res.text()) || `Failed to resume ACP session: ${res.status}`);
-  return unwrapAcpSession(await res.json());
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(
+      typeof payload?.error === 'string' && payload.error
+        ? payload.error
+        : `Failed to update ACP session config (${res.status})`
+    );
+  }
+  return payload;
+}
+
+export async function adoptAcpSession(params: {
+  agentId: string;
+  sessionId: string;
+  chatId?: string | null;
+  projectId?: string | null;
+  cwd?: string;
+  title?: string;
+  updatedAt?: string;
+  mtime?: number;
+}): Promise<{
+  chat_id: string;
+  agent_id: string;
+  session_id: string;
+  cwd: string;
+  title?: string;
+  imported_messages?: number;
+  already_adopted?: boolean;
+}> {
+  const res = await fetch(`${getApiBase()}/acp/sessions/adopt`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      agent_id: params.agentId,
+      session_id: params.sessionId,
+      chat_id: params.chatId || undefined,
+      project_id: params.projectId || undefined,
+      cwd: params.cwd || undefined,
+      title: params.title || undefined,
+      updated_at: params.updatedAt || undefined,
+      mtime: params.mtime || undefined,
+    }),
+  });
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    if (payload?.code === 'session_in_use' && typeof payload.chat_id === 'string') {
+      throw new AcpSessionInUseError(payload.chat_id, String(payload.title || ''));
+    }
+    throw new Error(
+      typeof payload?.error === 'string' && payload.error
+        ? payload.error
+        : `Failed to adopt session: ${res.status}`
+    );
+  }
+  return payload;
+}
+
+/** The external session is already bound to another Suzent chat. */
+export class AcpSessionInUseError extends Error {
+  constructor(
+    readonly chatId: string,
+    readonly chatTitle: string
+  ) {
+    super('This session is already open in another chat');
+    this.name = 'AcpSessionInUseError';
+  }
 }
 
 // ─── Nodes / Devices ─────────────────────────────────────────────────
@@ -1085,31 +1152,6 @@ export async function discoverNodes(
   return await res.json();
 }
 
-export async function connectNode(gateway_url: string, name = ''): Promise<void> {
-  const res = await fetch(`${getApiBase()}/nodes/connect`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ gateway_url, name }),
-  });
-  if (!res.ok) throw new Error((await res.text()) || 'Failed to connect');
-}
-
-export async function fetchConnections(): Promise<OutboundConnection[]> {
-  const res = await fetch(`${getApiBase()}/nodes/connections`);
-  if (!res.ok) return [];
-  const data = await res.json();
-  return data.connections || [];
-}
-
-export async function disconnectNode(gateway_url: string): Promise<void> {
-  const res = await fetch(`${getApiBase()}/nodes/connect/stop`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ gateway_url }),
-  });
-  if (!res.ok) throw new Error((await res.text()) || 'Failed to disconnect');
-}
-
 // ─── Control-grant (peer agent control) ──────────────────────────────
 
 export interface ControlRequest {
@@ -1155,15 +1197,6 @@ export async function fetchPeers(): Promise<ControlledPeer[]> {
   const res = await fetch(`${getApiBase()}/nodes/peers`);
   if (!res.ok) return [];
   return (await res.json()).peers || [];
-}
-
-export async function setPeerMode(peerId: string, mode: string): Promise<void> {
-  const res = await fetch(`${getApiBase()}/nodes/peers/${peerId}/mode`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ mode }),
-  });
-  if (!res.ok) throw new Error((await res.text()) || 'Failed to set mode');
 }
 
 /** Enable/disable the inbound direction: let this peer trigger our agent. */
@@ -1223,22 +1256,6 @@ export async function saveNodeConfig(updates: {
   return await res.json();
 }
 
-export async function saveGlobalSandboxConfig(sandbox_volumes: string[]): Promise<string[]> {
-  const res = await fetch(`${getApiBase()}/config/sandbox-global`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ sandbox_volumes }),
-  });
-
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(text || 'Failed to save global sandbox configuration');
-  }
-
-  const data = await res.json();
-  return data.globalSandboxVolumes || sandbox_volumes;
-}
-
 export async function saveUserPreferences(preferences: {
   model?: string;
   agent?: string;
@@ -1265,18 +1282,6 @@ export async function saveUserPreferences(preferences: {
   } catch (error) {
     console.error('Error saving preferences:', error);
     return false;
-  }
-}
-
-export async function fetchEmbeddingModels(): Promise<string[]> {
-  try {
-    const res = await fetch(`${getApiBase()}/config/embedding-models`);
-    if (!res.ok) return [];
-    const data = await res.json();
-    return data.models || [];
-  } catch (e) {
-    console.error('Error fetching embedding models:', e);
-    return [];
   }
 }
 
@@ -1412,20 +1417,6 @@ export async function deleteCustomProvider(
   }
 }
 
-export async function syncCapabilities(): Promise<{
-  success: boolean;
-  providers?: number;
-  models?: number;
-  error?: string;
-}> {
-  try {
-    const res = await fetch(`${getApiBase()}/config/capabilities/sync`, { method: 'POST' });
-    return await res.json();
-  } catch (e) {
-    return { success: false, error: String(e) };
-  }
-}
-
 // -----------------------------------------------------------------------------
 // ChatGPT Subscription
 // -----------------------------------------------------------------------------
@@ -1511,6 +1502,22 @@ export async function saveRoleModels(roles: Record<string, string[]>): Promise<b
 // -----------------------------------------------------------------------------
 // Sandbox
 // -----------------------------------------------------------------------------
+
+export async function copyHostFilePath(
+  path: string,
+  chatId?: string | null,
+  volumes?: string[]
+): Promise<void> {
+  const response = await fetch(getApiBase() + '/system/host_path', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ path, chat_id: chatId, volumes }),
+  });
+  if (!response.ok) throw new Error('Could not resolve file location');
+  const data = await response.json();
+  if (typeof data.path !== 'string' || !data.path) throw new Error('Missing file location');
+  await navigator.clipboard.writeText(data.path);
+}
 
 /**
  * Helper to generate sandbox query parameters, including volumes from config.
@@ -1751,6 +1758,10 @@ export function webhookUrl(path: string): string {
 
 export interface CronNotification {
   job_id: number | null;
+  /** The chat a click on the notification opens. */
+  chat_id?: string | null;
+  /** The Mailbox item a click on a Mailbox notification focuses. */
+  mailbox_item_id?: number | null;
   job_name: string;
   result: string;
   source?: string;
@@ -1925,6 +1936,7 @@ export interface MailboxRule {
 
 export interface MailboxListResponse {
   items: MailboxItem[];
+  has_more?: boolean;
   counts: { all: number; routed: number; unrouted: number; unread: number };
   destinations: MailboxDestination[];
   endpoint: WebhookUrls;
@@ -1951,15 +1963,33 @@ export async function markMailboxRead(ids?: number[]): Promise<number> {
   return unread;
 }
 
+export async function markMailboxUnread(ids: number[]): Promise<number> {
+  const res = await fetch(`${getApiBase()}/mailbox/unread`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ids }),
+  });
+  if (!res.ok) throw new Error('Failed to mark mailbox notifications unread');
+  const { unread } = (await res.json()) as { marked: number; unread: number };
+  window.dispatchEvent(new CustomEvent(MAILBOX_UNREAD_EVENT, { detail: unread }));
+  return unread;
+}
+
 export async function fetchMailboxItems(params?: {
   route_status?: string;
   source_kind?: string;
+  exclude_source_kind?: string;
+  unread_only?: boolean;
+  offset?: number;
   limit?: number;
 }): Promise<MailboxListResponse> {
   const q = new URLSearchParams();
   if (params?.route_status && params.route_status !== 'all')
     q.set('route_status', params.route_status);
   if (params?.source_kind) q.set('source_kind', params.source_kind);
+  if (params?.exclude_source_kind) q.set('exclude_source_kind', params.exclude_source_kind);
+  if (params?.unread_only) q.set('unread_only', '1');
+  if (params?.offset) q.set('offset', String(params.offset));
   if (params?.limit) q.set('limit', String(params.limit));
   const qs = q.toString();
   const res = await fetch(`${getApiBase()}/mailbox/items${qs ? `?${qs}` : ''}`);
@@ -2030,7 +2060,17 @@ export async function rotateMailboxEndpoint(): Promise<WebhookUrls> {
   return res.json();
 }
 
-export async function markChatRead(chatId: string): Promise<void> {
+const pendingReadRequests = new Map<string, Promise<void>>();
+
+export function markChatRead(chatId: string): Promise<void> {
+  const pending = pendingReadRequests.get(chatId);
+  if (pending) return pending;
+  const request = postChatRead(chatId).finally(() => pendingReadRequests.delete(chatId));
+  pendingReadRequests.set(chatId, request);
+  return request;
+}
+
+async function postChatRead(chatId: string): Promise<void> {
   try {
     await fetch(`${getApiBase()}${resourcePaths.markRead(chatId)}`, {
       method: 'POST',
@@ -2082,11 +2122,36 @@ export interface ForkChatResponse {
   restored_files_count: number;
 }
 
-export async function forkChat(chatId: string, messageIndex?: number): Promise<ForkChatResponse> {
+export interface ForkChatOptions {
+  messageIndex?: number;
+  title?: string;
+  targetRuntime?: 'native' | 'acp';
+  targetModel?: string;
+  targetAcpAgentId?: string;
+  targetAcpAgentName?: string;
+}
+
+export async function forkChat(
+  chatId: string,
+  messageIndexOrOptions?: number | ForkChatOptions
+): Promise<ForkChatResponse> {
+  const opts: ForkChatOptions =
+    typeof messageIndexOrOptions === 'number'
+      ? { messageIndex: messageIndexOrOptions }
+      : messageIndexOrOptions || {};
+  const payload: Record<string, unknown> = {};
+  if (opts.messageIndex !== undefined) payload.message_index = opts.messageIndex;
+  if (opts.title !== undefined) payload.title = opts.title;
+  if (opts.targetRuntime !== undefined) payload.target_runtime = opts.targetRuntime;
+  if (opts.targetModel !== undefined) payload.target_model = opts.targetModel;
+  if (opts.targetAcpAgentId !== undefined) payload.target_acp_agent_id = opts.targetAcpAgentId;
+  if (opts.targetAcpAgentName !== undefined) {
+    payload.target_acp_agent_name = opts.targetAcpAgentName;
+  }
   const response = await fetch(`${getApiBase()}${resourcePaths.forkChat(chatId)}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(messageIndex === undefined ? {} : { message_index: messageIndex }),
+    body: JSON.stringify(payload),
   });
   const body = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(body.error || 'Failed to fork conversation');
@@ -2241,12 +2306,28 @@ export async function saveHeartbeatGlobalConfig(cfg: HeartbeatGlobalConfig): Pro
 // Cost Tracking
 // -----------------------------------------------------------------------------
 
+export function getLocalTzOffsetMinutes(): number {
+  return -new Date().getTimezoneOffset();
+}
+
+export interface CostPreviousPeriod {
+  total_cost_usd: number;
+  total_tokens: number;
+  total_calls: number;
+}
+
 export interface CostGlobal {
   total_cost_usd: number;
   total_input_tokens: number;
   total_output_tokens: number;
+  total_cache_read_tokens?: number;
+  total_cache_write_tokens?: number;
+  estimated_cache_savings_usd?: number;
   total_calls: number;
+  active_days?: number;
+  span_days?: number;
   days: number;
+  previous?: CostPreviousPeriod | null;
 }
 
 export interface CostDaily {
@@ -2254,56 +2335,162 @@ export interface CostDaily {
   cost_usd: number;
   input_tokens: number;
   output_tokens: number;
+  cache_read_tokens?: number;
+  cache_write_tokens?: number;
   calls: number;
 }
 
-export async function fetchGlobalCost(days = 30): Promise<CostGlobal> {
-  const res = await fetch(`${getApiBase()}/config/cost/global?days=${days}`);
+export interface ChatCostSummary {
+  chat_id: string;
+  total_cost_usd: number;
+  total_input_tokens: number;
+  total_output_tokens: number;
+  total_cache_write_tokens: number;
+  total_cache_read_tokens: number;
+  total_calls?: number;
+}
+
+export async function fetchGlobalCost(
+  days: number | 'all' = 30,
+  tzOffsetMinutes = getLocalTzOffsetMinutes()
+): Promise<CostGlobal> {
+  const daysParam = days === 'all' ? 'all' : String(days);
+  const res = await fetch(
+    `${getApiBase()}/config/cost/global?days=${daysParam}&tz_offset=${tzOffsetMinutes}`
+  );
   if (!res.ok) throw new Error('Failed to fetch global cost');
   return res.json();
 }
 
-export async function fetchDailyCost(days = 30): Promise<CostDaily[]> {
-  const res = await fetch(`${getApiBase()}/config/cost/daily?days=${days}`);
+export async function fetchChatCost(chatId: string): Promise<ChatCostSummary> {
+  const res = await fetch(`${getApiBase()}/config/cost/chat/${encodeURIComponent(chatId)}`);
+  if (!res.ok) throw new Error('Failed to fetch chat cost');
+  return res.json();
+}
+
+export async function fetchDailyCost(
+  days: number | 'all' = 30,
+  tzOffsetMinutes = getLocalTzOffsetMinutes()
+): Promise<CostDaily[]> {
+  const daysParam = days === 'all' ? 'all' : String(days);
+  const res = await fetch(
+    `${getApiBase()}/config/cost/daily?days=${daysParam}&tz_offset=${tzOffsetMinutes}`
+  );
   if (!res.ok) throw new Error('Failed to fetch daily cost');
   return res.json();
 }
 
-export async function fetchHourlyCost(days = 30): Promise<CostDaily[]> {
+export async function fetchHourlyCost(days = 1): Promise<CostDaily[]> {
   const res = await fetch(`${getApiBase()}/config/cost/hourly?days=${days}`);
   if (!res.ok) throw new Error('Failed to fetch hourly cost');
   return res.json();
 }
 
-export async function fetchActivityGrid(range: string): Promise<CostDaily[]> {
-  const res = await fetch(`${getApiBase()}/config/cost/activity-grid?range=${range}`);
+export async function fetchActivityGrid(
+  range: string,
+  tzOffsetMinutes = getLocalTzOffsetMinutes()
+): Promise<CostDaily[]> {
+  const res = await fetch(
+    `${getApiBase()}/config/cost/activity-grid?range=${encodeURIComponent(range)}&tz_offset=${tzOffsetMinutes}`
+  );
   if (!res.ok) throw new Error('Failed to fetch activity grid');
   return res.json();
 }
 
 export interface CostModel {
   model: string;
+  provider?: string;
   cost_usd: number;
   input_tokens: number;
   output_tokens: number;
+  cache_read_tokens?: number;
+  cache_write_tokens?: number;
+  estimated_savings_usd?: number;
   calls: number;
 }
 
-export async function fetchModelsCost(days = 30): Promise<CostModel[]> {
-  const res = await fetch(`${getApiBase()}/config/cost/models?days=${days}`);
+export interface CostProvider {
+  provider: string;
+  model_count: number;
+  cost_usd: number;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+  estimated_savings_usd: number;
+  calls: number;
+}
+
+export interface CostProject {
+  project_id: string;
+  project_name: string;
+  kind: 'project' | 'system' | 'deleted';
+  chat_count: number;
+  cost_usd: number;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  calls: number;
+}
+
+export interface CostChat {
+  chat_id: string;
+  title: string;
+  deleted: boolean;
+  project_name: string | null;
+  kind: 'chat' | 'subagent' | 'cron' | 'dream' | 'focal';
+  cost_usd: number;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  calls: number;
+}
+
+export interface CostRole {
+  role: string;
+  cost_usd: number;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  calls: number;
+}
+
+export interface UsageBreakdowns {
+  models: CostModel[];
+  providers: CostProvider[];
+  projects: CostProject[];
+  chats: CostChat[];
+  roles: CostRole[];
+}
+
+export async function fetchModelsCost(days: number | 'all' = 30): Promise<CostModel[]> {
+  const daysParam = days === 'all' ? 'all' : String(days);
+  const res = await fetch(`${getApiBase()}/config/cost/models?days=${daysParam}`);
   if (!res.ok) throw new Error('Failed to fetch models cost');
+  return res.json();
+}
+
+export async function fetchUsageBreakdowns(days: number | 'all' = 30): Promise<UsageBreakdowns> {
+  const daysParam = days === 'all' ? 'all' : String(days);
+  const res = await fetch(`${getApiBase()}/config/cost/breakdowns?days=${daysParam}`);
+  if (!res.ok) throw new Error('Failed to fetch usage breakdowns');
   return res.json();
 }
 
 export interface ActivityStats {
   cumulative_tokens: number;
+  cumulative_cost_usd?: number;
+  cumulative_calls?: number;
+  active_days?: number;
   peak_tokens: number;
   current_streak: number;
   longest_streak: number;
 }
 
-export async function fetchActivityStats(): Promise<ActivityStats> {
-  const res = await fetch(`${getApiBase()}/config/cost/activity`);
+export async function fetchActivityStats(
+  tzOffsetMinutes = getLocalTzOffsetMinutes()
+): Promise<ActivityStats> {
+  const res = await fetch(`${getApiBase()}/config/cost/activity?tz_offset=${tzOffsetMinutes}`);
   if (!res.ok) throw new Error('Failed to fetch activity stats');
   return res.json();
 }
@@ -2339,14 +2526,6 @@ export async function resolveAcpPermission(
       (detail as { error?: string }).error || `Failed to resolve permission: ${res.status}`
     );
   }
-}
-
-export async function fetchAcpPermissions(chatId?: string): Promise<unknown[]> {
-  const query = chatId ? `?chat_id=${encodeURIComponent(chatId)}` : '';
-  const res = await fetch(`${getApiBase()}/acp/permissions${query}`);
-  if (!res.ok) throw new Error(`Failed to fetch permissions: ${res.status}`);
-  const data = await res.json();
-  return (data.pending as unknown[]) || [];
 }
 
 // ─── A2A (Agent2Agent) ───────────────────────────────────────────────

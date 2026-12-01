@@ -4,6 +4,7 @@ import { useChatStore } from '../../hooks/useChatStore';
 import { isImeComposing } from '../../lib/ime';
 import { BrutalButton } from '../BrutalButton';
 import { BrutalSelect } from '../BrutalSelect';
+import { NotebookJoinPrompt } from './NotebookSection';
 import { ProviderIcon, ProvidersTab, baseUrlField, regionName } from './ProvidersTab';
 
 import {
@@ -260,7 +261,7 @@ export function Onboarding({
       <header className="mb-10 flex items-center justify-between border-b border-neutral-200 pb-4 dark:border-zinc-700">
         <span className="text-sm font-black tracking-[0.2em]">SUZENT</span>
         {onExit && (
-          <BrutalButton variant="ghost" size="sm" disabled={busy} onClick={onExit}>
+          <BrutalButton surface="flat" size="sm" disabled={busy} onClick={onExit}>
             {t('onboarding.exit')}
           </BrutalButton>
         )}
@@ -367,7 +368,7 @@ export function Onboarding({
                           key={provider.id}
                           type="button"
                           onClick={() => choose(provider)}
-                          className="flex items-center gap-3 border border-neutral-300 p-2 text-left text-sm hover:border-current dark:border-zinc-600"
+                          className="flex items-center gap-3 border-2 border-brutal-black bg-white p-2 text-left text-sm hover:bg-neutral-50 dark:border-zinc-600 dark:bg-zinc-900 dark:hover:bg-zinc-800"
                         >
                           <ProviderIcon provider={provider} />
                           <span className="min-w-0 truncate">{providerName(provider)}</span>
@@ -495,7 +496,9 @@ export function Onboarding({
             onChatGPTAuthChanged={() => setManualChecks({})}
           />
           <div className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-neutral-200 pt-5 dark:border-zinc-700">
-            <BrutalButton onClick={() => setScreen('pick')}>{t('onboarding.back')}</BrutalButton>
+            <BrutalButton surface="flat" onClick={() => setScreen('pick')}>
+              {t('onboarding.back')}
+            </BrutalButton>
             <span className="text-xs text-neutral-500 dark:text-neutral-400" role="status">
               {t(
                 !available.length
@@ -544,8 +547,11 @@ export function Onboarding({
               {t('onboarding.rolesAuto')}
             </p>
           </div>
+          <div className="mt-4">
+            <NotebookJoinPrompt />
+          </div>
           <div className="mt-8 flex flex-wrap justify-between gap-3 border-t border-neutral-200 pt-5 dark:border-zinc-700">
-            <BrutalButton onClick={() => setScreen('pick')}>
+            <BrutalButton surface="flat" onClick={() => setScreen('pick')}>
               {t('onboarding.changeService')}
             </BrutalButton>
             <BrutalButton
@@ -708,12 +714,12 @@ function ConnectForm({
       <ConnectStatus progress={progress} failure={failure} name={name} />
 
       <div className="flex flex-wrap justify-between gap-3 border-t border-neutral-200 pt-5 dark:border-zinc-700">
-        <BrutalButton onClick={onBack} disabled={busy}>
+        <BrutalButton surface="flat" onClick={onBack} disabled={busy}>
           {t('onboarding.changeService')}
         </BrutalButton>
         <div className="flex flex-wrap gap-2">
           {failure && failure !== 'auth' && (
-            <BrutalButton variant="ghost" disabled={busy} onClick={onSkipCheck}>
+            <BrutalButton surface="flat" disabled={busy} onClick={onSkipCheck}>
               {t('onboarding.continueAnyway')}
             </BrutalButton>
           )}
@@ -815,7 +821,7 @@ function ChatGPTSignIn({
         </p>
       )}
       <div className="flex flex-wrap justify-between gap-3 border-t border-neutral-200 pt-5 dark:border-zinc-700">
-        <BrutalButton onClick={onBack} disabled={busy}>
+        <BrutalButton surface="flat" onClick={onBack} disabled={busy}>
           {t('onboarding.changeService')}
         </BrutalButton>
         {signedIn ? (

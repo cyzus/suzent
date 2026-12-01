@@ -1,8 +1,9 @@
 import { getApiBase } from './api';
 
 export interface BrowserPreferences {
-  connection_mode: 'managed' | 'existing' | 'extension';
+  connection_mode: 'desktop' | 'managed' | 'existing' | 'extension';
   persistent: boolean;
+  desktop_persistent: boolean;
   headless: boolean;
   channel: 'chromium' | 'chrome' | 'msedge';
 }

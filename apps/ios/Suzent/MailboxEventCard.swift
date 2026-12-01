@@ -20,7 +20,9 @@ struct MailboxSourceMark: View {
     var body: some View {
         let muted = item.status == "unrouted"
         Group {
-            if let icon { Image(systemName: icon).font(.system(size: size * 0.45, weight: .medium)) }
+            if item.source.lowercased() == "github" {
+                Image("GitHub").resizable().renderingMode(.template).frame(width: size * 0.5, height: size * 0.5)
+            } else if let icon { Image(systemName: icon).font(.system(size: size * 0.45, weight: .medium)) }
             else {
                 Text(String(item.source.filter { $0.isLetter || $0.isNumber }.prefix(2)).uppercased().ifEmpty("?"))
                     .font(.system(size: 11, weight: .semibold, design: .monospaced))
@@ -101,32 +103,44 @@ struct MailboxThreadRow: View {
     let thread: MailboxThread
     let target: Chat?
 
+    /// Like the desktop row: the title first, then where it came from, how many and how long ago.
     var body: some View {
         let latest = thread.latest
         let unread = !thread.unreadIds.isEmpty
         HStack(alignment: .top, spacing: 12) {
             MailboxSourceMark(item: latest, size: 36)
-                .overlay(alignment: .topTrailing) {
-                    if unread { Circle().fill(Color.suzentYellow).frame(width: 8, height: 8).accessibilityLabel("Unread") }
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    if unread {
+                        Rectangle().fill(Color.suzentYellow).frame(width: 9, height: 9)
+                            .overlay(Rectangle().strokeBorder(Color.suzentOutline, lineWidth: 1)).accessibilityLabel("Unread")
+                    }
+                    Text(latest.display.title).suzentFont(15, weight: unread ? .semibold : .medium).lineSpacing(3)
+                        .foregroundStyle(Color.suzentText).lineLimit(2).multilineTextAlignment(.leading)
                 }
-            VStack(alignment: .leading, spacing: 5) {
-                HStack(spacing: 10) {
-                    Text(latest.display.context ?? latest.display.source).suzentFont(11).lineLimit(1)
-                    Spacer(minLength: 0)
-                    if let date = suzentParseDate(latest.createdAt) { Text(date.suzentStamp).suzentFont(10).fixedSize() }
-                }.foregroundStyle(Color.suzentMuted)
-                Text(latest.display.title).suzentFont(15, weight: unread ? .semibold : .medium).lineSpacing(3)
-                    .foregroundStyle(Color.suzentText).lineLimit(2).multilineTextAlignment(.leading)
-                HStack(spacing: 8) {
-                    MailboxStatusPill(status: latest.status, target: target)
-                    if thread.items.count > 1 { Text("×\(thread.items.count)").suzentFont(10).foregroundStyle(Color.suzentMuted) }
-                }.padding(.top, 3)
+                Text(meta(latest)).suzentFont(11, design: .monospaced).foregroundStyle(Color.suzentMuted).lineLimit(1)
+                MailboxStatusPill(status: latest.status, target: target).padding(.top, 2)
             }.frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, 20).padding(.vertical, 16).contentShape(Rectangle())
+        .padding(.horizontal, 20).padding(.vertical, 14).contentShape(Rectangle())
         .overlay(alignment: .bottom) { Rectangle().fill(Color.suzentRowDivider).frame(height: 1).padding(.leading, 68).padding(.trailing, 20) }
     }
 
+    private func meta(_ latest: MailboxItem) -> String {
+        [latest.display.context ?? latest.display.source,
+         thread.items.count > 1 ? "×\(thread.items.count)" : nil,
+         suzentParseDate(latest.createdAt).map(mailboxRelativeStamp)].compactMap { $0 }.joined(separator: " · ")
+    }
+}
+
+/// How long ago, in the phone's language; a date once it is older than a week. A desktop clock a little
+/// ahead of the phone's still reads as just now, never as in the future.
+func mailboxRelativeStamp(_ date: Date) -> String {
+    let now = Date()
+    if now.timeIntervalSince(date) > 7 * 86_400 { return date.suzentStamp }
+    let formatter = RelativeDateTimeFormatter()
+    formatter.unitsStyle = .abbreviated
+    return formatter.localizedString(for: min(date, now), relativeTo: now)
 }
 
 /// One inbox thread on its own page: what it is, where it went, its history and the latest raw event.
@@ -180,16 +194,10 @@ struct MailboxThreadDetail: View {
                         ForEach(Array(thread.items.enumerated()), id: \.element.id) { index, item in timelineRow(item, first: index == 0) }
                     }
                 }
+                let card = latest.card.flatMap { $0.isEmpty ? nil : $0 }
+                if let card { MailboxCardView(card: card, eventType: latest.eventType).padding(.top, 20) }
                 if !latest.payload.isEmpty {
-                    section(Text("Original content"))
-                    ScrollView {
-                        Text(latest.payload).font(.system(size: 12, design: .monospaced)).lineSpacing(3)
-                            .foregroundStyle(Color(presentation: PresentationTokens.text_dark)).textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading).padding(12)
-                    }.frame(maxHeight: 240).fixedSize(horizontal: false, vertical: true)
-                        .background(Color(presentation: PresentationTokens.background_dark))
-                        .overlay(Rectangle().strokeBorder(Color.suzentOutline, lineWidth: 1))
-                    Text(latest.eventType).suzentFont(10, design: .monospaced).foregroundStyle(Color.suzentMuted).padding(.top, 6)
+                    MailboxRawPayload(payload: latest.payload, collapsed: card != nil).padding(.top, 20)
                 }
             }.padding(16).padding(.bottom, 24)
         }
@@ -209,7 +217,7 @@ struct MailboxThreadDetail: View {
                     }
                 }
                 Spacer(minLength: 0)
-                if target?.isRunning == true { Image(systemName: "ellipsis") }
+                if target?.isRunning == true { RunningMark() }
             }.padding(.vertical, PresentationTokens.spaceRow)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
         }.buttonStyle(ChatRowButtonStyle(selected: false, divider: true)).disabled(target == nil)
@@ -229,6 +237,137 @@ struct MailboxThreadDetail: View {
             }
         }.padding(.vertical, 8)
             .overlay(alignment: .bottom) { Rectangle().fill(Color.suzentRowDivider.opacity(0.6)).frame(height: 1) }
+    }
+}
+
+/// The desktop's summary of an event: status badges, labelled facts, commits, the text and a link out.
+struct MailboxCardView: View {
+    let card: MailboxCard
+    let eventType: String
+    @State private var expanded = false
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if !card.badges.isEmpty || !eventType.isEmpty {
+                WrapLayout(spacing: 6) {
+                    if !eventType.isEmpty {
+                        Text(eventType).suzentFont(11, design: .monospaced).foregroundStyle(Color.suzentMuted)
+                            .padding(.horizontal, 6).padding(.vertical, 2).overlay(Rectangle().strokeBorder(Color.suzentLine, lineWidth: 1))
+                    }
+                    ForEach(card.badges, id: \.self) { MailboxBadgeChip(badge: $0) }
+                }
+            }
+            if !card.facts.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(card.facts, id: \.self) { fact in
+                        HStack(alignment: .firstTextBaseline, spacing: 12) {
+                            Text(fact.raw ? fact.label : mailboxFieldLabel(fact.label)).suzentFont(12).foregroundStyle(Color.suzentMuted)
+                                .lineLimit(1).frame(width: 72, alignment: .leading)
+                            Text(fact.value).suzentFont(12, design: fact.mono ? .monospaced : .default).foregroundStyle(Color.suzentText)
+                                .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                }
+            }
+            if !card.commits.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(card.commits, id: \.self) { commit in
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text(commit.sha).suzentFont(12, design: .monospaced).foregroundStyle(Color.suzentLink)
+                            Text(commit.message).suzentFont(12).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
+                            if let author = commit.author { Text("@\(author)").suzentFont(11, design: .monospaced).foregroundStyle(Color.suzentMuted) }
+                        }
+                    }
+                    if card.moreCommits > 0 {
+                        Text("+\(card.moreCommits) more commits").suzentFont(12).foregroundStyle(Color.suzentMuted)
+                    }
+                }
+            }
+            if let body = card.body {
+                let long = body.count > 560 || body.split(separator: "\n", omittingEmptySubsequences: false).count > 8
+                VStack(alignment: .leading, spacing: 4) {
+                    SuzentMarkdown(text: expanded || !long ? body : String(body.prefix(560)))
+                        .frame(maxHeight: expanded || !long ? nil : 180, alignment: .top).clipped()
+                    if long {
+                        Button(expanded ? String(localized: "Show less") : String(localized: "Show full text")) { expanded.toggle() }
+                            .font(.caption.bold()).foregroundStyle(Color.suzentLink).buttonStyle(.plain).frame(minHeight: 32)
+                    }
+                }
+                .padding(.leading, 14).padding(.trailing, 12).padding(.vertical, 10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.suzentText.opacity(0.04))
+                .overlay(alignment: .leading) { Rectangle().fill(Color.suzentYellow).frame(width: 3) }
+            }
+            if let raw = card.link, let url = URL(string: raw) {
+                Button { openURL(url) } label: {
+                    HStack(spacing: 6) {
+                        if card.github { Image("GitHub").resizable().renderingMode(.template).frame(width: 14, height: 14) }
+                        else { Image(systemName: "arrow.up.right.square").font(.system(size: 13)) }
+                        Text(card.github ? "Open on GitHub" : "Open source").suzentFont(13, weight: .semibold)
+                    }.foregroundStyle(Color.suzentLink)
+                }.buttonStyle(.plain).frame(minHeight: 32)
+            }
+        }
+    }
+}
+
+/// A status word coloured by what it means: red for failures, green for success, amber while waiting.
+private struct MailboxBadgeChip: View {
+    let badge: MailboxBadge
+
+    var body: some View {
+        let (fill, ink): (Color, Color) = switch badge.tone {
+        case "success": (Color(presentation: PresentationTokens.green).opacity(0.22), .suzentText)
+        case "danger": (Color.suzentDanger.opacity(0.14), .suzentDanger)
+        case "warning": (Color.suzentWarning.opacity(0.16), .suzentText)
+        case "info": (Color.suzentInfo.opacity(0.14), .suzentInfo)
+        default: (Color.suzentText.opacity(0.06), .suzentText)
+        }
+        Text(badge.label).suzentFont(11, weight: .medium, design: badge.mono ? .monospaced : .default).foregroundStyle(ink)
+            .lineLimit(1).padding(.horizontal, 6).padding(.vertical, 2).background(fill)
+    }
+}
+
+/// The payload as sent, behind a toggle when the summary above already reads it out; it can be copied.
+private struct MailboxRawPayload: View {
+    let payload: String
+    let collapsed: Bool
+    @State private var open: Bool?
+
+    var body: some View {
+        let shown = open ?? !collapsed
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Button(shown ? String(localized: "Hide raw payload") : String(localized: "Raw payload")) { open = !shown }
+                Spacer()
+                if shown { Button(String(localized: "Copy")) { UIPasteboard.general.string = payload } }
+            }.suzentFont(12, design: .monospaced).foregroundStyle(Color.suzentMuted).buttonStyle(.plain).frame(minHeight: 32)
+            if shown {
+                ScrollView {
+                    Text(payload).font(.system(size: 12, design: .monospaced)).lineSpacing(3)
+                        .foregroundStyle(Color(presentation: PresentationTokens.text_dark)).textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                }.frame(maxHeight: 320).fixedSize(horizontal: false, vertical: true)
+                    .background(Color(presentation: PresentationTokens.background_dark))
+            }
+        }
+    }
+}
+
+private func mailboxFieldLabel(_ key: String) -> String {
+    switch key {
+    case "actor": String(localized: "Actor")
+    case "branch": String(localized: "Branch")
+    case "commit": String(localized: "Commit")
+    case "workflow": String(localized: "Check")
+    case "repo": String(localized: "Repository")
+    case "assignees": String(localized: "Assignees")
+    case "events": String(localized: "Events")
+    case "from": String(localized: "From")
+    case "account": String(localized: "Mailbox")
+    case "date": String(localized: "Date")
+    default: key
     }
 }
 

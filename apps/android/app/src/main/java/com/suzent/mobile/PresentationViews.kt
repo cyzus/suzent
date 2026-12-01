@@ -48,7 +48,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.toArgb
@@ -227,7 +229,10 @@ fun MarkdownText(text: String, citationSources: List<CitationSource> = emptyList
     val codeForeground = Color(if (dark) PresentationTokens.text_dark else PresentationTokens.code_text)
     val codeHeader = Color(if (dark) PresentationTokens.code_header_dark else PresentationTokens.black)
     val link = suzentLink.toArgb()
-    val tablePlugin = remember(context) { TablePlugin.create(context) }
+    val tableLine = suzentLine.toArgb()
+    val tablePlugin = remember(context, tableLine) {
+        TablePlugin.create { theme -> theme.tableBorderWidth(1).tableBorderColor(tableLine) }
+    }
     val renderer = remember(context, dark) { Markwon.builder(context)
         .usePlugin(object : AbstractMarkwonPlugin() {
             override fun configureConfiguration(builder: MarkwonConfiguration.Builder) {
@@ -244,6 +249,9 @@ fun MarkdownText(text: String, citationSources: List<CitationSource> = emptyList
                     .codeBlockBackgroundColor(codeBackground.toArgb())
                     .codeBlockTextColor(codeForeground.toArgb())
                     .linkColor(link)
+                    // Chat-sized headings without rules under them, so a reply reads as a message rather than a document.
+                    .headingBreakHeight(0)
+                    .headingTextSizeMultipliers(floatArrayOf(1.3f, 1.18f, 1.08f, 1f, 1f, 1f))
             }
         }).usePlugin(tablePlugin).usePlugin(StrikethroughPlugin.create()).build() }
     val foreground = MaterialTheme.colorScheme.onSurface.toArgb()
@@ -300,7 +308,7 @@ fun MarkdownText(text: String, citationSources: List<CitationSource> = emptyList
 private fun MarkdownProse(binding: MarkdownBinding, renderer: Markwon, tablePlugin: TablePlugin, modifier: Modifier,
                           onLongPress: ((Offset) -> Unit)? = null) {
     AndroidView(modifier = modifier, factory = { ctx ->
-        StableTableTextView(ctx).apply { setTextIsSelectable(onLongPress == null); setLineSpacing(0f, 1.2f) }
+        StableTableTextView(ctx).apply { setTextIsSelectable(onLongPress == null); setLineSpacing(0f, 1.35f) }
     }, update = update@ { view ->
         // Set on every update so the listener sees the current menu callback; selection stays off when it is set.
         view.setOnLongClickListener(onLongPress?.let { action ->
@@ -405,12 +413,27 @@ private data class MarkdownBinding(
     val sources: List<CitationSource>,
 )
 
+/** Regent's chat reads as a conversation: its replies are bubbles with a tail toward its mark. */
+private val regentReplyShape = RoundedCornerShape(16.dp, 16.dp, 16.dp, 4.dp)
+/** The user's bubble in Regent's chat, tailed toward the right edge. */
+private val regentUserShape = RoundedCornerShape(16.dp, 16.dp, 4.dp, 16.dp)
+/** A normal chat's user bubble: plain yellow, lightly rounded. */
+private val userBubbleShape = RoundedCornerShape(4.dp)
+
 @Composable
-private fun Modifier.regentMessageBubble(): Modifier {
+private fun Modifier.regentMessageBubble(shape: androidx.compose.ui.graphics.Shape = regentReplyShape): Modifier {
     val dark = isSystemInDarkTheme()
-    val shape = RoundedCornerShape(PresentationTokens.radiusBubble.dp)
     return background(if (dark) Color(PresentationTokens.card_dark) else Color(PresentationTokens.card_light), shape)
         .border(1.dp, if (dark) Color.White.copy(alpha = .14f) else suzentLine, shape)
+}
+
+/** Regent's reply beside its small crowned mark, like a contact in a messenger; the reply never runs full width. */
+@Composable
+fun RegentReplyRow(content: @Composable () -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(Modifier.padding(bottom = 2.dp)) { RegentMark(size = 20.dp) }
+        Box(Modifier.weight(1f).padding(end = 28.dp)) { content() }
+    }
 }
 
 @Composable
@@ -420,6 +443,7 @@ fun MessageView(message: DisplayMessage, regent: Boolean = false, isLatest: Bool
     val view = LocalView.current
     var menu by remember { mutableStateOf(false) }
     var menuAnchor by remember { mutableStateOf<Offset?>(null) }
+    var menuBottom by remember { mutableStateOf<Float?>(null) }
     val actionsLabel = stringResource(R.string.message_actions)
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
     if (message.role in listOf("system_triggered", "trigger")) {
@@ -430,20 +454,15 @@ fun MessageView(message: DisplayMessage, regent: Boolean = false, isLatest: Bool
         // A surface action reads as what was pressed, like the desktop's canvas pill.
         CanvasActionPill(canvasActionLabel(message.text) ?: "")
     } else if (message.role == "user") Box(Modifier.fillMaxWidth().padding(start = 40.dp), contentAlignment = androidx.compose.ui.Alignment.CenterEnd) {
-        val dark = isSystemInDarkTheme()
-        val foreground = if (regent) Color(if (dark) 0xFFE4E4E7 else 0xFF000000) else Color.Black
-        val bubbleShape = RoundedCornerShape(PresentationTokens.radiusBubble.dp)
-        val bubble = if (regent) Modifier.regentMessageBubble() else Modifier.drawBehind {
-            val offset = PresentationTokens.shadowOffset.dp.toPx()
-            val radius = PresentationTokens.radiusBubble.dp.toPx()
-            drawRoundRect(if (dark) Color(PresentationTokens.shadow_dark) else Color.Black,
-                topLeft = Offset(offset, offset),
-                size = androidx.compose.ui.geometry.Size((size.width - offset).coerceAtLeast(0f), (size.height - offset).coerceAtLeast(0f)),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius, radius))
-        }.background(suzentYellow(), bubbleShape)
-            .border(PresentationTokens.borderWidth.dp, if (dark) Color.Black.copy(alpha = .35f) else Color.Black, bubbleShape)
+        val foreground = Color.Black
+        // Plain yellow, no border or offset shadow: the message reads as something said, not a form field.
+        val bubble = Modifier.background(suzentYellow(), if (regent) regentUserShape else userBubbleShape)
         Column(Modifier.widthIn(max = 320.dp), horizontalAlignment = androidx.compose.ui.Alignment.End,
             verticalArrangement = Arrangement.spacedBy(PresentationTokens.spaceSmall.dp)) {
+            message.sentBy?.let { sender ->
+                Text(if (message.sentVia != null) stringResource(R.string.sent_by_via, sender, message.sentVia) else stringResource(R.string.sent_by, sender),
+                    fontSize = PresentationTokens.typeMeta.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
             val media = message.files.mapNotNull { it.media }
             if (media.isNotEmpty() && LocalMediaLoader.current != null) MediaGallery(media)
             message.files.filter { it.media == null || LocalMediaLoader.current == null }.forEach { file ->
@@ -453,27 +472,35 @@ fun MessageView(message: DisplayMessage, regent: Boolean = false, isLatest: Bool
                 // Text keeps selection; the surrounding padding opens message actions.
                 var bubbleCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
                 val bubbleCoordsState = rememberUpdatedState(bubbleCoords)
-                Box(Modifier.padding(end = if (regent) 0.dp else PresentationTokens.shadowOffset.dp,
-                    bottom = if (regent) 0.dp else PresentationTokens.shadowOffset.dp).then(bubble)
+                Box(bubble
                     .onGloballyPositioned { bubbleCoords = it }
                     .pointerInput(Unit) {
                         detectTapGestures(onLongPress = { local ->
-                            menuAnchor = bubbleCoordsState.value?.localToWindow(local)
+                            val coords = bubbleCoordsState.value
+                            val top = coords?.localToWindow(Offset.Zero)
+                            menuAnchor = coords?.localToWindow(local)?.let { Offset(it.x, top?.y ?: it.y) }
+                            menuBottom = top?.let { it.y + coords.size.height }
                             view.suzentHaptic(SuzentHaptic.LongPress)
                             menu = true
                         })
                     }
                     .semantics { onLongClick(actionsLabel) { menuAnchor = bubbleCoords?.positionInWindow(); menu = true; true } }
-                    .padding(horizontal = 16.dp, vertical = 10.dp)) {
-                    SelectionContainer { Text(message.text, color = foreground, fontSize = PresentationTokens.typeChat.sp) }
+                    // The message being acted on darkens a little while its actions are open.
+                    .drawWithContent { drawContent(); if (menu) drawRect(Color.Black.copy(alpha = .08f)) }
+                    .padding(horizontal = 14.dp, vertical = 9.dp)) {
+                    Text(message.text, color = foreground, fontSize = PresentationTokens.typeChat.sp, lineHeight = 21.sp)
                 }
             }
+            message.context?.let { context -> PromptContext(context) }
         }
     } else Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (message.triggers.isNotEmpty()) TriggerReferenceView(message.triggers, message.citationSources)
         // Regent's bubbles open the reply actions on a long press, like the user's own messages.
-        ActivityTurn(message.parts, regent = regent, compact = !isLatest, workedSeconds = message.workedSeconds, citationSources = message.citationSources,
-            onBubbleLongPress = if (regent) ({ point -> menuAnchor = point; view.suzentHaptic(SuzentHaptic.LongPress); menu = true }) else null)
+        val turn = @Composable {
+            ActivityTurn(message.parts, regent = regent, compact = !isLatest, workedSeconds = message.workedSeconds, citationSources = message.citationSources,
+                onBubbleLongPress = { point -> menuAnchor = point; menuBottom = null; view.suzentHaptic(SuzentHaptic.LongPress); menu = true })
+        }
+        if (regent) RegentReplyRow(turn) else turn()
     }
     message.reaction?.takeIf { it.isNotEmpty() }?.let { reaction ->
         val label = stringResource(R.string.regent_reaction, reaction)
@@ -492,8 +519,8 @@ fun MessageView(message: DisplayMessage, regent: Boolean = false, isLatest: Bool
             .semantics { contentDescription = label })
     }
     if (message.role in listOf("user", "assistant")) MessageFooter(message, fallbackModel, canRetry, canEdit, canFork,
-        showActions = isLatest, showBot = message.role == "assistant" && botPlacement(message.parts, false, isLatest, regent) == BotPlacement.Footer, menu = menu, menuAnchor = menuAnchor, onMenu = { menu = it },
-        onAnchor = { menuAnchor = it }, onAction = onAction)
+        showActions = isLatest, showBot = message.role == "assistant" && botPlacement(message.parts, false, isLatest, regent) == BotPlacement.Footer, menu = menu, menuAnchor = menuAnchor, menuBottom = menuBottom, onMenu = { menu = it },
+        onAnchor = { menuAnchor = it; menuBottom = null }, onAction = onAction)
     }
 }
 
@@ -544,6 +571,35 @@ private fun TriggerDetails(entries: List<TriggerEntry>, sources: List<CitationSo
  * What started a turn without the user: another chat's message, a scheduled task, goal mode
  * or a background result. One quiet line; repeats that got no reply arrive merged.
  */
+/** The background an ACP client or chat app gave the agent with this prompt, kept out of the bubble like on desktop. */
+@Composable
+private fun PromptContext(context: String) {
+    var open by remember(context) { mutableStateOf(false) }
+    Column(horizontalAlignment = androidx.compose.ui.Alignment.End) {
+        SuzentTextButton(onClick = { open = !open }, contentPadding = PaddingValues(vertical = 2.dp)) {
+            Text(stringResource(R.string.prompt_context, (context.length + 1023) / 1024), fontSize = PresentationTokens.typeMeta.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            SuzentChevron(open, Modifier.padding(start = 4.dp), size = 12.dp)
+        }
+        if (open) Box(Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(rememberScrollState())
+            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = .05f)).padding(8.dp)) {
+            SelectionContainer { Text(context, fontSize = PresentationTokens.typeMeta.sp, fontFamily = FontFamily.Monospace) }
+        }
+    }
+}
+
+/** A message another agent sent while this turn was running: Regent's relays read as the person's request, the rest as triggers. */
+@Composable
+private fun IncomingMessageRow(text: String, sources: List<CitationSource>) {
+    val relayed = regentRequestText(text)
+    if (relayed == null) { TriggerRowView(listOf(TriggerEntry(parseTrigger(text), null)), sources); return }
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = androidx.compose.ui.Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(stringResource(R.string.sent_by, REGENT_NAME), fontSize = PresentationTokens.typeMeta.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Box(Modifier.widthIn(max = 320.dp).background(suzentYellow().copy(alpha = .85f), RoundedCornerShape(PresentationTokens.radiusBubble.dp)).padding(horizontal = 16.dp, vertical = 10.dp)) {
+            SelectionContainer { Text(relayed, color = Color.Black, fontSize = PresentationTokens.typeChat.sp) }
+        }
+    }
+}
+
 @Composable
 private fun TriggerRowView(entries: List<TriggerEntry>, sources: List<CitationSource>) {
     val last = entries.last()
@@ -595,7 +651,7 @@ private fun TriggerReferenceView(entries: List<TriggerEntry>, sources: List<Cita
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MessageFooter(message: DisplayMessage, fallbackModel: String?, canRetry: Boolean, canEdit: Boolean,
-                          canFork: Boolean, showActions: Boolean, showBot: Boolean, menu: Boolean, menuAnchor: Offset?,
+                          canFork: Boolean, showActions: Boolean, showBot: Boolean, menu: Boolean, menuAnchor: Offset?, menuBottom: Float?,
                           onMenu: (Boolean) -> Unit, onAnchor: (Offset?) -> Unit,
                           onAction: (String, String?) -> Unit) {
     val context = LocalContext.current
@@ -604,6 +660,7 @@ private fun MessageFooter(message: DisplayMessage, fallbackModel: String?, canRe
     var action by remember { mutableStateOf<String?>(null) }
     var edited by remember(message.text) { mutableStateOf(message.text) }
     var sourcesOpen by remember { mutableStateOf(false) }
+    var selecting by remember { mutableStateOf(false) }
     var modelDetails by remember { mutableStateOf<String?>(null) }
     val user = message.role == "user"
     val ink = MaterialTheme.colorScheme.onSurfaceVariant
@@ -675,19 +732,24 @@ private fun MessageFooter(message: DisplayMessage, fallbackModel: String?, canRe
                     Text(formattedTimestamp(raw), Modifier.widthIn(max = 120.dp), fontSize = PresentationTokens.typeMeta.sp, color = ink,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                if (showActions && user) Text(stringResource(R.string.you), fontSize = PresentationTokens.typeMeta.sp, color = ink, maxLines = 1)
             }
         }
         }
-        SuzentMenu(expanded = menu && hasMenu, onDismissRequest = { onMenu(false) }, anchorInWindow = menuAnchor) {
+        // Your own message: copy, select, and on the latest one edit or regenerate. A reply: copy, select, share,
+        // branch and its sources; regenerating a reply stays in the row of icons under the latest one.
+        SuzentActionBar(expanded = menu && hasMenu, onDismissRequest = { onMenu(false) }, anchorInWindow = menuAnchor, belowInWindow = menuBottom) {
             if (hasText) {
-                SuzentMenuItem(stringResource(R.string.message_copy), R.drawable.ic_message_copy) { onMenu(false); copy() }
-                SuzentMenuItem(stringResource(R.string.message_share), R.drawable.ic_share) { onMenu(false); shareText(context, message.text) }
+                SuzentBarItem(stringResource(R.string.menu_copy), R.drawable.ic_message_copy) { onMenu(false); copy() }
+                SuzentBarItem(stringResource(R.string.menu_select), R.drawable.ic_tool_document_text) { onMenu(false); selecting = true }
             }
-            if (canEdit) SuzentMenuItem(stringResource(R.string.message_edit), R.drawable.ic_chat_rename) { onMenu(false); edited = message.text; action = "edit" }
-            if (canRetry) SuzentMenuItem(stringResource(R.string.message_retry), R.drawable.ic_message_retry) { onMenu(false); action = "retry" }
-            if (canFork) SuzentMenuItem(stringResource(R.string.message_fork), R.drawable.ic_message_fork) { onMenu(false); action = "fork" }
-            if (hasSources) SuzentMenuItem(stringResource(R.string.message_sources, message.citationSources.size), R.drawable.ic_globe) { onMenu(false); sourcesOpen = true }
+            if (user) {
+                if (canEdit) SuzentBarItem(stringResource(R.string.menu_edit), R.drawable.ic_chat_rename) { onMenu(false); edited = message.text; action = "edit" }
+                if (canRetry) SuzentBarItem(stringResource(R.string.menu_retry), R.drawable.ic_message_retry) { onMenu(false); action = "retry" }
+            } else {
+                if (hasText) SuzentBarItem(stringResource(R.string.menu_share), R.drawable.ic_share) { onMenu(false); shareText(context, message.text) }
+                if (canFork) SuzentBarItem(stringResource(R.string.menu_fork), R.drawable.ic_message_fork) { onMenu(false); action = "fork" }
+                if (hasSources) SuzentBarItem(stringResource(R.string.menu_sources), R.drawable.ic_globe) { onMenu(false); sourcesOpen = true }
+            }
         }
     }
     modelDetails?.let { model ->
@@ -704,10 +766,16 @@ private fun MessageFooter(message: DisplayMessage, fallbackModel: String?, canRe
             dismiss = { action = null }, save = { onAction("edit", edited); action = null }, multiline = true)
         else {
             val title = stringResource(if (selected == "fork") R.string.message_fork else R.string.message_retry)
-            AlertDialog(onDismissRequest = { action = null }, title = { Text(title) },
-                text = { Text(stringResource(if (selected == "fork") R.string.message_fork_help else R.string.message_retry_help)) },
-                confirmButton = { TextButton(onClick = { onAction(selected, null); action = null }) { Text(title) } },
-                dismissButton = { TextButton(onClick = { action = null }) { Text(stringResource(R.string.cancel_link)) } })
+            SuzentConfirmDialog(title, stringResource(if (selected == "fork") R.string.message_fork_help else R.string.message_retry_help),
+                confirmLabel = title, onConfirm = { onAction(selected, null) }, dismiss = { action = null })
+        }
+    }
+    if (selecting) SuzentDetailSheet(stringResource(R.string.message_select), dismiss = { selecting = false }) {
+        // A reply is shown as rendered, not as its Markdown source; its text is selectable here.
+        Column(Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp)) {
+            if (user) SelectionContainer {
+                Text(message.text, fontSize = PresentationTokens.typeChat.sp, lineHeight = 22.sp, color = MaterialTheme.colorScheme.onSurface)
+            } else MarkdownText(message.text, message.citationSources)
         }
     }
     if (sourcesOpen) CitationSourcesSheet(message.citationSources.distinctBy { it.id }, dismiss = { sourcesOpen = false })
@@ -802,7 +870,18 @@ private fun CitationSourcesSheet(sources: List<CitationSource>, dismiss: () -> U
  */
 @Composable
 fun SuzentMenu(expanded: Boolean, onDismissRequest: () -> Unit, anchorInWindow: Offset? = null,
-               content: @Composable ColumnScope.() -> Unit) {
+               content: @Composable ColumnScope.() -> Unit) =
+    SuzentPopupMenu(expanded, onDismissRequest, anchorInWindow, horizontal = false, column = content)
+
+/** A message's actions as one row of icons with short labels, opened by a long press on the bubble. */
+@Composable
+fun SuzentActionBar(expanded: Boolean, onDismissRequest: () -> Unit, anchorInWindow: Offset? = null, belowInWindow: Float? = null,
+                    content: @Composable RowScope.() -> Unit) =
+    SuzentPopupMenu(expanded, onDismissRequest, anchorInWindow, horizontal = true, belowY = belowInWindow, row = content)
+
+@Composable
+private fun SuzentPopupMenu(expanded: Boolean, onDismissRequest: () -> Unit, anchorInWindow: Offset?, horizontal: Boolean,
+                            belowY: Float? = null, column: @Composable ColumnScope.() -> Unit = {}, row: @Composable RowScope.() -> Unit = {}) {
     val density = LocalDensity.current
     val direction = LocalLayoutDirection.current
     val configuration = LocalConfiguration.current
@@ -820,8 +899,11 @@ fun SuzentMenu(expanded: Boolean, onDismissRequest: () -> Unit, anchorInWindow: 
     val maxHeight = with(density) { (windowHeight - insetTop - insetBottom - margin * 2).coerceAtLeast(0).toDp() }
     val pressX = anchorInWindow?.x?.roundToInt()
     val pressY = anchorInWindow?.y?.roundToInt()
-    val provider = remember(pressX, pressY, insetLeft, insetTop, insetRight, insetBottom, margin) {
-        PressMenuPositionProvider(pressX, pressY, insetLeft, insetTop, insetRight, insetBottom, margin)
+    val gap = with(density) { 12.dp.roundToPx() }
+    val below = belowY?.roundToInt()
+    val provider = remember(pressX, pressY, insetLeft, insetTop, insetRight, insetBottom, margin, horizontal, below) {
+        if (horizontal) BarPositionProvider(pressX, pressY, below ?: pressY, insetTop, insetBottom, margin, gap)
+        else PressMenuPositionProvider(pressX, pressY, insetLeft, insetTop, insetRight, insetBottom, margin)
     }
     val visibility = remember { MutableTransitionState(false) }
     visibility.targetState = expanded
@@ -830,22 +912,12 @@ fun SuzentMenu(expanded: Boolean, onDismissRequest: () -> Unit, anchorInWindow: 
         AnimatedVisibility(visibleState = visibility,
             enter = fadeIn(tween(140)) + scaleIn(tween(180, easing = FastOutSlowInEasing), initialScale = .94f),
             exit = fadeOut(tween(100)) + scaleOut(tween(100), targetScale = .97f)) {
-            val outline = MaterialTheme.colorScheme.outline
-            val menuShadow = suzentShadow
-            val menuSurface = MaterialTheme.colorScheme.surface
-            val menuShadowSize = PresentationTokens.shadowOffsetOverlay.dp
-            val shape = RoundedCornerShape(PresentationTokens.radiusCard.dp)
-            Box(Modifier.width(minOf(244.dp, maxWidth)).heightIn(max = maxHeight).drawBehind {
-                val offset = menuShadowSize.toPx()
-                val radius = PresentationTokens.radiusCard.dp.toPx()
-                drawRoundRect(menuShadow, topLeft = Offset(offset, offset),
-                    size = androidx.compose.ui.geometry.Size(size.width - offset, size.height - offset),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius, radius))
-            }.padding(end = menuShadowSize, bottom = menuShadowSize)) {
-                Column(Modifier.fillMaxWidth().heightIn(max = (maxHeight - menuShadowSize).coerceAtLeast(0.dp))
-                    .verticalScroll(scroll).background(menuSurface, shape).border(1.dp, outline, shape)
-                    .padding(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp), content = content)
-            }
+            // A light line and soft corners, no offset shadow: it floats over the chat without shouting.
+            val shape = RoundedCornerShape(10.dp)
+            val frame = Modifier.background(MaterialTheme.colorScheme.surface, shape).border(1.dp, suzentLine, shape)
+            if (horizontal) Row(frame.widthIn(max = maxWidth).horizontalScroll(rememberScrollState()).padding(4.dp), content = row)
+            else Column(Modifier.width(minOf(200.dp, maxWidth)).heightIn(max = maxHeight).then(frame)
+                .verticalScroll(scroll).padding(4.dp), content = column)
         }
     }
 }
@@ -862,6 +934,24 @@ private class PressMenuPositionProvider(private val pressX: Int?, private val pr
             windowSize.width, windowSize.height, insetLeft, insetTop, insetRight, insetBottom, margin,
             touchGap = if (pressY != null) margin else 0)
         return IntOffset(placed.x, placed.y)
+    }
+}
+
+/**
+ * Puts an action bar above [top] (the message's top edge or the finger), so neither the finger nor the bar hides the
+ * message; below [bottom] when there is no room above. Centred on the press and kept inside the screen.
+ */
+private class BarPositionProvider(private val pressX: Int?, private val top: Int?, private val bottom: Int?,
+                                  private val insetTop: Int, private val insetBottom: Int, private val margin: Int,
+                                  private val gap: Int) : PopupPositionProvider {
+    override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection,
+                                   popupContentSize: IntSize): IntOffset {
+        val x = ((pressX ?: anchorBounds.center.x) - popupContentSize.width / 2)
+            .coerceIn(margin, (windowSize.width - margin - popupContentSize.width).coerceAtLeast(margin))
+        val above = (top ?: anchorBounds.top) - gap - popupContentSize.height
+        val y = if (above >= insetTop + margin) above
+            else ((bottom ?: anchorBounds.bottom) + gap).coerceAtMost(windowSize.height - insetBottom - margin - popupContentSize.height)
+        return IntOffset(x, y)
     }
 }
 
@@ -885,16 +975,13 @@ fun SuzentMenuItem(label: String, icon: Int, enabled: Boolean = true, danger: Bo
                    selected: Boolean = false, action: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val error = MaterialTheme.colorScheme.error
-    val background = if (pressed && enabled) {
-        if (danger) error else suzentYellow()
-    } else if (danger) error.copy(alpha = .07f) else Color.Transparent
-    val foreground = (if (pressed && enabled) { if (danger) MaterialTheme.colorScheme.onError else Color.Black } else if (danger) error else MaterialTheme.colorScheme.onSurface)
+    val foreground = (if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
         .copy(alpha = if (enabled) 1f else DisabledAlpha)
-    Row(Modifier.fillMaxWidth().background(background, RoundedCornerShape(PresentationTokens.radiusControl.dp))
+    Row(Modifier.fillMaxWidth().background(if (pressed && enabled) MaterialTheme.colorScheme.onSurface.copy(alpha = .07f) else Color.Transparent,
+        RoundedCornerShape(6.dp))
         .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = action)
-        .heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-        Icon(painterResource(icon), null, tint = foreground, modifier = Modifier.size(20.dp))
+        .heightIn(min = 44.dp).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        Icon(painterResource(icon), null, tint = foreground, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(12.dp))
         Text(label, modifier = Modifier.weight(1f), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = foreground)
         if (selected) Icon(painterResource(R.drawable.ic_message_check), null, tint = foreground,
@@ -902,10 +989,49 @@ fun SuzentMenuItem(label: String, icon: Int, enabled: Boolean = true, danger: Bo
     }
 }
 
+/** One action in a [SuzentActionBar]: an icon over a short label. */
+@Composable
+fun SuzentBarItem(label: String, icon: Int, enabled: Boolean = true, action: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val foreground = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else DisabledAlpha)
+    Column(Modifier.widthIn(min = 56.dp).background(if (pressed && enabled) MaterialTheme.colorScheme.onSurface.copy(alpha = .07f) else Color.Transparent,
+        RoundedCornerShape(6.dp))
+        .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = action)
+        .padding(horizontal = 6.dp, vertical = 8.dp), horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Icon(painterResource(icon), null, tint = foreground, modifier = Modifier.size(20.dp))
+        Text(label, fontSize = 11.sp, color = foreground, maxLines = 1)
+    }
+}
+
 @Composable
 fun SuzentMenuDivider() {
-    HorizontalDivider(modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-        thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
+    HorizontalDivider(modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+        thickness = 1.dp, color = suzentLine)
+}
+
+/**
+ * A confirmation in the app's own style instead of Material's stock dialog: a soft card, the question and what it
+ * does, then Cancel beside the action. A destructive action is red text, anything else the app's main button.
+ */
+@Composable
+fun SuzentConfirmDialog(title: String, message: String, confirmLabel: String, onConfirm: () -> Unit, dismiss: () -> Unit,
+                        destructive: Boolean = false, enabled: Boolean = true) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = dismiss) {
+        Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(14.dp)).padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(title, fontSize = PresentationTokens.typeSection.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+            Text(message, fontSize = PresentationTokens.typeChat.sp, lineHeight = 21.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { SuzentAction(stringResource(R.string.cancel_link), dismiss, quiet = true) }
+                Box(Modifier.weight(1f)) {
+                    SuzentAction(confirmLabel, { dismiss(); onConfirm() }, prominent = !destructive, destructive = destructive, enabled = enabled)
+                }
+            }
+        }
+    }
 }
 
 /** Text-input flow (rename, edit and resend): square sheet with title, field and Cancel/Save. */
@@ -1081,12 +1207,14 @@ fun SuzentWordmark(leading: Boolean = false) {
 
 @Composable
 private fun ActivityText(text: String, citationSources: List<CitationSource>, regent: Boolean,
-                         onBubbleLongPress: ((Offset) -> Unit)?) {
-    val bubbleMenu = onBubbleLongPress.takeIf { regent }
+                         onBubbleLongPress: ((Offset) -> Unit)?, regentItem: Boolean = false) {
+    // A long press on a reply opens its actions; picking out part of the text is the Select action.
+    val bubbleMenu = onBubbleLongPress
     val bubbleMenuState = rememberUpdatedState(bubbleMenu)
     var bubbleCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val bubbleCoordsState = rememberUpdatedState(bubbleCoords)
-    Box(if (regent) Modifier.regentMessageBubble()
+    // Each thing Regent sends you is a card with a yellow mark; its own words stay a bubble.
+    Box(if (regent) Modifier.regentMessageBubble(if (regentItem) RoundedCornerShape(10.dp) else regentReplyShape)
         .onGloballyPositioned { bubbleCoords = it }
         .then(if (bubbleMenu != null) Modifier.pointerInput(Unit) {
             detectTapGestures(onLongPress = { local ->
@@ -1094,8 +1222,12 @@ private fun ActivityText(text: String, citationSources: List<CitationSource>, re
                 menu(bubbleCoordsState.value?.localToWindow(local) ?: return@detectTapGestures)
             })
         } else Modifier)
-        .padding(horizontal = 16.dp, vertical = 10.dp) else Modifier) {
-        MarkdownText(text, citationSources, onLongPress = bubbleMenu)
+        .padding(horizontal = 14.dp, vertical = 10.dp) else Modifier) {
+        if (regentItem) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(Modifier.padding(top = 7.dp).size(8.dp).background(suzentYellow(), RoundedCornerShape(2.dp))
+                .border(1.dp, Color.Black.copy(alpha = .25f), RoundedCornerShape(2.dp)))
+            Box(Modifier.weight(1f)) { MarkdownText(text, citationSources, onLongPress = bubbleMenu) }
+        } else MarkdownText(text, citationSources, onLongPress = bubbleMenu)
     }
 }
 
@@ -1107,9 +1239,10 @@ fun ActivityContent(parts: List<MessagePart>, live: Boolean, citationSources: Li
         chunks.forEachIndexed { index, chunk ->
             key(index) {
                 if (chunk.first().type == "text") {
-                    ActivityText(chunk.first().text, citationSources, regent, onBubbleLongPress)
+                    ActivityText(chunk.first().text, citationSources, regent, onBubbleLongPress, regentItem = chunk.first().regentBubble)
                 }
                 else if (chunk.first().type == "a2ui") chunk.first().surface?.let { SurfaceBlock(it) }
+                else if (chunk.first().type == "incoming-message") IncomingMessageRow(chunk.first().text, citationSources)
                 else ActivityRail(chunk, live, index == chunks.lastIndex, expansionKey = railChunkKey(chunk, index), showBot = showBot)
             }
         }
@@ -1118,49 +1251,119 @@ fun ActivityContent(parts: List<MessagePart>, live: Boolean, citationSources: Li
 
 @Composable
 fun ApprovalCards(model: MobileModel) {
-    val view = LocalView.current
+    val canDecide = model.device?.permissions?.approveTools == true
     Column(verticalArrangement = Arrangement.spacedBy(PresentationTokens.spaceSmall.dp)) {
-    model.pendingApprovals.forEach { request ->
-        key(request.id) {
-            var showAll by remember { mutableStateOf(false) }
-            var overflowing by remember { mutableStateOf(false) }
-            val shape = RoundedCornerShape(PresentationTokens.radiusCard.dp)
-            Column(Modifier.fillMaxWidth().clip(shape).background(MaterialTheme.colorScheme.surface)
-                .border(PresentationTokens.borderWidth.dp, MaterialTheme.colorScheme.outline, shape)) {
-                Text(stringResource(R.string.approval_required), Modifier.fillMaxWidth().background(suzentYellow()).padding(12.dp), color = Color.Black, fontWeight = FontWeight.Bold)
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(request.toolName, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
-                    Text(stringResource(R.string.approval_backend), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    SelectionContainer {
-                        Text(request.args, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall,
-                            maxLines = if (showAll) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis,
-                            onTextLayout = { if (!showAll) overflowing = it.hasVisualOverflow })
-                    }
-                    if (overflowing || showAll) SuzentTextButton(onClick = { showAll = !showAll }, contentPadding = PaddingValues(vertical = 4.dp)) {
-                        Text(stringResource(if (showAll) R.string.approval_show_less else R.string.approval_show_all),
-                            fontSize = PresentationTokens.typeLabel.sp, fontWeight = FontWeight.SemiBold, color = suzentLink)
-                    }
-                    if (request.reason.isNotEmpty()) Text(request.reason, style = MaterialTheme.typography.bodySmall)
-                    if (model.device?.permissions?.approveTools == true && request.actions.isNotEmpty()) {
-                        // Side by side when they fit, stacked on narrow screens or large text.
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            request.actions.forEach { action ->
-                                val allow = action.behavior == "allow"
-                                SuzentAction(stringResource(if (allow) R.string.allow_once else R.string.reject_tool), {
-                                    view.suzentHaptic(if (allow) SuzentHaptic.Confirm else SuzentHaptic.Reject)
-                                    model.chooseApproval(request, action)
-                                }, prominent = allow, enabled = !model.approvalBusy, compact = true,
-                                    leadingIcon = if (model.approvalChoices[request.id] == action.id) R.drawable.ic_message_check else null)
-                            }
-                        }
-                        Text(stringResource(R.string.approval_batch), style = MaterialTheme.typography.bodySmall)
-                    } else Text(stringResource(R.string.approval_desktop_only), style = MaterialTheme.typography.bodySmall)
+        model.pendingApprovals.forEach { request -> key(request.id) { ApprovalCard(model, request, canDecide, Modifier.weight(1f, fill = false)) } }
+        val muted = MaterialTheme.colorScheme.onSurfaceVariant
+        if (!canDecide) Text(stringResource(R.string.approval_desktop_only), fontSize = PresentationTokens.typeMeta.sp, color = muted)
+        else if (model.pendingApprovals.size > 1) Text(stringResource(R.string.approval_batch), fontSize = PresentationTokens.typeMeta.sp, color = muted)
+    }
+}
+
+/** One pending tool call: what it is, what it will run with, and the choices, laid out like the tool step it becomes. */
+@Composable
+private fun ApprovalCard(model: MobileModel, request: ApprovalRequest, canDecide: Boolean, modifier: Modifier = Modifier) {
+    val view = LocalView.current
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val input = remember(request.toolName, request.args) { toolPreview(request.toolName, request.args, "").input }
+    var showAll by remember { mutableStateOf(false) }
+    var overflowing by remember { mutableStateOf(false) }
+    // Framed like the composer below it: a light line and soft corners, no offset shadow.
+    val shape = RoundedCornerShape(8.dp)
+    val chosen = model.approvalChoices[request.id]
+    Column(modifier.fillMaxWidth().clip(shape).background(MaterialTheme.colorScheme.surface)
+        .border(1.dp, suzentLine, shape).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(Modifier.size(28.dp).background(suzentYellow(), RoundedCornerShape(6.dp)), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                ToolIconImage(request.toolName, Color.Black)
+            }
+            Text(approvalToolTitle(request.toolName), fontWeight = FontWeight.SemiBold, fontSize = PresentationTokens.typeControl.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        }
+        // Only the details scroll, in whatever height is left: the tool's name above and the choices below always stay in view.
+        Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        val main = input?.main?.takeIf(String::isNotEmpty) ?: request.args.takeIf { input == null }?.trim().orEmpty()
+        if (main.isNotEmpty()) {
+            val code = input?.code ?: true
+            SelectionContainer {
+                Text(main, Modifier.fillMaxWidth().then(if (code) Modifier.background(MaterialTheme.colorScheme.onSurface.copy(alpha = .05f), RoundedCornerShape(6.dp)).padding(8.dp) else Modifier),
+                    fontFamily = if (code) FontFamily.Monospace else FontFamily.Default, fontSize = (if (code) PresentationTokens.typeMeta else PresentationTokens.typeLabel).sp,
+                    lineHeight = 18.sp, maxLines = if (showAll) Int.MAX_VALUE else 4, overflow = TextOverflow.Ellipsis,
+                    onTextLayout = { if (!showAll) overflowing = it.hasVisualOverflow })
+            }
+        }
+        input?.fields?.let { fields ->
+            (if (showAll) fields else fields.take(3)).forEach { (label, value) ->
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(label, fontSize = PresentationTokens.typeMeta.sp, color = muted, modifier = Modifier.width(84.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(value, fontSize = PresentationTokens.typeMeta.sp, maxLines = if (showAll) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 }
             }
         }
-    }
+        val change = remember(request.toolName, request.args) { approvalChange(request.toolName, request.args) }
+        change?.let { diff ->
+            val lines = if (showAll) diff.lines else diff.lines.take(8)
+            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.onSurface.copy(alpha = .05f), RoundedCornerShape(6.dp))
+                .horizontalScroll(rememberScrollState()).padding(vertical = 6.dp)) {
+                lines.forEach { line ->
+                    val tint = when (line.kind) { '+' -> Color(0xFF2E7D32); '-' -> MaterialTheme.colorScheme.error; else -> Color.Transparent }
+                    Text("${line.kind} ${line.text}", fontSize = PresentationTokens.typeMeta.sp, lineHeight = 17.sp, fontFamily = FontFamily.Monospace,
+                        color = if (line.kind == ' ') muted else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.background(tint.copy(alpha = if (line.kind == ' ') 0f else .14f)).padding(horizontal = 8.dp))
+                }
+                val hidden = diff.lines.size - lines.size + diff.more
+                if (hidden > 0) Text(stringResource(R.string.tool_more, hidden), fontSize = PresentationTokens.typeMeta.sp, color = muted, modifier = Modifier.padding(horizontal = 8.dp))
+            }
+        }
+        // The summary above trims long values; everything being authorised stays one tap away, untrimmed.
+        if (showAll && input != null) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(stringResource(R.string.activity_input).uppercase(), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = muted)
+            SelectionContainer {
+                Text(request.args, Modifier.fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = .05f), RoundedCornerShape(6.dp)).padding(8.dp),
+                    fontFamily = FontFamily.Monospace, fontSize = PresentationTokens.typeMeta.sp, lineHeight = 17.sp)
+            }
+        }
+        }
+        if (input != null || overflowing || showAll) SuzentTextButton(onClick = { showAll = !showAll }, contentPadding = PaddingValues(vertical = 2.dp)) {
+            Text(stringResource(if (showAll) R.string.approval_show_less else R.string.approval_show_all),
+                fontSize = PresentationTokens.typeLabel.sp, fontWeight = FontWeight.SemiBold, color = suzentLink)
+        }
+        if (request.reason.isNotEmpty()) Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.width(3.dp).fillMaxHeight().background(suzentYellow()))
+            Text(request.reason, fontSize = PresentationTokens.typeMeta.sp, color = muted)
+        }
+        if (canDecide && request.actions.isNotEmpty()) {
+            // Allow sits last, under the thumb; choices with long ACP labels stack instead of squeezing.
+            val actions = request.actions.sortedBy { it.behavior == "allow" }
+            val row = actions.size <= 2 && actions.all { it.label.length <= 16 }
+            val button: @Composable (ApprovalAction, Modifier) -> Unit = { action, modifier ->
+                val allow = action.behavior == "allow"
+                val buttonShape = RoundedCornerShape(8.dp)
+                val ink = if (allow) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                Row(modifier.heightIn(min = 40.dp).clip(buttonShape)
+                    .background(if (allow) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface)
+                    .then(if (allow) Modifier else Modifier.border(1.dp, suzentLine, buttonShape))
+                    .alpha(if (model.approvalBusy) DisabledAlpha else 1f)
+                    .clickable(enabled = !model.approvalBusy, role = androidx.compose.ui.semantics.Role.Button) {
+                        view.suzentHaptic(if (allow) SuzentHaptic.Confirm else SuzentHaptic.Reject)
+                        model.chooseApproval(request, action)
+                    }.padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.Center, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    if (chosen == action.id) Icon(painterResource(R.drawable.ic_message_check), null, Modifier.padding(end = 6.dp).size(16.dp), tint = ink)
+                    Text(action.label.ifBlank { stringResource(if (allow) R.string.allow_once else R.string.reject_tool) },
+                        color = ink, fontSize = PresentationTokens.typeControl.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            if (row) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { actions.forEach { button(it, Modifier.weight(1f)) } }
+            else Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { actions.forEach { button(it, Modifier.fillMaxWidth()) } }
+        }
     }
 }
+
+internal fun approvalToolTitle(tool: String): String =
+    canonicalActivityTool(tool).replace('_', ' ').trim().replaceFirstChar { it.uppercase() }.ifEmpty { tool }
 
 
 @Composable
@@ -1538,21 +1741,56 @@ fun ReconnectIndicator(active: Boolean, stage: Int = 0) {
     }
 }
 
+/**
+ * A chat's "working now" mark: robot heads ride a belt through a scan line and come out yellow, done.
+ * It loops without a seam and holds one frame under reduced motion.
+ */
 @Composable
-fun StreamingPulse() {
+fun RunningMark(modifier: Modifier = Modifier) {
     val enabled = android.animation.ValueAnimator.areAnimatorsEnabled()
-    val phase = if (enabled) {
-        val transition = rememberInfiniteTransition(label = "streaming")
-        val value by transition.animateFloat(0f, (2 * Math.PI).toFloat(),
-            infiniteRepeatable(tween(1600, easing = LinearEasing)), label = "streaming phase")
-        value
-    } else 0f
-    Row(Modifier.width(18.dp).height(12.dp), horizontalArrangement = Arrangement.spacedBy(3.dp),
-        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-        repeat(3) { index ->
-            Box(Modifier.size(4.dp).graphicsLayer {
-                alpha = if (enabled) 0.3f + 0.7f * (sin(phase - index * 0.8f) + 1f) / 2f else 0.7f
-            }.background(suzentLink))
+    val seconds = if (enabled) {
+        val period = (Conveyor.PERIOD * 1000).toInt()
+        val transition = rememberInfiniteTransition(label = "running mark")
+        val value by transition.animateFloat(0f, period / 1000f,
+            infiniteRepeatable(tween(period, easing = LinearEasing)), label = "running mark time")
+        value.toDouble()
+    } else 0.0
+    val label = stringResource(R.string.task_running)
+    val ink = MaterialTheme.colorScheme.onSurface
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val surface = MaterialTheme.colorScheme.surface
+    val yellow = suzentYellow()
+    androidx.compose.foundation.Canvas(modifier.size(56.dp, 28.dp).semantics { contentDescription = label }) {
+        val frame = conveyorFrame(seconds)
+        val unit = size.width / Conveyor.WIDTH.toFloat()
+        fun u(value: Double) = value.toFloat() * unit
+        fun head(x: Double, done: Boolean) {
+            val grid = Conveyor.CUBE / 24
+            val corner = androidx.compose.ui.geometry.CornerRadius(u(4.2 * grid))
+            val origin = Offset(u(x), u(Conveyor.CUBE_TOP))
+            val side = androidx.compose.ui.geometry.Size(u(Conveyor.CUBE), u(Conveyor.CUBE))
+            drawRoundRect(if (done) yellow else surface, origin, side, corner)
+            if (!done) drawRoundRect(muted, origin, side, corner, style = androidx.compose.ui.graphics.drawscope.Stroke(u(0.6)))
+            val height = if (done) 5.0 else 1.25
+            SuzentLogoGeometry.rectangles.drop(1).map { rect -> rect.map { it.toDouble() } }.forEach { eye ->
+                drawRoundRect(if (done) Color.Black else ink, Offset(u(x + eye[0] * grid), u(Conveyor.CUBE_TOP + (eye[1] + (5 - height) / 2) * grid)),
+                    androidx.compose.ui.geometry.Size(u(eye[2] * grid), u(height * grid)),
+                    androidx.compose.ui.geometry.CornerRadius(u(minOf(eye[4], height / 2) * grid)))
+            }
+        }
+        clipRect {
+            drawRect(yellow.copy(alpha = .28f), Offset(u(Conveyor.SCAN_X - 1.4), u(1.0)),
+                androidx.compose.ui.geometry.Size(u(2.8), u(Conveyor.BELT_Y - 1.5)))
+            drawLine(yellow, Offset(u(Conveyor.SCAN_X), u(1.0)), Offset(u(Conveyor.SCAN_X), u(Conveyor.BELT_Y)), u(0.9))
+            drawLine(muted, Offset(0f, u(Conveyor.BELT_Y)), Offset(size.width, u(Conveyor.BELT_Y)), u(0.9))
+            for (index in -1..9) {
+                val x = frame.beltOffset + index * Conveyor.TICK_SPACING
+                drawLine(muted, Offset(u(x), u(Conveyor.BELT_Y + 0.8)), Offset(u(x - 1.4), u(Conveyor.BELT_Y + 2.3)), u(0.6))
+            }
+            frame.cubes.forEach { x ->
+                head(x, done = false)
+                clipRect(left = u(Conveyor.SCAN_X)) { head(x, done = true) }
+            }
         }
     }
 }

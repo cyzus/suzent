@@ -783,3 +783,129 @@ async def test_plugin_events_reach_the_mailbox_and_fall_back_to_notify(
     assert item.reason.startswith("Notified you:")
     assert "<webhook_payload>" in item.payload
     assert db.list_mailbox_rules() == []
+
+
+@pytest.mark.asyncio
+async def test_github_pr_notification_uses_presentation_and_carries_item_id(
+    db, monkeypatch
+):
+    _fake_router(monkeypatch, _decision(destination="user"))
+    body = {
+        "action": "opened",
+        "number": 42,
+        "repository": {"full_name": "cyzus/suzent"},
+        "pull_request": {"number": 42, "title": "Fix login race"},
+    }
+    item = await route_inbound(
+        webhook_envelope(json.dumps(body).encode(), {"x-github-event": "pull_request"})
+    )
+
+    [note] = db.drain_background_notifications()
+    assert note.source == "mailbox"
+    assert note.mailbox_item_id == item.id
+    assert note.title == "GitHub · cyzus/suzent · #42"
+    assert note.result == "Fix login race (opened)"
+
+
+@pytest.mark.asyncio
+async def test_notifications_can_be_marked_unread_again(db, monkeypatch):
+    _fake_router(monkeypatch, _decision(destination="user"))
+    first = await _github_release("v1")
+    await _github_release("v2")
+
+    assert (await _mark_read({"ids": [first.id]})) == {"marked": 1, "unread": 1}
+
+    res = await mailbox_routes.mark_mailbox_unread_route(
+        _request(
+            "POST", "/mailbox/unread", body=json.dumps({"ids": [first.id]}).encode()
+        )
+    )
+    assert res.status_code == 200
+    assert json.loads(res.body) == {"marked": 1, "unread": 2}
+    assert db.get_mailbox_item(first.id).read_at is None
+
+    bad = await mailbox_routes.mark_mailbox_unread_route(
+        _request("POST", "/mailbox/unread", body=b'{"ids": []}')
+    )
+    assert bad.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_one_shot_handoff_routes_notification_without_changing_rule(
+    db, monkeypatch
+):
+    get_or_create_focal_chat()
+    project_id = db.create_project("Suzent", "suzent")
+    _fake_router(monkeypatch, _decision(destination="user"))
+    first = await _github_release("v1")
+    second = await _github_release("v2")
+    assert await _unread() == 2
+
+    res_regent = await mailbox_routes.route_mailbox_item_route(
+        _request(
+            "POST",
+            f"/mailbox/items/{first.id}/route",
+            body=json.dumps(
+                {"action": "route", "target_chat_id": "regent", "pin_rule": False}
+            ).encode(),
+            path_params={"item_id": first.id},
+        )
+    )
+    assert res_regent.status_code == 200
+    routed_first = json.loads(res_regent.body)["item"]
+    assert routed_first["route_status"] == "routed"
+    assert routed_first["target_chat_id"] == FOCAL_CHAT_ID
+    assert routed_first["rule_origin"] == "manual"
+    assert routed_first["reason"] == "Sent once by user to Regent."
+    assert await _unread() == 1
+
+    res_project = await mailbox_routes.route_mailbox_item_route(
+        _request(
+            "POST",
+            f"/mailbox/items/{second.id}/route",
+            body=json.dumps(
+                {
+                    "action": "route",
+                    "target_chat_id": f"project:{project_id}",
+                    "pin_rule": False,
+                }
+            ).encode(),
+            path_params={"item_id": second.id},
+        )
+    )
+    assert res_project.status_code == 200
+    routed_second = json.loads(res_project.body)["item"]
+    assert routed_second["route_status"] == "routed"
+    assert db.get_chat(routed_second["target_chat_id"]).project_id == project_id
+    assert await _unread() == 0
+
+    [rule] = db.list_mailbox_rules()
+    assert rule.destination == "user"
+
+
+@pytest.mark.asyncio
+async def test_list_filters_notifications_beyond_recent_slice_and_reports_has_more(
+    db, monkeypatch
+):
+    get_or_create_focal_chat()
+    _fake_router(monkeypatch, _decision(destination="user"))
+    notified = await _github_release("v1")
+    for idx in range(4):
+        enqueue_agent_message(
+            message_id=f"m-noise-{idx}",
+            sender_chat_id=None,
+            target_chat_id=FOCAL_CHAT_ID,
+            content=f"agent update {idx}",
+        )
+
+    top_slice = await _list(b"limit=3")
+    assert top_slice["has_more"] is True
+    assert top_slice["counts"]["unread"] == 1
+    assert all(i["id"] != notified.id for i in top_slice["items"])
+
+    notif_slice = await _list(b"route_status=notified&limit=3")
+    assert notif_slice["has_more"] is False
+    assert [i["id"] for i in notif_slice["items"]] == [notified.id]
+
+    ext_slice = await _list(b"exclude_source_kind=agent_inbox&limit=3")
+    assert [i["id"] for i in ext_slice["items"]] == [notified.id]

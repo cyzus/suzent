@@ -766,6 +766,47 @@
         ]
       }
     },
+    "/api/v1/chats/{chat_id}/tools/{tool_call_id}": {
+      "get": {
+        "operationId": "toolDetail",
+        "x-legacy-path": "/mobile/client/chats/{chat_id}/tools/{tool_call_id}",
+        "x-actions": [],
+        "x-chat-scope": "path",
+        "x-host-only": false,
+        "x-transport": "json",
+        "x-read-only": true,
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiToolDetail"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "chat_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tool_call_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
     "/api/v1/chats/{chat_id}/media/{media_id}": {
       "get": {
         "operationId": "media",
@@ -1742,6 +1783,54 @@
             "default": null,
             "title": "Parentchatid"
           },
+          "runtime": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Runtime"
+          },
+          "acpAgentName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Acpagentname"
+          },
+          "forkedFromChatId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Forkedfromchatid"
+          },
+          "forkedFromChatTitle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Forkedfromchattitle"
+          },
           "regent": {
             "anyOf": [
               {
@@ -2475,6 +2564,34 @@
           "attachments"
         ],
         "title": "ApiUploads",
+        "type": "object"
+      },
+      "ApiToolDetail": {
+        "properties": {
+          "toolCallId": {
+            "title": "Toolcallid",
+            "type": "string"
+          },
+          "args": {
+            "title": "Args",
+            "type": "string"
+          },
+          "output": {
+            "title": "Output",
+            "type": "string"
+          },
+          "truncated": {
+            "default": false,
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "toolCallId",
+          "args",
+          "output"
+        ],
+        "title": "ApiToolDetail",
         "type": "object"
       },
       "ApiProjects": {

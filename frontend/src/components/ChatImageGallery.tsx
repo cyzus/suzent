@@ -1,3 +1,4 @@
+import { showImageMenu } from './ImageContextMenu';
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { ImageViewer } from './ImageViewer';
 
@@ -61,6 +62,9 @@ export const ChatMarkdownImage: React.FC<React.ImgHTMLAttributes<HTMLImageElemen
     <div ref={ref}>
       <button
         type="button"
+        onContextMenu={(e) =>
+          props.src && showImageMenu(e, { src: props.src, open: open && (() => open(props.src!)) })
+        }
         className="cursor-zoom-in"
         onClick={(event) => {
           event.preventDefault();

@@ -25,6 +25,12 @@ class DemoClient(fixture: String, private val storage: File? = null, language: S
     override val supportsChatOverview = true
     override val supportsSurfaces = true
     override val supportsSteer = true
+    override val supportsToolDetail = true
+    override suspend fun toolDetail(chatId: String, toolCallId: String): ToolDetail {
+        delay(400)
+        val detail = strings.optJSONObject("toolDetails")?.optJSONObject(toolCallId) ?: throw BackendClient.HttpFailure(404)
+        return ToolDetail(detail.getString("args"), detail.getString("output"))
+    }
     val prompts: List<String> get() = listOf(label("prompt"), label("tool_prompt"))
 
     init {

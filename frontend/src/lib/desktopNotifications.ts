@@ -12,6 +12,10 @@ const MAX_BODY_LENGTH = 200;
 // denial would only show the prompt again on platforms that allow it.
 let permission: Promise<boolean> | null = null;
 
+/** Where a click on the notification takes the user. */
+export type NotificationTarget =
+  { chatId: string } | { view: 'mailbox'; mailboxItemId?: number; filter?: 'notifications' };
+
 export type ReplyOutcome = 'ready' | 'approval' | 'failed' | 'stopped';
 
 interface WatchedReply {
@@ -31,12 +35,9 @@ const awaitingReply = new Map<string, WatchedReply>();
 
 function ensurePermission(): Promise<boolean> {
   if (!permission) {
-    permission = (async () => {
-      const { isPermissionGranted, requestPermission } =
-        await import('@tauri-apps/plugin-notification');
-      if (await isPermissionGranted()) return true;
-      return (await requestPermission()) === 'granted';
-    })().catch(() => false);
+    permission = import('./desktop')
+      .then(({ ensureNotificationPermission }) => ensureNotificationPermission())
+      .catch(() => false);
   }
   return permission;
 }
@@ -46,17 +47,91 @@ export function truncateNotificationBody(body: string): string {
   return flat.length > MAX_BODY_LENGTH ? `${flat.slice(0, MAX_BODY_LENGTH - 1)}…` : flat;
 }
 
-export async function notifyDesktop(title: string, body: string): Promise<void> {
+export async function notifyDesktop(
+  title: string,
+  body: string,
+  target?: NotificationTarget
+): Promise<void> {
   if (!isDesktop()) return;
   try {
     if (!(await ensurePermission())) return;
     // Shown by the desktop shell rather than the plugin, which cannot tell
-    // when a notification is clicked; a click brings the main window back.
-    const { invoke } = await import('@tauri-apps/api/core');
-    await invoke('show_notification', { title, body: truncateNotificationBody(body) });
+    // when a notification is clicked. A click brings the main window back and
+    // the shell hands `target` back as a `notification-clicked` event.
+    const { invoke } = await import('./desktop');
+    await invoke('show_notification', {
+      title,
+      body: truncateNotificationBody(body),
+      ...(target ? { target } : {}),
+    });
   } catch (err) {
     console.warn('[notifications] failed to show notification:', err);
   }
+}
+
+/** The page a background notification belongs to, from what the backend knows about it. */
+export function backgroundNotificationTarget(notification: {
+  source?: string;
+  chat_id?: string | null;
+  mailbox_item_id?: number | null;
+}): NotificationTarget | undefined {
+  if (notification.chat_id) return { chatId: notification.chat_id };
+  if (notification.source === 'mailbox') {
+    return {
+      view: 'mailbox',
+      filter: 'notifications',
+      ...(typeof notification.mailbox_item_id === 'number' &&
+      Number.isInteger(notification.mailbox_item_id) &&
+      notification.mailbox_item_id > 0
+        ? { mailboxItemId: notification.mailbox_item_id }
+        : {}),
+    };
+  }
+  return undefined;
+}
+
+/** Target for a coalesced batch of background notifications. */
+export function batchNotificationTarget(
+  notifications: ReadonlyArray<{
+    source?: string;
+    chat_id?: string | null;
+    mailbox_item_id?: number | null;
+  }>
+): NotificationTarget | undefined {
+  const targets = notifications
+    .map(backgroundNotificationTarget)
+    .filter((t): t is NotificationTarget => t !== undefined);
+  if (targets.length === 0) return undefined;
+  const first = targets[0];
+  if ('chatId' in first && targets.every((t) => 'chatId' in t && t.chatId === first.chatId)) {
+    return first;
+  }
+  if (targets.some((t) => 'view' in t && t.view === 'mailbox')) {
+    return { view: 'mailbox', filter: 'notifications' };
+  }
+  return undefined;
+}
+
+/** Reads a `notification-clicked` payload, which crosses the shell bridge untyped. */
+export function parseNotificationTarget(payload: unknown): NotificationTarget | null {
+  if (!payload || typeof payload !== 'object') return null;
+  const value = payload as Record<string, unknown>;
+  if (typeof value.chatId === 'string' && value.chatId) return { chatId: value.chatId };
+  if (value.view === 'mailbox') {
+    const out: NotificationTarget = { view: 'mailbox' };
+    if (
+      typeof value.mailboxItemId === 'number' &&
+      Number.isInteger(value.mailboxItemId) &&
+      value.mailboxItemId > 0
+    ) {
+      out.mailboxItemId = value.mailboxItemId;
+    }
+    if (value.filter === 'notifications') {
+      out.filter = 'notifications';
+    }
+    return out;
+  }
+  return null;
 }
 
 function freshReply(): WatchedReply {

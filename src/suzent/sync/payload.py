@@ -9,6 +9,8 @@ from suzent.config import CONFIG, get_data_dir
 
 PAYLOAD_DIR_NAME = "suzent-sync"
 PORTABLE_CONFIG_FILES = frozenset({"config.yaml", "default.yaml", "skills.json"})
+# The vault syncs as `notebook/`: pages, core files, .state and each computer's folder.
+NOTEBOOK_SUFFIXES = {".md", ".jsonl", ".json"}
 
 EXCLUDED_NAMES = {
     ".env",
@@ -45,6 +47,7 @@ class SyncPayloadBuilder:
         user_config_dir: Path | None = None,
         user_skills_dir: Path | None = None,
         sandbox_data_path: Path | None = None,
+        notebook_dir: Path | None = None,
     ) -> None:
         # Resolve dirs at construction (honors SUZENT_DATA_DIR) rather than from
         # module-frozen constants, so test isolation actually takes effect.
@@ -53,6 +56,7 @@ class SyncPayloadBuilder:
         self.user_config_dir = user_config_dir or base / "config"
         self.user_skills_dir = user_skills_dir or base / "skills" / "user"
         self.sandbox_data_path = sandbox_data_path or Path(CONFIG.sandbox_data_path)
+        self._notebook_dir = notebook_dir
 
     def build(self, repo_path: Path) -> None:
         payload_dir = repo_path / PAYLOAD_DIR_NAME
@@ -67,14 +71,12 @@ class SyncPayloadBuilder:
 
             self._copy_portable_config(self.user_config_dir, payload_dir / "config")
             self._copy_tree(self.user_skills_dir, payload_dir / "skills")
-            # Conversation memory is append-heavy and may be partially missing on a
-            # device after recovery. Preserve the repo's existing memory files, then
-            # overlay this device's local updates, so a partial local tree does not
-            # become an authoritative mass deletion on push.
+            # `memory/` held daily logs and the core files before the vault synced.
+            # Each computer now folds its own logs into the shared vault, so the old
+            # folder is kept as it is on the remote and never applied.
             self._copy_tree(preserved_memory, payload_dir / "memory", suffixes={".md"})
-            self._copy_tree(
-                self._memory_dir(), payload_dir / "memory", suffixes={".md"}
-            )
+            for source, rel in self._notebook_files():
+                self._copy_tree(source, payload_dir / "notebook" / rel)
 
     def content_hashes(self, payload_dir: Path) -> dict[str, str]:
         hashes: dict[str, str] = {}
@@ -94,9 +96,8 @@ class SyncPayloadBuilder:
         self._overlay_tree_hashes(
             payload_dir / "memory", "memory", hashes, suffixes={".md"}
         )
-        self._overlay_tree_hashes(
-            self._memory_dir(), "memory", hashes, suffixes={".md"}
-        )
+        for source, rel in self._notebook_files():
+            hashes[(Path("notebook") / rel).as_posix()] = _sha256(source)
         return hashes
 
     def validate_no_forbidden_paths(self, payload_dir: Path) -> list[str]:
@@ -126,12 +127,15 @@ class SyncPayloadBuilder:
             self._copy_tree(skills_source, self.user_skills_dir)
             restored.append("skills")
 
-        memory_source = payload_dir / "memory"
-        if memory_source.exists():
+        notebook_source = payload_dir / "notebook"
+        if notebook_source.exists():
             if replace_memory:
-                self._remove_markdown_files(self._memory_dir())
-            self._copy_tree(memory_source, self._memory_dir(), suffixes={".md"})
-            restored.append("memory")
+                for path, _ in self._notebook_files():
+                    path.unlink()
+            self._copy_tree(
+                notebook_source, self.notebook_dir, suffixes=NOTEBOOK_SUFFIXES
+            )
+            restored.append("notebook")
         return restored
 
     def apply_paths_to_local(self, payload_dir: Path, paths: list[str]) -> list[str]:
@@ -173,10 +177,10 @@ class SyncPayloadBuilder:
             target = self.user_config_dir.joinpath(*rel.parts[1:])
         elif top == "skills":
             target = self.user_skills_dir.joinpath(*rel.parts[1:])
-        elif top == "memory":
-            if rel.suffix.lower() != ".md":
+        elif top == "notebook":
+            if not _is_notebook_file(rel.relative_to("notebook")):
                 return None
-            target = self._memory_dir().joinpath(*rel.parts[1:])
+            target = self.notebook_dir.joinpath(*rel.parts[1:])
         else:
             return None
         return rel, target
@@ -231,15 +235,6 @@ class SyncPayloadBuilder:
                 self._copy_tree(source_path, target_path)
             elif target_path.exists():
                 target_path.unlink()
-
-    def _remove_markdown_files(self, target: Path) -> None:
-        if not target.exists():
-            return
-        for path in sorted(target.rglob("*.md")):
-            if path.is_file() and not any(
-                _is_excluded_name(part) for part in path.relative_to(target).parts
-            ):
-                path.unlink()
 
     def _remove_tree_preserving_excluded(self, target: Path) -> None:
         if not target.exists():
@@ -298,8 +293,26 @@ class SyncPayloadBuilder:
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(child, dest)
 
-    def _memory_dir(self) -> Path:
-        return self.sandbox_data_path / "shared" / "memory"
+    @property
+    def notebook_dir(self) -> Path:
+        if self._notebook_dir is not None:
+            return self._notebook_dir
+        # Resolved on every use: the notebook can move while the server runs.
+        from suzent.memory.lifecycle import resolve_notebook_dir
+
+        return Path(resolve_notebook_dir())
+
+    def _notebook_files(self) -> list[tuple[Path, Path]]:
+        """(file, vault-relative path) for every vault file that syncs."""
+        vault = self.notebook_dir
+        if not vault.exists():
+            return []
+        files = []
+        for path in sorted(vault.rglob("*")):
+            rel = path.relative_to(vault)
+            if path.is_file() and _is_portable_file(path) and _is_notebook_file(rel):
+                files.append((path, rel))
+        return files
 
 
 def _sha256(path: Path) -> str:
@@ -332,4 +345,13 @@ def _is_allowed_payload_path(rel: Path) -> bool:
         return rel.suffix.lower() not in EXCLUDED_SUFFIXES
     if top == "memory":
         return rel.suffix.lower() == ".md"
+    if top == "notebook":
+        return _is_notebook_file(rel.relative_to("notebook"))
     return False
+
+
+def _is_notebook_file(rel: Path) -> bool:
+    """Vault files that sync: no other tool's folders, temp files or devices list."""
+    if rel.suffix.lower() not in NOTEBOOK_SUFFIXES:
+        return False
+    return not any(part.startswith(".") and part != ".state" for part in rel.parts)

@@ -65,7 +65,9 @@ async def a2ui_action(request: Request) -> StreamingResponse:
     from suzent.agent_manager import build_agent_config
 
     processor = ChatProcessor()
-    config_override = build_agent_config(config, require_social_tool=False)
+    config_override = build_agent_config(
+        config, require_social_tool=False, from_client=True
+    )
 
     from suzent.config import CONFIG
 

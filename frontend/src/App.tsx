@@ -1,30 +1,43 @@
 import { useMobileNavigation } from './hooks/useMobileNavigation';
 import { WorkspacePanelHost, WorkspacePanelProvider } from './components/WorkspacePanel';
+import { ImageContextMenu } from './components/ImageContextMenu';
 import { DesktopContextMenu } from './components/DesktopContextMenu';
 import { SetupGate } from './components/settings/SetupGate';
 import React, { useState } from 'react';
-import { invoke } from '@tauri-apps/api/core';
+import { isImeComposing } from './lib/ime';
+import {
+  desktopShell,
+  desktopWindow,
+  hasNativeWindowsControls,
+  invoke,
+  listen,
+  openDialog,
+} from './lib/desktop';
 import {
   ArrowPathIcon,
   CheckCircleIcon,
   ExclamationTriangleIcon,
 } from '@heroicons/react/24/outline';
 
+import { CurrentChatStatusMark } from './components/ChatStatusMark';
 import { ChatList } from './components/ChatList';
+import { GlobalSearchModal } from './components/GlobalSearchModal';
 import { ChatWindow, hasUnsentComposerWork } from './components/ChatWindow';
 import { BackendLoadingScreen } from './components/BackendLoadingScreen';
 import { ClosePrompt } from './components/ClosePrompt';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { MigrationNoticeBanner } from './components/MigrationNoticeBanner';
 import { RobotAvatar } from './components/chat/RobotAvatar';
 import { SidebarToggleIcon } from './components/SidebarToggleIcon';
 import { SuzentLogo } from './components/SuzentLogo';
 import { RobotShowcase } from './components/chat/RobotShowcase';
 import { MemoryView, type MemoryTab } from './components/memory/MemoryView';
 import { SettingsModal } from './components/settings/SettingsModal';
+import type { SettingsCategory } from './components/settings/SettingsNavigation';
 import { Sidebar } from './components/sidebar/Sidebar';
 import { SkillsView } from './components/skills/SkillsView';
 import { ArtifactsPage } from './components/artifacts/ArtifactsPage';
-import { MailboxView } from './components/mailbox/MailboxView';
+import { MailboxView, type MailboxFocusRequest } from './components/mailbox/MailboxView';
 import { ConversationIdentity, StatusBar } from './components/StatusBar';
 import { RegentLogoSlot } from './components/regent/RegentHeader';
 import { ChatProvider, useChatCoreStore } from './hooks/useChatStore';
@@ -39,6 +52,7 @@ import {
   fetchSystemVersion,
   getApiBase,
   getBackendCompatibilityIssue,
+  MAILBOX_UNREAD_EVENT,
 } from './lib/api';
 import {
   applyStagedUpdateNow,
@@ -51,7 +65,10 @@ import {
 } from './lib/desktopUpdates';
 import { isBusStreaming, subscribeToBusPayloads } from './hooks/useEventBus';
 import {
+  backgroundNotificationTarget,
+  batchNotificationTarget,
   notifyDesktop,
+  parseNotificationTarget,
   bindReplyRun,
   recordReplyChunk,
   takeReplyOutcome,
@@ -76,12 +93,19 @@ import {
   shouldCollapseLeftSidebarOnRightOpen,
   shouldUseFullWidthRightSidebar,
 } from './lib/layout';
-import { TitleBar } from './components/TitleBar';
+import { MacTrafficLightsSpacer, TitleBar, WindowControls } from './components/TitleBar';
 import { detectDesktopPlatform } from './lib/titleBarPlatform';
 import { useI18n, getInitialLocale, tForLocale } from './i18n';
 import { isWeb } from './lib/runtime';
 import { ALL_PROJECTS_KANBAN_ID, FOCAL_CHAT_ID, writeFocalBoardOpen } from './lib/focalAgent';
-import { consolePathForCategory } from './shells/webRoutes';
+import {
+  CHAT_PATH,
+  categoryForPath,
+  offlineCategoryForPath,
+  pathForCategory,
+} from './shells/webRoutes';
+import { OfflineConsole } from './shells/OfflineConsole';
+import { useLocation } from 'wouter';
 
 interface HeaderTitleProps {
   text?: string;
@@ -116,75 +140,6 @@ interface BootstrapStageResult {
 }
 
 type BootstrapStageState = 'pending' | 'running' | 'succeeded' | 'skipped' | 'failed';
-
-function BootstrapWindowBar(): React.ReactElement {
-  const locale = getInitialLocale();
-  const t = (key: string, params?: Record<string, string>) => tForLocale(locale, key, params);
-  const appWindow = window.__TAURI__?.window.getCurrentWindow();
-  const [isMaximized, setIsMaximized] = React.useState(false);
-  const isMac = React.useMemo(
-    () => detectDesktopPlatform(navigator.userAgent, navigator.platform) === 'macos',
-    []
-  );
-
-  async function handleDrag(event: React.MouseEvent<HTMLDivElement>): Promise<void> {
-    const target = event.target as HTMLElement;
-    if (target.closest('button')) return;
-    await appWindow?.startDragging();
-  }
-
-  async function handleMaximize(): Promise<void> {
-    await appWindow?.toggleMaximize();
-    setIsMaximized((prev) => !prev);
-  }
-
-  return (
-    <div
-      className="h-12 bg-white border-b border-neutral-200 flex items-center justify-between px-4 select-none"
-      onMouseDown={handleDrag}
-      data-tauri-drag-region
-    >
-      <div className="flex items-center gap-2 pointer-events-none">
-        {isMac ? <MacTrafficLightsSpacer /> : null}
-        <div className="w-2.5 h-2.5 bg-brutal-black" />
-        <span className="font-brutal text-sm uppercase text-brutal-black">
-          {t('bootstrap.windowTitle')}
-        </span>
-      </div>
-      {isMac ? null : (
-        <div className="flex h-full items-center text-brutal-black">
-          <button
-            type="button"
-            onMouseDown={(event) => event.stopPropagation()}
-            onClick={() => appWindow?.minimize()}
-            className="h-full w-10 flex items-center justify-center hover:bg-neutral-100"
-            title={t('titlebar.minimize')}
-          >
-            <span className="h-0.5 w-3 bg-current" />
-          </button>
-          <button
-            type="button"
-            onMouseDown={(event) => event.stopPropagation()}
-            onClick={handleMaximize}
-            className="h-full w-10 flex items-center justify-center hover:bg-neutral-100"
-            title={isMaximized ? t('titlebar.restore') : t('titlebar.maximize')}
-          >
-            <span className="h-3 w-3 border-2 border-current" />
-          </button>
-          <button
-            type="button"
-            onMouseDown={(event) => event.stopPropagation()}
-            onClick={() => appWindow?.close()}
-            className="h-full w-10 flex items-center justify-center hover:bg-brutal-red hover:text-white"
-            title={t('titlebar.close')}
-          >
-            <span className="text-lg leading-none">×</span>
-          </button>
-        </div>
-      )}
-    </div>
-  );
-}
 
 function HeaderTitle({ text, onUnlock }: HeaderTitleProps): React.ReactElement {
   const { backendConfig } = useChatCoreStore();
@@ -241,12 +196,6 @@ function HeaderTitle({ text, onUnlock }: HeaderTitleProps): React.ReactElement {
       <div className="hidden h-3 w-3 shrink-0 bg-brutal-black dark:bg-brutal-yellow sm:block"></div>
     </div>
   );
-}
-
-// The window's native traffic lights float over this spot (placed in
-// `create_main_window`); keep it clear so they do not cover header controls.
-function MacTrafficLightsSpacer(): React.ReactElement {
-  return <div className="mr-3 h-10 w-[54px] shrink-0" aria-hidden="true" />;
 }
 
 type MainView = 'chat' | 'mailbox' | 'memory' | 'skills' | 'artifacts' | 'emotes';
@@ -373,33 +322,35 @@ function AppInner(): React.ReactElement {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [settingsNavigationHost, setSettingsNavigationHost] = useState<HTMLDivElement | null>(null);
   const sidebarOpenBeforeSettings = React.useRef(false);
-  const [settingsInitialCategory, setSettingsInitialCategory] = useState<
-    | 'providers'
-    | 'roles'
-    | 'memory'
-    | 'security'
-    | 'social'
-    | 'mcp'
-    | 'automation'
-    | 'data'
-    | 'usage'
-    | 'appearance'
-  >('providers');
-  const openSettings = (category: typeof settingsInitialCategory = 'providers') => {
-    // The web console gives every settings category a route of its own.
-    const consolePath = isWeb() ? consolePathForCategory(category) : null;
-    if (consolePath) {
-      window.location.hash = `#${consolePath}`;
-      return;
-    }
+  const [settingsInitialCategory, setSettingsInitialCategory] =
+    useState<SettingsCategory>('providers');
+  // In a browser the address decides whether settings is open and which
+  // category it shows; on the desktop that is state here.
+  const [location, navigate] = useLocation();
+  const routeCategory = isWeb() ? categoryForPath(location) : null;
+  const openSettingsPanel = (category: SettingsCategory) => {
     setSettingsInitialCategory(category);
     if (!isSettingsOpen) sidebarOpenBeforeSettings.current = isLeftSidebarOpen;
     setIsSettingsOpen(true);
     setIsLeftSidebarOpen(window.innerWidth >= DESKTOP_BREAKPOINT_PX);
   };
-  const closeSettings = () => {
+  const closeSettingsPanel = () => {
     setIsSettingsOpen(false);
     setIsLeftSidebarOpen(sidebarOpenBeforeSettings.current);
+  };
+  const openSettings = (category: SettingsCategory = 'providers') => {
+    if (isWeb()) {
+      navigate(pathForCategory(category));
+      return;
+    }
+    openSettingsPanel(category);
+  };
+  const closeSettings = () => {
+    if (isWeb()) {
+      navigate(CHAT_PATH);
+      return;
+    }
+    closeSettingsPanel();
   };
   const [isLeftSidebarOpen, setIsLeftSidebarOpen] = useState(
     window.innerWidth >= DESKTOP_BREAKPOINT_PX
@@ -409,6 +360,15 @@ function AppInner(): React.ReactElement {
   const [preferredLeftWidth, setPreferredLeftWidth] = useState(LEFT_SIDEBAR_WIDTH_PX);
   const [rightSidebarWidth, setRightSidebarWidth] = useState<number | null>(null);
   const [viewportWidth, setViewportWidth] = useState(window.innerWidth);
+
+  // Follow the address: a link, the back button or a reload opens and closes
+  // settings in a browser, so the panel tracks the route rather than a click.
+  React.useEffect(() => {
+    if (!isWeb()) return;
+    if (routeCategory && !isSettingsOpen) openSettingsPanel(routeCategory);
+    else if (!routeCategory && isSettingsOpen) closeSettingsPanel();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [routeCategory]);
 
   const mobile = viewportWidth < DESKTOP_BREAKPOINT_PX;
   const mobileNavigation = useMobileNavigation(mobile);
@@ -458,16 +418,18 @@ function AppInner(): React.ReactElement {
   const {
     currentChatId,
     setViewSwitcher,
+    updateChatTitleLocally,
     refreshChatList,
     refreshChatListSilently,
     chats,
     currentChatProjectId,
     loadChat,
+    beginNewChat,
   } = useChatCoreStore();
   const setHeartbeatStatus = useHeartbeatRunning((s) => s.setStatus);
   const setChatHeartbeatStatus = useHeartbeatRunning((s) => s.setChatStatus);
   const { t } = useI18n();
-  const [isWindowMaximized, setIsWindowMaximized] = useState(false);
+  const [mailboxFocus, setMailboxFocus] = useState<MailboxFocusRequest | null>(null);
 
   const desktopPlatform = React.useMemo(
     () => detectDesktopPlatform(navigator.userAgent, navigator.platform),
@@ -478,9 +440,10 @@ function AppInner(): React.ReactElement {
   const desktop = !isWeb();
   const showStandaloneTitleBar =
     desktop && desktopPlatform !== 'windows' && desktopPlatform !== 'macos';
-  const showWindowsWindowControls = desktop && desktopPlatform === 'windows';
+  const isWindowsDesktop = desktop && desktopPlatform === 'windows';
+  const nativeWindowsControls = hasNativeWindowsControls();
+  const showWindowsWindowControls = isWindowsDesktop && !nativeWindowsControls;
   const showMacWindowControls = desktop && desktopPlatform === 'macos';
-  const appWindow = window.__TAURI__?.window.getCurrentWindow();
 
   // Use refs so the interval callback always sees the latest values without re-creating the interval.
   const refreshChatListRef = React.useRef(refreshChatList);
@@ -506,25 +469,45 @@ function AppInner(): React.ReactElement {
     mobileNavigation.open();
     void loadChat(chatId, { force: true });
   };
+  const openFromNotification = (payload: unknown) => {
+    const target = parseNotificationTarget(payload);
+    if (!target) return;
+    if ('chatId' in target) {
+      openChatFromTray(target.chatId);
+      return;
+    }
+    if (isSettingsOpen) closeSettings();
+    setMailboxFocus((prev) => ({
+      seq: (prev?.seq ?? 0) + 1,
+      filter: target.filter,
+      itemId: target.mailboxItemId,
+    }));
+    setMainView(target.view);
+    mobileNavigation.open();
+  };
   const openChatFromTrayRef = React.useRef(openChatFromTray);
+  const openFromNotificationRef = React.useRef(openFromNotification);
   React.useEffect(() => {
     openChatFromTrayRef.current = openChatFromTray;
+    openFromNotificationRef.current = openFromNotification;
   });
   React.useEffect(() => {
     if (isWeb()) return;
-    let unlisten: (() => void) | undefined;
+    const stops: Array<() => void> = [];
     let cancelled = false;
-    void import('@tauri-apps/api/event').then(({ listen }) =>
-      listen<string>('tray-open-chat', (event) => {
-        openChatFromTrayRef.current(event.payload);
-      }).then((stop) => {
-        if (cancelled) stop();
-        else unlisten = stop;
-      })
-    );
+    const keep = (stop: () => void) => {
+      if (cancelled) stop();
+      else stops.push(stop);
+    };
+    void listen<string>('tray-open-chat', (chatId) => {
+      openChatFromTrayRef.current(chatId);
+    }).then(keep);
+    void listen<unknown>('notification-clicked', (target) => {
+      openFromNotificationRef.current(target);
+    }).then(keep);
     return () => {
       cancelled = true;
-      unlisten?.();
+      stops.forEach((stop) => stop());
     };
   }, []);
   React.useEffect(() => {
@@ -547,8 +530,8 @@ function AppInner(): React.ReactElement {
     () =>
       subscribeToBusPayloads((msg) => {
         if (typeof msg?.chat_id !== 'string') return;
-        if (msg.event === 'chat_title_updated') {
-          void refreshChatListSilentRef.current();
+        if (msg.event === 'chat_title_updated' && typeof msg.title === 'string') {
+          updateChatTitleLocally(msg.chat_id, msg.title);
           return;
         }
         const runId = typeof msg.run_id === 'string' ? msg.run_id : undefined;
@@ -576,17 +559,21 @@ function AppInner(): React.ReactElement {
           tRef.current('backgroundNotifications.title', {
             name: chat?.title || tRef.current('backgroundNotifications.untitledChat'),
           }),
-          outcome === 'ready' && preview ? preview : tRef.current(messageKeys[outcome])
+          outcome === 'ready' && preview ? preview : tRef.current(messageKeys[outcome]),
+          { chatId: msg.chat_id }
         );
         playNotificationSound(preferences.sound, outcome);
       }),
-    []
+    [updateChatTitleLocally]
   );
 
   // Poll every 8 s: drain cron notifications + heartbeat status + refresh sidebar + reload open chat.
   React.useEffect(() => {
     const announceBackgroundNotifications = (notifications: CronNotification[]): void => {
       if (notifications.length === 0) return;
+      if (notifications.some((n) => n.source === 'mailbox')) {
+        window.dispatchEvent(new CustomEvent(MAILBOX_UNREAD_EVENT));
+      }
       const tr = tRef.current;
       const preferences = readNotificationPreferences();
       if (!shouldNotifyForCompletion(preferences.when)) return;
@@ -594,13 +581,14 @@ function AppInner(): React.ReactElement {
         const [only] = notifications;
         void notifyDesktop(
           tr('backgroundNotifications.title', { name: only.job_name }),
-          only.result
+          only.result,
+          backgroundNotificationTarget(only)
         );
       } else {
         const summary = tr('backgroundNotifications.manyUpdates', {
           count: String(notifications.length),
         });
-        void notifyDesktop(tr('app.title'), summary);
+        void notifyDesktop(tr('app.title'), summary, batchNotificationTarget(notifications));
       }
       playNotificationSound(preferences.sound);
     };
@@ -705,13 +693,8 @@ function AppInner(): React.ReactElement {
     setIsLeftSidebarOpen(true);
   }
 
-  async function toggleWindowMaximize(): Promise<void> {
-    await appWindow?.toggleMaximize();
-    setIsWindowMaximized((prev) => !prev);
-  }
-
   function handleHeaderMouseDown(event: React.MouseEvent<HTMLElement>): void {
-    if (!showWindowsWindowControls && !showMacWindowControls) {
+    if (!isWindowsDesktop && !showMacWindowControls) {
       return;
     }
 
@@ -721,7 +704,7 @@ function AppInner(): React.ReactElement {
       return;
     }
 
-    appWindow?.startDragging().catch(() => {
+    desktopWindow.startDragging().catch(() => {
       // No-op: dragging is best-effort for custom titlebars.
     });
   }
@@ -798,13 +781,26 @@ function AppInner(): React.ReactElement {
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
+  React.useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (isImeComposing(e)) return;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSidebarSearchOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   return (
     <WorkspacePanelProvider navigationKey={`${currentChatId}:${mainView}`}>
       <div
         className={`h-full w-full bg-neutral-50 dark:bg-zinc-900 text-brutal-black dark:text-white font-sans ${
-          showMacWindowControls ? 'macos-tauri-webview' : ''
+          showMacWindowControls && desktopShell() === 'tauri' ? 'macos-tauri-webview' : ''
         }`}
       >
+        <ImageContextMenu />
         {isDesktop() && <DesktopContextMenu onSettings={() => openSettings()} />}
         <TitleBar />
         <div className={`flex h-full relative ${showStandaloneTitleBar ? 'pt-8' : ''}`}>
@@ -823,6 +819,9 @@ function AppInner(): React.ReactElement {
                     onSearchOpenChange={setSidebarSearchOpen}
                     onOpenAutomation={() => openSettings('automation')}
                     activeView={mainView}
+                    chatVisible={
+                      mainView === 'chat' && !isSettingsOpen && (!mobile || mobileNavigation.detail)
+                    }
                     onOpenView={(view) => {
                       setMemoryInitialTab(undefined);
                       setMainView(view);
@@ -850,6 +849,7 @@ function AppInner(): React.ReactElement {
             <header
               className={`app-header relative border-b-3 border-brutal-black px-4 md:px-6 flex items-center justify-between gap-4 md:gap-6 bg-brutal-white dark:bg-zinc-800 flex-shrink-0 h-12`}
               onMouseDown={handleHeaderMouseDown}
+              data-window-drag={isWindowsDesktop || showMacWindowControls ? '' : undefined}
             >
               <div className="flex min-w-0 flex-1 items-center gap-2 md:gap-0">
                 {showMacWindowControls && !isLeftSidebarOpen ? <MacTrafficLightsSpacer /> : null}
@@ -873,10 +873,10 @@ function AppInner(): React.ReactElement {
                 ) : isLeftSidebarOpen ? (
                   <div className="h-10 w-10 mr-3" aria-hidden="true" />
                 ) : (
-                  <div
-                    className="app-sidebar-trigger mr-3 shrink-0 group h-10 w-10 cursor-pointer rounded-md transition-colors hover:bg-neutral-200 dark:hover:bg-zinc-700"
+                  <button
+                    type="button"
+                    className="relative app-sidebar-trigger mr-3 shrink-0 group h-10 w-10 cursor-pointer rounded-md transition-colors hover:bg-neutral-200 dark:hover:bg-zinc-700"
                     onClick={toggleLeftSidebar}
-                    role="button"
                     aria-label={t('sidebar.open')}
                     title={t('sidebar.open')}
                   >
@@ -893,7 +893,14 @@ function AppInner(): React.ReactElement {
                         className="h-6 w-6 text-brutal-black dark:text-white"
                       />
                     </div>
-                  </div>
+                    {!regentHeader && (
+                      <CurrentChatStatusMark
+                        chatId={currentChatId}
+                        fetched={chats.find((chat) => chat.id === currentChatId)?.isRunning}
+                        chats={chats}
+                      />
+                    )}
+                  </button>
                 )}
                 {/* The header names the conversation; a new chat keeps the brand title. */}
                 {isSettingsOpen ? (
@@ -906,7 +913,9 @@ function AppInner(): React.ReactElement {
               </div>
 
               <div
-                className={`app-header-actions flex shrink-0 items-center gap-3 ${showWindowsWindowControls ? 'pr-[108px]' : ''}`}
+                className={`app-header-actions flex shrink-0 items-center gap-3 ${
+                  nativeWindowsControls ? 'windows-titlebar-inset' : ''
+                } ${showWindowsWindowControls ? 'pr-[138px]' : ''}`}
               >
                 <StatusBar
                   inline
@@ -924,68 +933,12 @@ function AppInner(): React.ReactElement {
                   }
                 />
 
-                {showWindowsWindowControls ? (
-                  <div className="absolute right-0 top-0 bottom-0 flex text-brutal-black dark:text-white overflow-hidden">
-                    <button
-                      onClick={() => appWindow?.minimize()}
-                      className="h-full w-9 flex items-center justify-center hover:bg-brutal-black dark:hover:bg-zinc-600 hover:text-brutal-white transition-colors"
-                      title={t('titlebar.minimize')}
-                    >
-                      <svg width="10" height="2" viewBox="0 0 10 2" fill="currentColor">
-                        <rect width="10" height="2" />
-                      </svg>
-                    </button>
-                    <button
-                      onClick={toggleWindowMaximize}
-                      className="h-full w-9 flex items-center justify-center hover:bg-brutal-black dark:hover:bg-zinc-600 hover:text-brutal-white transition-colors"
-                      title={isWindowMaximized ? t('titlebar.restore') : t('titlebar.maximize')}
-                    >
-                      {isWindowMaximized ? (
-                        <svg
-                          width="10"
-                          height="10"
-                          viewBox="0 0 10 10"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="2"
-                        >
-                          <rect x="2" y="0" width="8" height="8" rx="0" />
-                          <rect x="0" y="2" width="8" height="8" rx="0" />
-                        </svg>
-                      ) : (
-                        <svg
-                          width="10"
-                          height="10"
-                          viewBox="0 0 10 10"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="2"
-                        >
-                          <rect x="0" y="0" width="10" height="10" rx="0" />
-                        </svg>
-                      )}
-                    </button>
-                    <button
-                      onClick={() => appWindow?.close()}
-                      className="h-full w-9 flex items-center justify-center hover:bg-brutal-red hover:text-white transition-colors"
-                      title={t('titlebar.close')}
-                    >
-                      <svg
-                        width="10"
-                        height="10"
-                        viewBox="0 0 10 10"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                      >
-                        <line x1="0" y1="0" x2="10" y2="10" />
-                        <line x1="10" y1="0" x2="0" y2="10" />
-                      </svg>
-                    </button>
-                  </div>
-                ) : null}
+                {showWindowsWindowControls && (
+                  <WindowControls className="absolute inset-y-0 right-0" />
+                )}
               </div>
             </header>
+            <MigrationNoticeBanner onOpenSettings={(category) => openSettings(category)} />
             <WorkspacePanelHost />
             {mainView === 'chat' && (
               <div
@@ -1010,6 +963,7 @@ function AppInner(): React.ReactElement {
                 className="workspace-base-view flex-1 flex flex-col min-h-0 animate-view-fade"
               >
                 <MailboxView
+                  focusRequest={mailboxFocus}
                   onOpenChat={(chatId) => {
                     void loadChat(chatId);
                     setMainView('chat');
@@ -1061,8 +1015,30 @@ function AppInner(): React.ReactElement {
           isOpen={isSettingsOpen}
           onClose={closeSettings}
           initialCategory={settingsInitialCategory}
+          category={routeCategory ?? undefined}
+          onCategoryChange={isWeb() ? (next) => navigate(pathForCategory(next)) : undefined}
           navigationHost={settingsNavigationHost}
           showInlineNavigation={!isLeftSidebarOpen || viewportWidth < DESKTOP_BREAKPOINT_PX}
+        />
+        <GlobalSearchModal
+          open={sidebarSearchOpen}
+          onClose={() => setSidebarSearchOpen(false)}
+          onOpenChat={(chatId) => {
+            void loadChat(chatId);
+            setMainView('chat');
+            mobileNavigation.open();
+          }}
+          onNewChat={() => {
+            beginNewChat();
+            setMainView('chat');
+            mobileNavigation.open();
+          }}
+          onOpenView={(view) => {
+            setMemoryInitialTab(undefined);
+            setMainView(view);
+            mobileNavigation.open();
+          }}
+          onOpenAutomation={() => openSettings('automation')}
         />
       </div>
     </WorkspacePanelProvider>
@@ -1119,8 +1095,7 @@ function BootstrapInstallScreen({
   const chooseInstallDir = React.useCallback(async () => {
     if (running) return;
     try {
-      const { open } = await import('@tauri-apps/plugin-dialog');
-      const selected = await open({
+      const selected = await openDialog({
         directory: true,
         multiple: false,
         title: t('bootstrap.chooseInstallDir'),
@@ -1180,7 +1155,7 @@ function BootstrapInstallScreen({
 
   return (
     <div className="h-screen overflow-hidden bg-neutral-100 font-sans text-brutal-black flex flex-col">
-      <BootstrapWindowBar />
+      <TitleBar startup title={t('bootstrap.windowTitle')} />
       <div className="flex-1 min-h-0 flex items-center justify-center p-6">
         <div className="w-full max-w-3xl max-h-full min-h-0 bg-white border border-neutral-300 shadow-[0_18px_48px_rgba(0,0,0,0.12)] p-6 flex flex-col">
           <div className="flex items-start gap-5">
@@ -1424,16 +1399,11 @@ function StartupDecisionScreen(): React.ReactElement {
   return <BackendLoadingScreen />;
 }
 
-interface AppProps {
-  /**
-   * What to render once the backend is up and the providers are mounted.
-   * Defaults to the chat workspace. The web console passes its own subtree
-   * here for the pages that need chat's provider stack without being chat.
-   */
-  children?: React.ReactNode;
-}
+// A healthy host answers well inside this; one that has not is what the
+// troubleshooting pages are for, and the loading screen would hide them.
+const OFFLINE_PAGES_DELAY_MS = 3000;
 
-export default function App({ children }: AppProps = {}) {
+export default function App(): React.ReactElement {
   const locale = getInitialLocale();
   const t = (key: string, params?: Record<string, string>) => tForLocale(locale, key, params);
 
@@ -1576,35 +1546,34 @@ export default function App({ children }: AppProps = {}) {
         });
     }
 
-    import('@tauri-apps/api/event').then(({ listen }) => {
-      listen<number>('backend-ready', (event) => {
-        rememberBackendPort(event.payload);
+    void (async () => {
+      unlisten = await listen<number>('backend-ready', (port) => {
+        rememberBackendPort(port);
         setBackendReady(true);
         setBackendError(null);
         setBackendStartingAtStartup(false);
         setBackendStartingAfterInstall(false);
         setBootstrapStatusState(null);
-      }).then((fn) => {
-        unlisten = fn;
       });
-      listen<StartupFailure>('backend-error', (event) => {
+      unlistenErr = await listen<StartupFailure>('backend-error', (failure) => {
         setBackendStartingAtStartup(false);
         setBackendStartingAfterInstall(false);
-        setBackendError(event.payload);
-      }).then((fn) => {
-        unlistenErr = fn;
+        setBackendError(failure);
       });
-      listen<BootstrapStatus>('bootstrap-required', (event) => {
+      unlistenBootstrap = await listen<BootstrapStatus>('bootstrap-required', (status) => {
         setBootstrapChecked(true);
         setBackendError(null);
         setBackendReady(false);
         setBackendStartingAtStartup(false);
         setBackendStartingAfterInstall(false);
-        setBootstrapStatusState(event.payload);
-      }).then((fn) => {
-        unlistenBootstrap = fn;
+        setBootstrapStatusState(status);
       });
-    });
+      if (cancelled) {
+        unlisten?.();
+        unlistenErr?.();
+        unlistenBootstrap?.();
+      }
+    })();
     return () => {
       cancelled = true;
       unlisten?.();
@@ -1660,9 +1629,24 @@ export default function App({ children }: AppProps = {}) {
     };
   }, [backendReady]);
 
+  const [location] = useLocation();
+  const offlineCategory = isWeb() ? offlineCategoryForPath(location) : null;
+  const backendUp = backendReady && backendCompatible && backendError === null;
+  const [slowToAnswer, setSlowToAnswer] = React.useState(false);
+  React.useEffect(() => {
+    setSlowToAnswer(false);
+    if (!isWeb() || backendUp) return;
+    const timer = window.setTimeout(() => setSlowToAnswer(true), OFFLINE_PAGES_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [backendUp]);
+  const showOfflinePage =
+    offlineCategory !== null && !backendUp && (slowToAnswer || backendError !== null);
+
   return (
     <ErrorBoundary>
-      {!bootstrapChecked ? (
+      {showOfflinePage && offlineCategory ? (
+        <OfflineConsole category={offlineCategory} />
+      ) : !bootstrapChecked ? (
         <StartupDecisionScreen />
       ) : bootstrapStatusState ? (
         <BootstrapInstallScreen
@@ -1678,6 +1662,7 @@ export default function App({ children }: AppProps = {}) {
           error={backendError.message}
           recoverable={backendError.recoverable}
           onRetry={isWeb() ? undefined : retryBackendStart}
+          troubleshootHref={isWeb() ? `#${pathForCategory('ops')}` : undefined}
         />
       ) : backendStartingAfterInstall || backendStartingAtStartup ? (
         <BackendLoadingScreen status={t('app.startingBackend')} progressHint={45} />
@@ -1689,7 +1674,9 @@ export default function App({ children }: AppProps = {}) {
         <ProjectProvider>
           <ChatProvider>
             <GoalTasksProvider>
-              <SetupGate>{children ?? <AppInner />}</SetupGate>
+              <SetupGate>
+                <AppInner />
+              </SetupGate>
             </GoalTasksProvider>
           </ChatProvider>
         </ProjectProvider>

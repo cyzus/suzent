@@ -1,9 +1,12 @@
 import React from 'react';
+import { desktopWindow, isDesktop as isDesktopShell } from '../../lib/desktop';
 import { useI18n } from '../../i18n';
 import { detectDesktopPlatform } from '../../lib/titleBarPlatform';
 import { PanelResizeHandle } from '../PanelResizeHandle';
 import { LEFT_SIDEBAR_WIDTH_PX, MIN_LEFT_SIDEBAR_WIDTH_PX } from '../../lib/layout';
 import { SidebarToggleIcon } from '../SidebarToggleIcon';
+import { isWeb } from '../../lib/runtime';
+import { HostStatus } from './HostStatus';
 
 interface SidebarProps {
   chatsContent: React.ReactNode;
@@ -40,15 +43,14 @@ export function Sidebar({
     []
   );
   const canDragWindowFromSidebar =
-    !!window.__TAURI__ && (desktopPlatform === 'windows' || desktopPlatform === 'macos');
-  const appWindow = window.__TAURI__?.window.getCurrentWindow();
+    isDesktopShell() && (desktopPlatform === 'windows' || desktopPlatform === 'macos');
 
   function handleSidebarHeaderMouseDown(event: React.MouseEvent<HTMLElement>): void {
     if (!canDragWindowFromSidebar) return;
     const target = event.target as HTMLElement;
     const interactiveSelector = 'button, a, input, textarea, select, [role="button"]';
     if (target.closest(interactiveSelector)) return;
-    appWindow?.startDragging().catch(() => {});
+    desktopWindow.startDragging().catch(() => {});
   }
 
   return (
@@ -68,8 +70,7 @@ export function Sidebar({
         style={{
           width: isDesktop ? width : '100%',
           marginLeft: isDesktop && !isOpen ? -width : 0,
-          // The web console adds a navigation rail before this panel. Anchor the
-          // drawer to the viewport so translating it out cannot leave that rail's width visible.
+          // Anchor the mobile drawer to the viewport so translating it out leaves nothing visible.
           left: isDesktop ? undefined : 0,
           visibility: isOpen ? 'visible' : 'hidden',
         }}
@@ -81,21 +82,10 @@ export function Sidebar({
         ${isOpen ? 'translate-x-0 lg:ml-0' : '-translate-x-full lg:translate-x-0'}
       `}
       >
-        {isDesktop && isOpen && (
-          <PanelResizeHandle
-            panelRef={panelRef}
-            side="left"
-            width={width}
-            minWidth={MIN_LEFT_SIDEBAR_WIDTH_PX}
-            maxWidth={maxWidth}
-            defaultWidth={LEFT_SIDEBAR_WIDTH_PX}
-            onWidthChange={onWidthChange}
-            onCollapse={onClose}
-          />
-        )}
         <div
           className="h-12 flex items-center justify-start px-4 border-b-3 border-brutal-black bg-white dark:bg-zinc-800 sticky top-0 z-10 shrink-0"
           onMouseDown={handleSidebarHeaderMouseDown}
+          data-window-drag={canDragWindowFromSidebar ? '' : undefined}
         >
           {titlebarControls}
 
@@ -115,7 +105,19 @@ export function Sidebar({
           {headerActions}
         </div>
 
-        <div className="flex-1 flex flex-col overflow-hidden min-h-0 border-r-3 border-brutal-black">
+        <div className="relative flex-1 flex flex-col min-h-0 border-r-3 border-brutal-black">
+          {isDesktop && isOpen && (
+            <PanelResizeHandle
+              panelRef={panelRef}
+              side="left"
+              width={width}
+              minWidth={MIN_LEFT_SIDEBAR_WIDTH_PX}
+              maxWidth={maxWidth}
+              defaultWidth={LEFT_SIDEBAR_WIDTH_PX}
+              onWidthChange={onWidthChange}
+              onCollapse={onClose}
+            />
+          )}
           <div className="h-full min-h-0 flex flex-col">{chatsContent}</div>
 
           {/* User / Global Settings - Bottom Stick */}
@@ -151,6 +153,7 @@ export function Sidebar({
               </svg>
             </button>
           )}
+          {isWeb() && <HostStatus />}
         </div>
       </aside>
     </>

@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import json
 import socket
+import traceback
 from collections.abc import AsyncIterator
 
 from starlette.exceptions import HTTPException
@@ -38,9 +39,12 @@ from suzent.api.contracts import (
     StarModelRequest,
 )
 from suzent.core.focal_agent import FOCAL_CHAT_ID, FOCAL_TITLE, focal_status
+from suzent.core.mailbox_payload import inspect_mailbox_payload
+from suzent.logger import get_logger
 from suzent.database import get_database
 from suzent.core.mailbox_threads import mailbox_presentation
 from suzent.mobile.attachments import attachment_registry
+from suzent.mobile.compact import compact_for_phone, find_tool_part
 from suzent.mobile.media import find_media, with_media
 from suzent.mobile.pairing import PairingStore
 from suzent.routes.mobile_routes import get_mobile_store, reply
@@ -50,12 +54,22 @@ MAX_ATTACHMENTS_PER_MESSAGE = 10
 MAX_UPLOAD_BYTES = 200 * 1024 * 1024
 
 
+logger = get_logger(__name__)
+
+
 async def voice(websocket: WebSocket) -> None:
-    """Use paired-device grants, never the host-only voice endpoint."""
+    """Use paired-device grants, never the host-only voice endpoint.
+
+    Without ``chat_id`` the call starts a new conversation (``create_chats``
+    permission): the chat is created here, shared with the device and named in
+    ``ready``, and dropped again when the call ends if nothing reached Suzent.
+    """
     from suzent.auth_boundary import voice_origin_allowed
+    from suzent.routes.voice_routes import discard_unused_voice_chat
     from suzent.voice.realtime import VoiceBridge
 
     chat_id = websocket.query_params.get("chat_id", "")
+    created = False
 
     def check_access() -> None:
         authorize(websocket, chat_id, "send")
@@ -63,24 +77,34 @@ async def voice(websocket: WebSocket) -> None:
         authorize(websocket, chat_id, "stop")
 
     try:
+        if not voice_origin_allowed(
+            websocket.headers.get("origin"), websocket.headers.get("host", "")
+        ):
+            raise HTTPException(403)
+        if not chat_id:
+            chat_id = await asyncio.to_thread(
+                _create_voice_chat,
+                websocket,
+                websocket.query_params.get("project_id") or None,
+            )
+            created = True
         check_access()
         if (
-            not chat_id
-            or len(chat_id) > 200
+            len(chat_id) > 200
             or "/" in chat_id
             or get_database().get_chat(chat_id) is None
-            or not voice_origin_allowed(
-                websocket.headers.get("origin"), websocket.headers.get("host", "")
-            )
         ):
             raise HTTPException(403)
     except HTTPException:
+        if created:
+            await asyncio.to_thread(get_database().delete_chat, chat_id)
         await websocket.close(code=1008)
         return
 
     await websocket.accept()
     factory = getattr(websocket.app.state, "voice_bridge_factory", VoiceBridge)
-    bridge = asyncio.create_task(factory(websocket, chat_id).run())
+    call = factory(websocket, chat_id)
+    bridge = asyncio.create_task(call.run())
     try:
         while not bridge.done():
             done, _ = await asyncio.wait({bridge}, timeout=0.5)
@@ -96,6 +120,32 @@ async def voice(websocket: WebSocket) -> None:
         bridge.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await bridge
+        if created:
+            await discard_unused_voice_chat(call, chat_id)
+
+
+def _create_voice_chat(websocket: WebSocket, project_id: str | None) -> str:
+    """A new conversation for a call, shared with the calling device."""
+    grant = authorize(websocket, action="create_chats")
+    authorize(websocket, action="send")
+    authorize(websocket, action="stop")
+    if project_id is not None and project_id not in {
+        project["id"] for project in allowed_projects(grant)
+    }:
+        raise HTTPException(403, "Project not shared with this device")
+    from suzent.permissions.context import seed_default_permission_mode
+
+    config: dict = {}
+    seed_default_permission_mode(config)
+    db = get_database()
+    chat_id = db.create_chat(
+        title="Voice conversation", config=config, project_id=project_id
+    )
+    store = get_mobile_store(websocket) if not is_host(websocket) else None
+    if store is not None and not store.add_chat(grant.device_id, chat_id):
+        db.delete_chat(chat_id)
+        raise HTTPException(401, "Mobile credential revoked")
+    return chat_id
 
 
 async def session(request: Request) -> JSONResponse:
@@ -113,8 +163,11 @@ async def session(request: Request) -> JSONResponse:
             "chat_overview": 1,
             "surfaces": 1,
             "voice": 1,
+            # /voice without chat_id creates the call's chat and drops it if unused.
+            "voice_new_chat": 1,
             "steer": 1,
             "media": 1,
+            "tool_detail": 1,
             **relay_field(request),
         }
     )
@@ -292,7 +345,9 @@ async def chat(request: Request) -> JSONResponse:
         if native and include_models
         else None
     )
-    messages = await asyncio.to_thread(with_media, data.get("messages") or [])
+    messages = await asyncio.to_thread(
+        lambda: compact_for_phone(with_media(data.get("messages") or []))
+    )
     grant = authorize(request, chat_id)
     response = await asyncio.to_thread(
         reply,
@@ -309,6 +364,24 @@ async def chat(request: Request) -> JSONResponse:
                 if (parent_id := config.get("parent_chat_id"))
                 and grant.permissions.permits_chat(parent_id)
                 else None
+            ),
+            # Which engine answers, so the phone can name the external agent the way desktop does.
+            "runtime": "native" if native else "acp",
+            **(
+                {"acpAgentName": name}
+                if not native
+                and (name := config.get("acp_agent_name") or config.get("acp_agent_id"))
+                else {}
+            ),
+            # A branch names its source only to a phone that may open that conversation.
+            **(
+                {
+                    "forkedFromChatId": source,
+                    "forkedFromChatTitle": config.get("forked_from_chat_title") or "",
+                }
+                if (source := config.get("forked_from_chat_id"))
+                and grant.permissions.permits_chat(source)
+                else {}
             ),
             "model": (
                 config.get("model")
@@ -331,6 +404,39 @@ async def chat(request: Request) -> JSONResponse:
     if latest.permissions != grant.permissions:
         raise HTTPException(409, "Conversation permissions changed; retry")
     return response
+
+
+# Large enough for any log someone reads on a phone, small enough to hold in memory there.
+MAX_TOOL_DETAIL = 200_000
+
+
+async def tool_detail(request: Request) -> JSONResponse:
+    chat_id = request.path_params["chat_id"]
+    authorize(request, chat_id)
+    from suzent.routes.chat_routes import load_chat_payload
+
+    data = await load_chat_payload(chat_id, include_runtime=False)
+    if data is None:
+        raise HTTPException(404, "Conversation unavailable")
+    part = find_tool_part(
+        data.get("messages") or [], request.path_params["tool_call_id"]
+    )
+    if part is None:
+        raise HTTPException(404, "Tool call unavailable")
+    values = {
+        key: value
+        if isinstance(value := part.get(key) or "", str)
+        else json.dumps(value, ensure_ascii=False)
+        for key in ("args", "output")
+    }
+    authorize(request, chat_id)
+    return reply(
+        {
+            "toolCallId": part["toolCallId"],
+            **{key: value[:MAX_TOOL_DETAIL] for key, value in values.items()},
+            "truncated": any(len(value) > MAX_TOOL_DETAIL for value in values.values()),
+        }
+    )
 
 
 async def media(request: Request) -> Response:
@@ -495,6 +601,29 @@ def mailbox_scope(grant: Principal) -> list[str] | None:
     )
 
 
+def mobile_mailbox_card(item) -> dict:
+    """The structured card and the unwrapped payload; headers inform the parse but stay host-only."""
+    try:
+        headers = json.loads(item.headers_json or "{}")
+    except ValueError:
+        headers = {}
+    try:
+        card = inspect_mailbox_payload(
+            source_name=item.source_name,
+            source_kind=item.source_kind,
+            event_type=item.event_type,
+            summary=item.summary,
+            payload=item.payload or "",
+            headers=headers if isinstance(headers, dict) else {},
+        )
+    except Exception:
+        # One odd payload must not keep the whole inbox page from loading.
+        logger.warning(f"Mailbox item {item.id} has no card: {traceback.format_exc()}")
+        return {"payload": item.payload or "", "card": None}
+    raw = card.pop("raw")
+    return {"payload": raw, "card": card}
+
+
 async def mailbox_page(request: Request) -> JSONResponse:
     body = await parse(request, MailboxPageRequest)
     grant = authorize(request)
@@ -524,7 +653,7 @@ async def mailbox_page(request: Request) -> JSONResponse:
                     "eventType": item.event_type,
                     "presentation": mailbox_presentation(item).model_dump(),
                     "summary": item.summary,
-                    "payload": item.payload,
+                    **mobile_mailbox_card(item),
                     "status": "error"
                     if deliveries.get(item.inbox_message_id or "") == "failed"
                     else item.route_status,

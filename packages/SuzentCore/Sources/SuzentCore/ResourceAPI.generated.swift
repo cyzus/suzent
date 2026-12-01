@@ -35,9 +35,13 @@ public struct WireApiChat: Codable, Sendable {
     public var platform: String?
     public var unreadCount: Int?
     public var parentChatId: String?
+    public var runtime: String?
+    public var acpAgentName: String?
+    public var forkedFromChatId: String?
+    public var forkedFromChatTitle: String?
     public var regent: [String: JSONValue]?
     public var config: [String: JSONValue]?
-    public init(id: String, title: String, messages: [[String: JSONValue]]? = nil, model: String? = nil, models: [String]? = nil, isRunning: Bool? = nil, projectId: String? = nil, projectName: String? = nil, pinned: Bool? = nil, platform: String? = nil, unreadCount: Int? = nil, parentChatId: String? = nil, regent: [String: JSONValue]? = nil, config: [String: JSONValue]? = nil, extraFields: [String: JSONValue] = [:]) {
+    public init(id: String, title: String, messages: [[String: JSONValue]]? = nil, model: String? = nil, models: [String]? = nil, isRunning: Bool? = nil, projectId: String? = nil, projectName: String? = nil, pinned: Bool? = nil, platform: String? = nil, unreadCount: Int? = nil, parentChatId: String? = nil, runtime: String? = nil, acpAgentName: String? = nil, forkedFromChatId: String? = nil, forkedFromChatTitle: String? = nil, regent: [String: JSONValue]? = nil, config: [String: JSONValue]? = nil, extraFields: [String: JSONValue] = [:]) {
         self.extraFields = extraFields
         self.id = id
         self.title = title
@@ -51,6 +55,10 @@ public struct WireApiChat: Codable, Sendable {
         self.platform = platform
         self.unreadCount = unreadCount
         self.parentChatId = parentChatId
+        self.runtime = runtime
+        self.acpAgentName = acpAgentName
+        self.forkedFromChatId = forkedFromChatId
+        self.forkedFromChatTitle = forkedFromChatTitle
         self.regent = regent
         self.config = config
     }
@@ -67,6 +75,10 @@ public struct WireApiChat: Codable, Sendable {
         case platform = "platform"
         case unreadCount = "unreadCount"
         case parentChatId = "parentChatId"
+        case runtime = "runtime"
+        case acpAgentName = "acpAgentName"
+        case forkedFromChatId = "forkedFromChatId"
+        case forkedFromChatTitle = "forkedFromChatTitle"
         case regent = "regent"
         case config = "config"
     }
@@ -84,9 +96,13 @@ public struct WireApiChat: Codable, Sendable {
         self.platform = try container.decodeIfPresent(String.self, forKey: .platform)
         self.unreadCount = try container.decodeIfPresent(Int.self, forKey: .unreadCount)
         self.parentChatId = try container.decodeIfPresent(String.self, forKey: .parentChatId)
+        self.runtime = try container.decodeIfPresent(String.self, forKey: .runtime)
+        self.acpAgentName = try container.decodeIfPresent(String.self, forKey: .acpAgentName)
+        self.forkedFromChatId = try container.decodeIfPresent(String.self, forKey: .forkedFromChatId)
+        self.forkedFromChatTitle = try container.decodeIfPresent(String.self, forKey: .forkedFromChatTitle)
         self.regent = try container.decodeIfPresent([String: JSONValue].self, forKey: .regent)
         self.config = try container.decodeIfPresent([String: JSONValue].self, forKey: .config)
-        extraFields = try [String: JSONValue](from: decoder).filter { !["id", "title", "messages", "model", "models", "isRunning", "projectId", "projectName", "pinned", "platform", "unreadCount", "parentChatId", "regent", "config"].contains($0.key) }
+        extraFields = try [String: JSONValue](from: decoder).filter { !["id", "title", "messages", "model", "models", "isRunning", "projectId", "projectName", "pinned", "platform", "unreadCount", "parentChatId", "runtime", "acpAgentName", "forkedFromChatId", "forkedFromChatTitle", "regent", "config"].contains($0.key) }
     }
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: ResourceCodingKey.self)
@@ -103,6 +119,10 @@ public struct WireApiChat: Codable, Sendable {
         try container.encodeIfPresent(platform, forKey: ResourceCodingKey("platform"))
         try container.encodeIfPresent(unreadCount, forKey: ResourceCodingKey("unreadCount"))
         try container.encodeIfPresent(parentChatId, forKey: ResourceCodingKey("parentChatId"))
+        try container.encodeIfPresent(runtime, forKey: ResourceCodingKey("runtime"))
+        try container.encodeIfPresent(acpAgentName, forKey: ResourceCodingKey("acpAgentName"))
+        try container.encodeIfPresent(forkedFromChatId, forKey: ResourceCodingKey("forkedFromChatId"))
+        try container.encodeIfPresent(forkedFromChatTitle, forKey: ResourceCodingKey("forkedFromChatTitle"))
         try container.encodeIfPresent(regent, forKey: ResourceCodingKey("regent"))
         try container.encodeIfPresent(config, forKey: ResourceCodingKey("config"))
     }
@@ -341,6 +361,25 @@ public struct WireApiTasks: Codable, Sendable {
     }
     enum CodingKeys: String, CodingKey {
         case tasks = "tasks"
+    }
+}
+
+public struct WireApiToolDetail: Codable, Sendable {
+    public var toolCallId: String
+    public var args: String
+    public var output: String
+    public var truncated: Bool?
+    public init(toolCallId: String, args: String, output: String, truncated: Bool? = false) {
+        self.toolCallId = toolCallId
+        self.args = args
+        self.output = output
+        self.truncated = truncated
+    }
+    enum CodingKeys: String, CodingKey {
+        case toolCallId = "toolCallId"
+        case args = "args"
+        case output = "output"
+        case truncated = "truncated"
     }
 }
 
@@ -707,6 +746,9 @@ public enum ResourceRequests {
     public static func upload() throws -> ResourceRequest {
         ResourceRequest(path: try path("api/v1/upload", [:]), legacyPath: try path("mobile/client/upload", [:]), method: "POST", body: nil, readOnly: false)
     }
+    public static func toolDetail(chatId: String, toolCallId: String) throws -> ResourceRequest {
+        ResourceRequest(path: try path("api/v1/chats/{chat_id}/tools/{tool_call_id}", ["chat_id": chatId, "tool_call_id": toolCallId]), legacyPath: try path("mobile/client/chats/{chat_id}/tools/{tool_call_id}", ["chat_id": chatId, "tool_call_id": toolCallId]), method: "GET", body: nil, readOnly: true)
+    }
     public static func media(chatId: String, mediaId: String) throws -> ResourceRequest {
         ResourceRequest(path: try path("api/v1/chats/{chat_id}/media/{media_id}", ["chat_id": chatId, "media_id": mediaId]), legacyPath: try path("mobile/client/chats/{chat_id}/media/{media_id}", ["chat_id": chatId, "media_id": mediaId]), method: "GET", body: nil, readOnly: true)
     }
@@ -841,6 +883,9 @@ public struct ResourceClient: Sendable {
     }
     public func steer(body: WireSteerRequest) async throws -> WireApiResult {
         try JSONDecoder().decode(WireApiResult.self, from: await transport(ResourceRequests.steer(body: body)))
+    }
+    public func toolDetail(chatId: String, toolCallId: String) async throws -> WireApiToolDetail {
+        try JSONDecoder().decode(WireApiToolDetail.self, from: await transport(ResourceRequests.toolDetail(chatId: chatId, toolCallId: toolCallId)))
     }
     public func projects() async throws -> WireApiProjects {
         try JSONDecoder().decode(WireApiProjects.self, from: await transport(ResourceRequests.projects()))

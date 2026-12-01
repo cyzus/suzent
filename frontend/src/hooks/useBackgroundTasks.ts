@@ -11,7 +11,7 @@
  * terminal update that ended each run, because dropping it on completion is
  * what used to leave the sidebar showing "running" until someone reloaded it.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { getApiBase } from '../lib/api';
 import { withAuthQuery } from '../lib/authToken';
 import {
@@ -19,7 +19,13 @@ import {
   SubAgentCompletedPayload,
   SubAgentFailedPayload,
 } from '../lib/streamEvents';
-import { isSubAgentTerminal, SubAgentStatus } from '../components/chat/subAgentStatus';
+import {
+  isStreamStateStale,
+  isSubAgentActive,
+  isSubAgentTerminal,
+  SubAgentStatus,
+} from '../components/chat/subAgentStatus';
+import { isDocumentHidden } from '../lib/visiblePolling';
 
 export interface BackgroundTaskSummary {
   kind?: 'subagent' | 'shell';
@@ -286,4 +292,81 @@ export function useBackgroundTasks(): BackgroundTaskStatusState {
     onCompleted,
     onFailed,
   };
+}
+
+const ACTIVE_POLL_MS = 3000;
+const IDLE_POLL_MS = 30_000;
+
+export function useChatBackgroundTasks(chatId: string | null | undefined): {
+  tasks: BackgroundTaskSummary[];
+  loading: boolean;
+} {
+  const { taskStates } = useBackgroundTasks();
+  const [history, setHistory] = useState<{ chatId: string; tasks: BackgroundTaskSummary[] } | null>(
+    null
+  );
+  const [loadedChatId, setLoadedChatId] = useState<string | null>(null);
+  const historicTasks = history?.chatId === chatId && history ? history.tasks : [];
+  const liveTasks = Object.values(taskStates).filter((task) => task.parent_chat_id === chatId);
+  const liveById = new Map(liveTasks.map((task) => [task.task_id, task]));
+  const historyById = new Map(historicTasks.map((task) => [task.task_id, task]));
+  const tasks = [
+    ...liveTasks.map((task) => {
+      const fetched = historyById.get(task.task_id);
+      return fetched && isStreamStateStale(task.status, fetched.status)
+        ? fetched
+        : { ...fetched, ...task };
+    }),
+    ...historicTasks.filter((task) => !liveById.has(task.task_id)),
+  ].sort((a, b) => {
+    const activeDelta = Number(isSubAgentActive(b.status)) - Number(isSubAgentActive(a.status));
+    if (activeDelta !== 0) return activeDelta;
+    return (b.finished_at || b.started_at || '').localeCompare(a.finished_at || a.started_at || '');
+  });
+  const anyActive = tasks.some((task) => isSubAgentActive(task.status));
+  const anyActiveRef = useRef(anyActive);
+  useEffect(() => {
+    anyActiveRef.current = anyActive;
+  }, [anyActive]);
+
+  useEffect(() => {
+    setHistory(null);
+    setLoadedChatId(null);
+    if (!chatId) return;
+    let active = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const refresh = async (): Promise<void> => {
+      try {
+        const res = await fetch(
+          `${getApiBase()}/background-tasks?parent_chat_id=${encodeURIComponent(chatId)}`
+        );
+        if (res.ok && active) {
+          const data = await res.json();
+          if (active) setHistory({ chatId, tasks: data.tasks ?? [] });
+        }
+      } catch {
+        // Backend restarting or offline; the next tick retries.
+      } finally {
+        if (active) setLoadedChatId(chatId);
+      }
+    };
+    const tick = async (): Promise<void> => {
+      if (!isDocumentHidden()) await refresh();
+      if (!active) return;
+      timer = setTimeout(() => void tick(), anyActiveRef.current ? ACTIVE_POLL_MS : IDLE_POLL_MS);
+    };
+    const onVisibilityChange = (): void => {
+      if (!isDocumentHidden()) void refresh();
+    };
+    void refresh();
+    timer = setTimeout(() => void tick(), ACTIVE_POLL_MS);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [chatId]);
+
+  return { tasks, loading: Boolean(chatId) && loadedChatId !== chatId };
 }

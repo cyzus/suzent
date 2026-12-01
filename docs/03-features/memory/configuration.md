@@ -20,7 +20,7 @@ setting.
 
 ```yaml
 memory_enabled: true               # Also the toggle in Settings → Memory System
-markdown_memory_enabled: true      # Write facts to /shared/memory/ as Markdown
+markdown_memory_enabled: true      # Write facts to Markdown (daily logs in the notebook, one folder per computer)
 extraction_model: gemini/gemini-2.5-flash   # "" for heuristic extraction, no model call
 user_id: default-user
 ```

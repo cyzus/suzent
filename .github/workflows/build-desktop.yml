@@ -18,6 +18,10 @@ on:
         description: 'Only publish an already published release to npm, for example when its publish-npm job did not run'
         type: boolean
         default: false
+      r2_only:
+        description: 'Only mirror an already published release''s Electron installers and feeds to Cloudflare R2'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -28,7 +32,7 @@ concurrency:
 
 jobs:
   prepare-release:
-    if: ${{ !inputs.verify_signing && !inputs.npm_only }}
+    if: ${{ !inputs.verify_signing && !inputs.npm_only && !inputs.r2_only }}
     runs-on: ubuntu-22.04
     outputs:
       tag: ${{ steps.release-tag.outputs.tag }}
@@ -141,14 +145,10 @@ jobs:
             asset: suzent-macos-aarch64
             binary: src-tauri/target/release/suzent
             installer_asset: suzent-installer-macos-aarch64
-            installer_binary: apps/suzent-installer/target/universal-apple-darwin/release/suzent-installer
-            installer_app: apps/suzent-installer/target/universal-apple-darwin/release/bundle/macos/Suzent Installer.app
-            installer_dmg_asset: suzent-installer-macos.dmg
-          - os: macos-15-intel
-            asset: suzent-macos-x86_64
-            binary: src-tauri/target/release/suzent
-            installer_asset: suzent-installer-macos-x86_64
             installer_binary: apps/suzent-installer/target/release/suzent-installer
+            installer_app: apps/suzent-installer/target/release/bundle/macos/Suzent Installer.app
+            # Apple Silicon (arm64) disk image; also mirrored to suzent-installer-macos-aarch64.dmg.
+            installer_dmg_asset: suzent-installer-macos.dmg
           - os: ubuntu-22.04
             asset: suzent-linux-x86_64
             binary: src-tauri/target/release/suzent
@@ -171,11 +171,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
         with:
           toolchain: stable
-          targets: ${{ matrix.installer_dmg_asset && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          workdir: src-tauri
+          workspaces: |
+            src-tauri
+            apps/suzent-installer
 
       - name: Install Linux system dependencies
         if: runner.os == 'Linux'
@@ -201,19 +202,18 @@ jobs:
 
       - name: Build main app
         working-directory: src-tauri
-        run: npm run build:dist
+        shell: bash
+        run: npm run build:dist -- --no-bundle
 
       - name: Build installer app
         working-directory: apps/suzent-installer
         shell: bash
         run: |
           if [[ -n "$INSTALLER_DMG" ]]; then
-            npx tauri build --target universal-apple-darwin
-          elif [[ "$RUNNER_OS" == "macOS" ]]; then
+            npx tauri build --bundles app
+          else
             # Only the raw executable ships from this runner.
             npx tauri build --no-bundle
-          else
-            npm run build
           fi
         env:
           INSTALLER_DMG: ${{ matrix.installer_dmg_asset }}
@@ -251,8 +251,7 @@ jobs:
           assets=("${{ matrix.asset }}" "${{ matrix.installer_asset }}")
           if [[ -n "$INSTALLER_DMG" ]]; then
             cp "$INSTALLER_DMG" suzent-installer-macos-aarch64.dmg
-            cp "$INSTALLER_DMG" suzent-installer-macos-x86_64.dmg
-            assets+=("$INSTALLER_DMG" suzent-installer-macos-aarch64.dmg suzent-installer-macos-x86_64.dmg)
+            assets+=("$INSTALLER_DMG" suzent-installer-macos-aarch64.dmg)
           fi
           gh release upload "$RELEASE_TAG" "${assets[@]}" --clobber
         env:
@@ -326,7 +325,8 @@ jobs:
           gh release download "$previous_tag" --pattern 'suzent-*' --dir reused-assets
           # The web UI is rebuilt from this tag by build-webui.
           rm -f reused-assets/suzent-webui.zip
-          if [[ "$(find reused-assets -maxdepth 1 -type f | wc -l)" -lt 8 ]]; then
+          # Three platforms (Windows x64, macOS arm64, Linux x64) × 2 raw binaries.
+          if [[ "$(find reused-assets -maxdepth 1 -type f | wc -l)" -lt 6 ]]; then
             echo "::error::Previous release $previous_tag does not contain all desktop and installer assets"
             exit 1
           fi
@@ -337,11 +337,23 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ needs.prepare-release.outputs.tag }}
 
+  # The Electron app's standard installers and update feeds.
+  electron-installers:
+    needs: prepare-release
+    uses: ./.github/workflows/desktop-installers.yml
+    with:
+      tag: ${{ needs.prepare-release.outputs.tag }}
+      sign: true
+    secrets: inherit
+    permissions:
+      contents: write
+
   publish-release:
     if: >-
       always() &&
       needs.prepare-release.result == 'success' &&
       needs.build-webui.result == 'success' &&
+      needs.electron-installers.result == 'success' &&
       (needs.build.result == 'success' || needs.build.result == 'skipped') &&
       (needs.reuse-assets.result == 'success' || needs.reuse-assets.result == 'skipped')
     needs:
@@ -349,14 +361,15 @@ jobs:
       - build
       - build-webui
       - reuse-assets
+      - electron-installers
     runs-on: ubuntu-22.04
     steps:
       - name: Generate release checksums
         shell: bash
         run: |
           mkdir -p release-assets
-          gh release download "$RELEASE_TAG" --pattern 'suzent-*' --dir release-assets
-          (cd release-assets && sha256sum suzent-* > SHA256SUMS)
+          gh release download "$RELEASE_TAG" --pattern 'suzent-*' --pattern 'Suzent-*' --dir release-assets
+          (cd release-assets && sha256sum suzent-* Suzent-* > SHA256SUMS)
           gh release upload "$RELEASE_TAG" release-assets/SHA256SUMS --clobber
         env:
           GH_TOKEN: ${{ github.token }}
@@ -403,7 +416,9 @@ jobs:
         run: |
           mkdir -p release-assets
           gh release download "$RELEASE_TAG" --pattern 'suzent-*' --pattern SHA256SUMS --dir release-assets
-          (cd release-assets && sha256sum --check SHA256SUMS)
+          # SHA256SUMS also lists the Electron installers, which the npm
+          # packages do not carry, so only the downloaded files are checked.
+          (cd release-assets && sha256sum --check --ignore-missing SHA256SUMS)
           python3 scripts/pack_npm_release.py release-assets "$RELEASE_TAG" npm-packages
         env:
           GH_TOKEN: ${{ github.token }}
@@ -429,6 +444,69 @@ jobs:
         env:
           RELEASE_TAG: ${{ needs.prepare-release.outputs.tag || inputs.tag }}
 
+  # Mirror the Electron installers, blockmaps, and latest*.yml feeds to
+  # Cloudflare R2 (https://dl.suzent.com/desktop) so mainland China downloads
+  # and electron-updater fallback do not depend on GitHub or npmmirror's 250 MB
+  # binary limit. Runs after the GitHub release is published and never blocks it.
+  publish-r2:
+    if: >-
+      always() &&
+      (needs.publish-release.result == 'success' || (inputs.r2_only && !inputs.verify_signing))
+    needs:
+      - prepare-release
+      - publish-release
+    runs-on: ubuntu-24.04
+    environment: r2
+    concurrency:
+      group: desktop-r2-mirror
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout mirror script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+
+      - name: Download Electron release assets and mirror to Cloudflare R2
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$R2_ACCOUNT_ID" || -z "$R2_BUCKET" || -z "$R2_ACCESS_KEY_ID" || -z "$R2_SECRET_ACCESS_KEY" ]]; then
+            if [[ "$R2_ONLY" == "true" ]]; then
+              echo "::error::Missing R2 configuration in environment 'r2' or repository variables"
+              exit 1
+            fi
+            echo "::warning::Skipping R2 mirror because R2 variables/secrets are not configured"
+            exit 0
+          fi
+
+          mkdir -p r2-assets
+          gh release download "$RELEASE_TAG" \
+            --pattern 'Suzent-*' \
+            --pattern 'latest*.yml' \
+            --pattern 'SHA256SUMS' \
+            --dir r2-assets
+
+          uv run --no-project --with boto3==1.37.38 \
+            python scripts/sync_r2_release.py \
+            --assets-dir r2-assets \
+            --tag "$RELEASE_TAG" \
+            --bucket "$R2_BUCKET" \
+            --account-id "$R2_ACCOUNT_ID" \
+            --prefix desktop \
+            --keep-versions 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ needs.prepare-release.outputs.tag || inputs.tag }}
+          R2_ONLY: ${{ inputs.r2_only }}
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ vars.R2_BUCKET }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+
   verify-macos-signing:
     if: inputs.verify_signing
     runs-on: ${{ matrix.os }}
@@ -441,13 +519,9 @@ jobs:
         include:
           - os: macos-latest
             arch: aarch64
-            installer_target: universal-apple-darwin
-            installer_binary: apps/suzent-installer/target/universal-apple-darwin/release/suzent-installer
-            installer_app: apps/suzent-installer/target/universal-apple-darwin/release/bundle/macos/Suzent Installer.app
-            installer_dmg_asset: suzent-installer-macos.dmg
-          - os: macos-15-intel
-            arch: x86_64
             installer_binary: apps/suzent-installer/target/release/suzent-installer
+            installer_app: apps/suzent-installer/target/release/bundle/macos/Suzent Installer.app
+            installer_dmg_asset: suzent-installer-macos.dmg
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -456,22 +530,15 @@ jobs:
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
         with:
           toolchain: stable
-          targets: ${{ matrix.installer_target && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          workdir: apps/suzent-installer
+          workspaces: apps/suzent-installer
       # The installer app bundle is not a release asset yet, so build it from this ref.
       - name: Build installer app
         working-directory: apps/suzent-installer
         run: |
           npm ci
-          if [[ -n "$INSTALLER_TARGET" ]]; then
-            npx tauri build --target "$INSTALLER_TARGET" --bundles app
-          else
-            npx tauri build --no-bundle
-          fi
-        env:
-          INSTALLER_TARGET: ${{ matrix.installer_target }}
+          npx tauri build --bundles app
       - name: Download existing release binaries
         shell: bash
         run: |

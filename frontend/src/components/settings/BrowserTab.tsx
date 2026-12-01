@@ -15,6 +15,8 @@ import { BrutalButton } from '../BrutalButton';
 import { RefreshButton } from '../RefreshButton';
 import { SettingsCard, SettingsPage } from './SettingsCard';
 import { BrowserExtensionSetup } from './BrowserExtensionSetup';
+import { BrowserSitePermissions } from './BrowserSitePermissions';
+import { DesktopBrowserData } from './DesktopBrowserData';
 import { SettingsHeader } from './SettingsHeader';
 
 export function BrowserTab(): React.ReactElement {
@@ -67,6 +69,7 @@ export function BrowserTab(): React.ReactElement {
         title={t('settings.browser.title')}
         actions={
           <RefreshButton
+            variant="default"
             disabled={busy}
             spinning={busy}
             label={t('settings.browser.recheck')}
@@ -94,6 +97,7 @@ export function BrowserTab(): React.ReactElement {
                 )
               }
               options={[
+                { value: 'desktop', label: t('settings.browser.desktop') },
                 { value: 'extension', label: t('settings.browser.extension') },
                 { value: 'managed', label: t('settings.browser.managed') },
                 {
@@ -103,6 +107,11 @@ export function BrowserTab(): React.ReactElement {
                 },
               ]}
             />
+            {data.settings.connection_mode === 'desktop' && (
+              <p className="mt-2 text-sm text-neutral-600 dark:text-neutral-400">
+                {t('settings.browser.desktopHelp')}
+              </p>
+            )}
             {data.settings.connection_mode === 'extension' && <BrowserExtensionSetup />}
             {data.settings.connection_mode === 'existing' && (
               <div className="text-sm">
@@ -138,6 +147,13 @@ export function BrowserTab(): React.ReactElement {
                     </p>
                   )}
                 </div>
+                {data.settings.connection_mode === 'desktop' && (
+                  <DesktopBrowserData
+                    keep={data.settings.desktop_persistent}
+                    disabled={busy || data.environment_overrides.includes('desktop_persistent')}
+                    onKeepChange={(desktop_persistent) => void update({ desktop_persistent })}
+                  />
+                )}
                 {data.settings.connection_mode === 'managed' && (
                   <div className="grid gap-4 sm:grid-cols-2">
                     <div>
@@ -146,11 +162,7 @@ export function BrowserTab(): React.ReactElement {
                           type="checkbox"
                           className="h-5 w-5 accent-black"
                           checked={data.settings.persistent}
-                          disabled={
-                            busy ||
-                            data.settings.connection_mode !== 'managed' ||
-                            data.environment_overrides.includes('persistent')
-                          }
+                          disabled={busy || data.environment_overrides.includes('persistent')}
                           onChange={(event) => void update({ persistent: event.target.checked })}
                         />
                         {t('settings.browser.persistent')}
@@ -165,11 +177,7 @@ export function BrowserTab(): React.ReactElement {
                           type="checkbox"
                           className="h-5 w-5 accent-black"
                           checked={!data.settings.headless}
-                          disabled={
-                            busy ||
-                            data.settings.connection_mode !== 'managed' ||
-                            data.environment_overrides.includes('headless')
-                          }
+                          disabled={busy || data.environment_overrides.includes('headless')}
                           onChange={(event) => void update({ headless: !event.target.checked })}
                         />
                         {t('settings.browser.visible')}
@@ -195,6 +203,7 @@ export function BrowserTab(): React.ReactElement {
           </div>
         </SettingsCard>
       )}
+      <BrowserSitePermissions />
     </SettingsPage>
   );
 }

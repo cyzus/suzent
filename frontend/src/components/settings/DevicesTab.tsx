@@ -105,7 +105,7 @@ function DirectionToggle({
       aria-checked={on}
       disabled={busy}
       onClick={onToggle}
-      className={`inline-flex min-w-24 items-center justify-center gap-1.5 border-2 px-2.5 py-1 text-[10px] font-black uppercase tracking-wide shadow-brutal-sm transition-all active:translate-x-[1px] active:translate-y-[1px] active:shadow-none disabled:opacity-40 ${
+      className={`inline-flex min-w-24 items-center justify-center gap-1.5 border-2 px-2.5 py-1 text-[10px] font-black uppercase tracking-wide transition-colors disabled:opacity-40 ${
         on
           ? 'border-brutal-black bg-brutal-green text-brutal-black hover:brightness-105'
           : 'border-brutal-black bg-white text-neutral-500 hover:bg-neutral-100 dark:bg-zinc-900 dark:text-neutral-300 dark:hover:bg-zinc-800'
@@ -811,7 +811,8 @@ export function DevicesTab(): React.ReactElement {
                                   <span className="flex items-center gap-2">
                                     <StatusPill tone="red" label="Revoked" />
                                     <button
-                                      className="text-[10px] text-brutal-blue font-black uppercase hover:underline disabled:opacity-40"
+                                      type="button"
+                                      className="border-2 border-brutal-black bg-white px-2 py-1 text-[10px] font-black uppercase text-brutal-blue transition-colors hover:bg-blue-50 disabled:opacity-40 dark:border-zinc-600 dark:bg-zinc-800 dark:text-blue-400 dark:hover:bg-blue-900/20"
                                       disabled={busy === d.peer.base_url}
                                       onClick={() => handleControl(d.peer!.base_url, d.peer!.name)}
                                     >
@@ -842,7 +843,8 @@ export function DevicesTab(): React.ReactElement {
                             // inline instead of a separate top card.
                             <div className="flex items-center gap-1.5 shrink-0">
                               <button
-                                className="text-[10px] text-brutal-green font-black uppercase hover:underline disabled:opacity-40"
+                                type="button"
+                                className="border-2 border-brutal-black bg-brutal-green px-2 py-1 text-[10px] font-black uppercase text-brutal-black transition-colors hover:brightness-105 disabled:opacity-40"
                                 disabled={busy === d.pendingGrant.request_id}
                                 onClick={() =>
                                   act(d.pendingGrant!.request_id, () =>
@@ -852,9 +854,9 @@ export function DevicesTab(): React.ReactElement {
                               >
                                 Approve
                               </button>
-                              <span className="text-neutral-300">·</span>
                               <button
-                                className="text-[10px] text-brutal-red font-black uppercase hover:underline disabled:opacity-40"
+                                type="button"
+                                className="border-2 border-brutal-black bg-white px-2 py-1 text-[10px] font-black uppercase text-brutal-red transition-colors hover:bg-red-50 disabled:opacity-40 dark:border-zinc-600 dark:bg-zinc-900 dark:text-red-400 dark:hover:bg-red-900/20"
                                 disabled={busy === d.pendingGrant.request_id}
                                 onClick={() =>
                                   act(d.pendingGrant!.request_id, () =>

@@ -1,0 +1,6 @@
+{
+  "products": {
+    "desktop": "patch"
+  },
+  "summary": "Ensure unused voice-call chats are still removed when a voice WebSocket disconnects or cancels mid-teardown."
+}

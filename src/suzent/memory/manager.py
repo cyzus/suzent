@@ -99,6 +99,11 @@ class MemoryManager:
         self.llm_client = (
             LLMClient(model=llm_for_extraction) if llm_for_extraction else None
         )
+        if self.llm_client is not None:
+            try:
+                setattr(self.llm_client, "role", "memory")
+            except Exception:
+                pass
         self.wiki_manager: Optional["WikiManager"] = None
         # Shared indexer instance (also used by the lifecycle background watcher and
         # the dream runner) — the SOLE writer to the LanceDB search index.
@@ -114,6 +119,11 @@ class MemoryManager:
         if model == self.llm_extraction_model:
             return
         client = LLMClient(model=model) if model else None
+        if client is not None:
+            try:
+                setattr(client, "role", "memory")
+            except Exception:
+                pass
         self.llm_extraction_model = model
         self.llm_client = client
 

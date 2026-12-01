@@ -1,0 +1,1 @@
+{"products":{"desktop":"patch","mobile":"minor"},"summary":"Phones show tool steps as commands, diffs, matches and links instead of raw JSON, name who sent a relayed prompt and which external agent a chat runs on, and mark branched conversations like the desktop does."}

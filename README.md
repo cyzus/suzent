@@ -44,7 +44,7 @@ SUZENT runs on Windows, macOS, and Linux.
 
 <a href="https://apps.microsoft.com/detail/9MZQ1HHXHVZT?mode=full"><img src="https://get.microsoft.com/images/en-us%20dark.svg" alt="Get it from Microsoft" width="200" /></a>
 
-To install with the terminal or the [desktop installer](https://suzent.com/#download) instead, follow the steps below. Git is the only prerequisite; everything else is installed for you.
+To install with the terminal or the [desktop installer](https://suzent.com/#download) instead, follow the steps below. The command downloads the same self-contained app as the desktop installer and installs it silently, with nothing to set up first. On a computer the app does not cover yet (an Intel Mac, ARM Linux), it installs from source instead, which needs Git.
 
 **macOS / Linux**
 ```bash
@@ -55,6 +55,10 @@ curl -fsSL https://raw.githubusercontent.com/cyzus/suzent/main/scripts/setup.sh 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/cyzus/suzent/main/scripts/setup.ps1 | iex"
 ```
+
+On a Linux server with no display, you get the app without its window: run `suzent serve` for the backend or `suzent web` to use it from a browser.
+
+Developers who want a git checkout to work on add `--source` (`… | bash -s -- --source`, or `$env:SUZENT_INSTALL="source"` before the PowerShell command).
 
 Then start it and add a model under **Settings → Providers**:
 
@@ -67,7 +71,7 @@ No API key? Pick [Ollama](docs/04-models/local/ollama.md) and run everything on 
 <details>
 <summary><b>Installing from mainland China</b></summary>
 
-Nothing to configure. Setup checks the network first: when Google is unreachable but the mainland mirrors answer, it downloads Suzent itself (from its Gitee mirror), Python, Python packages, the Playwright browser and uv from mainland mirrors. The Windows desktop installer also shows a "use mainland mirrors" switch, and updates keep whatever you chose.
+Nothing to configure. Setup checks the network first: when Google is unreachable but the mainland mirrors answer, it downloads Suzent itself (from its Gitee mirror), Python, Python packages, the Playwright browser and uv from mainland mirrors. The mainland mirrors do not carry the app installer yet, so on these networks setup installs from source through the mirrors; add `--package` (or `SUZENT_INSTALL=package`) to download the app from GitHub instead. The Windows desktop installer also shows a "use mainland mirrors" switch, and updates keep whatever you chose.
 
 If `raw.githubusercontent.com` does not load, fetch the same script from jsDelivr:
 
@@ -228,7 +232,7 @@ One agent, one memory, reachable from every surface. Messaging channels are off 
 |---|---|---|---|
 | **Desktop app** | Local backend | Full UI, Canvas, memory and skills browsers | `suzent start` |
 | **Web console** | Local backend | The same UI in your browser | `suzent web` |
-| **Mobile app** (preview) | Paired with your desktop: direct at home, anywhere through Tailscale or [your own relay](docs/03-features/relay.md) | Shared conversations | [Guide](docs/03-features/mobile.md) |
+| **Mobile app** ([Google Play](https://play.google.com/store/apps/details?id=com.suzent.mobile), [App Store](https://apps.apple.com/app/id6822390016), [APK](https://suzent.com/download/android/)) | Paired with your desktop: direct at home, anywhere through Tailscale or [your own relay](docs/03-features/relay.md) | Shared conversations | [Guide](docs/03-features/mobile.md) |
 | **Your editor** | ACP | Use Suzent as the agent in Zed and other ACP clients | [Guide](docs/03-features/nodes.md#use-suzent-from-your-editor-acp) |
 | **Other agents** | A2A | Delegate work to other agents, or take work you grant them | [Guide](docs/03-features/nodes.md#work-with-other-agents-a2a) |
 | **Telegram** | Bot API | Text, photos, files | [Guide](docs/05-chat-apps/telegram.md) |
@@ -270,7 +274,7 @@ The full index lives in [docs/README.md](docs/README.md).
 ## **TECH STACK**
 
 *   **BACKEND**: Python 3.12, FastAPI, pydantic-ai, litellm, SQLite.
-*   **FRONTEND**: React, TypeScript, Tailwind, Vite, Tauri.
+*   **FRONTEND**: React, TypeScript, Tailwind, Vite, Electron.
 *   **MEMORY**: Markdown files as the source of truth, LanceDB hybrid (vector + full-text) index.
 *   **SANDBOX**: Docker (optional).
 *   **EXTENSIBILITY**: MCP, portable `SKILL.md` packages.

@@ -7,65 +7,47 @@ description: How to update Suzent, repair shortcuts, and what to check when upgr
 # Updating Suzent
 
 :::note Installed from the Microsoft Store?
-The Microsoft Store updates the Store build, like any other Store app. The rest of
-this page covers the installer and terminal versions: in the Store build, `suzent update`,
-`suzent upgrade` and `suzent repair` are turned off, and so is the in-app updater.
-Your data in `~/.suzent` is kept across updates.
+The Microsoft Store updates the Store build automatically, like any other Store app. In the Store build, the in-app updater and `suzent update`, `suzent upgrade`, and `suzent repair` are turned off. Your data in `~/.suzent` is kept across updates.
 :::
 
-## Automatic updates
+How Suzent updates depends on how you installed it:
 
-Suzent keeps itself up to date. Every few hours it checks for a new release and
-downloads it in the background while you keep working. The new version is
-installed the next time Suzent closes or starts, which takes a few seconds,
-and the desktop app tells you once it has been updated.
+- **Desktop app (Electron installer or default terminal install):** updates itself automatically through the app's built-in updater. `suzent update` is not used.
+- **Source checkout or legacy Tauri installer:** updated from the command line with `suzent update`.
 
-If you keep the desktop app open, an update icon appears in the title bar as
-soon as the new version is ready; click it to restart into the new version
-right away. Otherwise the app restarts itself once you have been away from its
-window for 30 minutes and no chat or task is running, and reopens on the new
-version. If Suzent runs as a
-background service with no desktop app open, it installs the update between
-3 and 5 a.m. when no chat has been active for 30 minutes.
+Your data stays in `~/.suzent` across all installation types and updates.
 
-To turn this off, uncheck **Update automatically** in Settings → About, or run:
+## Desktop app (built-in self-updater)
 
-```bash
-suzent auto-update off      # or: on, status
-```
+The standalone desktop packages—Windows (`Suzent-Setup-*.exe`), macOS Apple Silicon (`.dmg`), and Linux (`.AppImage` / `.deb`)—bundle the desktop shell and runtime together and update as a single unit through Electron's built-in updater:
 
-Setting `SUZENT_AUTO_UPDATE=0` in the environment also turns it off.
+1. Shortly after launch and every 6 hours, the app checks GitHub Releases for a newer version (or your configured update mirror).
+2. When an update is available, it downloads in the background while you keep working.
+3. The update installs automatically the next time you quit the app—or click the update icon in the title bar / **Settings → About** to restart into the new version right away.
 
-Some updates are never installed automatically. Suzent leaves those to you
-(use the Update button or `suzent update`):
+To turn automatic updates off, uncheck **Update automatically** in **Settings → About**, or set `SUZENT_AUTO_UPDATE=0` in your environment. To point the desktop updater at a custom mirror feed (a directory serving `latest*.yml` and the installers), set `SUZENT_UPDATE_MIRROR` or write the `https://` URL to `~/.suzent/desktop/update-mirror`.
 
-- a new major version;
-- an install with local changes to Suzent's own files;
-- a source checkout, which follows the development branch;
-- an update that failed twice, after which Suzent stays on the version that works.
+- **Why `suzent update` is disabled here:** because the desktop app ships a self-contained runtime, `suzent update`, `suzent upgrade`, and `suzent repair` refuse to run on bundled installs and direct you to **Settings → About** or the latest installer on the [downloads page](/downloads).
+- **Portable or headless Linux installs:** if you installed the portable copy on a Linux server without a desktop UI via `setup.sh`, re-run the terminal install command to update it.
 
-## Update to the latest release
+## Source installs and legacy Tauri installs (`suzent update`)
+
+If you installed Suzent **from source** (`setup.sh --source`, `SUZENT_INSTALL=source`, or on a platform without a desktop package such as an Intel Mac or ARM Linux), or if you are still running an older **legacy Tauri installer** build, update from the terminal:
 
 ```bash
 suzent update
 ```
 
-This updates Suzent and the desktop app together, to one tested release. If
-anything goes wrong during the update, Suzent automatically restores the
-version you had before. If your computer lost power or was shut down in the
-middle of an update, run `suzent repair`.
-
-If you installed Suzent from a source checkout (for development), `suzent
-update` follows the latest development version instead.
+- **Source checkouts:** `suzent update` updates the checkout and its environment (use `suzent update --dev` to follow `origin/main`).
+- **Legacy Tauri installs:** `suzent update` updates the backend and legacy desktop shell together and rolls back automatically on failure. If an update was interrupted by a crash or power loss, run `suzent repair`. You can control legacy background auto-updates with `suzent auto-update off` (`on` / `status`) or `SUZENT_AUTO_UPDATE=0`.
+- **Switching to the new desktop app:** if you are on a legacy Tauri install on a supported platform, you can switch at any time by downloading the desktop package from the [downloads page](/downloads); your chats, memory, and settings in `~/.suzent` are preserved.
 
 For what changed in each release, see the
 [changelog](https://github.com/cyzus/suzent/blob/main/CHANGELOG.md).
 
-## Fix the app shortcut
+## Fix the app shortcut (legacy / source installs)
 
-Every install and update creates or repairs Suzent's entry in your Start Menu
-(Windows), Applications folder (macOS), or applications menu (Linux). To repair
-it yourself, or change where shortcuts appear:
+For source checkouts and legacy Tauri installs, `suzent shortcuts` creates or repairs menu and desktop entries:
 
 ```bash
 suzent shortcuts                    # repair
@@ -74,7 +56,7 @@ suzent shortcuts --no-menu          # remove the menu entry
 suzent shortcuts --remove           # remove all shortcuts Suzent created
 ```
 
-Your choices are remembered for future updates.
+Your choices are remembered for future updates. Desktop installer packages manage their own Start menu, Applications, and `.deb` menu entries directly.
 
 ## Upgrading from an older version
 
@@ -124,4 +106,4 @@ written yourself now rank higher, and outdated ones lower. Nothing is removed.
 
 **Repeated facts no longer appear in daily logs.** A fact that only repeats
 something already recorded is counted instead of written again. The counts are
-kept in `notebook/.state/confirmations.jsonl`.
+kept in `.state/devices/<this computer>/confirmations.jsonl` in your notebook.

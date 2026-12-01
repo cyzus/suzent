@@ -73,7 +73,7 @@ def _clip(text: Any, limit: int) -> Optional[str]:
     return cleaned if len(cleaned) <= limit else cleaned[: limit - 1].rstrip() + "…"
 
 
-def _emit_changed(chat_id: str) -> None:
+def notify_chat_status_changed(chat_id: str) -> None:
     try:
         from suzent.core.stream_registry import emit_bus_event
 
@@ -96,7 +96,7 @@ def set_resolved(chat_id: str, resolved: bool) -> bool:
     row = get_database().update_chat_status(chat_id, **fields)
     if row is None:
         return False
-    _emit_changed(chat_id)
+    notify_chat_status_changed(chat_id)
     return True
 
 
@@ -121,7 +121,7 @@ def reopen_on_turn_start(chat_id: str) -> None:
     db.update_chat_status(
         chat_id, resolved_at=None, waiting_on_user=False, waiting_reason=None
     )
-    _emit_changed(chat_id)
+    notify_chat_status_changed(chat_id)
 
 
 class TurnJudgement(BaseModel):
@@ -167,7 +167,7 @@ async def judge_turn(
     a judgement that a newer turn has overtaken is dropped.
     """
     from suzent.core.role_router import get_role_router
-    from suzent.llm import LLMClient
+    from suzent.llm import LLMClient, llm_usage_context
 
     model = get_role_router().get_model_id("decision")
     if not model or not reply.strip():
@@ -178,13 +178,14 @@ async def judge_turn(
         "Respond with JSON only."
     )
     try:
-        raw = await LLMClient(model=model).complete(
-            prompt=prompt,
-            system=JUDGE_SYSTEM_PROMPT,
-            temperature=0.0,
-            max_tokens=200,
-            reasoning_effort="none",
-        )
+        with llm_usage_context(role="decision", chat_id=chat_id):
+            raw = await LLMClient(model=model).complete(
+                prompt=prompt,
+                system=JUDGE_SYSTEM_PROMPT,
+                temperature=0.0,
+                max_tokens=200,
+                reasoning_effort="none",
+            )
     except Exception as exc:
         logger.warning(f"[chat_status] judge call failed for {chat_id}: {exc}")
         return
@@ -207,7 +208,7 @@ async def judge_turn(
     if waiting:
         fields["resolved_at"] = None
     if get_database().update_chat_status(chat_id, **fields) is not None:
-        _emit_changed(chat_id)
+        notify_chat_status_changed(chat_id)
 
 
 # ─── Reading states ──────────────────────────────────────────────────────────
@@ -233,10 +234,10 @@ def chat_state(
     the user. Resolving is the user's word on everything after that, until a
     new turn or a fresh wait reopens the chat.
     """
-    if holds_question:
-        return "waiting", "question", None
     if holds_approval:
         return "waiting", "approval", None
+    if holds_question:
+        return "waiting", "question", None
     if running:
         return "running", None, None
     if status is not None and status.resolved_at is not None:
@@ -281,7 +282,10 @@ def list_chat_states(
     if chat_id is not None:
         holding.add(chat_id)
     chats = db.list_board_chats(
-        list(projects), active_since=now - RECENT_WINDOW, include_ids=holding
+        list(projects),
+        active_since=now - RECENT_WINDOW,
+        include_ids=holding,
+        include_archived=chat_id is not None,
     )
     if chat_id is not None:
         chats = [chat for chat in chats if chat["id"] == chat_id]

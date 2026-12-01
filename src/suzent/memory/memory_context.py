@@ -10,6 +10,7 @@ from functools import cache
 from typing import Dict, List, Any, Optional
 
 from suzent.config import PROJECT_DIR
+from suzent.memory.sync_conflicts import DEVICES_DIR, device_folder
 
 # The dream loads no skills, so the notebook skill's filing reference is inlined: one
 # source for where memory goes, shared with agents that do load the skill.
@@ -108,29 +109,29 @@ def format_core_memory_section(
 
     if sandbox_enabled:
         _context_path = project_context_path or "/workspace/context.md"
-        memory_workspace_title = "## Memory Workspace (/shared/memory/)"
+        memory_workspace_title = "## Memory Workspace"
         memory_files = (
-            "- `/shared/memory/persona.md` — your identity, role, and workflow principles\n"
-            "- `/shared/memory/user.md` — user preferences, tech stack, communication habits\n"
-            "- `/shared/memory/MEMORY.md` — map of your notebook: which page holds what, and when to read it\n"
+            "- `/mnt/notebook/sovereign-brain/persona.md` — your identity, role, and workflow principles\n"
+            "- `/mnt/notebook/sovereign-brain/user.md` — user preferences, tech stack, communication habits\n"
+            "- `/mnt/notebook/sovereign-brain/MEMORY.md` — map of your notebook: which page holds what, and when to read it\n"
             f"- `{_context_path}` — **this project's** memory and file index\n"
-            "- `/shared/memory/archive/YYYY-MM-DD.md` — daily knowledge logs (auto-written, append-only)"
+            f"- `/mnt/notebook/{device_logs_rel()}/YYYY-MM-DD.md` — this computer's daily knowledge logs (auto-written, append-only)"
         )
         notebook_hint = _notebook_hint(
             "## Notebook (/mnt/notebook/)", "/mnt/notebook", notebook_skill_available
         )
         curated_memory_hint = "- Follow `MEMORY.md` to the page that holds what you need before answering from memory"
     else:
-        _shared = shared_path or "${SHARED_PATH}"
         _notebook = mount_notebook
         _context_path = project_context_path or "${PROJECT_PATH}/context.md"
         memory_workspace_title = "## Memory Workspace (Host Paths)"
+        _vault = _notebook or "${MOUNT_NOTEBOOK}"
         memory_files = (
-            f"- `{_shared}/memory/persona.md` — your identity, role, and workflow principles\n"
-            f"- `{_shared}/memory/user.md` — user preferences, tech stack, communication habits\n"
-            f"- `{_shared}/memory/MEMORY.md` — map of your notebook: which page holds what, and when to read it\n"
+            f"- `{_vault}/sovereign-brain/persona.md` — your identity, role, and workflow principles\n"
+            f"- `{_vault}/sovereign-brain/user.md` — user preferences, tech stack, communication habits\n"
+            f"- `{_vault}/sovereign-brain/MEMORY.md` — map of your notebook: which page holds what, and when to read it\n"
             f"- `{_context_path}` — **this project's** memory and file index\n"
-            f"- `{_shared}/memory/archive/YYYY-MM-DD.md` — daily knowledge logs (auto-written, append-only)"
+            f"- `{_vault}/{device_logs_rel()}/YYYY-MM-DD.md` — this computer's daily knowledge logs (auto-written, append-only)"
         )
         notebook_hint = _notebook_hint(
             "## Notebook (Host-Mounted Paths)", _notebook, notebook_skill_available
@@ -261,13 +262,19 @@ def format_local_date(moment: datetime) -> str:
     return moment.astimezone().strftime("%Y-%m-%d (%A, UTC%z)")
 
 
+def device_logs_rel() -> str:
+    """This computer's daily-log folder, relative to the vault root."""
+    return f"{DEVICES_DIR}/{device_folder()}/logs"
+
+
 # ===== Dream consolidation (autonomous wiki keeper) =====
 
 # Sandbox roots for the dream/lint prompts. Only used when the agent is actually
 # in a sandbox — see DreamRoots, which picks the vocabulary the agent's own
 # filesystem speaks.
-DREAM_MEMORY_ROOT = "/shared/memory"  # daily logs: {memory_root}/archive/*.md
-DREAM_NOTEBOOK_ROOT = "/mnt/notebook"  # the vault the agent maintains
+DREAM_NOTEBOOK_ROOT = (
+    "/mnt/notebook"  # the vault; sovereign-brain/ holds MEMORY.md, user.md
+)
 
 # Where the dream drops fact lines it has folded into the vault and wants dropped
 # from the search index. The agent only ever writes this file; the runner turns the
@@ -278,7 +285,7 @@ DREAM_SUPERSEDED_FILENAME = "superseded.txt"
 
 @dataclass(frozen=True)
 class DreamRoots:
-    """Where the dream agent's two directories are, in its own vocabulary.
+    """Where the dream agent's vault is, in its own vocabulary.
 
     Host paths in host mode, sandbox paths in sandbox mode — the same rule the
     rest of the prompt follows. These used to be fixed virtual constants for
@@ -289,18 +296,27 @@ class DreamRoots:
     one directory two ways.
     """
 
-    memory_root: str
     notebook_root: str
+
+    @property
+    def device_root(self) -> str:
+        """This computer's own vault folder: its logs and hand-off files."""
+        return f"{self.notebook_root}/{DEVICES_DIR}/{device_folder()}"
+
+    @property
+    def logs_root(self) -> str:
+        """This computer's daily logs, the dream's candidates."""
+        return f"{self.device_root}/logs"
 
     @property
     def superseded_path(self) -> str:
         """Where the agent appends facts it has folded into the vault."""
-        return f"{self.notebook_root}/.state/{DREAM_SUPERSEDED_FILENAME}"
+        return f"{self.device_root}/{DREAM_SUPERSEDED_FILENAME}"
 
     @property
     def dream_ops_path(self) -> str:
         """Where the agent records each operation; the runner moves it to log.md."""
-        return f"{self.notebook_root}/.state/dream_ops.md"
+        return f"{self.device_root}/dream_ops.md"
 
     @property
     def review_queue_path(self) -> str:
@@ -316,7 +332,7 @@ def resolve_dream_roots(sandbox_enabled: bool, path_resolver: Any = None) -> Dre
     half-resolved host path that exists nowhere.
     """
     if sandbox_enabled or path_resolver is None:
-        return DreamRoots(DREAM_MEMORY_ROOT, DREAM_NOTEBOOK_ROOT)
+        return DreamRoots(DREAM_NOTEBOOK_ROOT)
 
     def _host(virtual: str, fallback: str) -> str:
         try:
@@ -339,7 +355,6 @@ def resolve_dream_roots(sandbox_enabled: bool, path_resolver: Any = None) -> Dre
         return host
 
     return DreamRoots(
-        memory_root=_host(DREAM_MEMORY_ROOT, DREAM_MEMORY_ROOT),
         notebook_root=_host(DREAM_NOTEBOOK_ROOT, DREAM_NOTEBOOK_ROOT),
     )
 
@@ -368,8 +383,8 @@ the vault keeps. You create, update and retire page content.
 
 Tools: read_file, write_file, edit_file, glob_search, grep_search, memory_search, regent_send.
 Filesystem:
-- Candidates (READ-ONLY): {roots.memory_root}/archive/YYYY-MM-DD.md — NEVER edit or delete these.
-- The map: {roots.memory_root}/MEMORY.md — one line per page or folder: what it holds, when to read it.
+- Candidates (READ-ONLY): {roots.logs_root}/YYYY-MM-DD.md — NEVER edit or delete these.
+- The map: {roots.notebook_root}/sovereign-brain/MEMORY.md — one line per page or folder: what it holds, when to read it.
 - The vault (your workspace): {roots.notebook_root}/ — schema.md, index.md, log.md, zoned pages.
 - Your op log: {roots.dream_ops_path} — append only.
 - Open questions for the user: {roots.review_queue_path}
@@ -379,7 +394,7 @@ Rules:
   It belongs to the user: never edit it.
 - Type and place every page by the filing reference at the end of this prompt.
 - Each fact has one home. Search before you write and merge instead of adding a near-duplicate.
-  What {roots.memory_root}/user.md holds is not repeated in the vault.
+  What {roots.notebook_root}/sovereign-brain/user.md holds is not repeated in the vault.
 - Candidates are written in the user's language, so compare them by meaning: one in another
   language than its page can still be a duplicate, a confirmation or a correction.
 - Keep each page in one language. A new page takes the language of the candidates it is filed
@@ -425,6 +440,7 @@ def build_dream_instructions(
     rejected: str = "   (none)",
     questions: str = "   (none)",
     findings: str = "   (none)",
+    conflicts: str = "   (none)",
 ) -> str:
     """The per-run judgment brief.
 
@@ -434,8 +450,8 @@ def build_dream_instructions(
     """
     return f"""Judge the memory candidates in the daily logs dated after {start} through {end}.
 
-1. Orient: read schema.md, index.md and {roots.memory_root}/MEMORY.md; glob_search {roots.notebook_root} for existing pages.
-2. Read the logs: {roots.memory_root}/archive/*.md dated after {start} through {end}. Each candidate is
+1. Orient: read schema.md, index.md and {roots.notebook_root}/sovereign-brain/MEMORY.md; glob_search {roots.notebook_root} for existing pages.
+2. Read the logs: {roots.logs_root}/*.md dated after {start} through {end}. Each candidate is
    `- [category] content` with backtick tags, often followed by a `> "..."` evidence line. Route by
    tag to a page type, placed as the filing reference says:
    - `kind:user` -> a `type: personal` page, in the user's own terms. Never what the agent made or proposed.
@@ -510,7 +526,12 @@ def build_dream_instructions(
 8. Lint findings on the core files and pages. Fix what this run touches; split or condense a
    page over budget.
 {findings}
-9. Add `## Related` links using the schema's link style, update index.md as a map, and fix the
+9. Sync conflict copies: another computer changed these files while this one did, so the sync
+   service kept both versions. Merge each copy into its original: keep what is true in either,
+   and where they contradict keep the more recent claim. Then write the copy back as an empty
+   file; the runner deletes emptied copies.
+{conflicts}
+10. Add `## Related` links using the schema's link style, update index.md as a map, and fix the
    MEMORY.md line of every page you created, retired or re-scoped.
 
 Return a one-paragraph summary of what you created, updated, retired, skipped, or queued.
@@ -566,7 +587,7 @@ stays consistent and does not silently decay.
 
 Tools: read_file, write_file, edit_file, glob_search, grep_search, memory_search, regent_send.
 Filesystem:
-- The map: {roots.memory_root}/MEMORY.md — one line per page or folder.
+- The map: {roots.notebook_root}/sovereign-brain/MEMORY.md — one line per page or folder.
 - The vault (your workspace): {roots.notebook_root}/ — schema.md, index.md, log.md, zoned pages.
 - Your op log: {roots.dream_ops_path} — append only.
 - Open questions for the user: {roots.review_queue_path}
@@ -594,7 +615,7 @@ def build_lint_instructions(roots: DreamRoots, findings: str = "   (none)") -> s
     """The lint pass brief."""
     return f"""Run an editorial lint pass over the notebook vault.
 
-1. Orient: read schema.md, index.md and {roots.memory_root}/MEMORY.md; glob_search {roots.notebook_root} for ALL pages (many live outside index.md).
+1. Orient: read schema.md, index.md and {roots.notebook_root}/sovereign-brain/MEMORY.md; glob_search {roots.notebook_root} for ALL pages (many live outside index.md).
 2. Findings from the deterministic checks. Fix each one:
 {findings}
 3. Contradictions: read related pages; where claims conflict, keep the better-supported or more

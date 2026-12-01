@@ -179,7 +179,7 @@ first does not lose the desktop portion. The ledger is recorded atomically with
 the release-plan merge, so a refresh cannot open a duplicate release while the
 desktop tagging workflow is still starting.
 
-The desktop canonical version remains `src-tauri/tauri.conf.json`, synchronized
+The desktop canonical version is `apps/desktop/package.json`, synchronized
 across Python, npm, Cargo and installer manifests/locks. The mobile source remains
 `packages/mobile-contract/version.json`; release preparation increments its stored
 build number once and regenerates iOS/Android version settings. Repeated refreshes
@@ -199,13 +199,60 @@ incompatible API change or changed desktop assets requires `build`.
 
 The desktop GitHub Release stays a draft until every required platform build,
 asset upload, and checksum succeeds. Verify the published release, version,
-notes, all eight application/installer assets, the `suzent-webui.zip` web UI
+notes, all desktop application and installer assets (Windows x64, macOS arm64,
+and Linux x64), the `suzent-webui.zip` web UI
 bundle (rebuilt from the tag in both asset modes), and `SHA256SUMS`. Do not manually
 publish a partially populated draft.
 
-Once the release is published, the `publish-npm` job copies its files into four
-npm packages, `@suzent/desktop-win32-x64`, `desktop-darwin-arm64`,
-`desktop-darwin-x64` and `desktop-linux-x64`, each holding that platform's app
+Every desktop release also builds the Electron app's standard installers
+(`desktop-installers.yml`, called with the tag): `Suzent-Setup-<version>-win-x64.exe`
+(what Windows users download) and the `Suzent-<version>-win-x64.exe` package it
+carries (what electron-updater installs),
+`-mac-arm64.dmg`/`.zip`, `-linux-x86_64.AppImage` and
+`-linux-amd64.deb`, with their blockmaps and the electron-updater feeds
+`latest.yml`, `latest-mac.yml` (written per Mac architecture and joined by
+`scripts/merge_mac_update_feed.py`) and `latest-linux.yml`. Each installer is
+installed and started on its runner before it is attached, and `SHA256SUMS`
+covers them.
+
+Git-checkout installs keep updating through Git until a release carries a valid
+`installer-migration.json` asset (`schema: 1`; an empty `{}` or malformed file
+fails closed and skips migration). Eligible installs are gated by `min_version`,
+`exclude_china_mirror`, and a local deterministic bucket (`0..99` persisted in
+`~/.suzent/migration-bucket`) compared against each platform's `rollout_percent`
+(start at `0`, or override locally with `SUZENT_MIGRATE_INSTALLER=0|1`). If
+downloading or verifying the installer fails, the updater logs a warning and
+falls back to an ordinary Git update; old launchers, `suzent` shims, and the old
+background service are only removed after the new app installs successfully
+(`~/.suzent` is shared, so data carries over). Attach the marker only after
+testing the installers on real machines:
+
+```bash
+cat <<'EOF' > installer-migration.json
+{
+  "schema": 1,
+  "min_version": "0.18.0",
+  "exclude_china_mirror": true,
+  "platforms": {
+    "windows-x86_64": {"rollout_percent": 0},
+    "macos-aarch64": {"rollout_percent": 0},
+    "linux-x86_64": {"rollout_percent": 0}
+  }
+}
+EOF
+gh release upload vX.Y.Z installer-migration.json
+```
+
+Removing the asset or setting `rollout_percent` back to `0` stops further moves.
+Git-checkout users can also trigger migration explicitly with
+`suzent migrate-to-desktop` (`--yes`, `--version <tag>`). Each completed move is
+recorded in both `<old_root>/.suzent/migrated-to-installer.json` and the shared
+`<data_dir>/desktop/migrated-from-source.json` marker for the desktop app's
+first-run notice.
+
+Once the release is published, the `publish-npm` job copies its files into three
+npm packages, `@suzent/desktop-win32-x64`, `desktop-darwin-arm64`
+and `desktop-linux-x64`, each holding that platform's app
 and installer plus the web UI bundle and `SHA256SUMS`. npmmirror copies every
 npm package without review, so on a mainland China network the installer,
 updater, setup scripts and `suzent update` download these packages from

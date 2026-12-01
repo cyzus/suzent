@@ -72,6 +72,7 @@ def test_scope_applies_before_pagination_and_to_counts(
     assert "headers" not in page["items"][0]
     assert "reason" not in page["items"][0]
     assert page["items"][0]["payload"] == "Details"
+    assert page["items"][0]["card"]["body"] == "Details"
     assert page["items"][0]["presentation"] == _item_to_dict(shared)["presentation"]
     assert "host-only" not in str(page["items"][0]["presentation"])
 

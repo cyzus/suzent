@@ -131,9 +131,15 @@ import SuzentCore
     var attachments: [PendingAttachment] = []
     var attachmentsSupported = false
     var voiceSupported = false
+    var voiceNewChatSupported = false
+    // A call started from a new conversation: the composer it started from and
+    // the chat the desktop created for it once the call is ready.
+    @ObservationIgnored private var voiceComposer: Chat?
+    @ObservationIgnored private var voiceChatID: String?
     var overviewSupported = false
     var surfacesSupported = false
     var steerSupported = false
+    var toolDetailSupported = false
     private(set) var queues = MessageQueues()
     private var releasing = false
     let voice = VoiceSession()
@@ -154,6 +160,21 @@ import SuzentCore
     func overview(_ chatID: String) async -> ChatOverview? {
         guard overviewSupported, !chatID.isEmpty, let client else { return nil }
         return try? await client.overview(chatID)
+    }
+
+    @ObservationIgnored private var toolDetails: [String: ToolDetail] = [:]
+    @ObservationIgnored private var toolDetailOrder: [String] = []
+
+    /// The whole call behind a shortened history entry; nil when the desktop cannot send it.
+    func toolDetail(_ chatID: String, toolCallID: String) async -> ToolDetail? {
+        guard toolDetailSupported, let client else { return nil }
+        let key = "\(chatID)/\(toolCallID)"
+        if let cached = toolDetails[key] { return cached }
+        guard let detail = try? await client.toolDetail(chatID, toolCallID: toolCallID) else { return nil }
+        toolDetails[key] = detail
+        toolDetailOrder.append(key)
+        if toolDetailOrder.count > 8 { toolDetails[toolDetailOrder.removeFirst()] = nil }
+        return detail
     }
 
     @ObservationIgnored private var mediaDownloads: [URL: Task<URL?, Never>] = [:]
@@ -191,11 +212,20 @@ import SuzentCore
         error = nil
         voice.onError = { [weak self] message in self?.error = message }
         voice.onRefresh = { [weak self] in Task { await self?.refresh() } }
+        voice.onChatBound = { [weak self] id in self?.bindVoiceChat(id) }
+        voice.onEnded = { [weak self] in self?.settleVoiceChat() }
+        voiceComposer = nil; voiceChatID = nil
         voice.start { [weak self] in
             guard let self, self.generation == current else { throw CancellationError() }
             var id = chat.id
             if id.isEmpty {
                 guard self.device?.permissions.createChats == true else { throw CancellationError() }
+                if self.voiceNewChatSupported {
+                    // The desktop creates the chat and drops it again if the call
+                    // never hands anything to Suzent, so no empty chat is left behind.
+                    self.voiceComposer = chat
+                    return try client.voiceSocket(chatID: "", projectID: chat.projectId)
+                }
                 self.busy = true
                 defer { self.busy = false }
                 let created = try await client.createChat(title: String(localized: "Voice conversation"), projectID: chat.projectId)
@@ -206,6 +236,45 @@ import SuzentCore
                 id = created.id
             }
             return try client.voiceSocket(chatID: id)
+        }
+    }
+
+    private func bindVoiceChat(_ id: String) {
+        guard let composer = voiceComposer, selected?.id == composer.id,
+              selected?.projectId == composer.projectId else { return }
+        voiceChatID = id
+        var bound = Chat(id: id, title: String(localized: "Voice conversation"))
+        bound.messages = []
+        bound.projectId = composer.projectId
+        bound.projectName = composer.projectName
+        bound.model = composer.model
+        bound.models = composer.models
+        selected = bound
+        chats.removeAll { $0.id == id }
+        chats.insert(bound, at: 0)
+    }
+
+    /// Ask the desktop whether it kept the call's chat; if not, go back to the new conversation.
+    private func settleVoiceChat() {
+        guard let id = voiceChatID, let composer = voiceComposer,
+              let client = client as? SuzentClient else { return }
+        voiceChatID = nil; voiceComposer = nil
+        let current = generation
+        Task { [weak self] in
+            for wait in [0.5, 1.5, 3.0, 5.0] {
+                try? await Task.sleep(for: .seconds(wait))
+                guard let self, self.generation == current else { return }
+                do {
+                    let messages = try await client.chat(id, includeModels: false).messages ?? []
+                    if !messages.isEmpty { return }
+                } catch ClientError.http(let code) where code == 404 || code == 403 {
+                    self.chats.removeAll { $0.id == id }
+                    if self.selected?.id == id { self.selected = composer }
+                    return
+                } catch {
+                    continue
+                }
+            }
         }
     }
     var liveParts: [MessagePart] = []
@@ -293,6 +362,7 @@ import SuzentCore
             overviewSupported = true
             surfacesSupported = true
             steerSupported = true
+            toolDetailSupported = true
             applyNavigation(navigation); scheduledTasks = taskList
             selected = composer
             connected = true
@@ -560,9 +630,11 @@ import SuzentCore
             device = session.device
             attachmentsSupported = session.supportsAttachments
             voiceSupported = session.voice == 1
+            voiceNewChatSupported = session.supportsVoiceNewChat
             overviewSupported = session.supportsChatOverview
             surfacesSupported = session.supportsSurfaces
             steerSupported = session.supportsSteer
+            toolDetailSupported = session.supportsToolDetail
             applyNavigation(navigation)
             scheduledTasks = taskList
             selected = initialChat
@@ -737,9 +809,11 @@ import SuzentCore
             device = session.device
             attachmentsSupported = session.supportsAttachments
             voiceSupported = session.voice == 1
+            voiceNewChatSupported = session.supportsVoiceNewChat
             overviewSupported = session.supportsChatOverview
             surfacesSupported = session.supportsSurfaces
             steerSupported = session.supportsSteer
+            toolDetailSupported = session.supportsToolDetail
             scheduledTasks = taskList
             if !isDemo, let id = store.activeId, let name = session.desktopName, store.active?.name != name {
                 var next = store
@@ -752,10 +826,8 @@ import SuzentCore
                 if chat.models == nil { chat.models = selected?.models }
                 selected = chat
                 if chatVisible, foreground { await clearUnread(id, client: client) }
-                if chat.isRegent {
-                    if regentVisible && (chat.regent?.unread ?? 0) > 0 { try await client.markRead(id) }
-                    if current == generation && selected?.id == id && chat.isRunning == true && liveParts.isEmpty { observe(id, client: client) }
-                }
+                if chat.isRegent && regentVisible && (chat.regent?.unread ?? 0) > 0 { try await client.markRead(id) }
+                if current == generation && selected?.id == id && chat.isRunning == true { observe(id, client: client) }
             }
         } catch { if generation == current { handle(error) } }
     }
@@ -870,7 +942,8 @@ import SuzentCore
         draft = drafts[chat.id] ?? ""
         liveParts = []
         let current = generation
-        let request = Task { try await client.chat(chat.id) }
+        let needsModelOptions = selectedModel != nil
+        let request = Task { try await client.chat(chat.id, includeModels: needsModelOptions) }
         openingRequest = request
         defer { if current == generation { openingChatID = nil; openingRequest = nil } }
         do {
@@ -1254,11 +1327,20 @@ import SuzentCore
                         if state.pending != pendingApprovals { approvalChoices = [:] }
                         pendingApprovals = state.pending
                     }
-                    if state.isRunning && !streaming { observe(id, client: client) }
-                    if !state.isRunning && !streaming && liveParts.isEmpty && (previousRunning || previousPending && state.pending.isEmpty) {
+                    if state.isRunning && !streaming {
+                        // A turn this phone did not start (sent from the desktop, or a trigger): its prompt is already
+                        // in the transcript, so load that before following the stream, as opening a running chat does.
+                        if !previousRunning {
+                            let saved = try await client.chat(id)
+                            guard !Task.isCancelled, selected?.id == id, generation == current else { return }
+                            if !streaming { selected = saved; syncRunning(saved); liveParts = [] }
+                        }
+                        if !streaming { observe(id, client: client) }
+                    }
+                    if !state.isRunning && !streaming && (previousRunning || previousPending && state.pending.isEmpty) {
                         let saved = try await client.chat(id)
                         guard !Task.isCancelled, selected?.id == id, generation == current else { return }
-                        selected = saved; syncRunning(saved); liveParts = []
+                        if !streaming { selected = saved; syncRunning(saved); liveParts = [] }
                     }
                     previousRunning = state.isRunning; previousPending = !state.pending.isEmpty
                 } catch {
@@ -1427,10 +1509,11 @@ import SuzentCore
         retiredClients = []
         voice.stop()
         voiceSupported = false
+        voiceNewChatSupported = false
         scheduledTasks = []
         mailbox = .empty; mailboxLoading = false; mailboxChats = [:]; mailboxSupported = false; mailboxOffset = 0; mailboxCategory = "all"
         mailboxBusy = false; mailboxError = nil; mailboxRevision = UUID(); mailboxMutation = UUID()
-        projects = []; modelCatalog = nil; modelCatalogBusy = false; modelCatalogError = nil; selectedModel = nil; drafts = [:]; discardAttachments(); attachmentsSupported = false; overviewSupported = false; surfacesSupported = false; steerSupported = false
+        projects = []; modelCatalog = nil; modelCatalogBusy = false; modelCatalogError = nil; selectedModel = nil; drafts = [:]; discardAttachments(); attachmentsSupported = false; overviewSupported = false; surfacesSupported = false; steerSupported = false; toolDetailSupported = false
         discardQueues()
         pendingApprovals = []; approvalChoices = [:]; approvalBusy = false
         generation = UUID()

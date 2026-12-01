@@ -26,8 +26,8 @@ interface BrutalSelectProps {
   hideChevron?: boolean;
   /** `ghost` drops the border, shadow and fill so the trigger sits inside a toolbar. */
   variant?: 'framed' | 'ghost';
-  /** Optional override for the trigger label when a custom display string is needed. */
-  selectedLabel?: string;
+  /** Optional override for the trigger label when a custom display node is needed. */
+  selectedLabel?: React.ReactNode;
   /** Keep dropdown open after selecting an option when `onChange` returns `true`. */
   keepOpenOnSelect?: (value: string) => boolean;
   className?: string;
@@ -566,10 +566,10 @@ export const BrutalSelect: React.FC<BrutalSelectProps> = ({
         onClick={() => {
           if (!disabled) setOpenState(!isOpen);
         }}
-        className={`w-full dark:text-white px-3 py-2 font-bold text-sm text-left flex items-center justify-between transition-all duration-200 focus:outline-none disabled:cursor-not-allowed disabled:opacity-40 ${
+        className={`w-full dark:text-white px-3 py-2 font-bold text-sm text-left flex items-center justify-between transition-colors duration-150 focus:outline-none disabled:cursor-not-allowed disabled:opacity-40 ${
           variant === 'ghost'
             ? 'bg-transparent'
-            : `bg-white dark:bg-zinc-800 border-3 border-brutal-black hover:bg-brutal-yellow dark:hover:bg-zinc-700 disabled:hover:bg-white dark:disabled:hover:bg-zinc-800 shadow-brutal-sm ${isOpen ? 'translate-x-[1px] translate-y-[1px]' : 'brutal-btn'}`
+            : `bg-white dark:bg-zinc-800 border-2 border-brutal-black hover:bg-brutal-yellow dark:hover:bg-zinc-700 disabled:hover:bg-white dark:disabled:hover:bg-zinc-800 shadow-none ${isOpen ? 'bg-brutal-yellow dark:bg-zinc-700' : ''}`
         } ${buttonClassName}`}
       >
         <span className="truncate">

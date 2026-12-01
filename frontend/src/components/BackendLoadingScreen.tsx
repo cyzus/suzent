@@ -2,7 +2,6 @@ import React from 'react';
 
 import { getInitialLocale, tForLocale } from '../i18n';
 import { isDesktop } from '../lib/runtime';
-import { detectDesktopPlatform } from '../lib/titleBarPlatform';
 import { TitleBar } from './TitleBar';
 
 interface BackendLoadingScreenProps {
@@ -13,6 +12,8 @@ interface BackendLoadingScreenProps {
   onRetry?: () => void | Promise<void>;
   status?: string;
   progressHint?: number;
+  /** In a browser, the pages that still work without the host. */
+  troubleshootHref?: string;
 }
 
 // Map each setup step message to a progress percentage.
@@ -33,6 +34,7 @@ export function BackendLoadingScreen({
   onRetry,
   status,
   progressHint = 0,
+  troubleshootHref,
 }: BackendLoadingScreenProps): React.ReactElement {
   const locale = getInitialLocale();
   const t = (key: string, params?: Record<string, string>) => tForLocale(locale, key, params);
@@ -140,17 +142,7 @@ export function BackendLoadingScreen({
           }
         }
       `}</style>
-      {isDesktop() && <TitleBar startup />}
-      {isDesktop() && (
-        <div
-          className={
-            detectDesktopPlatform(navigator.userAgent, navigator.platform) === 'windows'
-              ? 'h-12 shrink-0'
-              : 'h-8 shrink-0'
-          }
-          data-tauri-drag-region
-        />
-      )}
+      <TitleBar startup />
       <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden p-8">
         <main className="relative flex w-full max-w-sm flex-col items-center">
           <div
@@ -285,6 +277,14 @@ export function BackendLoadingScreen({
                 </p>
               )}
             </div>
+          )}
+          {error && troubleshootHref && (
+            <a
+              href={troubleshootHref}
+              className="mt-4 text-xs font-bold text-neutral-600 underline underline-offset-4 hover:text-black"
+            >
+              {t('app.openTroubleshooting')}
+            </a>
           )}
         </main>
       </div>

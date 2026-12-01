@@ -1,0 +1,6 @@
+{
+  "summary": "Make Canvas and A2UI surfaces borderless across inline chat, sidebar, and fullscreen views, differentiate the Canvas icon, and unify borderless header activity dots",
+  "products": {
+    "desktop": "minor"
+  }
+}

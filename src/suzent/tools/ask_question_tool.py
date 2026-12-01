@@ -5,7 +5,6 @@ Renders an inline A2UI surface so the user can click or fill in a form instead
 of typing free-text replies. Prefer this over plain-text clarification questions.
 """
 
-import asyncio
 import json
 import re
 import time
@@ -107,18 +106,23 @@ class AskQuestionTool(Tool):
         )
         if can_answer and ctx.deps.a2ui_queue is not None:
             future = pending_questions.create(ctx.deps.chat_id, sid)
-            await ctx.deps.a2ui_queue.put(
-                {
-                    "event": "a2ui.render",
-                    "id": sid,
-                    "title": sid,
-                    "component": component,
-                    "target": "inline",
-                    "deferred": True,
-                }
-            )
-            with ctx.deps.run_clock.paused() if ctx.deps.run_clock else nullcontext():
-                answer = await asyncio.shield(future)
+            try:
+                await ctx.deps.a2ui_queue.put(
+                    {
+                        "event": "a2ui.render",
+                        "id": sid,
+                        "title": sid,
+                        "component": component,
+                        "target": "inline",
+                        "deferred": True,
+                    }
+                )
+                with (
+                    ctx.deps.run_clock.paused() if ctx.deps.run_clock else nullcontext()
+                ):
+                    answer = await future
+            finally:
+                future.cancel()
             return ToolResult.success_result(
                 f"User answered: {json.dumps(answer, ensure_ascii=False)}",
                 metadata={

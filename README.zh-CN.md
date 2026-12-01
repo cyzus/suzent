@@ -44,7 +44,7 @@ SUZENT 可运行在 Windows、macOS 和 Linux 上。
 
 <a href="https://apps.microsoft.com/detail/9MZQ1HHXHVZT?mode=full"><img src="https://get.microsoft.com/images/zh-cn%20dark.svg" alt="从 Microsoft 获取" width="200" /></a>
 
-也可以改用下面的终端命令或[桌面安装程序](https://suzent.com/zh-Hans/#download)。Git 是唯一的前置条件，其他一切都会自动安装。
+也可以改用下面的终端命令或[桌面安装程序](https://suzent.com/zh-Hans/#download)。终端命令会下载和桌面安装程序相同的独立应用并静默安装，不需要事先准备任何东西。应用暂不支持的电脑（Intel Mac、ARM Linux）会改为从源码安装，这时需要 Git。
 
 **macOS / Linux**
 ```bash
@@ -55,6 +55,10 @@ curl -fsSL https://raw.githubusercontent.com/cyzus/suzent/main/scripts/setup.sh 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/cyzus/suzent/main/scripts/setup.ps1 | iex"
 ```
+
+在没有显示器的 Linux 服务器上，装好的是不带窗口的应用：运行 `suzent serve` 启动后端，或运行 `suzent web` 在浏览器里使用。
+
+想要 git 源码目录来开发的开发者，加上 `--source`（`… | bash -s -- --source`，PowerShell 则先设置 `$env:SUZENT_INSTALL="source"`）。
 
 然后启动它，并在 **设置 → 模型提供商** 中添加模型：
 
@@ -67,7 +71,7 @@ suzent start
 <details>
 <summary><b>在中国大陆安装</b></summary>
 
-不需要额外设置。安装程序会先测一下网络：连不上 Google、但能连上国内镜像时，就自动改用国内源下载 Suzent 代码（Gitee 镜像）、Python、依赖包、浏览器内核和 uv。Windows 桌面安装器里也有“使用国内镜像加速”开关，可以手动打开或关闭，之后的更新会沿用这个选择。
+不需要额外设置。安装程序会先测一下网络：连不上 Google、但能连上国内镜像时，就自动改用国内源下载 Suzent 代码（Gitee 镜像）、Python、依赖包、浏览器内核和 uv。国内镜像暂时还没有应用安装包，所以在这类网络下会通过镜像从源码安装；加上 `--package`（或设置 `SUZENT_INSTALL=package`）可以改为从 GitHub 下载应用。Windows 桌面安装器里也有“使用国内镜像加速”开关，可以手动打开或关闭，之后的更新会沿用这个选择。
 
 如果 `raw.githubusercontent.com` 打不开，可以从 jsDelivr 获取同一个脚本：
 
@@ -228,7 +232,7 @@ GitHub 同步通过私有仓库携带可迁移的配置、用户技能和 Markdo
 |---|---|---|---|
 | **桌面应用** | 本地后端 | 完整界面、Canvas、记忆与技能浏览器 | `suzent start` |
 | **网页控制台** | 本地后端 | 在浏览器里使用同一套界面 | `suzent web` |
-| **移动应用**（预览） | 与桌面端配对：在家直连，在外通过 Tailscale 或[你自己的中继](docs/03-features/relay.md) | 共享对话 | [指南](docs/03-features/mobile.md) |
+| **移动应用**（[Google Play](https://play.google.com/store/apps/details?id=com.suzent.mobile)、[App Store](https://apps.apple.com/app/id6822390016)、[APK](https://suzent.com/download/android/)） | 与桌面端配对：在家直连，在外通过 Tailscale 或[你自己的中继](docs/03-features/relay.md) | 共享对话 | [指南](docs/03-features/mobile.md) |
 | **你的编辑器** | ACP | 在 Zed 等 ACP 客户端里把 Suzent 当作智能体使用 | [指南](docs/03-features/nodes.md#use-suzent-from-your-editor-acp) |
 | **其他智能体** | A2A | 把工作委派给其他智能体，或接受你授权的工作 | [指南](docs/03-features/nodes.md#work-with-other-agents-a2a) |
 | **Telegram** | Bot API | 文字、图片、文件 | [指南](docs/05-chat-apps/telegram.md) |
@@ -270,7 +274,7 @@ GitHub 同步通过私有仓库携带可迁移的配置、用户技能和 Markdo
 ## **技术栈**
 
 *   **后端**：Python 3.12、FastAPI、pydantic-ai、litellm、SQLite。
-*   **前端**：React、TypeScript、Tailwind、Vite、Tauri。
+*   **前端**：React、TypeScript、Tailwind、Vite、Electron。
 *   **记忆**：Markdown 文件为唯一可信来源，LanceDB 混合（向量 + 全文）索引。
 *   **沙盒**：Docker（可选）。
 *   **扩展性**：MCP、可移植的 `SKILL.md` 技能包。

@@ -207,3 +207,571 @@ async def test_sessions_without_an_agent_id_still_list_everything(temp_db):
     body = _body(response)
     assert len(body["sessions"]) == 3
     assert len(body["active"]) == 1
+
+
+def test_discover_local_agent_sessions_scans_claude_and_codex(tmp_path):
+    from suzent.acp.dialects import discover_local_agent_sessions
+
+    # 1. Claude Code session in ~/.claude/projects/d--workspace-suzent
+    claude_dir = tmp_path / ".claude" / "projects" / "d--workspace-suzent"
+    claude_dir.mkdir(parents=True)
+    claude_file = claude_dir / "sess-claude-1.jsonl"
+    claude_file.write_text(
+        "\n".join(
+            [
+                json.dumps(
+                    {
+                        "type": "user",
+                        "cwd": "D:\\workspace\\suzent",
+                        "timestamp": "2026-11-27T12:00:00Z",
+                        "message": {
+                            "role": "user",
+                            "content": "Fix ACP streaming and session discovery",
+                        },
+                    }
+                )
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    found_claude = discover_local_agent_sessions(
+        "claude-code", "D:\\workspace\\suzent", home=tmp_path
+    )
+    assert len(found_claude) == 1
+    assert found_claude[0]["session_id"] == "sess-claude-1"
+    assert "Fix ACP streaming" in found_claude[0]["title"]
+
+    # 2. Codex session in ~/.codex/sessions/2026/11/27/rollout-*.jsonl
+    codex_dir = tmp_path / ".codex" / "sessions" / "2026" / "11" / "27"
+    codex_dir.mkdir(parents=True)
+    codex_file = codex_dir / "rollout-2026-11-27-sess-codex-1.jsonl"
+    codex_file.write_text(
+        "\n".join(
+            [
+                json.dumps(
+                    {
+                        "type": "session_meta",
+                        "timestamp": "2026-11-27T13:00:00Z",
+                        "payload": {
+                            "id": "sess-codex-1",
+                            "cwd": "D:\\workspace\\suzent",
+                            "thread_source": "user",
+                        },
+                    }
+                ),
+                json.dumps(
+                    {
+                        "type": "response_item",
+                        "timestamp": "2026-11-27T13:00:01Z",
+                        "payload": {
+                            "type": "message",
+                            "role": "user",
+                            "content": [
+                                {
+                                    "type": "input_text",
+                                    "text": "Audit sidebar consistency across desktop and mobile",
+                                }
+                            ],
+                        },
+                    }
+                ),
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    found_codex = discover_local_agent_sessions(
+        "codex", "D:\\workspace\\suzent", home=tmp_path
+    )
+    assert len(found_codex) == 1
+    assert found_codex[0]["session_id"] == "sess-codex-1"
+    assert "Audit sidebar consistency" in found_codex[0]["title"]
+
+    # 3. Cross-agent search without agent_id or cwd filters by query
+    searched = discover_local_agent_sessions(None, None, query="sidebar", home=tmp_path)
+    assert [s["session_id"] for s in searched] == ["sess-codex-1"]
+
+    # 4. Codex session_index.jsonl thread_name overrides raw first user prompt
+    (tmp_path / ".codex" / "session_index.jsonl").write_text(
+        json.dumps(
+            {
+                "id": "sess-codex-1",
+                "thread_name": "侧边栏三端一致性审计",
+                "updated_at": "2026-11-27T13:05:00Z",
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    found_codex_titled = discover_local_agent_sessions(
+        "codex", "D:\\workspace\\suzent", home=tmp_path
+    )
+    assert found_codex_titled[0]["title"] == "侧边栏三端一致性审计"
+
+
+@pytest.mark.asyncio
+async def test_adopt_acp_session_replays_history_via_session_load(temp_db):
+    import asyncio
+
+    queue: asyncio.Queue = asyncio.Queue()
+    for update in [
+        {
+            "sessionId": "ext-123",
+            "update": {
+                "sessionUpdate": "user_message_chunk",
+                "content": {"type": "text", "text": "Inspect pyproject.toml"},
+            },
+        },
+        {
+            "sessionId": "ext-123",
+            "update": {
+                "sessionUpdate": "agent_thought_chunk",
+                "content": {"type": "text", "text": "Reading pyproject.toml..."},
+            },
+        },
+        {
+            "sessionId": "ext-123",
+            "update": {
+                "sessionUpdate": "tool_call",
+                "toolCallId": "tc-read-1",
+                "kind": "read",
+                "rawInput": {"file_path": "pyproject.toml"},
+                "rawOutput": "[project]\nname = 'suzent'",
+                "status": "completed",
+            },
+        },
+        {
+            "sessionId": "ext-123",
+            "update": {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {"type": "text", "text": "The project name is suzent."},
+            },
+        },
+        {
+            "sessionId": "ext-123",
+            "update": {
+                "sessionUpdate": "session_info_update",
+                "title": "ACP Replayed Session Title",
+                "updatedAt": "2026-11-28T10:00:00Z",
+            },
+        },
+    ]:
+        queue.put_nowait(update)
+
+    managed = MagicMock()
+    managed.session_id = "ext-123"
+    managed.agent_id = "claude-code"
+    managed.resumed = True
+    managed.updates = queue
+
+    manager = MagicMock()
+    manager.resume = AsyncMock(return_value=managed)
+
+    with (
+        patch.object(acp_routes, "get_database", return_value=temp_db),
+        patch.object(acp_routes, "get_acp_manager", return_value=manager),
+    ):
+        response = await acp_routes.adopt_acp_session(
+            _Request(
+                {
+                    "agent_id": "claude-code",
+                    "session_id": "ext-123",
+                    "cwd": "D:\\workspace\\suzent",
+                }
+            )
+        )
+
+    assert response.status_code == 201, _body(response)
+    body = _body(response)
+    assert body["session_id"] == "ext-123"
+    assert body["imported_messages"] == 2
+    assert body["title"] == "ACP Replayed Session Title"
+
+    chat = temp_db.get_chat(body["chat_id"])
+    assert chat is not None
+    assert chat.title == "ACP Replayed Session Title"
+    assert len(chat.messages) == 2
+    assert chat.messages[0]["role"] == "user"
+    assert chat.messages[0]["content"] == "Inspect pyproject.toml"
+    assert chat.messages[1]["role"] == "assistant"
+    assert chat.messages[1]["content"] == "The project name is suzent."
+    parts = chat.messages[1]["parts"]
+    assert [p["type"] for p in parts] == ["reasoning", "tool", "text"]
+    assert parts[1]["toolName"] == "read_file"
+
+
+def test_fork_chat_from_acp_to_native_synthesizes_agent_state(temp_db):
+    from suzent.core.agent_serializer import deserialize_state
+    from suzent.core.fork import fork_chat
+
+    source_id = temp_db.create_chat(
+        title="Claude Code Session",
+        config={
+            "runtime": "acp",
+            "acp_agent_id": "claude-code",
+            "acp_agent_name": "Claude Code",
+            "acp_session_id": "ext-999",
+            "acp_cwd": "D:\\workspace\\suzent",
+        },
+        messages=[
+            {"role": "user", "content": "What is in pyproject.toml?"},
+            {
+                "role": "assistant",
+                "content": "The project name is suzent.",
+                "parts": [
+                    {
+                        "type": "tool",
+                        "toolCallId": "tc-1",
+                        "toolName": "read_file",
+                        "args": "pyproject.toml",
+                        "output": "[project]\nname = 'suzent'",
+                        "state": "completed",
+                    },
+                    {"type": "text", "text": "The project name is suzent."},
+                ],
+            },
+        ],
+    )
+
+    with patch("suzent.database.get_database", return_value=temp_db):
+        new_chat_id, _ = fork_chat(
+            source_id,
+            target_runtime="native",
+            target_model="gemini/gemini-4-argon",
+        )
+
+    # Original ACP chat remains untouched
+    source_chat = temp_db.get_chat(source_id)
+    assert source_chat.config["runtime"] == "acp"
+    assert source_chat.config["acp_session_id"] == "ext-999"
+
+    # Forked chat is native, bound to target_model, with synthesized agent_state
+    forked_chat = temp_db.get_chat(new_chat_id)
+    assert forked_chat is not None
+    assert forked_chat.config["runtime"] == "native"
+    assert forked_chat.config["model"] == "gemini/gemini-4-argon"
+    assert "acp_session_id" not in forked_chat.config
+    assert "acp_agent_id" not in forked_chat.config
+    assert forked_chat.config["forked_from_chat_id"] == source_id
+    assert len(forked_chat.messages) == 2
+    assert forked_chat.agent_state is not None
+    state = deserialize_state(forked_chat.agent_state)
+    assert state is not None
+    assert len(state["message_history"]) == 2
+
+
+@pytest.mark.asyncio
+async def test_set_acp_session_config_option_persists_updated_options(temp_db):
+    chat_id = temp_db.create_chat(
+        title="ACP Config Test",
+        config={
+            "runtime": "acp",
+            "acp_agent_id": "claude-code",
+            "acp_session_id": "sess-cfg-1",
+            "acp_cwd": "D:\\workspace\\suzent",
+        },
+        messages=[],
+    )
+
+    updated_opts = [
+        {
+            "id": "model",
+            "name": "Model",
+            "category": "model",
+            "type": "select",
+            "currentValue": "opus",
+            "options": [
+                {"value": "sonnet", "name": "Claude Sonnet"},
+                {"value": "opus", "name": "Claude Opus"},
+            ],
+        }
+    ]
+    manager = MagicMock()
+    manager.set_config_option = AsyncMock(return_value=updated_opts)
+
+    with (
+        patch.object(acp_routes, "get_database", return_value=temp_db),
+        patch.object(acp_routes, "get_acp_manager", return_value=manager),
+    ):
+        response = await acp_routes.set_acp_session_config_option(
+            _Request(
+                {
+                    "chat_id": chat_id,
+                    "config_id": "model",
+                    "value": "opus",
+                }
+            )
+        )
+
+    assert response.status_code == 200, _body(response)
+    body = _body(response)
+    assert body["config_id"] == "model"
+    assert body["value"] == "opus"
+    assert body["config_options"] == updated_opts
+    stored = temp_db.get_chat(chat_id)
+    assert stored.config["acp_config_options"] == updated_opts
+
+
+def test_discover_codex_skips_attached_threads_and_settings_applied_tail(tmp_path):
+    from suzent.acp.dialects import discover_local_agent_sessions
+
+    codex_dir = tmp_path / ".codex" / "sessions" / "2026" / "11" / "28"
+    codex_dir.mkdir(parents=True)
+    idx_file = tmp_path / ".codex" / "session_index.jsonl"
+    idx_file.write_text(
+        "\n".join(
+            [
+                json.dumps(
+                    {
+                        "id": "parent-01",
+                        "thread_name": "检查侧栏会话状态并优化视觉",
+                        "updated_at": "2026-11-28T23:32:12Z",
+                    },
+                    ensure_ascii=False,
+                ),
+                json.dumps(
+                    {
+                        "id": "attached-02",
+                        "thread_name": "检查侧栏会话状态并优化视觉",
+                        "updated_at": "2026-11-29T00:18:30Z",
+                    },
+                    ensure_ascii=False,
+                ),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    (codex_dir / "rollout-parent-01.jsonl").write_text(
+        "\n".join(
+            [
+                json.dumps(
+                    {
+                        "timestamp": "2026-11-28T23:32:09Z",
+                        "type": "session_meta",
+                        "payload": {"id": "parent-01", "cwd": "D:\\workspace\\suzent"},
+                    }
+                ),
+                json.dumps(
+                    {
+                        "timestamp": "2026-11-28T23:53:32Z",
+                        "type": "event_msg",
+                        "payload": {"type": "task_complete"},
+                    }
+                ),
+                json.dumps(
+                    {
+                        "timestamp": "2026-11-29T00:55:03Z",
+                        "type": "event_msg",
+                        "payload": {"type": "thread_settings_applied"},
+                    }
+                ),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    (codex_dir / "rollout-attached-02.jsonl").write_text(
+        "\n".join(
+            [
+                json.dumps(
+                    {
+                        "timestamp": "2026-11-29T00:18:30Z",
+                        "type": "session_meta",
+                        "payload": {
+                            "id": "attached-02",
+                            "attached_thread": True,
+                            "forked_from_id": "parent-01",
+                            "cwd": "D:\\workspace\\suzent",
+                        },
+                    }
+                ),
+                json.dumps(
+                    {
+                        "timestamp": "2026-11-29T00:18:31Z",
+                        "type": "response_item",
+                        "payload": {
+                            "type": "message",
+                            "role": "user",
+                            "content": [
+                                {
+                                    "type": "input_text",
+                                    "text": "Side conversation boundary.",
+                                }
+                            ],
+                        },
+                    }
+                ),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    found = discover_local_agent_sessions(
+        "codex", "D:\\workspace\\suzent", home=tmp_path
+    )
+    assert [it["session_id"] for it in found] == ["parent-01"]
+    assert found[0]["updated_at"] == "2026-11-28T23:53:32Z"
+
+    # Even if an older January rollout has a newer filesystem st_mtime from
+    # `thread_settings_applied`, `limit=1` still returns the November session.
+    import os
+
+    older_file = codex_dir / "rollout-older-03.jsonl"
+    older_file.write_text(
+        "\n".join(
+            [
+                json.dumps(
+                    {
+                        "timestamp": "2026-01-10T10:00:00Z",
+                        "type": "session_meta",
+                        "payload": {"id": "older-03", "cwd": "D:\\workspace\\suzent"},
+                    }
+                ),
+                json.dumps(
+                    {
+                        "timestamp": "2026-01-10T10:01:00Z",
+                        "type": "response_item",
+                        "payload": {
+                            "type": "message",
+                            "role": "user",
+                            "content": [
+                                {"type": "input_text", "text": "Old January task"}
+                            ],
+                        },
+                    }
+                ),
+                json.dumps(
+                    {
+                        "timestamp": "2026-11-29T05:00:00Z",
+                        "type": "event_msg",
+                        "payload": {"type": "thread_settings_applied"},
+                    }
+                ),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    os.utime(older_file, (1893456000, 1893456000))
+
+    top_one = discover_local_agent_sessions(
+        "codex", "D:\\workspace\\suzent", limit=1, home=tmp_path
+    )
+    assert [it["session_id"] for it in top_one] == ["parent-01"]
+
+
+@pytest.mark.asyncio
+async def test_adopt_acp_session_preserves_timestamp_and_deduplicates_concurrent_adopts(
+    temp_db,
+):
+    import asyncio
+
+    def _make_resumed_managed(session_id: str = "ext-codex-42"):
+        managed = MagicMock()
+        managed.session_id = session_id
+        managed.agent_id = "codex"
+        managed.resumed = True
+        managed.updates = asyncio.Queue()
+        managed.config_options = [
+            {
+                "id": "mode",
+                "name": "Mode",
+                "category": "mode",
+                "type": "select",
+                "currentValue": "auto_review",
+                "options": [
+                    {"value": "auto_review", "name": "Auto review"},
+                    {"value": "full_access", "name": "Full Access"},
+                ],
+            }
+        ]
+        return managed
+
+    async def _slow_resume(chat_id: str, agent_id: str, session_id: str, cwd: str):
+        await asyncio.sleep(0.05)
+        managed = _make_resumed_managed(session_id)
+        managed.updates.put_nowait(
+            {
+                "update": {
+                    "sessionUpdate": "user_message_chunk",
+                    "content": {"type": "text", "text": "检查侧栏会话状态并优化视觉"},
+                }
+            }
+        )
+        return managed
+
+    manager = MagicMock()
+    manager.resume = AsyncMock(side_effect=_slow_resume)
+
+    payload = {
+        "agent_id": "codex",
+        "session_id": "ext-codex-42",
+        "title": "检查侧栏会话状态并优化视觉",
+        "updated_at": "2026-11-20T08:30:00Z",
+        "cwd": "D:\\workspace\\suzent",
+    }
+
+    with (
+        patch.object(acp_routes, "get_database", return_value=temp_db),
+        patch.object(acp_routes, "get_acp_manager", return_value=manager),
+    ):
+        res1, res2 = await asyncio.gather(
+            acp_routes.adopt_acp_session(_Request(payload)),
+            acp_routes.adopt_acp_session(_Request(payload)),
+        )
+
+    b1, b2 = _body(res1), _body(res2)
+    assert b1["chat_id"] == b2["chat_id"]
+    assert {res1.status_code, res2.status_code} == {201, 200}
+    assert len(temp_db.list_chats()) == 1
+    assert manager.resume.await_count == 1
+
+    adopted = temp_db.get_chat(b1["chat_id"])
+    assert adopted is not None
+    assert (
+        adopted.updated_at.year,
+        adopted.updated_at.month,
+        adopted.updated_at.day,
+    ) == (2026, 11, 20)
+    temp_db.merge_chat_config(b1["chat_id"], {"acp_cwd": "D:\\workspace\\suzent"})
+    reloaded = temp_db.get_chat(b1["chat_id"])
+    assert reloaded.updated_at == adopted.updated_at
+
+
+@pytest.mark.asyncio
+async def test_adopting_into_a_chat_refuses_a_session_another_chat_holds(temp_db):
+    """Two chats on one external session would each run an agent on its transcript."""
+    owner = temp_db.create_chat(
+        "Owner",
+        {
+            "runtime": "acp",
+            "acp_agent_id": "claude-code",
+            "acp_session_id": "ext-1",
+        },
+    )
+    target = temp_db.create_chat("New Chat", {})
+    manager = MagicMock()
+    manager.resume = AsyncMock()
+
+    with (
+        patch.object(acp_routes, "get_database", return_value=temp_db),
+        patch.object(acp_routes, "get_acp_manager", return_value=manager),
+    ):
+        response = await acp_routes.adopt_acp_session(
+            _Request(
+                {"agent_id": "claude-code", "session_id": "ext-1", "chat_id": target}
+            )
+        )
+
+    assert response.status_code == 409
+    body = _body(response)
+    assert body["code"] == "session_in_use"
+    assert body["chat_id"] == owner
+    assert body["title"] == "Owner"
+    manager.resume.assert_not_awaited()
+    assert temp_db.get_chat(target).config.get("acp_session_id") is None

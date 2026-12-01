@@ -4,9 +4,21 @@
   z-index: 1;
   pointer-events: none;
   /* Larger than the container so rings aren't clipped by the WebGL viewport */
-  width: 160%;
-  height: 160%;
+  width: 175%;
+  height: 175%;
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%);
+  -webkit-mask-image: radial-gradient(
+    circle at 50% 50%,
+    #000 0%,
+    #000 60%,
+    transparent 96%
+  );
+  mask-image: radial-gradient(
+    circle at 50% 50%,
+    #000 0%,
+    #000 60%,
+    transparent 96%
+  );
 }

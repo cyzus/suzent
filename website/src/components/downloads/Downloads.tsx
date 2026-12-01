@@ -5,8 +5,7 @@ import Link from "next/link";
 import { SiteNav } from "../site-nav";
 import { useLocale, localePath } from "../locale";
 import {
-  GITHUB_LATEST,
-  MIRROR_RELEASES,
+  GITHUB_RELEASES_PAGE,
   useDownloadSource,
 } from "../../lib/download-source";
 import downloads from "../../../content/downloads.json";
@@ -17,67 +16,73 @@ const COPY = {
     title: "One agent. Every device.",
     eyebrow: "DOWNLOAD SUZENT",
     intro:
-      "Choose your platform. Official stores, standalone installers, and beta releases—all in one place.",
+      "Choose your platform. Official stores, standalone desktop packages, and beta releases—all in one place.",
     stable: "Stable release",
     recommended: "Recommended",
-    standalone: "Standalone installer",
+    standalone: "Desktop package",
     ios: "Get the stable app, or try upcoming features in the TestFlight beta.",
-    windows: "Install from Microsoft Store, or use the standalone installer.",
-    mac: "Download the universal desktop installer for Apple Silicon and Intel Macs.",
-    linux: "Download the desktop installer for x86_64 Linux.",
-    android: "Install directly using the Android APK.",
+    windows: "Install from Microsoft Store, or download the standalone x64 installer.",
+    mac: "Download the desktop app for Apple Silicon (M1+) Macs. Using an Intel Mac? Install from source via the terminal below.",
+    linux: "Download the desktop app for x86_64 Linux as a portable AppImage or a Debian/Ubuntu .deb package.",
+    android: "Get the app on Google Play, or install the APK directly.",
     appStore: "Download on the App Store",
     beta: "Join TestFlight · Beta",
     store: "Get from Microsoft Store",
-    windowsInstaller: "Download Windows installer · x86_64",
-    macInstaller: "Download macOS installer · Universal (.dmg)",
-    linuxInstaller: "Download Linux installer · x86_64",
+    windowsInstaller: "Download Windows installer · x64 (.exe)",
+    macInstaller: "Download for macOS · Apple Silicon (M1+) (.dmg)",
+    linuxAppImage: "Download Linux AppImage · x86_64 (.AppImage)",
+    linuxDeb: "Download Linux .deb · x86_64 (.deb)",
+    googlePlay: "Get it on Google Play",
     apk: "Download Android APK",
-    terminal: "Prefer the terminal?",
+    terminal: "Terminal, source & all releases",
     terminalBody:
-      "The homepage includes installation commands for macOS, Linux, and Windows.",
+      "Install from the command line on macOS, Linux, and Windows—including Intel Macs, ARM Linux, servers, and developer checkouts—or browse all releases on GitHub.",
     terminalLink: "Command-line installation",
     guide: "Read the setup guide",
+    allReleases: "All releases on GitHub",
   },
   "zh-Hans": {
     title: "一个智能体，随你到每台设备。",
     eyebrow: "下载 SUZENT",
-    intro: "选择你的平台。官方商店、独立安装包和测试版，都在这里。",
+    intro: "选择你的平台。官方商店、独立桌面安装包和测试版，都在这里。",
     stable: "正式版",
     recommended: "推荐",
-    standalone: "独立安装包",
+    standalone: "桌面安装包",
     ios: "下载正式版，或通过 TestFlight 测试版体验新功能。",
-    windows: "通过 Microsoft Store 安装，也可以使用独立安装包。",
-    mac: "下载同时支持 Apple Silicon 与 Intel 芯片的 macOS 通用安装程序。",
-    linux: "下载适用于 x86_64 Linux 的桌面安装程序。",
-    android: "通过 APK 直接安装 Android 应用。",
+    windows: "通过 Microsoft Store 安装，也可以下载独立 x64 安装包。",
+    mac: "下载适用于 Apple Silicon (M1+) Mac 的桌面应用。Intel Mac 请通过下方终端命令从源码安装。",
+    linux: "下载适用于 x86_64 Linux 的桌面应用，提供便携版 AppImage 与 Debian/Ubuntu 的 .deb 安装包。",
+    android: "从 Google Play 安装，或直接下载 APK。",
     appStore: "从 App Store 下载",
     beta: "加入 TestFlight · 测试版",
     store: "从 Microsoft Store 获取",
-    windowsInstaller: "下载 Windows 安装包 · x86_64",
-    macInstaller: "下载 macOS 安装包 · Universal (.dmg)",
-    linuxInstaller: "下载 Linux 安装包 · x86_64",
+    windowsInstaller: "下载 Windows 安装包 · x64 (.exe)",
+    macInstaller: "下载 macOS 安装包 · Apple Silicon (M1+) (.dmg)",
+    linuxAppImage: "下载 Linux AppImage · x86_64 (.AppImage)",
+    linuxDeb: "下载 Linux .deb 安装包 · x86_64 (.deb)",
+    googlePlay: "从 Google Play 下载",
     apk: "下载 Android APK",
-    terminal: "习惯使用终端？",
-    terminalBody: "首页保留了 macOS、Linux 和 Windows 的命令行安装方式。",
+    terminal: "终端、源码安装与历史版本",
+    terminalBody:
+      "在 macOS、Linux 和 Windows 上通过命令行安装（包括 Intel Mac、ARM Linux、无桌面服务器和源码开发），或在 GitHub 查看全部发布版本。",
     terminalLink: "命令行安装",
     guide: "阅读安装指南",
+    allReleases: "查看 GitHub 全部版本",
   },
 };
 
 export default function Downloads(): ReactNode {
   const locale = useLocale();
   const copy = COPY[locale];
-  const { mirrorTag } = useDownloadSource();
-  const base = mirrorTag ? `${MIRROR_RELEASES}/${mirrorTag}` : GITHUB_LATEST;
+  const { desktopRelease } = useDownloadSource();
   const platforms = [
     {
       title: "iOS / iPadOS",
       tag: copy.stable,
       description: copy.ios,
       links: [
-        { label: copy.appStore, href: downloads.appStore },
-        { label: copy.beta, href: downloads.testflight },
+        { key: "ios-store", label: copy.appStore, href: downloads.appStore },
+        { key: "ios-beta", label: copy.beta, href: downloads.testflight },
       ],
     },
     {
@@ -85,10 +90,11 @@ export default function Downloads(): ReactNode {
       tag: copy.recommended,
       description: copy.windows,
       links: [
-        { label: copy.store, href: downloads.microsoftStore },
+        { key: "win-store", label: copy.store, href: downloads.microsoftStore },
         {
+          key: "win-setup",
           label: copy.windowsInstaller,
-          href: `${base}/suzent-installer-windows-x86_64.exe`,
+          href: desktopRelease.urls.windows,
         },
       ],
     },
@@ -98,8 +104,9 @@ export default function Downloads(): ReactNode {
       description: copy.mac,
       links: [
         {
+          key: "mac-arm64",
           label: copy.macInstaller,
-          href: `${base}/suzent-installer-macos.dmg`,
+          href: desktopRelease.urls.macos,
         },
       ],
     },
@@ -109,16 +116,25 @@ export default function Downloads(): ReactNode {
       description: copy.linux,
       links: [
         {
-          label: copy.linuxInstaller,
-          href: `${base}/suzent-installer-linux-x86_64`,
+          key: "linux-appimage",
+          label: copy.linuxAppImage,
+          href: desktopRelease.urls["linux-appimage"],
+        },
+        {
+          key: "linux-deb",
+          label: copy.linuxDeb,
+          href: desktopRelease.urls["linux-deb"],
         },
       ],
     },
     {
       title: "Android",
-      tag: "APK",
+      tag: copy.stable,
       description: copy.android,
-      links: [{ label: copy.apk, href: "/download/android/" }],
+      links: [
+        { key: "android-play", label: copy.googlePlay, href: downloads.googlePlay },
+        { key: "android-apk", label: copy.apk, href: "/download/android/" },
+      ],
     },
   ];
   return (
@@ -141,7 +157,7 @@ export default function Downloads(): ReactNode {
               <div className={styles.actions}>
                 {platform.links.map((link, index) => (
                   <a
-                    key={link.href}
+                    key={link.key}
                     href={link.href}
                     className={index === 0 ? styles.primary : styles.secondary}
                   >
@@ -168,6 +184,10 @@ export default function Downloads(): ReactNode {
               >
                 {copy.guide} ↗
               </Link>
+              <a className={styles.secondary} href={GITHUB_RELEASES_PAGE}>
+                {copy.allReleases}
+                <span aria-hidden="true"> ↗</span>
+              </a>
             </div>
           </section>
         </div>

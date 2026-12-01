@@ -39,6 +39,7 @@ import { SocialTab } from './SocialTab';
 import { DevicesTab } from './DevicesTab';
 import { MeshTab } from './MeshTab';
 import { UsageTab } from './UsageTab';
+import { OpsTab } from '../../shells/OpsTab';
 import { SecurityTab } from './SecurityTab';
 import { BackgroundServiceTab } from './BackgroundServiceTab';
 import { BrowserTab } from './BrowserTab';
@@ -77,10 +78,10 @@ interface SettingsModalProps {
   navigationHost?: HTMLElement | null;
   showInlineNavigation?: boolean;
   /**
-   * Show this category, and nothing else -- no dialog, no category list.
+   * Show this category, chosen from outside.
    *
-   * The web console gives every category a route and owns the frame and
-   * navigation. Desktop settings render navigation into the global sidebar.
+   * A browser gives every category an address, so the route decides what is
+   * shown and a category change navigates. The desktop keeps it in state here.
    */
   category?: CategoryType;
   /** Where a panel's own cross-links go, in controlled mode. */
@@ -145,7 +146,6 @@ export function SettingsModal({
   } | null>(null);
   const [useCustomTools, setUseCustomTools] = useState(false);
   const [useCustomMcp, setUseCustomMcp] = useState(false);
-  const [memoryEnabled, setMemoryEnabled] = useState(false);
   const [codeMode, setCodeMode] = useState(false);
   const [sandboxEnabled, setSandboxEnabled] = useState(false);
 
@@ -271,7 +271,6 @@ export function SettingsModal({
       })
       .catch(() => setMcpServers(null));
 
-    setMemoryEnabled(!!backendConfig?.userPreferences?.memory_enabled);
     setCodeMode(!!backendConfig?.userPreferences?.code_mode);
     setSandboxEnabled(
       !!(backendConfig?.userPreferences?.sandbox_enabled ?? backendConfig?.sandboxEnabled)
@@ -357,17 +356,6 @@ export function SettingsModal({
     } catch (error) {
       console.error('Failed to save code mode setting', error);
       setCodeMode(!enabled);
-    }
-  }
-
-  async function handleMemoryEnabledChange(enabled: boolean): Promise<void> {
-    setMemoryEnabled(enabled);
-    try {
-      await saveUserPreferences({ memory_enabled: enabled });
-      await refreshBackendConfig();
-    } catch (error) {
-      console.error('Failed to save memory setting', error);
-      setMemoryEnabled(!enabled);
     }
   }
 
@@ -606,17 +594,7 @@ export function SettingsModal({
         </SettingsPage>
       )}
 
-      {activeCategory === 'memory' && (
-        <MemoryTab
-          memoryEnabled={memoryEnabled}
-          onMemoryEnabledChange={handleMemoryEnabledChange}
-          embeddingModel={roleModels.embedding?.[0]}
-          extractionModel={
-            roleModels.memory_extraction?.[0] || roleModels.cheap?.[0] || roleModels.primary?.[0]
-          }
-          onOpenModelRoles={() => selectCategory('roles')}
-        />
-      )}
+      {activeCategory === 'memory' && <MemoryTab />}
 
       {activeCategory === 'security' && (
         <SecurityTab
@@ -665,6 +643,8 @@ export function SettingsModal({
 
       {activeCategory === 'usage' && <UsageTab />}
 
+      {activeCategory === 'ops' && <OpsTab />}
+
       {activeCategory === 'appearance' && <AppearanceTab />}
 
       {activeCategory === 'notifications' && <NotificationsTab />}
@@ -672,10 +652,6 @@ export function SettingsModal({
       {activeCategory === 'about' && <AboutTab />}
     </>
   );
-
-  // The console supplies the page frame and the navigation, so the panel is
-  // the whole contribution.
-  if (controlled) return panel;
 
   const body = (
     <>
@@ -691,7 +667,7 @@ export function SettingsModal({
         )}
 
       {/* Content Area */}
-      <div className="min-w-0 min-h-0 flex-1 overflow-hidden bg-dot-pattern flex flex-col">
+      <div className="min-w-0 min-h-0 flex-1 overflow-hidden bg-white dark:bg-zinc-900 flex flex-col">
         {showInlineNavigation && (
           <SettingsMobileNavigation
             embedded
@@ -700,8 +676,8 @@ export function SettingsModal({
             onClose={handleClose}
           />
         )}
-        <div className="settings-content flex-1 overflow-y-auto p-3 scrollbar-thin sm:p-5 lg:p-6">
-          <div className={`${activeCategory === 'usage' ? 'max-w-6xl' : 'max-w-5xl'} mx-auto`}>
+        <div className="settings-content flex-1 overflow-y-auto p-4 scrollbar-thin sm:p-6 lg:px-8 lg:py-6">
+          <div className={`${activeCategory === 'usage' ? 'max-w-5xl' : 'max-w-3xl'} mx-auto`}>
             {panel}
           </div>
         </div>

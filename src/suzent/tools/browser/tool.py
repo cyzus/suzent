@@ -1,6 +1,7 @@
 import asyncio
 import sys
 from collections.abc import Awaitable, Callable, Coroutine
+from urllib.parse import urlsplit
 from typing import Annotated, Any, Literal, TypeVar
 from playwright.async_api import (
     async_playwright,
@@ -21,6 +22,7 @@ from suzent.tools.browser.config import (
     normalize_browser_url,
 )
 from suzent.tools.browser.connection import discover_browser_endpoint
+from suzent.tools.browser.detection import available_browsers
 from suzent.tools.browser.snapshot import (
     SNAPSHOT_SCRIPT,
     ELEMENT_STATE_SCRIPT,
@@ -28,14 +30,52 @@ from suzent.tools.browser.snapshot import (
     format_snapshot_element,
 )
 from suzent.tools.browser.preview import PreviewFrames
-from suzent.tools.base import Tool, ToolGroup, ToolErrorCode, ToolResult
+from suzent.tools.browser.script import (
+    SCRIPT_TIMEOUT_MS,
+    script_error,
+    script_expression,
+    script_result,
+    script_stopped,
+)
+from suzent.tools.base import RememberAs, Tool, ToolGroup, ToolErrorCode, ToolResult
 from suzent.logger import get_logger
-from pydantic_ai import RunContext
+from pydantic_ai import ApprovalRequired, RunContext
 
 from suzent.core.agent_deps import AgentDeps
 
 logger = get_logger(__name__)
 T = TypeVar("T")
+
+
+CHROMIUM_INSTALL_TIMEOUT = 600
+
+
+async def install_chromium() -> None:
+    """Download Playwright's Chromium, through the China mirrors when enabled."""
+    from suzent.network_region import mirror_env
+
+    logger.info("Downloading Chromium for the browser tool")
+    process = await asyncio.create_subprocess_exec(
+        sys.executable,
+        "-m",
+        "playwright",
+        "install",
+        "chromium",
+        stdout=asyncio.subprocess.DEVNULL,
+        stderr=asyncio.subprocess.DEVNULL,
+        env=mirror_env(),
+    )
+    try:
+        code = await asyncio.wait_for(process.wait(), timeout=CHROMIUM_INSTALL_TIMEOUT)
+    except BaseException:
+        if process.returncode is None:
+            process.kill()
+        await process.wait()
+        raise
+    if code != 0:
+        raise RuntimeError(
+            "Chromium download failed. Install Chrome or Edge, or check the network and retry."
+        ) from None
 
 
 class BrowserSessionManager:
@@ -131,36 +171,7 @@ class BrowserSessionManager:
                 self.settings = desired
                 try:
                     self._playwright = await async_playwright().start()
-                    try:
-                        await self._launch_context(headless)
-                    except Exception as exc:
-                        if (
-                            self.settings.channel != "chromium"
-                            or "executable doesn't exist" not in str(exc).lower()
-                        ):
-                            raise
-                        logger.info("Installing missing Chromium browser")
-                        process = await asyncio.create_subprocess_exec(
-                            sys.executable,
-                            "-m",
-                            "playwright",
-                            "install",
-                            "chromium",
-                            stdout=asyncio.subprocess.DEVNULL,
-                            stderr=asyncio.subprocess.DEVNULL,
-                        )
-                        try:
-                            code = await asyncio.wait_for(process.wait(), timeout=120)
-                        except BaseException:
-                            if process.returncode is None:
-                                process.kill()
-                            await process.wait()
-                            raise
-                        if code != 0:
-                            raise RuntimeError(
-                                "Chromium installation failed. Run uv run playwright install chromium."
-                            ) from None
-                        await self._launch_context(headless)
+                    await self._launch_with_fallback(headless)
                     self._context.set_default_timeout(5000)
                     self._context.set_default_navigation_timeout(15000)
                     self._page = (
@@ -182,7 +193,34 @@ class BrowserSessionManager:
 
         return await self._run_on_main_loop(_launch())
 
-    async def _launch_context(self, headless: bool | None) -> None:
+    async def _launch_with_fallback(self, headless: bool | None) -> None:
+        """Launch, preferring an installed Chrome or Edge over a Chromium download."""
+        try:
+            await self._launch_context(headless)
+            return
+        except Exception as exc:
+            if (
+                self.settings.channel != "chromium"
+                or self.settings.connection_mode == "existing"
+                or "executable doesn't exist" not in str(exc).lower()
+            ):
+                raise
+        installed = await asyncio.to_thread(available_browsers)
+        for channel in ("chrome", "msedge"):
+            if not installed[channel]:
+                continue
+            try:
+                await self._launch_context(headless, channel=channel)
+                logger.info(f"Chromium is not downloaded; using installed {channel}")
+                return
+            except PlaywrightError as exc:
+                logger.warning(f"Could not launch installed {channel}: {exc}")
+        await install_chromium()
+        await self._launch_context(headless)
+
+    async def _launch_context(
+        self, headless: bool | None, channel: str | None = None
+    ) -> None:
         if self.settings.connection_mode == "existing":
             endpoint = await asyncio.to_thread(
                 discover_browser_endpoint, self.settings.channel
@@ -202,9 +240,8 @@ class BrowserSessionManager:
             return
         options = {
             "headless": self.settings.headless if headless is None else headless,
-            "channel": None
-            if self.settings.channel == "chromium"
-            else self.settings.channel,
+            "channel": channel
+            or (None if self.settings.channel == "chromium" else self.settings.channel),
             "timeout": 30000,
         }
         if self.settings.persistent:
@@ -222,17 +259,19 @@ class BrowserSessionManager:
                 viewport={"width": 1280, "height": 800}
             )
 
+    def _register_tabs(self) -> None:
+        """Give every open page a stable id, and forget closed ones."""
+        pages = self._context.pages
+        self._tabs = {key: page for key, page in self._tabs.items() if page in pages}
+        for page in pages:
+            if page not in self._tabs.values():
+                self._next_tab_id += 1
+                self._tabs[f"tab-{self._next_tab_id}"] = page
+
     async def tabs(self) -> ToolResult:
         async def _list() -> ToolResult:
             async with self._action_lock:
-                pages = self._context.pages
-                self._tabs = {
-                    key: page for key, page in self._tabs.items() if page in pages
-                }
-                for page in pages:
-                    if page not in self._tabs.values():
-                        self._next_tab_id += 1
-                        self._tabs[f"tab-{self._next_tab_id}"] = page
+                self._register_tabs()
                 items = [
                     {
                         "id": key,
@@ -281,6 +320,62 @@ class BrowserSessionManager:
                 )
 
         return await self._run_on_main_loop(_select())
+
+    async def new_tab(self, url: str) -> ToolResult:
+        async def _open() -> str:
+            async with self._action_lock:
+                self._register_tabs()
+                page = await self._context.new_page()
+                self._register_tabs()
+                tab_id = next(key for key, other in self._tabs.items() if other == page)
+                if url != "about:blank":
+                    await page.goto(url, wait_until="domcontentloaded", timeout=15000)
+                return tab_id
+
+        tab_id = await self._run_on_main_loop(_open())
+        selected = await self.select_tab(tab_id)
+        if not selected.success:
+            return selected
+        return ToolResult.success_result(f"new_tab opened {tab_id}.")
+
+    async def close_tab(self, tab_id: str) -> ToolResult:
+        async def _next() -> str | ToolResult:
+            async with self._action_lock:
+                page = self._tabs.get(tab_id)
+                if page is None or page.is_closed():
+                    return ToolResult.error_result(
+                        ToolErrorCode.INVALID_ARGUMENT,
+                        "Tab expired or unknown. Call tabs again.",
+                    )
+                others = [
+                    key
+                    for key, other in self._tabs.items()
+                    if key != tab_id and not other.is_closed()
+                ]
+                if not others:
+                    return ToolResult.error_result(
+                        ToolErrorCode.INVALID_ARGUMENT,
+                        "This is the only tab. Open another page in it instead.",
+                    )
+                return others[-1] if page == self._page else ""
+
+        next_tab = await self._run_on_main_loop(_next())
+        if isinstance(next_tab, ToolResult):
+            return next_tab
+        # Move off the tab first, so nothing is left attached to a closed page.
+        if next_tab:
+            selected = await self.select_tab(next_tab)
+            if not selected.success:
+                return selected
+
+        async def _close() -> None:
+            async with self._action_lock:
+                page = self._tabs.pop(tab_id, None)
+                if page is not None and not page.is_closed():
+                    await page.close()
+
+        await self._run_on_main_loop(_close())
+        return ToolResult.success_result("close_tab completed.")
 
     def _on_navigation(self, frame: Any) -> None:
         if self._page and frame == self._page.main_frame:
@@ -460,6 +555,39 @@ class BrowserSessionManager:
                             pass
 
         return await self._run_on_main_loop(_snap())
+
+    async def run_script(self, site: str, code: str) -> ToolResult:
+        async def _evaluate() -> dict[str, Any]:
+            async with self._action_lock:
+                self._snapshot_generation += 1
+                # The same DevTools call as the bridges, so a top-level throw
+                # ends the script on every backend alike.
+                devtools = await self._page.context.new_cdp_session(self._page)
+                try:
+                    return await devtools.send(
+                        "Runtime.evaluate",
+                        {
+                            "expression": script_expression(site, code),
+                            "awaitPromise": True,
+                            "returnByValue": True,
+                            "userGesture": True,
+                            "timeout": SCRIPT_TIMEOUT_MS,
+                        },
+                    )
+                finally:
+                    await devtools.detach()
+
+        try:
+            result = await self._run_on_main_loop(_evaluate())
+        except PlaywrightError as exc:
+            return script_stopped(str(exc).splitlines()[0])
+        details = result.get("exceptionDetails")
+        if details:
+            exception = details.get("exception") or {}
+            return script_error(
+                site, str(exception.get("description") or details.get("text") or "")
+            )
+        return script_result(result["result"].get("value"))
 
     async def interact(
         self, action: str, ref: str, value: str | None = None
@@ -702,6 +830,41 @@ class BrowserSessionManager:
         logger.info("Browser Session Closed.")
 
 
+# Commands that can replace or rearrange the page. Typing, hovering and
+# scrolling leave the snapshot's refs valid, so they return a short receipt.
+OBSERVED_AFTER = frozenset(
+    {
+        "open",
+        "click",
+        "dblclick",
+        "press",
+        "back",
+        "forward",
+        "reload",
+        "refresh",
+        "click_coords",
+        "select_tab",
+        "new_tab",
+        "close_tab",
+        "run_js",
+    }
+)
+OBSERVE_DELAY = 0.3
+NOT_IN_BATCH = frozenset({"batch", "run_js", "snapshot"})
+VALUE_COMMANDS = frozenset({"fill", "type", "press"})
+
+
+def parse_batch_step(step: str) -> tuple[str, list[str]]:
+    """``"fill @g1e2 some text"`` becomes ``("fill", ["@g1e2", "some text"])``."""
+    command, _, rest = step.strip().partition(" ")
+    if command in NOT_IN_BATCH:
+        raise ValueError(f"batch steps cannot use {command}")
+    if command in VALUE_COMMANDS:
+        ref, _, value = rest.strip().partition(" ")
+        return command, [ref, value]
+    return command, rest.split()
+
+
 class BrowsingTool(Tool):
     name = "BrowsingTool"
     tool_name = "browser_action"
@@ -711,14 +874,120 @@ class BrowsingTool(Tool):
         super().__init__(**kwargs)
         self.session_mgr = BrowserSessionManager.get_instance()
 
+    # Only run_js asks first: it runs arbitrary code with the user's sign-in on
+    # that site, where every other command is one bounded, visible action.
+
+    @classmethod
+    def is_readonly_call(cls, args: dict[str, Any]) -> bool:
+        return args.get("command") != "run_js"
+
+    @classmethod
+    def invalid_call_reason(cls, args: dict[str, Any]) -> str | None:
+        if args.get("command") != "run_js":
+            return None
+        try:
+            BrowserCommand.model_validate(
+                {
+                    "command": "run_js",
+                    "arguments": args.get("arguments") or [],
+                    "site": args.get("site"),
+                }
+            )
+        except ValidationError as exc:
+            return "; ".join(e["msg"] for e in exc.errors(include_input=False))
+        return None
+
+    @classmethod
+    def remember_as(cls, args: dict[str, Any]) -> RememberAs:
+        site = str(args.get("site") or "")
+        if args.get("command") != "run_js" or not site:
+            return RememberAs(None)
+        return RememberAs(
+            {"command": "run_js", "site": site},
+            f"scripts on {urlsplit(site).netloc}",
+        )
+
     async def _execute(
-        self, command: str, arguments: list[str] | None = None
+        self,
+        command: str,
+        arguments: list[str] | None = None,
+        site: str | None = None,
+    ) -> ToolResult:
+        """Run *command*; after one that can change the page, observe it too.
+
+        Returning the new page with the action saves the agent a separate
+        snapshot call per step, as Playwright MCP and browser-use do.
+        """
+        if command == "batch":
+            return await self._batch(arguments)
+        result = await self._run(command, arguments, site)
+        if not result.success or command not in OBSERVED_AFTER:
+            return result
+        return await self._observed(result, command)
+
+    async def _observed(self, result: ToolResult, command: str) -> ToolResult:
+        # Let a click that starts a navigation commit before observing.
+        await asyncio.sleep(OBSERVE_DELAY)
+        observed = await self._run("snapshot", [])
+        head = (
+            result.message
+            if command in {"run_js", "batch", "new_tab"}
+            else f"{command} completed."
+        )
+        if not observed.success:
+            return ToolResult(
+                success=result.success,
+                message=f"{head} Call snapshot to observe the page.",
+                error_code=result.error_code,
+                metadata=result.metadata,
+            )
+        return ToolResult(
+            success=result.success,
+            message=f"{head}\nCurrent page:\n{observed.message}",
+            error_code=result.error_code,
+            metadata={**result.metadata, "snapshot": observed.metadata},
+        )
+
+    async def _batch(self, steps: list[str] | None) -> ToolResult:
+        """Run several actions in one call, stopping at the first that fails."""
+        try:
+            BrowserCommand.model_validate(
+                {"command": "batch", "arguments": steps or []}
+            )
+            parsed = [parse_batch_step(step) for step in steps or []]
+        except (ValidationError, ValueError) as exc:
+            message = (
+                "; ".join(e["msg"] for e in exc.errors(include_input=False))
+                if isinstance(exc, ValidationError)
+                else str(exc)
+            )
+            return ToolResult.error_result(ToolErrorCode.INVALID_ARGUMENT, message)
+        for index, (command, arguments) in enumerate(parsed, start=1):
+            result = await self._run(command, arguments)
+            if not result.success:
+                failed = ToolResult.error_result(
+                    result.error_code or ToolErrorCode.EXECUTION_FAILED,
+                    f"Step {index} ({command}) failed: {result.message} "
+                    f"Steps before it completed.",
+                )
+                return await self._observed(failed, "batch")
+        done = ToolResult.success_result(
+            f"batch completed {len(parsed)} steps.", metadata={"command": "batch"}
+        )
+        return await self._observed(done, "batch")
+
+    async def _run(
+        self,
+        command: str,
+        arguments: list[str] | None = None,
+        site: str | None = None,
     ) -> ToolResult:
         try:
             request = BrowserCommand.model_validate(
                 {
                     "command": command,
                     "arguments": arguments if arguments is not None else [],
+                    "site": site,
                 }
             )
         except ValidationError as exc:
@@ -732,22 +1001,29 @@ class BrowsingTool(Tool):
                 isinstance(self.session_mgr, BrowserSessionManager)
                 and self.session_mgr._reload_settings
             ):
+                from suzent.tools.browser.desktop import (
+                    desktop_session,
+                    effective_mode,
+                )
                 from suzent.tools.browser.extension.session import session as extension
 
-                async def extension_action() -> ToolResult | None:
+                async def bridge_action() -> ToolResult | None:
                     async with self.session_mgr._action_lock:
                         settings = await asyncio.to_thread(BrowserSettings.load)
-                        if settings.connection_mode == "extension":
+                        mode = effective_mode(settings.connection_mode)
+                        chosen = {"extension": extension, "desktop": desktop_session}
+                        for name, bridged in chosen.items():
+                            if name != mode and bridged.selected:
+                                await bridged.close()
+                        if mode in chosen:
                             if self.session_mgr._playwright:
                                 await self.session_mgr.close_session()
-                            return await extension.execute(
+                            return await chosen[mode].execute(
                                 request, interactive_only=arguments == ["-i"]
                             )
-                        if extension.selected:
-                            await extension.close()
                     return None
 
-                result = await self.session_mgr._run_on_main_loop(extension_action())
+                result = await self.session_mgr._run_on_main_loop(bridge_action())
                 if result is not None:
                     return result
             replaced = await self.session_mgr.ensure_session()
@@ -756,6 +1032,7 @@ class BrowsingTool(Tool):
                 "snapshot",
                 "tabs",
                 "select_tab",
+                "new_tab",
             }:
                 return ToolResult.error_result(
                     ToolErrorCode.INVALID_ARGUMENT,
@@ -766,6 +1043,12 @@ class BrowsingTool(Tool):
                     return await self.session_mgr.tabs()
                 case "select_tab":
                     return await self.session_mgr.select_tab(args[0])
+                case "new_tab":
+                    return await self.session_mgr.new_tab(args[0])
+                case "close_tab":
+                    return await self.session_mgr.close_tab(args[0])
+                case "run_js":
+                    return await self.session_mgr.run_script(str(request.site), args[0])
                 case "snapshot":
                     return await self.session_mgr.get_snapshot(
                         interactive_only=arguments == ["-i"],
@@ -789,7 +1072,7 @@ class BrowsingTool(Tool):
                 case "scroll":
                     await self.session_mgr.scroll(int(args[0]), int(args[1]))
             return ToolResult.success_result(
-                f"{command} completed. Call snapshot to observe the page.",
+                f"{command} completed.",
                 metadata={"command": command},
             )
         except ValueError as exc:
@@ -826,22 +1109,37 @@ class BrowsingTool(Tool):
                 "scroll",
                 "tabs",
                 "select_tab",
+                "new_tab",
+                "close_tab",
+                "batch",
+                "run_js",
             ],
             Field(description="Browser command to execute."),
         ],
         arguments: Annotated[
             list[str] | None,
             Field(
-                description="tabs: [] lists stable tab IDs ([controlled] marks the tab this tool acts on, [user-viewing] marks the tab the user is currently looking at); select_tab: [tab-id] switches tabs; open: [url] or []; snapshot: [] or [offset, limit<=100] or [-i]; click/dblclick/hover: [ref]; fill/type/press: [ref, value]; click_coords: [x, y]; scroll: [dx, dy] or []; back/forward/reload/refresh: []. Use exact @gNeN refs from the latest snapshot; selectors are not accepted.",
+                description="tabs: [] lists stable tab IDs ([controlled] marks the tab this tool acts on, [user-viewing] marks the tab the user is currently looking at); select_tab: [tab-id] switches tabs; new_tab: [url] or [] opens a page in a new tab; close_tab: [tab-id]; open: [url] or [] opens it in the current tab; snapshot: [] or [offset, limit<=100] or [-i]; click/dblclick/hover: [ref]; fill/type/press: [ref, value]; click_coords: [x, y]; scroll: [dx, dy] or []; back/forward/reload/refresh: []; batch: up to 20 steps written as '<command> <arguments>', e.g. ['fill @g1e2 Ada Lovelace', 'fill @g1e3 ada@example.com', 'click @g1e4']; run_js: [code], the body of an async function run in the page, which may await and returns a JSON value. Use exact @gNeN refs from the latest snapshot; selectors are not accepted.",
+            ),
+        ] = None,
+        site: Annotated[
+            str | None,
+            Field(
+                description="run_js only: the origin of the page the code runs on, e.g. https://example.com. The user approves code per site, and it is refused if the page is elsewhere.",
             ),
         ] = None,
     ) -> ToolResult:
         """Control a browser session to navigate and interact with web pages.
 
-        Optimal workflow: open <url>, then snapshot to get element refs, then click/fill using refs.
+        open, new_tab, close_tab, click, press, back/forward/reload, click_coords, select_tab, batch and run_js return the updated page with fresh element refs, so act on those directly; call snapshot only to page through more elements or after fill/type/hover/scroll.
+
+        Use batch for several known steps, such as filling a form. Use run_js only when the snapshot and actions cannot do the job, such as reading data from many elements at once: the user is asked before code runs on a site.
 
         Args:
-            command: The command to execute (open, snapshot, click, fill, scroll, back, forward, refresh, click_coords).
+            command: The command to execute (open, snapshot, click, fill, scroll, back, forward, refresh, click_coords, batch, run_js).
             arguments: Command-specific string arguments. Refs expire after navigation or another snapshot.
+            site: The page's origin, for run_js.
         """
-        return await self._execute(command, arguments)
+        if command == "run_js" and not ctx.tool_call_approved:
+            raise ApprovalRequired(metadata={"site": site})
+        return await self._execute(command, arguments, site)

@@ -58,7 +58,7 @@ import Foundation
         let permissions = ClientPermissions(chatIds: [], allChats: true, createChats: true, manageChats: true,
                                             send: true, stop: true, approveTools: true)
         return ClientSession(device: ClientDevice(deviceId: "offline-demo", displayName: "Suzent Demo", platform: "demo", permissions: permissions),
-                             clientProtocol: 1, streamProtocols: [1], pairingRepair: nil, attachments: 1, scheduledTasks: 1, chatOverview: 1, surfaces: 1, steer: 1)
+                             clientProtocol: 1, streamProtocols: [1], pairingRepair: nil, attachments: 1, scheduledTasks: 1, chatOverview: 1, surfaces: 1, steer: 1, toolDetail: 1)
     }
 
     public func projects() async throws -> [Project] { try decode([Project].self, strings["projects"]!) }
@@ -103,6 +103,13 @@ import Foundation
         let i = try index(id)
         records[i]["unreadCount"] = 0
         if var status = records[i]["regent"] as? [String: Any] { status["unread"] = 0; records[i]["regent"] = status; try save() }
+    }
+
+    public func toolDetail(_ chatID: String, toolCallID: String) async throws -> ToolDetail {
+        try await Task.sleep(for: .milliseconds(400))
+        guard let details = strings["toolDetails"] as? [String: [String: String]], let detail = details[toolCallID],
+              let args = detail["args"], let output = detail["output"] else { throw ClientError.invalidResponse }
+        return ToolDetail(args: args, output: output)
     }
 
     public func chat(_ id: String) async throws -> Chat {

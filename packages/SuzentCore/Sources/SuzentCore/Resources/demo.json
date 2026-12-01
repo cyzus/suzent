@@ -305,7 +305,7 @@
                       },
                       {
                         "type": "html",
-                        "html": "<style>body{margin:0;font:14px -apple-system,Roboto,sans-serif;color:#111;background:#fff}.room{padding:12px}.stage{background:#ffe666;border:2px solid #000;text-align:center;padding:6px;font-weight:700}.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:12px 0}.t{border:2px solid #000;height:36px;display:flex;align-items:center;justify-content:center}.mine{background:#0066ff;color:#fff;animation:pulse 1.6s ease-in-out infinite}@keyframes pulse{50%{transform:scale(1.06)}}button{width:100%;padding:10px;border:2px solid #000;background:#000;color:#fff;font-weight:700}</style><div class=room><div class=stage>Stage</div><div class=grid><div class=t>1</div><div class=\"t mine\">Your table</div><div class=t>3</div><div class=t>4</div><div class=t>5</div><div class=t>6</div><div class=t>7</div><div class=t>8</div></div><button onclick=\"parent.postMessage({type:'a2ui:action',action:'pick_table',context:{table:2}},'*')\">Pick this table</button></div>"
+                        "html": "<style>body{margin:0;font:14px -apple-system,Roboto,sans-serif;color:#111;background:transparent}*{box-sizing:border-box}.room{padding:0 3px 3px 0}.stage{background:#ffe666;color:#000;border:1.5px solid #111;text-align:center;padding:6px;font-weight:700}.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:12px 0}.t{border:1px solid rgba(0,0,0,.15);border-radius:4px;height:36px;display:flex;align-items:center;justify-content:center}.mine{background:#0066ff;border-color:#0066ff;color:#fff;animation:pulse 1.6s ease-in-out infinite}@keyframes pulse{50%{opacity:.75}}button{width:100%;height:44px;padding:0 16px;border:2px solid #111;border-radius:0;background:#0066ff;color:#fff;box-shadow:3px 3px 0 #111;font:600 15px -apple-system,Roboto,sans-serif}button:active{transform:translate(3px,3px);box-shadow:none}@media (prefers-color-scheme:dark){body{color:#eee}.t{border-color:rgba(255,255,255,.2)}button{border-color:#5f5e5a;box-shadow:3px 3px 0 #000}}</style><div class=room><div class=stage>Stage</div><div class=grid><div class=t>1</div><div class=\"t mine\">Your table</div><div class=t>3</div><div class=t>4</div><div class=t>5</div><div class=t>6</div><div class=t>7</div><div class=t>8</div></div><button onclick=\"parent.postMessage({type:'a2ui:action',action:'pick_table',context:{table:2}},'*')\">Pick this table</button></div>"
                       },
                       {
                         "type": "divider"
@@ -454,7 +454,8 @@
                 "toolCallId": "demo-read",
                 "state": "completed",
                 "args": "{\"command\": \"ls ~/Downloads\"}",
-                "output": "{\"success\": true, \"message\": \"61 files: 14 receipts, 23 screenshots, 6 installers, 18 other\"}"
+                "output": "{\"success\": true, \"message\": \"61 files: 14 receipts, 23 screenshots, 6 installers, 18 other\"}",
+                "truncated": true
               },
               {
                 "type": "tool",
@@ -463,6 +464,46 @@
                 "state": "completed",
                 "args": "{\"command\": \"mv ~/Downloads/*receipt*.pdf ~/Documents/Receipts/\"}",
                 "output": "{\"success\": true, \"message\": \"14 files moved\"}"
+              },
+              {
+                "type": "tool",
+                "toolName": "glob_search",
+                "toolCallId": "demo-shots",
+                "state": "completed",
+                "args": "{\"pattern\": \"~/Downloads/Screenshot*.png\"}",
+                "output": "{\"success\": true, \"message\": \"23 matches\"}"
+              },
+              {
+                "type": "tool",
+                "toolName": "run_command",
+                "toolCallId": "demo-shots-move",
+                "state": "completed",
+                "args": "{\"command\": \"mv ~/Downloads/Screenshot*.png ~/Pictures/Screenshots/\"}",
+                "output": "{\"success\": true, \"message\": \"23 files moved\"}"
+              },
+              {
+                "type": "tool",
+                "toolName": "run_command",
+                "toolCallId": "demo-installers",
+                "state": "completed",
+                "args": "{\"command\": \"mv ~/Downloads/*.dmg ~/.Trash/\"}",
+                "output": "{\"success\": true, \"message\": \"6 files moved to Trash\"}"
+              },
+              {
+                "type": "tool",
+                "toolName": "read_file",
+                "toolCallId": "demo-rules",
+                "state": "completed",
+                "args": "{\"path\": \"~/Documents/tidy-rules.md\"}",
+                "output": "{\"success\": true, \"message\": \"3 rules: receipts, screenshots, installers\"}"
+              },
+              {
+                "type": "tool",
+                "toolName": "run_command",
+                "toolCallId": "demo-verify",
+                "state": "completed",
+                "args": "{\"command\": \"ls ~/Downloads | wc -l\"}",
+                "output": "{\"success\": true, \"message\": \"18 files left\"}"
               },
               {
                 "type": "text",
@@ -546,6 +587,12 @@
             "tokens": 1700
           }
         ]
+      }
+    },
+    "toolDetails": {
+      "demo-read": {
+        "args": "{\"command\": \"ls ~/Downloads\"}",
+        "output": "{\"success\": true, \"files\": [\"receipt-2026-01-1.pdf\", \"receipt-2026-01-2.pdf\", \"receipt-2026-02-1.pdf\", \"receipt-2026-02-2.pdf\", \"receipt-2026-03-1.pdf\", \"receipt-2026-03-2.pdf\", \"receipt-2026-04-1.pdf\", \"receipt-2026-04-2.pdf\", \"receipt-2026-05-1.pdf\", \"receipt-2026-05-2.pdf\", \"receipt-2026-06-1.pdf\", \"receipt-2026-06-2.pdf\", \"receipt-2026-07-1.pdf\", \"receipt-2026-07-2.pdf\", \"Screenshot 2026-10-01 at 09.01.png\", \"Screenshot 2026-10-02 at 09.02.png\", \"Screenshot 2026-10-03 at 09.03.png\", \"Screenshot 2026-10-04 at 09.04.png\", \"Screenshot 2026-10-05 at 09.05.png\", \"Screenshot 2026-10-06 at 09.06.png\", \"Screenshot 2026-10-07 at 09.07.png\", \"Screenshot 2026-10-08 at 09.08.png\", \"Screenshot 2026-10-09 at 09.09.png\", \"Screenshot 2026-10-10 at 09.10.png\", \"Screenshot 2026-10-11 at 09.11.png\", \"Screenshot 2026-10-12 at 09.12.png\", \"Screenshot 2026-10-13 at 09.13.png\", \"Screenshot 2026-10-14 at 09.14.png\", \"Screenshot 2026-10-15 at 09.15.png\", \"Screenshot 2026-10-16 at 09.16.png\", \"Screenshot 2026-10-17 at 09.17.png\", \"Screenshot 2026-10-18 at 09.18.png\", \"Screenshot 2026-10-19 at 09.19.png\", \"Screenshot 2026-10-20 at 09.20.png\", \"Screenshot 2026-10-21 at 09.21.png\", \"Screenshot 2026-10-22 at 09.22.png\", \"Screenshot 2026-10-23 at 09.23.png\", \"Installer-Zoom.dmg\", \"Installer-Figma.dmg\", \"Installer-Slack.dmg\", \"Installer-Docker.dmg\", \"Installer-Notion.dmg\", \"Installer-Arc.dmg\", \"notes-1.txt\", \"notes-2.txt\", \"notes-3.txt\", \"notes-4.txt\", \"notes-5.txt\", \"notes-6.txt\", \"notes-7.txt\", \"notes-8.txt\", \"notes-9.txt\", \"notes-10.txt\", \"notes-11.txt\", \"notes-12.txt\", \"notes-13.txt\", \"notes-14.txt\", \"notes-15.txt\", \"notes-16.txt\", \"notes-17.txt\", \"notes-18.txt\"]}"
       }
     }
   },
@@ -855,7 +902,7 @@
                       },
                       {
                         "type": "html",
-                        "html": "<style>body{margin:0;font:14px -apple-system,Roboto,sans-serif;color:#111;background:#fff}.room{padding:12px}.stage{background:#ffe666;border:2px solid #000;text-align:center;padding:6px;font-weight:700}.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:12px 0}.t{border:2px solid #000;height:36px;display:flex;align-items:center;justify-content:center}.mine{background:#0066ff;color:#fff;animation:pulse 1.6s ease-in-out infinite}@keyframes pulse{50%{transform:scale(1.06)}}button{width:100%;padding:10px;border:2px solid #000;background:#000;color:#fff;font-weight:700}</style><div class=room><div class=stage>舞台</div><div class=grid><div class=t>1</div><div class=\"t mine\">你的座位</div><div class=t>3</div><div class=t>4</div><div class=t>5</div><div class=t>6</div><div class=t>7</div><div class=t>8</div></div><button onclick=\"parent.postMessage({type:'a2ui:action',action:'pick_table',context:{table:2}},'*')\">选这张桌子</button></div>"
+                        "html": "<style>body{margin:0;font:14px -apple-system,Roboto,sans-serif;color:#111;background:transparent}*{box-sizing:border-box}.room{padding:0 3px 3px 0}.stage{background:#ffe666;color:#000;border:1.5px solid #111;text-align:center;padding:6px;font-weight:700}.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:12px 0}.t{border:1px solid rgba(0,0,0,.15);border-radius:4px;height:36px;display:flex;align-items:center;justify-content:center}.mine{background:#0066ff;border-color:#0066ff;color:#fff;animation:pulse 1.6s ease-in-out infinite}@keyframes pulse{50%{opacity:.75}}button{width:100%;height:44px;padding:0 16px;border:2px solid #111;border-radius:0;background:#0066ff;color:#fff;box-shadow:3px 3px 0 #111;font:600 15px -apple-system,Roboto,sans-serif}button:active{transform:translate(3px,3px);box-shadow:none}@media (prefers-color-scheme:dark){body{color:#eee}.t{border-color:rgba(255,255,255,.2)}button{border-color:#5f5e5a;box-shadow:3px 3px 0 #000}}</style><div class=room><div class=stage>舞台</div><div class=grid><div class=t>1</div><div class=\"t mine\">你的座位</div><div class=t>3</div><div class=t>4</div><div class=t>5</div><div class=t>6</div><div class=t>7</div><div class=t>8</div></div><button onclick=\"parent.postMessage({type:'a2ui:action',action:'pick_table',context:{table:2}},'*')\">选这张桌子</button></div>"
                       },
                       {
                         "type": "divider"
@@ -1004,7 +1051,8 @@
                 "toolCallId": "demo-read",
                 "state": "completed",
                 "args": "{\"command\": \"ls ~/Downloads\"}",
-                "output": "{\"success\": true, \"message\": \"61 个文件：14 张收据、23 张截图、6 个安装包、18 个其他\"}"
+                "output": "{\"success\": true, \"message\": \"61 个文件：14 张收据、23 张截图、6 个安装包、18 个其他\"}",
+                "truncated": true
               },
               {
                 "type": "tool",
@@ -1013,6 +1061,46 @@
                 "state": "completed",
                 "args": "{\"command\": \"mv ~/Downloads/*receipt*.pdf ~/Documents/Receipts/\"}",
                 "output": "{\"success\": true, \"message\": \"14 files moved\"}"
+              },
+              {
+                "type": "tool",
+                "toolName": "glob_search",
+                "toolCallId": "demo-shots",
+                "state": "completed",
+                "args": "{\"pattern\": \"~/Downloads/Screenshot*.png\"}",
+                "output": "{\"success\": true, \"message\": \"找到 23 个\"}"
+              },
+              {
+                "type": "tool",
+                "toolName": "run_command",
+                "toolCallId": "demo-shots-move",
+                "state": "completed",
+                "args": "{\"command\": \"mv ~/Downloads/Screenshot*.png ~/Pictures/Screenshots/\"}",
+                "output": "{\"success\": true, \"message\": \"已移动 23 个文件\"}"
+              },
+              {
+                "type": "tool",
+                "toolName": "run_command",
+                "toolCallId": "demo-installers",
+                "state": "completed",
+                "args": "{\"command\": \"mv ~/Downloads/*.dmg ~/.Trash/\"}",
+                "output": "{\"success\": true, \"message\": \"已把 6 个文件移到废纸篓\"}"
+              },
+              {
+                "type": "tool",
+                "toolName": "read_file",
+                "toolCallId": "demo-rules",
+                "state": "completed",
+                "args": "{\"path\": \"~/Documents/tidy-rules.md\"}",
+                "output": "{\"success\": true, \"message\": \"3 条规则：收据、截图、安装包\"}"
+              },
+              {
+                "type": "tool",
+                "toolName": "run_command",
+                "toolCallId": "demo-verify",
+                "state": "completed",
+                "args": "{\"command\": \"ls ~/Downloads | wc -l\"}",
+                "output": "{\"success\": true, \"message\": \"还剩 18 个文件\"}"
               },
               {
                 "type": "text",
@@ -1096,6 +1184,12 @@
             "tokens": 1700
           }
         ]
+      }
+    },
+    "toolDetails": {
+      "demo-read": {
+        "args": "{\"command\": \"ls ~/Downloads\"}",
+        "output": "{\"success\": true, \"files\": [\"receipt-2026-01-1.pdf\", \"receipt-2026-01-2.pdf\", \"receipt-2026-02-1.pdf\", \"receipt-2026-02-2.pdf\", \"receipt-2026-03-1.pdf\", \"receipt-2026-03-2.pdf\", \"receipt-2026-04-1.pdf\", \"receipt-2026-04-2.pdf\", \"receipt-2026-05-1.pdf\", \"receipt-2026-05-2.pdf\", \"receipt-2026-06-1.pdf\", \"receipt-2026-06-2.pdf\", \"receipt-2026-07-1.pdf\", \"receipt-2026-07-2.pdf\", \"Screenshot 2026-10-01 at 09.01.png\", \"Screenshot 2026-10-02 at 09.02.png\", \"Screenshot 2026-10-03 at 09.03.png\", \"Screenshot 2026-10-04 at 09.04.png\", \"Screenshot 2026-10-05 at 09.05.png\", \"Screenshot 2026-10-06 at 09.06.png\", \"Screenshot 2026-10-07 at 09.07.png\", \"Screenshot 2026-10-08 at 09.08.png\", \"Screenshot 2026-10-09 at 09.09.png\", \"Screenshot 2026-10-10 at 09.10.png\", \"Screenshot 2026-10-11 at 09.11.png\", \"Screenshot 2026-10-12 at 09.12.png\", \"Screenshot 2026-10-13 at 09.13.png\", \"Screenshot 2026-10-14 at 09.14.png\", \"Screenshot 2026-10-15 at 09.15.png\", \"Screenshot 2026-10-16 at 09.16.png\", \"Screenshot 2026-10-17 at 09.17.png\", \"Screenshot 2026-10-18 at 09.18.png\", \"Screenshot 2026-10-19 at 09.19.png\", \"Screenshot 2026-10-20 at 09.20.png\", \"Screenshot 2026-10-21 at 09.21.png\", \"Screenshot 2026-10-22 at 09.22.png\", \"Screenshot 2026-10-23 at 09.23.png\", \"Installer-Zoom.dmg\", \"Installer-Figma.dmg\", \"Installer-Slack.dmg\", \"Installer-Docker.dmg\", \"Installer-Notion.dmg\", \"Installer-Arc.dmg\", \"notes-1.txt\", \"notes-2.txt\", \"notes-3.txt\", \"notes-4.txt\", \"notes-5.txt\", \"notes-6.txt\", \"notes-7.txt\", \"notes-8.txt\", \"notes-9.txt\", \"notes-10.txt\", \"notes-11.txt\", \"notes-12.txt\", \"notes-13.txt\", \"notes-14.txt\", \"notes-15.txt\", \"notes-16.txt\", \"notes-17.txt\", \"notes-18.txt\"]}"
       }
     }
   }

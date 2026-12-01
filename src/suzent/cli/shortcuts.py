@@ -135,7 +135,10 @@ def _run(command: list[str]) -> subprocess.CompletedProcess | None:
         result = subprocess.run(
             command,
             capture_output=True,
-            text=True,
+            # The PowerShell scripts switch their output to UTF-8: the ANSI
+            # code page mangled redirected folders such as OneDrive\桌面.
+            encoding="utf-8",
+            errors="replace",
             timeout=_COMMAND_TIMEOUT,
             check=False,
         )
@@ -289,6 +292,7 @@ def _entry_owned(path: Path, binary: Path) -> bool:
         return _legacy_owned(path, binary)
     script = (
         "$ErrorActionPreference = 'Stop'; "
+        "[Console]::OutputEncoding = [Text.Encoding]::UTF8; "
         "$shell = New-Object -ComObject WScript.Shell; "
         f"$link = $shell.CreateShortcut('{_ps_quote(path)}'); "
         f"if ($link.TargetPath -eq '{_ps_quote(binary)}') "
@@ -371,6 +375,7 @@ def _apply_windows(
     )
     script = (
         "$ErrorActionPreference = 'Stop'; "
+        "[Console]::OutputEncoding = [Text.Encoding]::UTF8; "
         f"$ui = '{_ps_quote(binary)}'; "
         f"$workspace = '{_ps_quote(root)}'; "
         f"$requests = @({requests}); "
@@ -485,7 +490,7 @@ def _write_macos_bundle(
     """Build the wrapper .app that gives the bare release binary a name and icon."""
     launcher = f'#!/bin/sh\ncd {shlex.quote(str(root))}\nexec {shlex.quote(str(binary))} "$@"\n'
     plist = _macos_plist(_workspace_version(root))
-    icon = root / "src-tauri" / "icons" / "icon.icns"
+    icon = root / "apps" / "desktop" / "icons" / "icon.icns"
     icon_bytes = icon.read_bytes() if icon.exists() else None
 
     if not bundle.is_symlink() and _macos_bundle_matches(
@@ -700,8 +705,8 @@ def _linux_desktop_dir() -> Path:
 def _install_linux_icons(root: Path) -> str:
     """Install the app icon into the hicolor theme, falling back to the binary."""
     sources = {
-        "128x128": root / "src-tauri" / "icons" / "128x128.png",
-        "256x256": root / "src-tauri" / "icons" / "128x128@2x.png",
+        "128x128": root / "apps" / "desktop" / "icons" / "128x128.png",
+        "256x256": root / "apps" / "desktop" / "icons" / "128x128@2x.png",
     }
     hicolor = Path.home() / ".local" / "share" / "icons" / "hicolor"
     installed = False
@@ -718,7 +723,7 @@ def _install_linux_icons(root: Path) -> str:
         except OSError:
             continue
     if not installed:
-        return str(root / "src-tauri" / "icons" / "icon.png")
+        return str(root / "apps" / "desktop" / "icons" / "icon.png")
     if shutil.which("gtk-update-icon-cache"):
         _run(["gtk-update-icon-cache", "--quiet", "--ignore-theme-index", str(hicolor)])
     return _DESKTOP_ID

@@ -52,9 +52,11 @@ function parentHostPath(path: string): string | null {
   return /^[A-Za-z]:$/.test(parent) ? `${parent}\\` : parent;
 }
 
-const BUTTON_CLASS =
+const BUTTON_BASE_CLASS =
   'px-3 py-1.5 border-2 border-brutal-black bg-white text-xs font-bold uppercase ' +
-  'shadow-brutal-sm hover:bg-neutral-100 disabled:opacity-40';
+  'hover:bg-neutral-100 disabled:opacity-40';
+
+const BUTTON_CLASS = `${BUTTON_BASE_CLASS} shadow-brutal-sm`;
 
 function HostDirectoryPicker(props: {
   multiple: boolean;
@@ -168,7 +170,7 @@ function HostDirectoryPicker(props: {
         </div>
 
         <div className="flex justify-end gap-2 border-t-4 border-brutal-black px-4 py-3">
-          <button className={BUTTON_CLASS} onClick={() => props.onResolve(null)}>
+          <button className={BUTTON_BASE_CLASS} onClick={() => props.onResolve(null)}>
             {t('hostPicker.cancel')}
           </button>
           <button className={BUTTON_CLASS} onClick={confirm} disabled={loading}>
@@ -185,8 +187,8 @@ export async function pickHostDirectory(options: {
   multiple: boolean;
 }): Promise<string | string[] | null> {
   if (!isWeb()) {
-    const { open } = await import('@tauri-apps/plugin-dialog');
-    return open({ directory: true, multiple: options.multiple });
+    const { openDialog } = await import('./desktop');
+    return openDialog({ directory: true, multiple: options.multiple });
   }
 
   return new Promise((resolve) => {

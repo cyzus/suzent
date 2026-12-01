@@ -62,7 +62,14 @@ public struct Chat: Decodable, Identifiable, Sendable {
     public var regent: RegentStatus?
     /// Finished turns nobody has viewed yet; older desktops omit it.
     public var unreadCount: Int?
+    public var runtime: String?
+    public var acpAgentName: String?
+    /// The conversation this one was branched from, when this phone may open it.
+    public var forkedFromChatId: String?
+    public var forkedFromChatTitle: String?
     public var isRegent: Bool { platform == "focal" }
+    /// The external agent an ACP chat runs on; nil for Suzent's own runtime.
+    public var acpAgent: String? { runtime == "acp" ? acpAgentName.flatMap { $0.isEmpty ? nil : $0 } : nil }
 
     public init(id: String, title: String) {
         self.id = id
@@ -183,6 +190,13 @@ public struct ChatMessage: Decodable, Sendable, Equatable {
     public var runFinishedAt: String?
     public var runActiveSeconds: Double?
     public var lastActivityAt: String?
+    /// Who a prompt came from when someone other than the person typed it here (an ACP client, a chat app).
+    public var sender: String?
+    public var channel: String?
+    /// The background that client gave the agent with the prompt.
+    public var context: String?
+
+    private struct Origin: Decodable { let sender: String?; let channel: String?; let context: String? }
 
     public init(role: String, content: String, files: [FileAttachment] = [], parts: [MessagePart] = [], model: String? = nil) {
         self.role = role
@@ -195,7 +209,7 @@ public struct ChatMessage: Decodable, Sendable, Equatable {
         self.files = files
     }
 
-    enum CodingKeys: String, CodingKey { case role, content, parts, name, model, timestamp, files; case toolCallId = "tool_call_id"
+    enum CodingKeys: String, CodingKey { case role, content, parts, name, model, timestamp, files, metadata; case toolCallId = "tool_call_id"
         case runTimings = "run_timings", runID = "_streaming_run_id", runStartedAt = "run_started_at"
         case runFinishedAt = "run_finished_at", runActiveSeconds = "run_active_seconds", lastActivityAt = "turn_last_activity_at"
     }
@@ -215,6 +229,10 @@ public struct ChatMessage: Decodable, Sendable, Equatable {
         runFinishedAt = try values.decodeIfPresent(String.self, forKey: .runFinishedAt)
         runActiveSeconds = try values.decodeIfPresent(Double.self, forKey: .runActiveSeconds)
         lastActivityAt = try values.decodeIfPresent(String.self, forKey: .lastActivityAt)
+        let origin = try? values.decodeIfPresent(Origin.self, forKey: .metadata)
+        sender = origin?.sender.flatMap { $0.isEmpty ? nil : $0 }
+        channel = origin?.channel.flatMap { $0.isEmpty ? nil : $0 }
+        context = origin?.context.flatMap { $0.isEmpty ? nil : $0 }
     }
 }
 

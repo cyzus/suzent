@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import os
+import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -71,13 +73,57 @@ class ManagedSession:
     permission_mode: str = ""
     # Why session/load failed, when a resume fell back to a fresh session.
     load_error: str = ""
+    # Standard ACP SessionConfigOption list advertised by session/new or session/load.
+    config_options: list[dict[str, Any]] = field(default_factory=list)
+
+
+def _extract_config_options(result: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """Normalize ``configOptions`` (or legacy ``models``) from an ACP session response."""
+    if not isinstance(result, dict):
+        return []
+    raw = result.get("configOptions")
+    if isinstance(raw, list):
+        return [opt for opt in raw if isinstance(opt, dict) and opt.get("id")]
+    # Fallback: if an agent returns legacy `models` (`{currentModelId, availableModels}`),
+    # synthesize a standard `model` SessionConfigOption so the UI handles both uniformly.
+    models_state = result.get("models")
+    if isinstance(models_state, dict):
+        avail = models_state.get("availableModels")
+        if isinstance(avail, list) and avail:
+            choices = []
+            for m in avail:
+                if isinstance(m, dict) and m.get("modelId"):
+                    mid = str(m["modelId"])
+                    choices.append(
+                        {
+                            "value": mid,
+                            "name": str(m.get("name") or mid),
+                            "description": str(m.get("description") or ""),
+                        }
+                    )
+            if choices:
+                cur = str(models_state.get("currentModelId") or choices[0]["value"])
+                return [
+                    {
+                        "id": "model",
+                        "name": "Model",
+                        "category": "model",
+                        "type": "select",
+                        "currentValue": cur,
+                        "options": choices,
+                    }
+                ]
+    return []
 
 
 class ACPManager:
     def __init__(self, registry: ACPAgentRegistry | None = None):
         self.registry = registry or ACPAgentRegistry()
         self._sessions: dict[str, ManagedSession] = {}
-        self._lock = asyncio.Lock()
+        # Per chat, so one agent spawning or replaying a long session never
+        # holds up opening, creating or closing any other ACP chat.
+        self._chat_locks: dict[str, asyncio.Lock] = {}
+        self._shutting_down = False
         self._authenticated: dict[str, tuple[ACPClient, dict[str, Any]]] = {}
         from .authentication import ACPLogins
 
@@ -94,6 +140,233 @@ class ACPManager:
             for item in self._sessions.values()
         ]
 
+    async def list_agent_sessions(
+        self,
+        agent_id: str | None = None,
+        cwd: str | None = None,
+        *,
+        spawn_if_needed: bool = False,
+    ) -> list[dict[str, Any]]:
+        """Query standard ACP ``session/list`` across running (or on-demand) agents.
+
+        Returns normalized ``{session_id, agent_id, title, cwd, updated_at, mtime}``
+        records matching ``discover_local_agent_sessions``.
+        """
+        results: list[dict[str, Any]] = []
+        seen_agents: set[str] = set()
+        seen_session_ids: set[str] = set()
+
+        def _supports_list(caps: dict[str, Any]) -> bool:
+            if not isinstance(caps, dict):
+                return False
+            sess_caps = caps.get("sessionCapabilities")
+            if isinstance(sess_caps, dict) and "list" in sess_caps:
+                return bool(sess_caps.get("list") is not False)
+            return bool(caps.get("listSessions"))
+
+        def _normalize_entries(aid: str, raw_sessions: Any) -> None:
+            if not isinstance(raw_sessions, list):
+                return
+            for entry in raw_sessions:
+                if not isinstance(entry, dict):
+                    continue
+                sid = str(
+                    entry.get("sessionId") or entry.get("session_id") or ""
+                ).strip()
+                if not sid or sid in seen_session_ids:
+                    continue
+                title = str(entry.get("title") or "").strip() or f"Session {sid[:8]}"
+                entry_cwd = str(entry.get("cwd") or cwd or "").strip()
+                updated_at = str(
+                    entry.get("updatedAt") or entry.get("updated_at") or ""
+                ).strip()
+                seen_session_ids.add(sid)
+                results.append(
+                    {
+                        "session_id": sid,
+                        "agent_id": aid,
+                        "title": title,
+                        "cwd": entry_cwd,
+                        "updated_at": updated_at,
+                        "mtime": 0.0,
+                    }
+                )
+
+        # 1. Query any already-running sessions for matching agent_id
+        for managed in list(self._sessions.values()):
+            if agent_id and managed.agent_id != agent_id:
+                continue
+            if managed.agent_id in seen_agents:
+                continue
+            if not managed.client.is_running or not _supports_list(
+                managed.capabilities
+            ):
+                continue
+            seen_agents.add(managed.agent_id)
+            try:
+                resp = await managed.client.list_sessions(cwd=cwd or None)
+                _normalize_entries(managed.agent_id, resp.get("sessions"))
+            except Exception as exc:
+                logger.debug(
+                    f"ACP session/list failed on active {managed.agent_id}: {exc}"
+                )
+
+        # 2. If explicitly requested for a specific agent not currently running,
+        # spawn a short-lived handshake to check sessionCapabilities.list.
+        if (
+            spawn_if_needed
+            and agent_id
+            and agent_id not in seen_agents
+            and agent_id
+            not in ("claude-code", "claude-code-api", "claude-acp", "codex")
+        ):
+            try:
+                agent = self.registry.get(agent_id)
+            except KeyError:
+                agent = None
+            if agent and agent.available:
+                from .dialects import get_dialect
+
+                dialect = get_dialect(agent_id)
+                client = ACPClient(
+                    agent.command,
+                    cwd=agent.cwd or cwd or None,
+                    env=agent.env,
+                    env_to_strip=dialect.env_to_strip,
+                )
+                try:
+                    await client.start()
+                    init = await client.initialize()
+                    caps = (
+                        init.get("agentCapabilities")
+                        if isinstance(init.get("agentCapabilities"), dict)
+                        else {}
+                    )
+                    if _supports_list(caps):
+                        resp = await client.list_sessions(cwd=cwd or None)
+                        _normalize_entries(agent_id, resp.get("sessions"))
+                except Exception as exc:
+                    logger.debug(
+                        f"On-demand ACP session/list failed for {agent_id}: {exc}"
+                    )
+                finally:
+                    await client.close()
+
+        return results
+
+    async def _install_agent_adapter(self, agent: Any) -> dict[str, Any]:
+        from . import registry as registry_mod
+
+        if not shutil.which(agent.command[0]) and not (
+            agent.requires_executable and shutil.which(agent.requires_executable)
+        ):
+            raise ValueError(f"Executable {agent.display_command!r} was not found")
+
+        package = agent.adapter_package
+        if not package:
+            return {"status": "ready", "package": None}
+        specifier = getattr(agent, "adapter_specifier", None) or package
+        _, requested_version = registry_mod._npx_specifier(agent.command)
+        already_installed = (
+            registry_mod._npm_package_installed(package, requested_version)
+            if requested_version
+            else registry_mod._npm_package_installed(package)
+        )
+        if already_installed:
+            return {"status": "ready", "package": package}
+
+        npm = shutil.which("npm")
+        if not npm:
+            raise ValueError("npm is not installed on this host")
+
+        suzent_dir = Path(os.environ.get("SUZENT_DATA_DIR", "~/.suzent")).expanduser()
+        adapter_dir = suzent_dir / "acp_adapters"
+        adapter_dir.mkdir(parents=True, exist_ok=True)
+        pkg_json = adapter_dir / "package.json"
+        if not pkg_json.exists():
+            pkg_json.write_text(
+                '{"name":"suzent-acp-adapters","private":true}\n',
+                encoding="utf-8",
+            )
+
+        extra: dict[str, Any] = {}
+        if os.name == "nt":
+            extra["creationflags"] = 0x08000000  # CREATE_NO_WINDOW
+        else:
+            extra["start_new_session"] = True
+
+        proc = await asyncio.create_subprocess_exec(
+            npm,
+            "install",
+            "--no-audit",
+            "--no-fund",
+            "--prefer-online",
+            specifier,
+            cwd=str(adapter_dir),
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            **extra,
+        )
+
+        async def _terminate_installer() -> None:
+            if proc.returncode is not None:
+                return
+            import signal
+
+            if os.name != "nt":
+                try:
+                    os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+                except (ProcessLookupError, OSError):
+                    try:
+                        proc.kill()
+                    except ProcessLookupError:
+                        pass
+            else:
+                try:
+                    kill_proc = await asyncio.create_subprocess_exec(
+                        "taskkill",
+                        "/F",
+                        "/T",
+                        "/PID",
+                        str(proc.pid),
+                        stdout=asyncio.subprocess.DEVNULL,
+                        stderr=asyncio.subprocess.DEVNULL,
+                        creationflags=0x08000000,
+                    )
+                    await kill_proc.wait()
+                except Exception:
+                    pass
+                try:
+                    proc.kill()
+                except ProcessLookupError:
+                    pass
+            await proc.wait()
+
+        try:
+            _, stderr = await asyncio.wait_for(proc.communicate(), timeout=180.0)
+        except asyncio.TimeoutError:
+            await _terminate_installer()
+            raise TimeoutError(f"Timed out installing {package}")
+        except BaseException:
+            await _terminate_installer()
+            raise
+        if proc.returncode != 0:
+            err_text = stderr.decode("utf-8", errors="replace").strip()
+            tail = (
+                err_text.splitlines()[-1]
+                if err_text
+                else f"exit code {proc.returncode}"
+            )
+            raise RuntimeError(f"Failed to install {package}: {tail}")
+
+        registry_mod._npm_cache.clear()
+        return {"status": "installed", "package": package}
+
+    async def install_adapter(self, agent_id: str) -> dict[str, Any]:
+        """Install the npm adapter package for an npx-launched ACP agent into ~/.suzent/acp_adapters."""
+        agent = self.registry.get(agent_id)
+        return await self._install_agent_adapter(agent)
+
     async def probe(
         self, agent_id: str, cwd: str, method_id: str | None = None
     ) -> dict[str, Any]:
@@ -101,6 +374,9 @@ class ACPManager:
         agent = self.registry.get(agent_id)
         if not agent.available:
             raise ValueError("Agent binary not found or unavailable")
+        from .dialects import get_dialect
+
+        dialect = get_dialect(agent_id)
         cached = self._authenticated.pop(agent_id, None) if method_id is None else None
         if cached and not cached[0].is_running:
             await cached[0].close()
@@ -108,7 +384,12 @@ class ACPManager:
         client = (
             cached[0]
             if cached
-            else ACPClient(agent.command, cwd=agent.cwd or cwd, env=agent.env)
+            else ACPClient(
+                agent.command,
+                cwd=agent.cwd or cwd,
+                env=agent.env,
+                env_to_strip=dialect.env_to_strip,
+            )
         )
         retained = False
         try:
@@ -179,14 +460,23 @@ class ACPManager:
             if not retained:
                 await client.close()
 
+    def _chat_lock(self, chat_id: str) -> asyncio.Lock:
+        return self._chat_locks.setdefault(chat_id, asyncio.Lock())
+
+    async def _register(self, managed: ManagedSession) -> ManagedSession:
+        if self._shutting_down:
+            await managed.client.close()
+            raise RuntimeError("ACP manager is shutting down")
+        self._sessions[managed.chat_id] = managed
+        return managed
+
     async def create(
         self, chat_id: str, agent_id: str, cwd: str, permission_mode: str = ""
     ) -> ManagedSession:
-        async with self._lock:
+        async with self._chat_lock(chat_id):
             await self._close_unlocked(chat_id)
             managed = await self._connect(chat_id, agent_id, cwd, None, permission_mode)
-            self._sessions[chat_id] = managed
-            return managed
+            return await self._register(managed)
 
     async def resume(
         self,
@@ -196,23 +486,30 @@ class ACPManager:
         cwd: str,
         permission_mode: str = "",
     ) -> ManagedSession:
-        current = self._sessions.get(chat_id)
-        if (
-            current
-            and current.agent_id == agent_id
-            and current.session_id == session_id
-            and current.client.is_running
-        ):
-            current.permission_mode = permission_mode
-            current.resumed = True
+        def reusable() -> ManagedSession | None:
+            current = self._sessions.get(chat_id)
+            if (
+                current
+                and current.agent_id == agent_id
+                and current.session_id == session_id
+                and current.client.is_running
+            ):
+                current.permission_mode = permission_mode
+                current.resumed = True
+                return current
+            return None
+
+        if current := reusable():
             return current
-        async with self._lock:
+        async with self._chat_lock(chat_id):
+            # A concurrent resume of this chat may have connected while we waited.
+            if current := reusable():
+                return current
             await self._close_unlocked(chat_id)
             managed = await self._connect(
                 chat_id, agent_id, cwd, session_id, permission_mode
             )
-            self._sessions[chat_id] = managed
-            return managed
+            return await self._register(managed)
 
     async def ensure(self, chat_id: str, config: dict[str, Any]) -> ManagedSession:
         agent_id = str(config.get("acp_agent_id") or "").strip()
@@ -238,15 +535,40 @@ class ACPManager:
         await current.client.cancel(current.session_id)
         return True
 
+    async def set_config_option(
+        self,
+        chat_id: str,
+        config_id: str,
+        value: str,
+        chat_config: dict[str, Any] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Set a session configuration option on an active or resumable ACP session."""
+        current = self._sessions.get(chat_id)
+        if (current is None or not current.client.is_running) and chat_config:
+            current = await self.ensure(chat_id, chat_config)
+        if current is None or not current.client.is_running:
+            raise ValueError("No active ACP session for this chat")
+        result = await current.client.set_config_option(
+            current.session_id, config_id, value
+        )
+        updated = _extract_config_options(result)
+        if updated:
+            current.config_options = updated
+        else:
+            for opt in current.config_options:
+                if isinstance(opt, dict) and opt.get("id") == config_id:
+                    opt["currentValue"] = value
+        return current.config_options
+
     async def close(self, chat_id: str) -> None:
-        async with self._lock:
+        async with self._chat_lock(chat_id):
             await self._close_unlocked(chat_id)
 
     async def shutdown(self) -> None:
+        self._shutting_down = True
         await self.logins.shutdown()
-        async with self._lock:
-            sessions = list(self._sessions.values())
-            self._sessions.clear()
+        sessions = list(self._sessions.values())
+        self._sessions.clear()
         broker = get_permission_broker()
         for item in sessions:
             broker.cancel_chat(item.chat_id)
@@ -258,7 +580,7 @@ class ACPManager:
         await asyncio.gather(*(client.close() for client, _ in authenticated))
 
     async def stop(self, chat_id: str) -> None:
-        async with self._lock:
+        async with self._chat_lock(chat_id):
             await self._close_unlocked(chat_id)
 
     async def _connect(
@@ -271,9 +593,12 @@ class ACPManager:
     ) -> ManagedSession:
         agent = self.registry.get(agent_id)
         if not agent.available:
-            raise RuntimeError(
-                f"{agent.name} is not available: {agent.display_command} was not found"
-            )
+            if agent.adapter_package and shutil.which(agent.command[0]):
+                await self._install_agent_adapter(agent)
+            if not agent.available:
+                raise RuntimeError(
+                    f"{agent.name} is not available: {agent.display_command} was not found"
+                )
         queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=4096)
 
         async def on_notification(method: str, params: dict[str, Any]) -> None:
@@ -292,11 +617,34 @@ class ACPManager:
                 queue.put_nowait({PERMISSION_QUEUE_KEY: event})
 
             # Read the mode off the live session so a resume that changes it wins.
+            # When the external ACP agent advertises its own `mode` configOption,
+            # the agent already governs auto-vs-review policy and only invokes
+            # `session/request_permission` when human review is needed — do not let
+            # Suzent's default `permission_mode="auto"` silently bypass its prompt.
             live = self._sessions.get(chat_id)
+            agent_owns_mode = bool(
+                live
+                and any(
+                    isinstance(o, dict)
+                    and (
+                        o.get("id") == "mode"
+                        or (
+                            o.get("category") == "mode"
+                            and o.get("id") != "collaboration_mode"
+                        )
+                    )
+                    for o in (live.config_options or [])
+                )
+            )
+            effective_mode = (
+                ""
+                if agent_owns_mode
+                else (live.permission_mode if live else permission_mode)
+            )
             return await get_permission_broker().request(
                 chat_id,
                 params,
-                permission_mode=live.permission_mode if live else permission_mode,
+                permission_mode=effective_mode,
                 on_relay=relay,
             )
 
@@ -310,10 +658,13 @@ class ACPManager:
             client.notification_handler = on_notification
             client.permission_handler = on_permission
         else:
+            from .dialects import get_dialect
+
             client = ACPClient(
                 agent.command,
                 cwd=agent.cwd or cwd,
                 env=agent.env,
+                env_to_strip=get_dialect(agent_id).env_to_strip,
                 notification_handler=on_notification,
                 permission_handler=on_permission,
             )
@@ -384,6 +735,7 @@ class ACPManager:
             restored=restored,
             permission_mode=permission_mode,
             load_error=load_error,
+            config_options=_extract_config_options(result),
         )
 
     async def _close_unlocked(self, chat_id: str) -> None:

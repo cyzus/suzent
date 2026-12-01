@@ -52,23 +52,73 @@ There are two kinds of memory:
 
 | | What it holds | Where |
 |---|---|---|
-| **Conversation memory** | Facts about you, gathered automatically | `/shared/memory/` |
-| **Notebook** | Knowledge pages the agent researches and writes | `/mnt/notebook/` |
+| **Conversation memory** | Facts about you, gathered automatically | Daily logs in a folder of your notebook for each computer |
+| **Notebook** | Knowledge pages, your profile and the memory map | `/mnt/notebook/` |
 
 The notebook is an Obsidian-compatible vault. See [Notebook](./llm-wiki.md).
 
 ## Where your memory lives
 
 ```text
-/shared/memory/
-  MEMORY.md              # The map of your memory the agent always sees
-  archive/
-    2026-08-24.md        # One log per day
-  persona.md, user.md    # Editable profile notes
+/mnt/notebook/           # Your notebook folder
+  index.md               # Catalogue of every page, for you to browse
+  2_Wiki/, 3_Personal/…  # Pages the agent files your memory into
+  sovereign-brain/                # What the agent carries into every conversation
+    MEMORY.md            # The map of your memory the agent always sees
+    persona.md, user.md  # Editable profile notes
+  .state/devices/
+    DESKTOP-1234/        # One hidden folder per computer, named after it
+      logs/
+        2026-08-24.md    # One log per day of newly noticed facts
 ```
 
 These files are the real memory. Open them in any text editor. The search
 index is rebuilt from them, so a line you delete here is gone.
+
+Everything lives in the notebook folder, so that folder is all you need to back
+up or carry to another computer. Each computer writes its daily logs to its own
+folder under `.state/devices/` and files only those into the notebook pages,
+usually within a day. The folder starts with a dot, so Obsidian hides it.
+
+### Keeping memory in a synced folder
+
+The notebook folder can live in a folder that OneDrive, iCloud Drive, Dropbox,
+Syncthing or Nutstore keeps in step across your computers. Each computer files its
+own conversations into the shared notebook, and keeps its daily logs in its own
+folder, so the computers never write over each other's logs. The periodic review of the whole
+notebook runs on whichever computer gets to it first, because each one reads in
+the notebook when the last review ran.
+
+When two computers change the same file before it syncs, the sync app keeps both
+copies (for example `user (conflicted copy).md`). Suzent merges these on its next
+tidy-up and removes the extra copy. For OneDrive, set the folder to **Always keep
+on this device**: Suzent skips files that are only stored online.
+
+Use one way of syncing a notebook at a time. If the folder is already synced by
+one of these apps, leave GitHub sync off for it.
+
+**Choosing the folder.** Open **Settings › Memory System** and use **Change
+location…** under **Memory vault**. The card shows which sync app keeps the folder in
+step, whether there are conflict copies or online-only files, and which computers
+share the notebook and when each last tidied up. What happens next depends on the
+folder you pick:
+
+- **An empty folder.** Your notebook moves there.
+- **A notebook another computer made.** Choose **Merge in** to keep memory from
+  both, or **Use only that notebook**. Merging never overwrites anything: a page
+  that differs is kept next to the original as a copy and merged at the next
+  tidy-up.
+- **An Obsidian vault or any other folder.** The whole folder becomes your
+  notebook. Your notes there are read in too, and this computer's memory is
+  copied in.
+
+If the old notebook was Suzent's default folder, it is kept as a backup in
+Suzent's data folder (`notebook-backups/`). A folder you chose yourself stays where
+it is, because other computers may still use it.
+
+On a new computer, the last screen of setup asks whether you used Suzent on
+another computer. Choose your notebook folder there and the new computer starts
+with the memory you already have.
 
 ### MEMORY.md is a map
 

@@ -1,129 +1,130 @@
 import React from 'react';
 import { useI18n } from '../i18n';
-import { detectDesktopPlatform, type DesktopPlatform } from '../lib/titleBarPlatform';
+import { desktopWindow, hasNativeWindowsControls, isDesktop } from '../lib/desktop';
+import { detectDesktopPlatform } from '../lib/titleBarPlatform';
 
-export const TitleBar: React.FC<{ startup?: boolean }> = ({ startup = false }) => {
-  const [isTauri, setIsTauri] = React.useState(false);
-  const [isMaximized, setIsMaximized] = React.useState(false);
-  const [platform, setPlatform] = React.useState<DesktopPlatform>('unknown');
+// The native traffic lights float over the left side of the header.
+export function MacTrafficLightsSpacer(): React.ReactElement {
+  return <div className="pointer-events-none mr-3 h-10 w-[54px] shrink-0" aria-hidden="true" />;
+}
+
+interface WindowControlsProps {
+  className?: string;
+}
+
+export function WindowControls({ className = '' }: WindowControlsProps): React.ReactElement {
   const { t } = useI18n();
+  const [isMaximized, setIsMaximized] = React.useState(false);
 
   React.useEffect(() => {
-    setIsTauri(!!window.__TAURI__);
-    setPlatform(detectDesktopPlatform(navigator.userAgent, navigator.platform));
+    let active = true;
+    function syncMaximized(): void {
+      desktopWindow
+        .isMaximized()
+        .then((maximized) => {
+          if (active) setIsMaximized(maximized);
+        })
+        .catch(() => undefined);
+    }
+    syncMaximized();
+    window.addEventListener('resize', syncMaximized);
+    return () => {
+      active = false;
+      window.removeEventListener('resize', syncMaximized);
+    };
   }, []);
 
-  if (!isTauri || (platform === 'windows' && !startup) || platform === 'macos') return null;
+  async function handleMaximize(): Promise<void> {
+    setIsMaximized(await desktopWindow.toggleMaximize());
+  }
 
-  const appWindow = window.__TAURI__?.window.getCurrentWindow();
-  const windowsStartup = startup && platform === 'windows';
-  const controlWidth = windowsStartup ? 'w-9' : 'w-11';
-
-  const handleMaximize = async () => {
-    await appWindow?.toggleMaximize();
-    // Toggle local state for icon swap
-    setIsMaximized(!isMaximized);
-  };
-
-  const closeButtonClass = `h-full ${controlWidth} flex items-center justify-center hover:bg-brutal-red hover:text-white transition-colors`;
-
-  const minimizeButtonClass = `h-full ${controlWidth} flex items-center justify-center hover:bg-brutal-black dark:hover:bg-zinc-600 hover:text-brutal-white transition-colors`;
-
-  const maximizeButtonClass = `h-full ${controlWidth} flex items-center justify-center hover:bg-brutal-black dark:hover:bg-zinc-600 hover:text-brutal-white transition-colors`;
+  const baseButton =
+    'flex h-full w-[46px] items-center justify-center motion-safe:transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-current';
+  const standardButton = `${baseButton} hover:bg-black/[0.06] active:bg-black/[0.1] dark:hover:bg-white/[0.08] dark:active:bg-white/[0.12]`;
+  const closeButton = `${baseButton} hover:bg-[#c42b1c] hover:text-white active:bg-[#b22719] active:text-white`;
 
   return (
     <div
-      className={`${windowsStartup ? 'h-12 px-4 md:px-6' : 'h-8'} bg-brutal-white dark:bg-zinc-800 flex items-center justify-between select-none fixed top-0 left-0 right-0 z-[9999] border-b-3 border-brutal-black`}
+      className={`flex shrink-0 overflow-hidden text-[#18181b] dark:text-white ${className}`}
+      data-no-drag
     >
-      {/* Drag Region & Title */}
-      <div
-        className={`flex-1 h-full flex items-center ${windowsStartup ? '' : 'pl-4'}`}
-        data-tauri-drag-region
+      <button
+        type="button"
+        onClick={() => desktopWindow.minimize()}
+        className={standardButton}
+        title={t('titlebar.minimize')}
       >
-        <span
-          className={`font-brutal ${windowsStartup ? 'text-2xl md:text-3xl' : 'text-sm mt-0.5'} uppercase tracking-tight text-brutal-black dark:text-white pointer-events-none leading-none`}
-        >
-          {t('app.title').toUpperCase()}
-        </span>
-      </div>
-
-      {/* Window controls */}
-      <div
-        className={`flex h-full text-brutal-black dark:text-white ${windowsStartup ? 'absolute right-0 top-0 bottom-0' : ''}`}
+        <svg width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden="true">
+          <line x1="0" y1="5.5" x2="10" y2="5.5" stroke="currentColor" strokeWidth="1" />
+        </svg>
+      </button>
+      <button
+        type="button"
+        onClick={handleMaximize}
+        className={standardButton}
+        title={isMaximized ? t('titlebar.restore') : t('titlebar.maximize')}
       >
-        {/* Minimize */}
-        <button
-          onClick={() => appWindow?.minimize()}
-          className={minimizeButtonClass}
-          title={t('titlebar.minimize')}
-        >
-          <svg width="10" height="2" viewBox="0 0 10 2" fill="currentColor">
-            <rect width="10" height="2" />
+        {isMaximized ? (
+          <svg width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden="true">
+            <rect x="0.5" y="2.5" width="7" height="7" stroke="currentColor" strokeWidth="1" />
+            <path d="M2.5 2.5V0.5H9.5V7.5H7.5" stroke="currentColor" strokeWidth="1" />
           </svg>
-        </button>
-
-        {/* Maximize / Restore */}
-        <button
-          onClick={handleMaximize}
-          className={maximizeButtonClass}
-          title={isMaximized ? t('titlebar.restore') : t('titlebar.maximize')}
-        >
-          {isMaximized ? (
-            // Restore icon: two overlapping squares
-            <svg
-              width="10"
-              height="10"
-              viewBox="0 0 10 10"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-            >
-              <rect x="2" y="0" width="8" height="8" rx="0" />
-              <rect
-                x="0"
-                y="2"
-                width="8"
-                height="8"
-                rx="0"
-                fill="currentColor"
-                className="text-brutal-white"
-              />
-              <rect x="0" y="2" width="8" height="8" rx="0" />
-            </svg>
-          ) : (
-            // Maximize icon: single square
-            <svg
-              width="10"
-              height="10"
-              viewBox="0 0 10 10"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-            >
-              <rect x="0" y="0" width="10" height="10" rx="0" />
-            </svg>
-          )}
-        </button>
-
-        {/* Close */}
-        <button
-          onClick={() => appWindow?.close()}
-          className={closeButtonClass}
-          title={t('titlebar.close')}
-        >
-          <svg
-            width="10"
-            height="10"
-            viewBox="0 0 10 10"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-          >
-            <line x1="0" y1="0" x2="10" y2="10" />
-            <line x1="10" y1="0" x2="0" y2="10" />
+        ) : (
+          <svg width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden="true">
+            <rect x="0.5" y="0.5" width="9" height="9" stroke="currentColor" strokeWidth="1" />
           </svg>
-        </button>
-      </div>
+        )}
+      </button>
+      <button
+        type="button"
+        onClick={() => desktopWindow.close()}
+        className={closeButton}
+        title={t('titlebar.close')}
+      >
+        <svg width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden="true">
+          <path d="M0.5 0.5L9.5 9.5M9.5 0.5L0.5 9.5" stroke="currentColor" strokeWidth="1.1" />
+        </svg>
+      </button>
     </div>
   );
-};
+}
+
+interface TitleBarProps {
+  startup?: boolean;
+  title?: string;
+}
+
+export function TitleBar({ startup = false, title }: TitleBarProps): React.ReactElement | null {
+  const { t } = useI18n();
+  if (!isDesktop()) return null;
+
+  const platform = detectDesktopPlatform(navigator.userAgent, navigator.platform);
+  const customHeader = platform === 'windows' || platform === 'macos';
+  if (!startup && customHeader) return null;
+
+  const nativeWindowsControls = hasNativeWindowsControls();
+  const label = title ?? (startup && customHeader ? '' : t('app.title'));
+
+  return (
+    <header
+      className={`${customHeader ? 'h-12' : 'h-8'} ${
+        startup ? 'shrink-0' : 'fixed inset-x-0 top-0 z-[9999]'
+      } flex select-none border-b-3 border-brutal-black bg-brutal-white dark:bg-zinc-800`}
+    >
+      <div
+        className={`flex min-w-0 flex-1 items-center px-4 ${
+          nativeWindowsControls ? 'windows-titlebar-inset' : ''
+        }`}
+        data-tauri-drag-region
+      >
+        {platform === 'macos' && <MacTrafficLightsSpacer />}
+        {label && (
+          <span className="pointer-events-none truncate font-brutal text-sm uppercase leading-none tracking-tight text-brutal-black dark:text-white">
+            {label}
+          </span>
+        )}
+      </div>
+      {platform !== 'macos' && !nativeWindowsControls && <WindowControls />}
+    </header>
+  );
+}

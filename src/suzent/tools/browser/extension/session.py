@@ -1,4 +1,4 @@
-"""Browser actions over the extension's tab-scoped debugger connection."""
+"""Browser actions over a bridge host's tab-scoped debugger connection."""
 
 import asyncio
 import json
@@ -15,17 +15,29 @@ from suzent.tools.browser.snapshot import (
     CONTROLS_READY_SCRIPT,
     format_snapshot_element,
 )
+from suzent.tools.browser.bridge import BrowserBridge
+from suzent.tools.browser.script import (
+    SCRIPT_TIMEOUT_MS,
+    script_error,
+    script_expression,
+    script_result,
+    script_stopped,
+)
 from suzent.tools.browser.extension.bridge import bridge
 
 
-class ExtensionSession:
-    def __init__(self) -> None:
+class BridgeSession:
+    """Agent browsing through the extension or the desktop app's browser."""
+
+    def __init__(self, bridge: BrowserBridge) -> None:
+        self.bridge = bridge
         self.lock = asyncio.Lock()
         self.clients: list[WebSocket] = []
         self.generation = 0
         self.connection_generation = -1
         self.selected: str | None = None
         self.refs: dict[str, tuple[int, dict[str, Any]]] = {}
+        self._restream: asyncio.Task[None] | None = None
         self.world: int | None = None
         self.streaming = False
         self.frames = PreviewFrames(self.clients)
@@ -37,7 +49,7 @@ class ExtensionSession:
         self.refs.clear()
 
     async def cdp(self, method: str, **params: Any) -> Any:
-        return await bridge.request("cdp", method=method, params=params)
+        return await self.bridge.request("cdp", method=method, params=params)
 
     async def evaluate(self, expression: str) -> Any:
         result = await self.cdp(
@@ -50,6 +62,27 @@ class ExtensionSession:
             raise ValueError("Page changed during the action. Take a fresh snapshot.")
         return result["result"].get("value")
 
+    async def run_script(self, site: str, code: str) -> ToolResult:
+        self.invalidate()
+        try:
+            result = await self.cdp(
+                "Runtime.evaluate",
+                expression=script_expression(site, code),
+                awaitPromise=True,
+                returnByValue=True,
+                userGesture=True,
+                timeout=SCRIPT_TIMEOUT_MS,
+            )
+        except ValueError as exc:
+            return script_stopped(str(exc))
+        details = result.get("exceptionDetails")
+        if details:
+            exception = details.get("exception") or {}
+            return script_error(
+                site, str(exception.get("description") or details.get("text") or "")
+            )
+        return script_result(result["result"].get("value"))
+
     async def on_event(self, method: str, params: dict[str, Any]) -> None:
         if method == "Page.frameNavigated" and not params.get("frame", {}).get(
             "parentId"
@@ -58,6 +91,18 @@ class ExtensionSession:
             self.world = None
         elif method == "detached":
             await self.reset()
+        elif method == "selected" and params.get("id") != self.selected:
+            # The user switched tabs in the app: the agent follows the page
+            # they are looking at.
+            self.connection_generation = self.bridge.generation
+            self.selected = params.get("id")
+            self.world = None
+            self.streaming = False
+            self.invalidate()
+            if self.clients:
+                # Not awaited: this runs in the bridge's receive loop, which
+                # must stay free to deliver the screencast command's reply.
+                self._restream = asyncio.create_task(self._restart_streaming())
         elif method == "Page.screencastFrame":
             metadata = params.get("metadata", {})
             self.frames.offer(
@@ -69,6 +114,13 @@ class ExtensionSession:
                 }
             )
 
+    async def _restart_streaming(self) -> None:
+        async with self.lock:
+            try:
+                await self.start_streaming()
+            except (ValueError, RuntimeError):
+                pass
+
     async def start_streaming(self) -> None:
         if self.clients and self.selected and not self.streaming:
             # Full-size frames keep preview input coordinates in CSS pixels.
@@ -78,7 +130,7 @@ class ExtensionSession:
             self.streaming = True
 
     async def activate_selected_tab(self, tab_id: str) -> None:
-        self.connection_generation = bridge.generation
+        self.connection_generation = self.bridge.generation
         self.selected = tab_id
         self.world = None
         self.streaming = False
@@ -100,8 +152,8 @@ class ExtensionSession:
 
     async def close(self) -> None:
         async with self.lock:
-            if bridge.socket and self.selected:
-                await bridge.request("detach")
+            if self.bridge.socket and self.selected:
+                await self.bridge.request("detach")
             await self.reset()
 
     async def reset(self) -> None:
@@ -276,15 +328,15 @@ class ExtensionSession:
         self, request: BrowserCommand, interactive_only: bool = False
     ) -> ToolResult:
         async with self.lock:
-            if self.connection_generation != bridge.generation:
-                self.connection_generation = bridge.generation
+            if self.connection_generation != self.bridge.generation:
+                self.connection_generation = self.bridge.generation
                 self.selected = None
                 self.streaming = False
                 self.world = None
                 self.invalidate()
             command, args = request.command, request.arguments
             if command == "tabs":
-                tabs = await bridge.request("tabs")
+                tabs = await self.bridge.request("tabs")
                 return ToolResult.success_result(
                     "\n".join(
                         " ".join(
@@ -304,20 +356,38 @@ class ExtensionSession:
                 )
             if command in {"open", "select_tab"}:
                 result = (
-                    await bridge.request("open", url=args[0])
+                    await self.bridge.request("open", url=args[0])
                     if command == "open"
-                    else await bridge.request("select", id=args[0])
+                    else await self.bridge.request("select", id=args[0])
                 )
                 await self.activate_selected_tab(result["id"])
                 return ToolResult.success_result(
                     "Page selected. Take a snapshot before interacting."
                 )
+            if command in {"new_tab", "close_tab"}:
+                if not self.bridge.manages_tabs:
+                    raise ValueError(
+                        f"{command} is not available in your own browser. Use open and select_tab."
+                    )
+                if command == "new_tab":
+                    result = await self.bridge.request("new", url=args[0])
+                    await self.activate_selected_tab(result["id"])
+                    return ToolResult.success_result(f"new_tab opened {result['id']}.")
+                result = await self.bridge.request("close", id=args[0])
+                if result.get("selected") != self.selected:
+                    if result.get("selected"):
+                        await self.activate_selected_tab(result["selected"])
+                    else:
+                        await self.reset()
+                return ToolResult.success_result("close_tab completed.")
             if not self.selected:
                 raise ValueError(
                     "List tabs and select one, or open a page, before interacting."
                 )
             if command == "snapshot":
                 return await self.snapshot(args, interactive_only)
+            if command == "run_js":
+                return await self.run_script(str(request.site), args[0])
             if command in {"click", "dblclick", "hover", "fill", "type", "press"}:
                 await self.interact(command, args)
             elif command == "click_coords":
@@ -351,9 +421,7 @@ class ExtensionSession:
                         "Page.navigateToHistoryEntry",
                         entryId=history["entries"][index]["id"],
                     )
-            return ToolResult.success_result(
-                f"{command} completed. Take a snapshot to observe the page."
-            )
+            return ToolResult.success_result(f"{command} completed.")
 
     async def handle_preview(self, message: dict[str, Any]) -> None:
         action = message.get("type")
@@ -392,4 +460,4 @@ class ExtensionSession:
             self.invalidate()
 
 
-session = ExtensionSession()
+session = BridgeSession(bridge)

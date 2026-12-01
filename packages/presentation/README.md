@@ -26,6 +26,24 @@ compatibility allows retaining our iOS 17 minimum. See the
 [MarkdownUI project](https://github.com/gonzalezreal/swift-markdown-ui) and
 [Markwon table documentation](https://noties.io/Markwon/docs/v4/ext-tables/).
 
+## Elevation, border, and shadow hierarchy
+
+Desktop (`frontend/`) and native mobile (`apps/ios`, `apps/android`) share a strict
+three-tier elevation and border budget sourced from `tokens.json`. Neo-brutalist
+character is concentrated on structural shell rules (`0px` radii, `2px–3px` pane edges,
+`yellow` active highlights, monospace labels) and primary interactive controls — while
+editorial sections, list rows, and icon actions stay borderless or hairline-divided:
+
+| Tier | Shadow (`tokens.json`) | Border rule | Usage |
+| --- | --- | --- | --- |
+| **L0 · Calm chrome (`0px`)** | No shadow | `0px` on icon actions (`BrutalIconButton` / `Icon action`) and mobile conversation rows; `1px` hairlines (`line-*`) between settings sections (`SettingsCard`), never an outer section box; uniform `2px` (`borderWidth`) black outlines on discrete desktop cards (`SettingsListItem`, `<details>`), colored/brand icon stamps, status badges, inputs, switches, selects, and flat buttons (`BrutalButton surface="flat"`). | Headers, settings pages, conversation/project/provider rows, search inputs, and mode toggles. |
+| **L1 · Primary CTA & focal surfaces (`2px`)** | `shadowOffset` (`shadow-brutal-sm`) | `2px` (`borderWidth`) | At most one primary call-to-action per surface (`Save`, composer send, approval decision), the composer, user message bubbles, and pressable cards that translate onto their shadow when clicked. |
+| **L2 · Floating overlays (`3px` / `4px`)** | `shadowOffsetOverlay` / `shadowOffsetHeavy` | `2px–3px` (`borderWidth` / `borderWidthHeavy`) | Menus, dropdowns, dialogs, bottom sheets, and detached badges floating above document flow. |
+
+Panel headers stay single-row wherever possible: inline mode toggles sit beside the
+title, separated from trailing borderless icon actions by a `1px` vertical rule, with
+content gutters and page headings aligned flush to the content edge.
+
 ## Mobile component contract
 
 Button color roles are semantic: neutral navigation, disclosure, selection, and

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import type { Task } from '../../types/api';
 import type { KanbanData } from '../../hooks/useGoalTasks';
 import { useI18n } from '../../i18n';
+import { PlanProgress, planStatusColor } from '../chat/SidebarOverview';
 import { TaskProgressCard } from './TaskProgressCard';
 
 interface ProjectKanbanViewProps {
@@ -80,19 +81,11 @@ export const ProjectKanbanView: React.FC<ProjectKanbanViewProps> = ({
         onOpen={onOpenTask}
       />
     ));
-  const badgeClass = (key: string): string =>
-    key === 'attention' || key === 'waiting'
-      ? 'bg-brutal-yellow text-brutal-black'
-      : key === 'active'
-        ? 'bg-brutal-blue text-white'
-        : key === 'completed'
-          ? 'bg-brutal-green text-brutal-black'
-          : 'bg-white text-brutal-black';
   const renderSection = (
     key: string,
     label: string,
     count: number,
-    tone: string,
+    status: Task['status'],
     children: React.ReactNode
   ): React.ReactNode => (
     <details
@@ -104,28 +97,30 @@ export const ProjectKanbanView: React.FC<ProjectKanbanViewProps> = ({
           previous[key] === collapsed ? previous : { ...previous, [key]: collapsed }
         );
       }}
-      className="group/task-section"
+      className="group/task-section border-2 border-brutal-black bg-white dark:bg-zinc-900"
     >
-      <summary className="flex items-center gap-2 cursor-pointer select-none list-none [&::-webkit-details-marker]:hidden border-y-2 border-brutal-black bg-neutral-100 dark:bg-zinc-800 px-3 py-2 text-xs font-black font-mono tracking-wide text-brutal-black dark:text-white hover:bg-neutral-200 dark:hover:bg-zinc-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brutal-blue">
+      <summary className="flex items-center gap-2 cursor-pointer select-none list-none [&::-webkit-details-marker]:hidden bg-neutral-50 dark:bg-zinc-800 px-3 py-2 text-xs font-semibold text-brutal-black dark:text-white hover:bg-neutral-200 dark:hover:bg-zinc-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brutal-blue">
         <span
           aria-hidden="true"
           className="inline-block transition-transform group-open/task-section:rotate-90"
         >
           ▸
         </span>
-        {label}{' '}
         <span
-          className={`ml-auto min-w-5 border border-brutal-black px-1 text-center font-mono ${badgeClass(tone)}`}
-        >
+          aria-hidden="true"
+          className={`h-1.5 w-1.5 rounded-full ${planStatusColor(status)}`}
+        />
+        {label}
+        <span className="ml-auto font-mono text-[11px] tabular-nums text-neutral-500 dark:text-neutral-400">
           {count}
         </span>
       </summary>
-      <div className="py-1">{children}</div>
+      <div className="border-t border-neutral-200 dark:border-zinc-700">{children}</div>
     </details>
   );
   return (
     <div className="flex flex-col h-full min-h-0 bg-white dark:bg-zinc-900 text-brutal-black dark:text-white">
-      <header className="task-header shrink-0 border-b-2 border-brutal-black bg-white dark:bg-zinc-800 px-5 py-4 space-y-4">
+      <header className="task-header shrink-0 border-b-3 border-brutal-black bg-white dark:bg-zinc-800 flex flex-col gap-3 px-5 py-3">
         <div className="task-heading flex items-start justify-between gap-3">
           <div>
             {scope === 'project' && (
@@ -165,32 +160,44 @@ export const ProjectKanbanView: React.FC<ProjectKanbanViewProps> = ({
             </p>
           </div>
         ) : scope === 'chat' ? (
-          <section className="max-w-3xl mx-auto" aria-label={t('taskFlow.checklist')}>
-            {visibleCount > 0 && (
-              <div className="mb-3 flex items-center justify-between gap-3 text-xs font-mono text-neutral-500 dark:text-zinc-400">
-                <span className="font-bold text-brutal-black dark:text-white">
+          visibleCount > 0 && (
+            <section
+              className="mx-auto max-w-3xl border-2 border-brutal-black"
+              aria-label={t('taskFlow.checklist')}
+            >
+              <div className="border-b border-neutral-200 dark:border-zinc-700 bg-neutral-50 px-3 py-2.5 dark:bg-zinc-800">
+                <div className="flex items-center justify-between gap-3 text-xs font-semibold">
                   {t('taskFlow.checklist')}
-                </span>
-                <span>
-                  {t('taskFlow.checklistProgress', {
-                    completed: groups[4].tasks.length,
-                    total: visibleCount,
-                  })}
-                </span>
+                  <span
+                    className="font-mono text-[11px] tabular-nums text-neutral-500 dark:text-neutral-400"
+                    aria-label={t('taskFlow.checklistProgress', {
+                      completed: groups[4].tasks.length,
+                      total: visibleCount,
+                    })}
+                  >
+                    {groups[4].tasks.length}/{visibleCount}
+                  </span>
+                </div>
+                <PlanProgress
+                  statuses={tasks
+                    .filter((task) => task.status !== 'cancelled')
+                    .map((task) => task.status)}
+                  caption={groups[1].tasks[0]?.title}
+                />
               </div>
-            )}
-            <ol className="list-none m-0 p-0">
-              {tasks
-                .filter((task) => task.status !== 'cancelled')
-                .slice()
-                .sort((a, b) => a.id - b.id)
-                .map((task) => (
-                  <li key={task.id}>{renderTasks([task])}</li>
-                ))}
-            </ol>
-          </section>
+              <ol className="m-0 list-none divide-y divide-neutral-200 p-0 dark:divide-zinc-700">
+                {tasks
+                  .filter((task) => task.status !== 'cancelled')
+                  .slice()
+                  .sort((a, b) => a.id - b.id)
+                  .map((task) => (
+                    <li key={task.id}>{renderTasks([task])}</li>
+                  ))}
+              </ol>
+            </section>
+          )
         ) : (
-          <div className="max-w-5xl mx-auto space-y-3">
+          <div className="max-w-5xl mx-auto space-y-2">
             {goalsWithoutTasks.map((goal) => (
               <section
                 key={`goal-${goal.id}`}
@@ -218,7 +225,7 @@ export const ProjectKanbanView: React.FC<ProjectKanbanViewProps> = ({
                   group.key,
                   t(`taskFlow.groups.${group.key}`),
                   group.tasks.length,
-                  group.key,
+                  group.tasks[0].status,
                   renderTasks(group.tasks)
                 )
               )}

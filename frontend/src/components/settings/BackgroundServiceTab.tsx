@@ -1,6 +1,6 @@
 import { ClipboardDocumentIcon } from '@heroicons/react/24/outline';
 import React, { useCallback, useEffect, useState } from 'react';
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from '../../lib/desktop';
 
 import { useI18n } from '../../i18n';
 import { BrutalButton, BrutalIconButton } from '../BrutalButton';
@@ -226,7 +226,7 @@ export function BackgroundServiceTab(): React.ReactElement {
           </div>
         )}
 
-        <div className="flex flex-wrap gap-3 mt-6">
+        <div className="flex flex-wrap items-center gap-3 mt-6">
           <BrutalButton
             variant="warning"
             disabled={busy || !status?.installed || Boolean(status.error)}
@@ -235,6 +235,8 @@ export function BackgroundServiceTab(): React.ReactElement {
             {t('settings.service.restart')}
           </BrutalButton>
           <BrutalIconButton
+            variant="default"
+            size="icon-lg"
             disabled={busy}
             onClick={() => void copyLogPath()}
             label={t('settings.service.copyLogPath')}

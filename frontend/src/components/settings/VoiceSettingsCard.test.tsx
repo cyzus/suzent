@@ -5,7 +5,7 @@ import { I18nProvider } from '../../i18n';
 import { VoiceSettingsCard } from './VoiceSettingsCard';
 import { ModelRolesTab } from './ModelRolesTab';
 
-it('separates speech controls from role assignment and links both pages', () => {
+it('shows the voice settings link only on the TTS role row', () => {
   const voice = renderToStaticMarkup(
     <I18nProvider>
       <VoiceSettingsCard />
@@ -24,7 +24,7 @@ it('separates speech controls from role assignment and links both pages', () => 
       />
     </I18nProvider>
   );
-  expect(roles).toContain('Voice settings');
+  expect(roles.match(/Voice settings/g)).toHaveLength(1);
   expect(roles).toContain('old-provider/voice');
   expect(roles).not.toContain('Choose the API speech model');
 });

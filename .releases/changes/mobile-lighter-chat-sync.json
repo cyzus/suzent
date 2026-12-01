@@ -1,0 +1,1 @@
+{"products":{"desktop":"patch","mobile":"minor"},"summary":"Long conversations stay light on phones: tool activity opens in a sheet that starts at the latest step, long tool output loads only when you open it, and the phone re-downloads a conversation only when it changes, so live replies keep streaming."}

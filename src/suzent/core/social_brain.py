@@ -166,6 +166,9 @@ def _persist_pending_approval_session(
         not in incoming_ids
     ]
     db.merge_chat_config(chat_id, {"_pending_approvals": [*remaining, *incoming]})
+    from suzent.core.chat_status import notify_chat_status_changed
+
+    notify_chat_status_changed(chat_id)
 
 
 def get_active_social_brain() -> Optional["SocialBrain"]:
@@ -230,10 +233,6 @@ class SocialBrain(BaseBrain):
         # token → {sender_key, sender_id, sender_name, platform, intro, requested_at, expires_at}
         # Canonical pairing registry for admin approval; exposed via REST + CLI.
         self._pending_tokens: Dict[str, dict] = {}
-
-    def update_model(self, model: str):
-        """Update the model used for social interactions."""
-        self.model = model
 
     async def start(self):
         """Start the processing loop and cleanup task."""

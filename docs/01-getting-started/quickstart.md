@@ -28,24 +28,29 @@ How the Store build differs from the installer:
 - **Start at login** (Settings → Background service) uses Windows' startup-app setting. You can also switch it off in Settings → Apps → Startup.
 - **Side by side with the installer version.** You can have both installed, and they share `~/.suzent`. Don't run them at the same time, though. The Store app never attaches to a backend started by the installer version, so it starts a second backend on the same data. Quit one, including its background service, before opening the other, and turn on start at login in only one of them.
 
-### Use the installer
+### Use the desktop installer
 
-Download the installer for your platform from the [landing page](/#download). The macOS installer is a universal build that runs natively on both Apple Silicon and Intel Macs. Windows and Linux downloads target x86_64.
+Download the desktop package for your platform from the [downloads page](/downloads) or the [landing page](/#download). Python and the rest of the runtime are bundled inside the app—no Git, Python, or separate dependency setup is required.
 
-- **macOS:** open the downloaded `.dmg`, then double-click **Suzent Installer**. You can also drag it to Applications first and open it from there.
-- **Windows:** open the downloaded `.exe`.
-- **Linux:** open Terminal in your download folder and run the following, replacing `<filename>` with the downloaded installer's exact name:
+- **Windows (x64):** run the downloaded `Suzent-Setup-*.exe`. It installs per-user without an administrator prompt (default `%LOCALAPPDATA%\Programs\Suzent`), creates Start menu and desktop shortcuts, and adds the `suzent` command to your `PATH`.
+- **macOS (Apple Silicon, M1+):** open the downloaded `.dmg`, drag **SUZENT** to **Applications**, and open it from Applications. On first launch the app also installs the `suzent` command into `~/.local/bin`. (Intel Macs are not covered by the desktop package—use the [terminal command](#use-the-terminal) below to install from source.)
+- **Linux (x86_64):** choose either the portable `.AppImage` or the Debian/Ubuntu `.deb` package:
+  - **AppImage:** make the file executable and launch it:
 
-  ```bash
-  chmod +x ./<filename>
-  ./<filename>
-  ```
+    ```bash
+    chmod +x ./Suzent-*.AppImage
+    ./Suzent-*.AppImage
+    ```
 
-Follow the installer to choose your workspace and set up Suzent. Internet access is required. The current release requires Git on macOS and Linux; install it first if the installer asks for it.
+  - **Debian / Ubuntu (`.deb`):** install it with `apt`:
+
+    ```bash
+    sudo apt install ./Suzent-*.deb
+    ```
+
+Once installed, open **Suzent** from your applications menu (or launch the AppImage directly) and continue with [step 3](#3-add-your-model-provider). The desktop app updates itself automatically; your data stays in `~/.suzent`.
 
 ### Use the terminal
-
-**Prerequisites:** [Node.js 20+](https://nodejs.org/) and [Git](https://git-scm.com/downloads).
 
 <Tabs groupId="os">
 <TabItem value="windows" label="Windows" default>
@@ -64,11 +69,22 @@ curl -fsSL https://raw.githubusercontent.com/cyzus/suzent/main/scripts/setup.sh 
 </TabItem>
 </Tabs>
 
-The script installs Suzent and any missing dependencies (Python/uv, Rust, build tools).
+The command downloads the same app as the desktop installer and installs it without asking anything:
+
+- **Windows:** into `%LOCALAPPDATA%\Programs\Suzent`, with Start menu and desktop shortcuts. Set `$env:SUZENT_APP_DIR` first to pick another folder.
+- **Mac:** into Applications (or the Applications folder in your home folder when the main one is not writable).
+- **Linux with a desktop:** the `.deb` package on Debian and Ubuntu (it asks for your password), otherwise a portable copy in `~/.local/share/suzent/app` with an app menu entry.
+- **Linux server with no display:** the same portable copy. Run `suzent serve` for the backend, or `suzent web` to use Suzent from a browser. Run the command again to update.
+
+After that the app keeps itself up to date. Your data stays in `~/.suzent`, whichever way you installed.
+
+On a computer the app does not cover yet (an Intel Mac, ARM Linux), or when a release has no installer, the command installs from source instead. That needs [Git](https://git-scm.com/downloads), and installs Python, uv and the other dependencies for you.
+
+**Developers:** add `--source` to get a git checkout you can work on (`curl … | bash -s -- --source`, or `$env:SUZENT_INSTALL="source"` before the PowerShell command). An existing source install keeps updating as one.
 
 ### Installing from mainland China
 
-Setup picks mirrors from the network it runs on: when Google is unreachable but the mainland mirrors answer, Suzent itself (from its Gitee mirror), Python, Python packages, the Playwright browser and uv come from mainland mirrors. There is nothing to turn on.
+Setup picks mirrors from the network it runs on: when Google is unreachable but the mainland mirrors answer, Suzent itself (from its Gitee mirror), Python, Python packages, the Playwright browser and uv come from mainland mirrors. There is nothing to turn on. The mainland mirrors do not carry the app installer yet, so on these networks setup installs from source through the mirrors. Add `--package` (or set `SUZENT_INSTALL=package`) to download the app from GitHub instead.
 
 If `raw.githubusercontent.com` does not load, fetch the same script from jsDelivr:
 
@@ -95,11 +111,13 @@ Set `SUZENT_CHINA_MIRROR=1` or `SUZENT_CHINA_MIRROR=0` before running setup to f
 
 ## 2. Launch
 
+Open **Suzent** from your Start menu, Applications folder, or app launcher—or start it from a terminal:
+
 ```bash
 suzent start
 ```
 
-This starts the backend and opens the desktop interface.
+This starts the backend and opens the desktop interface. (If you use the Linux AppImage, run the `.AppImage` file directly.)
 
 ---
 
@@ -176,7 +194,7 @@ suzent doctor
 
 **Port conflict on startup** — `suzent start` stops if the port is already in use and tells you which process holds it. Usually that's another copy of Suzent: run `suzent stop`, or start on another port with `suzent start --port <port>`.
 
-**Updating** — Run `suzent update`, or see [Updating Suzent](./updating.md).
+**Updating** — Desktop app installs update themselves automatically (or from **Settings → About**); source installs use `suzent update`. See [Updating Suzent](./updating.md).
 
 More answers are in [FAQ & troubleshooting](../07-reference/faq.md).
 

@@ -28,24 +28,29 @@ Store 版与安装程序版的区别：
 - **开机启动**（设置 → 后台服务）使用 Windows 的启动应用设置，也可以在 Windows 设置 → 应用 → 启动 中关闭。
 - **可以与安装程序版同时安装。** 两者共用 `~/.suzent`，但不要同时运行：Store 版不会连接安装程序版启动的后端，而会在同一份数据上再启动一个后端。打开其中一个之前，请先退出另一个（包括它的后台服务），并且只在其中一个里开启开机启动。
 
-### 使用安装程序
+### 使用桌面安装包
 
-从[首页](/#download)下载适合你电脑的安装程序。macOS 安装包为 Universal 通用版，同时原生支持 Apple Silicon（M 系列）与 Intel Mac。Windows 和 Linux 下载适用于 x86_64。
+从[下载页](/downloads)或[首页](/#download)下载适合你电脑的桌面安装包。Python 及运行环境都已打包在应用内，无需额外安装 Git、Python 或其他依赖。
 
-- **macOS：** 打开下载的 `.dmg`，然后双击 **Suzent Installer**。也可以先把它拖到“应用程序”文件夹，再从那里打开。
-- **Windows：** 打开下载的 `.exe`。
-- **Linux：** 在下载文件夹中打开终端，将 `<filename>` 替换为下载的安装程序的完整文件名后运行：
+- **Windows（x64）：** 运行下载的 `Suzent-Setup-*.exe`。它以当前用户身份安装，无需管理员权限（默认路径为 `%LOCALAPPDATA%\Programs\Suzent`），会自动创建开始菜单和桌面快捷方式，并将 `suzent` 命令加入 `PATH`。
+- **macOS（Apple Silicon，M1+）：** 打开下载的 `.dmg`，将 **SUZENT** 拖入“应用程序”文件夹，再从“应用程序”中打开。首次启动时，应用还会把 `suzent` 命令安装到 `~/.local/bin`。（Intel Mac 暂不提供桌面安装包，请使用下方[终端命令](#使用终端)从源码安装。）
+- **Linux（x86_64）：** 提供便携版 `.AppImage` 与 Debian/Ubuntu 的 `.deb` 安装包：
+  - **AppImage：** 赋予可执行权限后直接运行：
 
-  ```bash
-  chmod +x ./<filename>
-  ./<filename>
-  ```
+    ```bash
+    chmod +x ./Suzent-*.AppImage
+    ./Suzent-*.AppImage
+    ```
 
-按照安装程序的引导选择工作区并安装 Suzent。安装需要联网。当前发行版在 macOS 和 Linux 上需要 Git；如果安装程序提示缺少 Git，请先安装 Git。
+  - **Debian / Ubuntu（`.deb`）：** 使用 `apt` 安装：
+
+    ```bash
+    sudo apt install ./Suzent-*.deb
+    ```
+
+安装完成后，从应用菜单打开 **Suzent**（或直接运行 AppImage），然后继续[第 3 步](#3-添加模型提供商)。桌面应用会自动保持更新，数据保存在 `~/.suzent`。
 
 ### 使用终端
-
-**前提条件：** [Node.js 20+](https://nodejs.org/) 和 [Git](https://git-scm.com/downloads)。
 
 <Tabs groupId="os">
 <TabItem value="windows" label="Windows" default>
@@ -64,11 +69,22 @@ curl -fsSL https://raw.githubusercontent.com/cyzus/suzent/main/scripts/setup.sh 
 </TabItem>
 </Tabs>
 
-安装脚本会自动安装 Suzent 及所有缺失的依赖项（Python/uv、Rust、构建工具等）。
+这条命令会下载和桌面安装程序相同的应用，全程无需操作：
+
+- **Windows：** 装到 `%LOCALAPPDATA%\Programs\Suzent`，并创建开始菜单和桌面快捷方式。想换目录，先设置 `$env:SUZENT_APP_DIR`。
+- **Mac：** 装到“应用程序”（主“应用程序”文件夹不可写时，装到个人目录下的“应用程序”）。
+- **有桌面的 Linux：** Debian 和 Ubuntu 上安装 `.deb` 包（会要求输入密码），其他发行版在 `~/.local/share/suzent/app` 放一份便携版，并加入应用菜单。
+- **没有显示器的 Linux 服务器：** 同样是便携版。运行 `suzent serve` 启动后端，或运行 `suzent web` 在浏览器里使用。再运行一次这条命令即可更新。
+
+之后应用会自己保持更新。无论用哪种方式安装，数据都在 `~/.suzent`。
+
+应用暂不支持的电脑（Intel Mac、ARM Linux），或发行版里没有安装包时，命令会改为从源码安装。这需要 [Git](https://git-scm.com/downloads)，Python、uv 等依赖会自动安装。
+
+**开发者：** 加上 `--source` 可以得到能直接开发的 git 源码目录（`curl … | bash -s -- --source`，PowerShell 则先设置 `$env:SUZENT_INSTALL="source"`）。已有的源码安装会继续按源码方式更新。
 
 ### 在中国大陆安装
 
-安装脚本会根据当前网络自动选择下载源：连不上 Google、但能连上国内镜像时，Suzent 代码（Gitee 镜像）、Python、依赖包、Playwright 浏览器和 uv 都会从国内镜像下载，不需要手动开启。
+安装脚本会根据当前网络自动选择下载源：连不上 Google、但能连上国内镜像时，Suzent 代码（Gitee 镜像）、Python、依赖包、Playwright 浏览器和 uv 都会从国内镜像下载，不需要手动开启。国内镜像暂时还没有应用安装包，所以在这类网络下会通过镜像从源码安装；加上 `--package`（或设置 `SUZENT_INSTALL=package`）可以改为从 GitHub 下载应用。
 
 如果 `raw.githubusercontent.com` 打不开，可以从 jsDelivr 获取同一个脚本：
 
@@ -95,11 +111,13 @@ curl -fsSL https://cdn.jsdelivr.net/gh/cyzus/suzent@main/scripts/setup.sh | bash
 
 ## 2. 启动
 
+从开始菜单、“应用程序”文件夹或应用启动器打开 **Suzent**，或在终端运行：
+
 ```bash
 suzent start
 ```
 
-此命令会启动后端并打开桌面界面。
+此命令会启动后端并打开桌面界面。（如果使用 Linux AppImage，直接运行 `.AppImage` 文件即可。）
 
 ---
 
@@ -163,7 +181,7 @@ suzent doctor
 
 **启动时端口冲突** —— 如果端口已被占用，`suzent start` 会停止并告诉你是哪个进程占用了它。通常是另一个正在运行的 Suzent：运行 `suzent stop`，或用 `suzent start --port <端口>` 换一个端口启动。
 
-**更新** —— 运行 `suzent update`，或查看[更新 Suzent](./updating.md)。
+**更新** —— 桌面安装包会自动更新（也可以在 **设置 → 关于** 手动检查）；源码安装使用 `suzent update`。详见[更新 Suzent](./updating.md)。
 
 更多问题见[常见问题与故障排查](../07-reference/faq.md)。
 

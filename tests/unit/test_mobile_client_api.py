@@ -427,6 +427,7 @@ def test_transcript_excludes_backend_configuration(setup_client, monkeypatch):
         "projectName",
         "platform",
         "parentChatId",
+        "runtime",
         "model",
         "models",
     }
@@ -505,6 +506,7 @@ def test_transcript_reports_current_run_without_loading_runtime(
             "projectName": "Shared",
             "platform": None,
             "parentChatId": None,
+            "runtime": runtime,
             "model": "test/other" if runtime == "native" else None,
             "models": ["test/model", "test/other"] if runtime == "native" else [],
         }
@@ -1749,6 +1751,114 @@ def test_voice_stream_reuses_bridge_and_revocation_releases_it(setup_client):
     assert released.wait(2)
 
 
+def _voice_new_chat_setup(client, monkeypatch, *, delegated: bool):
+    """Let the fake database create and delete chats, and fake a call."""
+    from suzent.api import resources
+
+    db = resources.get_database()
+    records = db.get_chat.__self__
+    created: list[dict] = []
+
+    def create_chat(*, title, config, project_id=None, **_):
+        chat_id = f"voice-{len(created) + 1}"
+        created.append({"id": chat_id, "project_id": project_id})
+        records[chat_id] = SimpleNamespace(
+            id=chat_id, title=title, config=config, messages=[], state_revision=0
+        )
+        return chat_id
+
+    db.create_chat = create_chat
+    db.delete_chat = lambda chat_id: records.pop(chat_id, None) is not None
+    monkeypatch.setattr("suzent.routes.voice_routes.get_database", lambda: db)
+
+    class Bridge:
+        def __init__(self, websocket, chat_id):
+            self.websocket = websocket
+            self.chat_id = chat_id
+            self.router = SimpleNamespace(delegated=delegated)
+
+        async def run(self):
+            await self.websocket.send_json({"type": "ready", "chat_id": self.chat_id})
+            await self.websocket.receive_json()
+
+    client.app.state.voice_bridge_factory = Bridge
+    return records, created
+
+
+@pytest.mark.parametrize("delegated", [False, True])
+def test_voice_without_a_chat_creates_one_and_drops_it_if_unused(
+    setup_client, monkeypatch, delegated
+):
+    client, store = setup_client
+    result = grant(store, chat_ids=["shared"], send=True, stop=True, create_chats=True)
+    records, created = _voice_new_chat_setup(client, monkeypatch, delegated=delegated)
+    with client.websocket_connect(
+        "/mobile/client/voice?project_id=p-shared",
+        headers={"Authorization": f"Bearer {result['token']}"},
+    ) as websocket:
+        ready = websocket.receive_json()
+        assert ready == {"type": "ready", "chat_id": "voice-1"}
+        assert "voice-1" in store.verify(result["token"]).permissions.chat_ids
+        websocket.send_json({"type": "stop"})
+    assert created == [{"id": "voice-1", "project_id": "p-shared"}]
+    assert ("voice-1" in records) is delegated
+
+
+def test_voice_drops_unused_chat_on_abrupt_disconnect(setup_client, monkeypatch):
+    """Cleanup still runs even when the ASGI task is cancelled before bridge exit."""
+    client, store = setup_client
+    result = grant(store, chat_ids=["shared"], send=True, stop=True, create_chats=True)
+    records, created = _voice_new_chat_setup(client, monkeypatch, delegated=False)
+
+    class HangingBridge:
+        def __init__(self, websocket, chat_id):
+            self.websocket = websocket
+            self.chat_id = chat_id
+            self.router = SimpleNamespace(delegated=False)
+
+        async def run(self):
+            await self.websocket.send_json({"type": "ready", "chat_id": self.chat_id})
+            await asyncio.Future()
+
+    client.app.state.voice_bridge_factory = HangingBridge
+    with client.websocket_connect(
+        "/mobile/client/voice?project_id=p-shared",
+        headers={"Authorization": f"Bearer {result['token']}"},
+    ) as websocket:
+        assert websocket.receive_json() == {"type": "ready", "chat_id": "voice-1"}
+    assert created == [{"id": "voice-1", "project_id": "p-shared"}]
+    assert "voice-1" not in records
+
+
+def test_voice_new_chat_needs_create_permission_and_a_shared_project(
+    setup_client, monkeypatch
+):
+    from starlette.websockets import WebSocketDisconnect
+
+    client, store = setup_client
+    records, created = _voice_new_chat_setup(client, monkeypatch, delegated=False)
+    allowed = grant(store, chat_ids=["shared"], send=True, stop=True, create_chats=True)
+    for token, query in (
+        (grant(store, chat_ids=["shared"], send=True, stop=True)["token"], ""),
+        (allowed["token"], "?project_id=p-private"),
+    ):
+        with pytest.raises(WebSocketDisconnect) as failure:
+            with client.websocket_connect(
+                f"/mobile/client/voice{query}",
+                headers={"Authorization": f"Bearer {token}"},
+            ):
+                pytest.fail("Voice created a chat it was not allowed to")
+        assert failure.value.code == 1008
+    assert created == []
+
+
+def test_session_advertises_voice_new_chat(setup_client):
+    client, store = setup_client
+    result = grant(store, chat_ids=["shared"])
+    client.headers["Authorization"] = f"Bearer {result['token']}"
+    assert client.get("/mobile/client/session").json()["voice_new_chat"] == 1
+
+
 def test_voice_rejects_browser_origin(setup_client):
     from starlette.websockets import WebSocketDisconnect
 
@@ -2307,3 +2417,73 @@ def test_transcript_rechecks_revocation_after_background_serialization(
         client.get("/mobile/client/chats/shared?include_models=false").status_code
         == 401
     )
+
+
+def test_tool_detail_returns_the_whole_call_for_shared_chats(
+    setup_client: tuple[TestClient, PairingStore],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client, store = setup_client
+    log = json.dumps({"success": True, "stdout": "x" * 50_000})
+    part = {
+        "type": "tool",
+        "toolName": "run_command",
+        "toolCallId": "call-1",
+        "args": "{}",
+        "output": log,
+    }
+
+    async def detail(chat_id, *, include_runtime=True):
+        return {
+            "id": chat_id,
+            "title": chat_id,
+            "messages": [{"role": "assistant", "parts": [part]}],
+        }
+
+    monkeypatch.setattr("suzent.routes.chat_routes.load_chat_payload", detail)
+    result = grant(store, chat_ids=["shared"])
+    client.headers["Authorization"] = f"Bearer {result['token']}"
+    assert client.get("/mobile/client/session").json()["tool_detail"] == 1
+
+    response = client.get("/mobile/client/chats/shared/tools/call-1")
+    assert response.status_code == 200
+    assert response.json() == {
+        "toolCallId": "call-1",
+        "args": "{}",
+        "output": log,
+        "truncated": False,
+    }
+    assert client.get("/mobile/client/chats/shared/tools/missing").status_code == 404
+    assert client.get("/mobile/client/chats/private/tools/call-1").status_code == 403
+
+
+def test_detail_names_the_external_agent_and_a_permitted_fork_source(
+    setup_client: tuple[TestClient, PairingStore],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client, store = setup_client
+    from suzent.api.resources import get_database
+
+    get_database().get_chat("shared").config = {
+        "runtime": "acp",
+        "acp_agent_id": "codex",
+        "acp_agent_name": "Codex",
+        "forked_from_chat_id": "private",
+        "forked_from_chat_title": "Secret plan",
+    }
+
+    async def detail(chat_id, *, include_runtime=True):
+        return {"id": chat_id, "title": chat_id, "messages": []}
+
+    monkeypatch.setattr("suzent.routes.chat_routes.load_chat_payload", detail)
+    result = grant(store, chat_ids=["shared"])
+    client.headers["Authorization"] = f"Bearer {result['token']}"
+    body = client.get("/mobile/client/chats/shared").json()
+    assert body["runtime"] == "acp" and body["acpAgentName"] == "Codex"
+    assert "forkedFromChatId" not in body and "forkedFromChatTitle" not in body
+
+    result = grant(store, chat_ids=["shared", "private"])
+    client.headers["Authorization"] = f"Bearer {result['token']}"
+    body = client.get("/mobile/client/chats/shared").json()
+    assert body["forkedFromChatId"] == "private"
+    assert body["forkedFromChatTitle"] == "Secret plan"

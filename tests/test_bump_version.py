@@ -49,10 +49,20 @@ def test_bump_semver(bump_type: str, expected: str) -> None:
 def test_version_files_cover_main_app_and_installer() -> None:
     paths = {target.path for target in VERSION_FILES}
 
+    assert "apps/desktop/package.json" in paths
     assert "pyproject.toml" in paths
     assert "src-tauri/Cargo.lock" in paths
     assert "apps/suzent-installer/package.json" in paths
     assert "apps/suzent-installer/Cargo.lock" in paths
+    assert "src-tauri/tauri.conf.store.json" not in paths
+
+
+def test_get_current_version_reads_desktop_package_json(tmp_path: Path) -> None:
+    desktop_pkg = tmp_path / "apps" / "desktop" / "package.json"
+    desktop_pkg.parent.mkdir(parents=True)
+    desktop_pkg.write_text(json.dumps({"version": "1.2.3"}) + "\n", encoding="utf-8")
+
+    assert bump_version.get_current_version(tmp_path) == "1.2.3"
 
 
 def test_package_lock_updates_both_project_versions(tmp_path: Path) -> None:
@@ -292,12 +302,12 @@ def _release_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         )
         return result.stdout.strip()
 
-    conf = tmp_path / "src-tauri" / "tauri.conf.json"
+    conf = tmp_path / "apps" / "desktop" / "package.json"
     conf.parent.mkdir(parents=True)
     monkeypatch.setattr(
         bump_version,
         "VERSION_FILES",
-        (VersionFile("src-tauri/tauri.conf.json", "json"),),
+        (VersionFile("apps/desktop/package.json", "json"),),
     )
 
     git("init")

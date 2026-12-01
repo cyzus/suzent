@@ -1924,7 +1924,7 @@ fn write_install_dir_marker(dir: &Path) -> io::Result<()> {
 /// `fs::canonicalize` on Windows returns `\\?\C:\...`, which Git cannot clone
 /// into. Earlier installers saved that form as the install directory, so a
 /// reinstall failed in the clone step within a second.
-fn without_verbatim_prefix(path: PathBuf) -> PathBuf {
+pub(crate) fn without_verbatim_prefix(path: PathBuf) -> PathBuf {
     let text = path.to_string_lossy();
     if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
         return PathBuf::from(format!(r"\\{rest}"));

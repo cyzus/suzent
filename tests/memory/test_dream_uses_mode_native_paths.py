@@ -12,7 +12,6 @@ import pytest
 
 from suzent.memory import memory_context
 from suzent.memory.memory_context import (
-    DREAM_MEMORY_ROOT,
     DREAM_NOTEBOOK_ROOT,
     DreamRoots,
     resolve_dream_roots,
@@ -37,22 +36,16 @@ class _Resolver:
 def test_sandbox_keeps_the_sandbox_spelling():
     roots = resolve_dream_roots(sandbox_enabled=True)
 
-    assert roots.memory_root == DREAM_MEMORY_ROOT
     assert roots.notebook_root == DREAM_NOTEBOOK_ROOT
 
 
 def test_host_gets_host_paths():
-    resolver = _Resolver(
-        {
-            DREAM_MEMORY_ROOT: "/Users/x/.suzent/shared/memory",
-            DREAM_NOTEBOOK_ROOT: "/Users/x/vault",
-        }
-    )
+    resolver = _Resolver({DREAM_NOTEBOOK_ROOT: "/Users/x/vault"})
 
     roots = resolve_dream_roots(sandbox_enabled=False, path_resolver=resolver)
 
-    assert roots.memory_root == "/Users/x/.suzent/shared/memory"
     assert roots.notebook_root == "/Users/x/vault"
+    assert roots.logs_root.startswith("/Users/x/vault/.state/devices/")
 
 
 def test_an_unresolvable_root_falls_back_rather_than_half_resolving():
@@ -70,7 +63,7 @@ def test_an_unresolvable_root_falls_back_rather_than_half_resolving():
 
 def test_no_prompt_mentions_the_other_mode():
     """The whole point: neither mode reads text addressed to the other."""
-    host = DreamRoots("/Users/x/logs", "/Users/x/vault")
+    host = DreamRoots("/Users/x/vault")
     sandbox = resolve_dream_roots(sandbox_enabled=True)
 
     def _all(roots: DreamRoots) -> str:
@@ -99,15 +92,17 @@ def test_no_prompt_mentions_the_other_mode():
     assert DREAM_NOTEBOOK_ROOT in sandbox_text
 
 
-def test_the_superseded_path_follows_the_roots():
+def test_the_superseded_path_follows_the_roots(monkeypatch):
     """The agent appends to it and the runner reads it, so the two must land on
-    the same file."""
-    host = DreamRoots("/m", "/Users/x/vault")
+    the same file: this computer's own vault folder, which no other computer
+    writes."""
+    monkeypatch.setattr(memory_context, "device_folder", lambda: "LAPTOP-ONE")
+    host = DreamRoots("/Users/x/vault")
 
-    assert host.superseded_path.startswith("/Users/x/vault/.state/")
-    assert resolve_dream_roots(sandbox_enabled=True).superseded_path.startswith(
-        DREAM_NOTEBOOK_ROOT
+    assert host.superseded_path == (
+        "/Users/x/vault/.state/devices/LAPTOP-ONE/superseded.txt"
     )
+    assert host.logs_root == "/Users/x/vault/.state/devices/LAPTOP-ONE/logs"
 
 
 def test_the_agent_and_the_runner_mean_the_same_vault():
@@ -183,8 +178,6 @@ def test_a_silently_remapped_host_path_is_rejected_too():
         def resolve(self, path: str) -> str:
             if path == DREAM_NOTEBOOK_ROOT:
                 return "/shared/vault"
-            if path == DREAM_MEMORY_ROOT:
-                return "/host/logs"
             # what a resolver does with a /shared-prefixed path
             return "/somewhere/else/vault"
 

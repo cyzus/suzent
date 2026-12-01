@@ -181,8 +181,12 @@ def _task_to_sse_dict(task: SubAgentTask) -> dict:
         "description": task.description,
         "tools_allowed": task.tools_allowed,
         "status": task.status,
-        "started_at": task.started_at.isoformat() if task.started_at else None,
-        "finished_at": task.finished_at.isoformat() if task.finished_at else None,
+        "started_at": task.started_at.astimezone().isoformat()
+        if task.started_at
+        else None,
+        "finished_at": task.finished_at.astimezone().isoformat()
+        if task.finished_at
+        else None,
         "result_summary": task.result_summary,
         "error": task.error,
         "model_override": task.model_override,
@@ -226,10 +230,10 @@ def _persist_task_state(task: SubAgentTask) -> None:
             "isolation": task.isolation,
             "worktree_path": task.worktree_path,
             "worktree_branch": task.worktree_branch,
-            "subagent_started_at": task.started_at.isoformat()
+            "subagent_started_at": task.started_at.astimezone().isoformat()
             if task.started_at
             else None,
-            "subagent_finished_at": task.finished_at.isoformat()
+            "subagent_finished_at": task.finished_at.astimezone().isoformat()
             if task.finished_at
             else None,
         }
@@ -1357,22 +1361,35 @@ def queue_subagent_reply(
     )
 
 
+def _elapsed_label(task: SubAgentTask) -> str:
+    """How long the sub-agent ran, so the parent can size its next wait."""
+    from suzent.utils import format_elapsed
+
+    if task.started_at is None:
+        return "unknown"
+    finished = task.finished_at or datetime.now()
+    return format_elapsed((finished - task.started_at).total_seconds())
+
+
 def _queue_parent_wakeup(task: SubAgentTask) -> None:
     """Persist a completion or failure message for the parent agent."""
     from suzent.core.agent_inbox import enqueue_agent_message
     from suzent.prompts import SUBAGENT_WAKEUP_SINGLE, SUBAGENT_WORKTREE_KEPT
 
+    elapsed = _elapsed_label(task)
     if task.status == "completed":
         content = SUBAGENT_WAKEUP_SINGLE.format(
             task_id=task.task_id,
             model_override=task.model_override or "(default)",
             description=task.description[:300],
+            elapsed=elapsed,
             result_summary=task.result_summary or "(no output)",
         ) + _citation_source_context(task.citation_sources)
     else:
         content = (
             f"Sub-agent {task.task_id} failed.\n"
             f"Task: {task.description[:300]}\n"
+            f"Elapsed: {elapsed}\n"
             f"Error: {task.error or 'unknown error'}"
         )
     if task.worktree_branch:

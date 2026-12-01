@@ -1912,7 +1912,6 @@ code {
     100% 0,
     0 0;
   animation: brutal-stripes-move 1.35s linear infinite;
-  box-shadow: theme('boxShadow.brutal-sm');
   position: relative;
   overflow: hidden;
 }
@@ -1968,7 +1967,6 @@ code {
     100% 0,
     0 0;
   animation: brutal-dots-flow 1.4s linear infinite;
-  box-shadow: theme('boxShadow.brutal-sm');
   position: relative;
   overflow: hidden;
 }
@@ -2013,7 +2011,6 @@ code {
   );
   background-size: 200% 100%;
   animation: brutal-scan-sweep 1.2s linear infinite;
-  box-shadow: theme('boxShadow.brutal-sm');
   position: relative;
   overflow: hidden;
 }
@@ -2123,10 +2120,7 @@ code {
     display: none;
   }
   .task-panel .task-header {
-    padding: 10px 12px;
-  }
-  .task-panel .task-header > * {
-    margin-top: 0;
+    padding: 6px 12px;
   }
   .task-panel .task-empty {
     padding: 24px 4px;
@@ -2146,13 +2140,23 @@ code {
     padding: 12px;
   }
   .task-panel .task-row {
-    padding: 14px 12px;
+    padding: 10px 12px;
     gap: 8px;
   }
   .task-panel .task-row h3 {
     white-space: normal;
   }
-  .task-panel .task-row p {
+  .task-panel .task-row h3,
+  .task-panel .task-waiting-summary {
+    overflow-wrap: anywhere;
+  }
+  .task-panel .task-waiting-summary {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+  }
+  .task-panel .task-row p:not(.task-waiting-summary) {
     display: none;
   }
   .task-panel .task-row time {
@@ -3043,9 +3047,11 @@ button.activity-turn-duration:focus-visible {
     border-top: 0;
   }
 
-  .mobile-home .chat-list-actions > button:first-child {
+  .mobile-home .chat-list-actions > button {
     min-height: 44px;
-    margin-bottom: 8px;
+  }
+
+  .mobile-home .chat-list-actions > button:first-child {
     padding: 10px 12px;
     border-radius: 0;
     background: #facc15;
@@ -3427,4 +3433,59 @@ html[data-motion='reduced'] .reasoning-thinking-label::after {
   html:not([data-motion='normal']) .activity-rail-dot-active {
     animation: activity-rail-dot-fade 1.2s ease-in-out infinite !important;
   }
+}
+
+/* The overlay reports the safe area in viewport coordinates, even with a sidebar open. */
+.windows-titlebar-inset {
+  margin-right: max(0px, calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw)));
+}
+
+/* Window controls must stay clickable even inside a draggable header. */
+html.electron-shell [data-no-drag] {
+  app-region: no-drag;
+}
+
+/* Electron moves the window through CSS instead of a startDragging() call.
+   Tauri's drag attribute and the header/sidebar drag areas become drag
+   regions; anything interactive inside them must stay clickable. */
+html.electron-shell [data-tauri-drag-region],
+html.electron-shell [data-window-drag] {
+  app-region: drag;
+}
+
+html.electron-shell
+  [data-tauri-drag-region]
+  :is(
+    button,
+    a,
+    input,
+    textarea,
+    select,
+    label,
+    summary,
+    [role='button'],
+    [role='menuitem'],
+    [role='tab'],
+    [tabindex],
+    [contenteditable],
+    [data-no-drag]
+  ),
+html.electron-shell
+  [data-window-drag]
+  :is(
+    button,
+    a,
+    input,
+    textarea,
+    select,
+    label,
+    summary,
+    [role='button'],
+    [role='menuitem'],
+    [role='tab'],
+    [tabindex],
+    [contenteditable],
+    [data-no-drag]
+  ) {
+  app-region: no-drag;
 }

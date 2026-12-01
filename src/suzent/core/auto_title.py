@@ -73,6 +73,7 @@ async def generate_auto_title(
     """
     try:
         from suzent.core.role_router import get_role_router
+        from suzent.core.stream_registry import emit_bus_event
         from suzent.database import generate_chat_title, get_database
 
         title_source = _clean_title_source(user_content)
@@ -96,16 +97,20 @@ async def generate_auto_title(
             # the heuristic below still beats leaving the chat named "New Chat".
             logger.info(f"Auto-title for {chat_id}: no model configured")
 
+        title = None
         deadline = asyncio.get_running_loop().time() + TITLE_TIMEOUT_SECONDS
         for candidate_model in candidate_models:
             try:
                 remaining = deadline - asyncio.get_running_loop().time()
                 if remaining <= 0:
                     break
-                title = await asyncio.wait_for(
-                    _generate_title_with_model(candidate_model, title_source),
-                    timeout=remaining,
-                )
+                from suzent.llm import llm_usage_context
+
+                with llm_usage_context(role="title", chat_id=chat_id):
+                    title = await asyncio.wait_for(
+                        _generate_title_with_model(candidate_model, title_source),
+                        timeout=remaining,
+                    )
             except TimeoutError:
                 logger.warning(f"Auto-title timed out for {chat_id}")
                 break
@@ -123,30 +128,25 @@ async def generate_auto_title(
                 )
                 continue
 
-            db = get_database()
-            if not db.update_chat(chat_id, title=title):
-                logger.warning(f"Auto-title update failed for missing chat {chat_id}")
+            break
+
+        if not title:
+            title = generate_chat_title(title_source)
+            if title == "New Chat":
+                logger.warning(
+                    f"Auto-title fallback skipped for {chat_id}: no user text"
+                )
                 return None
-
-            logger.info(
-                f"Auto-title set for {chat_id} using model={candidate_model!r} "
-                f"(selected={model!r}, fallback={fallback_model!r}): {title!r}"
-            )
-            return title
-
-        title = generate_chat_title(title_source)
-        if title == "New Chat":
-            logger.warning(f"Auto-title fallback skipped for {chat_id}: no user text")
-            return None
 
         db = get_database()
         if not db.update_chat(chat_id, title=title):
-            logger.warning(
-                f"Auto-title fallback update failed for missing chat {chat_id}"
-            )
+            logger.warning(f"Auto-title update failed for missing chat {chat_id}")
             return None
 
-        logger.info(f"Auto-title fallback set for {chat_id}: {title!r}")
+        emit_bus_event(
+            {"event": "chat_title_updated", "chat_id": chat_id, "title": title}
+        )
+        logger.info(f"Auto-title set for {chat_id}")
         return title
     except Exception as e:
         logger.warning(f"Auto-title generation failed for {chat_id}: {e}")

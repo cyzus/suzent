@@ -10,9 +10,12 @@ const core = vi.hoisted(() => ({ invoke: vi.fn(async () => undefined) }));
 vi.mock('@tauri-apps/api/core', () => core);
 
 import {
+  backgroundNotificationTarget,
+  batchNotificationTarget,
   bindReplyRun,
   forgetReply,
   notifyDesktop,
+  parseNotificationTarget,
   recordReplyChunk,
   takeReplyOutcome,
   truncateNotificationBody,
@@ -177,4 +180,74 @@ it('uses Regent deliveries as a fallback preview and announces the turn only onc
     preview: 'Hello Two tests failed.',
   });
   expect(takeReplyOutcome('focal-suzent')).toBeNull();
+});
+
+describe('notification targets', () => {
+  beforeEach(() => {
+    core.invoke.mockClear();
+    vi.stubGlobal('window', { __TAURI__: {} });
+    setFocus(false);
+  });
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('hands the shell the page a click should open', async () => {
+    await notifyDesktop('Report', 'done', { chatId: 'chat-1' });
+    expect(core.invoke).toHaveBeenCalledWith('show_notification', {
+      title: 'Report',
+      body: 'done',
+      target: { chatId: 'chat-1' },
+    });
+  });
+
+  it('opens the chat a background notification came from, or the Mailbox thread/filter', () => {
+    expect(backgroundNotificationTarget({ source: 'cron', chat_id: 'cron-3' })).toEqual({
+      chatId: 'cron-3',
+    });
+    expect(backgroundNotificationTarget({ source: 'mailbox' })).toEqual({
+      view: 'mailbox',
+      filter: 'notifications',
+    });
+    expect(backgroundNotificationTarget({ source: 'mailbox', mailbox_item_id: 42 })).toEqual({
+      view: 'mailbox',
+      filter: 'notifications',
+      mailboxItemId: 42,
+    });
+    expect(backgroundNotificationTarget({ source: 'goal', chat_id: null })).toBeUndefined();
+  });
+
+  it('picks a sensible target for coalesced background notifications', () => {
+    expect(
+      batchNotificationTarget([
+        { source: 'cron', chat_id: 'cron-1' },
+        { source: 'cron', chat_id: 'cron-1' },
+      ])
+    ).toEqual({ chatId: 'cron-1' });
+    expect(
+      batchNotificationTarget([
+        { source: 'mailbox', mailbox_item_id: 10 },
+        { source: 'mailbox', mailbox_item_id: 11 },
+      ])
+    ).toEqual({ view: 'mailbox', filter: 'notifications' });
+    expect(
+      batchNotificationTarget([
+        { source: 'cron', chat_id: 'cron-1' },
+        { source: 'mailbox', mailbox_item_id: 10 },
+      ])
+    ).toEqual({ view: 'mailbox', filter: 'notifications' });
+  });
+
+  it('reads only targets it knows from a click', () => {
+    expect(parseNotificationTarget({ chatId: 'chat-1' })).toEqual({ chatId: 'chat-1' });
+    expect(parseNotificationTarget({ view: 'mailbox' })).toEqual({ view: 'mailbox' });
+    expect(
+      parseNotificationTarget({ view: 'mailbox', filter: 'notifications', mailboxItemId: 42 })
+    ).toEqual({ view: 'mailbox', filter: 'notifications', mailboxItemId: 42 });
+    expect(
+      parseNotificationTarget({ view: 'mailbox', filter: 'bogus', mailboxItemId: -5 })
+    ).toEqual({ view: 'mailbox' });
+    expect(parseNotificationTarget({ view: 'settings' })).toBeNull();
+    expect(parseNotificationTarget({ chatId: '' })).toBeNull();
+    expect(parseNotificationTarget('chat-1')).toBeNull();
+  });
 });

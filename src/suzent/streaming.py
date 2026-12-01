@@ -205,14 +205,16 @@ async def remove_pending_approvals(
 ) -> None:
     """Remove resolved approvals, or clear all approvals when IDs are omitted."""
 
-    def _remove() -> None:
+    from suzent.core.chat_status import notify_chat_status_changed
+
+    def _remove() -> bool:
         db = get_database()
         chat = db.get_chat(chat_id)
         if chat is None:
-            return
+            return False
         existing = (chat.config or {}).get("_pending_approvals") or []
         if not isinstance(existing, list) or not existing:
-            return
+            return False
         remaining = (
             []
             if tool_call_ids is None
@@ -226,9 +228,12 @@ async def remove_pending_approvals(
         )
         if remaining != existing:
             db.merge_chat_config(chat_id, {"_pending_approvals": remaining})
+            return True
+        return False
 
     async with _get_approval_lock(chat_id):
-        await asyncio.to_thread(_remove)
+        if await asyncio.to_thread(_remove):
+            notify_chat_status_changed(chat_id)
 
 
 # Base wait for the provider's first stream event. This is a floor, not the
@@ -1589,24 +1594,11 @@ async def stream_agent_responses(
                     agent, "model", None
                 )
                 logger.info(f"[AutoTitle] creating task, model={_agent_model}")
-                from suzent.core.stream_registry import emit_bus_event
                 from suzent.core.task_registry import register_background_task
 
-                async def update_title() -> str | None:
-                    title = await generate_auto_title(
-                        chat_id, _title_text, fallback_model=_agent_model
-                    )
-                    if title:
-                        emit_bus_event(
-                            {
-                                "event": "chat_title_updated",
-                                "chat_id": chat_id,
-                                "title": title,
-                            }
-                        )
-                    return title
-
-                title_coro = update_title()
+                title_coro = generate_auto_title(
+                    chat_id, _title_text, fallback_model=_agent_model
+                )
                 try:
                     title_task = await register_background_task(
                         title_coro, description=f"Auto-title for chat {chat_id}"
@@ -2429,10 +2421,30 @@ async def stream_agent_responses(
                                 _model_id = getattr(
                                     agent, "_model_id", None
                                 ) or getattr(agent, "model", None)
+                                _cost_role = "heartbeat" if is_heartbeat else "primary"
+                                if _cost_role == "primary" and chat_id:
+                                    if chat_id == "system-dream-lint":
+                                        _cost_role = "dream"
+                                    else:
+                                        try:
+                                            from suzent.database import get_database
+
+                                            _chat_cfg = await asyncio.to_thread(
+                                                get_database().get_chat_config, chat_id
+                                            )
+                                            _plat = (
+                                                _chat_cfg.get("platform")
+                                                if isinstance(_chat_cfg, dict)
+                                                else None
+                                            )
+                                            if _plat in ("subagent", "dream", "cron"):
+                                                _cost_role = _plat
+                                        except Exception:
+                                            pass
                                 await get_cost_tracker().log_cost(
                                     chat_id=chat_id,
                                     model=str(_model_id or "unknown"),
-                                    role="primary",
+                                    role=_cost_role,
                                     input_tokens=usage.input_tokens or 0,
                                     output_tokens=usage.output_tokens or 0,
                                     cache_write_tokens=usage.cache_write_tokens or 0,
@@ -2523,6 +2535,11 @@ async def stream_agent_responses(
 
                             async with _get_approval_lock(chat_id):
                                 await asyncio.to_thread(_save_pending_approval)
+                            from suzent.core.chat_status import (
+                                notify_chat_status_changed,
+                            )
+
+                            notify_chat_status_changed(chat_id)
                         except Exception as _pa_err:
                             logger.debug(
                                 f"[Streaming] Failed to save pending_approval: {_pa_err}"
