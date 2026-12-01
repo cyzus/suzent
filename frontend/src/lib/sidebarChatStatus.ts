@@ -33,8 +33,11 @@ export interface ChatDisplayGroup {
 export function buildChatDisplayGroups(
   chats: readonly ChatSummary[],
   subagentsByParent: ReadonlyMap<string, readonly ChatSummary[]>,
-  expandedSubagentParents: ReadonlySet<string>
+  expandedSubagentParents: ReadonlySet<string>,
+  runningTimes?: ReadonlyMap<string, number>
 ): ChatDisplayGroup[] {
+  const time = (chat: ChatSummary): number =>
+    runningTimes?.get(chat.id) ?? (Date.parse(chat.updatedAt) || 0);
   const presentIds = new Set(chats.map((chat) => chat.id));
   const attachedChildIds = new Set<string>();
   for (const chat of chats) {
@@ -53,17 +56,17 @@ export function buildChatDisplayGroups(
     if (attachedChildIds.has(chat.id)) continue;
     const children = expandedSubagentParents.has(chat.id)
       ? [...(subagentsByParent.get(chat.id) ?? [])].sort(
-          (a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0)
+          (a, b) => time(b) - time(a) || a.id.localeCompare(b.id)
         )
       : [];
     groups.push({
       lead: chat,
       rows: [chat, ...children],
-      time: Date.parse(chat.updatedAt) || 0,
+      time: time(chat),
     });
   }
 
-  return groups.sort((a, b) => b.time - a.time);
+  return groups.sort((a, b) => b.time - a.time || a.lead.id.localeCompare(b.lead.id));
 }
 
 export type InputNeeded = 'approval' | 'question';
