@@ -36,6 +36,7 @@ $UvInstallUrl = if ($env:SUZENT_UV_INSTALL_URL) { $env:SUZENT_UV_INSTALL_URL } e
 $ReleaseBaseUrl = if ($env:SUZENT_RELEASE_BASE_URL) { $env:SUZENT_RELEASE_BASE_URL.TrimEnd("/") } else { "" }
 $MinNodeMajor = 20
 $StateDir = Join-Path $env:USERPROFILE ".suzent"
+$DesktopMirrorBase = "https://dl.suzent.com/desktop"
 $MirrorReleaseBase = "https://registry.npmmirror.com/-/binary/suzent"
 $NpmMirrorRegistry = "https://registry.npmmirror.com"
 $GithubReleaseBase = "https://github.com/cyzus/suzent/releases/download"
@@ -137,10 +138,25 @@ function Get-HighestReleaseTag {
     return ($stable | Sort-Object { [version]$_.Substring(1) } | Select-Object -Last 1)
 }
 
+$script:DesktopMirrorTagLoaded = $false
+$script:DesktopMirrorTag = ""
+function Get-DesktopMirrorTag {
+    if ($script:DesktopMirrorTagLoaded) { return $script:DesktopMirrorTag }
+    $script:DesktopMirrorTagLoaded = $true
+    try {
+        $manifest = Invoke-RestMethod -Uri "$DesktopMirrorBase/latest.json" -TimeoutSec 15
+        $tag = [string]$manifest.tag
+        if ($tag -match '^v\d+\.\d+\.\d+$') { $script:DesktopMirrorTag = $tag }
+    } catch {}
+    return $script:DesktopMirrorTag
+}
+
 # The mirrors first in China mode, so the version is one they can serve; then
 # the API; then the release page redirect, which has no 60-an-hour rate limit.
 function Resolve-LatestRelease {
     if ($UseChinaMirror) {
+        $tag = Get-DesktopMirrorTag
+        if ($tag) { return $tag }
         try {
             # Release CI publishes the release files as npm packages; 0.0.0 is
             # only the placeholder that let Trusted Publishing be set up.
@@ -329,7 +345,11 @@ $ReleaseBases = if ($ReleaseBaseUrl) {
 } elseif (-not $ReleaseTag) {
     @("https://github.com/cyzus/suzent/releases/latest/download")
 } elseif ($UseChinaMirror) {
-    @("$MirrorReleaseBase/$ReleaseTag", "$GithubReleaseBase/$ReleaseTag")
+    if ((Get-DesktopMirrorTag) -eq $ReleaseTag) {
+        @($DesktopMirrorBase, "$MirrorReleaseBase/$ReleaseTag", "$GithubReleaseBase/$ReleaseTag")
+    } else {
+        @("$MirrorReleaseBase/$ReleaseTag", "$GithubReleaseBase/$ReleaseTag")
+    }
 } else {
     @("$GithubReleaseBase/$ReleaseTag")
 }

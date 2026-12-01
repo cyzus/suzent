@@ -1,0 +1,6 @@
+{
+  "products": {
+    "desktop": "patch"
+  },
+  "summary": "Mirror Electron desktop installers, blockmaps, and updater feeds to Cloudflare R2 (dl.suzent.com) with built-in China download and auto-update fallback."
+}

@@ -40,6 +40,7 @@ SUZENT_BRANCH_EXPLICIT="${SUZENT_BRANCH+x}"
 SUZENT_BRANCH="${SUZENT_BRANCH:-main}"
 MIN_NODE_MAJOR=20
 STATE_DIR="$HOME/.suzent"
+DESKTOP_MIRROR_BASE="https://dl.suzent.com/desktop"
 MIRROR_RELEASE_BASE="https://registry.npmmirror.com/-/binary/suzent"
 NPM_MIRROR_REGISTRY="https://registry.npmmirror.com"
 GITHUB_RELEASE_BASE="https://github.com/cyzus/suzent/releases/download"
@@ -138,6 +139,17 @@ npm_release_platform() {
     esac
 }
 
+DESKTOP_MIRROR_TAG_LOADED=0
+DESKTOP_MIRROR_TAG=""
+load_desktop_mirror_tag() {
+    if [ "$DESKTOP_MIRROR_TAG_LOADED" -eq 0 ]; then
+        DESKTOP_MIRROR_TAG_LOADED=1
+        DESKTOP_MIRROR_TAG="$(curl -fsSL --max-time 15 "$DESKTOP_MIRROR_BASE/latest.json" 2>/dev/null \
+            | grep -oE '"tag": *"v[0-9]+\.[0-9]+\.[0-9]+"' \
+            | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+' | head -n 1 || true)"
+    fi
+}
+
 INSTALL_REF="$SUZENT_BRANCH"
 RELEASE_TAG=""
 if [ -z "$SUZENT_BRANCH_EXPLICIT" ] && [ "${SUZENT_DEV_SETUP:-0}" != "1" ]; then
@@ -146,6 +158,10 @@ if [ -z "$SUZENT_BRANCH_EXPLICIT" ] && [ "${SUZENT_DEV_SETUP:-0}" != "1" ]; then
         info "Resolving latest stable release..."
         # The mirrors first in China mode, so the version is one they can serve.
         if china_mirror_enabled; then
+            load_desktop_mirror_tag
+            RELEASE_TAG="$DESKTOP_MIRROR_TAG"
+        fi
+        if [ -z "$RELEASE_TAG" ] && china_mirror_enabled; then
             RELEASE_TAG="$(curl -fsSL --max-time 15 "$NPM_MIRROR_REGISTRY/-/package/@suzent/desktop-$(npm_release_platform)/dist-tags" 2>/dev/null \
                 | grep -oE '"latest": *"[0-9]+\.[0-9]+\.[0-9]+"' \
                 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | grep -vx '0\.0\.0' | sed 's/^/v/' || true)"
@@ -175,7 +191,12 @@ if [ -n "$RELEASE_BASE_URL" ]; then
 elif [ -z "$RELEASE_TAG" ]; then
     RELEASE_BASES=("https://github.com/cyzus/suzent/releases/latest/download")
 elif china_mirror_enabled; then
-    RELEASE_BASES=("$MIRROR_RELEASE_BASE/$RELEASE_TAG" "$GITHUB_RELEASE_BASE/$RELEASE_TAG")
+    load_desktop_mirror_tag
+    if [ "$DESKTOP_MIRROR_TAG" = "$RELEASE_TAG" ]; then
+        RELEASE_BASES=("$DESKTOP_MIRROR_BASE" "$MIRROR_RELEASE_BASE/$RELEASE_TAG" "$GITHUB_RELEASE_BASE/$RELEASE_TAG")
+    else
+        RELEASE_BASES=("$MIRROR_RELEASE_BASE/$RELEASE_TAG" "$GITHUB_RELEASE_BASE/$RELEASE_TAG")
+    fi
 else
     RELEASE_BASES=("$GITHUB_RELEASE_BASE/$RELEASE_TAG")
 fi
