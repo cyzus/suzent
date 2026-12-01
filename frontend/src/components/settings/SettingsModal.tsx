@@ -146,7 +146,6 @@ export function SettingsModal({
   } | null>(null);
   const [useCustomTools, setUseCustomTools] = useState(false);
   const [useCustomMcp, setUseCustomMcp] = useState(false);
-  const [memoryEnabled, setMemoryEnabled] = useState(false);
   const [codeMode, setCodeMode] = useState(false);
   const [sandboxEnabled, setSandboxEnabled] = useState(false);
 
@@ -272,7 +271,6 @@ export function SettingsModal({
       })
       .catch(() => setMcpServers(null));
 
-    setMemoryEnabled(!!backendConfig?.userPreferences?.memory_enabled);
     setCodeMode(!!backendConfig?.userPreferences?.code_mode);
     setSandboxEnabled(
       !!(backendConfig?.userPreferences?.sandbox_enabled ?? backendConfig?.sandboxEnabled)
@@ -358,17 +356,6 @@ export function SettingsModal({
     } catch (error) {
       console.error('Failed to save code mode setting', error);
       setCodeMode(!enabled);
-    }
-  }
-
-  async function handleMemoryEnabledChange(enabled: boolean): Promise<void> {
-    setMemoryEnabled(enabled);
-    try {
-      await saveUserPreferences({ memory_enabled: enabled });
-      await refreshBackendConfig();
-    } catch (error) {
-      console.error('Failed to save memory setting', error);
-      setMemoryEnabled(!enabled);
     }
   }
 
@@ -607,12 +594,7 @@ export function SettingsModal({
         </SettingsPage>
       )}
 
-      {activeCategory === 'memory' && (
-        <MemoryTab
-          memoryEnabled={memoryEnabled}
-          onMemoryEnabledChange={handleMemoryEnabledChange}
-        />
-      )}
+      {activeCategory === 'memory' && <MemoryTab />}
 
       {activeCategory === 'security' && (
         <SecurityTab

@@ -5,10 +5,10 @@ import { I18nProvider } from '../../i18n';
 import { MemoryTab } from './MemoryTab';
 
 describe('memory settings', () => {
-  it('shows the vault and the memory switch without exposing host mounts', () => {
+  it('shows the vault without exposing host mounts', () => {
     const html = renderToStaticMarkup(
       <I18nProvider>
-        <MemoryTab memoryEnabled onMemoryEnabledChange={() => {}} />
+        <MemoryTab />
       </I18nProvider>
     );
     expect(html).toContain('Memory vault');

@@ -267,7 +267,9 @@ async def chat(request: Request) -> StreamingResponse:
         from suzent.agent_manager import build_agent_config
 
         processor = ChatProcessor()
-        config_override = build_agent_config(config, require_social_tool=False)
+        config_override = build_agent_config(
+            config, require_social_tool=False, from_client=True
+        )
         effective_runtime = _resolve_chat_runtime(chat_id, config)
         if origin is not None:
             config_override["permission_mode"] = (
@@ -471,7 +473,9 @@ async def chat_send(request: Request) -> JSONResponse:
     from suzent.agent_manager import build_agent_config
 
     processor = ChatProcessor()
-    config_override = build_agent_config(config, require_social_tool=False)
+    config_override = build_agent_config(
+        config, require_social_tool=False, from_client=True
+    )
     effective_runtime = _resolve_chat_runtime(chat_id, config)
     if is_background_streaming(chat_id):
         if client_message_id is not None and get_database().has_client_message(
@@ -580,7 +584,9 @@ async def steer_chat_send(request: Request) -> JSONResponse:
     from suzent.agent_manager import build_agent_config
 
     processor = ChatProcessor()
-    config_override = build_agent_config(config, require_social_tool=False)
+    config_override = build_agent_config(
+        config, require_social_tool=False, from_client=True
+    )
     effective_runtime = _resolve_chat_runtime(chat_id, config)
     stop_stream(chat_id, reason="Steered by user")
     message, prewritten = prewrite_prompt(chat_id, message, files_list)
@@ -719,7 +725,9 @@ async def retry_chat(request: Request) -> StreamingResponse:
     turn_input = checkpoint_data.get("turn_input") or {}
 
     processor = ChatProcessor()
-    config_override = build_agent_config(config_snapshot, require_social_tool=False)
+    config_override = build_agent_config(
+        config_snapshot, require_social_tool=False, from_client=True
+    )
 
     generator = processor.process_turn(
         chat_id=chat_id,
@@ -1710,7 +1718,9 @@ async def steer_chat(request: Request) -> StreamingResponse:
         from suzent.agent_manager import build_agent_config
 
         processor = ChatProcessor()
-        config_override = build_agent_config(config, require_social_tool=False)
+        config_override = build_agent_config(
+            config, require_social_tool=False, from_client=True
+        )
         effective_runtime = _resolve_chat_runtime(chat_id, config)
 
         if effective_runtime == "acp":

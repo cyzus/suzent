@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { memoryApi } from '../lib/memoryApi';
 import type { ChatMemoryActivity } from '../types/memory';
-import { useChatCoreStore } from './useChatStore';
 import { useEventBus } from './useEventBus';
 
 export interface MemorySection {
@@ -20,8 +19,8 @@ export function savedFactKey(fact: ChatMemoryActivity['saved'][number]): string 
 }
 
 export function useMemorySection(chatId: string | null | undefined): MemorySection {
-  const { config, backendConfig } = useChatCoreStore();
-  const enabled = !!(config?.memory_enabled ?? backendConfig?.userPreferences?.memory_enabled);
+  // Memory is always on in chats; whether the server runs it shows in its status.
+  const enabled = true;
   const { activeStreams, memoryChats } = useEventBus();
   const streaming = !!chatId && activeStreams.has(chatId);
   const extracting = !!chatId && memoryChats.has(chatId);

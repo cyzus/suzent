@@ -936,12 +936,6 @@ export const en = {
       deactivateTool: 'Deactivate {name}',
       capabilityAria: '{name} capability',
     },
-    memory: {
-      label: 'Memory System',
-      button: 'Memory Tools',
-      enabledDesc: '✓ Agent can search and update memory',
-      disabledDesc: 'Memory tools are disabled',
-    },
     sandbox: {
       label: 'Sandbox System',
       button: 'Sandbox Execution',
@@ -1087,7 +1081,6 @@ export const en = {
       subtitle: 'Manage background consolidation and the notebook vault',
       systemConfigTitle: 'System Configuration',
       systemConfigDesc: 'Configure the notebook mount path for your workspace.',
-      globalMemory: 'Global Memory',
       dreamTitle: 'Memory organizing',
       statusBarIdle: 'Memory idle',
       openMemorySettings: 'Open memory settings',

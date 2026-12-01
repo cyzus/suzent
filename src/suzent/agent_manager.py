@@ -498,7 +498,9 @@ def create_agent(config: Dict[str, Any]) -> Agent[AgentDeps, str]:
 
 
 def build_agent_config(
-    base_config: Optional[Dict[str, Any]] = None, require_social_tool: bool = False
+    base_config: Optional[Dict[str, Any]] = None,
+    require_social_tool: bool = False,
+    from_client: bool = False,
 ) -> Dict[str, Any]:
     """
     Builds the effective configuration dictionary for a ChatProcessor turn,
@@ -507,6 +509,9 @@ def build_agent_config(
     Args:
         base_config: Initial configuration overrides (e.g., from request).
         require_social_tool: If True, ensures SocialMessageTool is equipped.
+        from_client: The config came from a chat client or a saved chat. Memory
+            is always on for those (older apps and chats still carry a
+            ``memory_enabled`` switch), so the server setting decides.
 
     Returns:
         A dictionary containing the merged configuration.
@@ -514,6 +519,8 @@ def build_agent_config(
     from suzent.database import get_database
 
     config = base_config.copy() if base_config else {}
+    if from_client:
+        config.pop("memory_enabled", None)
 
     try:
         db = get_database()

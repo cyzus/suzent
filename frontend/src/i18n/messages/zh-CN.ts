@@ -1039,12 +1039,6 @@ export const zhCN = {
         SessionSearchTool: { name: '搜索会话', description: '搜索并读取相关的历史对话会话。' },
       },
     },
-    memory: {
-      label: '记忆系统',
-      button: '记忆工具',
-      enabledDesc: '✓ 智能体可搜索与更新记忆',
-      disabledDesc: '记忆工具已禁用',
-    },
     sandbox: {
       label: '沙箱系统',
       button: '沙箱执行',
@@ -1179,7 +1173,6 @@ export const zhCN = {
       subtitle: '管理后台记忆整理与笔记库',
       systemConfigTitle: '系统配置',
       systemConfigDesc: '配置工作区的笔记目录挂载路径。',
-      globalMemory: '全局记忆',
       dreamTitle: '记忆整理',
       statusBarIdle: '记忆空闲',
       openMemorySettings: '打开记忆设置',
