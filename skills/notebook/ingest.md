@@ -19,9 +19,10 @@ Notebook root by execution mode:
 - Sandbox Mode: `/mnt/notebook`
 - Host Mode: `${MOUNT_NOTEBOOK}` (if mounted)
 
-Memory root by execution mode:
-- Sandbox Mode: `/shared/memory`
-- Host Mode: `${SHARED_PATH}/memory`
+Memory root (this computer's daily logs) is `.state/devices/<this computer>/logs`
+inside the notebook root. The memory section of your system prompt gives its full
+path. Never read another computer's folder under `.state/devices/`: that computer
+files its own logs.
 
 The schema defines:
 - The vault's folder structure (e.g., Projects vs. Wiki/Concepts).

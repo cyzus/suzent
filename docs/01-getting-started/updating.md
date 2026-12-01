@@ -106,4 +106,4 @@ written yourself now rank higher, and outdated ones lower. Nothing is removed.
 
 **Repeated facts no longer appear in daily logs.** A fact that only repeats
 something already recorded is counted instead of written again. The counts are
-kept in `notebook/.state/confirmations.jsonl`.
+kept in `.state/devices/<this computer>/confirmations.jsonl` in your notebook.

@@ -22,7 +22,8 @@ and skills, is there too.
 |---|---|
 | Settings (`default.yaml`, `config.yaml`, `skills.json`) | API keys and provider sign-ins |
 | Your own skills | `.env`, `local.yaml`, and other secrets |
-| Memory and notebook (Markdown files) | Chat history, search indexes, caches |
+| Your notebook, with your memory map and profile (Markdown files) | Chat history, search indexes, caches |
+| | Each computer's daily memory logs, which it files into the notebook itself |
 | | MCP servers, permission rules, and device pairings |
 
 Secrets are never uploaded. After setting up a new computer, add your API keys

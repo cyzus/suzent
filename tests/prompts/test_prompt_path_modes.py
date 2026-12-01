@@ -20,7 +20,8 @@ def test_memory_context_host_mode_avoids_virtual_paths():
 
     assert "/mnt/notebook" not in text
     assert "/shared/memory/" not in text
-    assert "${SHARED_PATH}/memory/MEMORY.md" in text
+    assert "${MOUNT_NOTEBOOK}/Suzent/MEMORY.md" in text
+    assert "${MOUNT_NOTEBOOK}/.state/devices/" in text
     # No notebook mount was supplied, so the section says so rather than
     # pointing at a skill for a resource this session does not have.
     assert "No notebook is configured" in text
@@ -40,7 +41,8 @@ def test_memory_context_sandbox_mode_keeps_virtual_paths():
     text = format_core_memory_section(_sample_blocks(), sandbox_enabled=True)
 
     assert "/mnt/notebook" in text
-    assert "/shared/memory/MEMORY.md" in text
+    assert "/mnt/notebook/Suzent/MEMORY.md" in text
+    assert "/mnt/notebook/.state/devices/" in text
     assert "Load the `notebook` skill" in text
     assert "/mnt/skills" not in text
     assert "/workspace/context.md" in text

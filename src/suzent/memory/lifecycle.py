@@ -56,6 +56,123 @@ core_watcher_gate = asyncio.Event()
 core_watcher_gate.set()
 
 
+# Files that moved out of the vault's shared .state: hand-off files and pacing go to
+# this computer's own vault folder, diagnostics leave the vault altogether.
+_DEVICE_STATE_FILES = ("superseded.txt", "confirmations.jsonl", "dream_ops.md")
+_LOCAL_STATE_FILES = ("recall_log.jsonl", "capture_dropped.jsonl")
+
+
+def _append_into(legacy, target) -> bool:
+    """Append *legacy* onto *target* and delete it, so nothing queued is lost."""
+    with open(legacy, encoding="utf-8", errors="replace") as src:
+        text = src.read()
+    if text.strip():
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with open(target, "a", encoding="utf-8") as dst:
+            dst.write(text if text.endswith("\n") else text + "\n")
+    legacy.unlink()
+    return True
+
+
+def migrate_to_vault_layout(markdown_store) -> list[str]:
+    """Move files to where they live since the vault became shareable.
+
+    The core files (MEMORY.md, persona.md, user.md) used to sit next to the daily
+    logs in /shared/memory; they are durable knowledge, so they move to the
+    vault's Suzent/ folder. The daily logs, hand-off files and consolidation
+    progress move to this computer's own vault folder (.state/devices/<name>/),
+    along with the watermark, which used to be read from log.md.
+
+    Safe to run on every start: a file is only moved when its destination is
+    missing, and an existing destination is never overwritten.
+    """
+    import shutil
+
+    store = markdown_store
+    moved: list[str] = []
+    # Core files next to the daily logs mean this computer ran the old layout, in
+    # which the vault and its log.md were its own. Only then is the watermark in
+    # log.md this computer's progress rather than another computer's.
+    had_old_layout = any((store.base_dir / n).is_file() for n in store.CORE_FILES)
+
+    for name in sorted(store.CORE_FILES):
+        legacy = store.base_dir / name
+        if not legacy.is_file():
+            continue
+        target = store.core_dir / name
+        try:
+            if not target.exists():
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(legacy), str(target))
+                moved.append(f"{name} → vault")
+            elif target.read_bytes() == legacy.read_bytes():
+                legacy.unlink()
+            else:
+                aside = legacy.with_name(f"{legacy.stem}.legacy.md")
+                legacy.replace(aside)
+                logger.warning(
+                    f"Memory migration: the vault already has {name}; the old copy "
+                    f"was kept as {aside}"
+                )
+        except OSError as e:
+            logger.warning(f"Memory migration: could not move {name}: {e}")
+
+    legacy_logs = store.base_dir / "archive"
+    if legacy_logs.is_dir():
+        count = 0
+        for log in sorted(legacy_logs.glob("*.md")):
+            try:
+                target = store.archive_dir / log.name
+                if target.exists():
+                    _append_into(log, target)
+                else:
+                    shutil.move(str(log), str(target))
+                count += 1
+            except OSError as e:
+                logger.warning(f"Memory migration: could not move {log.name}: {e}")
+        try:
+            legacy_logs.rmdir()
+        except OSError:
+            pass
+        if count:
+            moved.append(f"{count} daily logs → device folder")
+
+    for names, folder, label in (
+        (_DEVICE_STATE_FILES, store.device_dir, "device folder"),
+        (_LOCAL_STATE_FILES, store.local_state_dir, "local"),
+    ):
+        for name in names:
+            legacy = store.notebook_state_dir / name
+            if not legacy.is_file():
+                continue
+            try:
+                _append_into(legacy, folder / name)
+                moved.append(f".state/{name} → {label}")
+            except OSError as e:
+                logger.warning(f"Memory migration: could not move .state/{name}: {e}")
+
+    legacy_state = store.notebook_state_dir / "dream_state.json"
+    try:
+        if legacy_state.is_file():
+            if not store.dream_state_path.exists():
+                shutil.move(str(legacy_state), str(store.dream_state_path))
+                moved.append(".state/dream_state.json → device folder")
+            else:
+                legacy_state.unlink()
+    except OSError as e:
+        logger.warning(f"Memory migration: could not move dream_state.json: {e}")
+
+    if had_old_layout and store.read_watermark() is None:
+        watermark = store.read_log_watermark()
+        if watermark:
+            store._update_dream_state(watermark=watermark)
+            moved.append(f"watermark {watermark} → device folder")
+
+    if moved:
+        logger.info(f"Memory layout migration: {', '.join(moved)}")
+    return moved
+
+
 async def _migrate_blocks_to_files(memory_store, markdown_store, user_id: str) -> None:
     """One-time migration: export LanceDB memory_blocks to markdown files, and
     move any legacy daily-log files from the memory root into archive/.
@@ -271,7 +388,9 @@ async def _initialize_memory_system() -> bool:
             from pathlib import Path
 
             shared_memory_dir = Path(CONFIG.sandbox_data_path) / "shared" / "memory"
-            markdown_store = MarkdownMemoryStore(str(shared_memory_dir))
+            markdown_store = MarkdownMemoryStore(
+                str(shared_memory_dir), notebook_dir=resolve_notebook_dir()
+            )
             logger.info(f"Markdown memory store initialized at {shared_memory_dir}")
 
         # Resolve embedding and extraction models from RoleRouter only
@@ -299,16 +418,10 @@ async def _initialize_memory_system() -> bool:
         # bootstrapped (nav files + zone folders) unconditionally so the dream
         # consolidation can always run.
         from suzent.memory.wiki_manager import WikiManager
-        from pathlib import Path
 
         resolved_notebook = resolve_notebook_dir()
         memory_manager.notebook_dir = resolved_notebook
         memory_manager.wiki_manager = WikiManager(notebook_path=resolved_notebook)
-        # Align the markdown store's vault pointer (it may default differently).
-        if markdown_store is not None:
-            markdown_store.notebook_dir = Path(resolved_notebook)
-            markdown_store.notebook_state_dir = Path(resolved_notebook) / ".state"
-            markdown_store.notebook_state_dir.mkdir(parents=True, exist_ok=True)
         logger.info(f"Notebook vault ready at {resolved_notebook}")
 
         logger.info(
@@ -318,8 +431,9 @@ async def _initialize_memory_system() -> bool:
             f"markdown: {'enabled' if markdown_store else 'disabled'})"
         )
 
-        # One-time migration: move any existing LanceDB blocks to markdown files
+        # One-time migrations: core files into the vault, then LanceDB blocks to files
         if markdown_store:
+            await asyncio.to_thread(migrate_to_vault_layout, markdown_store)
             await _migrate_blocks_to_files(memory_store, markdown_store, CONFIG.user_id)
 
         # Add memory tools to CONFIG.tool_options so they appear in frontend
