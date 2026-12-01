@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Release notes
 - Show live elapsed time for background tasks and their final duration when finished.
 - Closing shell task details restores the sidebar overview or the full task list according to where the task was opened.
+- Show a dismissible first-launch notice in the Electron desktop app after migrating from a Git source install, with the old folder path and any follow-up warnings.
 - Right-click a preview or thumbnail to copy or save the original image, or open a thumbnail at full size.
 - The image preview close button now sits below the Windows title bar to prevent accidental window closures.
 - Fix Windows directory lock and service handoff during desktop migration, preserve Linux AppImage CLI and systemd service, write the shared desktop migration marker, and add `suzent migrate-to-desktop`.
