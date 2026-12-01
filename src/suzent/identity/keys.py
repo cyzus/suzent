@@ -57,21 +57,21 @@ def decode_public_key_hex(pubkey_hex: str) -> str:
     return encode_public_key(decode_public_key(pubkey_hex))
 
 
-def _framed(domain: bytes, payload: bytes) -> bytes:
+def framed(domain: bytes, payload: bytes) -> bytes:
     return domain + struct.pack(">I", len(payload)) + payload
 
 
 def attestation_message(device_pubkey_hex: str) -> bytes:
     """What a signer signs to vouch for a device key (enoxian's format)."""
     canonical = decode_public_key_hex(device_pubkey_hex)
-    return _framed(ATTESTATION_DOMAIN, bytes.fromhex(canonical))
+    return framed(ATTESTATION_DOMAIN, bytes.fromhex(canonical))
 
 
 def comms_binding_message(comms_public_point: bytes) -> bytes:
     """What a device key signs to adopt a P-256 key for relay encryption."""
     if len(comms_public_point) != 65 or comms_public_point[0] != 0x04:
         raise IdentityKeyError("Expected an uncompressed P-256 point")
-    return _framed(COMMS_BINDING_DOMAIN, comms_public_point)
+    return framed(COMMS_BINDING_DOMAIN, comms_public_point)
 
 
 def sign(key: Ed25519PrivateKey, message: bytes) -> str:

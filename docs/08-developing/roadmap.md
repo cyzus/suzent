@@ -137,11 +137,11 @@ See [A2A](./protocols/a2a.md) for what exists today.
 ## Unified identity
 
 One user-owned identity for all of a user's devices, shared with enoxian. See
-[Identity](./architecture/identity.md) for what exists; the device key is step 1.
+[Identity](./architecture/identity.md) for what exists: the device key, the
+user key and recovery phrase, attestation chains, and the signed roster.
 
-- [ ] User key from a BIP-39 recovery phrase (enoxian's derivation), attestation
-      chains (any linked device signs the next, at most 4 hops), and a signed,
-      versioned device roster carrying permission presets and revocations.
+- [ ] Show the identity in Settings: create it, view the phrase behind an OS
+      authentication prompt, the device list, and the generated avatar.
 - [ ] Joining with a four-word code and a six-digit confirmation, through a
       pairing mailbox on the user's relay.
 - [ ] Peer requests authenticated by a signed challenge instead of bearer tokens;

@@ -269,7 +269,15 @@ Pair other computers and phones, and let devices use each other. See
 
 | Command | What it does |
 | --- | --- |
-| `suzent identity show` | Show this device's public key and fingerprint, and whether it vouches for the relay key. |
+| `suzent identity show` | Show this device's public key and fingerprint, whether it vouches for the relay key, and the identity and devices it belongs to. |
+| `suzent identity create --name <name>` | Create your identity on this device and print its 24-word recovery phrase. |
+| `suzent identity phrase` | Show the recovery phrase again, on the device that created the identity. |
+| `suzent identity forget-phrase` | Remove the recovery phrase from this device. Keep your written copy first. |
+| `suzent identity rename <name>` | Change the display name your devices show for you. |
+| `suzent identity preset <device> full\|chat\|read` | Change what a device may do on your other devices. `<device>` is its fingerprint from `show`. |
+| `suzent identity revoke <device>` | Remove a device for good, along with any device that only it had linked. |
+
+Adding a second device arrives with pairing codes in a later release.
 
 ## Editors (ACP)
 

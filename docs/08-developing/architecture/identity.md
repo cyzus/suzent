@@ -41,6 +41,54 @@ format, so one attestation chain verifies in both:
 | --- | --- |
 | Public key | hex of `08 01 12 20` followed by the 32 raw Ed25519 bytes (libp2p protobuf) |
 | Attestation (a signer vouches for a device) | `"enoxian-device-attestation-v1"`, then the encoded device key prefixed by its length as a big-endian u32 |
+| User key | Ed25519 key from HKDF-SHA256 over the 32-byte seed, salt `"enoxian-user-v1"`, info `"user-root-key"` |
+| Recovery phrase | The seed as 24 standard BIP-39 English words (`suzent.identity.phrase`, wordlist vendored) |
+| Chain link | `signer_pubkey_hex`, `subject_pubkey_hex`, `sig` (enoxian's field names) |
+
+## User key and recovery phrase
+
+`suzent identity create` makes a random 32-byte seed, shows it once as the
+recovery phrase, and derives the user key from it (`suzent.identity.user`).
+The founding device keeps the seed in the secret store under
+`SUZENT_IDENTITY::user_seed` so the phrase can be shown again;
+`forget-phrase` deletes it. The user key only vouches for devices and signs
+rosters; nothing else needs it online.
+
+## Attestation chains
+
+A device belongs to the user when a chain of links leads from the user key to
+its device key (`suzent.identity.chain`). The user key signs the first link
+and any linked device can sign the next, up to four links. A chain that passes
+through a revoked key is invalid, so revoking a device also disowns every
+device it linked, unless the roster re-links them from another device.
+
+## Roster
+
+The roster (`suzent.identity.roster`) is the signed list of the user's
+devices, kept in `config/identity.json`. Its body holds the user key, a
+version, the user's profile, each device with its name, permission preset
+(`full`, `chat`, `read`), whether it may link others, and its chain, plus the
+revoked keys. The signature covers `"suzent-roster-v1"` followed by the
+length-prefixed canonical JSON of the body (sorted keys, no spaces).
+
+A device accepts a new roster only when:
+
+- it is signed by the user key or by a device the current roster lets link
+  others (a first roster is checked against itself, which is sound because
+  every member needs a chain from the user key);
+- its version is higher and the user key is the same;
+- every listed device has a valid chain that avoids revoked keys;
+- no revocation is dropped;
+- only `full` devices may link, because linking can add a `full` device.
+
+The profile holds the display name and the avatar. A generated avatar is
+drawn from the user key, and `style` plus `version` pin the drawing rules, so
+new designs never change an existing avatar. An uploaded image travels
+separately; the roster signs its SHA-256 and media type.
+
+Store operations (`suzent.identity.store`) sign each change with this
+device's key: `create`, `accept` (adopt a newer roster from another device),
+`link`, `set_preset`, `set_profile`, and `revoke`.
 
 ## Relay key binding
 
