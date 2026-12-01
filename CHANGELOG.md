@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fix Windows directory lock and service handoff during desktop migration, preserve Linux AppImage CLI and systemd service, write the shared desktop migration marker, and add `suzent migrate-to-desktop`.
 - The Suzent icon in the macOS Dock and Finder is now the same size as other apps' icons.
 - Your memory now lives entirely in the notebook folder: the memory map and profile under Suzent/, and each computer's daily logs in its own hidden folder, so the notebook can sit in a OneDrive, iCloud, Dropbox or Syncthing folder and be shared by your computers; Suzent merges the sync app's conflict copies, and GitHub sync now carries the notebook.
+- Mirror Electron desktop installers, blockmaps, and updater feeds to Cloudflare R2 (dl.suzent.com) with built-in China download and auto-update fallback.
 - Running conversations keep their sidebar positions while responses stream.
 
 ## [v0.29.1] - 2026-12-01
