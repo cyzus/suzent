@@ -1,6 +1,6 @@
 # Mobile changelog
 
-## [mobile-v0.11.0] - 2026-11-30
+## [mobile-v0.11.0] - 2026-12-01
 
 ### Release notes
 - On Android, confirming a regenerate, branch, delete or forget uses the app's own dialog style instead of the stock system dialog.
