@@ -201,7 +201,8 @@ jobs:
 
       - name: Build main app
         working-directory: src-tauri
-        run: npm run build:dist
+        shell: bash
+        run: npm run build:dist -- --no-bundle
 
       - name: Build installer app
         working-directory: apps/suzent-installer
@@ -209,11 +210,9 @@ jobs:
         run: |
           if [[ -n "$INSTALLER_DMG" ]]; then
             npx tauri build --target universal-apple-darwin
-          elif [[ "$RUNNER_OS" == "macOS" ]]; then
+          else
             # Only the raw executable ships from this runner.
             npx tauri build --no-bundle
-          else
-            npm run build
           fi
         env:
           INSTALLER_DMG: ${{ matrix.installer_dmg_asset }}

@@ -1,0 +1,7 @@
+{
+  "products": {
+    "desktop": "none"
+  },
+  "summary": "Skip unused Tauri bundles when building raw desktop and installer release binaries.",
+  "reason": "Release CI workflow change only; shipped binaries and user-visible behavior are unchanged."
+}
