@@ -40,6 +40,8 @@
     ".releases/changes/ask-question-no-replay.json",
     ".releases/changes/auto-provider-defaults.json",
     ".releases/changes/background-memory-status.json",
+    ".releases/changes/background-task-elapsed.json",
+    ".releases/changes/background-task-return.json",
     ".releases/changes/background-task-wakeups.json",
     ".releases/changes/batch-background-task-wakeups.json",
     ".releases/changes/beginner-setup-wizard.json",
