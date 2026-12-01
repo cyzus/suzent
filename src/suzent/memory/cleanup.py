@@ -293,7 +293,7 @@ async def write_cleanup_drafts(
     drafts["README.md"] = _README.format(
         date=date,
         memory_md=store.memory_file_path,
-        user_md=store.base_dir / "user.md",
+        user_md=store._block_path("user"),
         rejected=store.rejected_path,
         findings=memory_map.format_findings(findings, limit=100),
     )

@@ -101,12 +101,12 @@ def test_no_prompt_mentions_the_other_mode():
 
 def test_the_superseded_path_follows_the_roots():
     """The agent appends to it and the runner reads it, so the two must land on
-    the same file."""
-    host = DreamRoots("/m", "/Users/x/vault")
+    the same file: this computer's own state, never the shared vault."""
+    host = DreamRoots("/Users/x/memory", "/Users/x/vault")
 
-    assert host.superseded_path.startswith("/Users/x/vault/.state/")
+    assert host.superseded_path.startswith("/Users/x/memory/.state/")
     assert resolve_dream_roots(sandbox_enabled=True).superseded_path.startswith(
-        DREAM_NOTEBOOK_ROOT
+        DREAM_MEMORY_ROOT
     )
 
 

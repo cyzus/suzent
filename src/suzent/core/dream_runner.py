@@ -140,10 +140,26 @@ class DreamRunner(BaseBrain):
 
     def _queues_due(self, mgr) -> bool:
         """Whether the runner-owned queues justify a run with no new logs."""
-        return (
+        return bool(self._settle_sync_conflicts(mgr)) or (
             self._pending_confirmations(mgr)
             >= CONFIG.memory_consolidation_min_confirmations
         )
+
+    @staticmethod
+    def _settle_sync_conflicts(mgr) -> list:
+        """Merge what a sync service left as conflict copies; return page copies left.
+
+        Two computers sharing the vault through a file-sync folder each write their
+        own changes, and the service keeps both versions of a file they both touched.
+        Append-only files merge here; page copies go to the dream.
+        """
+        from suzent.memory import sync_conflicts
+
+        try:
+            return sync_conflicts.reconcile(mgr.markdown_store.notebook_dir)
+        except Exception as e:
+            logger.warning(f"[dream] could not check for sync conflict copies: {e}")
+            return []
 
     def _count_fact_lines(self, mgr, dates: List[str]) -> int:
         n = 0
@@ -529,6 +545,8 @@ class DreamRunner(BaseBrain):
                 self._save_failures(mgr)
                 await self._advance_watermark(mgr, w_new)
             await self._flush_dream_ops(mgr)
+            # Deletes the conflict copies the agent emptied after merging them.
+            self._settle_sync_conflicts(mgr)
             result_summary = summary or (
                 "Worked the confirmation and revisit queues."
                 if queues_only
@@ -967,6 +985,11 @@ class DreamRunner(BaseBrain):
 
         store = mgr.markdown_store
         roots = self._dream_roots()
+        conflicts = [
+            f"{roots.notebook_root}/{store.notebook_rel(c.copy)} -> "
+            f"{roots.notebook_root}/{store.notebook_rel(c.original)}"
+            for c in self._settle_sync_conflicts(mgr)
+        ]
         return await self._run_forked_agent(
             DREAM_CHAT_ID,
             memory_context.build_dream_system_prompt(roots),
@@ -979,6 +1002,7 @@ class DreamRunner(BaseBrain):
                 rejected=memory_context.format_lines_block(store.read_rejected()),
                 questions=memory_context.format_lines_block(store.read_review_queue()),
                 findings=await self._lint_findings_block(mgr),
+                conflicts=memory_context.format_lines_block(conflicts),
             ),
         )
 

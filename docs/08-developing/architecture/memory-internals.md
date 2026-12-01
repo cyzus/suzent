@@ -22,20 +22,19 @@ This page describes the implementation-level structure of Suzent memory as it ex
 
 ```text
 DATA_DIR/
-  memory/                         # LanceDB derived index
-  notebook/                       # default always-on wiki vault
+  memory/                         # LanceDB derived index (this computer)
+  notebook/                       # default vault; may sit in a file-sync folder
+    MEMORY.md                     # memory map, injected every turn
+    persona.md
+    user.md
     schema.md
     index.md
-    log.md                        # consolidation watermark + operation log
-    .state/
-      recall_log.jsonl
+    log.md                        # run history (also the last lint date)
+    .state/                       # shared between computers
       tombstones.jsonl
       rejected.jsonl              # claims the user said are wrong
-      confirmations.jsonl         # restatements waiting for the dream
-      superseded.txt              # log lines the dream folded, for the runner to retire
       review_queue.md             # open questions the dream could not settle
-      dream_ops.md                # the dream's op log, flushed to log.md by the runner
-      capture_dropped.jsonl       # candidates the capture gates dropped, with codes
+      devices/<name>              # computers sharing the vault, for conflict copies
       cleanup/YYYY-MM-DD/         # `suzent memory cleanup` drafts
     0_Inbox/
     1_Projects/
@@ -43,14 +42,25 @@ DATA_DIR/
     3_Personal/
     4_Assets/
     5_Archives/
-  sandbox/shared/memory/          # agent-visible operational memory
-    persona.md
-    user.md
-    MEMORY.md
+  sandbox/shared/memory/          # this computer only
     .index_state.json
+    .state/
+      dream_state.json            # watermark and retry counters
+      confirmations.jsonl         # restatements waiting for the dream
+      superseded.txt              # log lines the dream folded, for the runner to retire
+      dream_ops.md                # the dream's op log, flushed to log.md by the runner
+      recall_log.jsonl
+      capture_dropped.jsonl       # candidates the capture gates dropped, with codes
     archive/
       YYYY-MM-DD.md
 ```
+
+The split is by whether a file may leave this computer. Everything durable is in
+the vault, so the vault alone can be synced or backed up. Daily logs, hand-off
+files and pacing state stay local: each computer consolidates its own logs, so its
+watermark and queues mean nothing to another one. `migrate_to_vault_layout`
+(`memory/lifecycle.py`) moves files from the older layout on every start; it never
+overwrites a destination.
 
 In sandbox mode, the agent sees operational memory as `/shared/memory/` and the notebook as `/mnt/notebook/`. In host mode, configured mount paths can be shown in the prompt instead.
 

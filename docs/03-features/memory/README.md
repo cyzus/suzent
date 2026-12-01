@@ -52,23 +52,46 @@ There are two kinds of memory:
 
 | | What it holds | Where |
 |---|---|---|
-| **Conversation memory** | Facts about you, gathered automatically | `/shared/memory/` |
-| **Notebook** | Knowledge pages the agent researches and writes | `/mnt/notebook/` |
+| **Conversation memory** | Facts about you, gathered automatically | `/shared/memory/` (this computer only) |
+| **Notebook** | Knowledge pages, your profile and the memory map | `/mnt/notebook/` |
 
 The notebook is an Obsidian-compatible vault. See [Notebook](./llm-wiki.md).
 
 ## Where your memory lives
 
 ```text
-/shared/memory/
+/mnt/notebook/           # Your notebook folder
   MEMORY.md              # The map of your memory the agent always sees
-  archive/
-    2026-08-24.md        # One log per day
   persona.md, user.md    # Editable profile notes
+  2_Wiki/, 3_Personal/…  # Pages the agent files your memory into
+
+/shared/memory/          # This computer only
+  archive/
+    2026-08-24.md        # One log per day of newly noticed facts
 ```
 
 These files are the real memory. Open them in any text editor. The search
 index is rebuilt from them, so a line you delete here is gone.
+
+Everything worth keeping lives in the notebook folder, so that folder is all you
+need to back up or carry to another computer. The daily logs are a short-lived
+inbox: each computer files its own logs into the notebook, usually within a day.
+
+### Keeping memory in a synced folder
+
+The notebook folder can live in a folder that OneDrive, iCloud Drive, Dropbox,
+Syncthing or Nutstore keeps in step across your computers. Each computer files its
+own conversations into the shared notebook. The periodic review of the whole
+notebook runs on whichever computer gets to it first, because each one reads in
+the notebook when the last review ran.
+
+When two computers change the same file before it syncs, the sync app keeps both
+copies (for example `user (conflicted copy).md`). Suzent merges these on its next
+tidy-up and removes the extra copy. For OneDrive, set the folder to **Always keep
+on this device**: Suzent skips files that are only stored online.
+
+Use one way of syncing a notebook at a time. If the folder is already synced by
+one of these apps, leave GitHub sync off for it.
 
 ### MEMORY.md is a map
 

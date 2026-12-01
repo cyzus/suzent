@@ -1,15 +1,18 @@
 """
 Markdown-based memory store.
 
-Provides human-readable, file-based memory persistence using plain markdown files
-in the /shared/memory/ workspace. This creates a transparent memory layer where:
-- The agent can directly read/write memory files via ReadFileTool/WriteFileTool
-- The memory system automatically writes extracted facts to the same files
-- LanceDB serves as the search index over this markdown content
+Provides human-readable, file-based memory persistence using plain markdown files.
+The agent reads and writes them with its file tools, the memory system writes
+extracted facts to them, and LanceDB is a search index derived from them.
 
-Two-tier structure (inspired by OpenClaw):
-- Daily logs: YYYY-MM-DD.md (append-only, timestamped facts per conversation)
-- MEMORY.md: a curated map of vault pages, one pointer per line (see memory_map.py)
+Two places, split by whether a file may leave this computer:
+- The notebook vault (``/mnt/notebook``) holds everything durable: the pages,
+  ``MEMORY.md`` (a map of the pages, see memory_map.py), ``persona.md``,
+  ``user.md`` and the shared ``.state`` files. It may sit in a folder a sync
+  service keeps in step across the user's computers.
+- The local memory directory (``/shared/memory``) holds this computer's daily
+  logs (``archive/YYYY-MM-DD.md``, append-only) and its runtime state
+  (``.state/``). Each computer folds its own logs into the shared vault.
 """
 
 import asyncio
@@ -20,6 +23,13 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from suzent.logger import get_logger
+from suzent.memory.sync_conflicts import (
+    atomic_write_text,
+    conflict_original,
+    is_cloud_placeholder,
+    known_devices,
+    register_device,
+)
 
 logger = get_logger(__name__)
 
@@ -41,9 +51,9 @@ class MarkdownMemoryStore:
     """
     Manages markdown memory files in the shared workspace.
 
-    Files are stored at {base_dir}/ which maps to /shared/memory/ from the
-    agent's perspective. Both the agent (via file tools) and the memory system
-    (via this class) operate on the same physical files.
+    ``base_dir`` maps to /shared/memory/ and ``notebook_dir`` to /mnt/notebook/
+    from the agent's perspective. Both the agent (via file tools) and the memory
+    system (via this class) operate on the same physical files.
     """
 
     def __init__(self, base_dir: str, notebook_dir: Optional[str] = None):
@@ -51,8 +61,9 @@ class MarkdownMemoryStore:
         Initialize the markdown memory store.
 
         Args:
-            base_dir: Physical path to the operational memory directory
-                      (e.g., .suzent/sandbox/shared/memory/)
+            base_dir: Physical path to this computer's memory directory
+                      (e.g., .suzent/sandbox/shared/memory/): daily logs and
+                      runtime state that never leave this computer
             notebook_dir: Physical path to the always-on notebook vault
                       (defaults to CONFIG.notebook_dir, e.g. ~/.suzent/notebook).
         """
@@ -61,6 +72,9 @@ class MarkdownMemoryStore:
         # Daily logs live in a dedicated subdirectory so the root stays clean
         self.archive_dir = self.base_dir / "archive"
         self.archive_dir.mkdir(parents=True, exist_ok=True)
+        # Runtime state for this computer only: hand-off files, pacing, telemetry.
+        self.local_state_dir = self.base_dir / ".state"
+        self.local_state_dir.mkdir(parents=True, exist_ok=True)
         # The notebook vault (durable wiki) — always-on, separate from operational memory.
         from suzent.config import CONFIG
 
@@ -68,6 +82,7 @@ class MarkdownMemoryStore:
         self.notebook_dir.mkdir(parents=True, exist_ok=True)
         self.notebook_state_dir = self.notebook_dir / ".state"
         self.notebook_state_dir.mkdir(parents=True, exist_ok=True)
+        register_device(self.notebook_dir)
         self._write_lock = asyncio.Lock()
         logger.info(
             f"MarkdownMemoryStore initialized at {self.base_dir} (notebook: {self.notebook_dir})"
@@ -76,14 +91,26 @@ class MarkdownMemoryStore:
     # --- Notebook vault: pages, log.md, watermark ---
 
     _NAV_FILES = {"schema.md", "index.md", "log.md", "SCHEMA.md", "INDEX.md", "LOG.md"}
+    # Core memory files at the vault root, indexed and injected on their own.
+    CORE_FILES = {"MEMORY.md", "persona.md", "user.md"}
 
     def list_notebook_pages(self) -> List[Path]:
-        """All content pages in the vault (recursive *.md), excluding nav files + .state/."""
+        """All content pages in the vault (recursive *.md).
+
+        Leaves out nav and core files, hidden files and folders (.state, .obsidian,
+        .trash, temp files), sync conflict copies and online-only placeholders.
+        """
+        devices = known_devices(self.notebook_dir)
         pages = []
         for p in self.notebook_dir.rglob("*.md"):
-            if ".state" in p.parts:
+            rel = p.relative_to(self.notebook_dir)
+            if any(part.startswith(".") for part in rel.parts):
                 continue
-            if p.parent == self.notebook_dir and p.name in self._NAV_FILES:
+            if len(rel.parts) == 1 and (
+                p.name in self._NAV_FILES or p.name in self.CORE_FILES
+            ):
+                continue
+            if is_cloud_placeholder(p) or conflict_original(p, devices) is not None:
                 continue
             pages.append(p)
         return sorted(pages)
@@ -106,12 +133,22 @@ class MarkdownMemoryStore:
                 f.write(entry.rstrip() + "\n")
 
     def read_watermark(self) -> Optional[str]:
-        """Latest `watermark=YYYY-MM-DD` token in log.md, or None if absent."""
+        """The last daily-log date this computer has folded into the vault, or None.
+
+        Kept in local state, not log.md: log.md may be shared with other computers,
+        and each one consolidates only its own logs.
+        """
+        value = self._read_dream_state().get("watermark")
+        return value if isinstance(value, str) and value else None
+
+    def read_log_watermark(self) -> Optional[str]:
+        """Latest `watermark=YYYY-MM-DD` token in log.md (where it lived before)."""
         matches = re.findall(r"watermark=(\d{4}-\d{2}-\d{2})", self.read_notebook_log())
         return matches[-1] if matches else None
 
     async def write_watermark_entry(self, run_date: str, watermark: str) -> None:
-        """Append the authoritative consolidation entry (runner-owned; plan NEW-1/C5)."""
+        """Advance this computer's watermark and record the run in log.md."""
+        self._update_dream_state(watermark=watermark)
         await self.append_notebook_log(
             f"\n## [{run_date}] ingest | daily logs  watermark={watermark}"
         )
@@ -138,7 +175,7 @@ class MarkdownMemoryStore:
 
     @property
     def recall_log_path(self) -> Path:
-        return self.notebook_state_dir / "recall_log.jsonl"
+        return self.local_state_dir / "recall_log.jsonl"
 
     def append_recall(
         self, snippet: str, source_type: str = "", source_file: str = ""
@@ -302,7 +339,7 @@ class MarkdownMemoryStore:
 
     @property
     def dream_ops_path(self) -> Path:
-        return self.notebook_state_dir / "dream_ops.md"
+        return self.local_state_dir / "dream_ops.md"
 
     async def flush_dream_ops(self) -> int:
         """Move the operations the dream recorded into log.md; returns how many.
@@ -325,7 +362,7 @@ class MarkdownMemoryStore:
 
     @property
     def capture_dropped_path(self) -> Path:
-        return self.notebook_state_dir / "capture_dropped.jsonl"
+        return self.local_state_dir / "capture_dropped.jsonl"
 
     def append_capture_dropped(self, record: dict) -> None:
         """Best-effort append of one batch's gate drops (never raises)."""
@@ -339,7 +376,7 @@ class MarkdownMemoryStore:
 
     @property
     def superseded_path(self) -> Path:
-        return self.notebook_state_dir / "superseded.txt"
+        return self.local_state_dir / "superseded.txt"
 
     def read_superseded(self) -> List[str]:
         """Fact lines the dream folded into the vault and wants out of the index.
@@ -376,7 +413,7 @@ class MarkdownMemoryStore:
 
     @property
     def confirmations_path(self) -> Path:
-        return self.notebook_state_dir / "confirmations.jsonl"
+        return self.local_state_dir / "confirmations.jsonl"
 
     async def append_confirmation(
         self, content: str, matched: str, date: str, chat_id: str = ""
@@ -518,7 +555,7 @@ class MarkdownMemoryStore:
 
     @property
     def dream_state_path(self) -> Path:
-        return self.notebook_state_dir / "dream_state.json"
+        return self.local_state_dir / "dream_state.json"
 
     def read_dream_failures(self) -> dict:
         """Consecutive no-op counts per batch end date, `{"YYYY-MM-DD": int}`.
@@ -528,6 +565,16 @@ class MarkdownMemoryStore:
         on every process start, so the skip never fires on a desktop app that
         restarts between attempts and the watermark stops advancing for good.
         """
+        failures = self._read_dream_state().get("failures")
+        if not isinstance(failures, dict):
+            return {}
+        return {k: v for k, v in failures.items() if isinstance(v, int)}
+
+    def write_dream_failures(self, failures: dict) -> None:
+        """Best-effort persist of the retry counters (never raises)."""
+        self._update_dream_state(failures=failures)
+
+    def _read_dream_state(self) -> dict:
         p = self.dream_state_path
         if not p.exists():
             return {}
@@ -535,19 +582,14 @@ class MarkdownMemoryStore:
             data = json.loads(_read_text(p))
         except Exception:
             return {}
-        if not isinstance(data, dict):
-            return {}
-        failures = data.get("failures")
-        if not isinstance(failures, dict):
-            return {}
-        return {k: v for k, v in failures.items() if isinstance(v, int)}
+        return data if isinstance(data, dict) else {}
 
-    def write_dream_failures(self, failures: dict) -> None:
-        """Best-effort persist of the retry counters (never raises)."""
+    def _update_dream_state(self, **values: Any) -> None:
+        """Merge *values* into the pacing state file (never raises)."""
         try:
-            self.dream_state_path.write_text(
-                json.dumps({"failures": failures}, indent=2), encoding="utf-8"
-            )
+            data = self._read_dream_state()
+            data.update(values)
+            atomic_write_text(self.dream_state_path, json.dumps(data, indent=2))
         except Exception as e:
             logger.warning(f"Failed to persist dream state: {e}")
 
@@ -714,8 +756,8 @@ class MarkdownMemoryStore:
 
     @property
     def memory_file_path(self) -> Path:
-        """Path to the memory map."""
-        return self.base_dir / "MEMORY.md"
+        """Path to the memory map, at the vault root."""
+        return self.notebook_dir / "MEMORY.md"
 
     def core_memory_revision(self, chat_id: Optional[str] = None) -> tuple:
         """Cheap fingerprint of every file that feeds the core-memory prompt.
@@ -755,7 +797,7 @@ class MarkdownMemoryStore:
         both edit it, and lint checks every line the same way.
         """
         async with self._write_lock:
-            self.memory_file_path.write_text(content.rstrip() + "\n", encoding="utf-8")
+            atomic_write_text(self.memory_file_path, content.rstrip() + "\n")
         logger.info("Updated MEMORY.md map")
 
     async def write_memory_map_if_missing(self, draft: str) -> bool:
@@ -768,7 +810,7 @@ class MarkdownMemoryStore:
             path = self.memory_file_path
             if path.exists() and _read_text(path).strip():
                 return False
-            path.write_text(draft.rstrip() + "\n", encoding="utf-8")
+            atomic_write_text(path, draft.rstrip() + "\n")
         logger.info("Wrote a draft MEMORY.md map")
         return True
 
@@ -786,8 +828,8 @@ class MarkdownMemoryStore:
     # --- Core Memory Blocks (persona.md, user.md, etc.) ---
 
     def _block_path(self, label: str) -> Path:
-        """Get path for a named block file (e.g., persona.md)."""
-        return self.base_dir / f"{label}.md"
+        """Get path for a named block file (e.g., persona.md), at the vault root."""
+        return self.notebook_dir / f"{label}.md"
 
     def _context_path(self, chat_id: str) -> Path:
         """Get path for the project-scoped context.md.
@@ -831,8 +873,7 @@ class MarkdownMemoryStore:
             content: Full content to write
         """
         async with self._write_lock:
-            path = self._block_path(label)
-            path.write_text(content, encoding="utf-8")
+            atomic_write_text(self._block_path(label), content)
         logger.debug(f"Updated block file: {label}.md")
 
     async def read_session_context(self, chat_id: str) -> Optional[str]:

@@ -19,7 +19,7 @@ Notebook root by execution mode:
 - Sandbox Mode: `/mnt/notebook`
 - Host Mode: `${MOUNT_NOTEBOOK}` (if mounted)
 
-Memory root by execution mode:
+Memory root (this computer's daily logs) by execution mode:
 - Sandbox Mode: `/shared/memory`
 - Host Mode: `${SHARED_PATH}/memory`
 

@@ -146,8 +146,9 @@ async def get_memory_file(request: Request) -> JSONResponse:
         JSONResponse with MEMORY.md content
     """
     try:
-        shared_memory_dir = Path(CONFIG.sandbox_data_path) / "shared" / "memory"
-        memory_path = shared_memory_dir / "MEMORY.md"
+        from suzent.memory.lifecycle import resolve_notebook_dir
+
+        memory_path = Path(resolve_notebook_dir()) / "MEMORY.md"
 
         if not memory_path.exists():
             return JSONResponse({"error": "MEMORY.md not found"}, status_code=404)

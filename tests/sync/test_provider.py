@@ -228,6 +228,7 @@ def _device(tmp_path: Path, name: str, repo: Path, monkeypatch) -> GitHubSyncSer
         user_config_dir=root / "config",
         user_skills_dir=root / "skills",
         sandbox_data_path=root / "sandbox",
+        notebook_dir=root / "notebook",
     )
     service = GitHubSyncService(
         profiles_path=root / "profiles.json", payload_builder=builder
@@ -254,7 +255,7 @@ def _two_synced_devices(tmp_path: Path, monkeypatch):
     repo_a = make_repo(tmp_path)
     a = _device(tmp_path, "a", repo_a, monkeypatch)
     _write(tmp_path / "a" / "config" / "config.yaml", "v1\n")
-    _write(tmp_path / "a" / "sandbox" / "shared" / "memory" / "MEMORY.md", "m1\n")
+    _write(tmp_path / "a" / "notebook" / "MEMORY.md", "m1\n")
     asyncio.run(a.push(confirm_destructive=True))
 
     repo_b = _clone_device(tmp_path, "b")
@@ -269,14 +270,14 @@ def test_auto_sync_merges_changes_to_different_files_on_both_devices(
     a, b, _, repo_b = _two_synced_devices(tmp_path, monkeypatch)
     _write(tmp_path / "a" / "config" / "config.yaml", "v2\n")
     asyncio.run(a.push())
-    _write(tmp_path / "b" / "sandbox" / "shared" / "memory" / "notes.md", "from b\n")
+    _write(tmp_path / "b" / "notebook" / "notes.md", "from b\n")
 
     result = asyncio.run(b.auto_sync())
 
     assert result["success"] is True
     assert (tmp_path / "b" / "config" / "config.yaml").read_text() == "v2\n"
     remote_files = git(repo_b, "ls-tree", "-r", "--name-only", "origin/master")
-    assert f"{PAYLOAD_DIR_NAME}/memory/notes.md" in remote_files
+    assert f"{PAYLOAD_DIR_NAME}/notebook/notes.md" in remote_files
     assert git(repo_b, "rev-parse", "HEAD") == git(repo_b, "rev-parse", "origin/master")
 
 
@@ -354,7 +355,7 @@ def test_auto_sync_pushes_a_commit_left_behind_by_a_failed_push(
     tmp_path: Path, monkeypatch
 ):
     a, b, _, repo_b = _two_synced_devices(tmp_path, monkeypatch)
-    _write(tmp_path / "b" / "sandbox" / "shared" / "memory" / "notes.md", "from b\n")
+    _write(tmp_path / "b" / "notebook" / "notes.md", "from b\n")
     b.payload_builder.build(repo_b)
     GitHubSyncProvider(repo_b, branch="master").commit_payload()
     _write(tmp_path / "a" / "config" / "config.yaml", "v2\n")
@@ -368,7 +369,7 @@ def test_auto_sync_pushes_a_commit_left_behind_by_a_failed_push(
     assert result["success"] is True
     assert (tmp_path / "b" / "config" / "config.yaml").read_text() == "v2\n"
     remote_files = git(repo_b, "ls-tree", "-r", "--name-only", "origin/master")
-    assert f"{PAYLOAD_DIR_NAME}/memory/notes.md" in remote_files
+    assert f"{PAYLOAD_DIR_NAME}/notebook/notes.md" in remote_files
     assert git(repo_b, "rev-parse", "HEAD") == git(repo_b, "rev-parse", "origin/master")
 
 
@@ -376,7 +377,7 @@ def test_auto_sync_pushes_unpushed_commit_when_nothing_else_changed(
     tmp_path: Path, monkeypatch
 ):
     _, b, _, repo_b = _two_synced_devices(tmp_path, monkeypatch)
-    _write(tmp_path / "b" / "sandbox" / "shared" / "memory" / "notes.md", "from b\n")
+    _write(tmp_path / "b" / "notebook" / "notes.md", "from b\n")
     b.payload_builder.build(repo_b)
     GitHubSyncProvider(repo_b, branch="master").commit_payload()
 

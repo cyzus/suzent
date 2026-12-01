@@ -12,8 +12,8 @@ behaves from the outside, [Memory internals](./memory-internals.md) for the clas
 
 | tier | location | job | who writes it |
 | --- | --- | --- | --- |
-| Capture buffer | `sandbox/shared/memory/archive/YYYY-MM-DD.md` | Lossless and fast. Never reasoned over at write time. | write path, append only |
-| Knowledge base | `~/.suzent/notebook/**/*.md` | Consolidated claims with provenance and lifecycle | the dream, via file tools |
+| Capture buffer | `sandbox/shared/memory/archive/YYYY-MM-DD.md` (this computer only) | Lossless and fast. Never reasoned over at write time. | write path, append only |
+| Knowledge base | `~/.suzent/notebook/**/*.md`, including `MEMORY.md`, `user.md`, `persona.md` | Consolidated claims with provenance and lifecycle. May be shared by several computers. | the dream, via file tools |
 | Search index | `~/.suzent/memory` (LanceDB) | Derived. Rebuilt per file, never authored. | the indexer, exclusively |
 
 The direction of travel is one-way: logs feed the vault, both feed the index, and the
@@ -250,7 +250,7 @@ open review questions (not to be asked again; an answered one is applied and del
 and the deterministic lint findings from `memory_map.lint_store`. The lint pass gets the
 findings too.
 
-The agent records every operation in `.state/dream_ops.md` (`- update`, `- create`,
+The agent records every operation in `/shared/memory/.state/dream_ops.md` (`- update`, `- create`,
 `- retire`, `- skip <candidate>: <reason>`). After a good ingest or lint the runner
 appends it to `log.md` under the run's entry and clears it (`flush_dream_ops`); the
 agent itself never writes `log.md`.
@@ -268,13 +268,48 @@ already failed waits out the hours rather than retrying on volume.
 ### Why the reconcile belongs to the runner
 
 The agent's only declared capability is writing files. It hands the runner a list of log
-facts it has folded into pages, in `notebook/.state/superseded.txt`; the runner
+facts it has folded into pages, in `/shared/memory/.state/superseded.txt`; the runner
 tombstones each line, reindexes each affected day, and truncates the file last so a crash
 replays rather than loses.
 
 The explicit reindex is not a belt-and-braces measure. **Appending a tombstone does not
 change the log's mtime**, so the watcher — which triggers on mtime — would never revisit
 those days on its own.
+
+## Sharing the vault between computers
+
+The vault may sit in a folder that a file-sync service (OneDrive, iCloud Drive,
+Dropbox, Syncthing, Nutstore) or GitHub sync shares between the user's computers.
+The layout is split so that nothing in the vault is one computer's private state:
+
+- **Each computer consolidates its own logs.** Daily logs, the watermark
+  (`dream_state.json`) and the hand-off files (`confirmations.jsonl`,
+  `superseded.txt`, `dream_ops.md`) live in `/shared/memory/.state/`, never in the
+  vault. A watermark in a shared `log.md` would let one computer's run skip another
+  computer's unconsolidated days. A fact captured on one computer reaches the others
+  once that computer's dream files it.
+- **Lint coordinates through `log.md`.** Its cadence gate reads the last
+  `## [date] lint` entry from the shared `log.md`, so a lint on one computer
+  postpones it on the others without any lock.
+- **Conflict copies.** A sync service keeps both versions of a file two computers
+  changed between syncs, under a renamed copy. `memory/sync_conflicts.py`
+  recognises the naming schemes (an explicit "conflicted copy", Syncthing's
+  `.sync-conflict-`, OneDrive's `-<COMPUTERNAME>` suffix for a computer listed in
+  `.state/devices/`, and iCloud's `name 2` when the content is similar). At each
+  dream tick, copies that are empty or identical are deleted and copies of
+  append-only files (`log.md`, `rejected.jsonl`, `tombstones.jsonl`) are merged
+  line by line. Copies of pages are listed in the dream brief; the agent merges
+  each into its original and empties the copy, and the runner deletes it. Until
+  then copies are left out of `list_notebook_pages`, so they are not indexed.
+- **Placeholders and partial writes.** Online-only files (Windows recall
+  attributes, macOS dataless files, `.icloud` stubs) are skipped rather than
+  downloaded by a background scan. Core files and the pacing state are written
+  through `atomic_write_text` (temp file plus `os.replace`), so a sync client never
+  uploads half a file.
+
+GitHub sync carries the vault as `notebook/` in its payload. The old `memory/`
+folder (daily logs and core files from before the split) stays on the remote as it
+is and is never applied, so two computers never consolidate the same logs.
 
 ## Invariants worth not breaking
 
