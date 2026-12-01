@@ -534,7 +534,7 @@ written yourself now rank higher, and outdated ones lower. Nothing is removed.
 
 **Repeated facts no longer appear in daily logs.** A fact that only repeats
 something already recorded is counted instead of written again. The counts are
-kept in `notebook/.state/confirmations.jsonl`.
+kept in `.state/devices/<this computer>/confirmations.jsonl` in your notebook.
 
 
 ---
@@ -1624,7 +1624,8 @@ and skills, is there too.
 |---|---|
 | Settings (`default.yaml`, `config.yaml`, `skills.json`) | API keys and provider sign-ins |
 | Your own skills | `.env`, `local.yaml`, and other secrets |
-| Memory and notebook (Markdown files) | Chat history, search indexes, caches |
+| Your notebook, with your memory map and profile (Markdown files) | Chat history, search indexes, caches |
+| | Each computer's daily memory logs, which it files into the notebook itself |
 | | MCP servers, permission rules, and device pairings |
 
 Secrets are never uploaded. After setting up a new computer, add your API keys
@@ -1906,7 +1907,7 @@ setting.
 
 ```yaml
 memory_enabled: true               # Also the toggle in Settings → Memory System
-markdown_memory_enabled: true      # Write facts to /shared/memory/ as Markdown
+markdown_memory_enabled: true      # Write facts to Markdown (daily logs in the notebook, one folder per computer)
 extraction_model: gemini/gemini-2.5-flash   # "" for heuristic extraction, no model call
 user_id: default-user
 ```
@@ -2118,7 +2119,7 @@ Drop a PDF or a clipping into `0_Inbox/` and the agent will file it on its next 
 | | Conversation memory | Notebook |
 |---|---|---|
 | **Holds** | Facts about you, extracted from chats | Knowledge pages, written deliberately |
-| **Where** | `/shared/memory/` | your notebook folder |
+| **Where** | Each computer's daily logs in `.state/devices/`, then filed into pages | your notebook folder |
 | **Written by** | Automatic extraction every few exchanges | The agent, using file tools |
 | **Found by** | Semantic search | Links, file search, and semantic search |
 
@@ -2189,23 +2190,50 @@ There are two kinds of memory:
 
 | | What it holds | Where |
 |---|---|---|
-| **Conversation memory** | Facts about you, gathered automatically | `/shared/memory/` |
-| **Notebook** | Knowledge pages the agent researches and writes | `/mnt/notebook/` |
+| **Conversation memory** | Facts about you, gathered automatically | Daily logs in a folder of your notebook for each computer |
+| **Notebook** | Knowledge pages, your profile and the memory map | `/mnt/notebook/` |
 
 The notebook is an Obsidian-compatible vault. See [Notebook](https://suzent.com/docs/features/memory/llm-wiki).
 
 ## Where your memory lives
 
 ```text
-/shared/memory/
-  MEMORY.md              # The map of your memory the agent always sees
-  archive/
-    2026-08-24.md        # One log per day
-  persona.md, user.md    # Editable profile notes
+/mnt/notebook/           # Your notebook folder
+  index.md               # Catalogue of every page, for you to browse
+  2_Wiki/, 3_Personal/…  # Pages the agent files your memory into
+  Suzent/                # What the agent carries into every conversation
+    MEMORY.md            # The map of your memory the agent always sees
+    persona.md, user.md  # Editable profile notes
+  .state/devices/
+    DESKTOP-1234/        # One hidden folder per computer, named after it
+      logs/
+        2026-08-24.md    # One log per day of newly noticed facts
 ```
 
 These files are the real memory. Open them in any text editor. The search
 index is rebuilt from them, so a line you delete here is gone.
+
+Everything lives in the notebook folder, so that folder is all you need to back
+up or carry to another computer. Each computer writes its daily logs to its own
+folder under `.state/devices/` and files only those into the notebook pages,
+usually within a day. The folder starts with a dot, so Obsidian hides it.
+
+### Keeping memory in a synced folder
+
+The notebook folder can live in a folder that OneDrive, iCloud Drive, Dropbox,
+Syncthing or Nutstore keeps in step across your computers. Each computer files its
+own conversations into the shared notebook, and keeps its daily logs in its own
+folder, so the computers never write over each other's logs. The periodic review of the whole
+notebook runs on whichever computer gets to it first, because each one reads in
+the notebook when the last review ran.
+
+When two computers change the same file before it syncs, the sync app keeps both
+copies (for example `user (conflicted copy).md`). Suzent merges these on its next
+tidy-up and removes the extra copy. For OneDrive, set the folder to **Always keep
+on this device**: Suzent skips files that are only stored online.
+
+Use one way of syncing a notebook at a time. If the folder is already synced by
+one of these apps, leave GitHub sync off for it.
 
 ### MEMORY.md is a map
 
@@ -6700,7 +6728,7 @@ else, set the `SUZENT_DATA_DIR` environment variable before starting Suzent.
 | `chats/` | Your conversations, one plain-text file each. This is the master copy. |
 | `chats.db` | An index of your conversations, plus your projects, tasks, and schedules. Suzent rebuilds the conversations in it from `chats/` if it goes missing. |
 | `sandbox/projects/<project>/` | Each [project's library](https://suzent.com/docs/features/filesystem#where-files-go). |
-| `sandbox/shared/` | The folder shared by all projects. Your memory's Markdown files are in `sandbox/shared/memory/`. |
+| `sandbox/shared/` | The folder shared by all projects. |
 | `notebook/` | The [notebook](https://suzent.com/docs/features/memory/llm-wiki) vault. |
 | `memory/` | The memory search index, rebuilt from the Markdown files. |
 | `skills/` | Skills you added. See [Skills](https://suzent.com/docs/features/skills). |
@@ -8509,8 +8537,8 @@ behaves from the outside, [Memory internals](https://suzent.com/docs/developing/
 
 | tier | location | job | who writes it |
 | --- | --- | --- | --- |
-| Capture buffer | `sandbox/shared/memory/archive/YYYY-MM-DD.md` | Lossless and fast. Never reasoned over at write time. | write path, append only |
-| Knowledge base | `~/.suzent/notebook/**/*.md` | Consolidated claims with provenance and lifecycle | the dream, via file tools |
+| Capture buffer | `<vault>/.state/devices/<computer>/logs/YYYY-MM-DD.md` (written only by that computer) | Lossless and fast. Never reasoned over at write time. | write path, append only |
+| Knowledge base | `~/.suzent/notebook/**/*.md`, including `Suzent/MEMORY.md`, `Suzent/user.md`, `Suzent/persona.md` | Consolidated claims with provenance and lifecycle. May be shared by several computers. | the dream, via file tools |
 | Search index | `~/.suzent/memory` (LanceDB) | Derived. Rebuilt per file, never authored. | the indexer, exclusively |
 
 The direction of travel is one-way: logs feed the vault, both feed the index, and the
@@ -8520,7 +8548,7 @@ index feeds retrieval. Nothing reads back up the chain.
 %%{init: {'theme':'neutral'}}%%
 flowchart LR
     subgraph capture["Capture"]
-        LOG[("archive/<br/>YYYY-MM-DD.md")]
+        LOG[("devices/&lt;computer&gt;/logs/<br/>YYYY-MM-DD.md")]
     end
     subgraph knowledge["Knowledge"]
         VAULT[("notebook/<br/>vault pages")]
@@ -8747,7 +8775,7 @@ open review questions (not to be asked again; an answered one is applied and del
 and the deterministic lint findings from `memory_map.lint_store`. The lint pass gets the
 findings too.
 
-The agent records every operation in `.state/dream_ops.md` (`- update`, `- create`,
+The agent records every operation in `.state/devices/<computer>/dream_ops.md` (`- update`, `- create`,
 `- retire`, `- skip <candidate>: <reason>`). After a good ingest or lint the runner
 appends it to `log.md` under the run's entry and clears it (`flush_dream_ops`); the
 agent itself never writes `log.md`.
@@ -8765,13 +8793,50 @@ already failed waits out the hours rather than retrying on volume.
 ### Why the reconcile belongs to the runner
 
 The agent's only declared capability is writing files. It hands the runner a list of log
-facts it has folded into pages, in `notebook/.state/superseded.txt`; the runner
+facts it has folded into pages, in `.state/devices/<computer>/superseded.txt`; the runner
 tombstones each line, reindexes each affected day, and truncates the file last so a crash
 replays rather than loses.
 
 The explicit reindex is not a belt-and-braces measure. **Appending a tombstone does not
 change the log's mtime**, so the watcher — which triggers on mtime — would never revisit
 those days on its own.
+
+## Sharing the vault between computers
+
+The vault may sit in a folder that a file-sync service (OneDrive, iCloud Drive,
+Dropbox, Syncthing, Nutstore) or GitHub sync shares between the user's computers.
+The layout is split so that nothing in the vault is one computer's private state:
+
+- **Each computer consolidates its own logs.** Daily logs, the watermark
+  (`dream_state.json`) and the hand-off files (`confirmations.jsonl`,
+  `superseded.txt`, `dream_ops.md`) live in the computer's own vault folder,
+  `.state/devices/<computer>/`, which no other computer writes. They sync with the
+  vault, so they are backed up and another computer can read what this one
+  captured, but they never conflict. A watermark in a shared `log.md` would let
+  one computer's run skip another computer's unconsolidated days. A fact captured on one computer reaches the others
+  once that computer's dream files it.
+- **Lint coordinates through `log.md`.** Its cadence gate reads the last
+  `## [date] lint` entry from the shared `log.md`, so a lint on one computer
+  postpones it on the others without any lock.
+- **Conflict copies.** A sync service keeps both versions of a file two computers
+  changed between syncs, under a renamed copy. `memory/sync_conflicts.py`
+  recognises the naming schemes (an explicit "conflicted copy", Syncthing's
+  `.sync-conflict-`, OneDrive's `-<COMPUTERNAME>` suffix for a computer listed in
+  `.state/devices/`, and iCloud's `name 2` when the content is similar). At each
+  dream tick, copies that are empty or identical are deleted and copies of
+  append-only files (`log.md`, `rejected.jsonl`, `tombstones.jsonl`) are merged
+  line by line. Copies of pages are listed in the dream brief; the agent merges
+  each into its original and empties the copy, and the runner deletes it. Until
+  then copies are left out of `list_notebook_pages`, so they are not indexed.
+- **Placeholders and partial writes.** Online-only files (Windows recall
+  attributes, macOS dataless files, `.icloud` stubs) are skipped rather than
+  downloaded by a background scan. Core files and the pacing state are written
+  through `atomic_write_text` (temp file plus `os.replace`), so a sync client never
+  uploads half a file.
+
+GitHub sync carries the vault as `notebook/` in its payload. The old `memory/`
+folder (daily logs and core files from before the split) stays on the remote as it
+is and is never applied, so two computers never consolidate the same logs.
 
 ## Invariants worth not breaking
 
@@ -8963,43 +9028,55 @@ This page describes the implementation-level structure of Suzent memory as it ex
 
 ```text
 DATA_DIR/
-  memory/                         # LanceDB derived index
-  notebook/                       # default always-on wiki vault
+  memory/                         # LanceDB derived index (this computer)
+  notebook/                       # default vault; may sit in a file-sync folder
+    Suzent/                       # read by the agent every turn
+      MEMORY.md                   # memory map, injected every turn
+      persona.md
+      user.md
     schema.md
-    index.md
-    log.md                        # consolidation watermark + operation log
-    .state/
-      recall_log.jsonl
+    index.md                      # catalogue of pages, for the user
+    log.md                        # run history (also the last lint date)
+    .state/                       # shared between computers
       tombstones.jsonl
       rejected.jsonl              # claims the user said are wrong
-      confirmations.jsonl         # restatements waiting for the dream
-      superseded.txt              # log lines the dream folded, for the runner to retire
       review_queue.md             # open questions the dream could not settle
-      dream_ops.md                # the dream's op log, flushed to log.md by the runner
-      capture_dropped.jsonl       # candidates the capture gates dropped, with codes
       cleanup/YYYY-MM-DD/         # `suzent memory cleanup` drafts
+      devices/<computer>/         # one per computer, written only by that computer
+        logs/YYYY-MM-DD.md        # daily logs, append-only
+        dream_state.json          # watermark and retry counters
+        confirmations.jsonl       # restatements waiting for the dream
+        superseded.txt            # log lines the dream folded, for the runner to retire
+        dream_ops.md              # the dream's op log, flushed to log.md by the runner
     0_Inbox/
     1_Projects/
     2_Wiki/
     3_Personal/
     4_Assets/
     5_Archives/
-  sandbox/shared/memory/          # agent-visible operational memory
-    persona.md
-    user.md
-    MEMORY.md
+  sandbox/shared/memory/          # this computer only, never synced
     .index_state.json
-    archive/
-      YYYY-MM-DD.md
+    .state/
+      recall_log.jsonl
+      capture_dropped.jsonl       # candidates the capture gates dropped, with codes
 ```
 
-In sandbox mode, the agent sees operational memory as `/shared/memory/` and the notebook as `/mnt/notebook/`. In host mode, configured mount paths can be shown in the prompt instead.
+Everything but diagnostics is in the vault, so the vault alone can be synced or
+backed up. Daily logs, hand-off files and pacing state sit in the computer's own
+folder under `.state/devices/` (`sync_conflicts.device_dir`): each computer
+consolidates only its own logs, so its watermark and queues mean nothing to
+another one, and since only it writes there the folder can never produce a sync
+conflict. `migrate_to_vault_layout`
+(`memory/lifecycle.py`) moves files from the older layout on every start; it never
+overwrites a destination.
+
+In sandbox mode, the agent sees the notebook as `/mnt/notebook/` and its daily logs under `/mnt/notebook/.state/devices/<computer>/logs/`. In host mode, configured mount paths can be shown in the prompt instead.
 
 ## MarkdownMemoryStore
 
 `MarkdownMemoryStore` manages file-backed memory:
 
-- `archive/YYYY-MM-DD.md` daily logs.
+- `.state/devices/<computer>/logs/YYYY-MM-DD.md` daily logs (`archive_dir`).
 - `MEMORY.md` curated long-term summary.
 - `persona.md` and `user.md` core blocks.
 - Project-scoped `context.md` files.
@@ -9019,9 +9096,9 @@ Core memory is file-backed when markdown memory is enabled:
 
 | Block | File |
 |---|---|
-| `persona` | `/shared/memory/persona.md` |
-| `user` | `/shared/memory/user.md` |
-| `facts` | `/shared/memory/MEMORY.md` |
+| `persona` | `/mnt/notebook/Suzent/persona.md` |
+| `user` | `/mnt/notebook/Suzent/user.md` |
+| `facts` | `/mnt/notebook/Suzent/MEMORY.md` |
 | `context` | project `context.md` when a chat/project is available |
 
 Missing blocks fall back to built-in defaults.
@@ -9045,7 +9122,7 @@ No code path regenerates MEMORY.md. `ensure_memory_map()` drafts a pointer map f
 The indexer watches and reindexes:
 
 - `persona.md`, `user.md`, `MEMORY.md`,
-- `archive/YYYY-MM-DD.md`,
+- this computer's daily logs,
 - notebook content pages under the vault root.
 
 It excludes root notebook navigation files (`schema.md`, `index.md`, `log.md`) and files under `.state/`.
