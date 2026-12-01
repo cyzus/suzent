@@ -78,7 +78,8 @@ def test_the_brief_carries_rejected_claims_open_questions_and_findings():
 def test_the_agent_records_operations_outside_log_md():
     system = memory_context.build_dream_system_prompt(ROOTS)
 
-    assert ROOTS.dream_ops_path.endswith("/.state/dream_ops.md")
+    assert ROOTS.dream_ops_path.endswith("/dream_ops.md")
+    assert ROOTS.dream_ops_path.startswith(ROOTS.device_root)
     assert f"Record every operation in {ROOTS.dream_ops_path}" in system
     assert "`- skip <candidate>: <reason>`" in system
     assert 'Never append\n  "(previously ...)"' in system

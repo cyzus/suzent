@@ -22,43 +22,55 @@ This page describes the implementation-level structure of Suzent memory as it ex
 
 ```text
 DATA_DIR/
-  memory/                         # LanceDB derived index
-  notebook/                       # default always-on wiki vault
+  memory/                         # LanceDB derived index (this computer)
+  notebook/                       # default vault; may sit in a file-sync folder
+    Suzent/                       # read by the agent every turn
+      MEMORY.md                   # memory map, injected every turn
+      persona.md
+      user.md
     schema.md
-    index.md
-    log.md                        # consolidation watermark + operation log
-    .state/
-      recall_log.jsonl
+    index.md                      # catalogue of pages, for the user
+    log.md                        # run history (also the last lint date)
+    .state/                       # shared between computers
       tombstones.jsonl
       rejected.jsonl              # claims the user said are wrong
-      confirmations.jsonl         # restatements waiting for the dream
-      superseded.txt              # log lines the dream folded, for the runner to retire
       review_queue.md             # open questions the dream could not settle
-      dream_ops.md                # the dream's op log, flushed to log.md by the runner
-      capture_dropped.jsonl       # candidates the capture gates dropped, with codes
       cleanup/YYYY-MM-DD/         # `suzent memory cleanup` drafts
+      devices/<computer>/         # one per computer, written only by that computer
+        logs/YYYY-MM-DD.md        # daily logs, append-only
+        dream_state.json          # watermark and retry counters
+        confirmations.jsonl       # restatements waiting for the dream
+        superseded.txt            # log lines the dream folded, for the runner to retire
+        dream_ops.md              # the dream's op log, flushed to log.md by the runner
     0_Inbox/
     1_Projects/
     2_Wiki/
     3_Personal/
     4_Assets/
     5_Archives/
-  sandbox/shared/memory/          # agent-visible operational memory
-    persona.md
-    user.md
-    MEMORY.md
+  sandbox/shared/memory/          # this computer only, never synced
     .index_state.json
-    archive/
-      YYYY-MM-DD.md
+    .state/
+      recall_log.jsonl
+      capture_dropped.jsonl       # candidates the capture gates dropped, with codes
 ```
 
-In sandbox mode, the agent sees operational memory as `/shared/memory/` and the notebook as `/mnt/notebook/`. In host mode, configured mount paths can be shown in the prompt instead.
+Everything but diagnostics is in the vault, so the vault alone can be synced or
+backed up. Daily logs, hand-off files and pacing state sit in the computer's own
+folder under `.state/devices/` (`sync_conflicts.device_dir`): each computer
+consolidates only its own logs, so its watermark and queues mean nothing to
+another one, and since only it writes there the folder can never produce a sync
+conflict. `migrate_to_vault_layout`
+(`memory/lifecycle.py`) moves files from the older layout on every start; it never
+overwrites a destination.
+
+In sandbox mode, the agent sees the notebook as `/mnt/notebook/` and its daily logs under `/mnt/notebook/.state/devices/<computer>/logs/`. In host mode, configured mount paths can be shown in the prompt instead.
 
 ## MarkdownMemoryStore
 
 `MarkdownMemoryStore` manages file-backed memory:
 
-- `archive/YYYY-MM-DD.md` daily logs.
+- `.state/devices/<computer>/logs/YYYY-MM-DD.md` daily logs (`archive_dir`).
 - `MEMORY.md` curated long-term summary.
 - `persona.md` and `user.md` core blocks.
 - Project-scoped `context.md` files.
@@ -78,9 +90,9 @@ Core memory is file-backed when markdown memory is enabled:
 
 | Block | File |
 |---|---|
-| `persona` | `/shared/memory/persona.md` |
-| `user` | `/shared/memory/user.md` |
-| `facts` | `/shared/memory/MEMORY.md` |
+| `persona` | `/mnt/notebook/Suzent/persona.md` |
+| `user` | `/mnt/notebook/Suzent/user.md` |
+| `facts` | `/mnt/notebook/Suzent/MEMORY.md` |
 | `context` | project `context.md` when a chat/project is available |
 
 Missing blocks fall back to built-in defaults.
@@ -104,7 +116,7 @@ No code path regenerates MEMORY.md. `ensure_memory_map()` drafts a pointer map f
 The indexer watches and reindexes:
 
 - `persona.md`, `user.md`, `MEMORY.md`,
-- `archive/YYYY-MM-DD.md`,
+- this computer's daily logs,
 - notebook content pages under the vault root.
 
 It excludes root notebook navigation files (`schema.md`, `index.md`, `log.md`) and files under `.state/`.

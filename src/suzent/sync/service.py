@@ -422,10 +422,14 @@ class GitHubSyncService:
 
             restored: list[str] = []
             directions = {change.direction for change in plan.files}
+            # Apply exactly what the remote changed, deletions included: the vault
+            # restore is otherwise additive, and a page another computer deleted
+            # would come back on the next push.
+            incoming = [c.path for c in plan.files if c.direction == "incoming"]
             if directions == {"incoming"}:
                 await asyncio.to_thread(provider.pull_ff_only)
                 restored = await asyncio.to_thread(
-                    self.payload_builder.apply_to_local, payload_dir
+                    self.payload_builder.apply_paths_to_local, payload_dir, incoming
                 )
                 await asyncio.to_thread(_reload_runtime)
                 git_output = "Pulled incoming portable files."
@@ -451,7 +455,7 @@ class GitHubSyncService:
                         "plan": plan.model_dump(mode="json"),
                     }
                 restored = await asyncio.to_thread(
-                    self.payload_builder.apply_to_local, payload_dir
+                    self.payload_builder.apply_paths_to_local, payload_dir, incoming
                 )
                 await asyncio.to_thread(_reload_runtime)
                 git_output = await asyncio.to_thread(provider.push_payload)

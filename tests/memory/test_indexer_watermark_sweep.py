@@ -21,9 +21,8 @@ def store(tmp_path):
     store = MarkdownMemoryStore(
         base_dir=tmp_path / "memory", notebook_dir=tmp_path / "notebook"
     )
-    (store.notebook_dir / "log.md").write_text(
-        "## [2026-06-30] ingest | daily logs  watermark=2026-06-30\n",
-        encoding="utf-8",
+    store.dream_state_path.write_text(
+        json.dumps({"watermark": "2026-06-30"}), encoding="utf-8"
     )
     return store
 
