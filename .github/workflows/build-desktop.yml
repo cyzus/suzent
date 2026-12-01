@@ -18,6 +18,10 @@ on:
         description: 'Only publish an already published release to npm, for example when its publish-npm job did not run'
         type: boolean
         default: false
+      r2_only:
+        description: 'Only mirror an already published release''s Electron installers and feeds to Cloudflare R2'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -28,7 +32,7 @@ concurrency:
 
 jobs:
   prepare-release:
-    if: ${{ !inputs.verify_signing && !inputs.npm_only }}
+    if: ${{ !inputs.verify_signing && !inputs.npm_only && !inputs.r2_only }}
     runs-on: ubuntu-22.04
     outputs:
       tag: ${{ steps.release-tag.outputs.tag }}
@@ -439,6 +443,69 @@ jobs:
           done
         env:
           RELEASE_TAG: ${{ needs.prepare-release.outputs.tag || inputs.tag }}
+
+  # Mirror the Electron installers, blockmaps, and latest*.yml feeds to
+  # Cloudflare R2 (https://dl.suzent.com/desktop) so mainland China downloads
+  # and electron-updater fallback do not depend on GitHub or npmmirror's 250 MB
+  # binary limit. Runs after the GitHub release is published and never blocks it.
+  publish-r2:
+    if: >-
+      always() &&
+      (needs.publish-release.result == 'success' || (inputs.r2_only && !inputs.verify_signing))
+    needs:
+      - prepare-release
+      - publish-release
+    runs-on: ubuntu-24.04
+    environment: r2
+    concurrency:
+      group: desktop-r2-mirror
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout mirror script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+
+      - name: Download Electron release assets and mirror to Cloudflare R2
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$R2_ACCOUNT_ID" || -z "$R2_BUCKET" || -z "$R2_ACCESS_KEY_ID" || -z "$R2_SECRET_ACCESS_KEY" ]]; then
+            if [[ "$R2_ONLY" == "true" ]]; then
+              echo "::error::Missing R2 configuration in environment 'r2' or repository variables"
+              exit 1
+            fi
+            echo "::warning::Skipping R2 mirror because R2 variables/secrets are not configured"
+            exit 0
+          fi
+
+          mkdir -p r2-assets
+          gh release download "$RELEASE_TAG" \
+            --pattern 'Suzent-*' \
+            --pattern 'latest*.yml' \
+            --pattern 'SHA256SUMS' \
+            --dir r2-assets
+
+          uv run --no-project --with boto3==1.37.38 \
+            python scripts/sync_r2_release.py \
+            --assets-dir r2-assets \
+            --tag "$RELEASE_TAG" \
+            --bucket "$R2_BUCKET" \
+            --account-id "$R2_ACCOUNT_ID" \
+            --prefix desktop \
+            --keep-versions 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ needs.prepare-release.outputs.tag || inputs.tag }}
+          R2_ONLY: ${{ inputs.r2_only }}
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ vars.R2_BUCKET }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
 
   verify-macos-signing:
     if: inputs.verify_signing

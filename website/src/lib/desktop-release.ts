@@ -102,6 +102,29 @@ export function buildDesktopReleaseFromTag(
   return { tag, version, urls };
 }
 
+export function parseMirrorDesktopManifest(
+  payload: unknown,
+  baseUrl: string,
+): DesktopRelease | null {
+  if (!payload || typeof payload !== "object") return null;
+  const record = payload as { tag?: unknown; assets?: unknown };
+  const tag = typeof record.tag === "string" ? record.tag.trim() : "";
+  if (!RELEASE_TAG.test(tag)) return null;
+  if (!Array.isArray(record.assets)) return null;
+  const names = new Set<string>();
+  for (const item of record.assets) {
+    if (typeof item === "string" && item && !item.includes("/")) {
+      names.add(item);
+    }
+  }
+  if (names.size === 0) return null;
+  const candidate = buildDesktopReleaseFromTag(tag, baseUrl, names);
+  const hasAnyAsset = Object.values(candidate.urls).some(
+    (url) => url !== GITHUB_RELEASES_LATEST_PAGE,
+  );
+  return hasAnyAsset ? candidate : null;
+}
+
 export function parseLatestDesktopRelease(payload: unknown): DesktopRelease {
   if (!payload || typeof payload !== "object") return FALLBACK_DESKTOP_RELEASE;
   const record = payload as {
