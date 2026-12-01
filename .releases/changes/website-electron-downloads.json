@@ -1,0 +1,5 @@
+{
+  "products": {"desktop": "none"},
+  "summary": "Switch website download links and getting-started docs from the legacy Tauri installer to the Electron desktop installers.",
+  "reason": "Only website and documentation files change; the shipped desktop app is unchanged."
+}
