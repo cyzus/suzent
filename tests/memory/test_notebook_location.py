@@ -31,7 +31,7 @@ def _this_computer(monkeypatch):
 @pytest.fixture
 def current(tmp_path):
     vault = tmp_path / "current"
-    _write(vault / "Suzent" / "MEMORY.md", "- [[tea]]\n")
+    _write(vault / "sovereign-brain" / "MEMORY.md", "- [[tea]]\n")
     _write(vault / "2_Wiki" / "tea.md", "black, no milk\n")
     _write(
         vault / ".state" / "devices" / "DESKTOP-ONE" / "logs" / "2026-12-01.md", "- a\n"
@@ -87,7 +87,7 @@ def test_the_current_folder_is_recognised(current):
 def test_merge_copies_skips_and_never_overwrites(tmp_path, current):
     target = tmp_path / "shared"
     _write(target / "2_Wiki" / "tea.md", "green tea\n")
-    _write(target / "Suzent" / "MEMORY.md", "- [[tea]]\n")
+    _write(target / "sovereign-brain" / "MEMORY.md", "- [[tea]]\n")
     _write(target / "my-own-note.md", "untouched\n")
     _write(current / "log.md", "## a\n## b\n")
     _write(target / "log.md", "## a\n## c\n")
@@ -114,7 +114,7 @@ def test_merge_copies_skips_and_never_overwrites(tmp_path, current):
 
 def test_use_theirs_copies_nothing(tmp_path, current):
     target = tmp_path / "shared"
-    _write(target / "Suzent" / "MEMORY.md", "theirs\n")
+    _write(target / "sovereign-brain" / "MEMORY.md", "theirs\n")
 
     report = merge_into(current, target, MergeMode.USE_THEIRS)
 

@@ -24,7 +24,7 @@ This page describes the implementation-level structure of Suzent memory as it ex
 DATA_DIR/
   memory/                         # LanceDB derived index (this computer)
   notebook/                       # default vault; may sit in a file-sync folder
-    Suzent/                       # read by the agent every turn
+    sovereign-brain/                       # read by the agent every turn
       MEMORY.md                   # memory map, injected every turn
       persona.md
       user.md
@@ -69,7 +69,7 @@ overwrites a destination.
 `memory/notebook_location.py` backs **Settings › Data & Sync › Notebook** (routes in
 `routes/notebook_routes.py`: `GET /memory/notebook`, `POST /memory/notebook/inspect`,
 `/location`, `/open`). `inspect_folder` classifies the chosen folder (`empty`,
-`suzent` when it has `Suzent/MEMORY.md` or `.state/devices/`, `obsidian`, `other`)
+`suzent` when it has `sovereign-brain/MEMORY.md` or `.state/devices/`, `obsidian`, `other`)
 and refuses one nested in or containing the current vault. `switch_notebook` stops
 the memory system, runs `merge_into` (copy what is missing, skip identical files,
 union append-only files, overwrite only this computer's device folder, and write
@@ -107,9 +107,9 @@ Core memory is file-backed when markdown memory is enabled:
 
 | Block | File |
 |---|---|
-| `persona` | `/mnt/notebook/Suzent/persona.md` |
-| `user` | `/mnt/notebook/Suzent/user.md` |
-| `facts` | `/mnt/notebook/Suzent/MEMORY.md` |
+| `persona` | `/mnt/notebook/sovereign-brain/persona.md` |
+| `user` | `/mnt/notebook/sovereign-brain/user.md` |
+| `facts` | `/mnt/notebook/sovereign-brain/MEMORY.md` |
 | `context` | project `context.md` when a chat/project is available |
 
 Missing blocks fall back to built-in defaults.

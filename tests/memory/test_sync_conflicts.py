@@ -122,7 +122,7 @@ def test_pages_leave_out_copies_hidden_files_and_core_files(tmp_path, monkeypatc
     _write(vault / ".tea.md.123.tmp", "half\n")
     _write(vault / "log.md", "x\n")
     for name in ("MEMORY.md", "user.md", "persona.md"):
-        _write(vault / "Suzent" / name, "x\n")
+        _write(vault / "sovereign-brain" / name, "x\n")
 
     assert [store.notebook_rel(p) for p in store.list_notebook_pages()] == [
         "2_Wiki/tea.md"

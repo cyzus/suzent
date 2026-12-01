@@ -30,7 +30,8 @@ from suzent.memory.sync_conflicts import (
 
 logger = get_logger(__name__)
 
-CORE_MAP = "Suzent/MEMORY.md"
+CORE_MAP = "sovereign-brain/MEMORY.md"
+_LEGACY_CORE_MAP = "Suzent/MEMORY.md"
 # Other tools' folders and our own leftovers, never carried to the new place.
 _SKIP_DIRS = {".obsidian", ".trash", ".git", ".stfolder"}
 _TEXT_SUFFIXES = {".md", ".jsonl", ".json", ".txt"}
@@ -153,7 +154,11 @@ def inspect_folder(target: Path, current: Path) -> FolderInspection:
         raise LocationError("read_only", "Suzent cannot write to that folder.")
 
     pages = count_pages(target)
-    if (target / CORE_MAP).is_file() or (target / DEVICES_DIR).is_dir():
+    if (
+        (target / CORE_MAP).is_file()
+        or (target / _LEGACY_CORE_MAP).is_file()
+        or (target / DEVICES_DIR).is_dir()
+    ):
         return FolderInspection(
             str(target),
             FolderKind.SUZENT,

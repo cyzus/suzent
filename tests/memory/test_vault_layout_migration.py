@@ -21,10 +21,23 @@ def test_core_files_move_to_the_vault_core_folder(store):
 
     migrate_to_vault_layout(store)
 
-    assert store.memory_file_path == store.notebook_dir / "Suzent" / "MEMORY.md"
+    assert (
+        store.memory_file_path == store.notebook_dir / "sovereign-brain" / "MEMORY.md"
+    )
     assert store.memory_file_path.read_text(encoding="utf-8") == "- [[tea]] — drinks\n"
     assert (store.core_dir / "user.md").read_text(encoding="utf-8") == "Suzy\n"
     assert not (store.base_dir / "MEMORY.md").exists()
+
+
+def test_the_old_suzent_folder_is_renamed(store):
+    old = store.notebook_dir / "Suzent"
+    old.mkdir()
+    (old / "persona.md").write_text("me\n", encoding="utf-8")
+
+    migrate_to_vault_layout(store)
+
+    assert (store.core_dir / "persona.md").read_text(encoding="utf-8") == "me\n"
+    assert not old.exists()
 
 
 def test_an_existing_vault_file_is_never_overwritten(store):
