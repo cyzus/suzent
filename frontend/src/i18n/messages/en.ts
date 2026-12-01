@@ -187,6 +187,10 @@ export const en = {
     failed: 'Unable to complete this action. Check clipboard permissions and try again.',
   },
   onboarding: {
+    notebookQuestion: 'Used Suzent on another computer?',
+    notebookHint:
+      'If your notebook is in OneDrive, iCloud Drive, Dropbox or Syncthing, choose its folder and this computer starts with the memory you already have. You can also do this later in Settings › Data & Sync.',
+    notebookChoose: 'Choose notebook folder',
     exit: 'Exit setup',
     progress: 'Setup progress',
     restart: 'Setup guide',
@@ -1471,6 +1475,63 @@ export const en = {
     },
     data: {
       title: 'Data',
+      notebook: {
+        title: 'Notebook',
+        description:
+          'Your memory lives in this folder. Where it sits decides how it syncs: in OneDrive, iCloud Drive, Dropbox or Syncthing it follows you to every computer.',
+        syncedBy: 'Synced by {name}',
+        localOnly: 'This computer only',
+        openFolder: 'Open folder',
+        openObsidian: 'Open in Obsidian',
+        change: 'Change location…',
+        keepOnDevice:
+          'In {name}, set this folder to “Always keep on this device”. Suzent skips files that are only stored online.',
+        alreadyHere: 'Your notebook is already in that folder.',
+        statusOk: 'Up to date',
+        statusOkShared: 'Up to date · {count} computers share this notebook',
+        statusMissing: 'Notebook folder not found. The sync app may not be signed in.',
+        statusConflicts: '{count} conflict copies, merged at the next tidy-up',
+        statusOnlineOnly: '{count} files are online-only and skipped until they download',
+        chooseAgain: 'Choose again',
+        devicesTitle: 'Computers sharing this notebook',
+        thisDevice: 'This computer',
+        tidiedAt: 'Tidied {time}',
+        lastNote: 'Last note {date}',
+        notTidied: 'Not tidied yet',
+        movedDone: 'Your notebook is in its new folder.',
+        movedConflicts:
+          '{count} pages differed and were kept as copies; they are merged at the next tidy-up.',
+        movedBackup: 'The old folder is kept at {path}.',
+        move: {
+          title: 'Use this folder for your notebook?',
+          emptyHeadline: 'This folder is empty.',
+          emptyBody: 'Your notebook moves here, and Suzent uses this folder from now on.',
+          suzentHeadline: 'A Suzent notebook is already here ({pages} pages).',
+          suzentHeadlineDevice:
+            'A Suzent notebook is already here ({pages} pages, last tidied by {device}).',
+          suzentBody:
+            'You probably made it on another computer. What should happen to this computer’s memory?',
+          obsidianHeadline: 'This is an Obsidian vault ({pages} notes).',
+          otherHeadline: 'This folder already has {pages} notes.',
+          folderBody:
+            'The whole folder becomes your notebook. Your notes are read in too, so Suzent can find and link them, and this computer’s memory is copied in.',
+          chooseLegend: 'What to do with this computer’s memory',
+          mergeLabel: 'Merge in',
+          mergeDesc: 'Keep memory from both. Nothing is lost.',
+          theirsLabel: 'Use only that notebook',
+          theirsDesc: 'This computer’s notebook is not copied in.',
+          neverOverwrite:
+            'Nothing in the folder is overwritten. A page that differs is kept next to it as a copy and merged at the next tidy-up.',
+          oldDefault: 'The old notebook folder is kept as a backup in Suzent’s data folder.',
+          oldKept: 'The old notebook folder stays where it is.',
+          localStays: 'Chats, keys and the search index stay on this computer.',
+          cancel: 'Cancel',
+          confirmMove: 'Move here',
+          confirmMerge: 'Merge',
+          confirmUse: 'Use this folder',
+          working: 'Moving…',
+        },
+      },
       subtitle: 'Sync portable config, skills, and memory across devices',
       githubTitle: 'GitHub Sync',
       githubDesc:

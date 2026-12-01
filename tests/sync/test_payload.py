@@ -326,6 +326,7 @@ def test_preview_hashes_preserve_committed_memory_without_copying_payload(
         user_config_dir=local_config,
         user_skills_dir=tmp_path / "local" / "skills",
         sandbox_data_path=tmp_path / "local" / "sandbox",
+        notebook_dir=tmp_path / "local" / "vault",
     )
 
     hashes = builder.preview_content_hashes(payload_dir)

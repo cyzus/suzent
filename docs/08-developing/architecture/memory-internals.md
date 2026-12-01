@@ -64,6 +64,23 @@ conflict. `migrate_to_vault_layout`
 (`memory/lifecycle.py`) moves files from the older layout on every start; it never
 overwrites a destination.
 
+### Moving the vault
+
+`memory/notebook_location.py` backs **Settings › Data & Sync › Notebook** (routes in
+`routes/notebook_routes.py`: `GET /memory/notebook`, `POST /memory/notebook/inspect`,
+`/location`, `/open`). `inspect_folder` classifies the chosen folder (`empty`,
+`suzent` when it has `Suzent/MEMORY.md` or `.state/devices/`, `obsidian`, `other`)
+and refuses one nested in or containing the current vault. `switch_notebook` stops
+the memory system, runs `merge_into` (copy what is missing, skip identical files,
+union append-only files, overwrite only this computer's device folder, and write
+any other differing text file as `<name> (<DEVICE> conflicted copy <date>).md` for
+the dream to merge), moves the old vault to `notebook-backups/` only when it was the
+default under the data dir, writes `notebook_dir` to `local.yaml` (dropping any
+`/mnt/notebook` volume mapping, which would win), restarts memory and rebuilds the
+index in the background. `detect_provider` names the sync service from the path
+(OneDrive env vars and folder names, iCloud, Dropbox, Google Drive, Nutstore,
+Nextcloud, a Syncthing `.stfolder`).
+
 In sandbox mode, the agent sees the notebook as `/mnt/notebook/` and its daily logs under `/mnt/notebook/.state/devices/<computer>/logs/`. In host mode, configured mount paths can be shown in the prompt instead.
 
 ## MarkdownMemoryStore

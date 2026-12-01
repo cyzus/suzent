@@ -235,6 +235,12 @@ from suzent.routes.system_routes import (
     open_in_explorer,
     host_path,
 )
+from suzent.routes.notebook_routes import (
+    get_notebook_status,
+    inspect_notebook_folder,
+    open_notebook_folder,
+    set_notebook_location,
+)
 from suzent.routes.session_routes import (
     get_session_state,
     get_memory_daily_log,
@@ -1532,6 +1538,10 @@ app = Starlette(
         Route("/memory/recent", get_recent_memory_changes, methods=["GET"]),
         Route("/memory/chat/{chat_id}", get_chat_memory_activity, methods=["GET"]),
         Route("/memory/stats", get_memory_stats, methods=["GET"]),
+        Route("/memory/notebook", get_notebook_status, methods=["GET"]),
+        Route("/memory/notebook/inspect", inspect_notebook_folder, methods=["POST"]),
+        Route("/memory/notebook/location", set_notebook_location, methods=["POST"]),
+        Route("/memory/notebook/open", open_notebook_folder, methods=["POST"]),
         Route("/memory/daily", list_memory_daily_logs, methods=["GET"]),
         Route("/memory/daily/{date}", get_memory_daily_log, methods=["GET"]),
         Route("/memory/file", get_memory_file, methods=["GET"]),

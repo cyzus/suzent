@@ -156,7 +156,10 @@ class MarkdownMemoryStore:
 
     async def write_watermark_entry(self, run_date: str, watermark: str) -> None:
         """Advance this computer's watermark and record the run in log.md."""
-        self._update_dream_state(watermark=watermark)
+        self._update_dream_state(
+            watermark=watermark,
+            tidied_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        )
         await self.append_notebook_log(
             f"\n## [{run_date}] ingest | daily logs  watermark={watermark}"
         )
