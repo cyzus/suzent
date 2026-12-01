@@ -2201,7 +2201,7 @@ The notebook is an Obsidian-compatible vault. See [Notebook](https://suzent.com/
 /mnt/notebook/           # Your notebook folder
   index.md               # Catalogue of every page, for you to browse
   2_Wiki/, 3_Personal/…  # Pages the agent files your memory into
-  Suzent/                # What the agent carries into every conversation
+  sovereign-brain/                # What the agent carries into every conversation
     MEMORY.md            # The map of your memory the agent always sees
     persona.md, user.md  # Editable profile notes
   .state/devices/
@@ -2234,6 +2234,29 @@ on this device**: Suzent skips files that are only stored online.
 
 Use one way of syncing a notebook at a time. If the folder is already synced by
 one of these apps, leave GitHub sync off for it.
+
+**Choosing the folder.** Open **Settings › Memory System** and use **Change
+location…** under **Memory vault**. The card shows which sync app keeps the folder in
+step, whether there are conflict copies or online-only files, and which computers
+share the notebook and when each last tidied up. What happens next depends on the
+folder you pick:
+
+- **An empty folder.** Your notebook moves there.
+- **A notebook another computer made.** Choose **Merge in** to keep memory from
+  both, or **Use only that notebook**. Merging never overwrites anything: a page
+  that differs is kept next to the original as a copy and merged at the next
+  tidy-up.
+- **An Obsidian vault or any other folder.** The whole folder becomes your
+  notebook. Your notes there are read in too, and this computer's memory is
+  copied in.
+
+If the old notebook was Suzent's default folder, it is kept as a backup in
+Suzent's data folder (`notebook-backups/`). A folder you chose yourself stays where
+it is, because other computers may still use it.
+
+On a new computer, the last screen of setup asks whether you used Suzent on
+another computer. Choose your notebook folder there and the new computer starts
+with the memory you already have.
 
 ### MEMORY.md is a map
 
@@ -7084,7 +7107,7 @@ Open **Settings** from the bottom of the left sidebar. Pages are grouped into
 | **Providers** | Add API keys, sign in to providers, and choose which models are available. | [Models & Providers](https://suzent.com/docs/models) |
 | **Model Roles** | Pick which model handles each kind of work, with backups. | [Model roles](https://suzent.com/docs/models/model-roles) |
 | **Voice & audio** | Choose how the agent's speech sounds and plays, and the model and voice for voice mode. | [Speech](https://suzent.com/docs/features/tools/media#speech), [Voice mode](https://suzent.com/docs/using/conversations#talk-instead-of-typing) |
-| **Memory System** | Turn memory tools on or off, see which models memory uses, and choose the notebook folder. | [Memory](https://suzent.com/docs/features/memory) |
+| **Memory System** | Turn memory tools on or off and choose the memory vault folder. | [Memory](https://suzent.com/docs/features/memory) |
 | **Automation** | Create and manage scheduled tasks, and choose which tools heartbeats may run without review. | [Automation](https://suzent.com/docs/features/automation) |
 | **Social Channels** | Connect Telegram, Slack, Discord, Feishu, or WeChat, and control who may chat. | [Chat apps](https://suzent.com/docs/chat-apps) |
 | **Services** | Connect Notion, Linear, GitHub, Cloudflare, Stripe and your mailboxes, and add your own MCP servers. | [Services](https://suzent.com/docs/features/plugins#notion-linear-github-cloudflare-and-stripe), [Email](https://suzent.com/docs/features/tools/email), [MCP servers](https://suzent.com/docs/features/tools/mcp) |
@@ -8538,7 +8561,7 @@ behaves from the outside, [Memory internals](https://suzent.com/docs/developing/
 | tier | location | job | who writes it |
 | --- | --- | --- | --- |
 | Capture buffer | `<vault>/.state/devices/<computer>/logs/YYYY-MM-DD.md` (written only by that computer) | Lossless and fast. Never reasoned over at write time. | write path, append only |
-| Knowledge base | `~/.suzent/notebook/**/*.md`, including `Suzent/MEMORY.md`, `Suzent/user.md`, `Suzent/persona.md` | Consolidated claims with provenance and lifecycle. May be shared by several computers. | the dream, via file tools |
+| Knowledge base | `~/.suzent/notebook/**/*.md`, including `sovereign-brain/MEMORY.md`, `sovereign-brain/user.md`, `sovereign-brain/persona.md` | Consolidated claims with provenance and lifecycle. May be shared by several computers. | the dream, via file tools |
 | Search index | `~/.suzent/memory` (LanceDB) | Derived. Rebuilt per file, never authored. | the indexer, exclusively |
 
 The direction of travel is one-way: logs feed the vault, both feed the index, and the
@@ -9030,7 +9053,7 @@ This page describes the implementation-level structure of Suzent memory as it ex
 DATA_DIR/
   memory/                         # LanceDB derived index (this computer)
   notebook/                       # default vault; may sit in a file-sync folder
-    Suzent/                       # read by the agent every turn
+    sovereign-brain/                       # read by the agent every turn
       MEMORY.md                   # memory map, injected every turn
       persona.md
       user.md
@@ -9070,6 +9093,23 @@ conflict. `migrate_to_vault_layout`
 (`memory/lifecycle.py`) moves files from the older layout on every start; it never
 overwrites a destination.
 
+### Moving the vault
+
+`memory/notebook_location.py` backs **Settings › Memory System › Notebook** (routes in
+`routes/notebook_routes.py`: `GET /memory/notebook`, `POST /memory/notebook/inspect`,
+`/location`, `/open`). `inspect_folder` classifies the chosen folder (`empty`,
+`suzent` when it has `sovereign-brain/MEMORY.md` or `.state/devices/`, `obsidian`, `other`)
+and refuses one nested in or containing the current vault. `switch_notebook` stops
+the memory system, runs `merge_into` (copy what is missing, skip identical files,
+union append-only files, overwrite only this computer's device folder, and write
+any other differing text file as `<name> (<DEVICE> conflicted copy <date>).md` for
+the dream to merge), moves the old vault to `notebook-backups/` only when it was the
+default under the data dir, writes `notebook_dir` to `local.yaml` (dropping any
+`/mnt/notebook` volume mapping, which would win), restarts memory and rebuilds the
+index in the background. `detect_provider` names the sync service from the path
+(OneDrive env vars and folder names, iCloud, Dropbox, Google Drive, Nutstore,
+Nextcloud, a Syncthing `.stfolder`).
+
 In sandbox mode, the agent sees the notebook as `/mnt/notebook/` and its daily logs under `/mnt/notebook/.state/devices/<computer>/logs/`. In host mode, configured mount paths can be shown in the prompt instead.
 
 ## MarkdownMemoryStore
@@ -9096,9 +9136,9 @@ Core memory is file-backed when markdown memory is enabled:
 
 | Block | File |
 |---|---|
-| `persona` | `/mnt/notebook/Suzent/persona.md` |
-| `user` | `/mnt/notebook/Suzent/user.md` |
-| `facts` | `/mnt/notebook/Suzent/MEMORY.md` |
+| `persona` | `/mnt/notebook/sovereign-brain/persona.md` |
+| `user` | `/mnt/notebook/sovereign-brain/user.md` |
+| `facts` | `/mnt/notebook/sovereign-brain/MEMORY.md` |
 | `context` | project `context.md` when a chat/project is available |
 
 Missing blocks fall back to built-in defaults.
