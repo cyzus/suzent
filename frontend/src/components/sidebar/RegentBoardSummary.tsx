@@ -3,7 +3,7 @@ import { useI18n } from '../../i18n';
 import { CHAT_STATES, type ChatState, type ChatStateRow } from '../../lib/chatStates';
 import { OverviewList } from '../chat/SidebarOverview';
 
-const DOT: Record<ChatState, string> = {
+export const chatStateDotColor: Record<ChatState, string> = {
   waiting: 'bg-brutal-yellow',
   running: 'bg-brutal-blue',
   idle: 'bg-neutral-300 dark:bg-zinc-600',
@@ -22,7 +22,10 @@ export function RegentBoardCounts(): JSX.Element | null {
         if (count === 0) return null;
         return (
           <span key={state} className="flex items-center gap-1.5 tabular-nums">
-            <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${DOT[state]}`} />
+            <span
+              aria-hidden="true"
+              className={`h-1.5 w-1.5 rounded-full ${chatStateDotColor[state]}`}
+            />
             {t(`chatBoard.groups.${state}`)} {count}
           </span>
         );
@@ -48,7 +51,9 @@ export function RegentBoardList({
       items={live}
       empty={t('chatBoard.allClear')}
       getKey={(row) => row.chatId}
-      renderMarker={(row) => <span className={`h-1.5 w-1.5 rounded-full ${DOT[row.state]}`} />}
+      renderMarker={(row) => (
+        <span className={`h-1.5 w-1.5 rounded-full ${chatStateDotColor[row.state]}`} />
+      )}
       renderLabel={(row) => row.title}
       onSelect={(row) => onOpenChat(row.chatId)}
     />

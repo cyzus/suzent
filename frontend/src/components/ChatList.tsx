@@ -15,9 +15,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ChatBubbleLeftRightIcon,
   CheckIcon,
-  CommandLineIcon,
   MagnifyingGlassIcon,
-  XMarkIcon,
   ChevronRightIcon,
   CircleStackIcon,
   EllipsisVerticalIcon,
@@ -644,7 +642,6 @@ export const ChatList: React.FC<ChatListProps> = ({
   const [adoptingExternalIds, setAdoptingExternalIds] = useState<ReadonlySet<string>>(
     () => new Set()
   );
-  const [expandedProjectCli, setExpandedProjectCli] = useState<Set<string>>(() => new Set());
   const [unassignedCliOpen, setUnassignedCliOpen] = useState(false);
 
   const refreshExternalSessions = useCallback(() => {
