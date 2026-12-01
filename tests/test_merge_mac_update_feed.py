@@ -32,6 +32,14 @@ def test_merge_lists_both_arches_with_apple_silicon_first():
     assert merged["releaseDate"] == "2026-11-25T02:00:00.000Z"
 
 
+def test_merge_handles_single_arm64_feed():
+    merged = merge([_feed("arm64")])
+    assert [f["url"] for f in merged["files"]] == ["Suzent-1.2.0-mac-arm64.zip"]
+    assert merged["path"] == "Suzent-1.2.0-mac-arm64.zip"
+    assert merged["sha512"] == "sha-arm64"
+    assert merged["releaseDate"] == "2026-11-25T02:00:00.000Z"
+
+
 def test_merge_refuses_mixed_versions():
     with pytest.raises(SystemExit):
         merge([_feed("x64", "1.2.0"), _feed("arm64", "1.2.1")])

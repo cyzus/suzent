@@ -1,0 +1,7 @@
+{
+  "products": {
+    "desktop": "none"
+  },
+  "summary": "Drop Intel Mac from the desktop release workflow and npm release packaging, and switch Swatinem/rust-cache from workdir to workspaces.",
+  "reason": "Release CI workflow and mirror-packaging adjustment only; shipped desktop artifacts for supported platforms (Windows x64, macOS arm64, Linux x64) are unchanged."
+}

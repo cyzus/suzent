@@ -1,18 +1,18 @@
 # macOS release signing
 
-The desktop workflow publishes raw Mach-O executables for the main app and the
-installer, plus a universal disk image (`suzent-installer-macos.dmg`, mirrored to
-`suzent-installer-macos-<arch>.dmg` for compatibility) for browser downloads. Everything must be signed with a
+The desktop workflow publishes raw Apple Silicon Mach-O executables for the main app and the
+installer, plus a disk image (`suzent-installer-macos.dmg`, mirrored to
+`suzent-installer-macos-aarch64.dmg` for compatibility) for browser downloads. Everything must be signed with a
 **Developer ID Application** certificate, with hardened runtime and a secure
 timestamp, and accepted by Apple's notary service before upload. An iOS Apple
 Distribution certificate does not work here.
 
 | Asset | Consumer |
 | --- | --- |
-| `suzent-macos-<arch>` | `setup.sh`, the installer, and `suzent update` |
-| `suzent-installer-macos-<arch>` | `setup.sh` and `suzent update` (standalone updater) |
-| `suzent-installer-macos.dmg` | Browser downloads (universal disk image) |
-| `suzent-installer-macos-<arch>.dmg` | Copies of the universal image for links that still name an architecture |
+| `suzent-macos-aarch64` | `setup.sh`, the installer, and `suzent update` |
+| `suzent-installer-macos-aarch64` | `setup.sh` and `suzent update` (standalone updater) |
+| `suzent-installer-macos.dmg` | Browser downloads (Apple Silicon disk image) |
+| `suzent-installer-macos-aarch64.dmg` | Copy of the disk image for links that still name the architecture |
 
 Browsers drop the execute bit, so a downloaded raw executable appears as a
 "Document" in Finder. The disk image contains `Suzent Installer.app`, which
