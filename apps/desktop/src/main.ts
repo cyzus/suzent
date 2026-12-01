@@ -41,6 +41,7 @@ import { EmbeddedPages, isWebUrl } from './embeddedPages';
 import { fetchHealth, isSuzentOk, SERVICE_PORT } from './health';
 import { installShim } from './cliShim';
 import { resolveLayout, type Layout } from './layout';
+import { dismissMigrationNotice, readMigrationNotice } from './migrationNotice';
 import { extractJsonPayload, runServiceCli } from './service';
 import { keepShellLog } from './shellLog';
 import {
@@ -446,6 +447,8 @@ const commands: Record<string, Handler> = {
   },
   get_service_log_path: () => path.join(layout.dataDir, 'runtime', 'server.log'),
   get_desktop_about: () => desktopAbout(),
+  get_migration_notice: () => readMigrationNotice(layout.dataDir),
+  dismiss_migration_notice: () => dismissMigrationNotice(layout.dataDir),
   show_notification: (args) =>
     showNotification(
       stringArg(args, 'title'),

@@ -881,6 +881,17 @@ export const en = {
     remember: 'Remember my choice',
     rememberHint: 'You can change this in Settings → Background Service.',
   },
+  migrationNotice: {
+    title: 'Upgraded to the desktop app',
+    body: 'Your chats, memory, and settings stayed in your data directory. Future updates will install automatically.',
+    oldDirHint:
+      'Once everything looks right, you can remove the old source folder to free up disk space:',
+    copyOldPath: 'Copy old folder path',
+    warningsTitle: 'Action needed',
+    openServiceSettings: 'Open Background Service settings',
+    dismiss: 'Got it',
+    close: 'Dismiss migration notice',
+  },
   updates: {
     sectionTitle: 'Software updates',
     checkDescription: 'Check GitHub Releases for a newer Suzent version.',
