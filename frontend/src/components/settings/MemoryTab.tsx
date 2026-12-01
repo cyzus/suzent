@@ -4,6 +4,7 @@ import { useI18n } from '../../i18n';
 import { SettingsHeader } from './SettingsHeader';
 import { SettingsCard, SettingsPage } from './SettingsCard';
 import { BrutalOnOff } from '../BrutalOnOff';
+import { NotebookSection } from './NotebookSection';
 
 interface MemoryTabProps {
   memoryEnabled: boolean;
@@ -28,6 +29,8 @@ export function MemoryTab({
   return (
     <SettingsPage>
       <SettingsHeader title={t('settings.memoryConfig.title')} />
+
+      <NotebookSection />
 
       {/* Global memory enable toggle */}
       <SettingsCard>

@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 
 import { useI18n } from '../../i18n';
 import { GitHubSyncSection } from './GitHubSyncSection';
-import { NotebookSection } from './NotebookSection';
 import { SettingsHeader } from './SettingsHeader';
 import { SettingsPage } from './SettingsCard';
 
@@ -20,8 +19,6 @@ export function DataTab({ onSyncComplete }: { onSyncComplete?: () => void }): Re
   return (
     <SettingsPage>
       <SettingsHeader title={t('settings.data.title')} />
-
-      <NotebookSection />
 
       <GitHubSyncSection
         busy={busy}

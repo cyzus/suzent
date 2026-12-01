@@ -66,7 +66,7 @@ overwrites a destination.
 
 ### Moving the vault
 
-`memory/notebook_location.py` backs **Settings › Data & Sync › Notebook** (routes in
+`memory/notebook_location.py` backs **Settings › Memory System › Notebook** (routes in
 `routes/notebook_routes.py`: `GET /memory/notebook`, `POST /memory/notebook/inspect`,
 `/location`, `/open`). `inspect_folder` classifies the chosen folder (`empty`,
 `suzent` when it has `sovereign-brain/MEMORY.md` or `.state/devices/`, `obsidian`, `other`)
