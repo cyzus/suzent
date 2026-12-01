@@ -288,7 +288,10 @@
     "message": "下载 Windows 版"
   },
   "homepage.download.for.linux": {
-    "message": "下载 Linux 版"
+    "message": "下载 Linux AppImage"
+  },
+  "homepage.download.for.linux-deb": {
+    "message": "下载 Linux .deb"
   },
   "homepage.difference.title": {
     "message": "始终属于你的"

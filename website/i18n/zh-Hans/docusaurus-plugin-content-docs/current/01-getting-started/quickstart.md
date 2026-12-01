@@ -28,20 +28,27 @@ Store 版与安装程序版的区别：
 - **开机启动**（设置 → 后台服务）使用 Windows 的启动应用设置，也可以在 Windows 设置 → 应用 → 启动 中关闭。
 - **可以与安装程序版同时安装。** 两者共用 `~/.suzent`，但不要同时运行：Store 版不会连接安装程序版启动的后端，而会在同一份数据上再启动一个后端。打开其中一个之前，请先退出另一个（包括它的后台服务），并且只在其中一个里开启开机启动。
 
-### 使用安装程序
+### 使用桌面安装包
 
-从[首页](/#download)下载适合你电脑的安装程序。macOS 安装包为 Universal 通用版，同时原生支持 Apple Silicon（M 系列）与 Intel Mac。Windows 和 Linux 下载适用于 x86_64。
+从[下载页](/downloads)或[首页](/#download)下载适合你电脑的桌面安装包。Python 及运行环境都已打包在应用内，无需额外安装 Git、Python 或其他依赖。
 
-- **macOS：** 打开下载的 `.dmg`，然后双击 **Suzent Installer**。也可以先把它拖到“应用程序”文件夹，再从那里打开。
-- **Windows：** 打开下载的 `.exe`。
-- **Linux：** 在下载文件夹中打开终端，将 `<filename>` 替换为下载的安装程序的完整文件名后运行：
+- **Windows（x64）：** 运行下载的 `Suzent-Setup-*.exe`。它以当前用户身份安装，无需管理员权限（默认路径为 `%LOCALAPPDATA%\Programs\Suzent`），会自动创建开始菜单和桌面快捷方式，并将 `suzent` 命令加入 `PATH`。
+- **macOS（Apple Silicon，M1+）：** 打开下载的 `.dmg`，将 **SUZENT** 拖入“应用程序”文件夹，再从“应用程序”中打开。首次启动时，应用还会把 `suzent` 命令安装到 `~/.local/bin`。（Intel Mac 暂不提供桌面安装包，请使用下方[终端命令](#使用终端)从源码安装。）
+- **Linux（x86_64）：** 提供便携版 `.AppImage` 与 Debian/Ubuntu 的 `.deb` 安装包：
+  - **AppImage：** 赋予可执行权限后直接运行：
 
-  ```bash
-  chmod +x ./<filename>
-  ./<filename>
-  ```
+    ```bash
+    chmod +x ./Suzent-*.AppImage
+    ./Suzent-*.AppImage
+    ```
 
-按照安装程序的引导选择工作区并安装 Suzent。安装需要联网。当前发行版在 macOS 和 Linux 上需要 Git；如果安装程序提示缺少 Git，请先安装 Git。
+  - **Debian / Ubuntu（`.deb`）：** 使用 `apt` 安装：
+
+    ```bash
+    sudo apt install ./Suzent-*.deb
+    ```
+
+安装完成后，从应用菜单打开 **Suzent**（或直接运行 AppImage），然后继续[第 3 步](#3-添加模型提供商)。桌面应用会自动保持更新，数据保存在 `~/.suzent`。
 
 ### 使用终端
 
@@ -104,11 +111,13 @@ curl -fsSL https://cdn.jsdelivr.net/gh/cyzus/suzent@main/scripts/setup.sh | bash
 
 ## 2. 启动
 
+从开始菜单、“应用程序”文件夹或应用启动器打开 **Suzent**，或在终端运行：
+
 ```bash
 suzent start
 ```
 
-此命令会启动后端并打开桌面界面。
+此命令会启动后端并打开桌面界面。（如果使用 Linux AppImage，直接运行 `.AppImage` 文件即可。）
 
 ---
 
@@ -172,7 +181,7 @@ suzent doctor
 
 **启动时端口冲突** —— 如果端口已被占用，`suzent start` 会停止并告诉你是哪个进程占用了它。通常是另一个正在运行的 Suzent：运行 `suzent stop`，或用 `suzent start --port <端口>` 换一个端口启动。
 
-**更新** —— 运行 `suzent update`，或查看[更新 Suzent](./updating.md)。
+**更新** —— 桌面安装包会自动更新（也可以在 **设置 → 关于** 手动检查）；源码安装使用 `suzent update`。详见[更新 Suzent](./updating.md)。
 
 更多问题见[常见问题与故障排查](../07-reference/faq.md)。
 
