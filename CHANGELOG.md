@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [v0.29.0] - 2026-12-01
 
+<!-- highlights -->
+### Highlights
+
+- **Read and edit your files without leaving Suzent.** The unified file viewer now opens real editor tabs: syntax highlighting, line numbers, folding and search, jump from a chat tool link straight to the line it touched, and save with `Ctrl/Cmd+S` — with an ETag conflict check and a side-by-side diff when the file changed underneath you. Markdown, Mermaid and HTML preview while you type, and UTF-8/UTF-16 files (including BOMs) save back without damage.
+- **Your editor's agent sessions come home.** Suzent finds past Claude Code and Codex sessions on this machine without waking them up, replays the full transcript into a chat, and lets you branch across engines — switch to another ACP agent or a native model and the history is handed off, with nobody touching the original CLI session. A `Ctrl+K` search now covers chats, artifacts, external CLIs, memory, projects and schedules.
+- **A real browser inside the app.** The Browser panel gained tabs, an address bar and back/forward/reload, and the agent follows whichever tab you are looking at — it can open and close tabs too. Settings → Browser controls whether it keeps sign-ins and can clear its data, and Chromium is no longer downloaded when Chrome or Edge is already installed.
+- **Better numbers on long work.** Settings → Usage now opens with period-over-period deltas, prompt-cache hit rate and estimated savings, and local-timezone trend and activity charts that switch between spend, tokens and calls. Breakdowns cover models, projects, top chats, roles and providers, auxiliary calls (auto-titles, compaction, memory, routing) are logged separately, and running chats no longer pile up empty side threads.
+<!-- /highlights -->
+
 ### Release notes
 - Polish ACP session composer layout and brand badges, filter Codex attached side-threads, prevent duplicate session adoptions, and preserve conversation timestamps.
 - Support cross-engine conversation branching, history handoff snapshots, and standard ACP session config options.
