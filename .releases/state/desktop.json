@@ -178,6 +178,7 @@
     ".releases/changes/input-suggestion.json",
     ".releases/changes/install-dir-verbatim-path.json",
     ".releases/changes/installed-service-ownership.json",
+    ".releases/changes/installer-migration-cli-and-fixes.json",
     ".releases/changes/installer-migration-rollout.json",
     ".releases/changes/interrupted-install-repair.json",
     ".releases/changes/kept-chat-subagents.json",

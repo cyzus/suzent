@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [v0.29.2] - 2026-12-01
 
 ### Release notes
+- Fix Windows directory lock and service handoff during desktop migration, preserve Linux AppImage CLI and systemd service, write the shared desktop migration marker, and add `suzent migrate-to-desktop`.
 - Running conversations keep their sidebar positions while responses stream.
 
 ## [v0.29.1] - 2026-12-01
