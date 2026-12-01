@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.29.1] - 2026-12-01
+
+### Release notes
+- Add staged rollout gating, download-failure fallback to Git updates, and post-install cleanup ordering to Git-checkout installer migrations.
+
 ## [v0.29.0] - 2026-12-01
 
 <!-- highlights -->

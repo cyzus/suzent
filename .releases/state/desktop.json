@@ -1,5 +1,5 @@
 {
-  "version": "0.29.0",
+  "version": "0.29.1",
   "consumed": [
     ".releases/changes/3d-loading-redesign.json",
     ".releases/changes/about-install-identity.json",
@@ -99,6 +99,7 @@
     ".releases/changes/dark-yellow-inline-code.json",
     ".releases/changes/db-write-lock.json",
     ".releases/changes/decision-models.json",
+    ".releases/changes/decouple-desktop-release-from-tauri.json",
     ".releases/changes/default-smart-permission-mode.json",
     ".releases/changes/deny-tools.json",
     ".releases/changes/deps-batch-2026-10-24.json",
@@ -176,6 +177,7 @@
     ".releases/changes/input-suggestion.json",
     ".releases/changes/install-dir-verbatim-path.json",
     ".releases/changes/installed-service-ownership.json",
+    ".releases/changes/installer-migration-rollout.json",
     ".releases/changes/interrupted-install-repair.json",
     ".releases/changes/kept-chat-subagents.json",
     ".releases/changes/lighter-background-polling.json",
@@ -263,6 +265,7 @@
     ".releases/changes/native-visual-analysis.json",
     ".releases/changes/nested-code-fence-rendering.json",
     ".releases/changes/new-chat-send-latency.json",
+    ".releases/changes/no-bundle-tauri-release.json",
     ".releases/changes/no-empty-acp-cli-chats.json",
     ".releases/changes/no-flash-project-regent.json",
     ".releases/changes/notification-audio-resume.json",
@@ -443,6 +446,7 @@
     ".releases/changes/web-ui-desktop-layout.json",
     ".releases/changes/web-websocket-hash-url.json",
     ".releases/changes/webfetch-markdown.json",
+    ".releases/changes/website-electron-downloads.json",
     ".releases/changes/windows-dev-app-icon.json",
     ".releases/changes/windows-exclusive-port-bind.json",
     ".releases/changes/windows-install-backend-identity.json",
