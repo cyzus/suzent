@@ -485,6 +485,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
   // "resolved" signal (surfacesChatId / goalChatId stamped for the chat we're
   // viewing); a rise only counts if the flag was already resolved for this
   // chat while false.
+  const taskReturnTab = useRef<'overview' | 'agents'>('agents');
   const autoOpenRef = useRef<AutoOpenFlags>({
     chatId: currentChatId,
     file: !!fileToPreview,
@@ -531,6 +532,9 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
     };
 
     const { nextTab, shouldOpen, shouldClose } = evaluateSidebarAutoOpen(prev, flags);
+    if (nextTab === 'agents' && !prev.viewingSubAgentTaskId) {
+      taskReturnTab.current = activeTab === 'overview' ? 'overview' : 'agents';
+    }
     if (prev.chatId !== flags.chatId) {
       externalFileReturn.current = null;
     } else if (nextTab === 'files') {
@@ -815,8 +819,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
   };
   const closeSubAgent = (): void => {
     onCloseSubAgent?.();
-    setActiveTab('overview');
-    setExpandedSections((current) => new Set(current).add('agents'));
+    setActiveTab(taskReturnTab.current);
   };
   const overviewPanel = (
     <div
