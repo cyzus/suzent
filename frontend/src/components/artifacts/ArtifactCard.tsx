@@ -1,3 +1,4 @@
+import { showImageMenu } from '../ImageContextMenu';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   CheckIcon,
@@ -203,6 +204,9 @@ export const ArtifactCard: React.FC<
       type="button"
       onClick={onOpen}
       title={title}
+      onContextMenu={(e) =>
+        kind === 'image' && src && showImageMenu(e, { src, name, open: onOpen })
+      }
       aria-label={name}
       className={`relative block aspect-[4/3] w-full overflow-hidden border-b-2 border-brutal-black bg-neutral-100 dark:bg-zinc-900 ${kind === 'image' ? 'cursor-zoom-in' : ''}`}
     >

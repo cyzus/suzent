@@ -1,3 +1,4 @@
+import { showImageMenu } from './ImageContextMenu';
 import { resourcePaths } from '../lib/resourceAPI.generated';
 import React from 'react';
 import { BrutalSelect } from './BrutalSelect';
@@ -144,6 +145,13 @@ const ImagePreviewThumbnail: React.FC<{
 
   return (
     <img
+      onContextMenu={(e) =>
+        showImageMenu(e, {
+          src: previewUrl,
+          name: file.name,
+          open: onImageClick && (() => onImageClick(previewUrl)),
+        })
+      }
       src={previewUrl}
       alt={file.name}
       className="w-16 h-16 object-cover border-3 border-brutal-black cursor-pointer hover:opacity-80 transition-opacity"

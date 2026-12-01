@@ -3529,6 +3529,11 @@ export const en = {
     clickToView: 'Click to view {path} (Shift+Click for full screen)',
   },
   imageViewer: {
+    menu: 'Image actions',
+    open: 'Open full image',
+    copy: 'Copy image',
+    save: 'Save image as…',
+    actionFailed: 'Image action failed. Please try again.',
     previous: 'Previous image',
     next: 'Next image',
     close: 'Close',
