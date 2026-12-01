@@ -199,7 +199,8 @@ incompatible API change or changed desktop assets requires `build`.
 
 The desktop GitHub Release stays a draft until every required platform build,
 asset upload, and checksum succeeds. Verify the published release, version,
-notes, all eight application/installer assets, the `suzent-webui.zip` web UI
+notes, all desktop application and installer assets (Windows x64, macOS arm64,
+and Linux x64), the `suzent-webui.zip` web UI
 bundle (rebuilt from the tag in both asset modes), and `SHA256SUMS`. Do not manually
 publish a partially populated draft.
 
@@ -246,9 +247,9 @@ Removing the asset or setting `rollout_percent` back to `0` stops further moves.
 Each completed move is recorded in the old checkout's
 `.suzent/migrated-to-installer.json`.
 
-Once the release is published, the `publish-npm` job copies its files into four
-npm packages, `@suzent/desktop-win32-x64`, `desktop-darwin-arm64`,
-`desktop-darwin-x64` and `desktop-linux-x64`, each holding that platform's app
+Once the release is published, the `publish-npm` job copies its files into three
+npm packages, `@suzent/desktop-win32-x64`, `desktop-darwin-arm64`
+and `desktop-linux-x64`, each holding that platform's app
 and installer plus the web UI bundle and `SHA256SUMS`. npmmirror copies every
 npm package without review, so on a mainland China network the installer,
 updater, setup scripts and `suzent update` download these packages from
