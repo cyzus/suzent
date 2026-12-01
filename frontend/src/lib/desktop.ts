@@ -17,6 +17,14 @@ export interface OpenDialogOptions {
   defaultPath?: string;
 }
 
+export interface MigrationNotice {
+  schema: 1;
+  old_root: string;
+  target_tag: string;
+  migrated_at: string;
+  warnings: string[];
+}
+
 export interface ElectronDesktopBridge {
   platform: string;
   nativeWindowsControls?: boolean;
@@ -33,6 +41,8 @@ export interface ElectronDesktopBridge {
   registerShortcut(accelerator: string): Promise<boolean>;
   unregisterShortcut(accelerator: string): Promise<void>;
   onShortcut(callback: (accelerator: string) => void): Unlisten;
+  getMigrationNotice(): Promise<MigrationNotice | null>;
+  dismissMigrationNotice(): Promise<void>;
   pathForFile(file: File): string;
 }
 
@@ -187,4 +197,48 @@ export async function ensureNotificationPermission(): Promise<boolean> {
     await import('@tauri-apps/plugin-notification');
   if (await isPermissionGranted()) return true;
   return (await requestPermission()) === 'granted';
+}
+
+function parseMigrationNotice(value: unknown): MigrationNotice | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const record = value as Record<string, unknown>;
+  if (record.schema !== 1) return null;
+  if (typeof record.old_root !== 'string') return null;
+  if (record.target_tag !== undefined && typeof record.target_tag !== 'string') return null;
+  if (record.migrated_at !== undefined && typeof record.migrated_at !== 'string') return null;
+  if (
+    record.warnings !== undefined &&
+    record.warnings !== null &&
+    (!Array.isArray(record.warnings) ||
+      !record.warnings.every((entry) => typeof entry === 'string'))
+  ) {
+    return null;
+  }
+  return {
+    schema: 1,
+    old_root: record.old_root,
+    target_tag: typeof record.target_tag === 'string' ? record.target_tag : '',
+    migrated_at: typeof record.migrated_at === 'string' ? record.migrated_at : '',
+    warnings: Array.isArray(record.warnings)
+      ? record.warnings.filter((entry) => entry.trim().length > 0)
+      : [],
+  };
+}
+
+/** Reads the one-time Git-to-installer migration notice, or `null` outside Electron. */
+export async function getMigrationNotice(): Promise<MigrationNotice | null> {
+  const bridge = electron();
+  if (!bridge || typeof bridge.getMigrationNotice !== 'function') return null;
+  try {
+    return parseMigrationNotice(await bridge.getMigrationNotice());
+  } catch {
+    return null;
+  }
+}
+
+/** Deletes the one-time migration notice marker; a no-op outside Electron. */
+export async function dismissMigrationNotice(): Promise<void> {
+  const bridge = electron();
+  if (!bridge || typeof bridge.dismissMigrationNotice !== 'function') return;
+  await bridge.dismissMigrationNotice();
 }

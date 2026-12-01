@@ -26,6 +26,7 @@ import { ChatWindow, hasUnsentComposerWork } from './components/ChatWindow';
 import { BackendLoadingScreen } from './components/BackendLoadingScreen';
 import { ClosePrompt } from './components/ClosePrompt';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { MigrationNoticeBanner } from './components/MigrationNoticeBanner';
 import { RobotAvatar } from './components/chat/RobotAvatar';
 import { SidebarToggleIcon } from './components/SidebarToggleIcon';
 import { SuzentLogo } from './components/SuzentLogo';
@@ -937,6 +938,7 @@ function AppInner(): React.ReactElement {
                 )}
               </div>
             </header>
+            <MigrationNoticeBanner onOpenSettings={(category) => openSettings(category)} />
             <WorkspacePanelHost />
             {mainView === 'chat' && (
               <div
