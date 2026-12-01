@@ -38,7 +38,7 @@ obvious. It either:
   project's task list.
 
 It can also hand the work to a coding agent you've set up under
-**Settings → ACP Agents**, such as Codex or Claude Code: say "have Codex fix
+**Settings → External Agents**, such as Codex or Claude Code: say "have Codex fix
 this in the website project" and Regent starts a session in that project that
 runs on Codex.
 

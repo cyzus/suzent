@@ -12,41 +12,41 @@ Store 版和其他 Store 应用一样，由 Microsoft Store 自动负责更新�
 
 Suzent 的更新方式取决于你的安装方式：
 
-- **桌面安装包（Electron 安装包或默认终端安装包）：** 通过应用内置更新器自动更新，不使用 `suzent update`。
-- **源码安装或旧版 Tauri 安装程序：** 通过终端运行 `suzent update` 更新。
+- **桌面安装包（桌面安装包或默认终端安装）：** 通过应用内置更新器自动更新，不使用 `suzent update`。
+- **源码安装或旧版安装程序：** 通过终端运行 `suzent update` 更新。
 
 无论使用哪种安装与更新方式，数据都会保留在 `~/.suzent`。
 
 ## 桌面应用（内置自动更新）
 
-独立桌面安装包——Windows（`Suzent-Setup-*.exe`）、macOS Apple Silicon（`.dmg`）以及 Linux（`.AppImage` / `.deb`）——把桌面外壳与运行环境打包在一起，通过 Electron 内置更新器整体更新：
+独立桌面安装包——Windows（`Suzent-Setup-*.exe`）、macOS Apple Silicon（`.dmg`）以及 Linux（`.AppImage` / `.deb`）——把桌面外壳与运行环境打包在一起，通过应用内置的更新器整体更新：
 
 1. 应用启动后不久以及每隔 6 小时，会自动检查 GitHub Releases（或你配置的更新镜像）是否有新版本。
 2. 发现新版本后，会在你正常使用时于后台静默下载。
 3. 下次退出应用时会自动安装更新；你也可以点击标题栏的更新图标，或在 **设置 → 关于** 中立即重启更新。
 
-要关闭自动更新，可以在 **设置 → 关于** 中取消勾选 **自动更新**，或在环境变量中设置 `SUZENT_AUTO_UPDATE=0`。如需指向自定义更新镜像（包含 `latest*.yml` 与安装包的目录），可设置 `SUZENT_UPDATE_MIRROR` 或将 `https://` 地址写入 `~/.suzent/desktop/update-mirror`。
+要关闭自动更新，可以在 **设置 → 关于** 中取消勾选 **自动更新**，或在环境变量中设置 `SUZENT_AUTO_UPDATE=0`。如需指向自定义更新镜像，可设置 `SUZENT_UPDATE_MIRROR` 或将 `https://` 地址写入 `~/.suzent/desktop/update-mirror`。
 
 - **为什么不能用 `suzent update`：** 桌面安装包内置完整运行环境、按整体升级，因此 `suzent update`、`suzent upgrade` 和 `suzent repair` 会拒绝运行，并提示你使用 **设置 → 关于** 或前往[下载页](/downloads)获取最新安装包。
 - **便携版或无桌面 Linux 服务器：** 如果是通过 `setup.sh` 安装在无界面服务器上的便携版，重新运行一次终端安装命令即可更新。
 
-## 源码安装与旧版 Tauri 安装程序（`suzent update`）
+## 源码安装与旧版安装程序（`suzent update`）
 
-如果你是**从源码安装**（`setup.sh --source`、`SUZENT_INSTALL=source`，或在 Intel Mac、ARM Linux 等暂无桌面包的平台上安装），或仍在使用旧版 **Tauri 安装程序**，请在终端运行：
+如果你是**从源码安装**（`setup.sh --source`、`SUZENT_INSTALL=source`，或在 Intel Mac、ARM Linux 等暂无桌面包的平台上安装），或仍在使用旧版 Suzent 安装程序（现在的桌面应用之前的那一个），请在终端运行：
 
 ```bash
 suzent update
 ```
 
 - **源码仓库安装：** `suzent update` 会更新代码与依赖环境（运行 `suzent update --dev` 可跟随 `origin/main` 开发分支）。
-- **旧版 Tauri 安装程序：** `suzent update` 会把后端与旧版桌面应用一起更新，失败时自动回滚；如果更新途中断电或被强制中断，运行 `suzent repair`。旧版后台自动更新可通过 `suzent auto-update off`（或 `on`、`status`）以及 `SUZENT_AUTO_UPDATE=0` 控制。
-- **迁移到新版桌面安装包：** 如果你当前在受支持平台上使用旧版 Tauri 安装，随时可以从[下载页](/downloads)直接安装新版桌面包；`~/.suzent` 中的对话、记忆和设置都会自动保留。
+- **旧版安装程序：** `suzent update` 会把 Suzent 和它的桌面应用一起更新，失败时自动回滚；如果更新途中断电或被强制中断，运行 `suzent repair`。它的后台自动更新可通过 `suzent auto-update off`（或 `on`、`status`）以及 `SUZENT_AUTO_UPDATE=0` 控制。
+- **迁移到新版桌面安装包：** 如果你当前在受支持平台上使用旧版安装程序，随时可以从[下载页](/downloads)直接安装新版桌面包；`~/.suzent` 中的对话、记忆和设置都会自动保留。
 
 每个版本的具体改动见[更新日志](https://github.com/cyzus/suzent/blob/main/CHANGELOG.md)。
 
 ## 修复应用快捷方式（源码 / 旧版安装）
 
-对于源码安装和旧版 Tauri 安装，可以使用 `suzent shortcuts` 创建或修复应用菜单和桌面快捷方式：
+对于源码安装和旧版安装程序，可以使用 `suzent shortcuts` 创建或修复应用菜单和桌面快捷方式：
 
 ```bash
 suzent shortcuts                    # 修复

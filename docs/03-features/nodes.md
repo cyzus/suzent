@@ -128,7 +128,7 @@ app too.
    is installed, the command `uvx` with the argument `suzent-acp` also works,
    and finds Suzent even when your editor doesn't see your terminal's `PATH`.
 3. Choose **Pair with Suzent** when your editor asks you to sign in. In
-   **Settings → ACP Agents → Editor connections**, compare the code with the
+   **Settings → External Agents → Editor connections**, compare the code with the
    login terminal, check the confirmation box, and approve the request.
    Return to the editor and reconnect after login succeeds.
 
@@ -154,29 +154,40 @@ needs permission, the editor asks you. To skip those prompts for unattended
 use, add `--permission-mode auto` or `--permission-mode full_access` to the
 arguments.
 
-It also works the other way around: under **Settings → ACP Agents**, Suzent can
-use coding agents such as Claude Code or Codex as helpers.
+It also works the other way around: under **Settings → External Agents**,
+Suzent can use other coding agents, such as Claude Code or Codex, in its chats
+and as helpers.
 
-Opening the page or clicking **Refresh** checks installed agents automatically.
-An agent that passes the check shows **Signed in**, with **Sign in again**
-available if you need to repeat authorization. Installation alone is not a
-login check.
+The page lists agents under **Installed & Ready**, and more under **Available
+in Agent Registry**; type in the filter box to find one. Click **Enable** to set
+an agent up: Suzent installs the small adapter it needs to talk to the agent
+(it also does this the first time you use one). **Install Guide** links to the
+agent's own instructions if the agent itself isn't installed yet.
 
-To sign in, click **Sign in** beside an installed agent. Finish the agent's
-login flow in the browser or terminal that opens on the computer running
-Suzent. The page shows progress, lets you cancel, and checks the connection
-again when login finishes. If the agent offers several methods, use **Probe**
-to discover them and choose a method before signing in. Once it reports
-**Reachable**, retry your task. Suzent keeps the saved conversation ID when authentication
-expires; it does not start a replacement conversation just because login is
-required.
+Opening the page checks the installed agents. An agent that passes the check
+shows **Signed in**; **Probe** checks it again.
+
+To sign in, click **Sign in** beside an installed agent (or **Sign in again**).
+Finish the agent's login flow in the browser or terminal that opens on the
+computer running Suzent. The page shows progress, lets you cancel, and checks
+the connection again when login finishes. If the agent offers several sign-in
+methods, pick one from the list first. Suzent keeps the saved conversation
+when authentication expires; it does not start a new one just because login
+is required.
 
 Signing in from this page requires access from the same computer. On a host
-without a graphical terminal, expand **Details** to copy the login command,
-run it on that host, then probe again. Installation and login help stays
-collapsed until needed. Installation status alone does not confirm
-authentication, and a successful probe confirms session creation rather than
-availability of every model or tool.
+without a graphical terminal, click **Copy Login** to copy the login command,
+run it on that host, then click **Probe**. A successful probe confirms the agent
+can start a session, not that every model or tool is available.
+
+### Pick up a session you started in a terminal
+
+If you've used Claude Code, Codex or another external agent in a terminal, Suzent
+finds those sessions. They show under **External CLI sessions** in the sidebar,
+in search, and on the new-chat screen when you pick that agent, where
+**Enter Session ID** also loads one by its ID. Choose one and click **Take over** to continue it as a Suzent
+chat, with its history. A session can be open in only one chat at a time; if
+it already is, Suzent offers to open that chat instead.
 
 ## Command line reference
 
