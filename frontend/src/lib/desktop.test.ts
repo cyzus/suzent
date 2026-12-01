@@ -2,12 +2,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   desktopShell,
+  dismissMigrationNotice,
+  getMigrationNotice,
   hasNativeWindowsControls,
   invoke,
   isDesktop,
   listen,
   openUrl,
   registerGlobalShortcut,
+  type MigrationNotice,
 } from './desktop';
 
 function electronBridge() {
@@ -28,6 +31,8 @@ function electronBridge() {
         handlers.set('shortcut-pressed', (payload) => handler(String(payload)));
         return () => handlers.delete('shortcut-pressed');
       }),
+      getMigrationNotice: vi.fn<() => Promise<MigrationNotice | null>>(async () => null),
+      dismissMigrationNotice: vi.fn(async () => undefined),
     },
   };
 }
@@ -96,5 +101,36 @@ describe('desktop bridge', () => {
 
     vi.stubGlobal('navigator', { windowControlsOverlay: { visible: true } });
     expect(hasNativeWindowsControls()).toBe(true);
+  });
+
+  it('reads and dismisses the migration notice on Electron and no-ops elsewhere', async () => {
+    vi.stubGlobal('window', {});
+    await expect(getMigrationNotice()).resolves.toBeNull();
+    await expect(dismissMigrationNotice()).resolves.toBeUndefined();
+
+    vi.stubGlobal('window', { __TAURI__: {} });
+    await expect(getMigrationNotice()).resolves.toBeNull();
+    await expect(dismissMigrationNotice()).resolves.toBeUndefined();
+
+    const { bridge } = electronBridge();
+    const notice = {
+      schema: 1 as const,
+      old_root: '/old/suzent',
+      target_tag: 'v0.29.2',
+      migrated_at: '2026-12-01T12:00:00Z',
+      warnings: ['Turn the background service on again in Settings'],
+    };
+    bridge.getMigrationNotice.mockResolvedValueOnce(notice);
+    vi.stubGlobal('window', { suzentDesktop: bridge });
+    await expect(getMigrationNotice()).resolves.toEqual(notice);
+
+    // Invalid schema or errors are ignored silently.
+    bridge.getMigrationNotice.mockResolvedValueOnce({ schema: 2, old_root: '/old' } as never);
+    await expect(getMigrationNotice()).resolves.toBeNull();
+    bridge.getMigrationNotice.mockRejectedValueOnce(new Error('boom'));
+    await expect(getMigrationNotice()).resolves.toBeNull();
+
+    await dismissMigrationNotice();
+    expect(bridge.dismissMigrationNotice).toHaveBeenCalledTimes(1);
   });
 });

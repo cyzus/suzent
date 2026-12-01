@@ -1,0 +1,4 @@
+{
+  "products": { "desktop": "patch" },
+  "summary": "Show a dismissible first-launch notice in the Electron desktop app after migrating from a Git source install, with the old folder path and any follow-up warnings."
+}

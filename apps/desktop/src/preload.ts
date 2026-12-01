@@ -47,6 +47,8 @@ contextBridge.exposeInMainWorld('suzentDesktop', {
   unregisterShortcut: (accelerator: string) => invoke('unregister_shortcut', { accelerator }),
   onShortcut: (listener: (accelerator: string) => void) =>
     on('shortcut-pressed', (payload) => listener(String(payload))),
+  getMigrationNotice: () => invoke('get_migration_notice'),
+  dismissMigrationNotice: () => invoke('dismiss_migration_notice'),
   pathForFile: (file: File) => webUtils.getPathForFile(file),
 });
 
