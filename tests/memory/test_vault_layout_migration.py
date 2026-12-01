@@ -62,6 +62,7 @@ def test_runtime_state_leaves_the_vault_without_losing_queued_lines(store):
 
 
 def test_the_watermark_moves_from_log_md_to_local_state(store):
+    (store.base_dir / "MEMORY.md").write_text("map\n", encoding="utf-8")
     store.notebook_log_path.write_text(
         "## [2026-11-30] ingest | daily logs  watermark=2026-11-29\n", encoding="utf-8"
     )
@@ -92,3 +93,15 @@ def test_running_twice_changes_nothing(store):
 
     assert migrate_to_vault_layout(store)
     assert migrate_to_vault_layout(store) == []
+
+
+def test_a_computer_joining_a_shared_vault_keeps_its_own_backlog(store):
+    """No old-layout files here: log.md's watermark is another computer's."""
+    store.notebook_log_path.write_text(
+        "## [2026-11-30] ingest | daily logs  watermark=2026-11-29\n", encoding="utf-8"
+    )
+    (store.archive_dir / "2026-11-28.md").write_text("- [goal] x\n", encoding="utf-8")
+
+    migrate_to_vault_layout(store)
+
+    assert store.read_watermark() is None

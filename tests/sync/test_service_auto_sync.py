@@ -191,7 +191,7 @@ def test_auto_sync_applies_remote_when_local_payload_has_no_changes(
         "preview-hashes",
         "remote-status",
         "pull",
-        "apply",
+        "apply-paths:skills/remote/SKILL.md",
         "reload",
     ]
 
@@ -290,7 +290,7 @@ def test_auto_sync_merges_disjoint_incoming_and_outgoing_changes(
         "validate",
         "commit",
         "pull",
-        "apply",
+        "apply-paths:skills/remote/SKILL.md",
         "reload",
         "push",
     ]

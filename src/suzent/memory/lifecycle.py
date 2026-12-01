@@ -81,6 +81,10 @@ def migrate_to_vault_layout(markdown_store) -> list[str]:
 
     store = markdown_store
     moved: list[str] = []
+    # Core files next to the daily logs mean this computer ran the old layout, in
+    # which the vault and its log.md were its own. Only then is the watermark in
+    # log.md this computer's progress rather than another computer's.
+    had_old_layout = any((store.base_dir / n).is_file() for n in store.CORE_FILES)
 
     for name in sorted(store.CORE_FILES):
         legacy = store.base_dir / name
@@ -131,7 +135,7 @@ def migrate_to_vault_layout(markdown_store) -> list[str]:
     except OSError as e:
         logger.warning(f"Memory migration: could not move dream_state.json: {e}")
 
-    if store.read_watermark() is None:
+    if had_old_layout and store.read_watermark() is None:
         watermark = store.read_log_watermark()
         if watermark:
             store._update_dream_state(watermark=watermark)

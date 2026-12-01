@@ -385,3 +385,24 @@ def test_auto_sync_pushes_unpushed_commit_when_nothing_else_changed(
 
     assert result["success"] is True
     assert git(repo_b, "rev-parse", "HEAD") == git(repo_b, "rev-parse", "origin/master")
+
+
+def test_auto_sync_applies_a_page_deleted_on_the_other_device(
+    tmp_path: Path, monkeypatch
+):
+    a, b, _, repo_b = _two_synced_devices(tmp_path, monkeypatch)
+    _write(tmp_path / "a" / "notebook" / "old.md", "retire me\n")
+    asyncio.run(a.push())
+    asyncio.run(b.auto_sync())
+    assert (tmp_path / "b" / "notebook" / "old.md").exists()
+
+    (tmp_path / "a" / "notebook" / "old.md").unlink()
+    asyncio.run(a.push(confirm_destructive=True))
+    _write(tmp_path / "b" / "notebook" / "notes.md", "from b\n")
+    result = asyncio.run(b.auto_sync(confirm_destructive=True))
+
+    assert result["success"] is True
+    assert not (tmp_path / "b" / "notebook" / "old.md").exists()
+    remote_files = git(repo_b, "ls-tree", "-r", "--name-only", "origin/master")
+    assert f"{PAYLOAD_DIR_NAME}/notebook/old.md" not in remote_files
+    assert f"{PAYLOAD_DIR_NAME}/notebook/notes.md" in remote_files
