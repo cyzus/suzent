@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 
 import { useI18n } from '../../i18n';
 import { getApiBase } from '../../lib/api';
-import { openUrl } from '../../lib/desktop';
+import { isDesktop, openExternal, openUrl } from '../../lib/desktop';
 import { pickHostDirectory } from '../../lib/hostPathPicker';
 import { isImeComposing } from '../../lib/ime';
 import { BrutalButton } from '../BrutalButton';
@@ -250,8 +250,15 @@ export function NotebookSection(): React.ReactElement {
     }
   };
 
-  const openInObsidian = (): void => {
-    if (status) void openUrl(`obsidian://open?path=${encodeURIComponent(status.path)}`);
+  const openInObsidian = async (): Promise<void> => {
+    if (!status) return;
+    const url = `obsidian://open?path=${encodeURIComponent(status.path)}`;
+    if (!isDesktop()) return openUrl(url);
+    try {
+      await openExternal(url);
+    } catch {
+      setNotice({ text: t('settings.data.notebook.obsidianFailed'), tone: 'error' });
+    }
   };
 
   const providerName = status?.provider
@@ -296,15 +303,16 @@ export function NotebookSection(): React.ReactElement {
             >
               {t('settings.data.notebook.openFolder')}
             </BrutalButton>
-            <BrutalButton
-              type="button"
-              size="sm"
-              surface="flat"
-              onClick={openInObsidian}
-              disabled={!status.exists}
-            >
-              {t('settings.data.notebook.openObsidian')}
-            </BrutalButton>
+            {status.exists && status.obsidian && (
+              <BrutalButton
+                type="button"
+                size="sm"
+                surface="flat"
+                onClick={() => void openInObsidian()}
+              >
+                {t('settings.data.notebook.openObsidian')}
+              </BrutalButton>
+            )}
             <BrutalButton
               type="button"
               size="sm"
