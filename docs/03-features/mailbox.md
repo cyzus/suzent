@@ -97,7 +97,8 @@ unread, the Mailbox entry in the sidebar shows how many. In the Inbox, the
 opening one marks it read, and **Mark all read** clears them all.
 
 The desktop app also shows each notification as a system notification,
-following your settings in **Settings → Notifications**.
+following your settings in **Settings → Notifications**. Clicking one opens
+that event in the Mailbox (or, for a chat, that chat).
 
 ## The Inbox
 
@@ -112,6 +113,17 @@ Each row shows where the event came from, its summary, and what happened to it:
 | **Delivery failed** | Suzent couldn't deliver it. Expand the row for the reason. |
 
 Click a row to see the event's details and earlier events of the same kind.
+Webhook events show as a short summary, such as the repository, branch and
+commits of a GitHub push; **Raw payload** shows exactly what arrived, and
+**Summary view** switches back.
+
+From the details you can also act on that one event, without changing your
+rules:
+
+- **Hand to Regent**, or **Send to project…** to start a session about it in a
+  project.
+- **Replay** to deliver it again to where it went before.
+- **Mark unread**, **Delete**, or **Open Chat** for the session that handled it.
 
 If a rule points at a project or session that no longer exists, the event goes
 to Regent instead and the row says why.
