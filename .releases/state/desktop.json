@@ -92,6 +92,7 @@
     ".releases/changes/compaction-size-thresholds.json",
     ".releases/changes/compaction-summary-and-notices.json",
     ".releases/changes/composer-add-menu.json",
+    ".releases/changes/composer-bottom-spacing.json",
     ".releases/changes/composer-message-queue.json",
     ".releases/changes/composer-provider-rail.json",
     ".releases/changes/composer-voice-send-toggle.json",
