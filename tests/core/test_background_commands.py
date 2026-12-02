@@ -46,6 +46,10 @@ async def test_completion_enqueues_once_with_bounded_output(
     assert payload["message_id"] == "shell-result-abc"
     assert f"Exit code: {exit_code}" in payload["content"]
     assert "Elapsed: " in payload["content"]
+    # The notice is delivered as a system reminder, so it must fit its budget.
+    assert "x" * 4000 in payload["content"]
+    assert "x" * 4001 not in payload["content"]
+    assert len(payload["content"]) < 6000
 
 
 async def test_running_command_does_not_notify_and_keeps_incremental_output(
