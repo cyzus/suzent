@@ -163,11 +163,12 @@ It opens Suzent in your browser. If the [background service](https://suzent.com/
 isn't installed yet, it offers to install it, so the page keeps working after
 you close the terminal.
 
-The browser version has the same chat and settings as the desktop app, laid out
-as a console with a left-hand menu, plus an **Operations** page for checking
-the service, reading its logs, and restarting it. A few things only the desktop
-app can do, such as updating itself; in the browser, update Suzent by running
-`suzent update` on that computer (see [Updating](https://suzent.com/zh-Hans/docs/getting-started/updating)).
+The browser version looks like the desktop app, with the same chats and
+settings. In Settings, **Operations** takes the place of **Background Service**:
+it shows the service's status and latest log, and can restart it. A few things
+only the desktop app can do, such as updating itself; to update, open the
+desktop app on that computer, or for a source install run `suzent update`
+there (see [Updating](https://suzent.com/zh-Hans/docs/getting-started/updating)).
 
 ### Opening it from another computer
 
@@ -415,41 +416,41 @@ Store 版和其他 Store 应用一样，由 Microsoft Store 自动负责更新�
 
 Suzent 的更新方式取决于你的安装方式：
 
-- **桌面安装包（Electron 安装包或默认终端安装包）：** 通过应用内置更新器自动更新，不使用 `suzent update`。
-- **源码安装或旧版 Tauri 安装程序：** 通过终端运行 `suzent update` 更新。
+- **桌面安装包（桌面安装包或默认终端安装）：** 通过应用内置更新器自动更新，不使用 `suzent update`。
+- **源码安装或旧版安装程序：** 通过终端运行 `suzent update` 更新。
 
 无论使用哪种安装与更新方式，数据都会保留在 `~/.suzent`。
 
 ## 桌面应用（内置自动更新）
 
-独立桌面安装包——Windows（`Suzent-Setup-*.exe`）、macOS Apple Silicon（`.dmg`）以及 Linux（`.AppImage` / `.deb`）——把桌面外壳与运行环境打包在一起，通过 Electron 内置更新器整体更新：
+独立桌面安装包——Windows（`Suzent-Setup-*.exe`）、macOS Apple Silicon（`.dmg`）以及 Linux（`.AppImage` / `.deb`）——把桌面外壳与运行环境打包在一起，通过应用内置的更新器整体更新：
 
 1. 应用启动后不久以及每隔 6 小时，会自动检查 GitHub Releases（或你配置的更新镜像）是否有新版本。
 2. 发现新版本后，会在你正常使用时于后台静默下载。
 3. 下次退出应用时会自动安装更新；你也可以点击标题栏的更新图标，或在 **设置 → 关于** 中立即重启更新。
 
-要关闭自动更新，可以在 **设置 → 关于** 中取消勾选 **自动更新**，或在环境变量中设置 `SUZENT_AUTO_UPDATE=0`。如需指向自定义更新镜像（包含 `latest*.yml` 与安装包的目录），可设置 `SUZENT_UPDATE_MIRROR` 或将 `https://` 地址写入 `~/.suzent/desktop/update-mirror`。
+要关闭自动更新，可以在 **设置 → 关于** 中取消勾选 **自动更新**，或在环境变量中设置 `SUZENT_AUTO_UPDATE=0`。如需指向自定义更新镜像，可设置 `SUZENT_UPDATE_MIRROR` 或将 `https://` 地址写入 `~/.suzent/desktop/update-mirror`。
 
 - **为什么不能用 `suzent update`：** 桌面安装包内置完整运行环境、按整体升级，因此 `suzent update`、`suzent upgrade` 和 `suzent repair` 会拒绝运行，并提示你使用 **设置 → 关于** 或前往[下载页](https://suzent.com/zh-Hans/downloads)获取最新安装包。
 - **便携版或无桌面 Linux 服务器：** 如果是通过 `setup.sh` 安装在无界面服务器上的便携版，重新运行一次终端安装命令即可更新。
 
-## 源码安装与旧版 Tauri 安装程序（`suzent update`）
+## 源码安装与旧版安装程序（`suzent update`）
 
-如果你是**从源码安装**（`setup.sh --source`、`SUZENT_INSTALL=source`，或在 Intel Mac、ARM Linux 等暂无桌面包的平台上安装），或仍在使用旧版 **Tauri 安装程序**，请在终端运行：
+如果你是**从源码安装**（`setup.sh --source`、`SUZENT_INSTALL=source`，或在 Intel Mac、ARM Linux 等暂无桌面包的平台上安装），或仍在使用旧版 Suzent 安装程序（现在的桌面应用之前的那一个），请在终端运行：
 
 ```bash
 suzent update
 ```
 
 - **源码仓库安装：** `suzent update` 会更新代码与依赖环境（运行 `suzent update --dev` 可跟随 `origin/main` 开发分支）。
-- **旧版 Tauri 安装程序：** `suzent update` 会把后端与旧版桌面应用一起更新，失败时自动回滚；如果更新途中断电或被强制中断，运行 `suzent repair`。旧版后台自动更新可通过 `suzent auto-update off`（或 `on`、`status`）以及 `SUZENT_AUTO_UPDATE=0` 控制。
-- **迁移到新版桌面安装包：** 如果你当前在受支持平台上使用旧版 Tauri 安装，随时可以从[下载页](https://suzent.com/zh-Hans/downloads)直接安装新版桌面包；`~/.suzent` 中的对话、记忆和设置都会自动保留。
+- **旧版安装程序：** `suzent update` 会把 Suzent 和它的桌面应用一起更新，失败时自动回滚；如果更新途中断电或被强制中断，运行 `suzent repair`。它的后台自动更新可通过 `suzent auto-update off`（或 `on`、`status`）以及 `SUZENT_AUTO_UPDATE=0` 控制。
+- **迁移到新版桌面安装包：** 如果你当前在受支持平台上使用旧版安装程序，随时可以从[下载页](https://suzent.com/zh-Hans/downloads)直接安装新版桌面包；`~/.suzent` 中的对话、记忆和设置都会自动保留。
 
 每个版本的具体改动见[更新日志](https://github.com/cyzus/suzent/blob/main/CHANGELOG.md)。
 
 ## 修复应用快捷方式（源码 / 旧版安装）
 
-对于源码安装和旧版 Tauri 安装，可以使用 `suzent shortcuts` 创建或修复应用菜单和桌面快捷方式：
+对于源码安装和旧版安装程序，可以使用 `suzent shortcuts` 创建或修复应用菜单和桌面快捷方式：
 
 ```bash
 suzent shortcuts                    # 修复
@@ -518,6 +519,10 @@ reports into a one-page brief in `brief.md`" gets better results than
   **Archived** at the bottom of the sidebar, where **Unarchive chat** brings one
   back.
   The mobile app doesn't list archived chats.
+- **Find an earlier chat.** Click the search button at the end of the
+  **New chat** row in the sidebar, or press Ctrl+K (⌘K on a Mac). Search covers
+  chats, artifacts, memory, projects, scheduled tasks and sessions from other
+  coding agents; the tabs at the top narrow it to one kind.
 - **Tell it what you know.** Mention constraints, preferences, and where things
   are. What it learns about you is kept in [memory](https://suzent.com/zh-Hans/docs/features/memory),
   so you don't have to repeat yourself next time.
@@ -662,9 +667,13 @@ files have changed; click it to see which. See
 ## Bring in another coding agent
 
 A chat can be answered by Claude Code, Codex, or another installed coding agent
-instead of one of your models: choose it under **ACP agents** in the model
-picker of a new chat. That agent picks its own model and stays fixed for the
-chat. See [Devices & other agents](https://suzent.com/zh-Hans/docs/features/nodes#use-suzent-from-your-editor-acp).
+instead of one of your models: choose it under **External agents** in the model
+picker. In a new chat it simply takes over. In a chat that has already
+started, switching between your models and another agent (or between two
+agents) asks to **Create branch**: the original chat stays as it is, and a new
+branch carries the whole conversation over to the new one. The other agent
+picks its own model; where it offers settings of its own, such as its model or
+mode, they appear next to the message box. See [Devices & other agents](https://suzent.com/zh-Hans/docs/features/nodes#use-suzent-from-your-editor-acp).
 
 All typed commands are listed in [Slash commands](https://suzent.com/zh-Hans/docs/reference/slash-commands).
 
@@ -904,7 +913,7 @@ obvious. It either:
   project's task list.
 
 It can also hand the work to a coding agent you've set up under
-**Settings → ACP Agents**, such as Codex or Claude Code: say "have Codex fix
+**Settings → External Agents**, such as Codex or Claude Code: say "have Codex fix
 this in the website project" and Regent starts a session in that project that
 runs on Codex.
 
@@ -1708,7 +1717,8 @@ unread, the Mailbox entry in the sidebar shows how many. In the Inbox, the
 opening one marks it read, and **Mark all read** clears them all.
 
 The desktop app also shows each notification as a system notification,
-following your settings in **Settings → Notifications**.
+following your settings in **Settings → Notifications**. Clicking one opens
+that event in the Mailbox (or, for a chat, that chat).
 
 ## The Inbox
 
@@ -1723,6 +1733,17 @@ Each row shows where the event came from, its summary, and what happened to it:
 | **Delivery failed** | Suzent couldn't deliver it. Expand the row for the reason. |
 
 Click a row to see the event's details and earlier events of the same kind.
+Webhook events show as a short summary, such as the repository, branch and
+commits of a GitHub push; **Raw payload** shows exactly what arrived, and
+**Summary view** switches back.
+
+From the details you can also act on that one event, without changing your
+rules:
+
+- **Hand to Regent**, or **Send to project…** to start a session about it in a
+  project.
+- **Replay** to deliver it again to where it went before.
+- **Mark unread**, **Delete**, or **Open Chat** for the session that handled it.
 
 If a rule points at a project or session that no longer exists, the event goes
 to Regent instead and the row says why.
@@ -2626,7 +2647,7 @@ app too.
    is installed, the command `uvx` with the argument `suzent-acp` also works,
    and finds Suzent even when your editor doesn't see your terminal's `PATH`.
 3. Choose **Pair with Suzent** when your editor asks you to sign in. In
-   **Settings → ACP Agents → Editor connections**, compare the code with the
+   **Settings → External Agents → Editor connections**, compare the code with the
    login terminal, check the confirmation box, and approve the request.
    Return to the editor and reconnect after login succeeds.
 
@@ -2652,29 +2673,40 @@ needs permission, the editor asks you. To skip those prompts for unattended
 use, add `--permission-mode auto` or `--permission-mode full_access` to the
 arguments.
 
-It also works the other way around: under **Settings → ACP Agents**, Suzent can
-use coding agents such as Claude Code or Codex as helpers.
+It also works the other way around: under **Settings → External Agents**,
+Suzent can use other coding agents, such as Claude Code or Codex, in its chats
+and as helpers.
 
-Opening the page or clicking **Refresh** checks installed agents automatically.
-An agent that passes the check shows **Signed in**, with **Sign in again**
-available if you need to repeat authorization. Installation alone is not a
-login check.
+The page lists agents under **Installed & Ready**, and more under **Available
+in Agent Registry**; type in the filter box to find one. Click **Enable** to set
+an agent up: Suzent installs the small adapter it needs to talk to the agent
+(it also does this the first time you use one). **Install Guide** links to the
+agent's own instructions if the agent itself isn't installed yet.
 
-To sign in, click **Sign in** beside an installed agent. Finish the agent's
-login flow in the browser or terminal that opens on the computer running
-Suzent. The page shows progress, lets you cancel, and checks the connection
-again when login finishes. If the agent offers several methods, use **Probe**
-to discover them and choose a method before signing in. Once it reports
-**Reachable**, retry your task. Suzent keeps the saved conversation ID when authentication
-expires; it does not start a replacement conversation just because login is
-required.
+Opening the page checks the installed agents. An agent that passes the check
+shows **Signed in**; **Probe** checks it again.
+
+To sign in, click **Sign in** beside an installed agent (or **Sign in again**).
+Finish the agent's login flow in the browser or terminal that opens on the
+computer running Suzent. The page shows progress, lets you cancel, and checks
+the connection again when login finishes. If the agent offers several sign-in
+methods, pick one from the list first. Suzent keeps the saved conversation
+when authentication expires; it does not start a new one just because login
+is required.
 
 Signing in from this page requires access from the same computer. On a host
-without a graphical terminal, expand **Details** to copy the login command,
-run it on that host, then probe again. Installation and login help stays
-collapsed until needed. Installation status alone does not confirm
-authentication, and a successful probe confirms session creation rather than
-availability of every model or tool.
+without a graphical terminal, click **Copy Login** to copy the login command,
+run it on that host, then click **Probe**. A successful probe confirms the agent
+can start a session, not that every model or tool is available.
+
+### Pick up a session you started in a terminal
+
+If you've used Claude Code, Codex or another external agent in a terminal, Suzent
+finds those sessions. They show under **External CLI sessions** in the sidebar,
+in search, and on the new-chat screen when you pick that agent, where
+**Enter Session ID** also loads one by its ID. Choose one and click **Take over** to continue it as a Suzent
+chat, with its history. A session can be open in only one chat at a time; if
+it already is, Suzent offers to open that chat instead.
 
 ## Command line reference
 
@@ -4213,8 +4245,9 @@ the **Background tasks** tab of the side panel, alongside background commands.
 Each helper also has its own chat. In the chat list, a chat that started
 helpers shows a button such as **2 subagents**; click it to show their chats.
 
-Open a helper in **Background tasks** to see its task, tools, model, each tool
-call as it happens, and its **Result**. While it runs you can:
+Click a helper, in the chat or in **Background tasks**, to open its chat beside
+yours, where you can follow each step as it happens. Below it, while the helper
+runs, you can:
 
 - **Redirect it.** Type in **Redirect this sub-agent…** and click
   **Redirect**. The message is **Queued** and applies after its current step,
@@ -5551,7 +5584,7 @@ Source: https://suzent.com/zh-Hans/docs/models/model-roles
 | **决策** | 快速的是非判断：[目标](https://suzent.com/zh-Hans/docs/features/automation#goal-mode)是否完成，以及某个工具调用能否[自动批准](https://suzent.com/zh-Hans/docs/features/tools/human-in-the-loop)。 | 使用轻量模型 |
 | **目标判断**、**权限审批** | 只为其中一种判断单独指定模型，位于 **高级决策角色** 中。 | 使用决策模型 |
 | **Dream** | 夜间的[记忆整理](https://suzent.com/zh-Hans/docs/features/memory#how-memory-is-tidied)。 | 使用主要模型 |
-| **视觉** | 识别图片。 | 使用主要模型（需支持视觉） |
+| **视觉** | 在对话所用模型看不了图片和视频时，由它来识别。对话模型本身能看的话会自己识别。 | 使用主要模型（需支持视觉） |
 | **向量嵌入** | 记忆搜索。 | 无，需先分配才能使用记忆搜索 |
 | **图像生成**、**图像编辑**、**视频生成**、**语音合成** | [创作类工具](https://suzent.com/zh-Hans/docs/features/tools/media)。 | 无，需先分配才能使用对应工具 |
 | **快速决策模型** | 可选。用[决策模型](#decision-models)判断 [Mailbox](https://suzent.com/zh-Hans/docs/features/mailbox) 中新类型事件的去向。 | 由「决策」完成 |
@@ -6247,7 +6280,10 @@ tasks and chat apps keep working. The same switch is in
 
 ## Updating
 
-See [Updating Suzent](https://suzent.com/zh-Hans/docs/getting-started/updating) for details.
+See [Updating Suzent](https://suzent.com/zh-Hans/docs/getting-started/updating) for details. The desktop app
+updates itself, so in an app installed with the desktop installer or the setup
+command, `suzent update`, `suzent upgrade`, `suzent repair` and
+`suzent auto-update` don't apply.
 
 | Command | What it does | Key options |
 |---|---|---|
@@ -6453,7 +6489,7 @@ Pair other computers and phones, and let devices use each other. See
 | Command | What it does | Key options |
 |---|---|---|
 | `suzent acp` | Let an editor that supports the Agent Client Protocol, such as Zed, use Suzent as its agent. Your editor runs this command; you don't run it yourself. | `--permission-mode` (defaults to `auto`, with `default` accepted as an alias. `full_access` skips classification.) |
-| `suzent acp --login` | Request editor access, approve the matching code under Settings → ACP Agents → Editor connections, then reconnect your editor. | `--client-name`, `--server-url` |
+| `suzent acp --login` | Request editor access, approve the matching code under Settings → External Agents → Editor connections, then reconnect your editor. | `--client-name`, `--server-url` |
 
 Editor pairing is required by default. Use `--client-name` matching your editor's
 reported name when signing in manually. `--server-url` selects a local backend;
@@ -6841,8 +6877,9 @@ background service that won't start, run `suzent service doctor`.
 
 ### How do I update?
 
-Open **Settings → About** and click **Check now** under **Software updates**, or run
-`suzent update`. If an update was interrupted, run `suzent repair`. See
+Open **Settings → About** and click **Check now** under **Software updates**. The
+desktop app also updates itself in the background. For a source install, run
+`suzent update` instead, and `suzent repair` if an update was interrupted. See
 [Updating Suzent](https://suzent.com/zh-Hans/docs/getting-started/updating).
 
 
@@ -6871,7 +6908,7 @@ Open **Settings** from the bottom of the left sidebar. Pages are grouped into
 | **Services** | Connect Notion, Linear, GitHub, Cloudflare, Stripe and your mailboxes, and add your own MCP servers. | [Services](https://suzent.com/zh-Hans/docs/features/plugins#notion-linear-github-cloudflare-and-stripe), [Email](https://suzent.com/zh-Hans/docs/features/tools/email), [MCP servers](https://suzent.com/zh-Hans/docs/features/tools/mcp) |
 | **Plugins** | Install or remove plugins for chat apps, the webcam, and extra tools, commands and skills. | [Plugins](https://suzent.com/zh-Hans/docs/features/plugins) |
 | **Browser** | Choose how the agent connects to a browser. | [Browser](https://suzent.com/zh-Hans/docs/features/tools/browser) |
-| **ACP Agents** | Set up coding agents such as Claude Code or Codex to use in chats. | [Working with your agent](https://suzent.com/zh-Hans/docs/using/conversations#bring-in-another-coding-agent) |
+| **External Agents** | Set up coding agents such as Claude Code or Codex to use in chats, and connect editors to Suzent. | [Working with your agent](https://suzent.com/zh-Hans/docs/using/conversations#bring-in-another-coding-agent) |
 | **Devices** | Pair your phone and connect other devices. | [Devices & other agents](https://suzent.com/zh-Hans/docs/features/nodes) |
 | **Mesh** | Make this computer reachable on your network, and work with other agents. | [Devices & other agents](https://suzent.com/zh-Hans/docs/features/nodes) |
 | **Notifications** | Choose when a finished task notifies you (**Always**, **Only in background**, or **Never**) and which sound plays. Pop-up notifications only appear in the desktop app. | [Below](#notifications) |
