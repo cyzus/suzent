@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Quote selected text from a conversation into your next message, and reference files by dragging them from the Files panel into the chat or choosing Reference in chat from their right-click menu.
 - Quotes now wait as a card above the message box and show as a quote block once sent, and file references show as a named chip with a file or folder icon.
 - The Tools panel now lists the tools inside each MCP server and connected service, and picks up new tools after the backend restarts without a reload.
+- Stop bare GFM autolinks before trailing CJK punctuation or directly attached CJK prose so links like URLs followed by Chinese parentheses stay clickable and clean.
 - Windows can now save large sign-in tokens for connected services such as Google Calendar.
 
 ## [v0.29.2] - 2026-12-01
