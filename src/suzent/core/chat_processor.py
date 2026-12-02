@@ -620,6 +620,31 @@ class ModelStalledError(RuntimeError):
 class ChatProcessor:
     """Encapsulates the lifecycle of a single conversation turn."""
 
+    @staticmethod
+    async def _record_outside_vault_changes() -> None:
+        from suzent.memory.vault_history import get_history
+
+        if history := get_history():
+            await history.record_outside_changes()
+
+    @staticmethod
+    async def _commit_vault_changes(chat_id: str) -> None:
+        """One commit for what this turn changed in the vault, naming the chat."""
+        from suzent.memory.vault_history import get_history
+
+        history = get_history()
+        if not history:
+            return
+        title = ""
+        try:
+            chat = get_database().get_chat(chat_id)
+            title = (getattr(chat, "title", "") or "").strip()
+        except Exception:
+            pass
+        await history.commit(
+            f"Chat: {title}" if title else "Chat", trailers={"Chat": chat_id}
+        )
+
     async def process_turn(
         self,
         chat_id: str,
@@ -753,6 +778,8 @@ class ChatProcessor:
         deps.incoming_citation_sources = list(incoming_citation_sources or [])
         # System/forked chats never persist agent_state — they reset before each run.
         deps.stateless = self._is_system_chat(chat_id)
+        if not deps.stateless:
+            await self._record_outside_vault_changes()
 
         # 4. Restore message history from DB (or use override for steer)
         message_history = _message_history_override
@@ -1880,6 +1907,9 @@ class ChatProcessor:
                     StepStatus.FAILED,
                     error=str(e),
                 )
+
+            if persisted and not self._is_system_chat(chat_id):
+                await self._commit_vault_changes(chat_id)
 
             if persisted and not is_suspended:
                 # B2: Memory extraction reads the turn from the chat log just written,

@@ -3,6 +3,7 @@ import {
   FILE_REFERENCE_MIME,
   formatQuote,
   ownsComposerInsert,
+  splitMath,
   splitQuotes,
   readFileReference,
   writeFileReference,
@@ -105,5 +106,34 @@ describe('ownsComposerInsert', () => {
     const outside = inside(null);
     expect(ownsComposerInsert(inside(fakeWindow('main')), outside)).toBe(true);
     expect(ownsComposerInsert(inside(fakeWindow('embedded')), outside)).toBe(false);
+  });
+});
+
+describe('splitMath', () => {
+  it('finds inline and display formulas', () => {
+    expect(splitMath('so $E = mc^2$ and $$\\sqrt{\\pi}$$.')).toEqual([
+      { kind: 'text', text: 'so ' },
+      { kind: 'inline', tex: 'E = mc^2' },
+      { kind: 'text', text: ' and ' },
+      { kind: 'display', tex: '\\sqrt{\\pi}' },
+      { kind: 'text', text: '.' },
+    ]);
+  });
+
+  it('keeps escaped dollar signs inside a formula and outside one', () => {
+    expect(splitMath('see $\\text{cost: \\$5}$ now')).toEqual([
+      { kind: 'text', text: 'see ' },
+      { kind: 'inline', tex: '\\text{cost: \\$5}' },
+      { kind: 'text', text: ' now' },
+    ]);
+    expect(splitMath('$$a \\$ b$$')).toEqual([{ kind: 'display', tex: 'a \\$ b' }]);
+    expect(splitMath('pay \\$5 or \\$6')).toEqual([{ kind: 'text', text: 'pay \\$5 or \\$6' }]);
+  });
+
+  it('leaves prices and lone dollar signs as text', () => {
+    expect(splitMath('costs $5 and $10 today')).toEqual([
+      { kind: 'text', text: 'costs $5 and $10 today' },
+    ]);
+    expect(splitMath('plain')).toEqual([{ kind: 'text', text: 'plain' }]);
   });
 });

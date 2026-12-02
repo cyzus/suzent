@@ -15,8 +15,10 @@ Two places, split by whether a file may leave this computer:
   append-only) and consolidation progress. Only that computer writes there, so
   the folders never conflict, and each computer folds only its own logs into
   the shared pages.
-- The local memory directory (``/shared/memory``) holds diagnostics that never
-  leave this computer (``.state/recall_log.jsonl``, ``.state/capture_dropped.jsonl``).
+- ``~/.suzent/runtime/memory`` holds what never leaves this computer: the
+  diagnostics (``recall_log.jsonl``, ``capture_dropped.jsonl``) and the search
+  index's bookkeeping. The vault's history is kept in ``~/.suzent/notebook.git``
+  (see vault_history.py).
 """
 
 import asyncio
@@ -61,21 +63,28 @@ class MarkdownMemoryStore:
     system (via this class) operate on the same physical files.
     """
 
-    def __init__(self, base_dir: str, notebook_dir: Optional[str] = None):
+    def __init__(
+        self,
+        base_dir: str,
+        notebook_dir: Optional[str] = None,
+        runtime_dir: Optional[str] = None,
+    ):
         """
         Initialize the markdown memory store.
 
         Args:
-            base_dir: Physical path to this computer's memory directory
-                      (e.g., .suzent/sandbox/shared/memory/): daily logs and
-                      runtime state that never leave this computer
+            base_dir: Where older versions kept this computer's memory
+                      (.suzent/sandbox/shared/memory/). Only read, to move
+                      what is still there; nothing new is written to it.
             notebook_dir: Physical path to the always-on notebook vault
                       (defaults to CONFIG.notebook_dir, e.g. ~/.suzent/notebook).
+            runtime_dir: This computer's diagnostics and index state, never
+                      synced (the app passes ~/.suzent/runtime/memory).
         """
         self.base_dir = Path(base_dir)
-        self.base_dir.mkdir(parents=True, exist_ok=True)
-        # Diagnostics for this computer only; never synced.
-        self.local_state_dir = self.base_dir / ".state"
+        self.local_state_dir = (
+            Path(runtime_dir) if runtime_dir else self.base_dir / ".state"
+        )
         self.local_state_dir.mkdir(parents=True, exist_ok=True)
         # The notebook vault (durable wiki) — always-on, separate from operational memory.
         from suzent.config import CONFIG
@@ -91,7 +100,8 @@ class MarkdownMemoryStore:
         self.archive_dir.mkdir(parents=True, exist_ok=True)
         self._write_lock = asyncio.Lock()
         logger.info(
-            f"MarkdownMemoryStore initialized at {self.base_dir} (notebook: {self.notebook_dir})"
+            f"MarkdownMemoryStore initialized (notebook: {self.notebook_dir}, "
+            f"runtime: {self.local_state_dir})"
         )
 
     # --- Notebook vault: pages, log.md, watermark ---

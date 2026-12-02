@@ -4,6 +4,7 @@ import { itemBase, itemDefault } from './contextMenuStyles';
 import { useI18n } from '../i18n';
 import { isNativeLinkTarget, isNativeMediaTarget } from '../lib/contextMenuClaim';
 import { requestComposerInsert } from '../lib/composerInsert';
+import { quoteTextFromRange } from '../lib/quoteSelection';
 
 interface MenuState {
   x: number;
@@ -85,7 +86,10 @@ export function DesktopContextMenu({
           throw new Error(action);
       } else if (action === 'quote') {
         window.getSelection()?.removeAllRanges();
-        requestComposerInsert({ kind: 'quote', text: menu.text }, menu.target);
+        requestComposerInsert(
+          { kind: 'quote', text: menu.range ? quoteTextFromRange(menu.range) : menu.text },
+          menu.target
+        );
       } else if (action === 'settings') onSettings();
       else if (action === 'reload') window.location.reload();
       setMenu(null);

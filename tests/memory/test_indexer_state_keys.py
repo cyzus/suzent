@@ -22,7 +22,7 @@ def store(tmp_path):
 
 
 def _state_file(store):
-    return store.base_dir / CoreMemoryFileIndexer.INDEX_STATE_FILENAME
+    return store.local_state_dir / CoreMemoryFileIndexer.INDEX_STATE_FILENAME
 
 
 def test_keys_are_label_and_filename_not_paths(store):

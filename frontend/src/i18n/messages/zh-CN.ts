@@ -1643,6 +1643,7 @@ export const zhCN = {
         localOnly: '仅本机',
         openFolder: '打开文件夹',
         openObsidian: '在 Obsidian 中打开',
+        obsidianFailed: '打不开 Obsidian，确认已经安装了吗？',
         change: '更换位置…',
         keepOnDevice: '建议在 {name} 中设为「始终保留在此设备上」。',
         alreadyHere: '已经在这个文件夹了。',
