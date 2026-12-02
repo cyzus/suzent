@@ -11,9 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Increase bottom spacing under the desktop chat composer so the bordered input box and shadow float cleanly above the window edge.
 - Unify the desktop chat composer into a single-row toolbar with upward-opening permission/mode controls and icons, add a monochrome provider icon rail to the model picker, and embed capability-aware per-model thinking and ACP configuration controls directly inside the engine menu.
 - Add Google Calendar built-in service with in-app OAuth client setup, JSON import, and quick personal-mode onboarding.
+- Error tracebacks in the logs no longer include variable values, which could expose tokens such as a Telegram bot token.
 - Choose where your notebook lives in Settings › Memory System: move it to a OneDrive, iCloud or Dropbox folder, merge in a notebook from another computer, or use an Obsidian vault; the card shows which sync app keeps it in step and which computers share it, and setup on a new computer can join your existing notebook.
 - Quote selected text from a conversation into your next message, and reference files by dragging them from the Files panel into the chat or choosing Reference in chat from their right-click menu.
 - Quotes now wait as a card above the message box and show as a quote block once sent, and file references show as a named chip with a file or folder icon.
+- Long recalled memories, background command output and Mailbox events no longer get cut off without notice when they are handed to the agent.
 - The Tools panel now lists the tools inside each MCP server and connected service, and picks up new tools after the backend restarts without a reload.
 - Stop bare GFM autolinks before trailing CJK punctuation or directly attached CJK prose so links like URLs followed by Chinese parentheses stay clickable and clean.
 - Windows can now save large sign-in tokens for connected services such as Google Calendar.
