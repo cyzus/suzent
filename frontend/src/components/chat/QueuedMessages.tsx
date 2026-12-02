@@ -111,7 +111,7 @@ export const QueuedMessages: React.FC<QueuedMessagesProps> = ({
           key={item.id}
           role="listitem"
           onDragOver={(event) => handleRowDragOver(event, index)}
-          className={`relative flex items-start gap-2 min-w-0 px-2 py-1 bg-white dark:bg-zinc-800 border-2 border-dashed border-neutral-300 dark:border-zinc-600 ${
+          className={`group relative flex items-start gap-2 min-w-0 px-2 py-1 bg-white dark:bg-zinc-800 border-2 border-dashed border-neutral-300 dark:border-zinc-600 ${
             item.id === draggingId ? 'opacity-50' : ''
           }`}
         >
@@ -164,7 +164,8 @@ export const QueuedMessages: React.FC<QueuedMessagesProps> = ({
           <button
             type="button"
             onClick={() => onSteer(item.id)}
-            className="shrink-0 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide border-2 border-brutal-black bg-brutal-yellow hover:brightness-95 text-brutal-black focus:outline-none focus-visible:ring-2 focus-visible:ring-brutal-blue"
+            // Mouse users see it on hover; touch screens and keyboard focus always show it.
+            className="[@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity shrink-0 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide border-2 border-brutal-black bg-brutal-yellow hover:brightness-95 text-brutal-black focus:outline-none focus-visible:ring-2 focus-visible:ring-brutal-blue"
             title={t('chatInput.steerQueuedHint')}
           >
             {t('chatInput.steerQueued')}
