@@ -22,6 +22,7 @@ import asyncio
 import json
 from dataclasses import dataclass, field
 from typing import Any, Literal
+from urllib.parse import urlparse
 
 from key_value.aio._utils.managed_entry import ManagedEntry
 from key_value.aio._utils.serialization import BasicSerializationAdapter
@@ -35,6 +36,14 @@ logger = get_logger(__name__)
 _KEY_PREFIX = "SUZENT_MCP_OAUTH"
 #: How long a started sign-in waits for the browser to come back.
 SIGN_IN_TIMEOUT_SECONDS = 300.0
+
+
+_GOOGLE_CALENDAR_HOST = "calendarmcp.googleapis.com"
+
+
+def _is_google_calendar(url: str) -> bool:
+    parsed = urlparse(url)
+    return parsed.scheme == "https" and parsed.hostname == _GOOGLE_CALENDAR_HOST
 
 
 class SignInRequired(RuntimeError):
@@ -109,7 +118,7 @@ def has_stored_tokens(namespace: str) -> bool:
     )
 
 
-def _oauth_class():
+def _oauth_class(*, google_calendar: bool = False):
     from fastmcp.client.auth.oauth import OAuth
 
     class SuzentOAuth(OAuth):
@@ -129,7 +138,49 @@ def _oauth_class():
                 raise SignInRequired(
                     "Sign in again from Settings → Services to use this service."
                 )
+            if google_calendar:
+                sep = "&" if "?" in authorization_url else "?"
+                authorization_url += f"{sep}access_type=offline&prompt=consent"
             self._on_authorize(authorization_url)
+
+        async def authorize_calendar(self) -> None:
+            # Google exposes MCP tool discovery before the user has signed in,
+            # so a probe to tools/list never triggers a 401 OAuth challenge.
+            await self._initialize()
+            request = await self._perform_authorization()
+            async with self.httpx_client_factory() as client:
+                response = await client.send(request)
+                await self._handle_token_response(response)
+
+        async def _refresh_token(self):
+            saved_version = self.context.protocol_version
+            if google_calendar:
+                # Google's token endpoint does not use RFC 8707 resource params
+                # for Calendar scopes; stay consistent with initial auth.
+                self.context.protocol_version = None
+            try:
+                return await super()._refresh_token()
+            finally:
+                self.context.protocol_version = saved_version
+
+        async def _handle_refresh_response(self, response) -> bool:
+            previous_refresh = (
+                self.context.current_tokens.refresh_token
+                if self.context.current_tokens
+                else None
+            )
+            ok = await super()._handle_refresh_response(response)
+            if (
+                ok
+                and previous_refresh
+                and self.context.current_tokens
+                and not self.context.current_tokens.refresh_token
+            ):
+                self.context.current_tokens = self.context.current_tokens.model_copy(
+                    update={"refresh_token": previous_refresh}
+                )
+                await self.context.storage.set_tokens(self.context.current_tokens)
+            return ok
 
     return SuzentOAuth
 
@@ -139,10 +190,13 @@ def build_oauth(
     url: str,
     *,
     scopes: list[str] | None = None,
+    client_id: str | None = None,
+    client_secret: str | None = None,
     on_authorize=None,
 ):
     """A FastMCP ``httpx.Auth`` for ``url`` whose tokens live under ``namespace``."""
-    return _oauth_class()(
+    google_calendar = _is_google_calendar(url)
+    auth = _oauth_class(google_calendar=google_calendar)(
         url,
         scopes=scopes,
         client_name="Suzent",
@@ -150,21 +204,54 @@ def build_oauth(
         # client (PKCE only). Left unset, servers default to a secret sent as
         # HTTP Basic, and some (Cloudflare's OAuth provider) then reject the
         # token request for also carrying client_id in its body.
-        additional_client_metadata={"token_endpoint_auth_method": "none"},
+        client_id=client_id,
+        client_secret=client_secret,
+        additional_client_metadata={
+            "token_endpoint_auth_method": "client_secret_post"
+            if client_secret
+            else "none"
+        },
         token_storage=SecretKeyValueStore(namespace),
         callback_host="127.0.0.1",
         callback_timeout=SIGN_IN_TIMEOUT_SECONDS,
         on_authorize=on_authorize,
     )
+    if google_calendar:
+        from mcp.shared.auth import OAuthMetadata
+
+        auth.context.oauth_metadata = OAuthMetadata.model_validate(
+            {
+                "issuer": "https://accounts.google.com",
+                "authorization_endpoint": "https://accounts.google.com/o/oauth2/v2/auth",
+                "token_endpoint": "https://oauth2.googleapis.com/token",
+            }
+        )
+    return auth
 
 
-def build_client(namespace: str, url: str, *, scopes: list[str] | None = None):
+def build_client(
+    namespace: str,
+    url: str,
+    *,
+    scopes: list[str] | None = None,
+    client_id: str | None = None,
+    client_secret: str | None = None,
+):
     """A FastMCP client for an agent run: refreshes tokens, never signs in."""
     from fastmcp import Client
     from fastmcp.client.transports import StreamableHttpTransport
 
     return Client(
-        StreamableHttpTransport(url, auth=build_oauth(namespace, url, scopes=scopes))
+        StreamableHttpTransport(
+            url,
+            auth=build_oauth(
+                namespace,
+                url,
+                scopes=scopes,
+                client_id=client_id,
+                client_secret=client_secret,
+            ),
+        )
     )
 
 
@@ -192,6 +279,8 @@ async def start_sign_in(
     url: str,
     *,
     scopes: list[str] | None = None,
+    client_id: str | None = None,
+    client_secret: str | None = None,
     on_success=None,
 ) -> SignIn:
     """Begin the browser sign-in and return once the authorization URL is known.
@@ -221,15 +310,30 @@ async def start_sign_in(
         from fastmcp import Client
         from fastmcp.client.transports import StreamableHttpTransport
 
-        auth = build_oauth(namespace, url, scopes=scopes, on_authorize=on_authorize)
+        auth = build_oauth(
+            namespace,
+            url,
+            scopes=scopes,
+            client_id=client_id,
+            client_secret=client_secret,
+            on_authorize=on_authorize,
+        )
         try:
+            if _is_google_calendar(url):
+                await auth.authorize_calendar()
             async with Client(StreamableHttpTransport(url, auth=auth)) as client:
                 await client.list_tools()
+            if not await auth.token_storage_adapter.get_tokens():
+                raise SignInRequired(
+                    "The service returned its tool list without completing OAuth sign-in."
+                )
         except asyncio.CancelledError:
             sign_in.state = "failed"
             sign_in.error = "Sign-in was cancelled."
             raise
         except Exception as exc:
+            if _sign_ins.get(namespace) is sign_in:
+                await asyncio.to_thread(clear_namespace, namespace)
             sign_in.state, sign_in.error = "failed", _describe_error(exc)
             logger.warning("MCP sign-in for {} failed: {}", namespace, sign_in.error)
             if not url_ready.done():

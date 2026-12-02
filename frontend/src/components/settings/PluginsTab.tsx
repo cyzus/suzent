@@ -1,7 +1,8 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { isDesktop, openUrl } from '../../lib/desktop';
 import {
   ArrowPathIcon,
+  CalendarDaysIcon,
   CameraIcon,
   ChatBubbleLeftRightIcon,
   EnvelopeIcon,
@@ -38,6 +39,7 @@ const FALLBACK_ICONS: Record<string, React.ComponentType<React.SVGProps<SVGSVGEl
   slack: ChatBubbleLeftRightIcon,
   feishu: ChatBubbleLeftRightIcon,
   email: EnvelopeIcon,
+  'google-calendar': CalendarDaysIcon,
 };
 
 /** Settings a loaded plugin needs beyond install, programs and sign-in. */
@@ -132,6 +134,22 @@ async function openExternal(url: string, popup: Window | null): Promise<void> {
   else window.open(url, '_blank', 'noopener,noreferrer');
 }
 
+function parseDesktopOAuthJson(raw: string): { clientId: string; clientSecret: string } | null {
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== 'object') return null;
+    if ('web' in parsed && !('installed' in parsed)) return null;
+    const node = ('installed' in parsed ? parsed.installed : parsed) as Record<string, unknown>;
+    if (!node || typeof node !== 'object') return null;
+    const clientId = typeof node.client_id === 'string' ? node.client_id.trim() : '';
+    const clientSecret = typeof node.client_secret === 'string' ? node.client_secret.trim() : '';
+    if (!clientId || !clientSecret) return null;
+    return { clientId, clientSecret };
+  } catch {
+    return null;
+  }
+}
+
 /** Sign-in, or token entry, for one service a plugin connects. */
 export function IntegrationRow({
   pluginId,
@@ -145,9 +163,18 @@ export function IntegrationRow({
   t: (key: string) => string;
 }): React.ReactElement {
   const [token, setToken] = useState('');
+  const [clientId, setClientId] = useState('');
+  const [clientSecret, setClientSecret] = useState('');
+  const [editingClient, setEditingClient] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const waiting = integration.signIn?.state === 'waiting';
+  const showOAuthClientForm =
+    integration.auth === 'oauth' &&
+    Boolean(integration.requiresOAuthClient) &&
+    !integration.connected &&
+    (!integration.oauthClientConfigured || editingClient);
 
   // While the browser sign-in is open, poll until it finishes.
   useEffect(() => {
@@ -169,14 +196,19 @@ export function IntegrationRow({
     }
   };
 
-  const signIn = (): Promise<void> =>
+  const signIn = (credentials?: { clientId: string; clientSecret: string }): Promise<void> =>
     run(async () => {
       // Opened before the request so the browser treats it as the click's popup.
       const popup = isDesktop() ? null : window.open('', '_blank');
       // The sign-in page must not be able to steer this window.
       if (popup) popup.opener = null;
       try {
-        const result = await connectPluginIntegration(pluginId, integration.id);
+        const result = await connectPluginIntegration(pluginId, integration.id, credentials);
+        if (credentials) {
+          setClientId('');
+          setClientSecret('');
+          setEditingClient(false);
+        }
         if (result.authorizeUrl) await openExternal(result.authorizeUrl, popup);
         else popup?.close();
       } catch (err) {
@@ -185,15 +217,34 @@ export function IntegrationRow({
       }
     });
 
+  const handleJsonFile = async (event: React.ChangeEvent<HTMLInputElement>): Promise<void> => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    const parsed = parseDesktopOAuthJson(await file.text());
+    if (!parsed) {
+      setError(t('settings.plugins.oauthClientInvalidJson'));
+      return;
+    }
+    setError(null);
+    setClientId(parsed.clientId);
+    setClientSecret(parsed.clientSecret);
+  };
+
   const saveToken = (): Promise<void> =>
     run(async () => {
       await connectPluginIntegration(pluginId, integration.id, token.trim());
       setToken('');
     });
 
-  const disconnect = (): Promise<void> =>
+  const disconnect = (clearClient = false): Promise<void> =>
     run(async () => {
-      await disconnectPluginIntegration(pluginId, integration.id);
+      await disconnectPluginIntegration(
+        pluginId,
+        integration.id,
+        clearClient ? { clearClient: true } : undefined
+      );
+      if (clearClient) setEditingClient(false);
     });
 
   const problem = error || integration.error || integration.signIn?.error;
@@ -212,19 +263,21 @@ export function IntegrationRow({
           )}
         </div>
         <div className="flex flex-wrap gap-2">
-          {integration.auth === 'oauth' && (!integration.connected || integration.error) && (
-            <SettingsListAction
-              tone="blue"
-              disabled={busy || waiting}
-              onClick={() => void signIn()}
-            >
-              {busy || waiting
-                ? t('settings.plugins.working')
-                : integration.connected
-                  ? t('settings.plugins.reconnect')
-                  : t('settings.plugins.connect')}
-            </SettingsListAction>
-          )}
+          {integration.auth === 'oauth' &&
+            !showOAuthClientForm &&
+            (!integration.connected || integration.error) && (
+              <SettingsListAction
+                tone="blue"
+                disabled={busy || waiting}
+                onClick={() => void signIn()}
+              >
+                {busy || waiting
+                  ? t('settings.plugins.working')
+                  : integration.connected
+                    ? t('settings.plugins.reconnect')
+                    : t('settings.plugins.connect')}
+              </SettingsListAction>
+            )}
           {integration.connected && (
             <SettingsListAction tone="red" disabled={busy} onClick={() => void disconnect()}>
               {t('settings.plugins.disconnect')}
@@ -232,6 +285,91 @@ export function IntegrationRow({
           )}
         </div>
       </div>
+      {showOAuthClientForm && (
+        <form
+          className="space-y-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (clientId.trim() && clientSecret.trim()) {
+              void signIn({ clientId: clientId.trim(), clientSecret: clientSecret.trim() });
+            }
+          }}
+        >
+          <div className="space-y-1.5 border-2 border-neutral-300 bg-neutral-50 p-2.5 text-xs text-neutral-700 dark:border-white/15 dark:bg-zinc-900/70 dark:text-neutral-300">
+            <ol className="list-decimal space-y-0.5 pl-4">
+              <li>
+                {t('settings.plugins.oauthSetupStep1')}{' '}
+                {integration.oauthHelpUrl && (
+                  <button
+                    type="button"
+                    className="font-bold underline"
+                    onClick={() => void openExternal(integration.oauthHelpUrl as string, null)}
+                  >
+                    {t('settings.plugins.oauthSetupGuide')} →
+                  </button>
+                )}
+              </li>
+              <li>{t('settings.plugins.oauthSetupStep2')}</li>
+              <li>{t('settings.plugins.oauthSetupStep3')}</li>
+            </ol>
+          </div>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".json,application/json"
+            className="hidden"
+            onChange={(event) => void handleJsonFile(event)}
+          />
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <input
+              type="text"
+              autoComplete="off"
+              aria-label={t('settings.plugins.oauthClientIdPlaceholder')}
+              placeholder={t('settings.plugins.oauthClientIdPlaceholder')}
+              value={clientId}
+              onChange={(event) => setClientId(event.target.value)}
+              className={INPUT_CLASS}
+            />
+            <input
+              type="password"
+              autoComplete="off"
+              aria-label={t('settings.plugins.oauthClientSecretPlaceholder')}
+              placeholder={t('settings.plugins.oauthClientSecretPlaceholder')}
+              value={clientSecret}
+              onChange={(event) => setClientSecret(event.target.value)}
+              className={INPUT_CLASS}
+            />
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <SettingsListAction
+              type="button"
+              disabled={busy || waiting}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              {t('settings.plugins.importOAuthJson')}
+            </SettingsListAction>
+            <SettingsListAction
+              tone="blue"
+              type="submit"
+              disabled={busy || waiting || !clientId.trim() || !clientSecret.trim()}
+            >
+              {busy || waiting ? t('settings.plugins.working') : t('settings.plugins.connect')}
+            </SettingsListAction>
+            {editingClient && integration.oauthClientConfigured && (
+              <SettingsListAction
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setEditingClient(false);
+                  setError(null);
+                }}
+              >
+                {t('settings.plugins.cancel')}
+              </SettingsListAction>
+            )}
+          </div>
+        </form>
+      )}
       {integration.auth === 'token' && !integration.connected && (
         <form
           className="flex flex-col gap-2 sm:flex-row"
@@ -278,8 +416,37 @@ export function IntegrationRow({
               </button>
             )}
           </>
+        ) : showOAuthClientForm ? (
+          t('settings.plugins.oauthClientHint')
         ) : (
-          t('settings.plugins.signInHint')
+          <>
+            {t('settings.plugins.signInHint')}
+            {integration.requiresOAuthClient && !integration.connected && (
+              <>
+                {' '}
+                <button
+                  type="button"
+                  className="underline"
+                  onClick={() => setEditingClient(true)}
+                >
+                  {t('settings.plugins.changeCredentials')}
+                </button>
+                {integration.oauthClientSource === 'stored' && (
+                  <>
+                    {' · '}
+                    <button
+                      type="button"
+                      className="underline"
+                      disabled={busy}
+                      onClick={() => void disconnect(true)}
+                    >
+                      {t('settings.plugins.clearCredentials')}
+                    </button>
+                  </>
+                )}
+              </>
+            )}
+          </>
         )}
       </p>
     </div>

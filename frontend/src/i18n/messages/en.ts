@@ -1314,6 +1314,20 @@ export const en = {
       createToken: 'Create a token',
       tokenHint:
         'Give the token only the access you want the agent to have. It is kept in your system keychain and never shown to the agent.',
+      oauthClientIdPlaceholder: 'OAuth Client ID',
+      oauthClientSecretPlaceholder: 'OAuth Client Secret',
+      importOAuthJson: 'Import JSON',
+      oauthSetupGuide: 'Get credentials',
+      oauthSetupStep1: 'Open the quick setup wizard and select or create a project.',
+      oauthSetupStep2: 'Name the client, keep AI-powered agent checked, and click Continue.',
+      oauthSetupStep3: 'Copy the Client ID and Client Secret into the fields below and click Sign in.',
+      oauthClientHint:
+        'Credentials are kept in your system keychain and never shown to the agent. You can also import a downloaded Desktop app JSON file.',
+      oauthClientInvalidJson:
+        'Could not read Desktop app OAuth credentials from that JSON file. Download a Desktop app credential (not a Web app credential).',
+      changeCredentials: 'Change credentials',
+      clearCredentials: 'Clear credentials',
+      cancel: 'Cancel',
       installBinary: 'Install {name}',
       binaryReady: '{name} is ready',
       binaryMissing: '{name} is not installed yet. The plugin needs it on this computer.',
