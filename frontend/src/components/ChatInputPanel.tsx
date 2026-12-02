@@ -23,11 +23,19 @@ import {
 } from '@heroicons/react/24/outline';
 import { ComposerAddMenu } from './chat/ComposerAddMenu';
 import { FOCAL_CHAT_ID } from '../lib/focalAgent';
+import {
+  COMPOSER_INSERT_EVENT,
+  type ComposerInsert,
+  formatQuote,
+  ownsComposerInsert,
+  quoteSeparator,
+} from '../lib/composerInsert';
 import { useI18n } from '../i18n';
 import { useSlashCommands } from '../hooks/useSlashCommands';
 import {
   getApiBase,
   type RefreshProviderModelsResponse,
+  resolveHostFilePath,
   setAcpSessionConfigOption,
   setChatPermissionMode,
   setDefaultPermissionMode,
@@ -698,6 +706,42 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
     },
     [onFileMentionSelected]
   );
+
+  const latestInputRef = React.useRef(input);
+  latestInputRef.current = input;
+  const onFileMentionSelectedRef = React.useRef(onFileMentionSelected);
+  onFileMentionSelectedRef.current = onFileMentionSelected;
+
+  React.useEffect(() => {
+    const onInsert = (event: Event): void => {
+      const editor = editorRef.current;
+      const element = editor?.element;
+      if (!editor || !element || !ownsComposerInsert(element, event.target)) return;
+      const insert = (event as CustomEvent<ComposerInsert>).detail;
+      if (insert.kind === 'quote') {
+        const quote = formatQuote(insert.text);
+        if (quote) editor.appendText(quoteSeparator(latestInputRef.current) + quote);
+        return;
+      }
+      void (async () => {
+        // Host mode hands the agent real paths, as `@` search does.
+        const path =
+          config.sandbox_enabled === false
+            ? await resolveHostFilePath(insert.path, currentChatId, config.sandbox_volumes).catch(
+                () => insert.path
+              )
+            : insert.path;
+        editorRef.current?.insertReference(path, insert.name, insert.point);
+        onFileMentionSelectedRef.current?.({
+          name: insert.name,
+          path,
+          type: insert.isDir ? 'directory' : 'file',
+        });
+      })();
+    };
+    document.addEventListener(COMPOSER_INSERT_EVENT, onInsert);
+    return () => document.removeEventListener(COMPOSER_INSERT_EVENT, onInsert);
+  }, [config.sandbox_enabled, config.sandbox_volumes, currentChatId]);
 
   const dismissMention = React.useCallback(() => {
     setMentionQuery(null);

@@ -1503,11 +1503,12 @@ export async function saveRoleModels(roles: Record<string, string[]>): Promise<b
 // Sandbox
 // -----------------------------------------------------------------------------
 
-export async function copyHostFilePath(
+/** Where a workspace path lives on this computer. */
+export async function resolveHostFilePath(
   path: string,
   chatId?: string | null,
   volumes?: string[]
-): Promise<void> {
+): Promise<string> {
   const response = await fetch(getApiBase() + '/system/host_path', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -1516,7 +1517,15 @@ export async function copyHostFilePath(
   if (!response.ok) throw new Error('Could not resolve file location');
   const data = await response.json();
   if (typeof data.path !== 'string' || !data.path) throw new Error('Missing file location');
-  await navigator.clipboard.writeText(data.path);
+  return data.path;
+}
+
+export async function copyHostFilePath(
+  path: string,
+  chatId?: string | null,
+  volumes?: string[]
+): Promise<void> {
+  await navigator.clipboard.writeText(await resolveHostFilePath(path, chatId, volumes));
 }
 
 /**

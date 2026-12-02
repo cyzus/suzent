@@ -25,6 +25,8 @@ export interface MentionTextAreaHandle {
   blur: () => void;
   /** Replace the `@…` query currently under the caret with a mention chip. */
   insertMention: (path: string, label: string) => void;
+  /** Put a mention chip at the editor point under `point`, or at the end. */
+  insertReference: (path: string, label: string, point?: { x: number; y: number }) => void;
   /** The `@…` query text immediately before the caret, or null. */
   getActiveQuery: () => { query: string } | null;
   /** True when the caret is collapsed after all of the content. */
@@ -204,6 +206,48 @@ function readActiveQuery(root: HTMLElement): string | null {
   return m[2];
 }
 
+/** The collapsed caret position under a viewport point, where the browser can tell. */
+function caretRangeAtPoint(x: number, y: number): Range | null {
+  if (typeof document.caretPositionFromPoint === 'function') {
+    const position = document.caretPositionFromPoint(x, y);
+    if (!position) return null;
+    const range = document.createRange();
+    range.setStart(position.offsetNode, position.offset);
+    range.collapse(true);
+    return range;
+  }
+  return typeof document.caretRangeFromPoint === 'function'
+    ? document.caretRangeFromPoint(x, y)
+    : null;
+}
+
+/** Move a caret that sits inside a word to the end of that word. */
+function snapOutOfWord(range: Range): void {
+  const node = range.startContainer;
+  if (node.nodeType !== Node.TEXT_NODE) return;
+  const text = node.textContent ?? '';
+  let offset = range.startOffset;
+  if (offset === 0 || /\s/.test(text[offset - 1])) return;
+  while (offset < text.length && !/\s/.test(text[offset])) offset += 1;
+  range.setStart(node, offset);
+  range.collapse(true);
+}
+
+/** A caret at the end of the last line, inside its block rather than after it. */
+function endOfContent(root: HTMLElement): Range {
+  let line: Node = root;
+  while (line.lastChild && ['DIV', 'P'].includes(line.lastChild.nodeName)) line = line.lastChild;
+  const range = document.createRange();
+  if (line.lastChild?.nodeName === 'BR') {
+    range.setStartBefore(line.lastChild);
+  } else {
+    range.selectNodeContents(line);
+    range.collapse(false);
+  }
+  range.collapse(true);
+  return range;
+}
+
 function isChip(node: Node | null): node is HTMLElement {
   return (
     node != null &&
@@ -306,6 +350,25 @@ export const MentionTextArea = React.forwardRef<MentionTextAreaHandle, MentionTe
       onQueryChange?.(readActiveQuery(el));
     }, [value, renderChipLabel, onQueryChange]);
 
+    const insertChipAt = React.useCallback(
+      (sel: Selection, range: Range, path: string, label: string) => {
+        const chip = makeChip(path, renderChipLabel, label);
+        const space = document.createTextNode(' ');
+        range.insertNode(space);
+        range.insertNode(chip);
+
+        // Place caret after the trailing space.
+        const after = document.createRange();
+        after.setStartAfter(space);
+        after.collapse(true);
+        sel.removeAllRanges();
+        sel.addRange(after);
+
+        emitChange();
+      },
+      [emitChange, renderChipLabel]
+    );
+
     const insertMention = React.useCallback(
       (path: string, label: string) => {
         const el = divRef.current;
@@ -331,22 +394,45 @@ export const MentionTextArea = React.forwardRef<MentionTextAreaHandle, MentionTe
           }
         }
 
-        const insertRange = sel.getRangeAt(0);
-        const chip = makeChip(path, renderChipLabel, label);
-        const space = document.createTextNode(' ');
-        insertRange.insertNode(space);
-        insertRange.insertNode(chip);
-
-        // Place caret after the trailing space.
-        const after = document.createRange();
-        after.setStartAfter(space);
-        after.collapse(true);
-        sel.removeAllRanges();
-        sel.addRange(after);
-
-        emitChange();
+        insertChipAt(sel, sel.getRangeAt(0), path, label);
       },
-      [emitChange, renderChipLabel]
+      [insertChipAt]
+    );
+
+    const insertReference = React.useCallback(
+      (path: string, label: string, point?: { x: number; y: number }) => {
+        const el = divRef.current;
+        const sel = window.getSelection();
+        if (!el || !sel) return;
+        let range = point ? caretRangeAtPoint(point.x, point.y) : null;
+        if (range && !el.contains(range.startContainer)) range = null;
+        if (range) snapOutOfWord(range);
+        range ??= endOfContent(el);
+        const at = (): Element | null =>
+          range.startContainer instanceof Element
+            ? range.startContainer
+            : range.startContainer.parentElement;
+        // A point over a chip resolves inside its label; drop after the chip instead.
+        const chipAtPoint = at()?.closest('[data-mention-path]');
+        if (chipAtPoint && el.contains(chipAtPoint)) {
+          range.setStartAfter(chipAtPoint);
+          range.collapse(true);
+        }
+        el.focus({ preventScroll: true });
+        const line = at()?.closest('div, p');
+        const before = document.createRange();
+        before.selectNodeContents(line && el.contains(line) ? line : el);
+        before.setEnd(range.startContainer, range.startOffset);
+        const text = before.toString();
+        if (text && !/\s$/.test(text)) {
+          const space = document.createTextNode(' ');
+          range.insertNode(space);
+          range.setStartAfter(space);
+          range.collapse(true);
+        }
+        insertChipAt(sel, range, path, label);
+      },
+      [insertChipAt]
     );
 
     // Turn a chip back into an editable `@name` query, caret at the end, so
@@ -378,6 +464,7 @@ export const MentionTextArea = React.forwardRef<MentionTextAreaHandle, MentionTe
         focus: () => divRef.current?.focus(),
         blur: () => divRef.current?.blur(),
         insertMention,
+        insertReference,
         isCaretAtEnd: () => {
           const el = divRef.current;
           const sel = window.getSelection();
@@ -411,7 +498,7 @@ export const MentionTextArea = React.forwardRef<MentionTextAreaHandle, MentionTe
           return divRef.current;
         },
       }),
-      [insertMention]
+      [insertMention, insertReference]
     );
 
     const isEmpty = value.length === 0;
