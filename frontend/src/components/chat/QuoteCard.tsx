@@ -1,6 +1,40 @@
 import React from 'react';
+import katex from 'katex';
+import 'katex/dist/katex.min.css';
 import { XMarkIcon } from '@heroicons/react/24/outline';
 import { useI18n } from '../../i18n';
+import { splitMath } from '../../lib/composerInsert';
+
+/** Quoted text with its `$…$` and `$$…$$` formulas typeset, as the reply showed them. */
+export function QuoteText({
+  text,
+  renderText = (part) => part,
+}: {
+  text: string;
+  renderText?: (text: string) => React.ReactNode;
+}): React.ReactElement {
+  return (
+    <>
+      {splitMath(text).map((part, idx) => {
+        if (part.kind === 'text')
+          return <React.Fragment key={idx}>{renderText(part.text)}</React.Fragment>;
+        const html = katex.renderToString(part.tex, {
+          displayMode: part.kind === 'display',
+          throwOnError: false,
+        });
+        return part.kind === 'display' ? (
+          <span
+            key={idx}
+            className="block overflow-x-auto"
+            dangerouslySetInnerHTML={{ __html: html }}
+          />
+        ) : (
+          <span key={idx} dangerouslySetInnerHTML={{ __html: html }} />
+        );
+      })}
+    </>
+  );
+}
 
 /** A quote waiting above the composer; it joins the message when it is sent. */
 export function QuoteCard({
@@ -17,7 +51,7 @@ export function QuoteCard({
         className="min-w-0 flex-1 whitespace-pre-wrap break-words text-xs leading-relaxed text-neutral-600 line-clamp-3 dark:text-zinc-300"
         title={text}
       >
-        {text}
+        <QuoteText text={text} />
       </p>
       <button
         type="button"
