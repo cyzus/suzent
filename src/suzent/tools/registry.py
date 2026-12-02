@@ -243,6 +243,7 @@ def _all_tool_classes() -> tuple:
     from suzent.tools.render_ui_tool import RenderUITool
     from suzent.tools.ask_question_tool import AskQuestionTool
     from suzent.tools.send_file_tool import SendFileTool
+    from suzent.tools.restart_tool import RestartSuzentTool
     from suzent.tools.agents import AgentTool
     from suzent.tools.agents import (
         AgentListTool,
@@ -262,6 +263,7 @@ def _all_tool_classes() -> tuple:
         StartCommandTool,
         CheckCommandTool,
         StopCommandTool,
+        RestartSuzentTool,
         BrowsingTool,
         WebpageTool,
         WebSearchTool,

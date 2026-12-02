@@ -250,6 +250,7 @@ export interface ConfigOptions {
   globalSandboxVolumes?: string[]; // global volumes from config file
   sandboxEnabled?: boolean; // global sandbox enable setting
   defaultPermissionMode?: PermissionMode; // default permission mode for new chats
+  resumeAfterRestart?: boolean; // continue runs a backend restart interrupted
   contextWindows?: Record<string, number>; // context budget per enabled model id
   maxContextTokens?: number; // last-resort fallback when the selected model is unknown
   userPreferences?: {

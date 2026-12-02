@@ -54,6 +54,7 @@ def test_shell_tools_share_a_capability_but_remain_individually_selectable() -> 
         "StartCommandTool",
         "CheckCommandTool",
         "StopCommandTool",
+        "RestartSuzentTool",
     ]
 
 

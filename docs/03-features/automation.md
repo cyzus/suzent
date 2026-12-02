@@ -251,6 +251,33 @@ suzent service logs        # show where the log file is
 suzent service uninstall   # remove the service (your data is kept)
 ```
 
+## Pick up where it stopped after a restart
+
+If Suzent stops while the agent is in the middle of a task, because you quit
+the app, an update restarted it, or it crashed, the task continues the next
+time Suzent starts. The chat shows a **Continued after restart** line, and the
+agent carries on from the last step it saved.
+
+Nothing that was already done runs twice. A tool that was still running when
+Suzent stopped is not run again: the agent is told it was interrupted and that
+it may or may not have finished, so it checks before trying again. A task that
+was waiting for your approval keeps waiting. Chats from chat apps such as
+Telegram are not continued, because the reply could not reach the app.
+
+A task that stops Suzent every time it continues is given up after two tries.
+To turn this off, switch off **Settings → Automation → Continue After Restart**.
+
+### Letting the agent restart Suzent
+
+When the agent changes Suzent's own code, it can restart Suzent to load the
+change with the **Restart Suzent** tool, and then keep working in the same
+turn. It asks for your approval first. Before stopping, Suzent checks that the
+changed code loads; if it does not, nothing restarts and the agent gets the
+error to fix. This restarts the backend only: changes to the app's interface
+need the window reloaded.
+
+This works in the desktop app, the background service, and `suzent serve`.
+
 ## Command line
 
 Everything in **Settings → Automation** is also available from the terminal:

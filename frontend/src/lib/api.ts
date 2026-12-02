@@ -2302,6 +2302,15 @@ export async function saveHeartbeatGlobalConfig(cfg: HeartbeatGlobalConfig): Pro
   });
 }
 
+export async function saveResumeAfterRestart(enabled: boolean): Promise<void> {
+  const res = await fetch(`${getApiBase()}/config/resume-after-restart`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ enabled }),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+}
+
 // -----------------------------------------------------------------------------
 // Cost Tracking
 // -----------------------------------------------------------------------------

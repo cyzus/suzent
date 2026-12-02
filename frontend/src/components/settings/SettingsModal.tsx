@@ -633,7 +633,12 @@ export function SettingsModal({
       {activeCategory === 'plugins' && <PluginsTab onPluginsChanged={refreshBackendConfig} />}
 
       {activeCategory === 'automation' && (
-        <AutomationTab models={backendConfig?.models || []} tools={backendConfig?.tools || []} />
+        <AutomationTab
+          models={backendConfig?.models || []}
+          tools={backendConfig?.tools || []}
+          resumeAfterRestart={backendConfig?.resumeAfterRestart ?? true}
+          onResumeAfterRestartSaved={refreshBackendConfig}
+        />
       )}
 
       {activeCategory === 'service' && <BackgroundServiceTab />}

@@ -1553,6 +1553,17 @@ class ChatProcessor:
         full_response = ""
         stream_failed = False
 
+        # Lets the next start continue this run if the backend stops mid-turn.
+        # Stateless and heartbeat turns restart from scratch anyway, and a chat
+        # app's turn would continue with nowhere to deliver its reply.
+        resumable_run = not (is_heartbeat or is_social or self._is_system_chat(chat_id))
+        if resumable_run:
+            from suzent.core import run_resume
+
+            await asyncio.to_thread(
+                run_resume.begin_run, chat_id, stream_run_id, user_id, config
+            )
+
         try:
             async for chunk in stream_agent_responses(
                 agent,
@@ -1583,6 +1594,10 @@ class ChatProcessor:
 
                 yield chunk
         finally:
+            if resumable_run:
+                from suzent.core import run_resume
+
+                await asyncio.to_thread(run_resume.end_run, chat_id, stream_run_id)
             # Persist a lightweight state snapshot immediately so a fast-following
             # turn can restore recent history even before heavy post-processing ends.
             #
@@ -2197,6 +2212,7 @@ class ChatProcessor:
         incoming_citation_sources: list[dict] = None,
         citation_sources_out: list[dict] = None,
         counts_toward_goal: Optional[bool] = None,
+        message_history_override: Optional[list] = None,
     ) -> str:
         """Run a conversation turn and return only the final response text.
 
@@ -2223,6 +2239,7 @@ class ChatProcessor:
                 system_reminders=system_reminders,
                 incoming_citation_sources=incoming_citation_sources,
                 counts_toward_goal=counts_toward_goal,
+                _message_history_override=message_history_override,
             ):
                 if _stream_queue is not None:
                     await _stream_queue.put(chunk)
@@ -2258,6 +2275,7 @@ class ChatProcessor:
         incoming_citation_sources: list[dict] = None,
         counts_toward_goal: Optional[bool] = None,
         citation_sources_out: Optional[list[dict]] = None,
+        message_history_override: Optional[list] = None,
     ) -> str:
         """Run a chat turn with an SSE background stream so the frontend can watch it.
 
@@ -2286,6 +2304,7 @@ class ChatProcessor:
                 incoming_citation_sources=incoming_citation_sources,
                 counts_toward_goal=counts_toward_goal,
                 citation_sources_out=citation_sources_out,
+                message_history_override=message_history_override,
             )
 
     async def _process_upload_file(
