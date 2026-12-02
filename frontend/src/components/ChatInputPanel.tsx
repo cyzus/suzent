@@ -135,7 +135,7 @@ const PERMISSION_MODES: PermissionMode[] = ['default', 'auto', 'full_access'];
 
 /** Shared look for inline muted mode/permission selects inside the toolbar. */
 const TOOLBAR_MODE_SELECT_BUTTON_CLASS =
-  '!h-9 !w-auto !gap-1.5 !px-2 !py-0 !font-sans !text-xs !font-semibold !normal-case !tracking-normal !text-neutral-600 dark:!text-neutral-400 hover:!bg-neutral-100 dark:hover:!bg-zinc-700/60 hover:!text-brutal-black dark:hover:!text-white';
+  '!h-9 !w-auto !max-w-full min-w-0 !gap-1.5 !px-2 !py-0 !font-sans !text-xs !font-semibold !normal-case !tracking-normal !text-neutral-600 dark:!text-neutral-400 hover:!bg-neutral-100 dark:hover:!bg-zinc-700/60 hover:!text-brutal-black dark:hover:!text-white';
 
 function renderPermissionModeIcon(mode: PermissionMode): React.ReactNode {
   if (mode === 'full_access') {
@@ -1290,7 +1290,7 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
         </div>
 
         {/* Unified A+ single-row toolbar */}
-        <div className="chat-composer-toolbar flex items-center gap-1.5 px-1 pb-0.5 min-w-0">
+        <div className="chat-composer-toolbar flex items-center gap-1.5 px-1 pb-0.5 min-w-0 overflow-x-clip">
           {/* Left: "+" menu + permission/mode select + optional ACP working dir. The
               Focal Agent works through project sessions, which carry their own folders
               and does not expose a per-chat permission selector. */}
@@ -1323,7 +1323,7 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
 
           {isAcpRuntime && acpPrimaryModeOption ? (
             <div
-              className="chat-composer-mode shrink-0"
+              className="chat-composer-mode min-w-0 shrink"
               title={acpPrimaryModeOption.description || acpPrimaryModeOption.name}
             >
               {(() => {
@@ -1335,9 +1335,9 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
                   <BrutalSelect
                     value={acpPrimaryModeOption.currentValue}
                     selectedLabel={
-                      <span className="inline-flex items-center gap-1.5 min-w-0">
+                      <span className="inline-flex items-center gap-1.5 min-w-0 max-w-full">
                         {renderAcpModeIcon(acpPrimaryModeOption.currentValue, activeLabel)}
-                        <span className="truncate">{activeLabel}</span>
+                        <span className="chat-composer-mode-label truncate">{activeLabel}</span>
                       </span>
                     }
                     onChange={(nextVal) =>
@@ -1357,7 +1357,7 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
                     hideChevron={true}
                     variant="ghost"
                     disabled={!configReady || streamingForCurrentChat || !currentChatId}
-                    className="inline-block w-auto"
+                    className="inline-block w-auto max-w-full"
                     buttonClassName={TOOLBAR_MODE_SELECT_BUTTON_CLASS}
                     dropdownClassName="min-w-[216px] max-w-[290px] border-2 shadow-brutal-overlay [&_button]:px-2.5 [&_button]:py-1.5 [&_button]:text-xs [&_button]:font-semibold [&_button]:normal-case [&_button]:border-b [&_button:last-child]:border-b-0"
                   />
@@ -1367,19 +1367,19 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
           ) : (
             !isFocal && (
               <div
-                className="chat-composer-mode shrink-0"
+                className="chat-composer-mode min-w-0 shrink"
                 title={t(`chatWindow.permissionModeDescriptions.${permissionMode}`)}
               >
                 <BrutalSelect
                   value={permissionMode}
                   selectedLabel={
                     <span
-                      className={`inline-flex items-center gap-1.5 min-w-0 ${
+                      className={`inline-flex items-center gap-1.5 min-w-0 max-w-full ${
                         permissionMode === 'full_access' ? 'text-amber-600 dark:text-amber-400' : ''
                       }`}
                     >
                       {renderPermissionModeIcon(permissionMode)}
-                      <span className="truncate">
+                      <span className="chat-composer-mode-label truncate">
                         {t(`chatWindow.permissionModeInputLabels.${permissionMode}`)}
                       </span>
                     </span>
@@ -1395,7 +1395,7 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
                   hideChevron={true}
                   variant="ghost"
                   disabled={!configReady || streamingForCurrentChat || isSavingPermissionMode}
-                  className="inline-block w-auto"
+                  className="inline-block w-auto max-w-full"
                   buttonClassName={TOOLBAR_MODE_SELECT_BUTTON_CLASS}
                   dropdownClassName="!w-[212px] border-2 shadow-brutal-overlay [&_button]:px-2.5 [&_button]:py-1.5 [&_button]:text-xs [&_button]:font-semibold [&_button]:normal-case [&_button]:border-b [&_button:last-child]:border-b-0"
                 />
@@ -1414,7 +1414,7 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
           )}
 
           {/* Spacer */}
-          <div className="flex-1 min-w-1" />
+          <div className="flex-1 min-w-0" />
 
           {/* Right: unified engine + thinking/ACP config picker (shrinks) + action button (fixed) */}
           {configReady && (

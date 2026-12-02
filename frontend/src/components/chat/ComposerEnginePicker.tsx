@@ -17,6 +17,7 @@ import {
 } from '../../lib/providerVisuals';
 import { normalizeThinkingForSupport, readThinkingMemoryMap } from '../../lib/thinkingMemory';
 import { AcpAgentIcon } from '../AcpAgentIcon';
+import { ThinkingEffortIcon } from './ThinkingEffortIcon';
 import type {
   AcpAgentDescriptor,
   AcpSessionConfigOption,
@@ -378,48 +379,26 @@ export const ComposerEnginePicker: React.FC<ComposerEnginePickerProps> = ({
   const nativeLeafName = currentModel ? splitModelId(currentModel).leaf : '';
 
   const nativeTriggerMeta = React.useMemo(() => {
-    if (isAcpRuntime || currentSupport === 'none' || effectiveThinking === 'auto') {
+    if (isAcpRuntime || !currentModel || currentSupport === 'none') {
       return null;
     }
-    if (currentSupport === 'toggle') {
-      const label =
-        effectiveThinking === 'off'
-          ? t('chatInput.thinkingModes.off')
-          : t('chatInput.thinkingToggleOn');
-      return (
-        <>
-          <span
-            aria-hidden="true"
-            className="w-px h-3.5 bg-neutral-300 dark:bg-zinc-600 shrink-0"
-          />
-          <span className="text-xs font-bold text-neutral-500 dark:text-neutral-400 shrink-0">
-            {label}
-          </span>
-        </>
-      );
-    }
-    if (effectiveThinking === 'off') {
-      return (
-        <>
-          <span
-            aria-hidden="true"
-            className="w-px h-3.5 bg-neutral-300 dark:bg-zinc-600 shrink-0"
-          />
-          <span className="text-xs font-bold text-neutral-400 dark:text-neutral-500 shrink-0">
-            {t('chatInput.thinkingModes.off')}
-          </span>
-        </>
-      );
-    }
+    const statusValue =
+      currentSupport === 'toggle' && effectiveThinking !== 'auto' && effectiveThinking !== 'off'
+        ? t('chatInput.thinkingToggleOn')
+        : t(`chatInput.thinkingValues.${effectiveThinking}`);
+    const statusLabel = `${t('chatInput.thinkingTitle')}: ${statusValue}`;
+
     return (
       <>
         <span aria-hidden="true" className="w-px h-3.5 bg-neutral-300 dark:bg-zinc-600 shrink-0" />
-        <span className="text-xs font-bold text-neutral-500 dark:text-neutral-400 shrink-0">
-          {t(`chatInput.thinkingValues.${effectiveThinking}`)}
-        </span>
+        <ThinkingEffortIcon
+          effort={effectiveThinking}
+          support={currentSupport}
+          label={statusLabel}
+        />
       </>
     );
-  }, [currentSupport, effectiveThinking, isAcpRuntime, t]);
+  }, [currentModel, currentSupport, effectiveThinking, isAcpRuntime, t]);
 
   const triggerTooltip = React.useMemo(() => {
     if (triggerDisabled && lockedTitle) return lockedTitle;
@@ -773,7 +752,7 @@ export const ComposerEnginePicker: React.FC<ComposerEnginePickerProps> = ({
 
   return (
     <div
-      className="chat-composer-model relative min-w-0 shrink"
+      className="chat-composer-model relative min-w-0 max-w-[260px] shrink"
       data-testid="composer-engine-picker"
       data-thinking-effort={isAcpRuntime ? undefined : effectiveThinking}
       data-thinking-support={isAcpRuntime ? undefined : currentSupport}
@@ -787,7 +766,7 @@ export const ComposerEnginePicker: React.FC<ComposerEnginePickerProps> = ({
         aria-label={triggerTooltip}
         title={triggerTooltip}
         onClick={() => (isOpen ? closePopover() : openPopover())}
-        className={`h-9 max-w-[260px] inline-flex items-center gap-1.5 px-2 py-1.5 text-sm font-bold text-brutal-black dark:text-white transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brutal-blue disabled:opacity-40 disabled:cursor-not-allowed ${
+        className={`h-9 max-w-full min-w-0 overflow-hidden inline-flex items-center gap-1.5 px-2 py-1.5 text-sm font-bold text-brutal-black dark:text-white transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brutal-blue disabled:opacity-40 disabled:cursor-not-allowed ${
           isOpen
             ? 'bg-neutral-100 dark:bg-zinc-700/80'
             : 'bg-transparent hover:bg-neutral-100 dark:hover:bg-zinc-700/60'
@@ -796,14 +775,14 @@ export const ComposerEnginePicker: React.FC<ComposerEnginePickerProps> = ({
         {isAcpRuntime && acpAgentId ? (
           <>
             <AcpAgentIcon id={acpAgentId} className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">{acpTriggerModelText}</span>
+            <span className="truncate min-w-0">{acpTriggerModelText}</span>
             {acpTriggerChips.length > 0 && (
               <>
                 <span
                   aria-hidden="true"
                   className="w-px h-3.5 bg-neutral-300 dark:bg-zinc-600 shrink-0"
                 />
-                <span className="max-w-[100px] text-xs font-bold text-neutral-500 dark:text-neutral-400 shrink-0 truncate">
+                <span className="max-w-[100px] min-w-0 text-xs font-bold text-neutral-500 dark:text-neutral-400 shrink truncate">
                   {acpTriggerChips.join(' · ')}
                 </span>
               </>
@@ -811,7 +790,7 @@ export const ComposerEnginePicker: React.FC<ComposerEnginePickerProps> = ({
           </>
         ) : (
           <>
-            <span className="truncate">
+            <span className="truncate min-w-0">
               {nativeLeafName || (placeholder ?? t('chatInput.modelPlaceholder').toUpperCase())}
             </span>
             {nativeTriggerMeta}
