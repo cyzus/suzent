@@ -48,6 +48,7 @@ describe('context menus', () => {
         onOpen={() => undefined}
         onReveal={() => undefined}
         onCopyPath={() => undefined}
+        onReference={() => undefined}
         onDownload={() => undefined}
         onDelete={() => undefined}
         onClose={() => undefined}
@@ -61,12 +62,15 @@ describe('context menus', () => {
         onOpen={() => undefined}
         onReveal={() => undefined}
         onCopyPath={() => undefined}
+        onReference={() => undefined}
         onUpload={() => undefined}
         onDelete={() => undefined}
         onClose={() => undefined}
       />
     );
     expect(file).toContain('sandbox.contextMenu.download');
+    expect(file).toContain('sandbox.contextMenu.reference');
+    expect(folder).toContain('sandbox.contextMenu.reference');
     expect(file).not.toContain('sandbox.contextMenu.uploadHere');
     expect(folder).toContain('sandbox.contextMenu.uploadHere');
     expect(folder).not.toContain('sandbox.contextMenu.download');

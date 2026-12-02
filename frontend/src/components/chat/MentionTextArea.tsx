@@ -25,6 +25,8 @@ export interface MentionTextAreaHandle {
   blur: () => void;
   /** Replace the `@…` query currently under the caret with a mention chip. */
   insertMention: (path: string, label: string) => void;
+  /** Put a mention chip at the editor point under `point`, or at the end. */
+  insertReference: (path: string, label: string, point?: { x: number; y: number }) => void;
   /** The `@…` query text immediately before the caret, or null. */
   getActiveQuery: () => { query: string } | null;
   /** True when the caret is collapsed after all of the content. */
@@ -54,10 +56,8 @@ interface MentionTextAreaProps {
 }
 
 /**
- * Chip label: a compact form of the path. Short paths are shown whole; long
- * ones are middle-truncated (keep the leading root + trailing filename, elide
- * the middle) so the tag stays readable without hiding which file it is. The
- * full path is preserved on the chip's data attribute for serialization.
+ * Chip label: the file or folder name. The full path stays on the chip's data
+ * attribute for serialization and shows on hover.
  */
 const CHIP_LABEL_MAX = 40;
 
@@ -70,21 +70,35 @@ function defaultChipLabel(path: string): string {
       return path;
     }
   }
-  const normalized = path.replace(/\\/g, '/');
-  if (normalized.length <= CHIP_LABEL_MAX) return normalized;
+  const name = basename(path.replace(/\\/g, '/')) || path;
+  return name.length > CHIP_LABEL_MAX ? `…${name.slice(name.length - CHIP_LABEL_MAX + 1)}` : name;
+}
 
-  const parts = normalized.split('/');
-  const file = parts[parts.length - 1];
-  const root = parts[0]; // '' for POSIX absolute, 'D:' for Windows, else first segment
-  const head = root ? `${root}/` : '/';
-  const ellipsis = '…/';
+const ICON_PATHS = {
+  file: 'M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z',
+  folder:
+    'M2.25 12.75V12A2.25 2.25 0 0 1 4.5 9.75h15A2.25 2.25 0 0 1 21.75 12v.75m-8.69-6.44-2.12-2.12a1.5 1.5 0 0 0-1.061-.44H4.5A2.25 2.25 0 0 0 2.25 6v12a2.25 2.25 0 0 0 2.25 2.25h15A2.25 2.25 0 0 0 21.75 18V9a2.25 2.25 0 0 0-2.25-2.25h-5.379a1.5 1.5 0 0 1-1.06-.44Z',
+};
 
-  // Prefer "root/…/file"; if the filename alone is still too long, truncate it.
-  const candidate = `${head}${ellipsis}${file}`;
-  if (candidate.length <= CHIP_LABEL_MAX) return candidate;
+/** A path with no extension is most likely a folder; the chip only uses this to pick an icon. */
+function looksLikeFolder(path: string): boolean {
+  return path.endsWith('/') || !basename(path.replace(/\\/g, '/')).includes('.');
+}
 
-  const keep = Math.max(8, CHIP_LABEL_MAX - head.length - ellipsis.length - 1);
-  return `${head}${ellipsis}…${file.slice(file.length - keep)}`;
+function chipIcon(kind: keyof typeof ICON_PATHS): SVGSVGElement {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '2');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('class', 'h-[1em] w-[1em] shrink-0 text-neutral-500 dark:text-zinc-400');
+  const shape = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  shape.setAttribute('stroke-linecap', 'round');
+  shape.setAttribute('stroke-linejoin', 'round');
+  shape.setAttribute('d', ICON_PATHS[kind]);
+  svg.appendChild(shape);
+  return svg;
 }
 
 /**
@@ -136,13 +150,21 @@ function makeChip(
   // rebuilt from the serialized `@[path]` form (which carries no name).
   chip.setAttribute('data-mention-name', name ?? basename(path));
   chip.setAttribute('contenteditable', 'false');
-  // Full path on hover, since the visible label may be middle-truncated.
+  // Full path on hover, since the label is only the name.
   chip.setAttribute('title', path);
   chip.className =
-    'inline-flex items-center align-baseline rounded-[3px] border-2 border-brutal-black dark:border-white ' +
-    'bg-brutal-yellow dark:bg-yellow-600 text-brutal-black font-bold px-1 mx-px leading-tight ' +
-    'whitespace-nowrap select-none cursor-default text-[0.9em]';
-  chip.textContent = renderChipLabel(path);
+    'inline-flex items-center gap-1 align-[-0.15em] rounded-[3px] border-2 border-brutal-black dark:border-zinc-400 ' +
+    'bg-white dark:bg-zinc-900 text-brutal-black dark:text-zinc-100 font-semibold px-1.5 mx-px leading-snug ' +
+    'whitespace-nowrap select-none cursor-default text-[0.88em]';
+  const label = renderChipLabel(path);
+  if (path.startsWith('chat://')) {
+    chip.textContent = label;
+  } else {
+    chip.append(
+      chipIcon(looksLikeFolder(path) ? 'folder' : 'file'),
+      document.createTextNode(label)
+    );
+  }
   return chip;
 }
 
@@ -202,6 +224,48 @@ function readActiveQuery(root: HTMLElement): string | null {
   const m = before.match(/(^|\s)@([^@]*)$/);
   if (!m) return null;
   return m[2];
+}
+
+/** The collapsed caret position under a viewport point, where the browser can tell. */
+function caretRangeAtPoint(x: number, y: number): Range | null {
+  if (typeof document.caretPositionFromPoint === 'function') {
+    const position = document.caretPositionFromPoint(x, y);
+    if (!position) return null;
+    const range = document.createRange();
+    range.setStart(position.offsetNode, position.offset);
+    range.collapse(true);
+    return range;
+  }
+  return typeof document.caretRangeFromPoint === 'function'
+    ? document.caretRangeFromPoint(x, y)
+    : null;
+}
+
+/** Move a caret that sits inside a word to the end of that word. */
+function snapOutOfWord(range: Range): void {
+  const node = range.startContainer;
+  if (node.nodeType !== Node.TEXT_NODE) return;
+  const text = node.textContent ?? '';
+  let offset = range.startOffset;
+  if (offset === 0 || /\s/.test(text[offset - 1])) return;
+  while (offset < text.length && !/\s/.test(text[offset])) offset += 1;
+  range.setStart(node, offset);
+  range.collapse(true);
+}
+
+/** A caret at the end of the last line, inside its block rather than after it. */
+function endOfContent(root: HTMLElement): Range {
+  let line: Node = root;
+  while (line.lastChild && ['DIV', 'P'].includes(line.lastChild.nodeName)) line = line.lastChild;
+  const range = document.createRange();
+  if (line.lastChild?.nodeName === 'BR') {
+    range.setStartBefore(line.lastChild);
+  } else {
+    range.selectNodeContents(line);
+    range.collapse(false);
+  }
+  range.collapse(true);
+  return range;
 }
 
 function isChip(node: Node | null): node is HTMLElement {
@@ -306,6 +370,25 @@ export const MentionTextArea = React.forwardRef<MentionTextAreaHandle, MentionTe
       onQueryChange?.(readActiveQuery(el));
     }, [value, renderChipLabel, onQueryChange]);
 
+    const insertChipAt = React.useCallback(
+      (sel: Selection, range: Range, path: string, label: string) => {
+        const chip = makeChip(path, renderChipLabel, label);
+        const space = document.createTextNode(' ');
+        range.insertNode(space);
+        range.insertNode(chip);
+
+        // Place caret after the trailing space.
+        const after = document.createRange();
+        after.setStartAfter(space);
+        after.collapse(true);
+        sel.removeAllRanges();
+        sel.addRange(after);
+
+        emitChange();
+      },
+      [emitChange, renderChipLabel]
+    );
+
     const insertMention = React.useCallback(
       (path: string, label: string) => {
         const el = divRef.current;
@@ -331,22 +414,45 @@ export const MentionTextArea = React.forwardRef<MentionTextAreaHandle, MentionTe
           }
         }
 
-        const insertRange = sel.getRangeAt(0);
-        const chip = makeChip(path, renderChipLabel, label);
-        const space = document.createTextNode(' ');
-        insertRange.insertNode(space);
-        insertRange.insertNode(chip);
-
-        // Place caret after the trailing space.
-        const after = document.createRange();
-        after.setStartAfter(space);
-        after.collapse(true);
-        sel.removeAllRanges();
-        sel.addRange(after);
-
-        emitChange();
+        insertChipAt(sel, sel.getRangeAt(0), path, label);
       },
-      [emitChange, renderChipLabel]
+      [insertChipAt]
+    );
+
+    const insertReference = React.useCallback(
+      (path: string, label: string, point?: { x: number; y: number }) => {
+        const el = divRef.current;
+        const sel = window.getSelection();
+        if (!el || !sel) return;
+        let range = point ? caretRangeAtPoint(point.x, point.y) : null;
+        if (range && !el.contains(range.startContainer)) range = null;
+        if (range) snapOutOfWord(range);
+        range ??= endOfContent(el);
+        const at = (): Element | null =>
+          range.startContainer instanceof Element
+            ? range.startContainer
+            : range.startContainer.parentElement;
+        // A point over a chip resolves inside its label; drop after the chip instead.
+        const chipAtPoint = at()?.closest('[data-mention-path]');
+        if (chipAtPoint && el.contains(chipAtPoint)) {
+          range.setStartAfter(chipAtPoint);
+          range.collapse(true);
+        }
+        el.focus({ preventScroll: true });
+        const line = at()?.closest('div, p');
+        const before = document.createRange();
+        before.selectNodeContents(line && el.contains(line) ? line : el);
+        before.setEnd(range.startContainer, range.startOffset);
+        const text = before.toString();
+        if (text && !/\s$/.test(text)) {
+          const space = document.createTextNode(' ');
+          range.insertNode(space);
+          range.setStartAfter(space);
+          range.collapse(true);
+        }
+        insertChipAt(sel, range, path, label);
+      },
+      [insertChipAt]
     );
 
     // Turn a chip back into an editable `@name` query, caret at the end, so
@@ -378,6 +484,7 @@ export const MentionTextArea = React.forwardRef<MentionTextAreaHandle, MentionTe
         focus: () => divRef.current?.focus(),
         blur: () => divRef.current?.blur(),
         insertMention,
+        insertReference,
         isCaretAtEnd: () => {
           const el = divRef.current;
           const sel = window.getSelection();
@@ -411,7 +518,7 @@ export const MentionTextArea = React.forwardRef<MentionTextAreaHandle, MentionTe
           return divRef.current;
         },
       }),
-      [insertMention]
+      [insertMention, insertReference]
     );
 
     const isEmpty = value.length === 0;

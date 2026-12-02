@@ -14,6 +14,7 @@ import { useChatStore } from '../../hooks/useChatStore';
 import { ImageViewer } from '../ImageViewer';
 import { FilePreview } from './FilePreview';
 import { FileTreeContextMenu } from './FileTreeContextMenu';
+import { requestComposerInsert, writeFileReference } from '../../lib/composerInsert';
 import { isImageFile, isMarkdownFile, isCodeFile } from '../../lib/fileUtils';
 import {
   FolderIcon,
@@ -127,6 +128,8 @@ const FileTreeNode: React.FC<FileTreeNodeProps> = ({
       <button
         onClick={() => (isDir ? onToggleDir(path) : onSelectFile(path, name))}
         onContextMenu={(event) => onContextMenu(event, { path, name, isDir })}
+        draggable
+        onDragStart={(event) => writeFileReference(event.dataTransfer, { path, name, isDir })}
         onKeyDown={(event) => {
           if (isImeComposing(event)) return;
           if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
@@ -753,7 +756,10 @@ export const SandboxFiles: React.FC<SandboxFilesProps> = ({
       </div>
 
       {/* Tree */}
-      <div className="flex-1 overflow-y-auto bg-white dark:bg-zinc-900 py-1 scrollbar-thin scrollbar-track-neutral-200 dark:scrollbar-track-zinc-700 scrollbar-thumb-brutal-black">
+      <div
+        data-file-tree=""
+        className="flex-1 overflow-y-auto bg-white dark:bg-zinc-900 py-1 scrollbar-thin scrollbar-track-neutral-200 dark:scrollbar-track-zinc-700 scrollbar-thumb-brutal-black"
+      >
         {isRootLoading && !dirContents.has(activeRoot) ? (
           <div className="flex flex-col items-center justify-center h-full opacity-50 space-y-4">
             <div className="animate-spin w-8 h-8 border-4 border-brutal-black border-t-neutral-400 rounded-full"></div>
@@ -796,6 +802,17 @@ export const SandboxFiles: React.FC<SandboxFilesProps> = ({
               : handleSelectFile(contextMenu.path)
           }
           onReveal={() => openPathInExplorer(contextMenu.path)}
+          onReference={() =>
+            requestComposerInsert(
+              {
+                kind: 'file',
+                path: contextMenu.path,
+                name: contextMenu.name,
+                isDir: contextMenu.isDir,
+              },
+              null
+            )
+          }
           onCopyPath={() => {
             copyHostFilePath(contextMenu.path, currentChatId, config.sandbox_volumes).catch(() => {
               setError(t('sandbox.contextMenu.copyFailed'));

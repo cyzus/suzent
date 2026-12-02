@@ -25,6 +25,7 @@ _IGNORED = {
     "_winapi",
     "win32api",
     "win32con",
+    "win32crypt",
     "win32gui",
     "win32process",
     "pywintypes",
