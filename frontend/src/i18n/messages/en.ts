@@ -474,9 +474,6 @@ export const en = {
     checkBack: 'Show the words again',
     fingerprint: 'Fingerprint',
     rename: 'Change name',
-    avatarLabel: 'Avatar of {name}',
-    avatarNote:
-      'Your avatar is drawn from your identity key, so it looks the same on all your devices and nobody else gets the same one.',
     devicesTitle: 'Your devices',
     devicesDescription: 'Devices that belong to this identity, and what each may do on the others.',
     thisDevice: 'This device',
@@ -493,16 +490,21 @@ export const en = {
       'Remove {name} for good? It and any device it added lose access. This cannot be undone.',
     addDeviceSoon: 'Adding another device with a short pairing code is coming in the next update.',
     phraseTitle: 'Recovery phrase',
-    phraseKept:
-      'This device keeps a copy so you can look at it again. Remove it once your written copy is safe.',
-    phraseNotKept: 'This device does not keep the phrase. Your written copy is the only one.',
-    showPhrase: 'Show phrase',
-    hidePhrase: 'Hide phrase',
     showPhraseReason: 'show your recovery phrase',
     showPhraseConfirm: 'Show your recovery phrase? Make sure nobody can see your screen.',
-    forgetPhrase: 'Remove from this device',
-    forgetConfirm:
-      'Remove the recovery phrase from this device? Only your written copy will be left.',
+    chartLabel: "{name}'s star chart: {count} devices",
+    phraseOnComputer: 'Still stored on this computer',
+    phraseOffline: 'Only in your written copy',
+    devicesLabel: 'devices',
+    manageDevices: 'Manage in Devices',
+    phraseNeedsBackup:
+      'Your recovery phrase is not confirmed as written down yet, so it is still stored on this computer',
+    phraseFinishBackup: 'Write it down now',
+    knownTitle: 'What Suzent knows about you',
+    knownDescription:
+      'From user.md in your memory vault, which Suzent reads in every chat. Editing here edits that file.',
+    knownLoading: 'Loading…',
+    knownUnavailable: 'Memory is not ready yet.',
   },
   relay: {
     title: 'Relay',

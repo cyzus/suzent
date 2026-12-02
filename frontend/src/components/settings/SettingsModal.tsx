@@ -617,7 +617,9 @@ export function SettingsModal({
         />
       )}
 
-      {activeCategory === 'identity' && <IdentityTab />}
+      {activeCategory === 'identity' && (
+        <IdentityTab onOpenDevices={() => selectCategory('devices')} />
+      )}
 
       {activeCategory === 'devices' && <DevicesTab />}
 

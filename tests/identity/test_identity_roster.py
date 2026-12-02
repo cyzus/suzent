@@ -248,5 +248,6 @@ def test_restore_from_an_existing_phrase(tmp_path) -> None:
 
     assert restored.public_hex == original.public_hex
     assert store.roster().body.user_key == original.public_hex
+    assert store.phrase() is None
     with pytest.raises(PhraseError):
         _store(tmp_path, name="other.json").create("Suzy", phrase="zoo " * 24)

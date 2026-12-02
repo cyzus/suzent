@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { FingerPrintIcon, KeyIcon, PencilSquareIcon } from '@heroicons/react/24/outline';
+import { FingerPrintIcon } from '@heroicons/react/24/outline';
 
 import { useI18n } from '../../i18n';
 import {
@@ -11,9 +11,10 @@ import {
   type IdentityState,
 } from '../../lib/api';
 import { isDesktop, verifyUser } from '../../lib/desktop';
-import { isImeComposing } from '../../lib/ime';
+import { useMemory } from '../../hooks/useMemory';
 import { BrutalButton } from '../BrutalButton';
-import { IdentityAvatar } from '../identity/IdentityAvatar';
+import { IdentityStarChart } from '../identity/IdentityStarChart';
+import { CoreMemoryBlock } from '../memory/CoreMemoryBlock';
 import { confirmSensitive, notifyIdentityChanged } from '../identity/identityEvents';
 import { SettingsHeader } from './SettingsHeader';
 import { SectionCardHeader, SettingsCard, SettingsPage } from './SettingsCard';
@@ -290,15 +291,44 @@ function CreateIdentity({
   );
 }
 
+/** What Suzent reads about the user in every chat: the vault's `user.md`. */
+function KnownAboutYou(): React.ReactElement {
+  const { t } = useI18n();
+  const coreMemory = useMemory((s) => s.coreMemory);
+  const loading = useMemory((s) => s.coreMemoryLoading);
+  const loadError = useMemory((s) => s.coreMemoryError);
+  const loadCoreMemory = useMemory((s) => s.loadCoreMemory);
+  const updateCoreMemoryBlock = useMemory((s) => s.updateCoreMemoryBlock);
+
+  useEffect(() => {
+    void loadCoreMemory();
+  }, [loadCoreMemory]);
+
+  return (
+    <SettingsCard>
+      {coreMemory ? (
+        <CoreMemoryBlock
+          label="user"
+          content={coreMemory.user ?? ''}
+          onUpdate={updateCoreMemoryBlock}
+          titleOverride={t('identity.knownTitle')}
+          descriptionOverride={t('identity.knownDescription')}
+        />
+      ) : (
+        <p className="text-sm text-neutral-600 dark:text-neutral-300">
+          {loading ? t('identity.knownLoading') : (loadError ?? t('identity.knownUnavailable'))}
+        </p>
+      )}
+    </SettingsCard>
+  );
+}
+
 /** Settings → Identity: one identity across all of the user's devices. */
-export function IdentityTab(): React.ReactElement {
+export function IdentityTab({ onOpenDevices }: { onOpenDevices?: () => void }): React.ReactElement {
   const { t } = useI18n();
   const [state, setState] = useState<IdentityState | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [newPhrase, setNewPhrase] = useState<string | null>(null);
-  const [shownPhrase, setShownPhrase] = useState<string | null>(null);
-  const [editing, setEditing] = useState(false);
-  const [draftName, setDraftName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -348,8 +378,19 @@ export function IdentityTab(): React.ReactElement {
       <SettingsPage>
         <SettingsHeader title={t('identity.backupTitle')} />
         <SettingsCard>
-          <PhraseBackup phrase={newPhrase} onDone={() => setNewPhrase(null)} />
+          <PhraseBackup
+            phrase={newPhrase}
+            onDone={() =>
+              void act(async () => {
+                // Written down and checked: like enoxian, the computer keeps no copy.
+                const next = await forgetRecoveryPhrase();
+                setNewPhrase(null);
+                return next;
+              })
+            }
+          />
         </SettingsCard>
+        {error && <p className="text-xs font-bold text-brutal-red">{error}</p>}
       </SettingsPage>
     );
   }
@@ -369,129 +410,49 @@ export function IdentityTab(): React.ReactElement {
     );
   }
 
-  const saveName = (): void => {
-    const name = draftName.trim();
-    setEditing(false);
-    if (!name || name === identity.profile.name) return;
-    void act(() => renameIdentity(name));
-  };
+  const finishBackup = (): void =>
+    void act(async () => {
+      const ok = await confirmSensitive(
+        verifyUser,
+        t('identity.showPhraseReason'),
+        t('identity.showPhraseConfirm')
+      );
+      if (ok) setNewPhrase(await revealRecoveryPhrase());
+    });
 
   return (
     <SettingsPage>
       <SettingsHeader title={t('identity.title')} subtitle={t('identity.subtitle')} />
 
-      <SettingsCard>
-        <div className="flex items-center gap-4">
-          <IdentityAvatar
-            userKey={identity.user_key}
-            size={88}
-            label={t('identity.avatarLabel', { name: identity.profile.name })}
-          />
-          <div className="min-w-0 flex-1">
-            {editing ? (
-              <input
-                autoFocus
-                value={draftName}
-                maxLength={64}
-                onChange={(event) => setDraftName(event.target.value)}
-                onBlur={saveName}
-                onKeyDown={(event) => {
-                  if (isImeComposing(event)) return;
-                  if (event.key === 'Enter') saveName();
-                  if (event.key === 'Escape') setEditing(false);
-                }}
-                className={`${inputClass} max-w-xs text-lg font-bold`}
-                aria-label={t('identity.name')}
-              />
-            ) : (
-              <div className="flex items-center gap-2">
-                <span className="truncate text-xl font-bold">{identity.profile.name}</span>
-                {isDesktop() && (
-                  <button
-                    type="button"
-                    className="p-1 text-neutral-500 hover:text-brutal-black dark:hover:text-white"
-                    onClick={() => {
-                      setDraftName(identity.profile.name);
-                      setEditing(true);
-                    }}
-                    aria-label={t('identity.rename')}
-                    title={t('identity.rename')}
-                  >
-                    <PencilSquareIcon className="h-4 w-4 stroke-2" />
-                  </button>
-                )}
-              </div>
-            )}
-            <div className="mt-1 font-mono text-xs text-neutral-500">
-              {t('identity.fingerprint')} {identity.fingerprint}
-            </div>
-          </div>
-        </div>
-        <p className="mt-3 text-xs text-neutral-600 dark:text-neutral-300">
-          {t('identity.avatarNote')}
-        </p>
-      </SettingsCard>
-
-      <SettingsCard>
-        <SectionCardHeader
-          icon={<KeyIcon className="h-5 w-5 stroke-2" />}
-          iconTone="black"
-          title={t('identity.phraseTitle')}
-          description={identity.has_phrase ? t('identity.phraseKept') : t('identity.phraseNotKept')}
+      <div className="space-y-2">
+        <IdentityStarChart
+          identity={identity}
+          canEdit={isDesktop()}
+          onRename={(name) => void act(() => renameIdentity(name))}
+          onOpenDevices={onOpenDevices}
         />
-        {shownPhrase && (
-          <div className="mb-3">
-            <PhraseGrid phrase={shownPhrase} />
-          </div>
-        )}
-        {identity.has_phrase && isDesktop() && (
-          <div className="flex flex-wrap gap-2">
-            {shownPhrase ? (
-              <BrutalButton size="sm" surface="flat" onClick={() => setShownPhrase(null)}>
-                {t('identity.hidePhrase')}
-              </BrutalButton>
-            ) : (
-              <BrutalButton
-                size="sm"
-                surface="flat"
-                disabled={busy}
-                onClick={() =>
-                  void act(async () => {
-                    const ok = await confirmSensitive(
-                      verifyUser,
-                      t('identity.showPhraseReason'),
-                      t('identity.showPhraseConfirm')
-                    );
-                    if (ok) setShownPhrase(await revealRecoveryPhrase());
-                  })
-                }
-              >
-                {t('identity.showPhrase')}
-              </BrutalButton>
+        {identity.has_phrase && (
+          <p className="text-xs text-neutral-600 dark:text-neutral-300">
+            {t('identity.phraseNeedsBackup')}
+            {isDesktop() && (
+              <>
+                {' · '}
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={finishBackup}
+                  className="font-bold text-brutal-black underline disabled:opacity-50 dark:text-white"
+                >
+                  {t('identity.phraseFinishBackup')}
+                </button>
+              </>
             )}
-            <BrutalButton
-              size="sm"
-              surface="flat"
-              disabled={busy}
-              onClick={() =>
-                void act(async () => {
-                  if (!window.confirm(t('identity.forgetConfirm'))) return;
-                  setShownPhrase(null);
-                  return forgetRecoveryPhrase();
-                })
-              }
-            >
-              {t('identity.forgetPhrase')}
-            </BrutalButton>
-          </div>
+          </p>
         )}
-      </SettingsCard>
+        {error && <p className="text-xs font-bold text-brutal-red">{error}</p>}
+      </div>
 
-      {error && (
-        <p className="border-2 border-brutal-red bg-red-50 px-3 py-2 text-xs text-brutal-red dark:bg-red-900/20">
-          {error}
-        </p>
-      )}
+      <KnownAboutYou />
     </SettingsPage>
   );
 }

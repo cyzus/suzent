@@ -86,10 +86,14 @@ def create(
         _fail(str(exc))
     typer.echo("Your recovery phrase. Write it down and keep it offline:\n")
     typer.echo(f"  {user.phrase}\n")
-    typer.echo(
-        "Anyone with these words can add devices as you. It stays on this "
-        "device until you run `suzent identity forget-phrase`."
-    )
+    typer.echo("Anyone with these words can add devices as you.")
+    if typer.confirm("Have you written it down?", default=False):
+        get_identity_store().forget_phrase()
+        typer.echo("Removed from this device. Your written copy is the only one.")
+    else:
+        typer.echo(
+            "It stays on this device until you run `suzent identity forget-phrase`."
+        )
 
 
 @identity_app.command("restore")

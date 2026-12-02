@@ -66,7 +66,9 @@ class IdentityStore:
         """Start an identity with this device as its first member.
 
         With ``phrase`` it is the identity those words already hold, for
-        example one created in enoxian; the device list starts fresh.
+        example one created in enoxian; the device list starts fresh. Those
+        words are already written down, so they are not kept. A new phrase
+        is kept only until the user has copied it and ``forget_phrase`` runs.
         """
         with self._lock:
             if self._path.exists():
@@ -91,7 +93,8 @@ class IdentityStore:
                 sig=user.sign(body.signing_message()),
             )
             verify_roster(signed, None)
-            self._secrets.set_backend_only(USER_SEED_SECRET, user.seed.hex())
+            if phrase is None:
+                self._secrets.set_backend_only(USER_SEED_SECRET, user.seed.hex())
             self._save(signed)
             logger.info(
                 "{} identity {}", "Restored" if phrase else "Created", user.fingerprint
