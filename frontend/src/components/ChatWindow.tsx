@@ -4207,7 +4207,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                   ? isSubAgentTerminal(childTask?.status)
                   : safeMessages.length > 0 || showTransientAssistant) && (
                   <div
-                    className={`px-2 pt-2 pb-1 flex flex-col gap-2 bg-neutral-50 dark:bg-zinc-900 relative z-10 shrink-0 ${showConnectionOverlay ? 'invisible' : ''}`}
+                    className={`px-2 pt-2 pb-6 flex flex-col gap-2 bg-neutral-50 dark:bg-zinc-900 relative z-10 shrink-0 ${showConnectionOverlay ? 'invisible' : ''}`}
                   >
                     <div className="chat-transcript-column mx-auto flex flex-col gap-2">
                       {hasPendingTransientApprovals && (
