@@ -111,7 +111,9 @@ export function readFileReference(data: DataTransfer | null): FileReference | nu
 export type MathPart = { kind: 'text'; text: string } | { kind: 'inline' | 'display'; tex: string };
 
 // `$$…$$`, or `$…$` that hugs its content so prices like "$5 and $10" stay text.
-const MATH = /\$\$([\s\S]+?)\$\$|\$(?=\S)([^$\n]*?\S)\$(?!\d)/g;
+// An escaped `\$` is never a delimiter, inside a formula or out.
+const MATH =
+  /(?<!\\)\$\$((?:\\[\s\S]|[^\\$]|\$(?!\$))+?)\$\$|(?<!\\)\$(?=\S)((?:\\.|[^$\\\n])*?[^\s\\])\$(?!\d)/g;
 
 /** Split quoted text into plain runs and the TeX formulas a quote carries over from a reply. */
 export function splitMath(text: string): MathPart[] {

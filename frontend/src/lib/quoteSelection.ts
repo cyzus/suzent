@@ -38,8 +38,14 @@ export function quoteTextFromRange(source: Range): string {
 
   // innerText keeps the paragraph and line breaks the reader saw, but only
   // for a rendered element, so lay the fragment out off screen briefly.
+  // The fragment loses the element it came from, so carry over its whitespace
+  // handling: replies keep newlines with pre-wrap, and innerText follows it.
+  const common = range.commonAncestorContainer;
+  const parent = common instanceof Element ? common : common.parentElement;
+  const whiteSpace = parent ? getComputedStyle(parent).whiteSpace : 'normal';
   const host = document.createElement('div');
-  host.style.cssText = 'position:fixed;left:-10000px;top:0;width:800px;white-space:normal;';
+  host.style.cssText = 'position:fixed;left:-10000px;top:0;width:800px;';
+  host.style.whiteSpace = whiteSpace;
   host.appendChild(fragment);
   document.body.appendChild(host);
   try {

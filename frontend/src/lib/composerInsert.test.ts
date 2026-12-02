@@ -120,6 +120,16 @@ describe('splitMath', () => {
     ]);
   });
 
+  it('keeps escaped dollar signs inside a formula and outside one', () => {
+    expect(splitMath('see $\\text{cost: \\$5}$ now')).toEqual([
+      { kind: 'text', text: 'see ' },
+      { kind: 'inline', tex: '\\text{cost: \\$5}' },
+      { kind: 'text', text: ' now' },
+    ]);
+    expect(splitMath('$$a \\$ b$$')).toEqual([{ kind: 'display', tex: 'a \\$ b' }]);
+    expect(splitMath('pay \\$5 or \\$6')).toEqual([{ kind: 'text', text: 'pay \\$5 or \\$6' }]);
+  });
+
   it('leaves prices and lone dollar signs as text', () => {
     expect(splitMath('costs $5 and $10 today')).toEqual([
       { kind: 'text', text: 'costs $5 and $10 today' },
