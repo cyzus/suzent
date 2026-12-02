@@ -506,7 +506,13 @@ const UserMessageComponent: React.FC<UserMessageProps> = ({
               <div className="prose prose-sm max-w-none break-words text-brutal-black dark:text-zinc-200 font-sans font-normal leading-relaxed whitespace-pre-wrap">
                 {splitQuotes(content).map((part, idx) =>
                   part.quote ? (
-                    <QuoteBlock key={idx}>{part.text}</QuoteBlock>
+                    <QuoteBlock key={idx}>
+                      <ClickableContent
+                        content={part.text}
+                        onFileClick={onFileClick}
+                        fileChipTone="neutral"
+                      />
+                    </QuoteBlock>
                   ) : (
                     <ClickableContent
                       key={idx}
