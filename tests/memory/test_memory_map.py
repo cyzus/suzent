@@ -205,16 +205,14 @@ async def test_rejected_claims_round_trip(store):
     assert not store.is_rejected("User wrote a novel")
 
 
-@pytest.mark.asyncio
-async def test_dream_ops_are_flushed_into_the_log(store):
-    store.dream_ops_path.write_text(
-        "- create 2_Wiki/Rust.md\n- retire a claim\n", encoding="utf-8"
-    )
+def test_the_lint_date_is_shared_and_falls_back_to_log_md(store):
+    store.notebook_log_path.write_text("## [2026-11-01] lint\n", encoding="utf-8")
+    assert store.read_last_lint_date() == "2026-11-01"
 
-    assert await store.flush_dream_ops() == 2
-    assert "- create 2_Wiki/Rust.md" in store.notebook_log_path.read_text("utf-8")
-    assert store.dream_ops_path.read_text(encoding="utf-8") == ""
-    assert await store.flush_dream_ops() == 0
+    store.write_last_lint_date("2026-12-02")
+
+    assert store.read_last_lint_date() == "2026-12-02"
+    assert store.lint_state_path.parent == store.notebook_state_dir
 
 
 @pytest.mark.asyncio

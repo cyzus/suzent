@@ -38,8 +38,7 @@ or across related pages.
 When a contradiction is found:
 - Resolve it only when the evidence and the schema make the correct claim unambiguous.
 - If human judgment is required, add a `> [!warning] Contradiction: [description]`
-  callout to the affected page, append the issue to the current lint entry in `log.md`,
-  and report it prominently to the user. Never prepend to an append-only log.
+  callout to the affected page and report it prominently to the user.
 
 ---
 
@@ -97,12 +96,8 @@ List gaps explicitly with specifics — they drive future ingest targets.
 
 ---
 
-## Step 10 — Append to log.md
+## Step 10 — Report
 
-```
-## [YYYY-MM-DD] lint
-Issues found: {N} contradictions, {N} broken links, {N} missing cross-references
-Decay flagged: {N} pages marked needs-review
-Pages fixed: {schema-compliant page links}
-Gaps identified: {specific list}
-```
+Tell the user what you found and fixed: contradictions, broken links, missing
+cross-references, pages flagged for review, and the gaps you identified. Suzent records
+the changes in the vault's history, so no log entry is needed.

@@ -250,10 +250,13 @@ open review questions (not to be asked again; an answered one is applied and del
 and the deterministic lint findings from `memory_map.lint_store`. The lint pass gets the
 findings too.
 
-The agent records every operation in `.state/devices/<computer>/dream_ops.md` (`- update`, `- create`,
-`- retire`, `- skip <candidate>: <reason>`). After a good ingest or lint the runner
-appends it to `log.md` under the run's entry and clears it (`flush_dream_ops`); the
-agent itself never writes `log.md`.
+The agent commits every operation to the vault history with `vault_history`: one
+commit per page it creates, merges, corrects or retires, saying what and why, and one
+commit that changes no file listing the candidates it skipped with their reasons.
+Before rewriting a page that changed recently it reads the page's commits, so an edit
+the user made outside Suzent is kept rather than undone. The runner closes the run with
+one commit carrying the summary and whatever was left uncommitted (see
+memory-internals.md, "History").
 
 Up to `OPEN_QUESTIONS_SHOWN` (5) review questions are rendered into the core memory
 prompt under "Open memory questions", for the main agent to ask when natural and answer
@@ -284,15 +287,17 @@ The layout is split so that nothing in the vault is one computer's private state
 
 - **Each computer consolidates its own logs.** Daily logs, the watermark
   (`dream_state.json`) and the hand-off files (`confirmations.jsonl`,
-  `superseded.txt`, `dream_ops.md`) live in the computer's own vault folder,
+  `superseded.txt`) live in the computer's own vault folder,
   `.state/devices/<computer>/`, which no other computer writes. They sync with the
   vault, so they are backed up and another computer can read what this one
-  captured, but they never conflict. A watermark in a shared `log.md` would let
+  captured, but they never conflict. A shared watermark would let
   one computer's run skip another computer's unconsolidated days. A fact captured on one computer reaches the others
   once that computer's dream files it.
-- **Lint coordinates through `log.md`.** Its cadence gate reads the last
-  `## [date] lint` entry from the shared `log.md`, so a lint on one computer
-  postpones it on the others without any lock.
+- **Lint coordinates through `.state/lint.json`.** Its cadence gate reads the
+  last lint date from that shared file (or, in an old vault, the last
+  `## [date] lint` entry of `log.md`), so a lint on one computer postpones it on
+  the others without any lock. The vault history cannot do this: each computer
+  keeps its own.
 - **Conflict copies.** A sync service keeps both versions of a file two computers
   changed between syncs, under a renamed copy. `memory/sync_conflicts.py`
   recognises the naming schemes (an explicit "conflicted copy", Syncthing's

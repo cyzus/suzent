@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from suzent.memory.vault_history import VaultHistory, tidy_up_message
+from suzent.memory.vault_history import HistoryError, VaultHistory, tidy_up_message
 
 
 def _write(path: Path, text: str) -> None:
@@ -107,3 +107,100 @@ def test_a_stopped_tidy_up_says_so():
     )
 
     assert message == "Tidy-up stopped: timed out"
+
+
+async def test_the_history_of_one_page_and_its_diff(history, vault):
+    await history.start()
+    _write(vault / "2_Wiki" / "tea.md", "green\n")
+    _write(vault / "2_Wiki" / "coffee.md", "none\n")
+    await history.commit("Update tea, add coffee")
+
+    [newest, first] = await history.log(path="2_Wiki/tea.md")
+    commit, patch = await history.show(newest.sha, "2_Wiki/tea.md")
+
+    assert commit.subject == "Update tea, add coffee"
+    assert "-black\n+green" in patch
+    assert "coffee" not in patch
+    assert first.subject == "Start vault history"
+
+
+async def test_uncommitted_changes_show_in_the_diff(history, vault):
+    await history.start()
+    _write(vault / "2_Wiki" / "milk.md", "oat\n")
+
+    assert "+oat" in await history.diff()
+
+
+async def test_a_page_can_be_put_back_and_history_only_grows(history, vault):
+    await history.start()
+    _write(vault / "2_Wiki" / "tea.md", "wrong\n")
+    _write(vault / "2_Wiki" / "new.md", "x\n")
+    await history.commit("Bad edit")
+
+    assert await history.restore("HEAD~1", "2_Wiki/tea.md") == "restored"
+    assert await history.restore("HEAD~1", "2_Wiki/new.md") == "removed"
+    await history.commit("Undo the bad edit")
+
+    assert (vault / "2_Wiki" / "tea.md").read_text(encoding="utf-8") == "black\n"
+    assert [c.subject for c in await history.log()] == [
+        "Undo the bad edit",
+        "Bad edit",
+        "Start vault history",
+    ]
+
+
+async def test_a_decision_with_no_file_change_can_be_committed(history):
+    await history.start()
+
+    assert await history.commit("Skip 2 candidates") is None
+    assert await history.commit("Skip 2 candidates", allow_empty=True) is not None
+
+
+@pytest.mark.parametrize("path", ["../outside.md", ".state/devices/DESK/x.md", "/etc"])
+def test_paths_outside_the_kept_history_are_refused(history, path):
+    with pytest.raises(HistoryError):
+        history.rel_path(path)
+
+
+async def test_the_agent_tool_reads_and_commits(monkeypatch, history, vault):
+    from suzent.memory import vault_history
+    from suzent.tools.recall.vault_history_tool import VaultHistoryTool
+
+    monkeypatch.setattr(vault_history, "_history", history)
+    await history.start()
+    tool = VaultHistoryTool()
+    _write(vault / "2_Wiki" / "tea.md", "green\n")
+
+    diff = await tool.forward(None, "diff", path="/mnt/notebook/2_Wiki/tea.md")
+    done = await tool.forward(None, "commit", message="Tea is green now")
+    log = await tool.forward(None, "log")
+    bad = await tool.forward(None, "file", path="../x.md", rev="HEAD")
+
+    assert "+green" in diff.message
+    assert done.success
+    assert "Suzent: Tea is green now" in log.message
+    assert not bad.success
+
+
+async def test_each_finished_tidy_up_closes_with_its_summary(monkeypatch, history):
+    from suzent.core.dream_runner import DreamRunner
+    from suzent.memory import vault_history
+
+    monkeypatch.setattr(vault_history, "_history", history)
+    await history.start()
+    runner = DreamRunner()
+
+    async def run(result):
+        return result
+
+    await runner._in_history(
+        run({"ran": True, "phase": "ingest", "advanced": True, "summary": "Tea"})
+    )
+    await runner._in_history(
+        run({"ran": True, "phase": "ingest", "advanced": False, "summary": "timeout"})
+    )
+
+    assert [c.subject for c in await history.log()] == [
+        "Tidy-up: Tea",
+        "Start vault history",
+    ]

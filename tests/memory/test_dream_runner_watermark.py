@@ -230,7 +230,7 @@ async def test_watermark_advances_on_clean_run_with_changes(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_a_run_that_only_records_skips_advances(monkeypatch):
-    """Every candidate judged and skipped: no page changes, but the op log does."""
+    """Every candidate judged and skipped: no page changes, but a skip commit."""
     runner = DreamRunner()
     advanced = _wire(
         runner,
@@ -239,8 +239,12 @@ async def test_a_run_that_only_records_skips_advances(monkeypatch):
         page_states=[{"p": 1.0}, {"p": 1.0}],
         agent=_anoop,
     )
-    ops = iter([None, (2.0, 40)])
-    monkeypatch.setattr(runner, "_dream_ops_state", lambda m: next(ops))
+    heads = iter(["a1", "b2"])
+
+    async def _head():
+        return next(heads)
+
+    monkeypatch.setattr(runner, "_history_head", _head)
 
     result = await runner.force_run()
 

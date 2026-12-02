@@ -15,6 +15,11 @@ Commits are made per piece of work, not per write:
   computer) are committed on their own before Suzent writes, so each commit says
   who made it.
 
+The tidy-up agent reads this history and commits its own work, one commit per
+change it makes (see ``tools/recall/vault_history_tool.py``). Its tidy-up commit
+then only holds what it left uncommitted. Nothing here rewrites history: commits
+are only ever added.
+
 Each computer keeps its own history. Nothing is pushed or pulled here.
 """
 
@@ -52,12 +57,20 @@ SUZENT_AUTHOR = ("Suzent", "suzent@localhost")
 OUTSIDE_AUTHOR = ("Outside Suzent", "outside@localhost")
 
 
+_PATCH_MAX = 20_000
+
+
+class HistoryError(ValueError):
+    """A request the history cannot answer: an unknown commit or a bad path."""
+
+
 @dataclass(frozen=True)
 class Commit:
     sha: str
     subject: str
     author: str
     date: str
+    body: str = ""
 
 
 def _subject(text: str) -> str:
@@ -100,7 +113,11 @@ class VaultHistory:
         return found
 
     def _commit(
-        self, message: str, author: tuple[str, str], trailers: dict[str, str]
+        self,
+        message: str,
+        author: tuple[str, str],
+        trailers: dict[str, str],
+        allow_empty: bool = False,
     ) -> str | None:
         self._open()
         repo = self._repo
@@ -123,7 +140,7 @@ class VaultHistory:
         index.write()
         tree = index.write_tree()
         parents = [] if repo.head_is_unborn else [repo.head.target]
-        if parents and repo[parents[0]].tree_id == tree:
+        if parents and repo[parents[0]].tree_id == tree and not allow_empty:
             return None
         lines = [message.strip()]
         trailer_lines = [f"{k}: {v}" for k, v in trailers.items() if v]
@@ -157,13 +174,18 @@ class VaultHistory:
         *,
         trailers: dict[str, str] | None = None,
         outside: bool = False,
+        allow_empty: bool = False,
     ) -> str | None:
-        """Commit everything that changed in the vault; None when nothing did."""
+        """Commit everything that changed in the vault; None when nothing did.
+
+        *allow_empty* records a decision that changed no file, such as a tidy-up
+        that judged every candidate and filed none of them.
+        """
         author = OUTSIDE_AUTHOR if outside else SUZENT_AUTHOR
         async with self._lock:
             try:
                 return await asyncio.to_thread(
-                    self._commit, message, author, trailers or {}
+                    self._commit, message, author, trailers or {}, allow_empty
                 )
             except Exception as e:
                 logger.warning(f"Vault history: could not commit: {e}")
@@ -173,7 +195,54 @@ class VaultHistory:
         """Commit what changed since Suzent last wrote, as made outside Suzent."""
         return await self.commit("Changed outside Suzent", outside=True)
 
-    def _log(self, limit: int) -> list[Commit]:
+    def _resolve(self, rev: str) -> pygit2.Commit:
+        try:
+            obj = self._repo.revparse_single(rev.strip() or "HEAD")
+            return obj.peel(pygit2.Commit)
+        except (KeyError, ValueError, pygit2.GitError) as e:
+            raise HistoryError(f"No commit {rev!r} in the vault history") from e
+
+    def rel_path(self, path: str) -> str:
+        """A vault-relative POSIX path, refusing anything outside the vault."""
+        raw = Path(path.strip().replace("\\", "/"))
+        full = (raw if raw.is_absolute() else self.vault / raw).resolve()
+        try:
+            rel = full.relative_to(self.vault).as_posix()
+        except ValueError as e:
+            raise HistoryError(f"{path} is not in the vault") from e
+        if rel in ("", ".") or rel.split("/")[0] == ".state":
+            raise HistoryError(f"{path} is not kept in the vault history")
+        return rel
+
+    @staticmethod
+    def _as_commit(commit: pygit2.Commit) -> Commit:
+        when = datetime.fromtimestamp(
+            commit.author.time,
+            timezone(timedelta(minutes=commit.author.offset)),
+        )
+        subject, _, body = commit.message.partition("\n")
+        return Commit(
+            sha=str(commit.id)[:7],
+            subject=subject,
+            author=commit.author.name,
+            date=when.isoformat(),
+            body=body.strip(),
+        )
+
+    @staticmethod
+    def _touches(commit: pygit2.Commit, path: str) -> bool:
+        def entry(tree: pygit2.Tree) -> str | None:
+            try:
+                return str(tree[path].id)
+            except KeyError:
+                return None
+
+        mine = entry(commit.tree)
+        if not commit.parents:
+            return mine is not None
+        return any(entry(parent.tree) != mine for parent in commit.parents)
+
+    def _log(self, limit: int, path: str | None = None) -> list[Commit]:
         self._open()
         repo = self._repo
         if repo.head_is_unborn:
@@ -185,23 +254,113 @@ class VaultHistory:
         ):
             if len(commits) >= limit:
                 break
-            when = datetime.fromtimestamp(
-                commit.author.time,
-                timezone(timedelta(minutes=commit.author.offset)),
-            )
-            commits.append(
-                Commit(
-                    sha=str(commit.id)[:7],
-                    subject=commit.message.split("\n", 1)[0],
-                    author=commit.author.name,
-                    date=when.isoformat(),
-                )
-            )
+            if path and not self._touches(commit, path):
+                continue
+            commits.append(self._as_commit(commit))
         return commits
 
-    async def log(self, limit: int = 50) -> list[Commit]:
+    async def log(self, limit: int = 50, path: str | None = None) -> list[Commit]:
+        """Newest first; with *path* (vault-relative), only commits that changed it."""
         async with self._lock:
-            return await asyncio.to_thread(self._log, limit)
+            return await asyncio.to_thread(self._log, limit, path)
+
+    @staticmethod
+    def _patch_text(diff: pygit2.Diff, path: str | None) -> str:
+        diff.find_similar()
+        parts = [
+            patch.text or ""
+            for patch in diff
+            if path is None
+            or path in (patch.delta.new_file.path, patch.delta.old_file.path)
+        ]
+        text = "".join(parts)
+        if len(text) > _PATCH_MAX:
+            text = (
+                text[:_PATCH_MAX]
+                + "\n… diff cut here; ask for one path to see the rest\n"
+            )
+        return text
+
+    def _show(self, rev: str, path: str | None) -> tuple[Commit, str]:
+        self._open()
+        commit = self._resolve(rev)
+        if commit.parents:
+            diff = self._repo.diff(commit.parents[0], commit)
+        else:
+            diff = commit.tree.diff_to_tree(swap=True)
+        return self._as_commit(commit), self._patch_text(diff, path)
+
+    async def show(self, rev: str, path: str | None = None) -> tuple[Commit, str]:
+        """One commit and what it changed, as a unified diff."""
+        async with self._lock:
+            return await asyncio.to_thread(self._show, rev, path)
+
+    def _diff(self, since: str, path: str | None) -> str:
+        self._open()
+        repo = self._repo
+        if repo.head_is_unborn:
+            return ""
+        commit = self._resolve(since or "HEAD")
+        flags = pygit2.enums.DiffOption.INCLUDE_UNTRACKED
+        flags |= pygit2.enums.DiffOption.RECURSE_UNTRACKED_DIRS
+        flags |= pygit2.enums.DiffOption.SHOW_UNTRACKED_CONTENT
+        diff = commit.tree.diff_to_workdir(flags=flags)
+        return self._patch_text(diff, path)
+
+    async def diff(self, since: str = "HEAD", path: str | None = None) -> str:
+        """What changed in the vault since a commit, including uncommitted changes."""
+        async with self._lock:
+            return await asyncio.to_thread(self._diff, since, path)
+
+    def _file_at(self, rev: str, path: str) -> str | None:
+        self._open()
+        commit = self._resolve(rev)
+        try:
+            blob = self._repo[commit.tree[path].id]
+        except KeyError:
+            return None
+        if not isinstance(blob, pygit2.Blob):
+            raise HistoryError(f"{path} is a folder")
+        return blob.data.decode("utf-8", errors="replace")
+
+    async def file_at(self, rev: str, path: str) -> str | None:
+        """A file as it was at a commit; None when it did not exist then."""
+        async with self._lock:
+            return await asyncio.to_thread(self._file_at, rev, path)
+
+    def _restore(self, rev: str, path: str) -> str:
+        text = self._file_at(rev, path)
+        target = self.vault / path
+        if text is None:
+            if target.exists():
+                target.unlink()
+                return "removed"
+            return "absent"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+        return "restored"
+
+    async def restore(self, rev: str, path: str) -> str:
+        """Put a file back as it was at a commit (removed if it did not exist).
+
+        Only the vault file changes; the restore is committed like any other edit.
+        """
+        async with self._lock:
+            return await asyncio.to_thread(self._restore, rev, path)
+
+    def _head(self) -> str | None:
+        self._open()
+        repo = self._repo
+        return None if repo.head_is_unborn else str(repo.head.target)
+
+    async def head(self) -> str | None:
+        """The newest commit's full id, or None before the first."""
+        async with self._lock:
+            try:
+                return await asyncio.to_thread(self._head)
+            except Exception as e:
+                logger.warning(f"Vault history: could not read the head: {e}")
+                return None
 
     def tracked_paths(self) -> list[str]:
         self._open()
@@ -236,7 +395,9 @@ def tidy_up_message(result: dict) -> tuple[str, dict[str, str]]:
     """The commit for a tidy-up: its summary, and the watermark it reached."""
     phase = "Lint" if result.get("phase") == "lint" else "Tidy-up"
     summary = str(result.get("summary") or "").strip()
-    finished = result.get("advanced", True) and not result.get("error")
+    finished = result.get("advanced", result.get("ok", True)) and not result.get(
+        "error"
+    )
     head = f"{phase}: {summary}" if summary else phase
     if not finished:
         head = f"{phase} stopped: {summary or 'no changes'}"

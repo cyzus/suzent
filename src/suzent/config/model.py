@@ -161,6 +161,7 @@ class ConfigModel(BaseModel):
         "GlobTool",
         "GrepTool",
         "MemorySearchTool",
+        "VaultHistoryTool",
         "RegentSendTool",
     ]
     # Lint phase: a periodic editorial audit of the vault (contradictions, broken

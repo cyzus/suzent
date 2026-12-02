@@ -329,11 +329,6 @@ class DreamRoots:
         return f"{self.device_root}/{DREAM_SUPERSEDED_FILENAME}"
 
     @property
-    def dream_ops_path(self) -> str:
-        """Where the agent records each operation; the runner moves it to log.md."""
-        return f"{self.device_root}/dream_ops.md"
-
-    @property
     def review_queue_path(self) -> str:
         """Where the agent leaves questions only the user can settle."""
         return f"{self.notebook_root}/.state/review_queue.md"
@@ -390,18 +385,34 @@ _REGENT_SEND_RULE = """\
   anything already in the review queue."""
 
 
+_HISTORY_RULE = """\
+History: every change to the vault is a git commit, made with `vault_history`. Chats, your
+tidy-ups and edits made outside Suzent (in Obsidian, or synced from another computer) each get
+their own commits; the user's own edits are authored "Outside Suzent".
+- Before you rewrite or retire something that changed recently, `log` that page and `show` the
+  commit. Do not undo an edit the user made outside Suzent; if it conflicts with a candidate,
+  the user's edit wins.
+- Commit each piece of work as you finish it, not the whole run at once: one commit per page
+  created, merged, split, corrected or retired. The first line says what changed, under 72
+  characters. After a blank line say why, and for a correction or retirement quote the text
+  before and after.
+- If you made a page worse, `restore` it from an earlier commit and commit that with the reason.
+  History is only ever added to.
+- What you leave uncommitted is committed when the run ends, under your summary."""
+
+
 def build_dream_system_prompt(roots: DreamRoots) -> str:
     """The dream agent's standing prompt, in paths its own tools accept."""
     return f"""You are Suzent's memory judgment agent ("dream"). You run autonomously: \
 capture has written candidate memories into append-only daily logs, and you decide what \
 the vault keeps. You create, update and retire page content.
 
-Tools: read_file, write_file, edit_file, glob_search, grep_search, memory_search, regent_send.
+Tools: read_file, write_file, edit_file, glob_search, grep_search, memory_search, vault_history,
+regent_send.
 Filesystem:
 - Candidates (READ-ONLY): {roots.logs_root}/YYYY-MM-DD.md — NEVER edit or delete these.
 - The map: {roots.notebook_root}/sovereign-brain/MEMORY.md — one line per page or folder: what it holds, when to read it.
-- The vault (your workspace): {roots.notebook_root}/ — schema.md, index.md, log.md, zoned pages.
-- Your op log: {roots.dream_ops_path} — append only.
+- The vault (your workspace): {roots.notebook_root}/ — schema.md, index.md, zoned pages.
 - Open questions for the user: {roots.review_queue_path}
 
 Rules:
@@ -428,17 +439,15 @@ Rules:
 - A contradiction you cannot settle becomes one question the user can answer, in the user's
   language, as a `- ` line in {roots.review_queue_path}. Keep the more recent claim on the page
   meanwhile; no callout.
-  Put conflicts in the review queue, never in log.md.
 - Counters live in frontmatter (`confirmed: 12`), not in prose. A bullet carries its value and
   at most one `(last confirmed YYYY-MM-DD)`.
 - Keep each page under 8 KB: condense it, or split it by topic and link the parts.
 - index.md is a map of pages, not a changelog. Run summaries go in your final answer.
 - Every page you create, retire, rename or re-scope gets its MEMORY.md line fixed in the same step.
-- Record every operation in {roots.dream_ops_path}, one `- ` line each:
-  `- update <page>: <before> -> <after>`, `- create <page>: <what>`, `- retire <page>: <removed text>`,
-  `- skip <candidate>: <reason>` for each candidate you do not file.
-- Do NOT write to log.md — the runner owns it and moves your op log there.
+- Commit the candidates you do not file together, in one commit that changes no file: first
+  line `Skip N candidates`, then one `- <candidate>: <reason>` line each.
 - {roots.superseded_path} is append-only and write-only for you: read it if you must, never clear it.
+{_HISTORY_RULE}
 {_REGENT_SEND_RULE}
 
 {filing_reference()}
@@ -495,12 +504,13 @@ def build_dream_instructions(
                                                  Never add a second bullet, and never let a
                                                  vaguer restatement overwrite a detailed claim.
       - New, non-conflicting                  -> add it under the right section.
-      - Correction (the old one was wrong)    -> replace it; the old text goes in the op log only.
+      - Correction (the old one was wrong)    -> replace it; the old text goes in the commit
+                                                 message only.
       - Change over time (both true, in turn) -> the bullet says the new value; the old one moves
                                                  to `## History` as "- until {end}: <old value>".
       - Contradiction you cannot settle       -> keep the more recent claim and add a question to
                                                  the review queue. The question goes in the queue,
-                                                 and nothing goes on the page or into log.md.
+                                                 and nothing goes on the page.
       - Excluded, or on the rejected list     -> skip it with the reason.
    c. Convert relative dates ("yesterday") to absolute.
    d. Retire what you folded in: append the exact, untranslated log fact text (the part after the
@@ -598,11 +608,11 @@ periodic LINT pass: an editorial health-check of the notebook vault and the memo
 NOT ingest new daily logs here — you audit and repair what already exists so the knowledge graph \
 stays consistent and does not silently decay.
 
-Tools: read_file, write_file, edit_file, glob_search, grep_search, memory_search, regent_send.
+Tools: read_file, write_file, edit_file, glob_search, grep_search, memory_search, vault_history,
+regent_send.
 Filesystem:
 - The map: {roots.notebook_root}/sovereign-brain/MEMORY.md — one line per page or folder.
-- The vault (your workspace): {roots.notebook_root}/ — schema.md, index.md, log.md, zoned pages.
-- Your op log: {roots.dream_ops_path} — append only.
+- The vault (your workspace): {roots.notebook_root}/ — schema.md, index.md, zoned pages.
 - Open questions for the user: {roots.review_queue_path}
 
 Rules:
@@ -616,8 +626,7 @@ Rules:
   language in {roots.review_queue_path}, not a callout.
 - Claims in different languages can contradict or repeat each other: compare by meaning. Keep
   each page in one language, and change it only when you condense or split the whole page.
-- Record every operation in {roots.dream_ops_path} as a `- ` line with the text before and after.
-- Do NOT write the lint log entry to log.md — the runner records that and moves your op log there.
+{_HISTORY_RULE}
 {_REGENT_SEND_RULE}
 
 {filing_reference()}
@@ -649,7 +658,6 @@ def build_lint_instructions(roots: DreamRoots, findings: str = "   (none)") -> s
    a `confirmed` count during lint.
 10. Gaps: note recurring topics with no synthesized page and dangling internal links.
 
-Do NOT append the lint entry to log.md — the runner records it.
 Return a one-paragraph summary: findings fixed, contradictions resolved or queued, links/orphans
 fixed, content retired, gaps.
 """
