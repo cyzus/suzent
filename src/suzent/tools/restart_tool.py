@@ -154,5 +154,9 @@ def _check_code() -> int:
 
 
 if __name__ == "__main__":
+    code = _check_code()
+    # os._exit skips the interpreter's flush, and importing the server leaves
+    # threads that a normal exit would wait on.
     sys.stdout.flush()
-    os._exit(_check_code())
+    sys.stderr.flush()
+    os._exit(code)
