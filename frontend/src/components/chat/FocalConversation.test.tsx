@@ -75,7 +75,8 @@ describe('Focal conversation controls', () => {
     expect(html).toContain('chatInput.addMenu');
     expect(html).toContain('voice.micButton');
     expect(html).toContain('chat-composer-model');
-    expect(html).toContain('suzent-ts__trigger');
+    expect(html).toContain('data-testid="composer-engine-picker"');
+    expect(html).toContain('data-thinking-effort="auto"');
     expect(html).not.toContain('chatWindow.permissionModeInputLabels');
     expect(composer('regular')).toContain('chat-composer-model');
     expect(composer('regular')).toContain('chatWindow.permissionModeInputLabels');

@@ -107,3 +107,36 @@ def test_chat_load_reports_the_budget_of_that_chat_s_model(monkeypatch, tmp_path
 
     assert usage["context_limit"] == 128_000
     assert usage["context_tokens"] == 50_000
+
+
+def test_config_reports_model_thinking_support(monkeypatch):
+    caps = {
+        "anthropic/claude-opus": ModelCapabilities(
+            max_input_tokens=200_000, supports_reasoning=True
+        ),
+        "openai/gpt-4o": ModelCapabilities(
+            max_input_tokens=128_000, supports_reasoning=False
+        ),
+        "vllm/qwen3-32b": ModelCapabilities(),
+        "custom/stub-model": ModelCapabilities(),
+    }
+    monkeypatch.setattr(
+        config_routes,
+        "get_enabled_models_from_db",
+        lambda: list(caps) + ["who/knows"],
+    )
+    monkeypatch.setattr(
+        config_routes, "get_default_chat_model", lambda: "anthropic/claude-opus"
+    )
+    monkeypatch.setattr(
+        "suzent.core.model_registry.get_model_registry",
+        lambda: type("R", (), {"get_capabilities": staticmethod(caps.get)})(),
+    )
+
+    support = client.get("/config").json()["modelThinkingSupport"]
+
+    assert support["anthropic/claude-opus"] == "effort"
+    assert support["openai/gpt-4o"] == "none"
+    assert support["vllm/qwen3-32b"] == "toggle"
+    assert support["custom/stub-model"] == "effort"
+    assert support["who/knows"] == "effort"
