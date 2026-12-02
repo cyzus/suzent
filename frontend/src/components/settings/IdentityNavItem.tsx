@@ -46,8 +46,11 @@ export function IdentityNavItem({
           <FingerPrintIcon className="h-5 w-5" aria-hidden="true" />
         </span>
       )}
-      <span className="min-w-0 truncate text-sm font-bold">
-        {identity ? identity.profile.name : t('identity.navCreate')}
+      <span className="min-w-0">
+        <span className="block truncate text-sm font-bold">
+          {identity ? identity.profile.name : t('identity.navCreate')}
+        </span>
+        <span className="block truncate text-[11px] opacity-70">{t('identity.navLabel')}</span>
       </span>
     </button>
   );

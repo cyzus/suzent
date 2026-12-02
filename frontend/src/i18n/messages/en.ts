@@ -465,6 +465,7 @@ export const en = {
     copyHint: 'Copies the 24 words separated by spaces, ready to paste into a password manager.',
     copiedHint: 'Paste it now. The clipboard is cleared in 30 seconds.',
     navCreate: 'Create your identity',
+    navLabel: 'Identity',
     backupWritten: 'I wrote them down',
     checkIntro: 'Type these words from your written copy to check it.',
     checkWord: 'Word {n}',

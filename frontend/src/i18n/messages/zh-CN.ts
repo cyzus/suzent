@@ -440,6 +440,7 @@ export const zhCN = {
     copyHint: '复制为用空格隔开的 24 个词，可以直接粘贴到密码管理器。',
     copiedHint: '请马上粘贴，30 秒后会清空剪贴板。',
     navCreate: '创建你的身份',
+    navLabel: '身份',
     backupWritten: '我已经抄好了',
     checkIntro: '对照你抄的那份，填一下这几个词。',
     checkWord: '第 {n} 个词',
