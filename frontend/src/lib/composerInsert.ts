@@ -36,24 +36,47 @@ export function ownsComposerInsert(composer: Element, origin: EventTarget | null
   return from ? from === mine : mine.getAttribute(CHAT_WINDOW_ATTR) === 'main';
 }
 
-/** Turn selected text into a Markdown blockquote, followed by a blank line to type under. */
-export function formatQuote(text: string): string {
-  const lines = text
+/**
+ * Tidy selected text for quoting. A selection across paragraphs carries blank
+ * lines between them; a quote reads tighter without.
+ */
+export function cleanQuote(text: string): string {
+  return text
     .replace(/\r\n?/g, '\n')
     .replace(/\u00a0/g, ' ')
     .split('\n')
-    .map((line) => line.trimEnd());
-  while (lines.length && !lines[0]) lines.shift();
-  while (lines.length && !lines[lines.length - 1]) lines.pop();
-  if (!lines.length) return '';
-  return `${lines.map((line) => (line ? `> ${line}` : '>')).join('\n')}\n\n`;
+    .map((line) => line.trimEnd())
+    .filter((line) => line.trim())
+    .join('\n');
 }
 
-/** What to put before a quote so it starts on its own line after `current`. */
-export function quoteSeparator(current: string): string {
-  if (!current) return '';
-  if (current.endsWith('\n\n')) return '';
-  return current.endsWith('\n') ? '\n' : '\n\n';
+/** Turn quoted text into a Markdown blockquote, followed by a blank line. */
+export function formatQuote(text: string): string {
+  const quote = cleanQuote(text);
+  return quote ? `${quote.replace(/^/gm, '> ')}\n\n` : '';
+}
+
+export interface MessagePart {
+  quote: boolean;
+  text: string;
+}
+
+/** Split a message into its blockquotes (with the `>` markers removed) and the text around them. */
+export function splitQuotes(content: string): MessagePart[] {
+  const parts: MessagePart[] = [];
+  for (const line of content.split('\n')) {
+    const quoted = /^>( |$)/.test(line);
+    const text = quoted ? line.replace(/^> ?/, '') : line;
+    const last = parts[parts.length - 1];
+    if (last && last.quote === quoted) last.text += `\n${text}`;
+    else parts.push({ quote: quoted, text });
+  }
+  return parts
+    .map((part) => ({
+      ...part,
+      text: part.quote ? part.text : part.text.replace(/^\n+|\n+$/g, ''),
+    }))
+    .filter((part) => part.text.trim());
 }
 
 export function writeFileReference(data: DataTransfer, reference: FileReference): void {

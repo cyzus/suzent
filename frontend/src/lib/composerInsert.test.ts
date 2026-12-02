@@ -3,7 +3,7 @@ import {
   FILE_REFERENCE_MIME,
   formatQuote,
   ownsComposerInsert,
-  quoteSeparator,
+  splitQuotes,
   readFileReference,
   writeFileReference,
 } from './composerInsert';
@@ -37,12 +37,12 @@ describe('formatQuote', () => {
     expect(formatQuote('first\nsecond')).toBe('> first\n> second\n\n');
   });
 
-  it('keeps inner blank lines inside the quote and trims the outer ones', () => {
-    expect(formatQuote('\n\na\r\n\r\nb  \n\n')).toBe('> a\n>\n> b\n\n');
+  it('drops blank lines and trailing spaces', () => {
+    expect(formatQuote('\n\na\r\n\r\nb  \n\n')).toBe('> a\n> b\n\n');
   });
 
   it('turns non-breaking spaces into plain ones', () => {
-    expect(formatQuote('a b')).toBe('> a b\n\n');
+    expect(formatQuote('a\u00a0b')).toBe('> a b\n\n');
   });
 
   it('returns nothing for a whitespace-only selection', () => {
@@ -50,12 +50,21 @@ describe('formatQuote', () => {
   });
 });
 
-describe('quoteSeparator', () => {
-  it('starts the quote on its own paragraph', () => {
-    expect(quoteSeparator('')).toBe('');
-    expect(quoteSeparator('hello')).toBe('\n\n');
-    expect(quoteSeparator('hello\n')).toBe('\n');
-    expect(quoteSeparator('hello\n\n')).toBe('');
+describe('splitQuotes', () => {
+  it('separates leading quotes from the question under them', () => {
+    expect(splitQuotes('> a\n> b\n\nWhy?')).toEqual([
+      { quote: true, text: 'a\nb' },
+      { quote: false, text: 'Why?' },
+    ]);
+  });
+
+  it('keeps several quotes apart and leaves plain messages alone', () => {
+    expect(splitQuotes('> a\n\n> b\n\nok')).toEqual([
+      { quote: true, text: 'a' },
+      { quote: true, text: 'b' },
+      { quote: false, text: 'ok' },
+    ]);
+    expect(splitQuotes('a > b\nc')).toEqual([{ quote: false, text: 'a > b\nc' }]);
   });
 });
 
