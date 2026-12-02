@@ -197,11 +197,30 @@ async def connect_integration(request: Request) -> JSONResponse:
         _rebuild_agent()
         return JSONResponse(integrations.describe(record.id, integration))
 
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+
+    try:
+        if integration.requires_oauth_client:
+            provided = integrations.parse_oauth_client_payload(body)
+            if provided is not None:
+                await asyncio.to_thread(
+                    integrations.save_oauth_client, record.id, integration, provided
+                )
+        credentials = await asyncio.to_thread(
+            integrations.resolve_oauth_credentials, record.id, integration
+        )
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+
     sign_in = await start_sign_in(
         integrations.namespace(record.id, integration),
         integration.url,
         scopes=list(integration.scopes) or None,
         on_success=_rebuild_agent,
+        **credentials,
     )
     if sign_in.state == "failed":
         return JSONResponse(
@@ -221,6 +240,10 @@ async def disconnect_integration(request: Request) -> JSONResponse:
     if error is not None:
         return error
     integrations.forget_error(record.id, integration)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
     if integration.auth == "token":
         await asyncio.to_thread(
             get_secret_manager().delete,
@@ -229,6 +252,10 @@ async def disconnect_integration(request: Request) -> JSONResponse:
     else:
         # Runs on the event loop: it cancels a sign-in task still waiting.
         sign_out(integrations.namespace(record.id, integration))
+        if isinstance(body, dict) and body.get("clearClient") is True:
+            await asyncio.to_thread(
+                integrations.clear_oauth_client, record.id, integration
+            )
     _rebuild_agent()
     return JSONResponse(integrations.describe(record.id, integration))
 

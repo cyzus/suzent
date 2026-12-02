@@ -61,6 +61,45 @@ describe('plugin service sign-in', () => {
     expect(html).not.toContain('settings.plugins.connect<');
     expect(html).toContain('settings.plugins.disconnect');
   });
+
+  it('asks for BYOC OAuth client credentials when unconfigured', () => {
+    const html = render({
+      ...base,
+      name: 'Google Calendar',
+      auth: 'oauth',
+      connected: false,
+      requiresOAuthClient: true,
+      oauthClientConfigured: false,
+      oauthClientSource: null,
+      oauthHelpUrl:
+        'https://developers.google.com/workspace/calendar/api/guides/configure-mcp-server',
+    });
+    expect(html).toContain('settings.plugins.oauthSetupStep1');
+    expect(html).toContain('settings.plugins.oauthSetupStep2');
+    expect(html).toContain('settings.plugins.oauthSetupStep3');
+    expect(html).toContain('settings.plugins.oauthClientIdPlaceholder');
+    expect(html).toContain('settings.plugins.oauthClientSecretPlaceholder');
+    expect(html).toContain('settings.plugins.importOAuthJson');
+    expect(html).toContain('settings.plugins.oauthSetupGuide');
+  });
+
+  it('shows 1-click sign-in and credential management once BYOC credentials exist', () => {
+    const html = render({
+      ...base,
+      name: 'Google Calendar',
+      auth: 'oauth',
+      connected: false,
+      requiresOAuthClient: true,
+      oauthClientConfigured: true,
+      oauthClientSource: 'stored',
+      oauthHelpUrl:
+        'https://developers.google.com/workspace/calendar/api/guides/configure-mcp-server',
+    });
+    expect(html).toContain('settings.plugins.connect');
+    expect(html).toContain('settings.plugins.changeCredentials');
+    expect(html).toContain('settings.plugins.clearCredentials');
+    expect(html).not.toContain('settings.plugins.oauthClientIdPlaceholder');
+  });
 });
 
 const binary: PluginBinary = {
