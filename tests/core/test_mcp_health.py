@@ -13,10 +13,12 @@ def _clean_state():
     mcp_health._errors.clear()
     mcp_health._warming.clear()
     mcp_health._tasks.clear()
+    mcp_health._known_tools.clear()
     yield
     mcp_health._errors.clear()
     mcp_health._warming.clear()
     mcp_health._tasks.clear()
+    mcp_health._known_tools.clear()
 
 
 class _Broken(FunctionToolset):
@@ -53,6 +55,24 @@ async def test_a_broken_server_does_not_fail_the_run():
 
     assert isinstance(result.output, str)
     assert "Failed to initialize" in mcp_health.status()["broken"]["error"]
+
+
+async def test_a_run_remembers_the_tools_a_server_offered():
+    wrapper = mcp_health.tolerant_server(_working_toolset(), "pinger", stdio=False)
+    agent = Agent(TestModel(), toolsets=[wrapper.prefixed("pinger")])
+
+    await agent.run("hi")
+
+    assert [t["name"] for t in mcp_health.known_tools("pinger")] == ["ping"]
+
+
+async def test_a_server_that_never_connected_has_no_known_tools():
+    broken = mcp_health.tolerant_server(_Broken(), "broken", stdio=True)
+
+    async with broken:
+        await broken.get_tools(None)
+
+    assert mcp_health.known_tools("broken") is None
 
 
 async def test_a_server_that_never_answers_times_out():

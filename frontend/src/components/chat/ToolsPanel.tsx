@@ -7,6 +7,8 @@ import {
   fetchPlugins,
   setMcpServerEnabled,
   setPluginIntegrationEnabled,
+  testMcpServer,
+  type McpToolInfo,
 } from '../../lib/api';
 import { CapabilityToolPicker } from '../tools/CapabilityToolPicker';
 import { useI18n } from '../../i18n';
@@ -19,6 +21,8 @@ type ConnectedService = {
   name: string;
   icon?: string | null;
   enabled: boolean;
+  /** Null until the agent has connected to it once. */
+  tools: McpToolInfo[] | null;
 };
 
 type MCPServer = {
@@ -28,7 +32,12 @@ type MCPServer = {
   command?: string;
   args?: string[];
   enabled: boolean;
+  /** Undefined until the server has been reached once. */
+  tools?: McpToolInfo[];
 };
+
+/** A connection to the server made only to list its tools. */
+type ToolListing = { loading: boolean; error?: string };
 
 export function ToolsPanel(): React.ReactElement | null {
   const { t } = useI18n();
@@ -37,8 +46,12 @@ export function ToolsPanel(): React.ReactElement | null {
   const [servers, setServers] = useState<MCPServer[]>([]);
   const [mcpLoading, setMcpLoading] = useState(false);
   const [services, setServices] = useState<ConnectedService[]>([]);
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  const [listings, setListings] = useState<Record<string, ToolListing>>({});
 
-  useEffect(() => {
+  // Also called when a service is expanded: its tools are only known once the
+  // agent has connected to it, which may have happened since the last listing.
+  const loadServices = useCallback((): void => {
     fetchPlugins()
       .then((plugins) =>
         setServices(
@@ -54,12 +67,17 @@ export function ToolsPanel(): React.ReactElement | null {
                   name: integration.name,
                   icon: plugin.icon,
                   enabled: integration.enabled !== false,
+                  tools: integration.tools ?? null,
                 }))
             )
         )
       )
       .catch(() => {});
-  }, [backendConfig]);
+  }, []);
+
+  useEffect(() => {
+    loadServices();
+  }, [backendConfig, loadServices]);
 
   useEffect(() => {
     fetchMcpServers()
@@ -67,11 +85,13 @@ export function ToolsPanel(): React.ReactElement | null {
         const urls = data.urls || {};
         const stdio = data.stdio || {};
         const enabled = data.enabled || {};
+        const tools = data.tools || {};
         const urlServers: MCPServer[] = Object.entries(urls).map(([name, url]) => ({
           type: 'url',
           name,
           url: String(url),
           enabled: !!enabled[name],
+          tools: tools[name],
         }));
         const stdioServers: MCPServer[] = Object.entries(stdio).map(
           ([name, params]: [string, any]) => ({
@@ -80,12 +100,50 @@ export function ToolsPanel(): React.ReactElement | null {
             command: params.command,
             args: params.args,
             enabled: !!enabled[name],
+            tools: tools[name],
           })
         );
         setServers([...urlServers, ...stdioServers]);
       })
       .catch(() => {});
   }, [backendConfig]);
+
+  const toggleExpanded = useCallback((key: string) => {
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }, []);
+
+  // A server the agent has not reached yet has no remembered tools; connect once to list them.
+  const expandMcp = (server: MCPServer): void => {
+    const key = `mcp:${server.name}`;
+    toggleExpanded(key);
+    if (expanded.has(key) || server.tools !== undefined || listings[server.name]?.loading) return;
+    setListings((prev) => ({ ...prev, [server.name]: { loading: true } }));
+    testMcpServer(server.name)
+      .then((probe) => {
+        if (probe.ok) {
+          setServers((prev) =>
+            prev.map((s) => (s.name === server.name ? { ...s, tools: probe.tools ?? [] } : s))
+          );
+          setListings((prev) => ({ ...prev, [server.name]: { loading: false } }));
+        } else {
+          setListings((prev) => ({
+            ...prev,
+            [server.name]: { loading: false, error: probe.error ?? '' },
+          }));
+        }
+      })
+      .catch((error: unknown) =>
+        setListings((prev) => ({
+          ...prev,
+          [server.name]: { loading: false, error: String(error) },
+        }))
+      );
+  };
 
   const update = useCallback(
     (patch: Partial<typeof config>) => {
@@ -185,17 +243,35 @@ export function ToolsPanel(): React.ReactElement | null {
               </span>
             </div>
             <div className="flex flex-col gap-1 px-1.5 pb-3">
-              {services.map((service) => (
-                <ToggleRow
-                  key={service.key}
-                  label={service.name}
-                  on={serviceOn(service)}
-                  disabled={mcpLoading}
-                  onClick={() => !mcpLoading && toggleService(service)}
-                  icon={service.icon}
-                  badge={t('toolsPanel.serviceBadge')}
-                />
-              ))}
+              {services.map((service) => {
+                const key = `svc:${service.key}`;
+                return (
+                  <div key={service.key} className="flex flex-col">
+                    <ToggleRow
+                      label={service.name}
+                      on={serviceOn(service)}
+                      disabled={mcpLoading}
+                      onClick={() => !mcpLoading && toggleService(service)}
+                      icon={service.icon}
+                      badge={t('toolsPanel.serviceBadge')}
+                      count={service.tools?.length}
+                      expanded={expanded.has(key)}
+                      onExpand={() => {
+                        if (!expanded.has(key)) loadServices();
+                        toggleExpanded(key);
+                      }}
+                    />
+                    {expanded.has(key) && (
+                      <ToolList
+                        tools={service.tools ?? undefined}
+                        emptyText={t(
+                          service.tools ? 'toolsPanel.toolsNone' : 'toolsPanel.toolsUnknown'
+                        )}
+                      />
+                    )}
+                  </div>
+                );
+              })}
             </div>
           </>
         )}
@@ -209,16 +285,36 @@ export function ToolsPanel(): React.ReactElement | null {
               </span>
             </div>
             <div className="flex flex-col gap-1 px-1.5 pb-3">
-              {servers.map((server) => (
-                <ToggleRow
-                  key={server.name}
-                  label={server.name}
-                  on={server.enabled}
-                  disabled={mcpLoading}
-                  onClick={() => !mcpLoading && toggleMcp(server.name)}
-                  badge="MCP"
-                />
-              ))}
+              {servers.map((server) => {
+                const key = `mcp:${server.name}`;
+                const listing = listings[server.name];
+                return (
+                  <div key={server.name} className="flex flex-col">
+                    <ToggleRow
+                      label={server.name}
+                      on={server.enabled}
+                      disabled={mcpLoading}
+                      onClick={() => !mcpLoading && toggleMcp(server.name)}
+                      badge="MCP"
+                      count={server.tools?.length}
+                      expanded={expanded.has(key)}
+                      onExpand={() => expandMcp(server)}
+                    />
+                    {expanded.has(key) && (
+                      <ToolList
+                        tools={server.tools}
+                        emptyText={
+                          listing?.loading
+                            ? t('toolsPanel.toolsLoading')
+                            : listing?.error !== undefined
+                              ? t('toolsPanel.toolsFailed', { error: listing.error })
+                              : t('toolsPanel.toolsNone')
+                        }
+                      />
+                    )}
+                  </div>
+                );
+              })}
             </div>
           </>
         )}
@@ -234,6 +330,9 @@ function ToggleRow({
   badge,
   icon,
   disabled,
+  count,
+  expanded,
+  onExpand,
 }: {
   label: string;
   on: boolean;
@@ -241,48 +340,116 @@ function ToggleRow({
   badge: string;
   icon?: string | null;
   disabled?: boolean;
+  /** How many tools it offers, once known. */
+  count?: number;
+  expanded: boolean;
+  onExpand: () => void;
 }): React.ReactElement {
+  const { t } = useI18n();
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      aria-pressed={on}
-      className={`flex items-center gap-2.5 px-2.5 py-1.5 border-2 text-[10px] font-bold uppercase transition-all w-full text-left disabled:opacity-50 ${
+    <div
+      className={`flex w-full border-2 border-brutal-black text-[10px] font-bold uppercase transition-all ${
         on
-          ? 'bg-brutal-green text-brutal-black border-brutal-black'
-          : 'border-brutal-black text-brutal-black dark:text-white bg-white dark:bg-zinc-800 hover:bg-neutral-100 dark:hover:bg-zinc-700'
+          ? 'bg-brutal-green text-brutal-black'
+          : 'text-brutal-black dark:text-white bg-white dark:bg-zinc-800'
       }`}
     >
-      <div
-        className={`w-3.5 h-3.5 border-2 border-brutal-black flex-shrink-0 flex items-center justify-center ${on ? 'bg-brutal-black' : 'bg-white dark:bg-zinc-900'}`}
+      <button
+        type="button"
+        onClick={onClick}
+        disabled={disabled}
+        aria-pressed={on}
+        className={`flex min-w-0 flex-1 items-center gap-2.5 px-2.5 py-1.5 text-left disabled:opacity-50 ${
+          on ? '' : 'hover:bg-neutral-100 dark:hover:bg-zinc-700'
+        }`}
       >
-        {on && (
-          <svg
-            className="w-2.5 h-2.5 text-white"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-            strokeWidth={4}
-          >
-            <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-          </svg>
+        <div
+          className={`w-3.5 h-3.5 border-2 border-brutal-black flex-shrink-0 flex items-center justify-center ${on ? 'bg-brutal-black' : 'bg-white dark:bg-zinc-900'}`}
+        >
+          {on && (
+            <svg
+              className="w-2.5 h-2.5 text-white"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+              strokeWidth={4}
+            >
+              <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+            </svg>
+          )}
+        </div>
+        {icon && (
+          <img
+            src={icon}
+            alt=""
+            aria-hidden="true"
+            className="h-3.5 w-3.5 flex-shrink-0 rounded-sm bg-white object-contain"
+          />
         )}
-      </div>
-      {icon && (
-        <img
-          src={icon}
-          alt=""
-          aria-hidden="true"
-          className="h-3.5 w-3.5 flex-shrink-0 rounded-sm bg-white object-contain"
-        />
-      )}
-      <span className="truncate flex-1">{label}</span>
-      <span
-        className={`text-[9px] px-1 py-0.5 border font-bold flex-shrink-0 ${on ? 'border-brutal-black bg-white text-brutal-black' : 'border-neutral-400 bg-neutral-100 dark:bg-zinc-700 dark:border-neutral-600 text-neutral-500 dark:text-neutral-400'}`}
+        <span className="truncate flex-1">{label}</span>
+        {count !== undefined && (
+          <span className="flex-shrink-0 font-mono text-[9px] opacity-60">{count}</span>
+        )}
+        <span
+          className={`text-[9px] px-1 py-0.5 border font-bold flex-shrink-0 ${on ? 'border-brutal-black bg-white text-brutal-black' : 'border-neutral-400 bg-neutral-100 dark:bg-zinc-700 dark:border-neutral-600 text-neutral-500 dark:text-neutral-400'}`}
+        >
+          {badge}
+        </span>
+      </button>
+      <button
+        type="button"
+        onClick={onExpand}
+        aria-expanded={expanded}
+        aria-label={t(expanded ? 'toolsPanel.hideTools' : 'toolsPanel.showTools', {
+          name: label,
+        })}
+        title={t(expanded ? 'toolsPanel.hideTools' : 'toolsPanel.showTools', { name: label })}
+        className="flex w-7 flex-shrink-0 items-center justify-center border-l-2 border-brutal-black hover:bg-black/10"
       >
-        {badge}
-      </span>
-    </button>
+        <svg
+          className={`h-3 w-3 transition-transform ${expanded ? 'rotate-180' : ''}`}
+          fill="none"
+          viewBox="0 0 24 24"
+          stroke="currentColor"
+          strokeWidth={3}
+          aria-hidden="true"
+        >
+          <path strokeLinecap="round" strokeLinejoin="round" d="M6 9l6 6 6-6" />
+        </svg>
+      </button>
+    </div>
+  );
+}
+
+/** The tools a server or service offers, read-only: they follow its switch. */
+function ToolList({
+  tools,
+  emptyText,
+}: {
+  tools?: McpToolInfo[];
+  emptyText: string;
+}): React.ReactElement {
+  if (!tools || tools.length === 0) {
+    return (
+      <p className="ml-3 border-l-2 border-brutal-black/20 px-2.5 py-1.5 text-[10px] font-medium leading-snug text-neutral-500 dark:border-neutral-700 dark:text-neutral-400">
+        {emptyText}
+      </p>
+    );
+  }
+  return (
+    <ul className="ml-3 flex flex-col border-l-2 border-brutal-black/20 dark:border-neutral-700">
+      {tools.map((tool) => (
+        <li key={tool.name} className="px-2.5 py-1" title={tool.description || undefined}>
+          <span className="block break-all font-mono text-[10px] font-bold text-brutal-black dark:text-white">
+            {tool.name}
+          </span>
+          {tool.description && (
+            <span className="mt-0.5 line-clamp-2 block text-[10px] font-medium leading-snug text-neutral-500 dark:text-neutral-400">
+              {tool.description}
+            </span>
+          )}
+        </li>
+      ))}
+    </ul>
   );
 }

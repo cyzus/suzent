@@ -33,6 +33,9 @@ _errors: dict[str, str] = {}
 _warming: set[str] = set()
 #: Keeps background warm-up tasks referenced until they finish.
 _tasks: dict[str, asyncio.Task[None]] = {}
+#: The tools each server or service last offered, by key, so the tools panel
+#: can list them without starting the server.
+_known_tools: dict[str, list[dict[str, str]]] = {}
 
 
 def describe_error(exc: BaseException) -> str:
@@ -57,6 +60,24 @@ def is_warming(name: str) -> bool:
 
 def forget(name: str) -> None:
     _errors.pop(name, None)
+
+
+def remember_tools(key: str, tools: Iterable[dict[str, str]]) -> None:
+    """Record the ``{"name", "description"}`` tools ``key`` offered last."""
+    _known_tools[key] = [
+        {"name": tool["name"], "description": tool.get("description", "")}
+        for tool in tools
+        if tool.get("name")
+    ]
+
+
+def known_tools(key: str) -> list[dict[str, str]] | None:
+    """The tools ``key`` offered when it last connected, or None if it never has."""
+    return _known_tools.get(key)
+
+
+def drop_tools(key: str) -> None:
+    _known_tools.pop(key, None)
 
 
 def tolerant(
@@ -137,10 +158,21 @@ def tolerant(
             if self._connected is False:
                 return {}
             try:
-                return await self.wrapped.get_tools(ctx)
+                tools = await self.wrapped.get_tools(ctx)
             except Exception as exc:
                 self._fail(describe_error(exc))
                 return {}
+            remember_tools(
+                key,
+                (
+                    {
+                        "name": name,
+                        "description": (tool.tool_def.description or "").strip(),
+                    }
+                    for name, tool in tools.items()
+                ),
+            )
+            return tools
 
         async def get_instructions(self, ctx):
             if self._connected is False:
@@ -196,6 +228,7 @@ async def _warm(name: str, entry: dict[str, Any]) -> None:
         result = await probe_mcp_server(entry, timeout=600.0)
         if result.get("ok"):
             _errors.pop(name, None)
+            remember_tools(name, result.get("tools") or [])
             logger.info("MCP server {} is ready", name)
         else:
             _errors[name] = result.get("error") or "Connection failed"
