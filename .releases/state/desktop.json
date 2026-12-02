@@ -365,6 +365,7 @@
     ".releases/changes/restore-pydub.json",
     ".releases/changes/restructure-user-docs.json",
     ".releases/changes/resume-keeps-approved-card.json",
+    ".releases/changes/resume-runs-after-restart.json",
     ".releases/changes/resume-without-empty-prompt.json",
     ".releases/changes/retry-dispatched-agent-tasks.json",
     ".releases/changes/retry-failed-model-requests.json",

@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Quotes now wait as a card above the message box and show as a quote block once sent, and file references show as a named chip with a file or folder icon.
 - Quoting a reply that contains math keeps each formula intact and shows it typeset in the quote, instead of a jumble of symbols.
 - Long recalled memories, background command output and Mailbox events no longer get cut off without notice when they are handed to the agent.
+- A task interrupted by quitting, an update or a crash now continues the next time Suzent starts, and the agent can restart Suzent to load changes to its own code and keep working in the same turn (with your approval).
 - The Tools panel now lists the tools inside each MCP server and connected service, and picks up new tools after the backend restarts without a reload.
 - Stop bare GFM autolinks before trailing CJK punctuation or directly attached CJK prose so links like URLs followed by Chinese parentheses stay clickable and clean.
 - Windows can now save large sign-in tokens for connected services such as Google Calendar.
