@@ -2380,6 +2380,7 @@ export const zhCN = {
     acpNotInstalled: '未安装',
     acpInstallHint: '未安装 — 请在“设置 › 外部智能体”中添加',
     removeFile: '移除文件',
+    removeQuote: '移除引用',
     placeholderReady: '我能如何帮助你？',
     placeholderWake: '输入，或说“{phrase}”',
     suggestionAcceptKey: 'Tab',

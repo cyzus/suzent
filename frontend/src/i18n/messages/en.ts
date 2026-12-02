@@ -2468,6 +2468,7 @@ export const en = {
     acpNotInstalled: 'Not installed',
     acpInstallHint: 'Not installed — add it in Settings › External Agents',
     removeFile: 'Remove file',
+    removeQuote: 'Remove quote',
     placeholderReady: 'How can I help you today?',
     placeholderWake: 'Type, or say “{phrase}”',
     suggestionAcceptKey: 'Tab',
