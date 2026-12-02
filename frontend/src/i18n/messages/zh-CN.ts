@@ -2456,6 +2456,8 @@ export const zhCN = {
     queuedCount: '{count} 条排队中 · 本轮结束后发送',
     removeQueued: '取消这条消息',
     cancelAllQueued: '全部取消',
+    reorderQueued: '调整第 {position} 条（共 {count} 条）的顺序',
+    reorderQueuedHint: '拖动调整顺序，或用方向键上下移动',
     steerQueued: '立即重定向',
     steerQueuedHint: '立即发送并重定向助手',
     mentionCategory_all: '全部',

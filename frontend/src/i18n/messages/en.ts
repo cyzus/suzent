@@ -2545,6 +2545,8 @@ export const en = {
     queuedCount: '{count} queued · sent when this turn ends',
     removeQueued: 'Cancel this message',
     cancelAllQueued: 'Cancel all',
+    reorderQueued: 'Reorder message {position} of {count}',
+    reorderQueuedHint: 'Drag to reorder, or use the arrow keys',
     steerQueued: 'Steer',
     steerQueuedHint: 'Send now and redirect the agent',
     mentionCategory_all: 'All',
