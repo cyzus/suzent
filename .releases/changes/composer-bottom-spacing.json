@@ -1,0 +1,6 @@
+{
+  "products": {
+    "desktop": "patch"
+  },
+  "summary": "Increase bottom spacing under the desktop chat composer so the bordered input box and shadow float cleanly above the window edge."
+}
