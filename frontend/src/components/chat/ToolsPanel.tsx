@@ -49,7 +49,9 @@ export function ToolsPanel(): React.ReactElement | null {
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const [listings, setListings] = useState<Record<string, ToolListing>>({});
 
-  useEffect(() => {
+  // Also called when a service is expanded: its tools are only known once the
+  // agent has connected to it, which may have happened since the last listing.
+  const loadServices = useCallback((): void => {
     fetchPlugins()
       .then((plugins) =>
         setServices(
@@ -71,7 +73,11 @@ export function ToolsPanel(): React.ReactElement | null {
         )
       )
       .catch(() => {});
-  }, [backendConfig]);
+  }, []);
+
+  useEffect(() => {
+    loadServices();
+  }, [backendConfig, loadServices]);
 
   useEffect(() => {
     fetchMcpServers()
@@ -250,7 +256,10 @@ export function ToolsPanel(): React.ReactElement | null {
                       badge={t('toolsPanel.serviceBadge')}
                       count={service.tools?.length}
                       expanded={expanded.has(key)}
-                      onExpand={() => toggleExpanded(key)}
+                      onExpand={() => {
+                        if (!expanded.has(key)) loadServices();
+                        toggleExpanded(key);
+                      }}
                     />
                     {expanded.has(key) && (
                       <ToolList
