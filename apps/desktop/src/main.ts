@@ -407,7 +407,7 @@ async function openDialogFor(options: Record<string, unknown>): Promise<string |
 
 function safeExternal(url: string): boolean {
   try {
-    return ['http:', 'https:', 'mailto:', 'file:'].includes(new URL(url).protocol);
+    return ['http:', 'https:', 'mailto:', 'file:', 'obsidian:'].includes(new URL(url).protocol);
   } catch {
     return false;
   }

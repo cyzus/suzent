@@ -9,8 +9,9 @@ not mark read-only go through the user's tool approvals, like any MCP server.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+import json
 from collections.abc import Mapping
+from dataclasses import dataclass, field
 from typing import Any, Callable, Literal
 
 from suzent.logger import get_logger
@@ -21,6 +22,8 @@ AuthKind = Literal["oauth", "token"]
 
 #: Secret store prefix for tokens the user pastes in (``auth="token"``).
 TOKEN_KEY_PREFIX = "SUZENT_MCP_TOKEN::"
+#: Secret store prefix for user-supplied OAuth client credentials (BYOC).
+OAUTH_CLIENT_KEY_PREFIX = "SUZENT_MCP_OAUTH_CLIENT::"
 
 
 @dataclass(frozen=True)
@@ -41,6 +44,14 @@ class Integration:
     scopes: tuple[str, ...] = ()
     #: For ``auth="token"``: where the user creates one, shown next to the field.
     token_help_url: str | None = None
+    #: For ``auth="oauth"``: whether the user must supply their own OAuth client
+    #: credentials (Client ID + Client Secret or Desktop JSON) instead of DCR.
+    requires_oauth_client: bool = False
+    #: For ``requires_oauth_client=True``: setup guide link shown next to fields.
+    oauth_help_url: str | None = None
+    oauth_credentials: Callable[[], dict[str, str]] | None = field(
+        default=None, repr=False
+    )
 
 
 #: Why each connected integration last failed to connect, by namespace.
@@ -70,6 +81,147 @@ def token_key(plugin_id: str, integration: Integration) -> str:
     return f"{TOKEN_KEY_PREFIX}{namespace(plugin_id, integration)}"
 
 
+def oauth_client_key(plugin_id: str, integration: Integration) -> str:
+    return f"{OAUTH_CLIENT_KEY_PREFIX}{namespace(plugin_id, integration)}"
+
+
+def parse_oauth_client_payload(body: Mapping[str, Any] | None) -> dict[str, str] | None:
+    """Extract user-supplied OAuth client credentials from a connect request body.
+
+    Accepts either ``clientJson`` (Google Desktop OAuth JSON or a flat
+    ``client_id`` / ``client_secret`` object) or explicit ``clientId`` +
+    ``clientSecret`` fields. Returns ``None`` when no client fields were sent.
+    """
+    if not isinstance(body, Mapping):
+        return None
+    raw_json = body.get("clientJson")
+    if raw_json is not None and str(raw_json).strip():
+        try:
+            parsed = json.loads(str(raw_json))
+        except ValueError:
+            raise ValueError(
+                "Unable to parse the OAuth client JSON. Download a Desktop app credential JSON."
+            ) from None
+        if not isinstance(parsed, dict):
+            raise ValueError(
+                "Invalid OAuth client JSON. Download a Desktop app credential JSON."
+            )
+        if "installed" in parsed:
+            node = parsed["installed"]
+        elif "web" in parsed:
+            raise ValueError(
+                "Use a Desktop app OAuth credential JSON (not a Web application credential)."
+            )
+        else:
+            node = parsed
+        if not isinstance(node, dict):
+            raise ValueError(
+                "Invalid OAuth client JSON. Download a Desktop app credential JSON."
+            )
+        client_id = str(node.get("client_id") or "").strip()
+        client_secret = str(node.get("client_secret") or "").strip()
+        if not client_id or not client_secret:
+            raise ValueError(
+                "The OAuth client JSON must contain both client_id and client_secret."
+            )
+        return {"client_id": client_id, "client_secret": client_secret}
+
+    has_id = "clientId" in body or "client_id" in body
+    has_secret = "clientSecret" in body or "client_secret" in body
+    if not has_id and not has_secret:
+        return None
+    client_id = str(body.get("clientId") or body.get("client_id") or "").strip()
+    client_secret = str(
+        body.get("clientSecret") or body.get("client_secret") or ""
+    ).strip()
+    if not client_id and not client_secret:
+        return None
+    if not client_id or not client_secret:
+        raise ValueError("Enter both Client ID and Client Secret.")
+    return {"client_id": client_id, "client_secret": client_secret}
+
+
+def load_stored_oauth_client(
+    plugin_id: str, integration: Integration
+) -> dict[str, str] | None:
+    from suzent.core.secrets import get_secret_manager
+
+    raw = get_secret_manager().get_backend_only(
+        oauth_client_key(plugin_id, integration)
+    )
+    if not raw:
+        return None
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        logger.warning(
+            "Stored OAuth client credentials for {}/{} are unreadable",
+            plugin_id,
+            integration.id,
+        )
+        return None
+    if not isinstance(data, dict):
+        return None
+    client_id = str(data.get("client_id") or "").strip()
+    client_secret = str(data.get("client_secret") or "").strip()
+    if not client_id or not client_secret:
+        return None
+    return {"client_id": client_id, "client_secret": client_secret}
+
+
+def save_oauth_client(
+    plugin_id: str, integration: Integration, credentials: Mapping[str, str]
+) -> None:
+    from suzent.core.secrets import get_secret_manager
+
+    payload = json.dumps(
+        {
+            "client_id": credentials["client_id"],
+            "client_secret": credentials["client_secret"],
+        }
+    )
+    get_secret_manager().set_backend_only(
+        oauth_client_key(plugin_id, integration), payload
+    )
+
+
+def clear_oauth_client(plugin_id: str, integration: Integration) -> None:
+    from suzent.core.secrets import get_secret_manager
+
+    get_secret_manager().delete(oauth_client_key(plugin_id, integration))
+
+
+def resolve_oauth_credentials(
+    plugin_id: str, integration: Integration
+) -> dict[str, str]:
+    """Return OAuth client credentials from keychain storage, or plugin fallback."""
+    stored = load_stored_oauth_client(plugin_id, integration)
+    if stored is not None:
+        return stored
+    if integration.oauth_credentials is not None:
+        return integration.oauth_credentials()
+    if integration.requires_oauth_client:
+        raise ValueError(
+            "Add your OAuth Client ID and Client Secret (or import the Desktop app JSON) before signing in."
+        )
+    return {}
+
+
+def oauth_client_status(
+    plugin_id: str, integration: Integration
+) -> tuple[bool, Literal["stored", "env"] | None]:
+    if load_stored_oauth_client(plugin_id, integration) is not None:
+        return True, "stored"
+    if integration.oauth_credentials is not None:
+        try:
+            creds = integration.oauth_credentials()
+            if creds and creds.get("client_id"):
+                return True, "env"
+        except ValueError:
+            return False, None
+    return False, None
+
+
 def is_connected(plugin_id: str, integration: Integration) -> bool:
     from suzent.core.secrets import get_secret_manager
 
@@ -97,6 +249,7 @@ def build_toolset(plugin_id: str, integration: Integration) -> Any | None:
             namespace(plugin_id, integration),
             integration.url,
             scopes=list(integration.scopes) or None,
+            **resolve_oauth_credentials(plugin_id, integration),
         )
     return _tolerant(integration.build(credential), namespace(plugin_id, integration))
 
@@ -161,7 +314,17 @@ def describe(plugin_id: str, integration: Integration) -> dict[str, Any]:
     }
     if data["connected"] and (error := last_error(plugin_id, integration)):
         data["error"] = error
+    if data["connected"]:
+        from suzent.core.mcp_health import known_tools
+
+        data["tools"] = known_tools(namespace(plugin_id, integration))
     if integration.auth == "oauth":
+        if integration.requires_oauth_client:
+            configured, source = oauth_client_status(plugin_id, integration)
+            data["requiresOAuthClient"] = True
+            data["oauthClientConfigured"] = configured
+            data["oauthClientSource"] = source
+            data["oauthHelpUrl"] = integration.oauth_help_url
         status = sign_in_status(namespace(plugin_id, integration))
         if status is not None and status.state in ("waiting", "failed"):
             data["signIn"] = {"state": status.state, "error": status.error}

@@ -81,7 +81,7 @@ async def test_swept_survives_a_restart(store):
     await first._check_and_update_impl(store, _FakeStore(), _FakeEmbeddings(), "u")
 
     payload = json.loads(
-        (store.base_dir / CoreMemoryFileIndexer.INDEX_STATE_FILENAME).read_text(
+        (store.local_state_dir / CoreMemoryFileIndexer.INDEX_STATE_FILENAME).read_text(
             encoding="utf-8"
         )
     )

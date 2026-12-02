@@ -26,7 +26,7 @@ import {
   mergeLiveToolContinuation,
   reconcileToolCallMessages,
 } from '../lib/toolCallReconciliation';
-import type { Message, FileAttachment, ImageAttachment } from '../types/api';
+import type { Message, FileAttachment, ImageAttachment, ThinkingEffort } from '../types/api';
 import { conversationTimeLabel, type ContentBlock } from '../lib/chatUtils';
 import { requestStopTurn } from '../lib/stopStream';
 import { buildMessageRenderPlan, buildTurnWorkedSeconds } from '../lib/messageRenderPlan';
@@ -99,6 +99,13 @@ import { OpenFileContext } from './chat/openFileContext';
 import { OpenChatContext } from './chat/openChatContext';
 import { ChatPeekPanel } from './chat/ChatPeekPanel';
 import { ChatPeekPopup, type PeekPopupContent } from './chat/ChatPeekPopup';
+import { SelectionQuoteButton } from './chat/SelectionQuoteButton';
+import {
+  CHAT_WINDOW_ATTR,
+  hasFileReference,
+  readFileReference,
+  requestComposerInsert,
+} from '../lib/composerInsert';
 import {
   markOpenedFromRegent,
   openBesideRegent,
@@ -2330,9 +2337,14 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   }, [_isCronChat, cronJobId]);
 
   const handleInputModelChange = useCallback(
-    (model: string) => {
+    (model: string, nextThinking?: ThinkingEffort) => {
       const previousModel = safeConfig.model;
-      setConfig((prev) => ({ ...prev, model }));
+      const previousThinking = safeConfig.thinking;
+      setConfig((prev) => ({
+        ...prev,
+        model,
+        ...(nextThinking !== undefined ? { thinking: nextThinking } : {}),
+      }));
 
       if (!_isCronChat || !Number.isFinite(cronJobId)) return;
 
@@ -2340,11 +2352,15 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
       void updateCronJob(cronJobId!, { model_override: model }).catch((error) => {
         console.error('Failed to update cron model override:', error);
         setCronModelSelection({ jobId: cronJobId!, model: previousModel });
-        setConfig((prev) => ({ ...prev, model: previousModel }));
+        setConfig((prev) => ({
+          ...prev,
+          model: previousModel,
+          ...(nextThinking !== undefined ? { thinking: previousThinking } : {}),
+        }));
         notify(t('chatInput.modelUpdateError'));
       });
     },
-    [_isCronChat, cronJobId, safeConfig.model, setConfig, notify, t]
+    [_isCronChat, cronJobId, safeConfig.model, safeConfig.thinking, setConfig, notify, t]
   );
 
   // Unified canvas action dispatcher — used by both the canvas sidebar panel and inline surfaces.
@@ -3972,11 +3988,31 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
         <OpenChatContext.Provider value={handleOpenChat}>
           <div
             ref={attachRow}
+            {...{ [CHAT_WINDOW_ATTR]: embedded ? 'embedded' : 'main' }}
             className="flex flex-row flex-1 h-full min-h-0 overflow-x-hidden bg-neutral-50 dark:bg-zinc-900 relative"
             onDragEnter={handleDragEnter}
             onDragLeave={handleDragLeave}
-            onDragOver={handleDragOver}
-            onDrop={handleDrop}
+            onDragOver={(event) => {
+              handleDragOver(event);
+              if (hasFileReference(event.dataTransfer)) event.dataTransfer.dropEffect = 'copy';
+            }}
+            onDrop={(event) => {
+              const reference = readFileReference(event.dataTransfer);
+              if (reference && (event.target as Element).closest?.('[data-file-tree]')) {
+                event.preventDefault();
+                return;
+              }
+              if (!reference) {
+                handleDrop(event);
+                return;
+              }
+              event.preventDefault();
+              event.stopPropagation();
+              requestComposerInsert(
+                { kind: 'file', ...reference, point: { x: event.clientX, y: event.clientY } },
+                event.target
+              );
+            }}
           >
             {isDragging && <DragOverlay />}
             <BrutalDialog
@@ -4042,6 +4078,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                 >
                   <div
                     ref={attachScrollContainer}
+                    data-quote-scope=""
                     className={
                       safeMessages.length === 0
                         ? 'h-full overflow-y-auto overflow-x-hidden p-3 md:p-6 pb-2 scrollbar-thin bg-neutral-50 dark:bg-zinc-900'
@@ -4136,6 +4173,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                       onJumpToMessage={jumpToMinimapMessage}
                     />
                   )}
+                  <SelectionQuoteButton containerRef={scrollContainerRef} />
                 </div>
 
                 {childTaskId && (
@@ -4169,7 +4207,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                   ? isSubAgentTerminal(childTask?.status)
                   : safeMessages.length > 0 || showTransientAssistant) && (
                   <div
-                    className={`px-2 pt-2 pb-1 flex flex-col gap-2 bg-neutral-50 dark:bg-zinc-900 relative z-10 shrink-0 ${showConnectionOverlay ? 'invisible' : ''}`}
+                    className={`px-2 pt-2 pb-6 flex flex-col gap-2 bg-neutral-50 dark:bg-zinc-900 relative z-10 shrink-0 ${showConnectionOverlay ? 'invisible' : ''}`}
                   >
                     <div className="chat-transcript-column mx-auto flex flex-col gap-2">
                       {hasPendingTransientApprovals && (

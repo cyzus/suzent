@@ -1,0 +1,1 @@
+{"products": {"desktop": "patch"}, "summary": "Error tracebacks in the logs no longer include variable values, which could expose tokens such as a Telegram bot token."}

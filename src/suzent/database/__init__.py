@@ -81,8 +81,12 @@ def generate_chat_title(first_message: str, max_length: int = 50) -> str:
     if not first_message.strip():
         return "New Chat"
 
-    title = first_message.strip()
-    title = " ".join(title.split())
+    # A message that opens with a quote is named after what the user wrote under it.
+    lines = first_message.strip().splitlines()
+    own_words = [line for line in lines if not line.lstrip().startswith(">")]
+    if not "".join(own_words).strip():
+        own_words = [line.lstrip().lstrip(">") for line in lines]
+    title = " ".join(" ".join(own_words).split())
 
     if len(title) > max_length:
         title = title[: max_length - 3] + "..."

@@ -13,7 +13,7 @@ import asyncio
 import re
 import time
 from datetime import datetime, timezone
-from typing import Any, List, Optional
+from typing import Any, Awaitable, List, Optional
 
 from suzent.config import CONFIG
 from suzent.core.base_brain import BaseBrain, get_active
@@ -438,6 +438,11 @@ class DreamRunner(BaseBrain):
     async def _run_dream(
         self, mgr, watermark: Optional[str], pending: List[str]
     ) -> dict:
+        return await self._in_history(self._run_dream_once(mgr, watermark, pending))
+
+    async def _run_dream_once(
+        self, mgr, watermark: Optional[str], pending: List[str]
+    ) -> dict:
         if self._lock.locked():
             return {"ran": False, "reason": "already running"}
         async with self._lock:
@@ -581,6 +586,24 @@ class DreamRunner(BaseBrain):
             self._record_result(result)
             self._schedule_reindex(mgr)
             return result
+
+    async def _in_history(self, run: Awaitable[dict]) -> dict:
+        """Run a tidy-up as one commit in the vault's history.
+
+        What changed before it, outside Suzent, is committed first, so the
+        tidy-up's commit holds only its own work, including a run that stopped
+        half way.
+        """
+        from suzent.memory.vault_history import get_history, tidy_up_message
+
+        history = None if self._lock.locked() else get_history()
+        if history:
+            await history.record_outside_changes()
+        result = await run
+        if history and result.get("ran"):
+            message, trailers = tidy_up_message(result)
+            await history.commit(message, trailers=trailers)
+        return result
 
     def _record_result(self, result: dict[str, Any]) -> None:
         self._last_result = result
@@ -803,6 +826,9 @@ class DreamRunner(BaseBrain):
 
     async def _run_lint(self, mgr) -> dict:
         """Run the editorial lint pass. Records a log entry on a clean run (no watermark)."""
+        return await self._in_history(self._run_lint_once(mgr))
+
+    async def _run_lint_once(self, mgr) -> dict:
         if self._lock.locked():
             return {"ran": False, "reason": "already running"}
         async with self._lock:

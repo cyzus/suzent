@@ -156,3 +156,22 @@ def test_an_old_device_marker_file_becomes_its_folder(tmp_path, monkeypatch):
     sync_conflicts.register_device(tmp_path / "vault")
 
     assert marker.is_dir()
+
+
+def test_diagnostics_and_index_state_move_to_runtime(tmp_path):
+    old = tmp_path / "shared" / "memory"
+    (old / ".state").mkdir(parents=True)
+    (old / ".state" / "recall_log.jsonl").write_text('{"q": 1}\n', encoding="utf-8")
+    (old / ".index_state.json").write_text("{}", encoding="utf-8")
+    store = MarkdownMemoryStore(
+        base_dir=str(old),
+        notebook_dir=str(tmp_path / "vault"),
+        runtime_dir=str(tmp_path / "runtime"),
+    )
+
+    migrate_to_vault_layout(store)
+
+    runtime = tmp_path / "runtime"
+    assert (runtime / "recall_log.jsonl").read_text(encoding="utf-8") == '{"q": 1}\n'
+    assert (runtime / ".index_state.json").is_file()
+    assert not old.exists()

@@ -1,0 +1,1 @@
+{"products": {"desktop": "patch"}, "summary": "The Tools panel now lists the tools inside each MCP server and connected service, and picks up new tools after the backend restarts without a reload."}

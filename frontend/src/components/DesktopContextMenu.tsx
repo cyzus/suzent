@@ -3,6 +3,8 @@ import { ContextMenu } from './ContextMenu';
 import { itemBase, itemDefault } from './contextMenuStyles';
 import { useI18n } from '../i18n';
 import { isNativeLinkTarget, isNativeMediaTarget } from '../lib/contextMenuClaim';
+import { requestComposerInsert } from '../lib/composerInsert';
+import { quoteTextFromRange } from '../lib/quoteSelection';
 
 interface MenuState {
   x: number;
@@ -13,6 +15,7 @@ interface MenuState {
   range: Range | null;
   start: number | null;
   end: number | null;
+  quotable: boolean;
 }
 
 export function DesktopContextMenu({
@@ -36,6 +39,8 @@ export function DesktopContextMenu({
       const field =
         target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement ? target : null;
       const selection = window.getSelection();
+      const anchor = selection?.anchorNode;
+      const anchorElement = anchor instanceof Element ? anchor : (anchor?.parentElement ?? null);
       setError(false);
       setMenu({
         x: event.clientX,
@@ -48,6 +53,7 @@ export function DesktopContextMenu({
         range: selection?.rangeCount ? selection.getRangeAt(0).cloneRange() : null,
         start: field?.selectionStart ?? null,
         end: field?.selectionEnd ?? null,
+        quotable: !field && !!anchorElement?.closest('[data-quote-scope]'),
       });
     };
     document.addEventListener('contextmenu', open);
@@ -78,6 +84,12 @@ export function DesktopContextMenu({
         restore();
         if (!document.execCommand(action === 'cut' ? 'delete' : 'selectAll'))
           throw new Error(action);
+      } else if (action === 'quote') {
+        window.getSelection()?.removeAllRanges();
+        requestComposerInsert(
+          { kind: 'quote', text: menu.range ? quoteTextFromRange(menu.range) : menu.text },
+          menu.target
+        );
       } else if (action === 'settings') onSettings();
       else if (action === 'reload') window.location.reload();
       setMenu(null);
@@ -88,7 +100,9 @@ export function DesktopContextMenu({
   const actions = menu.editable
     ? ['cut', 'copy', 'paste', 'selectAll']
     : menu.text
-      ? ['copy', 'selectAll']
+      ? menu.quotable
+        ? ['quote', 'copy', 'selectAll']
+        : ['copy', 'selectAll']
       : ['settings', 'reload'];
   return (
     <ContextMenu anchor={menu} onClose={() => setMenu(null)} label={t('desktopMenu.label')}>

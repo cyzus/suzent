@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import sys
+from pathlib import Path
+
 import keyring
 import pytest
 from keyring.backend import KeyringBackend as _Base
@@ -137,3 +140,36 @@ def test_vault_write_keeps_another_process_change(fake: CountingKeyring) -> None
     theirs.set("B", "2")
     ours.set("C", "3")
     assert KeychainVaultBackend().list_keys() == ["A", "B", "C"]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="requires Windows DPAPI")
+def test_windows_oauth_record_refresh_and_signout(
+    fake: CountingKeyring, tmp_path: Path
+) -> None:
+    from suzent.core.secrets import WindowsKeyringBackend
+
+    key = "SUZENT_MCP_OAUTH::calendar::tokens"
+    legacy = KeyringBackend()
+    legacy.set(key, "old")
+    path = tmp_path / "tokens.db"
+    backend = WindowsKeyringBackend(path)
+    assert backend.get(key) == "old"
+    token = "example-refresh-token" * 1000
+    backend.set(key, token)
+    assert WindowsKeyringBackend(path).get(key) == token
+    assert token.encode() not in path.read_bytes()
+    backend.set(key, token + "2")
+    backend.set("other", "value")
+    fresh = WindowsKeyringBackend(path)
+    assert fresh.get(key) == token + "2"
+    assert fresh.list_keys() == [key, "other"]
+    fresh.delete(key)
+    assert WindowsKeyringBackend(path).get(key) is None
+    assert fresh.list_keys() == ["other"]
+
+    # Corrupted DPAPI blob returns None instead of crashing Plugins/OAuth checks.
+    import sqlite3
+
+    with sqlite3.connect(path) as conn:
+        conn.execute("INSERT OR REPLACE INTO records VALUES (?, ?)", (key, b"corrupt"))
+    assert WindowsKeyringBackend(path).get(key) is None

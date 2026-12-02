@@ -164,3 +164,36 @@ def test_the_intercept_still_takes_over_handlers_and_propagation(monkeypatch):
     assert noisy.handlers == []
     assert noisy.propagate is True
     assert isinstance(logging.root.handlers[0], logger_module.InterceptHandler)
+
+
+@pytest.mark.parametrize("log_file", [None, "server.log"])
+def test_no_sink_prints_local_variables_in_tracebacks(monkeypatch, log_file):
+    # loguru's diagnose mode prints each frame's locals, which wrote a bot
+    # token into the log on every Telegram polling error.
+    sinks = _configure(monkeypatch, log_file=log_file)
+
+    assert sinks
+    assert all(sink["diagnose"] is False for sink in sinks)
+
+
+def test_diagnose_off_keeps_secrets_out_of_a_logged_traceback(tmp_path):
+    from loguru import logger as real_logger
+
+    log = tmp_path / "out.log"
+    sink_id = real_logger.add(log, format="{message}", diagnose=False)
+
+    def post(token: str) -> None:
+        raise RuntimeError("polling conflict")
+
+    token = "-".join(["secret", "token", "1234"])
+    try:
+        try:
+            post(token)
+        except RuntimeError:
+            real_logger.exception("poll failed")
+    finally:
+        real_logger.remove(sink_id)
+
+    text = log.read_text()
+    assert "polling conflict" in text
+    assert "secret-token-1234" not in text

@@ -94,6 +94,19 @@ shell commands reach the same folder through a variable named after the path:
 `/data` becomes `$DATA`, and a path under `/mnt/` such as `/mnt/notebook`
 becomes `$MOUNT_NOTEBOOK`.
 
+## Reading and editing files yourself
+
+The **Files** tab in the chat's side panel lists the files the agent can reach.
+Click a text file to read it. To change it, click **Edit**, type, and click
+**Save** (or press Ctrl+S, ⌘S on a Mac); **Unsaved** shows until you do. For
+Markdown, Mermaid diagrams and HTML, **Preview** shows the rendered result and
+follows your edits as you type. **Wrap lines** wraps long lines.
+
+If the file changes on disk while you have unsaved edits, for example because
+the agent edited it, Suzent keeps your draft open and says so. Click
+**Compare changes** to see both versions side by side, then **Keep my draft** or
+**Use disk version**.
+
 ## Using the sandbox
 
 1. Install Docker and make sure it is running.

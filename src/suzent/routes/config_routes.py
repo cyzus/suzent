@@ -154,6 +154,7 @@ async def get_config(request: Request) -> JSONResponse:
 
 def _frontend_config() -> dict[str, Any]:
     from suzent.core.context_compressor import resolve_context_limit
+    from suzent.core.model_factory import resolve_thinking_support
 
     db = get_database()
     user_prefs = db.get_user_preferences()
@@ -198,6 +199,10 @@ def _frontend_config() -> dict[str, Any]:
         # is only the last-resort fallback — it is not the chat's chosen model.
         "contextWindows": {
             model_id: resolve_context_limit(model_id) for model_id in available_models
+        },
+        "modelThinkingSupport": {
+            model_id: resolve_thinking_support(model_id)
+            for model_id in available_models
         },
         "maxContextTokens": resolve_context_limit(default_model),
         "embeddingModel": CONFIG.embedding_model,
@@ -1012,6 +1017,12 @@ async def refresh_all_provider_models(request: Request) -> JSONResponse:
         context_windows = {
             model_id: resolve_context_limit(model_id) for model_id in available_models
         }
+        from suzent.core.model_factory import resolve_thinking_support
+
+        thinking_support = {
+            model_id: resolve_thinking_support(model_id)
+            for model_id in available_models
+        }
         return JSONResponse(
             {
                 "success": True,
@@ -1019,6 +1030,7 @@ async def refresh_all_provider_models(request: Request) -> JSONResponse:
                 "starredModels": starred_models,
                 "defaultModel": default_model,
                 "contextWindows": context_windows,
+                "modelThinkingSupport": thinking_support,
                 "providers": provider_counts,
             }
         )
