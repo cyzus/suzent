@@ -56,10 +56,8 @@ interface MentionTextAreaProps {
 }
 
 /**
- * Chip label: a compact form of the path. Short paths are shown whole; long
- * ones are middle-truncated (keep the leading root + trailing filename, elide
- * the middle) so the tag stays readable without hiding which file it is. The
- * full path is preserved on the chip's data attribute for serialization.
+ * Chip label: the file or folder name. The full path stays on the chip's data
+ * attribute for serialization and shows on hover.
  */
 const CHIP_LABEL_MAX = 40;
 
@@ -72,21 +70,35 @@ function defaultChipLabel(path: string): string {
       return path;
     }
   }
-  const normalized = path.replace(/\\/g, '/');
-  if (normalized.length <= CHIP_LABEL_MAX) return normalized;
+  const name = basename(path.replace(/\\/g, '/')) || path;
+  return name.length > CHIP_LABEL_MAX ? `…${name.slice(name.length - CHIP_LABEL_MAX + 1)}` : name;
+}
 
-  const parts = normalized.split('/');
-  const file = parts[parts.length - 1];
-  const root = parts[0]; // '' for POSIX absolute, 'D:' for Windows, else first segment
-  const head = root ? `${root}/` : '/';
-  const ellipsis = '…/';
+const ICON_PATHS = {
+  file: 'M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z',
+  folder:
+    'M2.25 12.75V12A2.25 2.25 0 0 1 4.5 9.75h15A2.25 2.25 0 0 1 21.75 12v.75m-8.69-6.44-2.12-2.12a1.5 1.5 0 0 0-1.061-.44H4.5A2.25 2.25 0 0 0 2.25 6v12a2.25 2.25 0 0 0 2.25 2.25h15A2.25 2.25 0 0 0 21.75 18V9a2.25 2.25 0 0 0-2.25-2.25h-5.379a1.5 1.5 0 0 1-1.06-.44Z',
+};
 
-  // Prefer "root/…/file"; if the filename alone is still too long, truncate it.
-  const candidate = `${head}${ellipsis}${file}`;
-  if (candidate.length <= CHIP_LABEL_MAX) return candidate;
+/** A path with no extension is most likely a folder; the chip only uses this to pick an icon. */
+function looksLikeFolder(path: string): boolean {
+  return path.endsWith('/') || !basename(path.replace(/\\/g, '/')).includes('.');
+}
 
-  const keep = Math.max(8, CHIP_LABEL_MAX - head.length - ellipsis.length - 1);
-  return `${head}${ellipsis}…${file.slice(file.length - keep)}`;
+function chipIcon(kind: keyof typeof ICON_PATHS): SVGSVGElement {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '2');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('class', 'h-[1em] w-[1em] shrink-0 text-neutral-500 dark:text-zinc-400');
+  const shape = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  shape.setAttribute('stroke-linecap', 'round');
+  shape.setAttribute('stroke-linejoin', 'round');
+  shape.setAttribute('d', ICON_PATHS[kind]);
+  svg.appendChild(shape);
+  return svg;
 }
 
 /**
@@ -138,13 +150,21 @@ function makeChip(
   // rebuilt from the serialized `@[path]` form (which carries no name).
   chip.setAttribute('data-mention-name', name ?? basename(path));
   chip.setAttribute('contenteditable', 'false');
-  // Full path on hover, since the visible label may be middle-truncated.
+  // Full path on hover, since the label is only the name.
   chip.setAttribute('title', path);
   chip.className =
-    'inline-flex items-center align-baseline rounded-[3px] border-2 border-brutal-black dark:border-white ' +
-    'bg-brutal-yellow dark:bg-yellow-600 text-brutal-black font-bold px-1 mx-px leading-tight ' +
-    'whitespace-nowrap select-none cursor-default text-[0.9em]';
-  chip.textContent = renderChipLabel(path);
+    'inline-flex items-center gap-1 align-[-0.15em] rounded-[3px] border-2 border-brutal-black dark:border-zinc-400 ' +
+    'bg-white dark:bg-zinc-900 text-brutal-black dark:text-zinc-100 font-semibold px-1.5 mx-px leading-snug ' +
+    'whitespace-nowrap select-none cursor-default text-[0.88em]';
+  const label = renderChipLabel(path);
+  if (path.startsWith('chat://')) {
+    chip.textContent = label;
+  } else {
+    chip.append(
+      chipIcon(looksLikeFolder(path) ? 'folder' : 'file'),
+      document.createTextNode(label)
+    );
+  }
   return chip;
 }
 

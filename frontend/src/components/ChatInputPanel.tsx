@@ -26,9 +26,9 @@ import { FOCAL_CHAT_ID } from '../lib/focalAgent';
 import {
   COMPOSER_INSERT_EVENT,
   type ComposerInsert,
+  cleanQuote,
   formatQuote,
   ownsComposerInsert,
-  quoteSeparator,
 } from '../lib/composerInsert';
 import { useI18n } from '../i18n';
 import { useSlashCommands } from '../hooks/useSlashCommands';
@@ -66,6 +66,7 @@ import { VoiceBar } from './chat/VoiceBar';
 import { StreamingPeekButton } from './chat/StreamingPeekButton';
 import { AcpAgentIcon } from './AcpAgentIcon';
 import { AcpExtraOptionsPopover } from './chat/AcpExtraOptionsPopover';
+import { QuoteCard } from './chat/QuoteCard';
 
 interface ChatInputPanelProps {
   input: string;
@@ -707,8 +708,33 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
     [onFileMentionSelected]
   );
 
-  const latestInputRef = React.useRef(input);
-  latestInputRef.current = input;
+  const [quotes, setQuotes] = React.useState<string[]>([]);
+  const pendingSubmitRef = React.useRef<'send' | 'queue' | null>(null);
+  const hasContent = !!input.trim() || quotes.length > 0;
+
+  React.useEffect(() => setQuotes([]), [currentChatId]);
+
+  // Quotes ride in the message as Markdown blockquotes. They join the input
+  // first and the send waits a render, because send() reads the input prop.
+  const submit = (mode: 'send' | 'queue'): void => {
+    if (!quotes.length) {
+      if (mode === 'queue') queue?.();
+      else send();
+      return;
+    }
+    const prefix = quotes.map(formatQuote).join('');
+    pendingSubmitRef.current = mode;
+    setQuotes([]);
+    setInput((prev) => prefix + prev.replace(/^\s+/, ''));
+  };
+
+  React.useEffect(() => {
+    const mode = pendingSubmitRef.current;
+    if (!mode) return;
+    pendingSubmitRef.current = null;
+    if (mode === 'queue') queue?.();
+    else send();
+  }, [input, queue, send]);
   const onFileMentionSelectedRef = React.useRef(onFileMentionSelected);
   onFileMentionSelectedRef.current = onFileMentionSelected;
 
@@ -721,8 +747,11 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
       if (!editor || !element || !ownsComposerInsert(element, event.target)) return;
       const insert = (event as CustomEvent<ComposerInsert>).detail;
       if (insert.kind === 'quote') {
-        const quote = formatQuote(insert.text);
-        if (quote) editor.appendText(quoteSeparator(latestInputRef.current) + quote);
+        const quote = cleanQuote(insert.text);
+        if (quote) {
+          setQuotes((prev) => [...prev, quote]);
+          element.focus({ preventScroll: true });
+        }
         return;
       }
       void (async () => {
@@ -798,13 +827,24 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          send();
+          submit('send');
         }}
         className="bg-white dark:bg-zinc-800 border-2 border-brutal-black shadow-brutal-sm p-1.5 flex flex-col gap-1 relative group transition-colors duration-200 z-20 text-left"
       >
         {/* Unified file preview section. Capped height + scroll so a large
                 batch of attachments never inflates the input box; images wrap into
                 a compact grid, files stack as cards. */}
+        {quotes.length > 0 && (
+          <div className="flex flex-col gap-1.5 p-1 max-h-40 overflow-y-auto">
+            {quotes.map((quote, idx) => (
+              <QuoteCard
+                key={idx}
+                text={quote}
+                onRemove={() => setQuotes((prev) => prev.filter((_, i) => i !== idx))}
+              />
+            ))}
+          </div>
+        )}
         {selectedFiles.length > 0 && (
           <div className="flex flex-col gap-2 p-2 mb-1 max-h-44 overflow-y-auto">
             {/* Images — compact wrapping grid */}
@@ -1097,7 +1137,7 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
               // Enter as accept-and-send and would redirect the running turn.
               if (e.key === 'Enter' && queue && (e.metaKey || e.ctrlKey) && !e.shiftKey) {
                 e.preventDefault();
-                if (configReady && input.trim()) queue();
+                if (configReady && hasContent) submit('queue');
                 return;
               }
 
@@ -1202,8 +1242,8 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
 
               if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
-                if (configReady && input.trim()) {
-                  send();
+                if (configReady && hasContent) {
+                  submit('send');
                 }
               }
             }}
@@ -1311,7 +1351,7 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
           {/* Action button: redirect (streaming + text) → stop (streaming) →
               send (has text, active voice call, or ACP runtime) → voice (empty native input).
               While a call is live, the voice bar's ✕ is the single way to end it. */}
-          {stopStreaming && streamingForCurrentChat && input.trim() ? (
+          {stopStreaming && streamingForCurrentChat && hasContent ? (
             <button
               type="submit"
               className="w-9 h-9 inline-flex items-center justify-center border-2 border-brutal-black duration-100 p-0 text-sm font-bold disabled:opacity-50 disabled:cursor-not-allowed uppercase shrink-0 bg-brutal-yellow hover:brightness-95 text-brutal-black focus:outline-none focus-visible:ring-2 focus-visible:ring-brutal-blue"
@@ -1336,11 +1376,11 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
             >
               <StopIcon className="w-5 h-5 fill-current" aria-hidden="true" />
             </button>
-          ) : isAcpRuntime || input.trim() || voice.active ? (
+          ) : isAcpRuntime || hasContent || voice.active ? (
             <button
               type="submit"
               className="relative w-9 h-9 inline-flex items-center justify-center border-2 border-brutal-black duration-100 p-0 text-sm font-bold disabled:opacity-50 disabled:cursor-not-allowed text-white uppercase shrink-0 bg-brutal-blue hover:bg-blue-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-brutal-blue"
-              disabled={streamingForCurrentChat || !configReady || !input.trim()}
+              disabled={streamingForCurrentChat || !configReady || !hasContent}
               title={t('chatInput.sendMessage')}
               aria-label={t('chatInput.sendMessage')}
             >

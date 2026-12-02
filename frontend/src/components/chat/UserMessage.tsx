@@ -1,3 +1,5 @@
+import { splitQuotes } from '../../lib/composerInsert';
+import { QuoteBlock } from './QuoteCard';
 import { showImageMenu } from '../ImageContextMenu';
 import { FOCAL_CHAT_ID } from '../../lib/focalAgent';
 import { useChatImages } from '../ChatImageGallery';
@@ -502,11 +504,18 @@ const UserMessageComponent: React.FC<UserMessageProps> = ({
               className={`relative min-w-0 max-w-full border-2 border-brutal-black bg-neutral-100 px-4 py-2.5 shadow-brutal-sm select-text dark:border-white/10 dark:bg-zinc-800 ${chatId === FOCAL_CHAT_ID ? 'regent-user-bubble' : ''}`}
             >
               <div className="prose prose-sm max-w-none break-words text-brutal-black dark:text-zinc-200 font-sans font-normal leading-relaxed whitespace-pre-wrap">
-                <ClickableContent
-                  content={content}
-                  onFileClick={onFileClick}
-                  fileChipTone="neutral"
-                />
+                {splitQuotes(content).map((part, idx) =>
+                  part.quote ? (
+                    <QuoteBlock key={idx}>{part.text}</QuoteBlock>
+                  ) : (
+                    <ClickableContent
+                      key={idx}
+                      content={part.text}
+                      onFileClick={onFileClick}
+                      fileChipTone="neutral"
+                    />
+                  )
+                )}
               </div>
             </div>
           </div>
