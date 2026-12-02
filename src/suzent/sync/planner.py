@@ -99,9 +99,9 @@ def _risk_for_change(path: str, category: str, change_type: str) -> str:
     if category == "memory" and change_type == "deleted":
         return "high"
     if category == "memory" and path in {
-        "notebook/Suzent/MEMORY.md",
-        "notebook/Suzent/persona.md",
-        "notebook/Suzent/user.md",
+        "notebook/sovereign-brain/MEMORY.md",
+        "notebook/sovereign-brain/persona.md",
+        "notebook/sovereign-brain/user.md",
     }:
         return "high"
     if change_type == "deleted":

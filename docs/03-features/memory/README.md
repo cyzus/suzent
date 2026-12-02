@@ -63,7 +63,7 @@ The notebook is an Obsidian-compatible vault. See [Notebook](./llm-wiki.md).
 /mnt/notebook/           # Your notebook folder
   index.md               # Catalogue of every page, for you to browse
   2_Wiki/, 3_Personal/…  # Pages the agent files your memory into
-  Suzent/                # What the agent carries into every conversation
+  sovereign-brain/                # What the agent carries into every conversation
     MEMORY.md            # The map of your memory the agent always sees
     persona.md, user.md  # Editable profile notes
   .state/devices/
@@ -96,6 +96,29 @@ on this device**: Suzent skips files that are only stored online.
 
 Use one way of syncing a notebook at a time. If the folder is already synced by
 one of these apps, leave GitHub sync off for it.
+
+**Choosing the folder.** Open **Settings › Memory System** and use **Change
+location…** under **Memory vault**. The card shows which sync app keeps the folder in
+step, whether there are conflict copies or online-only files, and which computers
+share the notebook and when each last tidied up. What happens next depends on the
+folder you pick:
+
+- **An empty folder.** Your notebook moves there.
+- **A notebook another computer made.** Choose **Merge in** to keep memory from
+  both, or **Use only that notebook**. Merging never overwrites anything: a page
+  that differs is kept next to the original as a copy and merged at the next
+  tidy-up.
+- **An Obsidian vault or any other folder.** The whole folder becomes your
+  notebook. Your notes there are read in too, and this computer's memory is
+  copied in.
+
+If the old notebook was Suzent's default folder, it is kept as a backup in
+Suzent's data folder (`notebook-backups/`). A folder you chose yourself stays where
+it is, because other computers may still use it.
+
+On a new computer, the last screen of setup asks whether you used Suzent on
+another computer. Choose your notebook folder there and the new computer starts
+with the memory you already have.
 
 ### MEMORY.md is a map
 

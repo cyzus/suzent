@@ -178,7 +178,7 @@ async def test_target_turn_uses_headless_config_and_delivery_marker(monkeypatch,
     monkeypatch.setattr("suzent.core.agent_inbox.get_database", lambda: FakeDatabase())
     monkeypatch.setattr(
         "suzent.agent_manager.build_agent_config",
-        lambda base_config, require_social_tool=False: base_config,
+        lambda base_config, **_kw: base_config,
     )
     monkeypatch.setattr(
         "suzent.core.chat_processor.ChatProcessor", lambda: FakeProcessor()
@@ -229,7 +229,7 @@ async def test_subagent_result_is_delivered_as_system_reminder(monkeypatch, kind
     monkeypatch.setattr("suzent.core.agent_inbox.get_database", lambda: FakeDatabase())
     monkeypatch.setattr(
         "suzent.agent_manager.build_agent_config",
-        lambda base_config, require_social_tool=False: base_config,
+        lambda base_config, **_kw: base_config,
     )
     monkeypatch.setattr(
         "suzent.core.chat_processor.ChatProcessor", lambda: FakeProcessor()
@@ -266,7 +266,7 @@ async def test_a_long_task_result_keeps_its_delivery_marker_through_the_budget(
     monkeypatch.setattr("suzent.core.agent_inbox.get_database", lambda: FakeDatabase())
     monkeypatch.setattr(
         "suzent.agent_manager.build_agent_config",
-        lambda base_config, require_social_tool=False: base_config,
+        lambda base_config, **_kw: base_config,
     )
     monkeypatch.setattr(
         "suzent.core.chat_processor.ChatProcessor", lambda: FakeProcessor()
@@ -305,7 +305,7 @@ async def test_acp_inbox_messages_go_through_the_shared_reminder_path(
     monkeypatch.setattr("suzent.core.agent_inbox.get_database", lambda: FakeDatabase())
     monkeypatch.setattr(
         "suzent.agent_manager.build_agent_config",
-        lambda base_config, require_social_tool=False: base_config,
+        lambda base_config, **_kw: base_config,
     )
     monkeypatch.setattr("suzent.acp.runtime.run_acp_turn_text", run_turn)
     monkeypatch.setattr("suzent.core.stream_registry.stream_controls", {})
@@ -329,7 +329,7 @@ def _acp_inbox(monkeypatch, run_turn) -> None:
     monkeypatch.setattr("suzent.core.agent_inbox.get_database", lambda: FakeDatabase())
     monkeypatch.setattr(
         "suzent.agent_manager.build_agent_config",
-        lambda base_config, require_social_tool=False: base_config,
+        lambda base_config, **_kw: base_config,
     )
     monkeypatch.setattr("suzent.acp.runtime.run_acp_turn_text", run_turn)
     monkeypatch.setattr("suzent.core.stream_registry.stream_controls", {})
@@ -495,7 +495,7 @@ async def test_target_turn_returns_its_reply_and_sources(monkeypatch):
     )
     monkeypatch.setattr(
         "suzent.agent_manager.build_agent_config",
-        lambda base_config, require_social_tool=False: base_config,
+        lambda base_config, **_kw: base_config,
     )
     monkeypatch.setattr(
         "suzent.core.chat_processor.ChatProcessor", lambda: FakeProcessor()
@@ -910,7 +910,7 @@ async def test_a_full_batch_keeps_every_result_through_the_reminder_budget(
     monkeypatch.setattr("suzent.core.agent_inbox.get_database", lambda: FakeDatabase())
     monkeypatch.setattr(
         "suzent.agent_manager.build_agent_config",
-        lambda base_config, require_social_tool=False: base_config,
+        lambda base_config, **_kw: base_config,
     )
     monkeypatch.setattr(
         "suzent.core.chat_processor.ChatProcessor", lambda: FakeProcessor()

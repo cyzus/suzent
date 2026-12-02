@@ -571,7 +571,9 @@ class AgentInboxDispatcher:
         base_config["interaction_profile"] = "headless"
         if message.get("kind") == "remote_agent_message":
             base_config["permission_mode"] = "auto"
-        config_override = build_agent_config(base_config, require_social_tool=False)
+        config_override = build_agent_config(
+            base_config, require_social_tool=False, from_client=True
+        )
 
         async with get_background_turn_lock(target_chat_id):
             control = stream_controls.get(target_chat_id)

@@ -79,7 +79,7 @@ def migrate_to_vault_layout(markdown_store) -> list[str]:
 
     The core files (MEMORY.md, persona.md, user.md) used to sit next to the daily
     logs in /shared/memory; they are durable knowledge, so they move to the
-    vault's Suzent/ folder. The daily logs, hand-off files and consolidation
+    vault's sovereign-brain/ folder (called Suzent/ before; renamed on start). The daily logs, hand-off files and consolidation
     progress move to this computer's own vault folder (.state/devices/<name>/),
     along with the watermark, which used to be read from log.md.
 
@@ -95,8 +95,11 @@ def migrate_to_vault_layout(markdown_store) -> list[str]:
     # log.md this computer's progress rather than another computer's.
     had_old_layout = any((store.base_dir / n).is_file() for n in store.CORE_FILES)
 
-    for name in sorted(store.CORE_FILES):
-        legacy = store.base_dir / name
+    old_core = store.notebook_dir / store.LEGACY_CORE_DIR
+    legacy_core = [old_core / n for n in sorted(store.CORE_FILES)]
+    legacy_core += [store.base_dir / n for n in sorted(store.CORE_FILES)]
+    for legacy in legacy_core:
+        name = legacy.name
         if not legacy.is_file():
             continue
         target = store.core_dir / name
@@ -116,6 +119,10 @@ def migrate_to_vault_layout(markdown_store) -> list[str]:
                 )
         except OSError as e:
             logger.warning(f"Memory migration: could not move {name}: {e}")
+    try:
+        old_core.rmdir()
+    except OSError:
+        pass
 
     legacy_logs = store.base_dir / "archive"
     if legacy_logs.is_dir():

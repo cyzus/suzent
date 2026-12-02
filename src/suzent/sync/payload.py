@@ -295,11 +295,12 @@ class SyncPayloadBuilder:
 
     @property
     def notebook_dir(self) -> Path:
-        if self._notebook_dir is None:
-            from suzent.memory.lifecycle import resolve_notebook_dir
+        if self._notebook_dir is not None:
+            return self._notebook_dir
+        # Resolved on every use: the notebook can move while the server runs.
+        from suzent.memory.lifecycle import resolve_notebook_dir
 
-            self._notebook_dir = Path(resolve_notebook_dir())
-        return self._notebook_dir
+        return Path(resolve_notebook_dir())
 
     def _notebook_files(self) -> list[tuple[Path, Path]]:
         """(file, vault-relative path) for every vault file that syncs."""
