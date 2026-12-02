@@ -76,16 +76,28 @@ def test_the_brief_carries_rejected_claims_open_questions_and_findings():
 
 
 def test_the_agent_commits_its_own_work_to_the_vault_history():
-    system = memory_context.build_dream_system_prompt(ROOTS)
-    lint = memory_context.build_lint_system_prompt(ROOTS)
-
-    for prompt in (system, lint):
-        assert "vault_history" in prompt
-        assert "Commit each piece of work as you finish it" in prompt
-        assert "log.md" not in prompt
-        assert "dream_ops" not in prompt
-    assert "`Skip N candidates`" in system
+    for git_shell, tool in ((False, "vault_history"), (True, "git commit")):
+        system = memory_context.build_dream_system_prompt(ROOTS, git_shell=git_shell)
+        lint = memory_context.build_lint_system_prompt(ROOTS, git_shell=git_shell)
+        for prompt in (system, lint):
+            assert tool in prompt
+            assert "Commit each piece of work as you finish it" in prompt
+            assert "`Skip N candidates`" in prompt
+            assert "log.md" not in prompt
+            assert "dream_ops" not in prompt
+    assert "Never rewrite history" in system
     assert 'Never append\n  "(previously ...)"' in system
+
+
+@pytest.mark.parametrize(
+    ("git_shell", "added"),
+    [(True, "RunCommandTool"), (False, "VaultHistoryTool")],
+)
+def test_the_dream_gets_git_in_a_shell_or_the_history_tool(git_shell, added):
+    tools = DreamRunner._dream_tools(git_shell)
+
+    assert added in tools
+    assert ("VaultHistoryTool" in tools) is not git_shell
 
 
 def test_the_lint_brief_carries_findings():

@@ -129,9 +129,11 @@ sums it up. Each chat turn that changed your memory is one entry, naming the
 chat. Edits you make yourself, in Obsidian or any other app, and files synced
 from your other computers get their own entries, marked as made outside Suzent.
 
-The organizer reads this history too. Before it rewrites a page you edited, it
-checks what you changed and keeps your edit. If it makes a page worse, it can
-put the page back the way it was. Entries are only ever added, never removed.
+The organizer reads this history too, using git when your computer has it.
+Before it rewrites a page you edited, it checks what you changed and keeps your
+edit. If it makes a page worse, it can put the page back the way it was. Entries
+are only ever added, never removed: if a run rewrites the history, Suzent joins
+the old entries back in.
 
 The history lives in Suzent's data folder, not in the vault, so your sync app
 never touches it.

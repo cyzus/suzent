@@ -73,11 +73,20 @@ work tree each time it is opened (pygit2, a bare repository, so not even a `.git
 pointer file lands in the vault); `.state/` and other tools' folders are excluded
 in `info/exclude`. Commits follow pieces of work, never single writes:
 
-- The dream and lint agents commit their own work through `vault_history`
-  (`tools/recall/vault_history_tool.py`): one commit per page created, merged,
-  corrected or retired, plus one file-less `Skip N candidates` commit for what
-  they chose not to file. The same tool reads `log`, `show` and `diff` and can
-  `restore` a file from an earlier commit; nothing can rewrite or drop commits.
+- The dream and lint agents commit their own work: one commit per page created,
+  merged, corrected or retired, plus one file-less `Skip N candidates` commit for
+  what they chose not to file. In host mode with `git` on the PATH they get the
+  shell tools, started in the vault with `GIT_DIR`, `GIT_WORK_TREE` and a Suzent
+  author set (`VaultHistory.shell_env`, passed as the run's `extra_shell_env`), so
+  plain `git` works; each git command goes through approval like any other, which
+  the headless auto mode settles with the classifier. With the sandbox on (the
+  container cannot see `notebook.git`) or without git they get `vault_history`
+  (`tools/recall/vault_history_tool.py`) instead: `log`, `show`, `diff`, `file`,
+  `restore` and `commit`, with no way to rewrite commits.
+- A shell can rewrite history (`reset`, `rebase`, `--amend`). `_in_history` notes
+  the head before the run and, if it is no longer an ancestor afterwards, adds a
+  "Keep the history a tidy-up rewrote" merge commit with the old head as a second
+  parent (`VaultHistory.keep_history`), so nothing a run dropped is lost.
 - `DreamRunner._in_history` closes each tidy-up or lint pass with one commit, its
   summary the message and a `Watermark:` trailer, holding whatever the agent left
   uncommitted. A finished run is closed even when nothing is left (an empty

@@ -1,1 +1,1 @@
-{"products": {"desktop": "minor"}, "summary": "The memory organizer now reads the memory vault's history before it rewrites a page, keeps your own edits, records each change it makes as its own history entry, and can put back a page it made worse."}
+{"products": {"desktop": "minor"}, "summary": "The memory organizer now works with the memory vault's history: it uses git to check what you changed before rewriting a page, records each change it makes as its own entry, and can put back a page it made worse."}

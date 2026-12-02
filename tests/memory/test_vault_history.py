@@ -1,7 +1,11 @@
 """The vault's local history: one commit per piece of work, git kept outside."""
 
+import os
+import shutil
+import subprocess
 from pathlib import Path
 
+import pygit2
 import pytest
 
 from suzent.memory.vault_history import HistoryError, VaultHistory, tidy_up_message
@@ -204,3 +208,46 @@ async def test_each_finished_tidy_up_closes_with_its_summary(monkeypatch, histor
         "Tidy-up: Tea",
         "Start vault history",
     ]
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs the git command")
+async def test_plain_git_in_the_vault_uses_the_history(history, vault):
+    await history.start()
+    _write(vault / "2_Wiki" / "tea.md", "green\n")
+    env = {**os.environ, **history.shell_env()}
+
+    def git(*args: str) -> str:
+        return subprocess.run(
+            ["git", *args],
+            cwd=vault,
+            env=env,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout
+
+    git("add", "-A")
+    git("commit", "-q", "-m", "Tea is green now")
+
+    assert not (vault / ".git").exists()
+    newest = (await history.log())[0]
+    assert (newest.subject, newest.author) == ("Tea is green now", "Suzent")
+
+
+async def test_history_a_run_rewrote_is_joined_back(history, vault):
+    await history.start()
+    _write(vault / "2_Wiki" / "tea.md", "green\n")
+    await history.commit("Tea is green")
+    before = await history.head()
+    repo = history._repo
+    first = repo.revparse_single("HEAD~1")
+    repo.reset(first.id, pygit2.enums.ResetMode.SOFT)
+
+    kept = await history.keep_history(before)
+
+    assert kept is not None
+    assert [c.subject for c in await history.log(3)][:2] == [
+        "Keep the history a tidy-up rewrote",
+        "Tea is green",
+    ]
+    assert await history.keep_history(await history.head()) is None

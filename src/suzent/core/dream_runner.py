@@ -12,6 +12,7 @@ docs/03-features/memory/README.md for the user-facing behaviour.
 
 import asyncio
 import re
+import shutil
 import time
 from datetime import datetime, timezone
 from typing import Any, Awaitable, List, Optional
@@ -593,14 +594,19 @@ class DreamRunner(BaseBrain):
         as it goes; the closing commit carries the run's summary and watermark,
         and whatever the agent left uncommitted, including the edits of a run
         that stopped half way. A finished run is closed even when the agent
-        committed everything, so each run is marked in the history.
+        committed everything, so each run is marked in the history. Commits the
+        agent rewrote with its shell are joined back in first.
         """
         from suzent.memory.vault_history import get_history, tidy_up_message
 
         history = None if self._lock.locked() else get_history()
+        before = None
         if history:
             await history.record_outside_changes()
+            before = await history.head()
         result = await run
+        if history:
+            await history.keep_history(before)
         if history and result.get("ran"):
             message, trailers = tidy_up_message(result)
             finished = result.get("advanced") or result.get("ok")
@@ -1017,9 +1023,10 @@ class DreamRunner(BaseBrain):
             f"{roots.notebook_root}/{store.notebook_rel(c.original)}"
             for c in self._settle_sync_conflicts(mgr)
         ]
+        git_env = self._git_shell_env()
         return await self._run_forked_agent(
             DREAM_CHAT_ID,
-            memory_context.build_dream_system_prompt(roots),
+            memory_context.build_dream_system_prompt(roots, git_shell=bool(git_env)),
             memory_context.build_dream_instructions(
                 roots,
                 start=start,
@@ -1031,17 +1038,20 @@ class DreamRunner(BaseBrain):
                 findings=await self._lint_findings_block(mgr),
                 conflicts=memory_context.format_lines_block(conflicts),
             ),
+            git_env=git_env,
         )
 
     async def _run_lint_agent(self, mgr) -> str:
         """Lint phase: editorial audit/repair of the existing vault. Returns the summary."""
         roots = self._dream_roots()
+        git_env = self._git_shell_env()
         return await self._run_forked_agent(
             DREAM_LINT_CHAT_ID,
-            memory_context.build_lint_system_prompt(roots),
+            memory_context.build_lint_system_prompt(roots, git_shell=bool(git_env)),
             memory_context.build_lint_instructions(
                 roots, findings=await self._lint_findings_block(mgr)
             ),
+            git_env=git_env,
         )
 
     @staticmethod
@@ -1086,18 +1096,40 @@ class DreamRunner(BaseBrain):
         return memory_context.resolve_dream_roots(sandbox_enabled, resolver)
 
     @staticmethod
-    def _dream_tools() -> list[str]:
-        """The configured tools, plus the vault history the prompts rely on."""
+    def _git_shell_env() -> Optional[dict[str, str]]:
+        """The shell environment for running git on the vault history, if it can.
+
+        A sandboxed shell runs in a container that cannot see the history, and a
+        computer without git cannot run it; both get the vault_history tool.
+        """
+        from suzent.memory.vault_history import get_history
+
+        history = get_history()
+        if history is None or CONFIG.sandbox_enabled or not shutil.which("git"):
+            return None
+        try:
+            return history.shell_env()
+        except Exception as e:
+            logger.warning(f"[dream] could not prepare git for the shell: {e}")
+            return None
+
+    @staticmethod
+    def _dream_tools(git_shell: bool) -> list[str]:
+        """The configured tools, plus a way to use the vault history."""
         tools = list(CONFIG.memory_dream_tools)
-        if "VaultHistoryTool" not in tools:
-            tools.append("VaultHistoryTool")
-        return tools
+        extra = (
+            ["RunCommandTool", "CheckCommandTool", "StopCommandTool"]
+            if git_shell
+            else ["VaultHistoryTool"]
+        )
+        return tools + [name for name in extra if name not in tools]
 
     async def _run_forked_agent(
         self,
         chat_id: str,
         system_prompt: str,
         message: str,
+        git_env: Optional[dict[str, str]] = None,
     ) -> str:
         """Run the tool-restricted dream agent; return its FINAL summary text.
 
@@ -1118,9 +1150,12 @@ class DreamRunner(BaseBrain):
             "permission_mode": "auto",
             "interaction_profile": "headless",
             "suppress_environment_context": True,
-            "tools": self._dream_tools(),
+            "tools": self._dream_tools(bool(git_env)),
             "static_instructions": system_prompt,
         }
+        if git_env:
+            base["cwd"] = git_env["GIT_WORK_TREE"]
+            base["extra_shell_env"] = git_env
         from suzent.core.role_router import get_role_router
 
         dream_model = get_role_router().get_model_id("dream")

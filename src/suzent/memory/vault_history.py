@@ -16,9 +16,11 @@ Commits are made per piece of work, not per write:
   who made it.
 
 The tidy-up agent reads this history and commits its own work, one commit per
-change it makes (see ``tools/recall/vault_history_tool.py``). Its tidy-up commit
-then only holds what it left uncommitted. Nothing here rewrites history: commits
-are only ever added.
+change it makes: with ``git`` in its shell (``shell_env`` points git at this
+repository) or, where there is no git or the shell is sandboxed, through
+``tools/recall/vault_history_tool.py``. Its tidy-up commit then only holds what
+it left uncommitted. History is only ever added to; a shell can rewrite it, so
+``keep_history`` joins anything a run dropped back in.
 
 Each computer keeps its own history. Nothing is pushed or pulled here.
 """
@@ -361,6 +363,67 @@ class VaultHistory:
             except Exception as e:
                 logger.warning(f"Vault history: could not read the head: {e}")
                 return None
+
+    def shell_env(self) -> dict[str, str]:
+        """Environment that points the ``git`` command at this history."""
+        self._open()
+        name, email = SUZENT_AUTHOR
+        return {
+            "GIT_DIR": str(self.git_dir),
+            "GIT_WORK_TREE": str(self.vault),
+            "GIT_AUTHOR_NAME": name,
+            "GIT_AUTHOR_EMAIL": email,
+            "GIT_COMMITTER_NAME": name,
+            "GIT_COMMITTER_EMAIL": email,
+        }
+
+    def _keep_history(self, before: str) -> str | None:
+        self._open()
+        repo = self._repo
+        before_id = pygit2.Oid(hex=before)
+        if repo.head_is_unborn:
+            repo.create_reference("refs/heads/main", before_id, force=True)
+            repo.set_head("refs/heads/main")
+            return str(before_id)[:7]
+        head = repo.head.target
+        if head == before_id or repo.descendant_of(head, before_id):
+            return None
+        index = repo.index
+        index.read()
+        index.add_all()
+        index.write()
+        signature = pygit2.Signature(*SUZENT_AUTHOR)
+        message = "Keep the history a tidy-up rewrote\n"
+        if self.device:
+            message += f"\nDevice: {self.device}\n"
+        oid = repo.create_commit(
+            "HEAD",
+            signature,
+            signature,
+            message,
+            index.write_tree(),
+            [head, before_id],
+        )
+        return str(oid)[:7]
+
+    async def keep_history(self, before: str | None) -> str | None:
+        """Join back commits a run dropped (reset, rebase, amend); None if none were.
+
+        The history stays append-only even when the agent had a shell: the
+        commits it rewrote become a parent of a merge, and the vault is left as
+        the run left it.
+        """
+        if not before:
+            return None
+        async with self._lock:
+            try:
+                kept = await asyncio.to_thread(self._keep_history, before)
+            except Exception as e:
+                logger.warning(f"Vault history: could not check for rewrites: {e}")
+                return None
+        if kept:
+            logger.warning(f"Vault history: a run rewrote history; kept as {kept}")
+        return kept
 
     def tracked_paths(self) -> list[str]:
         self._open()

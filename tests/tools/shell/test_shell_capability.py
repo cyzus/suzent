@@ -161,6 +161,17 @@ def test_host_env_can_strip_inherited_secrets(monkeypatch, tmp_path) -> None:
     assert env["SAFE_VALUE"] == "visible"
 
 
+def test_a_run_can_add_its_own_shell_variables(monkeypatch, tmp_path) -> None:
+    monkeypatch.setattr("suzent.config.CONFIG.shell_env", None)
+
+    tool = RunCommandTool()
+    tool.workspace_root = str(tmp_path)
+    tool.extra_env = {"GIT_DIR": "/data/notebook.git"}
+    env = tool._get_host_env()
+
+    assert env["GIT_DIR"] == "/data/notebook.git"
+
+
 def test_wrong_chat_cannot_evict_host_process_entry(tmp_path) -> None:
     registry = HostProcessRegistry()
     process_id = "abcdef123456"

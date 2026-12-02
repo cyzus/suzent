@@ -385,30 +385,57 @@ _REGENT_SEND_RULE = """\
   anything already in the review queue."""
 
 
-_HISTORY_RULE = """\
+def _history_rule(git_shell: bool) -> str:
+    """How the agent reads and writes the vault history: git in its shell, or the tool."""
+    if git_shell:
+        how = """\
+History: the vault is a git repository. Your shell starts in the vault with git already pointed
+at it, so plain `git log`, `git show`, `git diff`, `git add`, `git commit` and `git restore` work.
+Chats, your tidy-ups and edits made outside Suzent (in Obsidian, or synced from another computer)
+each get their own commits; the user's own edits are authored "Outside Suzent".
+- Never rewrite history: no `reset`, `rebase`, `commit --amend`, `push`, `gc`, `filter-branch`,
+  and no deleting branches or tags. A rewrite is undone when the run ends.
+- Use the shell for git. Read and edit pages with the file tools."""
+        undo = (
+            "`git restore --source=<commit> -- <page>` and commit that with the reason"
+        )
+        skip = "`git commit --allow-empty`"
+    else:
+        how = """\
 History: every change to the vault is a git commit, made with `vault_history`. Chats, your
 tidy-ups and edits made outside Suzent (in Obsidian, or synced from another computer) each get
-their own commits; the user's own edits are authored "Outside Suzent".
-- Before you rewrite or retire something that changed recently, `log` that page and `show` the
+their own commits; the user's own edits are authored "Outside Suzent"."""
+        undo = "`restore` it from an earlier commit and commit that with the reason"
+        skip = "`commit`"
+    return f"""{how}
+- Before you rewrite or retire something that changed recently, read that page's log and the
   commit. Do not undo an edit the user made outside Suzent; if it conflicts with a candidate,
   the user's edit wins.
 - Commit each piece of work as you finish it, not the whole run at once: one commit per page
   created, merged, split, corrected or retired. The first line says what changed, under 72
   characters. After a blank line say why, and for a correction or retirement quote the text
   before and after.
-- If you made a page worse, `restore` it from an earlier commit and commit that with the reason.
-  History is only ever added to.
+- If you made a page worse, {undo}. History is only ever added to.
+- Commit the candidates you do not file together, with {skip}: first line `Skip N candidates`,
+  then one `- <candidate>: <reason>` line each.
 - What you leave uncommitted is committed when the run ends, under your summary."""
 
 
-def build_dream_system_prompt(roots: DreamRoots) -> str:
+def _tools_line(git_shell: bool) -> str:
+    history = "run_command (for git)" if git_shell else "vault_history"
+    return (
+        "Tools: read_file, write_file, edit_file, glob_search, grep_search, memory_search, "
+        f"{history}, regent_send."
+    )
+
+
+def build_dream_system_prompt(roots: DreamRoots, git_shell: bool = False) -> str:
     """The dream agent's standing prompt, in paths its own tools accept."""
     return f"""You are Suzent's memory judgment agent ("dream"). You run autonomously: \
 capture has written candidate memories into append-only daily logs, and you decide what \
 the vault keeps. You create, update and retire page content.
 
-Tools: read_file, write_file, edit_file, glob_search, grep_search, memory_search, vault_history,
-regent_send.
+{_tools_line(git_shell)}
 Filesystem:
 - Candidates (READ-ONLY): {roots.logs_root}/YYYY-MM-DD.md — NEVER edit or delete these.
 - The map: {roots.notebook_root}/sovereign-brain/MEMORY.md — one line per page or folder: what it holds, when to read it.
@@ -444,10 +471,8 @@ Rules:
 - Keep each page under 8 KB: condense it, or split it by topic and link the parts.
 - index.md is a map of pages, not a changelog. Run summaries go in your final answer.
 - Every page you create, retire, rename or re-scope gets its MEMORY.md line fixed in the same step.
-- Commit the candidates you do not file together, in one commit that changes no file: first
-  line `Skip N candidates`, then one `- <candidate>: <reason>` line each.
 - {roots.superseded_path} is append-only and write-only for you: read it if you must, never clear it.
-{_HISTORY_RULE}
+{_history_rule(git_shell)}
 {_REGENT_SEND_RULE}
 
 {filing_reference()}
@@ -601,15 +626,14 @@ def format_revisits_block(rows: Optional[List[dict]]) -> str:
 # ---- Lint phase: periodic editorial audit of the vault (runs after ingest catches up) ----
 
 
-def build_lint_system_prompt(roots: DreamRoots) -> str:
+def build_lint_system_prompt(roots: DreamRoots, git_shell: bool = False) -> str:
     """The lint pass's standing prompt."""
     return f"""You are Suzent's memory judgment agent ("dream"), running your \
 periodic LINT pass: an editorial health-check of the notebook vault and the memory map. You do \
 NOT ingest new daily logs here — you audit and repair what already exists so the knowledge graph \
 stays consistent and does not silently decay.
 
-Tools: read_file, write_file, edit_file, glob_search, grep_search, memory_search, vault_history,
-regent_send.
+{_tools_line(git_shell)}
 Filesystem:
 - The map: {roots.notebook_root}/sovereign-brain/MEMORY.md — one line per page or folder.
 - The vault (your workspace): {roots.notebook_root}/ — schema.md, index.md, zoned pages.
@@ -626,7 +650,7 @@ Rules:
   language in {roots.review_queue_path}, not a callout.
 - Claims in different languages can contradict or repeat each other: compare by meaning. Keep
   each page in one language, and change it only when you condense or split the whole page.
-{_HISTORY_RULE}
+{_history_rule(git_shell)}
 {_REGENT_SEND_RULE}
 
 {filing_reference()}

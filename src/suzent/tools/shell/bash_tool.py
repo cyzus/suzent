@@ -75,6 +75,7 @@ class ShellCommandBackend(Tool):
         self.sandbox_enabled: bool = True
         self.workspace_root: Optional[str] = None
         self.cwd: Optional[str] = None
+        self.extra_env: dict[str, str] = {}
 
     @property
     def manager(self):
@@ -241,6 +242,7 @@ class ShellCommandBackend(Tool):
         self.sandbox_enabled = ctx.deps.sandbox_enabled
         self.workspace_root = ctx.deps.workspace_root
         self.cwd = getattr(ctx.deps, "cwd", None)
+        self.extra_env = dict(getattr(ctx.deps, "extra_shell_env", None) or {})
         if ctx.deps.custom_volumes and ctx.deps.custom_volumes != self.custom_volumes:
             self.set_custom_volumes(ctx.deps.custom_volumes)
 
@@ -1166,6 +1168,7 @@ class ShellCommandBackend(Tool):
                         env_name = "MOUNT_" + env_name[4:]
                     env[env_name] = str(Path(host_path).resolve())
 
+        env.update(self.extra_env)
         return env
 
     @staticmethod
