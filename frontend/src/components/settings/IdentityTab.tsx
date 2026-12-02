@@ -2,20 +2,13 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { FingerPrintIcon } from '@heroicons/react/24/outline';
 
 import { useI18n } from '../../i18n';
-import {
-  createIdentity,
-  fetchIdentity,
-  forgetRecoveryPhrase,
-  renameIdentity,
-  revealRecoveryPhrase,
-  type IdentityState,
-} from '../../lib/api';
-import { isDesktop, verifyUser } from '../../lib/desktop';
+import { createIdentity, fetchIdentity, renameIdentity, type IdentityState } from '../../lib/api';
+import { isDesktop } from '../../lib/desktop';
 import { useMemory } from '../../hooks/useMemory';
 import { BrutalButton } from '../BrutalButton';
 import { IdentityStarChart } from '../identity/IdentityStarChart';
 import { CoreMemoryBlock } from '../memory/CoreMemoryBlock';
-import { confirmSensitive, notifyIdentityChanged } from '../identity/identityEvents';
+import { notifyIdentityChanged } from '../identity/identityEvents';
 import { SettingsHeader } from './SettingsHeader';
 import { SectionCardHeader, SettingsCard, SettingsPage } from './SettingsCard';
 
@@ -329,7 +322,6 @@ export function IdentityTab({ onOpenDevices }: { onOpenDevices?: () => void }): 
   const [state, setState] = useState<IdentityState | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [newPhrase, setNewPhrase] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -339,7 +331,6 @@ export function IdentityTab({ onOpenDevices }: { onOpenDevices?: () => void }): 
   }, []);
 
   const act = useCallback(async (action: () => Promise<IdentityState | void>) => {
-    setBusy(true);
     setError(null);
     try {
       const next = await action();
@@ -349,8 +340,6 @@ export function IdentityTab({ onOpenDevices }: { onOpenDevices?: () => void }): 
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy(false);
     }
   }, []);
 
@@ -378,19 +367,8 @@ export function IdentityTab({ onOpenDevices }: { onOpenDevices?: () => void }): 
       <SettingsPage>
         <SettingsHeader title={t('identity.backupTitle')} />
         <SettingsCard>
-          <PhraseBackup
-            phrase={newPhrase}
-            onDone={() =>
-              void act(async () => {
-                // Written down and checked: like enoxian, the computer keeps no copy.
-                const next = await forgetRecoveryPhrase();
-                setNewPhrase(null);
-                return next;
-              })
-            }
-          />
+          <PhraseBackup phrase={newPhrase} onDone={() => setNewPhrase(null)} />
         </SettingsCard>
-        {error && <p className="text-xs font-bold text-brutal-red">{error}</p>}
       </SettingsPage>
     );
   }
@@ -410,16 +388,6 @@ export function IdentityTab({ onOpenDevices }: { onOpenDevices?: () => void }): 
     );
   }
 
-  const finishBackup = (): void =>
-    void act(async () => {
-      const ok = await confirmSensitive(
-        verifyUser,
-        t('identity.showPhraseReason'),
-        t('identity.showPhraseConfirm')
-      );
-      if (ok) setNewPhrase(await revealRecoveryPhrase());
-    });
-
   return (
     <SettingsPage>
       <SettingsHeader title={t('identity.title')} subtitle={t('identity.subtitle')} />
@@ -431,24 +399,6 @@ export function IdentityTab({ onOpenDevices }: { onOpenDevices?: () => void }): 
           onRename={(name) => void act(() => renameIdentity(name))}
           onOpenDevices={onOpenDevices}
         />
-        {identity.has_phrase && (
-          <p className="text-xs text-neutral-600 dark:text-neutral-300">
-            {t('identity.phraseNeedsBackup')}
-            {isDesktop() && (
-              <>
-                {' · '}
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={finishBackup}
-                  className="font-bold text-brutal-black underline disabled:opacity-50 dark:text-white"
-                >
-                  {t('identity.phraseFinishBackup')}
-                </button>
-              </>
-            )}
-          </p>
-        )}
         {error && <p className="text-xs font-bold text-brutal-red">{error}</p>}
       </div>
 

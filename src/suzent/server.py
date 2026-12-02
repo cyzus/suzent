@@ -237,9 +237,7 @@ from suzent.routes.system_routes import (
 )
 from suzent.routes.identity_routes import (
     identity_create,
-    identity_forget_phrase,
     identity_rename,
-    identity_reveal_phrase,
     identity_revoke_device,
     identity_set_preset,
     identity_state,
@@ -1525,8 +1523,6 @@ app = Starlette(
         Route("/identity", identity_state, methods=["GET"]),
         Route("/identity", identity_create, methods=["POST"]),
         Route("/identity/profile", identity_rename, methods=["POST"]),
-        Route("/identity/phrase", identity_reveal_phrase, methods=["POST"]),
-        Route("/identity/phrase/forget", identity_forget_phrase, methods=["POST"]),
         Route(
             "/identity/devices/{device_key}/preset",
             identity_set_preset,

@@ -457,7 +457,7 @@ export const en = {
     desktopOnly: 'Open the Suzent desktop app on this computer to create your identity.',
     backupTitle: 'Write down your recovery phrase',
     backupIntro:
-      'These 24 words are your identity. Write them on paper, in order, and keep them somewhere safe. They are the only way back if you lose every device.',
+      'These 24 words are your identity. Write them on paper, in order, and keep them somewhere safe. They are the only way back if you lose every device. They are shown only this once; Suzent does not keep them.',
     backupWarning:
       'Anyone with these words can add devices as you. Never type them into a website or send them to anyone.',
     copyPhrase: 'Copy all words',
@@ -490,16 +490,10 @@ export const en = {
       'Remove {name} for good? It and any device it added lose access. This cannot be undone.',
     addDeviceSoon: 'Adding another device with a short pairing code is coming in the next update.',
     phraseTitle: 'Recovery phrase',
-    showPhraseReason: 'show your recovery phrase',
-    showPhraseConfirm: 'Show your recovery phrase? Make sure nobody can see your screen.',
     chartLabel: "{name}'s star chart: {count} devices",
-    phraseOnComputer: 'Still stored on this computer',
     phraseOffline: 'Only in your written copy',
     devicesLabel: 'devices',
     manageDevices: 'Manage in Devices',
-    phraseNeedsBackup:
-      'Your recovery phrase is not confirmed as written down yet, so it is still stored on this computer',
-    phraseFinishBackup: 'Write it down now',
     knownTitle: 'What Suzent knows about you',
     knownDescription:
       'From user.md in your memory vault, which Suzent reads in every chat. Editing here edits that file.',

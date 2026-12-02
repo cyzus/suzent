@@ -86,14 +86,10 @@ def create(
         _fail(str(exc))
     typer.echo("Your recovery phrase. Write it down and keep it offline:\n")
     typer.echo(f"  {user.phrase}\n")
-    typer.echo("Anyone with these words can add devices as you.")
-    if typer.confirm("Have you written it down?", default=False):
-        get_identity_store().forget_phrase()
-        typer.echo("Removed from this device. Your written copy is the only one.")
-    else:
-        typer.echo(
-            "It stays on this device until you run `suzent identity forget-phrase`."
-        )
+    typer.echo(
+        "This is the only time it is shown; Suzent does not keep it. Anyone "
+        "with these words can add devices as you."
+    )
 
 
 @identity_app.command("restore")
@@ -114,30 +110,6 @@ def restore(
     except (RosterError, ValueError) as exc:
         _fail(str(exc))
     typer.echo(f"This device now belongs to {name} ({user.fingerprint})")
-
-
-@identity_app.command("phrase")
-def phrase() -> None:
-    """Show the recovery phrase again, if this device still keeps it."""
-    from suzent.identity.store import get_identity_store
-
-    words = get_identity_store().phrase()
-    if words is None:
-        _fail("This device does not keep the recovery phrase.")
-    typer.echo(words)
-
-
-@identity_app.command("forget-phrase")
-def forget_phrase(
-    yes: bool = typer.Option(False, "--yes", help="Skip the confirmation"),
-) -> None:
-    """Remove the recovery phrase from this device."""
-    from suzent.identity.store import get_identity_store
-
-    if not yes:
-        typer.confirm("Have you written the phrase down somewhere safe?", abort=True)
-    get_identity_store().forget_phrase()
-    typer.echo("Removed. Only your written copy can recover the identity now.")
 
 
 @identity_app.command("rename")

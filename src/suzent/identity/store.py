@@ -1,8 +1,8 @@
 """This device's copy of the user's identity: the roster it trusts.
 
 The roster is public and lives in ``config/identity.json``. The user seed is
-kept in the secret store only on the device that created the identity, so the
-recovery phrase can be shown again there; ``forget_phrase`` removes it.
+never stored: the recovery phrase is shown once when the identity is created,
+and the user's written copy is the only one.
 """
 
 from __future__ import annotations
@@ -15,7 +15,6 @@ from collections.abc import Callable
 from pathlib import Path
 
 from suzent.config import USER_CONFIG_DIR
-from suzent.core.secrets import SecretManager, get_secret_manager
 from suzent.identity import keys
 from suzent.identity.chain import extend_chain, verify_chain
 from suzent.identity.device import DeviceIdentity, get_device_identity
@@ -34,7 +33,6 @@ from suzent.logger import get_logger
 
 logger = get_logger(__name__)
 
-USER_SEED_SECRET = "SUZENT_IDENTITY::user_seed"
 STATE_FILE = USER_CONFIG_DIR / "identity.json"
 
 
@@ -42,11 +40,9 @@ class IdentityStore:
     def __init__(
         self,
         device: DeviceIdentity,
-        secrets: SecretManager,
         path: Path = STATE_FILE,
     ) -> None:
         self.device = device
-        self._secrets = secrets
         self._path = path
         self._lock = threading.Lock()
 
@@ -66,9 +62,9 @@ class IdentityStore:
         """Start an identity with this device as its first member.
 
         With ``phrase`` it is the identity those words already hold, for
-        example one created in enoxian; the device list starts fresh. Those
-        words are already written down, so they are not kept. A new phrase
-        is kept only until the user has copied it and ``forget_phrase`` runs.
+        example one created in enoxian; the device list starts fresh. The
+        returned key holds the phrase for the caller to show once; nothing
+        here keeps it.
         """
         with self._lock:
             if self._path.exists():
@@ -93,8 +89,6 @@ class IdentityStore:
                 sig=user.sign(body.signing_message()),
             )
             verify_roster(signed, None)
-            if phrase is None:
-                self._secrets.set_backend_only(USER_SEED_SECRET, user.seed.hex())
             self._save(signed)
             logger.info(
                 "{} identity {}", "Restored" if phrase else "Created", user.fingerprint
@@ -187,13 +181,6 @@ class IdentityStore:
 
         return self._update(change)
 
-    def phrase(self) -> str | None:
-        seed = self._secrets.get_backend_only(USER_SEED_SECRET)
-        return UserKey(bytes.fromhex(seed)).phrase if seed else None
-
-    def forget_phrase(self) -> None:
-        self._secrets.delete(USER_SEED_SECRET)
-
     def _update(self, change: Callable[[RosterBody], RosterBody]) -> SignedRoster:
         with self._lock:
             current = self.roster()
@@ -228,5 +215,5 @@ def get_identity_store() -> IdentityStore:
     global _store
     with _store_lock:
         if _store is None:
-            _store = IdentityStore(get_device_identity(), get_secret_manager())
+            _store = IdentityStore(get_device_identity())
         return _store

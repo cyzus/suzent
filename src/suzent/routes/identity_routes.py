@@ -1,8 +1,8 @@
 """The user identity: who this device belongs to, and the user's devices.
 
-Reading is open to any authorized client. Every change, and the recovery
-phrase, is limited to the local desktop app: the phrase can add devices as
-the user, and the roster decides which devices speak for them.
+Reading is open to any authorized client. Every change is limited to the
+local desktop app, because the roster decides which devices speak for the
+user. The recovery phrase leaves only once, in the answer that creates it.
 """
 
 from __future__ import annotations
@@ -33,13 +33,12 @@ def _local_only(request: Request) -> JSONResponse | None:
     )
 
 
-def _identity_json(body: RosterBody, this_device: str, has_phrase: bool) -> dict:
+def _identity_json(body: RosterBody, this_device: str) -> dict:
     return {
         "user_key": body.user_key,
         "fingerprint": keys.fingerprint(body.user_key),
         "version": body.version,
         "profile": body.profile.model_dump(mode="json"),
-        "has_phrase": has_phrase,
         "devices": [
             {
                 "device_key": d.device_key,
@@ -62,11 +61,7 @@ def _state() -> dict:
     device = store.device
     return {
         "device": {"key": device.public_hex, "fingerprint": device.fingerprint},
-        "identity": (
-            _identity_json(signed.body, device.public_hex, store.phrase() is not None)
-            if signed
-            else None
-        ),
+        "identity": _identity_json(signed.body, device.public_hex) if signed else None,
     }
 
 
@@ -133,24 +128,6 @@ async def identity_revoke_device(request: Request) -> JSONResponse:
 
     def action() -> dict:
         get_identity_store().revoke(device_key)
-        return _state()
-
-    return await _run(request, action)
-
-
-async def identity_reveal_phrase(request: Request) -> JSONResponse:
-    def action() -> dict:
-        phrase = get_identity_store().phrase()
-        if phrase is None:
-            raise ValueError("This device does not keep the recovery phrase")
-        return {"phrase": phrase}
-
-    return await _run(request, action)
-
-
-async def identity_forget_phrase(request: Request) -> JSONResponse:
-    def action() -> dict:
-        get_identity_store().forget_phrase()
         return _state()
 
     return await _run(request, action)

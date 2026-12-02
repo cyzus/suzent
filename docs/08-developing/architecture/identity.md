@@ -49,18 +49,15 @@ format, so one attestation chain verifies in both:
 
 `suzent identity create` makes a random 32-byte seed, shows it once as the
 recovery phrase, and derives the user key from it (`suzent.identity.user`).
-Like enoxian, Suzent does not keep the phrase once it is written down. The
-founding device holds the seed in the secret store under
-`SUZENT_IDENTITY::user_seed` only until the user confirms the backup (three
-words back in Settings, a yes in the CLI); then `forget_phrase` deletes it.
-If the user leaves before that, the identity page asks them to finish. The
-user key only vouches for devices; after the first roster, devices with
-`can_link` sign roster changes with their own keys.
+Like enoxian, Suzent never stores the seed or the phrase: the answer that
+creates the identity carries the phrase once, and the user's written copy is
+the only one. The user key signs the first roster and the founding device's
+attestation; after that, devices with `can_link` sign roster changes with
+their own keys.
 
 `suzent identity restore` (or "I already have a recovery phrase" in
 Settings) takes an existing phrase instead, including one created by
-`enox`. It starts a new roster with this device as its only member and never
-stores the phrase.
+`enox`. It starts a new roster with this device as its only member.
 
 ## Attestation chains
 
@@ -116,18 +113,16 @@ Differences that remain:
   they are two devices of the same user.
 - The roster, presets, revocations and profile are Suzent's; enoxian checks
   only the chain.
-- Neither keeps the phrase after it is written down.
+- Neither stores the phrase.
 
 ## Settings page and API
 
 The identity is the first row of the settings sidebar (`IdentityNavItem`,
 the avatar and name). Its page (`IdentityTab.tsx`) creates or restores the
-identity and walks the user through writing the phrase down (it asks for
-three of the words back, then removes the phrase). Its top is a star chart
+identity and walks the user through writing the phrase down (it shows the
+phrase once and asks for three of the words back). Its top is a star chart
 (`IdentityStarChart.tsx`): the avatar as a planet, the user's devices as
-moons, and the name, fingerprint and phrase state beside it. One line under
-the chart appears only when something needs the user, such as a phrase not yet
-written down. Below it, "What Suzent knows about you" shows and edits the
+moons, and the name and fingerprint beside it. Below it, "What Suzent knows about you" shows and edits the
 memory vault's `user.md` through `/memory/core`. The user's
 devices and their presets are the first card of Settings → Devices
 (`MyDevicesCard.tsx`); Mesh keeps agents that belong to other people. The avatar is drawn in the browser by
@@ -137,11 +132,10 @@ output needs a new version.
 
 `GET /identity` returns the device key and the roster summary to any
 authorized client. Every change (`POST /identity`, `/identity/profile`,
-`/identity/devices/{key}/preset`, `DELETE /identity/devices/{key}`) and the
-phrase (`POST /identity/phrase`, `/identity/phrase/forget`) answer only the
-local desktop app (`local_setup_request` plus an `x-suzent-identity: 1`
+`/identity/devices/{key}/preset`, `DELETE /identity/devices/{key}`) answers
+only the local desktop app (`local_setup_request` plus an `x-suzent-identity: 1`
 header), so the web UI and paired phones can read the identity but not change
-it. Before showing the phrase or removing a device the desktop app asks the OS
+it. Before removing a device the desktop app asks the OS
 to confirm the user (`verify_user`: Touch ID on macOS, Windows Hello on
 Windows) and falls back to an in-app confirmation where neither is available.
 

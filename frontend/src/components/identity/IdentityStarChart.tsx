@@ -45,34 +45,20 @@ function Sparkle({ x, y, s }: { x: number; y: number; s: number }): React.ReactE
   );
 }
 
-function PhraseMark({ kept }: { kept: boolean }): React.ReactElement {
+/** A filled keyhole: the phrase exists only on the user's paper. */
+function PhraseMark(): React.ReactElement {
   return (
     <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" className="shrink-0">
-      <circle
-        cx="12"
-        cy="12"
-        r="10.5"
-        fill={kept ? 'none' : 'currentColor'}
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeDasharray={kept ? '3 2.5' : undefined}
-      />
+      <circle cx="12" cy="12" r="11" fill="currentColor" />
       <circle
         cx="12"
         cy="10"
         r="3"
         fill="none"
-        stroke={kept ? 'currentColor' : 'var(--identity-chart-bg)'}
+        stroke="var(--identity-chart-bg)"
         strokeWidth="1.8"
       />
-      <line
-        x1="12"
-        y1="13"
-        x2="12"
-        y2="17.5"
-        stroke={kept ? 'currentColor' : 'var(--identity-chart-bg)'}
-        strokeWidth="1.8"
-      />
+      <line x1="12" y1="13" x2="12" y2="17.5" stroke="var(--identity-chart-bg)" strokeWidth="1.8" />
     </svg>
   );
 }
@@ -264,12 +250,10 @@ export function IdentityStarChart({
 
         <div className="space-y-3 border-t border-neutral-300 pt-4 dark:border-zinc-600">
           <div className="flex items-center gap-3">
-            <PhraseMark kept={identity.has_phrase} />
+            <PhraseMark />
             <div className="min-w-0">
               <div className="text-sm font-bold">{t('identity.phraseTitle')}</div>
-              <div className="text-xs opacity-60">
-                {identity.has_phrase ? t('identity.phraseOnComputer') : t('identity.phraseOffline')}
-              </div>
+              <div className="text-xs opacity-60">{t('identity.phraseOffline')}</div>
             </div>
           </div>
           <div className="flex items-center gap-3">

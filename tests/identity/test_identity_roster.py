@@ -4,7 +4,6 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from pydantic import ValidationError
 
-from suzent.core.secrets import SecretManager
 from suzent.identity import keys
 from suzent.identity.chain import (
     MAX_CHAIN_DEPTH,
@@ -15,10 +14,8 @@ from suzent.identity.chain import (
 from suzent.identity.device import DeviceIdentity
 from suzent.identity.phrase import PhraseError, phrase_to_seed, seed_to_phrase
 from suzent.identity.roster import Avatar, RosterError, SignedRoster, verify_roster
-from suzent.identity.store import USER_SEED_SECRET, IdentityStore
+from suzent.identity.store import IdentityStore
 from suzent.identity.user import UserKey
-
-from .test_identity_keys import MemoryBackend
 
 
 def _device() -> DeviceIdentity:
@@ -26,9 +23,7 @@ def _device() -> DeviceIdentity:
 
 
 def _store(tmp_path, device: DeviceIdentity | None = None, name="state.json"):
-    return IdentityStore(
-        device or _device(), SecretManager(MemoryBackend()), tmp_path / name
-    )
+    return IdentityStore(device or _device(), tmp_path / name)
 
 
 @pytest.mark.parametrize(
@@ -108,7 +103,7 @@ def test_chain_rejects_forgery_and_revoked_links() -> None:
     assert not verify_chain(UserKey.generate().public_hex, second.public_hex, chain)
 
 
-def test_create_keeps_phrase_and_signs_first_roster(tmp_path) -> None:
+def test_create_signs_first_roster_and_keeps_no_seed(tmp_path) -> None:
     store = _store(tmp_path)
 
     user = store.create("Suzy", "Laptop")
@@ -118,13 +113,9 @@ def test_create_keeps_phrase_and_signs_first_roster(tmp_path) -> None:
     assert signed.body.profile.name == "Suzy"
     assert signed.body.profile.avatar == Avatar()
     assert [d.name for d in signed.body.devices] == ["Laptop"]
-    assert store.phrase() == user.phrase
+    assert user.seed.hex() not in store._path.read_text("utf-8")
     with pytest.raises(RosterError):
         store.create("Suzy again")
-
-    store.forget_phrase()
-    assert store.phrase() is None
-    assert store._secrets.get_backend_only(USER_SEED_SECRET) is None
 
 
 def test_linked_device_accepts_roster_and_can_link_next(tmp_path) -> None:
@@ -248,6 +239,5 @@ def test_restore_from_an_existing_phrase(tmp_path) -> None:
 
     assert restored.public_hex == original.public_hex
     assert store.roster().body.user_key == original.public_hex
-    assert store.phrase() is None
     with pytest.raises(PhraseError):
         _store(tmp_path, name="other.json").create("Suzy", phrase="zoo " * 24)

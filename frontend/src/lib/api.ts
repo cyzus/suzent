@@ -2935,7 +2935,6 @@ export interface UserIdentity {
   fingerprint: string;
   version: number;
   profile: IdentityProfile;
-  has_phrase: boolean;
   devices: IdentityDevice[];
 }
 
@@ -2984,12 +2983,4 @@ export function setIdentityDevicePreset(
 
 export function revokeIdentityDevice(deviceKey: string): Promise<IdentityState> {
   return identityRequest(`/devices/${deviceKey}`, 'DELETE');
-}
-
-export async function revealRecoveryPhrase(): Promise<string> {
-  return (await identityRequest<{ phrase: string }>('/phrase', 'POST')).phrase;
-}
-
-export function forgetRecoveryPhrase(): Promise<IdentityState> {
-  return identityRequest('/phrase/forget', 'POST');
 }

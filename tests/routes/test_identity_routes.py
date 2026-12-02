@@ -4,7 +4,6 @@ from starlette.applications import Starlette
 from starlette.routing import Route
 from starlette.testclient import TestClient
 
-from suzent.core.secrets import SecretManager
 from suzent.identity.device import DeviceIdentity
 from suzent.identity.store import IdentityStore
 from suzent.routes import identity_routes as routes
@@ -13,28 +12,10 @@ from suzent.routes import identity_routes as routes
 LOCAL = {"x-suzent-identity": "1"}
 
 
-class MemoryBackend:
-    def __init__(self) -> None:
-        self.values: dict[str, str] = {}
-
-    def get(self, key: str) -> str | None:
-        return self.values.get(key)
-
-    def set(self, key: str, value: str) -> None:
-        self.values[key] = value
-
-    def delete(self, key: str) -> None:
-        self.values.pop(key, None)
-
-    def list_keys(self) -> list[str]:
-        return list(self.values)
-
-
 @pytest.fixture
 def store(monkeypatch, tmp_path) -> IdentityStore:
     store = IdentityStore(
         DeviceIdentity(Ed25519PrivateKey.generate()),
-        SecretManager(MemoryBackend()),
         tmp_path / "identity.json",
     )
     monkeypatch.setattr(routes, "get_identity_store", lambda: store)
@@ -48,12 +29,6 @@ def _client(monkeypatch, local: bool = True) -> TestClient:
             Route("/identity", routes.identity_state, methods=["GET"]),
             Route("/identity", routes.identity_create, methods=["POST"]),
             Route("/identity/profile", routes.identity_rename, methods=["POST"]),
-            Route("/identity/phrase", routes.identity_reveal_phrase, methods=["POST"]),
-            Route(
-                "/identity/phrase/forget",
-                routes.identity_forget_phrase,
-                methods=["POST"],
-            ),
             Route(
                 "/identity/devices/{device_key}/preset",
                 routes.identity_set_preset,
@@ -83,11 +58,8 @@ def test_create_returns_phrase_once_and_lists_this_device(monkeypatch, store) ->
     identity = state["identity"]
     assert identity["profile"]["name"] == "Suzy"
     assert identity["profile"]["avatar"]["style"] == "celestial"
-    assert identity["has_phrase"] is True
     assert [d["name"] for d in identity["devices"]] == ["Laptop"]
     assert identity["devices"][0]["this_device"] is True
-    revealed = client.post("/identity/phrase", headers=LOCAL).json()
-    assert revealed["phrase"] == created["phrase"]
 
 
 def test_changes_need_the_local_app(monkeypatch, store) -> None:
@@ -98,13 +70,16 @@ def test_changes_need_the_local_app(monkeypatch, store) -> None:
         == 403
     )
     store.create("Suzy")
-    assert client.post("/identity/phrase", headers=LOCAL).status_code == 403
+    assert (
+        client.post("/identity/profile", json={"name": "X"}, headers=LOCAL).status_code
+        == 403
+    )
     assert client.get("/identity").status_code == 200
     local = _client(monkeypatch)
-    assert local.post("/identity/phrase").status_code == 403  # header missing
+    assert local.post("/identity/profile", json={"name": "X"}).status_code == 403
 
 
-def test_rename_preset_revoke_and_forget(monkeypatch, store) -> None:
+def test_rename_preset_and_revoke(monkeypatch, store) -> None:
     client = _client(monkeypatch)
     store.create("Suzy")
     other = DeviceIdentity(Ed25519PrivateKey.generate())
@@ -131,8 +106,6 @@ def test_rename_preset_revoke_and_forget(monkeypatch, store) -> None:
 
     revoked = client.delete(f"/identity/devices/{other.public_hex}", headers=LOCAL)
     assert len(revoked.json()["identity"]["devices"]) == 1
-    forgot = client.post("/identity/phrase/forget", headers=LOCAL).json()
-    assert forgot["identity"]["has_phrase"] is False
 
 
 def test_restore_does_not_echo_the_phrase(monkeypatch, store) -> None:
