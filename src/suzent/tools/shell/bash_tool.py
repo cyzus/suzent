@@ -51,10 +51,11 @@ _SELF_RESTART = re.compile(
 )
 
 SELF_RESTART_REFUSAL = (
-    "This command would stop the Suzent you are running in, ending this turn "
-    "with nothing to continue from. To load changes to Suzent's code, call "
-    "restart_suzent instead: it checks the new code loads, restarts, and "
-    "continues this turn."
+    "This command would stop the Suzent you are running in. It runs as a child "
+    "of that backend, so it may be killed before it starts Suzent again, and "
+    "nothing checks that the new code loads first. To load changes to Suzent's "
+    "code, call restart_suzent instead: it checks the new code loads, restarts, "
+    "and continues this turn."
 )
 
 
