@@ -65,6 +65,28 @@ test(
 );
 
 test(
+  'a backend that exits asking to restart tells the app, and one stopped does not',
+  { skip: process.platform === 'win32' },
+  async () => {
+    const { layout, root } = sourceLayout();
+    const env = { ...process.env, FAKE_SOURCE_ROOT: root, FAKE_VERSION: '9.9.9' };
+    const backend = await Backend.start(0, { layout, appVersion: '9.9.9', env });
+    const requested = new Promise<void>((resolve) => backend.onRestartRequested(resolve));
+    await fetch(`http://127.0.0.1:${backend.port}/fake/restart`, { method: 'POST' });
+    await requested;
+    assert.equal(await backend.isRunning(), false);
+
+    const stopped = await Backend.start(0, { layout, appVersion: '9.9.9', env });
+    let asked = false;
+    stopped.onRestartRequested(() => {
+      asked = true;
+    });
+    await stopped.stop();
+    assert.equal(asked, false);
+  }
+);
+
+test(
   'a backend from another checkout is refused, not adopted',
   { skip: process.platform === 'win32' },
   async () => {

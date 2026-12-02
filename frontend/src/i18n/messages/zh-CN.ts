@@ -2054,6 +2054,10 @@ export const zhCN = {
         heartbeat: '心跳',
       },
       subtitle: '调度周期性智能体任务并管理调度器',
+      resumeAfterRestartTitle: '重启后继续',
+      resumeAfterRestartDesc:
+        'Suzent 在任务进行中停止时（关闭应用、更新或崩溃），下次启动后从最后保存的一步接着完成。停止时仍在运行的工具不会重复执行，Agent 会被告知它们被中断了。',
+      resumeAfterRestartFailed: '无法保存此设置：{error}',
       heartbeatToolsTitle: '心跳工具授权',
       heartbeatToolsDesc: '心跳运行时，这些工具无需审批即可执行。',
       noToolsSelected: '未选择任何工具',
@@ -2633,6 +2637,7 @@ export const zhCN = {
     },
     trigger: {
       goal: '目标模式',
+      restart: '已在重启后继续',
       other: '后台事件',
       repliesTo: '回应 {source}',
       count: '×{count}',
@@ -2640,6 +2645,7 @@ export const zhCN = {
         agent: '来自其他会话的消息',
         scheduled: '定时任务',
         goal: '目标模式继续推进',
+        restart: 'Suzent 重启后接着完成这一轮',
         other: '后台事件',
       },
       state: {

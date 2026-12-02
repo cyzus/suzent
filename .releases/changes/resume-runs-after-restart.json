@@ -1,0 +1,1 @@
+{"products": {"desktop": "minor"}, "summary": "A task interrupted by quitting, an update or a crash now continues the next time Suzent starts, and the agent can restart Suzent to load changes to its own code and keep working in the same turn (with your approval)."}

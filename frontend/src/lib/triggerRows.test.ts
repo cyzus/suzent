@@ -42,6 +42,12 @@ describe('parseTrigger', () => {
       kind: 'goal',
       body: 'Keep going',
     });
+    expect(parseTrigger('[Suzent restarted]\nCarry on with the task.')).toMatchObject({
+      kind: 'restart',
+      source: '',
+      body: 'Carry on with the task.',
+      key: 'restart',
+    });
     expect(parseTrigger('**Sub-agent finished**\nResult')).toMatchObject({
       kind: 'other',
       source: 'Sub-agent finished',

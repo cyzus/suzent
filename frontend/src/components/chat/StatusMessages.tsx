@@ -6,6 +6,7 @@ import { CompactionDivider } from './CompactionDivider';
 import { compactionNoticeDetails } from '../../lib/compactionNotices';
 import { DisclosureChevron } from '../DisclosureChevron';
 import {
+  ArrowPathIcon,
   ArrowTurnDownRightIcon,
   BoltIcon,
   ChatBubbleLeftRightIcon,
@@ -154,11 +155,13 @@ const TRIGGER_ICONS: Record<TriggerKind, React.ComponentType<React.SVGProps<SVGS
   agent: ChatBubbleLeftRightIcon,
   scheduled: ClockIcon,
   goal: FlagIcon,
+  restart: ArrowPathIcon,
   other: BoltIcon,
 };
 
 function triggerSourceLabel(trigger: ParsedTrigger, t: (key: string) => string): string {
   if (trigger.kind === 'goal') return t('chatMessage.trigger.goal');
+  if (trigger.kind === 'restart') return t('chatMessage.trigger.restart');
   return trigger.source || t('chatMessage.trigger.other');
 }
 

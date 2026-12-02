@@ -175,7 +175,12 @@ try { localStorage.setItem('SUZENT_PORT', '${port}'); } catch (e) {}`
 
 let startupAbort: AbortController | null = null;
 
-function startBackend(): Promise<void> {
+/**
+ * Starts (or attaches to) the backend. `restartPort` starts an owned backend
+ * on the port the one that just asked to restart was using, so the window
+ * and its open chats keep talking to the same address.
+ */
+function startBackend(restartPort?: number): Promise<void> {
   if (startup) return startup;
   startup = (async () => {
     if (backend && (await backend.isRunning())) return;
@@ -183,8 +188,17 @@ function startBackend(): Promise<void> {
     startupError = null;
     try {
       startupAbort = new AbortController();
-      const next = await Backend.connect({ layout, appVersion, signal: startupAbort.signal });
+      const options = { layout, appVersion, signal: startupAbort.signal };
+      const next = restartPort
+        ? await Backend.start(restartPort, options)
+        : await Backend.connect(options);
       backend = next;
+      next.onRestartRequested(() => {
+        if (exiting || backend !== next) return;
+        console.log(`Backend asked to restart; starting it again on port ${next.port}`);
+        backend = null;
+        void startBackend(next.port);
+      });
       console.log(`Backend ${next.owned ? 'started' : 'attached'} on port ${next.port}`);
       await publishPort(next.port);
     } catch (error) {

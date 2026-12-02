@@ -70,6 +70,8 @@ def test_windows_service_uses_pythonw_supervisor_with_bounded_restarts(
     assert "suzent.service.runtime" in script
     assert "MAX_RETRIES" in script
     assert "code == 73" in script
+    # A restart request (exit 75) starts it again without using up a retry.
+    assert "code == 75" in script
     # repr() escapes backslashes in the generated script on Windows.
     assert repr(str(stop_request)) in script
     # Must use CREATE_NO_WINDOW for the subprocess, never DETACHED_PROCESS
