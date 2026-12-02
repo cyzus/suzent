@@ -171,7 +171,7 @@ class CoreMemoryFileIndexer:
         """
         import json as _json
 
-        self._state_path = markdown_store.base_dir / self.INDEX_STATE_FILENAME
+        self._state_path = markdown_store.local_state_dir / self.INDEX_STATE_FILENAME
         if self._state_path.exists():
             try:
                 payload = _json.loads(self._state_path.read_text(encoding="utf-8"))
@@ -433,7 +433,9 @@ class CoreMemoryFileIndexer:
             self._mtimes = {}
             self._swept = set()
             if self._state_path is None:
-                self._state_path = markdown_store.base_dir / self.INDEX_STATE_FILENAME
+                self._state_path = (
+                    markdown_store.local_state_dir / self.INDEX_STATE_FILENAME
+                )
             await asyncio.to_thread(self._save_state)
             return await self._check_and_update_impl(
                 markdown_store, lancedb_store, embedding_gen, user_id
