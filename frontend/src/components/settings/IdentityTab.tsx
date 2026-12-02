@@ -1,10 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  ComputerDesktopIcon,
-  FingerPrintIcon,
-  KeyIcon,
-  PencilSquareIcon,
-} from '@heroicons/react/24/outline';
+import { FingerPrintIcon, KeyIcon, PencilSquareIcon } from '@heroicons/react/24/outline';
 
 import { useI18n } from '../../i18n';
 import {
@@ -13,28 +8,16 @@ import {
   forgetRecoveryPhrase,
   renameIdentity,
   revealRecoveryPhrase,
-  revokeIdentityDevice,
-  setIdentityDevicePreset,
-  type IdentityDevice,
-  type IdentityPreset,
   type IdentityState,
 } from '../../lib/api';
 import { isDesktop, verifyUser } from '../../lib/desktop';
 import { isImeComposing } from '../../lib/ime';
 import { BrutalButton } from '../BrutalButton';
-import { BrutalSelect } from '../BrutalSelect';
 import { IdentityAvatar } from '../identity/IdentityAvatar';
+import { confirmSensitive, notifyIdentityChanged } from '../identity/identityEvents';
 import { SettingsHeader } from './SettingsHeader';
-import {
-  Badge,
-  SectionCardHeader,
-  SettingsCard,
-  SettingsListAction,
-  SettingsListItem,
-  SettingsPage,
-} from './SettingsCard';
+import { SectionCardHeader, SettingsCard, SettingsPage } from './SettingsCard';
 
-const PRESETS: IdentityPreset[] = ['full', 'chat', 'read'];
 const CHECK_COUNT = 3;
 const inputClass =
   'w-full border-2 border-brutal-black bg-white px-3 py-2 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-brutal-blue dark:bg-zinc-800 dark:text-white';
@@ -307,58 +290,6 @@ function CreateIdentity({
   );
 }
 
-function DeviceRow({
-  device,
-  busy,
-  onPreset,
-  onRevoke,
-}: {
-  device: IdentityDevice;
-  busy: boolean;
-  onPreset: (preset: IdentityPreset) => void;
-  onRevoke: () => void;
-}): React.ReactElement {
-  const { t } = useI18n();
-  return (
-    <SettingsListItem>
-      <div className="flex flex-wrap items-center gap-3 px-3 py-2.5">
-        <ComputerDesktopIcon className="h-5 w-5 shrink-0 stroke-2" />
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="truncate text-sm font-bold">{device.name}</span>
-            {device.this_device && <Badge tone="blue">{t('identity.thisDevice')}</Badge>}
-          </div>
-          <div className="font-mono text-[11px] text-neutral-500">{device.fingerprint}</div>
-        </div>
-        {device.this_device ? (
-          <span className="text-xs font-bold uppercase">
-            {t(`identity.preset_${device.preset}`)}
-          </span>
-        ) : (
-          <>
-            <BrutalSelect
-              value={device.preset}
-              ariaLabel={t('identity.presetLabel')}
-              disabled={busy || !isDesktop()}
-              onChange={(value) => onPreset(value as IdentityPreset)}
-              options={PRESETS.map((preset) => ({
-                value: preset,
-                label: t(`identity.preset_${preset}`),
-                hint: t(`identity.presetHint_${preset}`),
-              }))}
-              menuAlign="end"
-              className="w-40"
-            />
-            <SettingsListAction tone="red" disabled={busy || !isDesktop()} onClick={onRevoke}>
-              {t('identity.revoke')}
-            </SettingsListAction>
-          </>
-        )}
-      </div>
-    </SettingsListItem>
-  );
-}
-
 /** Settings → Identity: one identity across all of the user's devices. */
 export function IdentityTab(): React.ReactElement {
   const { t } = useI18n();
@@ -382,24 +313,16 @@ export function IdentityTab(): React.ReactElement {
     setError(null);
     try {
       const next = await action();
-      if (next) setState(next);
+      if (next) {
+        setState(next);
+        notifyIdentityChanged();
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
     }
   }, []);
-
-  /** OS check first; an in-app confirmation where the system has none. */
-  const confirmSensitive = useCallback(
-    async (reason: string, fallback: string): Promise<boolean> => {
-      const result = await verifyUser(reason);
-      if (result === 'verified') return true;
-      if (result === 'denied') return false;
-      return window.confirm(fallback);
-    },
-    []
-  );
 
   const identity = state?.identity;
 
@@ -438,6 +361,7 @@ export function IdentityTab(): React.ReactElement {
         <CreateIdentity
           onCreated={(next, phrase) => {
             setState(next);
+            notifyIdentityChanged();
             setNewPhrase(phrase);
           }}
         />
@@ -510,38 +434,6 @@ export function IdentityTab(): React.ReactElement {
 
       <SettingsCard>
         <SectionCardHeader
-          icon={<ComputerDesktopIcon className="h-5 w-5 stroke-2" />}
-          title={t('identity.devicesTitle')}
-          description={t('identity.devicesDescription')}
-        />
-        <div className="space-y-2">
-          {identity.devices.map((device) => (
-            <DeviceRow
-              key={device.device_key}
-              device={device}
-              busy={busy}
-              onPreset={(preset) =>
-                void act(() => setIdentityDevicePreset(device.device_key, preset))
-              }
-              onRevoke={() =>
-                void act(async () => {
-                  const ok = await confirmSensitive(
-                    t('identity.revokeReason', { name: device.name }),
-                    t('identity.revokeConfirm', { name: device.name })
-                  );
-                  if (ok) return revokeIdentityDevice(device.device_key);
-                })
-              }
-            />
-          ))}
-        </div>
-        <p className="mt-3 text-xs text-neutral-600 dark:text-neutral-300">
-          {t('identity.addDeviceSoon')}
-        </p>
-      </SettingsCard>
-
-      <SettingsCard>
-        <SectionCardHeader
           icon={<KeyIcon className="h-5 w-5 stroke-2" />}
           iconTone="black"
           title={t('identity.phraseTitle')}
@@ -566,6 +458,7 @@ export function IdentityTab(): React.ReactElement {
                 onClick={() =>
                   void act(async () => {
                     const ok = await confirmSensitive(
+                      verifyUser,
                       t('identity.showPhraseReason'),
                       t('identity.showPhraseConfirm')
                     );

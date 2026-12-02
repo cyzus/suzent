@@ -118,9 +118,12 @@ Differences that remain:
 
 ## Settings page and API
 
-Settings → Identity (`IdentityTab.tsx`) creates the identity, walks the user
-through writing the phrase down (it asks for three of the words back), and
-lists the devices with their presets. The avatar is drawn in the browser by
+The identity is the first row of the settings sidebar (`IdentityNavItem`,
+the avatar and name). Its page (`IdentityTab.tsx`) creates or restores the
+identity, walks the user through writing the phrase down (it asks for three
+of the words back), and holds the profile and recovery phrase. The user's
+devices and their presets are the first card of Settings → Devices
+(`MyDevicesCard.tsx`); Mesh keeps agents that belong to other people. The avatar is drawn in the browser by
 `components/identity/celestialAvatar.ts` from `sha256("sky" + user key bytes)`;
 those drawing rules are style `celestial`, version 1, so any change to their
 output needs a new version.

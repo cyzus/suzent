@@ -439,6 +439,8 @@ export const zhCN = {
     copied: '已复制',
     copyHint: '复制为用空格隔开的 24 个词，可以直接粘贴到密码管理器。',
     copiedHint: '请马上粘贴，30 秒后会清空剪贴板。',
+    navCreate: '创建你的身份',
+    navLabel: '身份与恢复',
     backupWritten: '我已经抄好了',
     checkIntro: '对照你抄的那份，填一下这几个词。',
     checkWord: '第 {n} 个词',
@@ -1240,6 +1242,7 @@ export const zhCN = {
     language: '语言',
     usingSuzent: 'SUZENT 设置',
     groups: {
+      account: '账户',
       agent: '智能体',
       connections: '连接',
       application: '应用',
