@@ -39,19 +39,52 @@ const CHECK_COUNT = 3;
 const inputClass =
   'w-full border-2 border-brutal-black bg-white px-3 py-2 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-brutal-blue dark:bg-zinc-800 dark:text-white';
 
+const CLIPBOARD_CLEAR_MS = 30_000;
+
 function PhraseGrid({ phrase }: { phrase: string }): React.ReactElement {
+  const { t } = useI18n();
+  const [copied, setCopied] = useState(false);
+
+  const copy = async (): Promise<void> => {
+    await navigator.clipboard?.writeText(phrase);
+    setCopied(true);
+    // Clipboard history and sync can carry the words further than intended.
+    window.setTimeout(async () => {
+      setCopied(false);
+      try {
+        if ((await navigator.clipboard.readText()) === phrase) {
+          await navigator.clipboard.writeText('');
+        }
+      } catch {
+        /* Reading the clipboard can be refused; leave it as it is. */
+      }
+    }, CLIPBOARD_CLEAR_MS);
+  };
+
   return (
-    <ol className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-      {phrase.split(' ').map((word, index) => (
-        <li
-          key={index}
-          className="flex items-baseline gap-2 border-2 border-brutal-black bg-white px-2 py-1.5 font-mono text-sm dark:border-zinc-600 dark:bg-zinc-800"
-        >
-          <span className="w-5 text-right text-[11px] text-neutral-500">{index + 1}</span>
-          <span className="font-bold">{word}</span>
-        </li>
-      ))}
-    </ol>
+    <div className="space-y-2">
+      <ol className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {phrase.split(' ').map((word, index) => (
+          <li
+            key={index}
+            className="flex items-baseline gap-2 border-2 border-brutal-black bg-white px-2 py-1.5 font-mono text-sm dark:border-zinc-600 dark:bg-zinc-800"
+          >
+            <span className="w-5 select-none text-right text-[11px] text-neutral-500">
+              {index + 1}
+            </span>
+            <span className="font-bold">{word}</span>
+          </li>
+        ))}
+      </ol>
+      <div className="flex flex-wrap items-center gap-2">
+        <BrutalButton type="button" size="sm" surface="flat" onClick={() => void copy()}>
+          {copied ? t('identity.copied') : t('identity.copyPhrase')}
+        </BrutalButton>
+        <span className="text-[11px] text-neutral-600 dark:text-neutral-300">
+          {copied ? t('identity.copiedHint') : t('identity.copyHint')}
+        </span>
+      </div>
+    </div>
   );
 }
 

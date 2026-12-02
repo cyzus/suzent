@@ -460,6 +460,10 @@ export const en = {
       'These 24 words are your identity. Write them on paper, in order, and keep them somewhere safe. They are the only way back if you lose every device.',
     backupWarning:
       'Anyone with these words can add devices as you. Never type them into a website or send them to anyone.',
+    copyPhrase: 'Copy all words',
+    copied: 'Copied',
+    copyHint: 'Copies the 24 words separated by spaces, ready to paste into a password manager.',
+    copiedHint: 'Paste it now. The clipboard is cleared in 30 seconds.',
     backupWritten: 'I wrote them down',
     checkIntro: 'Type these words from your written copy to check it.',
     checkWord: 'Word {n}',
