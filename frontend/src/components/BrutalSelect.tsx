@@ -5,6 +5,8 @@ import { useI18n } from '../i18n';
 interface Option {
   value: string;
   label: string;
+  /** Optional leading icon rendered beside the label inside the menu. */
+  icon?: React.ReactNode;
   /** Rendered but not selectable — e.g. an agent whose binary isn't installed. */
   disabled?: boolean;
   /** Secondary line under the label, used to explain a disabled option. */
@@ -493,22 +495,31 @@ export const BrutalSelect: React.FC<BrutalSelectProps> = ({
                           : 'px-3 py-2 font-bold text-sm uppercase'
                       }`}
                     >
-                      <span className="block truncate">{option.label}</span>
-                      {option.hint && (
-                        <span
-                          className={`block normal-case font-normal text-[10px] leading-tight mt-0.5 ${
-                            compact ? 'truncate' : ''
-                          } ${
-                            option.disabled
-                              ? 'text-neutral-500 dark:text-neutral-500'
-                              : value === option.value
-                                ? 'text-neutral-300 dark:text-neutral-700'
-                                : 'text-neutral-500 dark:text-neutral-400 group-hover:text-neutral-700 dark:group-hover:text-neutral-300'
-                          }`}
-                        >
-                          {option.hint}
+                      <span className="flex items-start gap-2 min-w-0">
+                        {option.icon && (
+                          <span className="shrink-0 mt-0.5 inline-flex items-center">
+                            {option.icon}
+                          </span>
+                        )}
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate">{option.label}</span>
+                          {option.hint && (
+                            <span
+                              className={`block normal-case font-normal text-[10px] leading-tight mt-0.5 ${
+                                compact ? 'truncate' : ''
+                              } ${
+                                option.disabled
+                                  ? 'text-neutral-500 dark:text-neutral-500'
+                                  : value === option.value
+                                    ? 'text-neutral-300 dark:text-neutral-700'
+                                    : 'text-neutral-500 dark:text-neutral-400 group-hover:text-neutral-700 dark:group-hover:text-neutral-300'
+                              }`}
+                            >
+                              {option.hint}
+                            </span>
+                          )}
                         </span>
-                      )}
+                      </span>
                     </button>
                     {starAllowed && (
                       <button

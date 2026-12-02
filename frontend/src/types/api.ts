@@ -113,6 +113,8 @@ export function normalizePermissionMode(value: unknown): PermissionMode {
  */
 export type ThinkingEffort = 'auto' | 'off' | 'low' | 'medium' | 'high' | 'xhigh';
 
+export type ThinkingSupport = 'effort' | 'toggle' | 'none';
+
 /** Ordered low-to-high; 'auto' leads as the "no opinion" end of the ramp. */
 export const THINKING_EFFORTS: ThinkingEffort[] = ['auto', 'off', 'low', 'medium', 'high', 'xhigh'];
 
@@ -251,6 +253,7 @@ export interface ConfigOptions {
   sandboxEnabled?: boolean; // global sandbox enable setting
   defaultPermissionMode?: PermissionMode; // default permission mode for new chats
   contextWindows?: Record<string, number>; // context budget per enabled model id
+  modelThinkingSupport?: Record<string, ThinkingSupport>; // thinking control shape per model id
   maxContextTokens?: number; // last-resort fallback when the selected model is unknown
   userPreferences?: {
     // saved user preferences from database

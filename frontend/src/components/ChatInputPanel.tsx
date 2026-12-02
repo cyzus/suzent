@@ -10,6 +10,7 @@ import {
   normalizeThinkingEffort,
   type PermissionMode,
   type ThinkingEffort,
+  type ThinkingSupport,
 } from '../types/api';
 import { FileIcon } from './FileIcon';
 import {
@@ -20,6 +21,10 @@ import {
   XMarkIcon,
   FolderIcon,
   ChatBubbleLeftRightIcon,
+  HandRaisedIcon,
+  ShieldCheckIcon,
+  LockOpenIcon,
+  ClipboardDocumentListIcon,
 } from '@heroicons/react/24/outline';
 import { ComposerAddMenu } from './chat/ComposerAddMenu';
 import { FOCAL_CHAT_ID } from '../lib/focalAgent';
@@ -49,9 +54,8 @@ import {
 import { buildMountedVolumes } from '../lib/volumeMounts';
 import { MentionTextArea, type MentionTextAreaHandle } from './chat/MentionTextArea';
 import { ghostRemainder } from '../lib/inputSuggestion';
-import { ThinkingSlider } from './chat/ThinkingSlider';
 import { useAcpAgents } from '../hooks/useAcpAgents';
-import { buildEngineOptions, engineValue, parseEngineValue } from '../lib/engineOptions';
+import { rememberThinkingForModel, resolveThinkingOnModelSwitch } from '../lib/thinkingMemory';
 import { detectDesktopPlatform } from '../lib/titleBarPlatform';
 import { acceleratorKeycaps } from '../lib/accelerator';
 import {
@@ -64,8 +68,7 @@ import { isImeComposing } from '../lib/ime';
 import type { VoiceSession } from '../hooks/useVoiceSession';
 import { VoiceBar } from './chat/VoiceBar';
 import { StreamingPeekButton } from './chat/StreamingPeekButton';
-import { AcpAgentIcon } from './AcpAgentIcon';
-import { AcpExtraOptionsPopover } from './chat/AcpExtraOptionsPopover';
+import { ComposerEnginePicker } from './chat/ComposerEnginePicker';
 import { QuoteCard } from './chat/QuoteCard';
 
 interface ChatInputPanelProps {
@@ -91,7 +94,7 @@ interface ChatInputPanelProps {
   stopInFlight?: boolean;
   modelSelectDropUp?: boolean;
   modelValue?: string;
-  onModelChange?: (model: string) => void;
+  onModelChange?: (model: string, nextThinking?: ThinkingEffort) => void;
   /** Called when switching to or from an external ACP agent on an existing chat, requiring a branch. */
   onRequestForkToEngine?: (selection: {
     targetRuntime: 'native' | 'acp';
@@ -130,9 +133,35 @@ const INPUT_TEXT_METRIC_CLASS =
   'text-lg leading-7 tracking-normal font-sans font-medium [tab-size:4]';
 const PERMISSION_MODES: PermissionMode[] = ['default', 'auto', 'full_access'];
 
-/** Shared look for the muted selects under the composer. */
-const FOOTER_SELECT_BUTTON_CLASS =
-  '!h-6 !w-auto !gap-1.5 !px-0 !py-0 !font-sans !text-xs !font-medium !normal-case !tracking-normal !text-neutral-600 dark:!text-neutral-400 hover:!text-brutal-black dark:hover:!text-white';
+/** Shared look for inline muted mode/permission selects inside the toolbar. */
+const TOOLBAR_MODE_SELECT_BUTTON_CLASS =
+  '!h-9 !w-auto !gap-1.5 !px-2 !py-0 !font-sans !text-xs !font-semibold !normal-case !tracking-normal !text-neutral-600 dark:!text-neutral-400 hover:!bg-neutral-100 dark:hover:!bg-zinc-700/60 hover:!text-brutal-black dark:hover:!text-white';
+
+function renderPermissionModeIcon(mode: PermissionMode): React.ReactNode {
+  if (mode === 'full_access') {
+    return <LockOpenIcon className="w-3.5 h-3.5 shrink-0 stroke-2" aria-hidden="true" />;
+  }
+  if (mode === 'auto') {
+    return <ShieldCheckIcon className="w-3.5 h-3.5 shrink-0 stroke-2" aria-hidden="true" />;
+  }
+  return <HandRaisedIcon className="w-3.5 h-3.5 shrink-0 stroke-2" aria-hidden="true" />;
+}
+
+function renderAcpModeIcon(value: string, label?: string): React.ReactNode {
+  const text = `${value} ${label ?? ''}`.toLowerCase();
+  if (/\b(full|bypass|yolo|danger|unrestricted)\b/.test(text)) {
+    return <LockOpenIcon className="w-3.5 h-3.5 shrink-0 stroke-2" aria-hidden="true" />;
+  }
+  if (/\b(plan|read)\b/.test(text)) {
+    return (
+      <ClipboardDocumentListIcon className="w-3.5 h-3.5 shrink-0 stroke-2" aria-hidden="true" />
+    );
+  }
+  if (/\b(auto|smart|accept|edit)\b/.test(text)) {
+    return <ShieldCheckIcon className="w-3.5 h-3.5 shrink-0 stroke-2" aria-hidden="true" />;
+  }
+  return <HandRaisedIcon className="w-3.5 h-3.5 shrink-0 stroke-2" aria-hidden="true" />;
+}
 
 const ImagePreviewThumbnail: React.FC<{
   file: File;
@@ -327,25 +356,6 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
     [acpEffortOption, acpModelOption, acpPrimaryModeOption, validAcpOptions]
   );
 
-  const activeAcpAgentLabel = React.useMemo(() => {
-    if (!isAcpRuntime || !config.acp_agent_id) return undefined;
-    const matched = acpAgents.find((a) => a.id === config.acp_agent_id);
-    const displayName =
-      matched?.name ||
-      config.acp_agent_name ||
-      (config.acp_agent_id === 'claude-code'
-        ? 'Claude Code'
-        : config.acp_agent_id === 'codex'
-          ? 'Codex'
-          : config.acp_agent_id);
-    return (
-      <span className="inline-flex items-center gap-1.5 min-w-0">
-        <AcpAgentIcon id={config.acp_agent_id} className="w-3.5 h-3.5 shrink-0" />
-        <span className="truncate">{displayName}</span>
-      </span>
-    );
-  }, [acpAgents, config.acp_agent_id, config.acp_agent_name, isAcpRuntime]);
-
   const handleAcpConfigOptionChange = React.useCallback(
     (configId: string, currentValue: string, nextVal: string) => {
       if (!currentChatId || nextVal === currentValue) return;
@@ -386,6 +396,10 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
   const canChooseRuntime = !currentChatId || Boolean(onRequestForkToEngine);
 
   const [discoveredModels, setDiscoveredModels] = React.useState<string[] | null>(null);
+  const [discoveredThinkingSupport, setDiscoveredThinkingSupport] = React.useState<Record<
+    string,
+    ThinkingSupport
+  > | null>(null);
   const [starredModelsOverride, setStarredModelsOverride] = React.useState<string[] | null>(null);
   const [refreshingModels, setRefreshingModels] = React.useState(false);
 
@@ -396,6 +410,12 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
   }, [backendConfig?.models]);
 
   React.useEffect(() => {
+    if (backendConfig?.modelThinkingSupport) {
+      setDiscoveredThinkingSupport(null);
+    }
+  }, [backendConfig?.modelThinkingSupport]);
+
+  React.useEffect(() => {
     if (backendConfig?.starredModels) {
       setStarredModelsOverride(null);
     }
@@ -404,6 +424,9 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
   const applyModelRefresh = React.useCallback((result: RefreshProviderModelsResponse) => {
     if (result.success && Array.isArray(result.models)) {
       setDiscoveredModels(result.models);
+    }
+    if (result.success && result.modelThinkingSupport) {
+      setDiscoveredThinkingSupport(result.modelThinkingSupport);
     }
     if (result.success && Array.isArray(result.starredModels)) {
       setStarredModelsOverride(result.starredModels);
@@ -439,21 +462,22 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
     return Array.from(new Set([...base, ...discoveredModels]));
   }, [backendConfig?.models, discoveredModels]);
 
+  const effectiveModelThinkingSupport = React.useMemo(() => {
+    if (!backendConfig?.modelThinkingSupport && !discoveredThinkingSupport) return undefined;
+    return {
+      ...(backendConfig?.modelThinkingSupport ?? {}),
+      ...(discoveredThinkingSupport ?? {}),
+    };
+  }, [backendConfig?.modelThinkingSupport, discoveredThinkingSupport]);
+
   const effectiveStarredModels = React.useMemo(
     () => starredModelsOverride ?? backendConfig?.starredModels ?? [],
     [backendConfig?.starredModels, starredModelsOverride]
   );
 
-  const starredEngineValues = React.useMemo(
-    () => new Set(effectiveStarredModels.map((m) => `model:${m}`)),
-    [effectiveStarredModels]
-  );
-
-  const handleToggleStarEngine = React.useCallback(
-    async (engineOptionValue: string, nextStarred: boolean) => {
-      const parsed = parseEngineValue(engineOptionValue);
-      if (parsed.kind !== 'model' || !parsed.model) return;
-      const modelId = parsed.model;
+  const handleToggleStarModel = React.useCallback(
+    async (modelId: string, nextStarred: boolean) => {
+      if (!modelId) return;
       setStarredModelsOverride((prev) => {
         const current = prev ?? backendConfig?.starredModels ?? [];
         return nextStarred
@@ -469,65 +493,48 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
     [backendConfig?.starredModels]
   );
 
-  const engineOptions = React.useMemo(
-    () =>
-      buildEngineOptions({
-        models: effectiveModels,
-        starredModels: effectiveStarredModels,
-        agents: acpAgents,
-        canChooseRuntime,
-        selectedAgentId: config.acp_agent_id,
-        labels: {
-          models: t('chatInput.engineGroups.models'),
-          acp: t('chatInput.engineGroups.acp'),
-          starred: t('chatInput.engineGroups.starred'),
-          notInstalled: t('chatInput.acpNotInstalled'),
-          installHint: t('chatInput.acpInstallHint'),
-        },
-      }),
-    [acpAgents, canChooseRuntime, config.acp_agent_id, effectiveModels, effectiveStarredModels, t]
-  );
+  const activeNativeModel = modelValue ?? config.model;
 
-  const selectedEngine = engineValue({
-    isAcpRuntime,
-    acpAgentId: config.acp_agent_id,
-    model: modelValue ?? config.model,
-  });
-
-  const onEngineChange = React.useCallback(
-    (next: string) => {
-      const selection = parseEngineValue(next);
-      if (selection.kind === 'acp') {
-        if (isAcpRuntime && config.acp_agent_id === selection.agentId) {
-          return;
-        }
-        const agent = acpAgents.find((item) => item.id === selection.agentId);
-        const agentName = agent?.name || selection.agentId;
-        if (currentChatId && onRequestForkToEngine) {
-          onRequestForkToEngine({
-            targetRuntime: 'acp',
-            targetAcpAgentId: selection.agentId,
-            targetAcpAgentName: agentName,
-            targetLabel: agentName,
-          });
-          return;
-        }
-        setConfig((prev) => ({
-          ...prev,
-          runtime: 'acp',
-          acp_agent_id: selection.agentId,
-          acp_agent_name: agentName,
-          acp_session_id: undefined,
-          acp_config_options: undefined,
-        }));
+  const handleSelectAcpAgent = React.useCallback(
+    (agentId: string) => {
+      if (isAcpRuntime && config.acp_agent_id === agentId) return;
+      const agent = acpAgents.find((item) => item.id === agentId);
+      const agentName = agent?.name || agentId;
+      if (currentChatId && onRequestForkToEngine) {
+        onRequestForkToEngine({
+          targetRuntime: 'acp',
+          targetAcpAgentId: agentId,
+          targetAcpAgentName: agentName,
+          targetLabel: agentName,
+        });
         return;
       }
+      setConfig((prev) => ({
+        ...prev,
+        runtime: 'acp',
+        acp_agent_id: agentId,
+        acp_agent_name: agentName,
+        acp_session_id: undefined,
+        acp_config_options: undefined,
+      }));
+    },
+    [acpAgents, config.acp_agent_id, currentChatId, isAcpRuntime, onRequestForkToEngine, setConfig]
+  );
+
+  const handleSelectNativeModel = React.useCallback(
+    (nextModel: string) => {
+      if (!isAcpRuntime && nextModel === activeNativeModel) {
+        return;
+      }
+      const nextSupport = effectiveModelThinkingSupport?.[nextModel] ?? 'effort';
+      const nextThinking = resolveThinkingOnModelSwitch(nextModel, nextSupport);
+
       if (isAcpRuntime) {
         if (currentChatId && onRequestForkToEngine) {
           onRequestForkToEngine({
             targetRuntime: 'native',
-            targetModel: selection.model,
-            targetLabel: selection.model,
+            targetModel: nextModel,
+            targetLabel: nextModel,
           });
           return;
         }
@@ -539,17 +546,22 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
           acp_session_id: undefined,
           acp_cwd: undefined,
           acp_config_options: undefined,
-          model: selection.model,
+          model: nextModel,
+          thinking: nextThinking,
         }));
         return;
       }
-      if (onModelChange) onModelChange(selection.model);
-      else setConfig((prev) => ({ ...prev, model: selection.model }));
+
+      if (onModelChange) {
+        onModelChange(nextModel, nextThinking);
+      } else {
+        setConfig((prev) => ({ ...prev, model: nextModel, thinking: nextThinking }));
+      }
     },
     [
-      acpAgents,
-      config.acp_agent_id,
+      activeNativeModel,
       currentChatId,
+      effectiveModelThinkingSupport,
       isAcpRuntime,
       onModelChange,
       onRequestForkToEngine,
@@ -604,12 +616,15 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
 
   const changeThinkingEffort = React.useCallback(
     (next: ThinkingEffort) => {
+      if (activeNativeModel) {
+        rememberThinkingForModel(activeNativeModel, next);
+      }
       if (next === thinkingEffort) return;
       // The chat store persists the chat config and mirrors it into the user
       // preferences, so the choice also becomes the default for new chats.
       setConfig((prev) => ({ ...prev, thinking: next }));
     },
-    [setConfig, thinkingEffort]
+    [activeNativeModel, setConfig, thinkingEffort]
   );
 
   const changePermissionMode = React.useCallback(
@@ -1274,10 +1289,11 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
           />
         </div>
 
-        {/* Button row */}
-        <div className="chat-composer-toolbar flex items-center gap-2 px-1 pb-0.5">
-          {/* Left: one "+" menu for attachments and the working directory. The
-              Focal Agent works through project sessions, which carry their own folders. */}
+        {/* Unified A+ single-row toolbar */}
+        <div className="chat-composer-toolbar flex items-center gap-1.5 px-1 pb-0.5 min-w-0">
+          {/* Left: "+" menu + permission/mode select + optional ACP working dir. The
+              Focal Agent works through project sessions, which carry their own folders
+              and does not expose a per-chat permission selector. */}
           <input
             ref={fileInputRef}
             type="file"
@@ -1304,10 +1320,93 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
             }
             disabled={!configReady || streamingForCurrentChat || isUploading}
           />
+
+          {isAcpRuntime && acpPrimaryModeOption ? (
+            <div
+              className="chat-composer-mode shrink-0"
+              title={acpPrimaryModeOption.description || acpPrimaryModeOption.name}
+            >
+              {(() => {
+                const activeChoice = acpPrimaryModeOption.options.find(
+                  (c) => c.value === acpPrimaryModeOption.currentValue
+                );
+                const activeLabel = activeChoice?.name || acpPrimaryModeOption.currentValue;
+                return (
+                  <BrutalSelect
+                    value={acpPrimaryModeOption.currentValue}
+                    selectedLabel={
+                      <span className="inline-flex items-center gap-1.5 min-w-0">
+                        {renderAcpModeIcon(acpPrimaryModeOption.currentValue, activeLabel)}
+                        <span className="truncate">{activeLabel}</span>
+                      </span>
+                    }
+                    onChange={(nextVal) =>
+                      handleAcpConfigOptionChange(
+                        acpPrimaryModeOption.id,
+                        acpPrimaryModeOption.currentValue,
+                        nextVal
+                      )
+                    }
+                    options={acpPrimaryModeOption.options.map((choice) => ({
+                      value: choice.value,
+                      label: choice.name || choice.value,
+                      icon: renderAcpModeIcon(choice.value, choice.name),
+                      hint: choice.description || undefined,
+                    }))}
+                    dropUp={true}
+                    hideChevron={true}
+                    variant="ghost"
+                    disabled={!configReady || streamingForCurrentChat || !currentChatId}
+                    className="inline-block w-auto"
+                    buttonClassName={TOOLBAR_MODE_SELECT_BUTTON_CLASS}
+                    dropdownClassName="min-w-[216px] max-w-[290px] border-2 shadow-brutal-overlay [&_button]:px-2.5 [&_button]:py-1.5 [&_button]:text-xs [&_button]:font-semibold [&_button]:normal-case [&_button]:border-b [&_button:last-child]:border-b-0"
+                  />
+                );
+              })()}
+            </div>
+          ) : (
+            !isFocal && (
+              <div
+                className="chat-composer-mode shrink-0"
+                title={t(`chatWindow.permissionModeDescriptions.${permissionMode}`)}
+              >
+                <BrutalSelect
+                  value={permissionMode}
+                  selectedLabel={
+                    <span
+                      className={`inline-flex items-center gap-1.5 min-w-0 ${
+                        permissionMode === 'full_access' ? 'text-amber-600 dark:text-amber-400' : ''
+                      }`}
+                    >
+                      {renderPermissionModeIcon(permissionMode)}
+                      <span className="truncate">
+                        {t(`chatWindow.permissionModeInputLabels.${permissionMode}`)}
+                      </span>
+                    </span>
+                  }
+                  onChange={(value) => changePermissionMode(value as PermissionMode)}
+                  options={PERMISSION_MODES.map((option) => ({
+                    value: option,
+                    label: t(`chatWindow.permissionModeInputLabels.${option}`),
+                    icon: renderPermissionModeIcon(option),
+                    hint: t(`chatWindow.permissionModeDescriptions.${option}`),
+                  }))}
+                  dropUp={true}
+                  hideChevron={true}
+                  variant="ghost"
+                  disabled={!configReady || streamingForCurrentChat || isSavingPermissionMode}
+                  className="inline-block w-auto"
+                  buttonClassName={TOOLBAR_MODE_SELECT_BUTTON_CLASS}
+                  dropdownClassName="!w-[212px] border-2 shadow-brutal-overlay [&_button]:px-2.5 [&_button]:py-1.5 [&_button]:text-xs [&_button]:font-semibold [&_button]:normal-case [&_button]:border-b [&_button:last-child]:border-b-0"
+                />
+              </div>
+            )
+          )}
+
           {acpCwdLabel && (
             <span
               title={config.acp_cwd}
-              className="inline-flex min-w-0 max-w-[140px] items-center gap-1 px-1.5 py-0.5 text-xs font-sans font-medium text-neutral-500 dark:text-neutral-400"
+              className="chat-composer-cwd inline-flex min-w-0 max-w-[132px] items-center gap-1 px-1.5 py-0.5 text-xs font-sans font-medium text-neutral-500 dark:text-neutral-400"
             >
               <FolderIcon className="w-3.5 h-3.5 shrink-0 stroke-2" aria-hidden="true" />
               <span className="truncate">{acpCwdLabel}</span>
@@ -1315,37 +1414,38 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
           )}
 
           {/* Spacer */}
-          <div className="flex-1" />
+          <div className="flex-1 min-w-1" />
 
-          {/* Right: model picker (shrinks) + action button (fixed) */}
+          {/* Right: unified engine + thinking/ACP config picker (shrinks) + action button (fixed) */}
           {configReady && (
-            <div
-              className="chat-composer-model relative min-w-0 shrink"
-              title={isAcpRuntime && !canChooseRuntime ? t('chatWindow.acpAgentLocked') : undefined}
-            >
-              <BrutalSelect
-                value={selectedEngine}
-                selectedLabel={activeAcpAgentLabel}
-                onChange={onEngineChange}
-                options={engineOptions}
-                disabled={isAcpRuntime && !canChooseRuntime}
-                placeholder={t('chatInput.modelPlaceholder').toUpperCase()}
-                dropUp={modelSelectDropUp}
-                variant="ghost"
-                collapsibleGroups={true}
-                collapsibleGroupsStorageKey="suzent_engine_picker_collapsed_groups"
-                searchable={true}
-                onRefresh={handleRefreshModels}
-                refreshing={refreshingModels}
-                starredValues={starredEngineValues}
-                onToggleStar={handleToggleStarEngine}
-                canStarOption={(val) => val.startsWith('model:')}
-                menuMinWidth={260}
-                className="h-9 text-sm max-w-[220px]"
-                buttonClassName="!h-9 !gap-1.5 !font-bold [&>svg]:!w-3.5 [&>svg]:!h-3.5 [&>svg]:shrink-0 [&>svg]:stroke-2 [&>svg]:text-neutral-400 dark:[&>svg]:text-neutral-500 !px-2 !py-1.5 hover:!bg-neutral-200 dark:hover:!bg-zinc-600 focus-visible:!ring-2 focus-visible:!ring-brutal-blue"
-                dropdownClassName="min-w-[min(260px,calc(100vw-16px))]"
-              />
-            </div>
+            <ComposerEnginePicker
+              isAcpRuntime={isAcpRuntime}
+              currentModel={activeNativeModel}
+              acpAgentId={config.acp_agent_id}
+              acpAgentName={config.acp_agent_name}
+              models={effectiveModels}
+              starredModels={effectiveStarredModels}
+              acpAgents={acpAgents}
+              canChooseRuntime={canChooseRuntime}
+              isExistingChat={Boolean(currentChatId)}
+              dropUp={modelSelectDropUp}
+              thinkingEffort={thinkingEffort}
+              onThinkingChange={changeThinkingEffort}
+              modelThinkingSupport={effectiveModelThinkingSupport}
+              thinkingDisabled={!configReady || streamingForCurrentChat}
+              acpModelOption={acpModelOption}
+              acpEffortOption={acpEffortOption}
+              acpSecondaryOptions={acpSecondaryOptions}
+              onAcpConfigOptionChange={handleAcpConfigOptionChange}
+              acpConfigDisabled={!configReady || streamingForCurrentChat || !currentChatId}
+              onSelectModel={handleSelectNativeModel}
+              onSelectAcpAgent={handleSelectAcpAgent}
+              onToggleStar={handleToggleStarModel}
+              onRefresh={handleRefreshModels}
+              refreshing={refreshingModels}
+              placeholder={t('chatInput.modelPlaceholder').toUpperCase()}
+              lockedTitle={t('chatWindow.acpAgentLocked')}
+            />
           )}
 
           {/* Action button: redirect (streaming + text) → stop (streaming) →
@@ -1402,174 +1502,19 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
         </div>
       </form>
 
-      <div
-        className={`flex flex-wrap items-center gap-x-4 gap-y-1 px-3 pt-0.5 ${isFocal ? 'justify-end' : 'justify-between'}`}
-      >
-        {isAcpRuntime && acpPrimaryModeOption ? (
-          <div title={acpPrimaryModeOption.description || acpPrimaryModeOption.name}>
-            <BrutalSelect
-              value={acpPrimaryModeOption.currentValue}
-              onChange={(nextVal) =>
-                handleAcpConfigOptionChange(
-                  acpPrimaryModeOption.id,
-                  acpPrimaryModeOption.currentValue,
-                  nextVal
-                )
-              }
-              options={acpPrimaryModeOption.options.map((choice) => ({
-                value: choice.value,
-                label: choice.name || choice.value,
-                hint: choice.description || undefined,
-              }))}
-              dropUp={true}
-              hideChevron={true}
-              variant="ghost"
-              disabled={!configReady || streamingForCurrentChat || !currentChatId}
-              className="inline-block w-auto"
-              buttonClassName={FOOTER_SELECT_BUTTON_CLASS}
-              dropdownClassName="min-w-[200px] max-w-[280px] border-2 shadow-brutal-overlay [&_button]:px-2.5 [&_button]:py-1 [&_button]:text-xs [&_button]:font-semibold [&_button]:normal-case [&_button]:border-b [&_button:last-child]:border-b-0"
-            />
-          </div>
-        ) : (
-          !isFocal && (
-            <div title={t(`chatWindow.permissionModeDescriptions.${permissionMode}`)}>
-              <BrutalSelect
-                value={permissionMode}
-                onChange={(value) => changePermissionMode(value as PermissionMode)}
-                options={PERMISSION_MODES.map((option) => ({
-                  value: option,
-                  label: t(`chatWindow.permissionModeInputLabels.${option}`),
-                  hint: t(`chatWindow.permissionModeDescriptions.${option}`),
-                }))}
-                dropUp={true}
-                hideChevron={true}
-                variant="ghost"
-                disabled={!configReady || streamingForCurrentChat || isSavingPermissionMode}
-                className="inline-block w-auto"
-                buttonClassName={FOOTER_SELECT_BUTTON_CLASS}
-                dropdownClassName="!w-[196px] border-2 shadow-brutal-overlay [&_button]:px-2.5 [&_button]:py-1 [&_button]:text-xs [&_button]:font-semibold [&_button]:normal-case [&_button]:border-b [&_button:last-child]:border-b-0"
-              />
-            </div>
-          )
-        )}
-
-        {!isAcpRuntime && voice.supported && wakeProblem && (
+      {!isAcpRuntime && voice.supported && wakeProblem && (
+        <div className="flex items-center justify-end px-3 pt-1">
           <span
             data-testid="wake-problem"
-            className={`inline-flex min-w-0 items-center gap-1 text-xs font-medium text-amber-700 dark:text-amber-400 ${isFocal ? '' : 'ml-auto'}`}
+            className="inline-flex min-w-0 items-center gap-1 text-xs font-medium text-amber-700 dark:text-amber-400"
           >
             <MicrophoneIcon className="h-3.5 w-3.5 shrink-0 stroke-2" aria-hidden="true" />
             <span className="truncate">
               {t('voice.wake.notListening', { reason: t(wakeProblem.key, wakeProblem.params) })}
             </span>
           </span>
-        )}
-
-        {/* Reasoning effort & ACP controls. Native runtime uses ThinkingSlider;
-            ACP sessions show clean unified sans-serif model & thinking controls
-            plus a compact adjustments popover for secondary flags. */}
-        {!isAcpRuntime ? (
-          <ThinkingSlider
-            value={thinkingEffort}
-            onChange={changeThinkingEffort}
-            disabled={!configReady || streamingForCurrentChat}
-          />
-        ) : (
-          (acpModelOption || acpEffortOption || acpSecondaryOptions.length > 0) && (
-            <div className="flex flex-wrap items-center gap-2 ml-auto">
-              {acpModelOption && (
-                <div title={acpModelOption.description || acpModelOption.name}>
-                  <BrutalSelect
-                    value={acpModelOption.currentValue}
-                    onChange={(nextVal) =>
-                      handleAcpConfigOptionChange(
-                        acpModelOption.id,
-                        acpModelOption.currentValue,
-                        nextVal
-                      )
-                    }
-                    options={acpModelOption.options.map((choice) => ({
-                      value: choice.value,
-                      label: choice.name || choice.value,
-                      hint: choice.description || undefined,
-                    }))}
-                    dropUp={true}
-                    menuAlign="end"
-                    hideChevron={true}
-                    variant="ghost"
-                    disabled={!configReady || streamingForCurrentChat || !currentChatId}
-                    className="inline-block w-auto"
-                    buttonClassName={FOOTER_SELECT_BUTTON_CLASS}
-                    dropdownClassName="min-w-[210px] max-w-[300px] border-2 shadow-brutal-overlay [&_button]:px-2.5 [&_button]:py-1 [&_button]:text-xs [&_button]:font-semibold [&_button]:normal-case [&_button]:border-b [&_button:last-child]:border-b-0"
-                  />
-                </div>
-              )}
-
-              {acpModelOption && (acpEffortOption || acpSecondaryOptions.length > 0) && (
-                <span
-                  aria-hidden="true"
-                  className="text-xs text-neutral-300 dark:text-zinc-600 select-none"
-                >
-                  ·
-                </span>
-              )}
-
-              {acpEffortOption &&
-                (() => {
-                  const selectedEffortChoice = acpEffortOption.options.find(
-                    (c) => c.value === acpEffortOption.currentValue
-                  );
-                  const effortLabel = selectedEffortChoice?.name || acpEffortOption.currentValue;
-                  return (
-                    <div title={acpEffortOption.description || acpEffortOption.name}>
-                      <BrutalSelect
-                        value={acpEffortOption.currentValue}
-                        selectedLabel={`${t('chatInput.thinkingTitle')}: ${effortLabel}`}
-                        onChange={(nextVal) =>
-                          handleAcpConfigOptionChange(
-                            acpEffortOption.id,
-                            acpEffortOption.currentValue,
-                            nextVal
-                          )
-                        }
-                        options={acpEffortOption.options.map((choice) => ({
-                          value: choice.value,
-                          label: choice.name || choice.value,
-                          hint: choice.description || undefined,
-                        }))}
-                        dropUp={true}
-                        menuAlign="end"
-                        hideChevron={true}
-                        variant="ghost"
-                        disabled={!configReady || streamingForCurrentChat || !currentChatId}
-                        className="inline-block w-auto"
-                        buttonClassName={FOOTER_SELECT_BUTTON_CLASS}
-                        dropdownClassName="min-w-[160px] max-w-[240px] border-2 shadow-brutal-overlay [&_button]:px-2.5 [&_button]:py-1 [&_button]:text-xs [&_button]:font-semibold [&_button]:normal-case [&_button]:border-b [&_button:last-child]:border-b-0"
-                      />
-                    </div>
-                  );
-                })()}
-
-              {acpEffortOption && acpSecondaryOptions.length > 0 && (
-                <span
-                  aria-hidden="true"
-                  className="text-xs text-neutral-300 dark:text-zinc-600 select-none"
-                >
-                  ·
-                </span>
-              )}
-
-              {acpSecondaryOptions.length > 0 && (
-                <AcpExtraOptionsPopover
-                  options={acpSecondaryOptions}
-                  disabled={!configReady || streamingForCurrentChat || !currentChatId}
-                  onChange={handleAcpConfigOptionChange}
-                />
-              )}
-            </div>
-          )
-        )}
-      </div>
+        </div>
+      )}
 
       <BrutalDialog
         open={pendingPermissionMode === 'full_access'}
