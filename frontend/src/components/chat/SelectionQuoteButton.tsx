@@ -6,13 +6,16 @@ import { requestComposerInsert } from '../../lib/composerInsert';
 import { isImeComposing } from '../../lib/ime';
 
 interface QuoteAnchor {
+  /** Horizontal centre of the selection. */
   x: number;
-  y: number;
+  top: number;
+  bottom: number;
   text: string;
 }
 
-const BUTTON_WIDTH = 96;
-const EDGE_GAP = 8;
+const BUTTON_WIDTH = 104;
+const BUTTON_HEIGHT = 34;
+const GAP = 8;
 
 /** The selection inside `container` worth quoting, with where to show the button. */
 function quotableSelection(container: HTMLElement | null): QuoteAnchor | null {
@@ -25,9 +28,8 @@ function quotableSelection(container: HTMLElement | null): QuoteAnchor | null {
   if (!container.contains(common)) return null;
   const element = common instanceof Element ? common : common.parentElement;
   if (element?.closest('input, textarea, [contenteditable="true"]')) return null;
-  const rects = range.getClientRects();
-  const last = rects.length ? rects[rects.length - 1] : range.getBoundingClientRect();
-  return { x: last.right, y: last.bottom, text };
+  const box = range.getBoundingClientRect();
+  return { x: box.left + box.width / 2, top: box.top, bottom: box.bottom, text };
 }
 
 /** Floating "Quote" action shown under a text selection in the message list. */
@@ -55,14 +57,19 @@ export function SelectionQuoteButton({
       if (isImeComposing(event)) return;
       if (event.shiftKey || event.key === 'Shift') show();
     };
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape' && !isImeComposing(event)) hide();
+    };
     container.addEventListener('pointerup', show);
     container.addEventListener('keyup', onKeyUp);
+    document.addEventListener('keydown', onKeyDown);
     container.addEventListener('scroll', hide, { passive: true });
     document.addEventListener('selectionchange', hideIfCleared);
     window.addEventListener('resize', hide);
     return () => {
       container.removeEventListener('pointerup', show);
       container.removeEventListener('keyup', onKeyUp);
+      document.removeEventListener('keydown', onKeyDown);
       container.removeEventListener('scroll', hide);
       document.removeEventListener('selectionchange', hideIfCleared);
       window.removeEventListener('resize', hide);
@@ -72,17 +79,20 @@ export function SelectionQuoteButton({
   if (!anchor) return null;
 
   const left = Math.min(
-    Math.max(EDGE_GAP, anchor.x - BUTTON_WIDTH / 2),
-    window.innerWidth - BUTTON_WIDTH - EDGE_GAP
+    Math.max(GAP, anchor.x - BUTTON_WIDTH / 2),
+    window.innerWidth - BUTTON_WIDTH - GAP
   );
-  const top = Math.min(anchor.y + 6, window.innerHeight - 40);
+  // Above the selection so it never covers the next line; below when there is no room.
+  const above = anchor.top - BUTTON_HEIGHT - GAP;
+  const top =
+    above >= GAP ? above : Math.min(anchor.bottom + GAP, window.innerHeight - BUTTON_HEIGHT - GAP);
 
   return createPortal(
     <button
       type="button"
       data-testid="selection-quote-button"
-      style={{ left, top, minWidth: BUTTON_WIDTH }}
-      className="fixed z-[9999] flex items-center justify-center gap-1.5 px-2.5 py-1 border-2 border-brutal-black bg-white dark:bg-zinc-800 dark:text-zinc-100 text-xs font-bold shadow-brutal-overlay hover:bg-brutal-yellow hover:text-brutal-black"
+      style={{ left, top, minWidth: BUTTON_WIDTH, height: BUTTON_HEIGHT }}
+      className="fixed z-[9999] flex animate-brutal-drop items-center justify-center gap-2 border-2 border-brutal-black bg-white px-3 font-mono text-xs font-extrabold uppercase tracking-wider text-brutal-black shadow-brutal-overlay transition-colors hover:bg-brutal-yellow focus:outline-none focus-visible:bg-brutal-yellow dark:bg-zinc-800 dark:text-white dark:hover:bg-brutal-yellow dark:hover:text-brutal-black"
       // Keep the selection alive through the click.
       onPointerDown={(event) => event.preventDefault()}
       onMouseDown={(event) => event.preventDefault()}
@@ -93,7 +103,10 @@ export function SelectionQuoteButton({
         requestComposerInsert({ kind: 'quote', text: anchor.text }, containerRef.current);
       }}
     >
-      <ChatBubbleBottomCenterTextIcon className="h-4 w-4 stroke-[2.5]" />
+      <ChatBubbleBottomCenterTextIcon
+        className="h-4 w-4 shrink-0 stroke-[2.5]"
+        aria-hidden="true"
+      />
       {t('chat.quoteSelection')}
     </button>,
     document.body

@@ -48,7 +48,7 @@ The agent only sees what you give it.
 |---|---|
 | A document or image you have | Attach it with **+ → Attach files**, or paste the image into the message. It's kept in the project's folder. |
 | A file it can already reach | Type `@` and part of the file name to point at it exactly. You can also drag a file or folder from the **Files** panel into the chat, or right-click it and choose **Reference in chat**. |
-| Part of an earlier reply | Select the text in the conversation and click **Quote** (or right-click and choose **Quote in chat** in the desktop app). It goes into your message as a quote, ready for your follow-up. |
+| Part of an earlier reply | Select the text in the conversation and click **Quote** (or right-click and choose **Quote in chat** in the desktop app). It sits above the message box until you send, and you can remove it with its **×**. |
 | Another conversation | Type `@`, choose **Chats**, and select a conversation. Suzent receives its title and reference, then reads its messages only when needed. |
 | A folder on your computer | Open it with **+ → Working Dir** for this chat. |
 | Something on the web | Just ask. It searches and reads pages on its own, and can use [a browser](../03-features/tools/browser.md). |

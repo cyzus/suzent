@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { DocumentTextIcon } from '@heroicons/react/24/outline';
+import { DocumentTextIcon, FolderIcon } from '@heroicons/react/24/outline';
 import { useI18n } from '../i18n';
 
 interface ClickableContentProps {
@@ -110,15 +110,19 @@ export const ClickableContent: React.FC<ClickableContentProps> = ({
                 e.stopPropagation();
                 onFileClick?.(segment.path, fileName, e.shiftKey);
               }}
-              className={`inline-flex max-w-full items-center gap-1.5 border-2 border-brutal-black px-2 py-1 my-0.5 font-mono text-xs font-bold shadow-brutal-sm brutal-btn cursor-pointer align-middle transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brutal-blue focus-visible:ring-offset-2 ${
+              className={`mx-px inline-flex max-w-full items-center gap-1 rounded-[3px] border-2 border-brutal-black px-1.5 align-[-0.2em] text-[0.88em] font-semibold leading-snug cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brutal-blue focus-visible:ring-offset-2 ${
                 fileChipTone === 'neutral'
-                  ? 'bg-white text-brutal-black hover:bg-neutral-100 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800'
+                  ? 'bg-white text-brutal-black hover:bg-neutral-100 dark:border-zinc-400 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-700'
                   : 'bg-brutal-yellow text-brutal-black'
               }`}
               title={t('fileLink.clickToView', { path: segment.path })}
             >
-              <DocumentTextIcon className="w-3.5 h-3.5 stroke-[2.5] shrink-0" />
-              <span className="break-all leading-snug">{segment.path}</span>
+              {/\.[^/]+$/.test(fileName) ? (
+                <DocumentTextIcon className="h-[1em] w-[1em] shrink-0 stroke-2 text-neutral-500" />
+              ) : (
+                <FolderIcon className="h-[1em] w-[1em] shrink-0 stroke-2 text-neutral-500" />
+              )}
+              <span className="truncate">{fileName || segment.path}</span>
             </button>
           );
         }
