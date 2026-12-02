@@ -18,4 +18,4 @@ import sys
 from loguru import logger
 
 logger.remove()
-logger.add(sys.stderr, level="WARNING")
+logger.add(sys.stderr, level="WARNING", diagnose=False)

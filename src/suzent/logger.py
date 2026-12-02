@@ -164,6 +164,9 @@ def setup_logging(
         log_path
     )
 
+    # Every sink sets diagnose=False. loguru's default prints each frame's local
+    # variables in tracebacks, and those include tokens — a Telegram polling
+    # conflict wrote the bot token to the log on every retry.
     if not stdout_is_the_log_file:
         to_terminal = _stdout_is_a_terminal()
         logger.add(
@@ -171,6 +174,7 @@ def setup_logging(
             level=level.upper(),
             format=CONSOLE_FORMAT if to_terminal else FILE_FORMAT,
             colorize=to_terminal,
+            diagnose=False,
         )
 
     if log_path is None:
@@ -184,6 +188,7 @@ def setup_logging(
         rotation="10 MB",  # Rotate when file reaches 10MB
         retention="7 days",  # Keep logs for 7 days
         compression="zip",  # Compress rotated logs
+        diagnose=False,
     )
 
 

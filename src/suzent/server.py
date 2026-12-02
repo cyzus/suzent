@@ -1801,7 +1801,9 @@ if __name__ == "__main__":
         debug_log = RUNTIME_DIR / "suzent_startup.log"
         from loguru import logger as _debug_logger
 
-        _debug_logger.add(str(debug_log), rotation="10 MB", retention=2, level="DEBUG")
+        _debug_logger.add(
+            str(debug_log), rotation="10 MB", retention=2, level="DEBUG", diagnose=False
+        )
         _debug_logger.info(
             f"--- SERVER PROCESS STARTING AT {datetime.datetime.now()} ---"
         )
