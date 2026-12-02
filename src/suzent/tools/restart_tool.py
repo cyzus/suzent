@@ -106,6 +106,17 @@ class RestartSuzentTool(Tool):
                 ToolErrorCode.EXECUTION_FAILED, "This call has no id to resume from."
             )
 
+        wait = run_resume.restart_wait_seconds()
+        if wait > 0:
+            return ToolResult.error_result(
+                ToolErrorCode.EXECUTION_FAILED,
+                f"Suzent already restarted {run_resume.MAX_RESTARTS} times in the "
+                f"last {run_resume.RESTART_WINDOW_SECONDS / 60:.0f} minutes, so it "
+                f"will not restart again for {wait / 60:.0f} more minute(s). If "
+                "restarting has not fixed the problem, stop and tell the user "
+                "what you tried.",
+            )
+
         ok, output = await preflight()
         if not ok:
             logger.warning("Refused restart: the code on disk does not load")

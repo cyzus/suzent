@@ -234,3 +234,18 @@ def test_request_restart_stops_the_server(monkeypatch):
     assert server.should_exit is True
     assert run_resume.restart_requested() is True
     assert run_resume.process_exiting() is True
+
+
+def test_restarts_are_limited_in_a_rolling_window(monkeypatch):
+    from suzent.server import app
+
+    monkeypatch.setattr(app.state, "uvicorn_server", None, raising=False)
+    for _ in range(run_resume.MAX_RESTARTS):
+        assert run_resume.restart_wait_seconds() == 0
+        run_resume.request_restart("chat", "call", [])
+
+    assert run_resume.restart_wait_seconds() > 0
+
+    later = run_resume.time.time() + run_resume.RESTART_WINDOW_SECONDS + 1
+    monkeypatch.setattr(run_resume.time, "time", lambda: later)
+    assert run_resume.restart_wait_seconds() == 0

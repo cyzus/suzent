@@ -75,3 +75,29 @@ async def test_preflight_loads_the_code_on_disk():
 
     assert ok, output
     assert "Suzent code loads." in output
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "suzent restart",
+        "cd repo && suzent service stop",
+        "systemctl --user restart suzent.service",
+        "launchctl kickstart -k gui/501/com.suzent.agent",
+    ],
+)
+def test_shell_refuses_commands_that_stop_suzent(command):
+    from suzent.tools.shell.shell_tools import RunCommandTool, StartCommandTool
+
+    for tool in (RunCommandTool, StartCommandTool):
+        assert tool.invalid_call_reason({"content": command}) is not None
+
+
+@pytest.mark.parametrize(
+    "command",
+    ["grep -r suzent src", "suzent status", "systemctl status nginx", "uv run pytest"],
+)
+def test_shell_allows_other_commands(command):
+    from suzent.tools.shell.shell_tools import RunCommandTool
+
+    assert RunCommandTool.invalid_call_reason({"content": command}) is None

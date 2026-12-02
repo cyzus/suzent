@@ -276,6 +276,10 @@ changed code loads; if it does not, nothing restarts and the agent gets the
 error to fix. This restarts the backend only: changes to the app's interface
 need the window reloaded.
 
+To stop a restart loop, the agent can restart Suzent at most three times in ten
+minutes. Shell commands that would stop Suzent, such as `suzent restart`, are
+refused, because they would end the turn with nothing to continue from.
+
 This works in the desktop app, the background service, and `suzent serve`.
 
 ## Command line

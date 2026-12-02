@@ -28,6 +28,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -52,6 +53,10 @@ MAX_RESUME_ATTEMPTS = 2
 # Long enough for an open window to reconnect its event stream first, so it
 # sees the continued turn start instead of finding it already running.
 RESUME_DELAY_SECONDS = 3.0
+# Agent-requested restarts allowed in a rolling window, so an agent that keeps
+# restarting (a fix that never works, a loop in its plan) is stopped.
+MAX_RESTARTS = 3
+RESTART_WINDOW_SECONDS = 600.0
 
 TRIGGER_HEADER = "[Suzent restarted]"
 RESTART_TRIGGER = (
@@ -213,6 +218,28 @@ def take_run_markers() -> list[dict[str, Any]]:
 # --- restart requests ----------------------------------------------------------
 
 
+def _restart_log_path() -> Path:
+    return _resume_dir() / "restarts.json"
+
+
+def _recent_restarts(now: float) -> list[float]:
+    log = _read_json(_restart_log_path()) or {}
+    return [
+        moment
+        for moment in log.get("restarts") or []
+        if isinstance(moment, (int, float)) and now - moment < RESTART_WINDOW_SECONDS
+    ]
+
+
+def restart_wait_seconds() -> float:
+    """How long until another agent-requested restart is allowed; 0 if now."""
+    now = time.time()
+    recent = sorted(_recent_restarts(now))
+    if len(recent) < MAX_RESTARTS:
+        return 0.0
+    return recent[-MAX_RESTARTS] + RESTART_WINDOW_SECONDS - now
+
+
 def request_restart(chat_id: str, tool_call_id: str, messages: list[Any]) -> None:
     """Save the run that asked for the restart, then have the server stop.
 
@@ -231,6 +258,8 @@ def request_restart(chat_id: str, tool_call_id: str, messages: list[Any]) -> Non
             "message_history": to_jsonable_python(messages),
         },
     )
+    now = time.time()
+    _write_json(_restart_log_path(), {"restarts": [*_recent_restarts(now), now]})
     _restart_requested = True
     mark_exiting()
     if os.getenv("SUZENT_RUN_MODE") == "service":

@@ -166,6 +166,14 @@ already holds the response making the call), marks the process exiting and
 sets `should_exit`. That chat continues regardless of the setting, with the
 restart call answered with the new version and commit.
 
+Two guards sit in front of this. `request_restart` appends to
+`runtime/resume/restarts.json`, and the tool refuses while
+`restart_wait_seconds()` is positive (`MAX_RESTARTS` = 3 per
+`RESTART_WINDOW_SECONDS` = 600). `ShellCommandBackend.invalid_call_reason`
+refuses `run_command`/`start_command` calls matching `suzent [service]
+restart|stop|uninstall` or a `systemctl`/`launchctl` stop of Suzent, before any
+permission mode can allow them, pointing the agent to `restart_suzent`.
+
 After `asyncio.run(main())` returns, `server.py`'s `__main__` calls
 `relaunch_backend(port)` with `SUZENT_PORT` pinned to the old port. Under a
 launcher that sets `SUZENT_SUPERVISED_RESTART=1` (the Electron shell, `suzent
