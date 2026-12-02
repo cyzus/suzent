@@ -71,7 +71,8 @@ describe('plugin service sign-in', () => {
       requiresOAuthClient: true,
       oauthClientConfigured: false,
       oauthClientSource: null,
-      oauthHelpUrl: 'https://developers.google.com/workspace/calendar/api/guides/configure-mcp-server',
+      oauthHelpUrl:
+        'https://developers.google.com/workspace/calendar/api/guides/configure-mcp-server',
     });
     expect(html).toContain('settings.plugins.oauthSetupStep1');
     expect(html).toContain('settings.plugins.oauthSetupStep2');
@@ -91,7 +92,8 @@ describe('plugin service sign-in', () => {
       requiresOAuthClient: true,
       oauthClientConfigured: true,
       oauthClientSource: 'stored',
-      oauthHelpUrl: 'https://developers.google.com/workspace/calendar/api/guides/configure-mcp-server',
+      oauthHelpUrl:
+        'https://developers.google.com/workspace/calendar/api/guides/configure-mcp-server',
     });
     expect(html).toContain('settings.plugins.connect');
     expect(html).toContain('settings.plugins.changeCredentials');

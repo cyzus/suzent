@@ -1320,7 +1320,8 @@ export const en = {
       oauthSetupGuide: 'Get credentials',
       oauthSetupStep1: 'Open the quick setup wizard and select or create a project.',
       oauthSetupStep2: 'Name the client, keep AI-powered agent checked, and click Continue.',
-      oauthSetupStep3: 'Copy the Client ID and Client Secret into the fields below and click Sign in.',
+      oauthSetupStep3:
+        'Copy the Client ID and Client Secret into the fields below and click Sign in.',
       oauthClientHint:
         'Credentials are kept in your system keychain and never shown to the agent. You can also import a downloaded Desktop app JSON file.',
       oauthClientInvalidJson:
