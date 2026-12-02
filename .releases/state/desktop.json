@@ -218,6 +218,7 @@
     ".releases/changes/memory-sidebar-section.json",
     ".releases/changes/memory-typed-capture.json",
     ".releases/changes/memory-user-language.json",
+    ".releases/changes/memory-vault-history.json",
     ".releases/changes/microsoft-store-launch.json",
     ".releases/changes/migration-chinese-desktop-shortcuts.json",
     ".releases/changes/migration-wait-for-service.json",
