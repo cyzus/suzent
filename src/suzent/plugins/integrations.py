@@ -161,6 +161,10 @@ def describe(plugin_id: str, integration: Integration) -> dict[str, Any]:
     }
     if data["connected"] and (error := last_error(plugin_id, integration)):
         data["error"] = error
+    if data["connected"]:
+        from suzent.core.mcp_health import known_tools
+
+        data["tools"] = known_tools(namespace(plugin_id, integration))
     if integration.auth == "oauth":
         status = sign_in_status(namespace(plugin_id, integration))
         if status is not None and status.state in ("waiting", "failed"):
