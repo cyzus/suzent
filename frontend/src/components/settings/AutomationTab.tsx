@@ -27,6 +27,7 @@ import {
   fetchCronJobRuns,
   fetchHeartbeatGlobalConfig,
   saveHeartbeatGlobalConfig,
+  saveResumeAfterRestart,
 } from '../../lib/api';
 import { BrutalMultiSelect } from '../BrutalMultiSelect';
 import { BrutalSelect } from '../BrutalSelect';
@@ -51,10 +52,39 @@ import { hoverText } from '../../lib/hoverText';
 interface AutomationTabProps {
   models: string[];
   tools?: string[];
+  resumeAfterRestart?: boolean;
+  onResumeAfterRestartSaved?: () => void | Promise<void>;
 }
 
-export function AutomationTab({ models, tools = [] }: AutomationTabProps): React.ReactElement {
+export function AutomationTab({
+  models,
+  tools = [],
+  resumeAfterRestart = true,
+  onResumeAfterRestartSaved,
+}: AutomationTabProps): React.ReactElement {
   const { t } = useI18n();
+  const [resumeRuns, setResumeRuns] = useState(resumeAfterRestart);
+  const [resumeError, setResumeError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setResumeRuns(resumeAfterRestart);
+  }, [resumeAfterRestart]);
+
+  const handleResumeRunsChange = async (enabled: boolean): Promise<void> => {
+    setResumeRuns(enabled);
+    setResumeError(null);
+    try {
+      await saveResumeAfterRestart(enabled);
+      await onResumeAfterRestartSaved?.();
+    } catch (error) {
+      setResumeRuns(!enabled);
+      setResumeError(
+        t('settings.automation.resumeAfterRestartFailed', {
+          error: error instanceof Error ? error.message : String(error),
+        })
+      );
+    }
+  };
   const [jobs, setJobs] = useState<CronJob[]>([]);
   const [status, setStatus] = useState<{
     scheduler_running: boolean;
@@ -391,6 +421,39 @@ export function AutomationTab({ models, tools = [] }: AutomationTabProps): React
           </p>
         </div>
       </div>
+
+      <SettingsCard>
+        <SectionCardHeader
+          iconTone="blue"
+          icon={
+            <svg
+              className="w-6 h-6"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+              strokeWidth={2}
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0 3.181 3.183a8.25 8.25 0 0 0 13.803-3.7M4.031 9.865a8.25 8.25 0 0 1 13.803-3.7l3.181 3.182m0-4.991v4.99"
+              />
+            </svg>
+          }
+          title={t('settings.automation.resumeAfterRestartTitle')}
+          description={t('settings.automation.resumeAfterRestartDesc')}
+          actions={
+            <BrutalOnOff
+              checked={resumeRuns}
+              onChange={(enabled) => void handleResumeRunsChange(enabled)}
+              aria-label={t('settings.automation.resumeAfterRestartTitle')}
+            />
+          }
+        />
+        {resumeError && (
+          <p className="text-xs font-bold text-red-700 dark:text-red-400">{resumeError}</p>
+        )}
+      </SettingsCard>
 
       {/* Heartbeat Tool Approvals */}
       {tools.length > 0 && (

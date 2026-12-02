@@ -40,6 +40,9 @@ const STOP_GRACE_MS = 15_000;
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** The exit code an owned backend uses to ask to be started again, e.g. after the agent changed its code. */
+export const RESTART_EXIT_CODE = 75;
+
 export interface BackendOptions {
   layout: Layout;
   appVersion: string;
@@ -55,6 +58,7 @@ export class Backend {
   private child: ChildProcess | null = null;
   private exited = false;
   private controlToken: string | null = null;
+  private restartListener: (() => void) | null = null;
 
   private constructor(
     readonly port: number,
@@ -63,9 +67,17 @@ export class Backend {
   ) {
     this.child = child;
     this.controlToken = controlToken;
-    child?.once('exit', () => {
+    child?.once('exit', (code) => {
       this.exited = true;
+      // A child this app stopped is no longer `this.child`; only a backend
+      // that exited on its own can be asking to come back.
+      if (code === RESTART_EXIT_CODE && this.child === child) this.restartListener?.();
     });
+  }
+
+  /** Called when the owned backend exits asking to be started again. */
+  onRestartRequested(listener: () => void): void {
+    this.restartListener = listener;
   }
 
   get owned(): boolean {
@@ -139,6 +151,8 @@ export class Backend {
       SUZENT_PORT: String(hintPort),
       SUZENT_HOST: '127.0.0.1',
       SUZENT_RUN_MODE: 'desktop-child',
+      // This app starts the backend again when it exits with RESTART_EXIT_CODE.
+      SUZENT_SUPERVISED_RESTART: '1',
       SUZENT_SERVICE_CONTROL_TOKEN: controlToken,
       // On Windows the backend ignores stdin EOF; this makes it exit with us.
       SUZENT_PARENT_PID: String(process.pid),

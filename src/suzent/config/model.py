@@ -135,6 +135,9 @@ class ConfigModel(BaseModel):
 
     memory_enabled: bool = False
     markdown_memory_enabled: bool = True
+    # Continue chat runs a backend restart interrupted (quit, update, crash).
+    # A restart the agent asked for always continues its own turn.
+    resume_after_restart: bool = True
     extraction_model: Optional[str] = None
 
     # --- Notebook vault + dream consolidation ---

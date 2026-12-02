@@ -15,6 +15,7 @@ tests, start a build or a dev server.
 | **Start command** | Starts a long-running command in the background |
 | **Check command** | Reads new output from a background command and whether it has finished |
 | **Stop command** | Stops a background command |
+| **Restart Suzent** | Restarts Suzent to load changes to its own code, then continues the same turn (see [Automation](../automation.md#letting-the-agent-restart-suzent)) |
 
 ## Where commands run
 

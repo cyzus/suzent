@@ -2006,6 +2006,10 @@ export const en = {
       failedToUpdateJob: 'Failed to update job',
       defaultModel: 'Default',
       schedulerStatusTitle: 'Scheduler Status',
+      resumeAfterRestartTitle: 'Continue After Restart',
+      resumeAfterRestartDesc:
+        'When Suzent stops in the middle of a task (closing the app, an update or a crash), pick the task back up from its last saved step the next time Suzent starts. Tools that were still running are not repeated; the agent is told they were interrupted.',
+      resumeAfterRestartFailed: 'Could not save this setting: {error}',
       heartbeatToolsTitle: 'Heartbeat Tool Approvals',
       heartbeatToolsDesc: 'These tools run without approval during heartbeats.',
       noToolsSelected: 'No tools selected',
@@ -2732,6 +2736,7 @@ export const en = {
     },
     trigger: {
       goal: 'Goal mode',
+      restart: 'Continued after restart',
       other: 'Background event',
       repliesTo: 'Replying to {source}',
       count: '×{count}',
@@ -2739,6 +2744,7 @@ export const en = {
         agent: 'Message from another chat',
         scheduled: 'Scheduled task',
         goal: 'Goal mode continued the work',
+        restart: 'Suzent restarted and picked this turn back up',
         other: 'Background event',
       },
       state: {
