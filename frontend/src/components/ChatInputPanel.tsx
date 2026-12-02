@@ -713,6 +713,8 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
   onFileMentionSelectedRef.current = onFileMentionSelected;
 
   React.useEffect(() => {
+    // A host path resolved for this chat must not land in the next one.
+    let active = true;
     const onInsert = (event: Event): void => {
       const editor = editorRef.current;
       const element = editor?.element;
@@ -731,6 +733,7 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
                 () => insert.path
               )
             : insert.path;
+        if (!active) return;
         editorRef.current?.insertReference(path, insert.name, insert.point);
         onFileMentionSelectedRef.current?.({
           name: insert.name,
@@ -740,7 +743,10 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
       })();
     };
     document.addEventListener(COMPOSER_INSERT_EVENT, onInsert);
-    return () => document.removeEventListener(COMPOSER_INSERT_EVENT, onInsert);
+    return () => {
+      active = false;
+      document.removeEventListener(COMPOSER_INSERT_EVENT, onInsert);
+    };
   }, [config.sandbox_enabled, config.sandbox_volumes, currentChatId]);
 
   const dismissMention = React.useCallback(() => {

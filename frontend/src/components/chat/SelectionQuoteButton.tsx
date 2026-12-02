@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { ChatBubbleBottomCenterTextIcon } from '@heroicons/react/24/outline';
 import { useI18n } from '../../i18n';
 import { requestComposerInsert } from '../../lib/composerInsert';
+import { isImeComposing } from '../../lib/ime';
 
 interface QuoteAnchor {
   x: number;
@@ -51,6 +52,7 @@ export function SelectionQuoteButton({
     };
     const hide = (): void => setAnchor(null);
     const onKeyUp = (event: KeyboardEvent): void => {
+      if (isImeComposing(event)) return;
       if (event.shiftKey || event.key === 'Shift') show();
     };
     container.addEventListener('pointerup', show);
