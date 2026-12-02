@@ -145,3 +145,15 @@ page and `suzent plugin list` show the error.
 
 See [Plugins](../08-developing/architecture/plugins.md) in the developer docs,
 and the example plugin in `examples/plugins/dice` in the repository.
+
+## Google Calendar
+
+Google Calendar requires your own Google Cloud OAuth Desktop client (no app verification or consent-screen setup needed for personal use):
+
+1. Open Google's [personal-mode Desktop AI Agent quick setup wizard](https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=desktop&isAgent=true) (pre-selects **Desktop app**, **AI-powered agent**, and the Workspace MCP APIs) and select or create a project.
+2. Enter a name for the client, accept the policy, and click **Continue**.
+3. Copy the generated **Client ID** and **Client Secret**, open **Settings → Services → Google Calendar**, paste them in (or choose **Import JSON** if you downloaded the file), and click **Sign in**.
+
+Suzent keeps your OAuth client credentials and tokens in your system keychain, so you don't need to keep a JSON file or restart Suzent. (Power users can still point `SUZENT_GOOGLE_CALENDAR_CLIENT_FILE` at a Desktop OAuth JSON file as an optional fallback.)
+
+Enable the service for your chat. Try “Find a free half hour tomorrow afternoon” or “Add a personal event called Reading tomorrow from 3 to 3:30 pm.” This connection uses Google's personal-calendar toolset. Your organization's policies can limit available operations.

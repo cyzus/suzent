@@ -44,6 +44,7 @@ def plugins(tmp_path, monkeypatch):
     enabled = {
         pid: {"enabled": True}
         for pid in (
+            "google-calendar",
             "notion",
             "linear",
             "github",
@@ -73,6 +74,7 @@ def _record(manager, plugin_id):
 
 def test_builtin_plugins_declare_their_service(plugins):
     for plugin_id, auth in (
+        ("google-calendar", "oauth"),
         ("notion", "oauth"),
         ("linear", "oauth"),
         ("github", "token"),
@@ -415,3 +417,156 @@ def test_an_unreadable_icon_is_skipped(tmp_path, monkeypatch):
 
     monkeypatch.setattr(Path, "read_bytes", denied)
     assert record.icon_data_uri() is None
+
+
+async def test_google_calendar_desktop_oauth(plugins, secrets, monkeypatch, tmp_path):
+    from mcp.shared.auth import OAuthToken
+    from suzent.core import mcp_oauth
+
+    [calendar] = _record(plugins, "google-calendar").integrations
+    monkeypatch.delenv("SUZENT_GOOGLE_CALENDAR_CLIENT_FILE", raising=False)
+    if os.name == "nt":
+        import winreg
+
+        def missing(key, name):
+            raise FileNotFoundError
+
+        monkeypatch.setattr(winreg, "QueryValueEx", missing)
+    with pytest.raises(ValueError, match="SUZENT_GOOGLE_CALENDAR_CLIENT_FILE"):
+        calendar.oauth_credentials()
+    path = tmp_path / "desktop.json"
+    monkeypatch.setenv("SUZENT_GOOGLE_CALENDAR_CLIENT_FILE", str(path))
+    path.write_text('{"web": {"client_secret": "sensitive"}}')
+    with pytest.raises(ValueError, match="Desktop app") as error:
+        calendar.oauth_credentials()
+    assert "sensitive" not in str(error.value)
+    path.write_text('{"installed":{"client_id":"desktop","client_secret":"secret"}}')
+    if os.name == "nt":
+        monkeypatch.delenv("SUZENT_GOOGLE_CALENDAR_CLIENT_FILE")
+        monkeypatch.setattr(
+            winreg, "QueryValueEx", lambda key, name: (str(path), winreg.REG_SZ)
+        )
+        assert calendar.oauth_credentials()["client_id"] == "desktop"
+    key = integrations.namespace("google-calendar", calendar)
+    auth = mcp_oauth.build_oauth(key, calendar.url, **calendar.oauth_credentials())
+    assert auth._static_client_info.client_id == "desktop"
+    assert auth._static_client_info.token_endpoint_auth_method == "client_secret_post"
+    await auth.token_storage_adapter.set_tokens(
+        OAuthToken(access_token="a", refresh_token="r")
+    )
+    restored = mcp_oauth.build_oauth(key, calendar.url, **calendar.oauth_credentials())
+    assert (await restored.token_storage_adapter.get_tokens()).refresh_token == "r"
+    assert integrations.build_toolset("google-calendar", calendar) is not None
+
+
+def test_google_calendar_byoc_routes_store_and_clear_credentials(
+    plugins, secrets, monkeypatch
+):
+    from starlette.applications import Starlette
+    from starlette.routing import Route
+    from starlette.testclient import TestClient
+
+    from suzent import agent_manager
+    from suzent.core import mcp_oauth
+    from suzent.routes import plugin_routes
+
+    monkeypatch.delenv("SUZENT_GOOGLE_CALENDAR_CLIENT_FILE", raising=False)
+    if os.name == "nt":
+        import winreg
+
+        def missing(key, name):
+            raise FileNotFoundError
+
+        monkeypatch.setattr(winreg, "QueryValueEx", missing)
+
+    monkeypatch.setattr(agent_manager, "invalidate_agent", lambda: None)
+
+    started: list[dict] = []
+
+    async def fake_start_sign_in(namespace, url, **kwargs):
+        started.append({"namespace": namespace, "url": url, **kwargs})
+        return mcp_oauth.SignIn(
+            namespace=namespace,
+            state="waiting",
+            authorize_url="https://accounts.google.com/o/oauth2/v2/auth?mock=1",
+        )
+
+    monkeypatch.setattr(mcp_oauth, "start_sign_in", fake_start_sign_in)
+
+    app = Starlette(
+        routes=[
+            Route("/plugins", plugin_routes.list_plugins, methods=["GET"]),
+            Route(
+                "/plugins/{name}/integrations/{integration}/connect",
+                plugin_routes.connect_integration,
+                methods=["POST"],
+            ),
+            Route(
+                "/plugins/{name}/integrations/{integration}/disconnect",
+                plugin_routes.disconnect_integration,
+                methods=["POST"],
+            ),
+        ]
+    )
+    client = TestClient(app)
+    base = "/plugins/google-calendar/integrations/calendar"
+
+    # Before any credentials are provided, describe marks it unconfigured and connect fails 400.
+    listing = client.get("/plugins").json()
+    cal_plugin = next(p for p in listing if p["id"] == "google-calendar")
+    cal_desc = cal_plugin["integrations"][0]
+    assert cal_desc["requiresOAuthClient"] is True
+    assert cal_desc["oauthClientConfigured"] is False
+    assert cal_desc["oauthClientSource"] is None
+    assert cal_desc["oauthHelpUrl"]
+
+    assert client.post(f"{base}/connect", json={}).status_code == 400
+    web_resp = client.post(
+        f"{base}/connect",
+        json={"clientJson": '{"web":{"client_id":"w","client_secret":"topsecret"}}'},
+    )
+    assert web_resp.status_code == 400
+    assert "topsecret" not in web_resp.text
+
+    # Connecting with Client ID + Client Secret stores them privately and starts OAuth.
+    resp = client.post(
+        f"{base}/connect",
+        json={"clientId": "my-cid", "clientSecret": "my-csecret"},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["oauthClientConfigured"] is True
+    assert body["oauthClientSource"] == "stored"
+    assert body["authorizeUrl"] == "https://accounts.google.com/o/oauth2/v2/auth?mock=1"
+    assert "my-csecret" not in resp.text
+    assert "my-csecret" not in client.get("/plugins").text
+    assert started[-1]["client_id"] == "my-cid"
+    assert started[-1]["client_secret"] == "my-csecret"
+
+    # Stored client credentials must stay out of os.environ.
+    SecretManager(secrets).inject_all_to_env()
+    assert "my-csecret" not in os.environ.values()
+
+    # Plain disconnect keeps saved client credentials for 1-click reconnect.
+    disc = client.post(f"{base}/disconnect")
+    assert disc.status_code == 200
+    assert disc.json()["oauthClientConfigured"] is True
+
+    # Disconnect with clearClient removes stored credentials.
+    cleared = client.post(f"{base}/disconnect", json={"clearClient": True})
+    assert cleared.status_code == 200
+    assert cleared.json()["oauthClientConfigured"] is False
+    assert cleared.json()["oauthClientSource"] is None
+
+    # Desktop JSON upload also works directly.
+    resp_json = client.post(
+        f"{base}/connect",
+        json={
+            "clientJson": json.dumps(
+                {"installed": {"client_id": "json-cid", "client_secret": "json-sec"}}
+            )
+        },
+    )
+    assert resp_json.status_code == 200
+    assert started[-1]["client_id"] == "json-cid"
+    assert started[-1]["client_secret"] == "json-sec"

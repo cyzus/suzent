@@ -1,0 +1,6 @@
+id: google-calendar
+name: Google Calendar
+version: 1.0.0
+description: Check availability and manage personal events with your Google Calendar account.
+api_version: 2
+category: service
