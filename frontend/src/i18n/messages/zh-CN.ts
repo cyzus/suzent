@@ -2697,6 +2697,12 @@ export const zhCN = {
     mcpServers: '自定义 MCP',
     services: '服务',
     serviceBadge: '插件',
+    showTools: '展开 {name} 的工具',
+    hideTools: '收起 {name} 的工具',
+    toolsLoading: '正在连接以获取工具…',
+    toolsUnknown: '智能体首次连接此服务后，这里会列出它的工具。',
+    toolsNone: '此服务器没有提供工具。',
+    toolsFailed: '无法获取工具：{error}',
   },
   webActivities: {
     returnToBrowser: '返回浏览器',

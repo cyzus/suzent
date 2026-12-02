@@ -2797,6 +2797,12 @@ export const en = {
     mcpServers: 'Custom MCP',
     services: 'Services',
     serviceBadge: 'Plugin',
+    showTools: 'Show tools of {name}',
+    hideTools: 'Hide tools of {name}',
+    toolsLoading: 'Connecting to list tools…',
+    toolsUnknown: 'Tools are listed once the agent has connected to this service.',
+    toolsNone: 'This server offers no tools.',
+    toolsFailed: 'Could not list tools: {error}',
   },
   webActivities: {
     returnToBrowser: 'Return to Browser',

@@ -383,6 +383,8 @@ interface McpServersResponse {
   enabled: Record<string, boolean>;
   /** Only servers that are not ready appear here. */
   status?: Record<string, McpServerHealth>;
+  /** The tools each server offered when it last connected; absent if it never has. */
+  tools?: Record<string, McpToolInfo[]>;
 }
 
 interface VerifyProviderResponse {
@@ -692,6 +694,8 @@ export interface PluginIntegration {
   /** Why the last connection failed, e.g. the sign-in expired. */
   error?: string;
   signIn?: { state: 'waiting' | 'failed'; error: string | null };
+  /** The tools it offered when the agent last connected; null until it has. */
+  tools?: McpToolInfo[] | null;
   /** Set by connect for OAuth: the page to open so the user can sign in. */
   authorizeUrl?: string | null;
 }

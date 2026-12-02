@@ -28,6 +28,7 @@ import { pairLastTurnAssistants, shouldKeepLocalAssistantContent } from '../lib/
 import { stableList, stableObject } from '../lib/stableUpdate';
 import { markProviderModelsSuperseded } from '../lib/providerModelsRefresh';
 import { useContextUsageStore } from './useContextUsageStore';
+import { subscribeToBusPayloads } from './useEventBus';
 import { useProjects } from './useProjects';
 
 function escapeHtml(s: string): string {
@@ -716,6 +717,19 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
   useEffect(() => {
     if (!enabled) return;
     fetchConfigWithRetry();
+  }, [enabled, fetchConfigWithRetry]);
+
+  // The event bus sends a snapshot every time it (re)connects. A snapshot after
+  // the first means the backend restarted, possibly with new tools, models or
+  // MCP servers, so refetch the listing without touching the open chat's config.
+  useEffect(() => {
+    if (!enabled) return;
+    let connected = false;
+    return subscribeToBusPayloads((payload) => {
+      if (payload?.event !== 'snapshot') return;
+      if (connected) void fetchConfigWithRetry(1, 5, false);
+      connected = true;
+    });
   }, [enabled, fetchConfigWithRetry]);
 
   const refreshChatListInternal = useCallback(
