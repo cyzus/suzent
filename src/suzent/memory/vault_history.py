@@ -2,7 +2,10 @@
 
 The git directory lives in this computer's data folder (``notebook.git``), never
 inside the vault: a ``.git`` folder in OneDrive or iCloud gets corrupted by the
-sync app. The vault is git's work tree.
+sync app. It is a bare repository that is given the vault as its work tree each
+time it is opened, so not even a ``.git`` pointer file is written to the vault.
+pygit2 (libgit2) is used rather than the ``git`` command, which many computers
+lack and which on a Mac without developer tools pops up an install dialog.
 
 Commits are made per piece of work, not per write:
 
@@ -18,18 +21,18 @@ Each computer keeps its own history. Nothing is pushed or pulled here.
 from __future__ import annotations
 
 import asyncio
-import os
-import shutil
-import subprocess
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+import pygit2
 
 from suzent.logger import get_logger
 
 logger = get_logger(__name__)
 
-GIT_TIMEOUT_S = 120
 _SUBJECT_MAX = 72
+_WORKTREE_KEY = "suzent.worktree"
 
 # Per-computer state and other tools' folders are not knowledge.
 _EXCLUDES = (
@@ -68,75 +71,59 @@ class VaultHistory:
     """Commits the vault's changes to a git directory kept outside it."""
 
     def __init__(self, vault: Path, git_dir: Path, device: str = "") -> None:
-        self.vault = Path(vault)
-        self.git_dir = Path(git_dir)
+        self.vault = Path(vault).resolve()
+        self.git_dir = Path(git_dir).resolve()
         self.device = device
         self._lock = asyncio.Lock()
-        self._ready = False
+        self._repo: pygit2.Repository | None = None
 
-    @staticmethod
-    def git_available() -> bool:
-        return shutil.which("git") is not None
-
-    def _git(self, *args: str, author: tuple[str, str] = SUZENT_AUTHOR) -> str:
-        name, email = author
-        env = {
-            **os.environ,
-            "GIT_DIR": str(self.git_dir),
-            "GIT_WORK_TREE": str(self.vault),
-            "GIT_TERMINAL_PROMPT": "0",
-            "GIT_AUTHOR_NAME": name,
-            "GIT_AUTHOR_EMAIL": email,
-            "GIT_COMMITTER_NAME": name,
-            "GIT_COMMITTER_EMAIL": email,
-        }
-        completed = subprocess.run(
-            ["git", "-c", "core.quotepath=off", "-c", "core.autocrlf=false", *args],
-            cwd=self.vault,
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            env=env,
-            timeout=GIT_TIMEOUT_S,
-            check=False,
-        )
-        if completed.returncode != 0:
-            detail = completed.stderr.strip() or completed.stdout.strip()
-            raise RuntimeError(f"git {args[0]} failed: {detail}")
-        return completed.stdout
-
-    def _ensure(self) -> str:
-        """Set the git directory up; say what it found: new, moved or same."""
-        if self._ready:
+    def _open(self) -> str:
+        """Open the repository on the vault; say what it found: new, moved or same."""
+        if self._repo is not None:
             return "same"
         self.vault.mkdir(parents=True, exist_ok=True)
         found = "same"
         if not (self.git_dir / "HEAD").is_file():
             self.git_dir.mkdir(parents=True, exist_ok=True)
-            self._git("init", "--quiet", "--initial-branch=main")
+            pygit2.init_repository(str(self.git_dir), bare=True, initial_head="main")
             found = "new"
-        else:
-            try:
-                previous = self._git("config", "core.worktree").strip()
-            except RuntimeError:
-                previous = ""
-            if previous and Path(previous) != self.vault:
-                found = "moved"
-        self._git("config", "core.worktree", str(self.vault))
+        repo = pygit2.Repository(str(self.git_dir))
+        previous = repo.config[_WORKTREE_KEY] if _WORKTREE_KEY in repo.config else ""
+        if previous and Path(previous) != self.vault and found != "new":
+            found = "moved"
+        repo.config[_WORKTREE_KEY] = str(self.vault)
+        repo.workdir = str(self.vault)
         info = self.git_dir / "info"
         info.mkdir(exist_ok=True)
         (info / "exclude").write_text("\n".join(_EXCLUDES) + "\n", encoding="utf-8")
-        self._ready = True
+        self._repo = repo
         return found
 
     def _commit(
         self, message: str, author: tuple[str, str], trailers: dict[str, str]
     ) -> str | None:
-        self._ensure()
-        self._git("add", "--all")
-        if not self._git("status", "--porcelain").strip():
+        self._open()
+        repo = self._repo
+        index = repo.index
+        index.read()
+        index_file = self.git_dir / "index"
+        # A file written within a second of the index looks unchanged to the stat
+        # cache when its size is the same; such files are hashed again.
+        racy_after = index_file.stat().st_mtime - 2 if index_file.exists() else None
+        for entry in list(index):
+            path = self.vault / entry.path
+            try:
+                modified = path.stat().st_mtime
+            except OSError:
+                index.remove(entry.path)
+                continue
+            if racy_after is not None and modified >= racy_after:
+                index.remove(entry.path)
+        index.add_all()
+        index.write()
+        tree = index.write_tree()
+        parents = [] if repo.head_is_unborn else [repo.head.target]
+        if parents and repo[parents[0]].tree_id == tree:
             return None
         lines = [message.strip()]
         trailer_lines = [f"{k}: {v}" for k, v in trailers.items() if v]
@@ -144,10 +131,25 @@ class VaultHistory:
             trailer_lines.append(f"Device: {self.device}")
         if trailer_lines:
             lines += ["", *trailer_lines]
-        self._git(
-            "commit", "--quiet", "--no-verify", "-m", "\n".join(lines), author=author
+        signature = pygit2.Signature(*author)
+        oid = repo.create_commit(
+            "HEAD", signature, signature, "\n".join(lines) + "\n", tree, parents
         )
-        return self._git("rev-parse", "--short", "HEAD").strip()
+        return str(oid)[:7]
+
+    async def start(self) -> str | None:
+        """Open the history when memory starts, committing what changed meanwhile."""
+        async with self._lock:
+            try:
+                found = await asyncio.to_thread(self._open)
+            except Exception as e:
+                logger.warning(f"Vault history: could not open: {e}")
+                return None
+        if found == "new":
+            return await self.commit("Start vault history")
+        if found == "moved":
+            return await self.commit(f"Move the vault to {self.vault}")
+        return await self.record_outside_changes()
 
     async def commit(
         self,
@@ -167,40 +169,45 @@ class VaultHistory:
                 logger.warning(f"Vault history: could not commit: {e}")
                 return None
 
-    async def start(self) -> str | None:
-        """Open the history when memory starts, committing what changed meanwhile."""
-        async with self._lock:
-            try:
-                found = await asyncio.to_thread(self._ensure)
-            except Exception as e:
-                logger.warning(f"Vault history: could not open: {e}")
-                return None
-        if found == "new":
-            return await self.commit("Start vault history")
-        if found == "moved":
-            return await self.commit(f"Move the vault to {self.vault}")
-        return await self.record_outside_changes()
-
     async def record_outside_changes(self) -> str | None:
         """Commit what changed since Suzent last wrote, as made outside Suzent."""
         return await self.commit("Changed outside Suzent", outside=True)
 
     def _log(self, limit: int) -> list[Commit]:
-        self._ensure()
-        try:
-            out = self._git("log", f"-{limit}", "--format=%h%x1f%s%x1f%an%x1f%aI%x1e")
-        except RuntimeError:
+        self._open()
+        repo = self._repo
+        if repo.head_is_unborn:
             return []
         commits = []
-        for record in out.split("\x1e"):
-            parts = record.strip().split("\x1f")
-            if len(parts) == 4:
-                commits.append(Commit(*parts))
+        for commit in repo.walk(
+            repo.head.target,
+            pygit2.enums.SortMode.TOPOLOGICAL | pygit2.enums.SortMode.TIME,
+        ):
+            if len(commits) >= limit:
+                break
+            when = datetime.fromtimestamp(
+                commit.author.time,
+                timezone(timedelta(minutes=commit.author.offset)),
+            )
+            commits.append(
+                Commit(
+                    sha=str(commit.id)[:7],
+                    subject=commit.message.split("\n", 1)[0],
+                    author=commit.author.name,
+                    date=when.isoformat(),
+                )
+            )
         return commits
 
     async def log(self, limit: int = 50) -> list[Commit]:
         async with self._lock:
             return await asyncio.to_thread(self._log, limit)
+
+    def tracked_paths(self) -> list[str]:
+        self._open()
+        index = self._repo.index
+        index.read()
+        return sorted(entry.path for entry in index)
 
 
 _history: VaultHistory | None = None
@@ -212,13 +219,9 @@ def history_git_dir() -> Path:
     return DATA_DIR / "notebook.git"
 
 
-def open_history(vault: str | Path) -> VaultHistory | None:
-    """Start (or re-point) this computer's vault history; None without git."""
+def open_history(vault: str | Path) -> VaultHistory:
+    """Start (or re-point) this computer's vault history."""
     global _history
-    if not VaultHistory.git_available():
-        logger.info("Vault history off: git is not installed")
-        _history = None
-        return None
     from suzent.memory.sync_conflicts import device_name
 
     _history = VaultHistory(Path(vault), history_git_dir(), device=device_name())

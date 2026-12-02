@@ -69,8 +69,9 @@ overwrites a destination.
 `memory/vault_history.py` keeps a git history of the vault in
 `~/.suzent/notebook.git`, outside the vault, because a `.git` folder inside a
 OneDrive or iCloud folder gets corrupted by the sync app. The vault is set as the
-work tree (`core.worktree`); `.state/` and other tools' folders are excluded in
-`info/exclude`. Commits follow pieces of work, never single writes:
+work tree each time it is opened (pygit2, a bare repository, so not even a `.git`
+pointer file lands in the vault); `.state/` and other tools' folders are excluded
+in `info/exclude`. Commits follow pieces of work, never single writes:
 
 - `DreamRunner._in_history` makes each tidy-up or lint pass one commit, its
   summary the message and a `Watermark:` trailer; a run that stopped half way is
@@ -82,8 +83,9 @@ work tree (`core.worktree`); `.state/` and other tools' folders are excluded in
 - When memory starts on a different folder than the history last saw, one commit
   records the move.
 
-Each computer keeps its own history and nothing is pushed or pulled. Without a
-`git` on PATH the history is off and memory works as before.
+Each computer keeps its own history and nothing is pushed or pulled. pygit2 is
+used rather than the `git` command, which many computers lack and which on a Mac
+without developer tools opens an install dialog.
 
 ### Moving the vault
 

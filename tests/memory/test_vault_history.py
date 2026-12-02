@@ -6,10 +6,6 @@ import pytest
 
 from suzent.memory.vault_history import VaultHistory, tidy_up_message
 
-pytestmark = pytest.mark.skipif(
-    not VaultHistory.git_available(), reason="git is not installed"
-)
-
 
 def _write(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -66,8 +62,15 @@ async def test_per_computer_state_and_tool_folders_stay_out(history, vault):
     _write(vault / ".obsidian" / "workspace.json", "{}")
     await history.start()
 
-    tracked = history._git("ls-files").split()
-    assert tracked == ["2_Wiki/tea.md"]
+    assert history.tracked_paths() == ["2_Wiki/tea.md"]
+
+
+async def test_a_deleted_page_leaves_the_history(history, vault):
+    await history.start()
+    (vault / "2_Wiki" / "tea.md").unlink()
+
+    assert await history.commit("Chat: tidy") is not None
+    assert history.tracked_paths() == []
 
 
 async def test_moving_the_vault_is_recorded_as_one_commit(tmp_path, history, vault):
@@ -80,7 +83,7 @@ async def test_moving_the_vault_is_recorded_as_one_commit(tmp_path, history, vau
     await again.start()
 
     newest = (await again.log())[0]
-    assert newest.subject == f"Move the vault to {moved}"
+    assert newest.subject == f"Move the vault to {moved.resolve()}"
 
 
 def test_a_tidy_up_commit_carries_its_summary_and_watermark():

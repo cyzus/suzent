@@ -127,8 +127,7 @@ what changed and when. Each tidy-up is one entry, and so is each chat turn that
 changed your memory, naming the chat. Edits you make yourself, in Obsidian or any
 other app, and files synced from your other computers get their own entries,
 marked as made outside Suzent. The history lives in Suzent's data folder, not in
-the vault, so your sync app never touches it. It needs Git installed on the
-computer; without Git, memory works the same but keeps no history.
+the vault, so your sync app never touches it.
 
 ### MEMORY.md is a map
 
