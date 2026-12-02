@@ -1346,6 +1346,7 @@ export interface RefreshProviderModelsResponse {
   starredModels?: string[];
   defaultModel?: string | null;
   contextWindows?: Record<string, number>;
+  modelThinkingSupport?: Record<string, 'effort' | 'toggle' | 'none'>;
   providers?: Record<string, number>;
   error?: string;
 }

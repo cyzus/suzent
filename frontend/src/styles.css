@@ -16,6 +16,16 @@
   container: chat-composer / inline-size;
 }
 
+@container chat-composer (max-width: 440px) {
+  .chat-composer-cwd {
+    display: none;
+  }
+
+  .chat-composer-model > button {
+    max-width: 176px;
+  }
+}
+
 .new-chat-view {
   padding: clamp(0.75rem, 3cqi, 2rem);
 }

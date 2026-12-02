@@ -26,7 +26,7 @@ import {
   mergeLiveToolContinuation,
   reconcileToolCallMessages,
 } from '../lib/toolCallReconciliation';
-import type { Message, FileAttachment, ImageAttachment } from '../types/api';
+import type { Message, FileAttachment, ImageAttachment, ThinkingEffort } from '../types/api';
 import { conversationTimeLabel, type ContentBlock } from '../lib/chatUtils';
 import { requestStopTurn } from '../lib/stopStream';
 import { buildMessageRenderPlan, buildTurnWorkedSeconds } from '../lib/messageRenderPlan';
@@ -2337,9 +2337,14 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   }, [_isCronChat, cronJobId]);
 
   const handleInputModelChange = useCallback(
-    (model: string) => {
+    (model: string, nextThinking?: ThinkingEffort) => {
       const previousModel = safeConfig.model;
-      setConfig((prev) => ({ ...prev, model }));
+      const previousThinking = safeConfig.thinking;
+      setConfig((prev) => ({
+        ...prev,
+        model,
+        ...(nextThinking !== undefined ? { thinking: nextThinking } : {}),
+      }));
 
       if (!_isCronChat || !Number.isFinite(cronJobId)) return;
 
@@ -2347,11 +2352,15 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
       void updateCronJob(cronJobId!, { model_override: model }).catch((error) => {
         console.error('Failed to update cron model override:', error);
         setCronModelSelection({ jobId: cronJobId!, model: previousModel });
-        setConfig((prev) => ({ ...prev, model: previousModel }));
+        setConfig((prev) => ({
+          ...prev,
+          model: previousModel,
+          ...(nextThinking !== undefined ? { thinking: previousThinking } : {}),
+        }));
         notify(t('chatInput.modelUpdateError'));
       });
     },
-    [_isCronChat, cronJobId, safeConfig.model, setConfig, notify, t]
+    [_isCronChat, cronJobId, safeConfig.model, safeConfig.thinking, setConfig, notify, t]
   );
 
   // Unified canvas action dispatcher — used by both the canvas sidebar panel and inline surfaces.
