@@ -27,6 +27,10 @@ reports into a one-page brief in `brief.md`" gets better results than
   **Archived** at the bottom of the sidebar, where **Unarchive chat** brings one
   back.
   The mobile app doesn't list archived chats.
+- **Find an earlier chat.** Click the search button at the end of the
+  **New chat** row in the sidebar, or press Ctrl+K (⌘K on a Mac). Search covers
+  chats, artifacts, memory, projects, scheduled tasks and sessions from other
+  coding agents; the tabs at the top narrow it to one kind.
 - **Tell it what you know.** Mention constraints, preferences, and where things
   are. What it learns about you is kept in [memory](../03-features/memory/README.md),
   so you don't have to repeat yourself next time.
@@ -171,8 +175,12 @@ files have changed; click it to see which. See
 ## Bring in another coding agent
 
 A chat can be answered by Claude Code, Codex, or another installed coding agent
-instead of one of your models: choose it under **ACP agents** in the model
-picker of a new chat. That agent picks its own model and stays fixed for the
-chat. See [Devices & other agents](../03-features/nodes.md#use-suzent-from-your-editor-acp).
+instead of one of your models: choose it under **External agents** in the model
+picker. In a new chat it simply takes over. In a chat that has already
+started, switching between your models and another agent (or between two
+agents) asks to **Create branch**: the original chat stays as it is, and a new
+branch carries the whole conversation over to the new one. The other agent
+picks its own model; where it offers settings of its own, such as its model or
+mode, they appear next to the message box. See [Devices & other agents](../03-features/nodes.md#use-suzent-from-your-editor-acp).
 
 All typed commands are listed in [Slash commands](../07-reference/slash-commands.md).

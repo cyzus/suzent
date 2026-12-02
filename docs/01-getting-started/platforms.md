@@ -56,11 +56,12 @@ It opens Suzent in your browser. If the [background service](../03-features/auto
 isn't installed yet, it offers to install it, so the page keeps working after
 you close the terminal.
 
-The browser version has the same chat and settings as the desktop app, laid out
-as a console with a left-hand menu, plus an **Operations** page for checking
-the service, reading its logs, and restarting it. A few things only the desktop
-app can do, such as updating itself; in the browser, update Suzent by running
-`suzent update` on that computer (see [Updating](./updating.md)).
+The browser version looks like the desktop app, with the same chats and
+settings. In Settings, **Operations** takes the place of **Background Service**:
+it shows the service's status and latest log, and can restart it. A few things
+only the desktop app can do, such as updating itself; to update, open the
+desktop app on that computer, or for a source install run `suzent update`
+there (see [Updating](./updating.md)).
 
 ### Opening it from another computer
 
