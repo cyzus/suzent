@@ -76,6 +76,7 @@ dependencies = [
     # Code mode's sandbox. Pinned exactly: upgrades are vetted by hand.
     "pydantic-monty==1.5.0",
     "websockets>=15",
+    "pygit2==1.21.0",
 ]
 
 [project.urls]

@@ -1501,6 +1501,7 @@ export const en = {
         localOnly: 'This computer only',
         openFolder: 'Open folder',
         openObsidian: 'Open in Obsidian',
+        obsidianFailed: 'Could not open Obsidian. Is it installed?',
         change: 'Change location…',
         keepOnDevice: 'In {name}, set this folder to “Always keep on this device”.',
         alreadyHere: 'Already using that folder.',

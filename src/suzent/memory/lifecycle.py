@@ -144,6 +144,28 @@ def migrate_to_vault_layout(markdown_store) -> list[str]:
         if count:
             moved.append(f"{count} daily logs → device folder")
 
+    old_local_state = store.base_dir / ".state"
+    for name in (*_LOCAL_STATE_FILES, ".index_state.json"):
+        for legacy in (old_local_state / name, store.base_dir / name):
+            if not legacy.is_file() or legacy.parent == store.local_state_dir:
+                continue
+            try:
+                target = store.local_state_dir / name
+                if name.endswith(".jsonl"):
+                    _append_into(legacy, target)
+                elif not target.exists():
+                    shutil.move(str(legacy), str(target))
+                else:
+                    legacy.unlink()
+                moved.append(f"{name} → runtime")
+            except OSError as e:
+                logger.warning(f"Memory migration: could not move {name}: {e}")
+    for leftover in (old_local_state, store.base_dir):
+        try:
+            leftover.rmdir()
+        except OSError:
+            pass
+
     for names, folder, label in (
         (_DEVICE_STATE_FILES, store.device_dir, "device folder"),
         (_LOCAL_STATE_FILES, store.local_state_dir, "local"),
@@ -225,8 +247,9 @@ async def _migrate_blocks_to_files(memory_store, markdown_store, user_id: str) -
     import re as _re
 
     _date_re = _re.compile(r"^\d{4}-\d{2}-\d{2}\.md$")
+    old_dir = markdown_store.base_dir
     try:
-        for old_path in list(markdown_store.base_dir.iterdir()):
+        for old_path in list(old_dir.iterdir()) if old_dir.is_dir() else []:
             if old_path.is_file() and _date_re.match(old_path.name):
                 new_path = markdown_store.archive_dir / old_path.name
                 if not new_path.exists():
@@ -394,9 +417,13 @@ async def _initialize_memory_system() -> bool:
         if getattr(CONFIG, "markdown_memory_enabled", True):
             from pathlib import Path
 
+            from suzent.config import DATA_DIR
+
             shared_memory_dir = Path(CONFIG.sandbox_data_path) / "shared" / "memory"
             markdown_store = MarkdownMemoryStore(
-                str(shared_memory_dir), notebook_dir=resolve_notebook_dir()
+                str(shared_memory_dir),
+                notebook_dir=resolve_notebook_dir(),
+                runtime_dir=str(DATA_DIR / "runtime" / "memory"),
             )
             logger.info(f"Markdown memory store initialized at {shared_memory_dir}")
 
@@ -442,6 +469,12 @@ async def _initialize_memory_system() -> bool:
         if markdown_store:
             await asyncio.to_thread(migrate_to_vault_layout, markdown_store)
             await _migrate_blocks_to_files(memory_store, markdown_store, CONFIG.user_id)
+
+        from suzent.memory.vault_history import open_history
+
+        history = open_history(resolved_notebook)
+        if history:
+            await history.start()
 
         # Add memory tools to CONFIG.tool_options so they appear in frontend
         # Discovery imports every tool module; on a cold disk under antivirus

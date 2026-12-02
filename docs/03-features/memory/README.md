@@ -120,6 +120,15 @@ On a new computer, the last screen of setup asks whether you used Suzent on
 another computer. Choose your notebook folder there and the new computer starts
 with the memory you already have.
 
+### History
+
+Suzent keeps a history of your memory vault on each computer, so you can see
+what changed and when. Each tidy-up is one entry, and so is each chat turn that
+changed your memory, naming the chat. Edits you make yourself, in Obsidian or any
+other app, and files synced from your other computers get their own entries,
+marked as made outside Suzent. The history lives in Suzent's data folder, not in
+the vault, so your sync app never touches it.
+
 ### MEMORY.md is a map
 
 `MEMORY.md` is loaded into every conversation. It is a short list of links,
