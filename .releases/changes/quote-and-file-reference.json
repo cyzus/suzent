@@ -1,0 +1,6 @@
+{
+  "products": {
+    "desktop": "minor"
+  },
+  "summary": "Quote selected text from a conversation into your next message, and reference files by dragging them from the Files panel into the chat or choosing Reference in chat from their right-click menu."
+}
