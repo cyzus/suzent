@@ -180,6 +180,7 @@ export const zhCN = {
     copy: '复制',
     paste: '粘贴',
     selectAll: '全选',
+    quote: '在对话中引用',
     settings: '设置',
     reload: '重新加载',
     failed: '操作失败，请检查剪贴板权限后重试。',
@@ -2136,6 +2137,7 @@ export const zhCN = {
   },
   chat: {
     newChat: '新对话',
+    quoteSelection: '引用',
     send: '发送',
     placeholder: '输入消息...',
     runtime: {
@@ -3366,6 +3368,7 @@ export const zhCN = {
       toggleFolder: '展开/折叠',
       reveal: '在文件管理器中显示',
       copyPath: '复制路径',
+      reference: '在对话中引用',
       download: '下载',
       uploadHere: '上传到此文件夹',
       downloadFailed: '无法下载此文件',

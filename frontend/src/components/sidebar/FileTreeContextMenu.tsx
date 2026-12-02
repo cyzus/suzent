@@ -4,6 +4,7 @@ import { itemBase, itemDefault, itemDanger } from '../contextMenuStyles';
 import {
   ArrowDownTrayIcon,
   ArrowUpTrayIcon,
+  AtSymbolIcon,
   ClipboardDocumentIcon,
   FolderOpenIcon,
   TrashIcon,
@@ -17,6 +18,8 @@ interface FileTreeContextMenuProps {
   onOpen: () => void;
   onReveal: () => void;
   onCopyPath: () => void;
+  /** Put an `@` reference to this item into the chat composer. */
+  onReference: () => void;
   /** Browser console only. The desktop shell reveals the file locally instead. */
   onDownload?: () => void;
   /** Upload into this folder. Omitted for files and the read-only mounts root. */
@@ -32,6 +35,7 @@ export const FileTreeContextMenu: React.FC<FileTreeContextMenuProps> = ({
   onOpen,
   onReveal,
   onCopyPath,
+  onReference,
   onDownload,
   onUpload,
   onDelete,
@@ -54,6 +58,15 @@ export const FileTreeContextMenu: React.FC<FileTreeContextMenuProps> = ({
       >
         <FolderOpenIcon className="h-4 w-4 stroke-[2.5]" />
         {t(isDir ? 'sandbox.contextMenu.toggleFolder' : 'sandbox.contextMenu.open')}
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        className={`${itemBase} ${itemDefault}`}
+        onClick={() => runAction(onReference)}
+      >
+        <AtSymbolIcon className="h-4 w-4 stroke-[2.5]" />
+        {t('sandbox.contextMenu.reference')}
       </button>
       {onUpload && (
         <button

@@ -182,6 +182,7 @@ export const en = {
     copy: 'Copy',
     paste: 'Paste',
     selectAll: 'Select all',
+    quote: 'Quote in chat',
     settings: 'Settings',
     reload: 'Reload',
     failed: 'Unable to complete this action. Check clipboard permissions and try again.',
@@ -2220,6 +2221,7 @@ export const en = {
   },
   chat: {
     newChat: 'New chat',
+    quoteSelection: 'Quote',
     send: 'Send',
     placeholder: 'Type a message...',
     runtime: {
@@ -3469,6 +3471,7 @@ export const en = {
       toggleFolder: 'Expand / collapse',
       reveal: 'Reveal in file manager',
       copyPath: 'Copy path',
+      reference: 'Reference in chat',
       download: 'Download',
       uploadHere: 'Upload here',
       downloadFailed: 'Could not download this file',

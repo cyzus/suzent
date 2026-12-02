@@ -99,6 +99,13 @@ import { OpenFileContext } from './chat/openFileContext';
 import { OpenChatContext } from './chat/openChatContext';
 import { ChatPeekPanel } from './chat/ChatPeekPanel';
 import { ChatPeekPopup, type PeekPopupContent } from './chat/ChatPeekPopup';
+import { SelectionQuoteButton } from './chat/SelectionQuoteButton';
+import {
+  CHAT_WINDOW_ATTR,
+  hasFileReference,
+  readFileReference,
+  requestComposerInsert,
+} from '../lib/composerInsert';
 import {
   markOpenedFromRegent,
   openBesideRegent,
@@ -3972,11 +3979,31 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
         <OpenChatContext.Provider value={handleOpenChat}>
           <div
             ref={attachRow}
+            {...{ [CHAT_WINDOW_ATTR]: embedded ? 'embedded' : 'main' }}
             className="flex flex-row flex-1 h-full min-h-0 overflow-x-hidden bg-neutral-50 dark:bg-zinc-900 relative"
             onDragEnter={handleDragEnter}
             onDragLeave={handleDragLeave}
-            onDragOver={handleDragOver}
-            onDrop={handleDrop}
+            onDragOver={(event) => {
+              handleDragOver(event);
+              if (hasFileReference(event.dataTransfer)) event.dataTransfer.dropEffect = 'copy';
+            }}
+            onDrop={(event) => {
+              const reference = readFileReference(event.dataTransfer);
+              if (reference && (event.target as Element).closest?.('[data-file-tree]')) {
+                event.preventDefault();
+                return;
+              }
+              if (!reference) {
+                handleDrop(event);
+                return;
+              }
+              event.preventDefault();
+              event.stopPropagation();
+              requestComposerInsert(
+                { kind: 'file', ...reference, point: { x: event.clientX, y: event.clientY } },
+                event.target
+              );
+            }}
           >
             {isDragging && <DragOverlay />}
             <BrutalDialog
@@ -4042,6 +4069,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                 >
                   <div
                     ref={attachScrollContainer}
+                    data-quote-scope=""
                     className={
                       safeMessages.length === 0
                         ? 'h-full overflow-y-auto overflow-x-hidden p-3 md:p-6 pb-2 scrollbar-thin bg-neutral-50 dark:bg-zinc-900'
@@ -4136,6 +4164,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                       onJumpToMessage={jumpToMinimapMessage}
                     />
                   )}
+                  <SelectionQuoteButton containerRef={scrollContainerRef} />
                 </div>
 
                 {childTaskId && (
