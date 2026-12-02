@@ -12,6 +12,7 @@ import {
   ComputerDesktopIcon,
   Cog6ToothIcon,
   CpuChipIcon,
+  FingerPrintIcon,
   GlobeAltIcon,
   InformationCircleIcon,
   PaintBrushIcon,
@@ -38,6 +39,7 @@ export type SettingsCategory =
   | 'mcp'
   | 'acp-agents'
   | 'plugins'
+  | 'identity'
   | 'devices'
   | 'mesh'
   | 'appearance'
@@ -61,6 +63,7 @@ export const SETTINGS_CATEGORY_IDS: readonly SettingsCategory[] = [
   'mcp',
   'acp-agents',
   'plugins',
+  'identity',
   'devices',
   'mesh',
   'appearance',
@@ -119,6 +122,7 @@ const ALL_CATEGORY_GROUPS: CategoryGroup[] = [
         desktopOnly: true,
       },
       { id: 'acp-agents', labelKey: 'settings.categories.acpAgents', icon: BoltIcon },
+      { id: 'identity', labelKey: 'settings.categories.identity', icon: FingerPrintIcon },
       { id: 'devices', labelKey: 'settings.categories.devices', icon: ComputerDesktopIcon },
       { id: 'mesh', labelKey: 'settings.categories.mesh', icon: ShareIcon },
     ],

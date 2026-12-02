@@ -235,6 +235,15 @@ from suzent.routes.system_routes import (
     open_in_explorer,
     host_path,
 )
+from suzent.routes.identity_routes import (
+    identity_create,
+    identity_forget_phrase,
+    identity_rename,
+    identity_reveal_phrase,
+    identity_revoke_device,
+    identity_set_preset,
+    identity_state,
+)
 from suzent.routes.session_routes import (
     get_session_state,
     get_memory_daily_log,
@@ -1507,6 +1516,19 @@ app = Starlette(
         Route("/ops/service/enabled", set_ops_service_enabled, methods=["POST"]),
         Route("/ops/logs", get_ops_logs, methods=["GET"]),
         Route("/system/version", get_system_version, methods=["GET"]),
+        Route("/identity", identity_state, methods=["GET"]),
+        Route("/identity", identity_create, methods=["POST"]),
+        Route("/identity/profile", identity_rename, methods=["POST"]),
+        Route("/identity/phrase", identity_reveal_phrase, methods=["POST"]),
+        Route("/identity/phrase/forget", identity_forget_phrase, methods=["POST"]),
+        Route(
+            "/identity/devices/{device_key}/preset",
+            identity_set_preset,
+            methods=["POST"],
+        ),
+        Route(
+            "/identity/devices/{device_key}", identity_revoke_device, methods=["DELETE"]
+        ),
         Route("/system/idle", get_system_idle, methods=["GET"]),
         Route("/system/files", list_host_files, methods=["GET"]),
         Route("/system/open_explorer", open_in_explorer, methods=["POST"]),

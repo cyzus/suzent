@@ -90,6 +90,25 @@ Store operations (`suzent.identity.store`) sign each change with this
 device's key: `create`, `accept` (adopt a newer roster from another device),
 `link`, `set_preset`, `set_profile`, and `revoke`.
 
+## Settings page and API
+
+Settings → Identity (`IdentityTab.tsx`) creates the identity, walks the user
+through writing the phrase down (it asks for three of the words back), and
+lists the devices with their presets. The avatar is drawn in the browser by
+`components/identity/celestialAvatar.ts` from `sha256("sky" + user key bytes)`;
+those drawing rules are style `celestial`, version 1, so any change to their
+output needs a new version.
+
+`GET /identity` returns the device key and the roster summary to any
+authorized client. Every change (`POST /identity`, `/identity/profile`,
+`/identity/devices/{key}/preset`, `DELETE /identity/devices/{key}`) and the
+phrase (`POST /identity/phrase`, `/identity/phrase/forget`) answer only the
+local desktop app (`local_setup_request` plus an `x-suzent-identity: 1`
+header), so the web UI and paired phones can read the identity but not change
+it. Before showing the phrase or removing a device the desktop app asks the OS
+to confirm the user (`verify_user`: Touch ID on macOS, Windows Hello on
+Windows) and falls back to an in-app confirmation where neither is available.
+
 ## Relay key binding
 
 The relay's end-to-end encryption uses a P-256 key (`relay_identity.pem`),

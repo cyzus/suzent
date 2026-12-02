@@ -37,6 +37,7 @@ import { ProvidersTab } from './ProvidersTab';
 import { ServicesTab } from './ServicesTab';
 import { SocialTab } from './SocialTab';
 import { DevicesTab } from './DevicesTab';
+import { IdentityTab } from './IdentityTab';
 import { MeshTab } from './MeshTab';
 import { UsageTab } from './UsageTab';
 import { OpsTab } from '../../shells/OpsTab';
@@ -638,6 +639,8 @@ export function SettingsModal({
           onUseCustomMcpChange={setUseCustomMcp}
         />
       )}
+
+      {activeCategory === 'identity' && <IdentityTab />}
 
       {activeCategory === 'devices' && <DevicesTab />}
 

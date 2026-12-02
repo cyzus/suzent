@@ -188,7 +188,8 @@ class IdentityStore:
             me = current.body.device(self.device.public_hex)
             if me is None or not me.can_link:
                 raise RosterError("This device may not change the roster")
-            body = change(current.body)
+            # model_copy skips validation; a bad preset must not get signed.
+            body = RosterBody.model_validate(change(current.body).model_dump())
             signed = SignedRoster(
                 body=body,
                 signer_pubkey_hex=self.device.public_hex,
