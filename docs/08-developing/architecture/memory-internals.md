@@ -48,11 +48,11 @@ DATA_DIR/
     3_Personal/
     4_Assets/
     5_Archives/
-  sandbox/shared/memory/          # this computer only, never synced
+  runtime/memory/                 # this computer only, never synced
     .index_state.json
-    .state/
-      recall_log.jsonl
-      capture_dropped.jsonl       # candidates the capture gates dropped, with codes
+    recall_log.jsonl
+    capture_dropped.jsonl         # candidates the capture gates dropped, with codes
+  notebook.git/                   # the vault's local history (git dir, vault is its work tree)
 ```
 
 Everything but diagnostics is in the vault, so the vault alone can be synced or
@@ -63,6 +63,27 @@ another one, and since only it writes there the folder can never produce a sync
 conflict. `migrate_to_vault_layout`
 (`memory/lifecycle.py`) moves files from the older layout on every start; it never
 overwrites a destination.
+
+### History
+
+`memory/vault_history.py` keeps a git history of the vault in
+`~/.suzent/notebook.git`, outside the vault, because a `.git` folder inside a
+OneDrive or iCloud folder gets corrupted by the sync app. The vault is set as the
+work tree (`core.worktree`); `.state/` and other tools' folders are excluded in
+`info/exclude`. Commits follow pieces of work, never single writes:
+
+- `DreamRunner._in_history` makes each tidy-up or lint pass one commit, its
+  summary the message and a `Watermark:` trailer; a run that stopped half way is
+  committed too, as "Tidy-up stopped".
+- `ChatProcessor` commits at the end of a turn if the vault changed, with a
+  `Chat:` trailer naming the chat.
+- Before either, anything changed since Suzent last wrote (an Obsidian edit, a
+  file synced from another computer) is committed by "Outside Suzent".
+- When memory starts on a different folder than the history last saw, one commit
+  records the move.
+
+Each computer keeps its own history and nothing is pushed or pulled. Without a
+`git` on PATH the history is off and memory works as before.
 
 ### Moving the vault
 
@@ -92,7 +113,7 @@ In sandbox mode, the agent sees the notebook as `/mnt/notebook/` and its daily l
 - `persona.md` and `user.md` core blocks.
 - Project-scoped `context.md` files.
 - Notebook `log.md` helpers for watermark and lint entries.
-- Notebook `.state/recall_log.jsonl` retrieval usage signals.
+- `runtime/memory/recall_log.jsonl` retrieval usage signals.
 - Notebook `.state/tombstones.jsonl` normalized deletion tombstones.
 
 Reads tolerate invalid UTF-8 bytes with replacement so a single bad paste does not wedge consolidation or indexing.
@@ -146,7 +167,7 @@ Index granularity differs by source:
 | Notebook pages | paragraph chunks | `notebook` |
 | Core files | paragraph chunks | `core_file` |
 
-The indexer persists mtimes in `/shared/memory/.index_state.json`. If a file has the same mtime as the saved state, it is skipped. `clear_and_full_reindex()` deletes user rows and rebuilds from core files, notebook pages, and post-watermark archive logs.
+The indexer persists mtimes in `runtime/memory/.index_state.json`. If a file has the same mtime as the saved state, it is skipped. `clear_and_full_reindex()` deletes user rows and rebuilds from core files, notebook pages, and post-watermark archive logs.
 
 The indexer embeds all new rows before deleting stale rows for a file. This keeps transient embedding failures from erasing working search rows or writing unusable placeholder vectors.
 
