@@ -1,0 +1,6 @@
+{
+  "products": {
+    "desktop": "patch"
+  },
+  "summary": "Stop bare GFM autolinks before trailing CJK punctuation or directly attached CJK prose so links like URLs followed by Chinese parentheses stay clickable and clean."
+}
