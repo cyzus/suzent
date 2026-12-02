@@ -319,6 +319,7 @@
     ".releases/changes/quiet-heartbeat-cleanup.json",
     ".releases/changes/quote-and-file-reference.json",
     ".releases/changes/quote-cards-and-file-chips.json",
+    ".releases/changes/quote-latex-formulas.json",
     ".releases/changes/r2-desktop-mirror.json",
     ".releases/changes/rail-images-zoom.json",
     ".releases/changes/realtime-dashscope.json",
