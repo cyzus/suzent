@@ -1,6 +1,7 @@
 import re
 from pathlib import Path
 from typing import Dict, Optional, List
+import yaml
 from suzent.logger import get_logger
 from .models import Skill, SkillMetadata
 
@@ -60,12 +61,28 @@ class SkillLoader:
 
             frontmatter, body = match.groups()
 
-            # Parse simple YAML (key: value)
-            metadata_dict = {}
-            for line in frontmatter.strip().split("\n"):
-                if ":" in line:
-                    key, value = line.split(":", 1)
-                    metadata_dict[key.strip()] = value.strip().strip("\"'")
+            # Parse YAML frontmatter (supports multiline scalars like `description: >`),
+            # falling back to simple flat key: value parsing for unquoted colons.
+            metadata_dict: dict[str, str] = {}
+            try:
+                loaded = yaml.safe_load(frontmatter)
+                if isinstance(loaded, dict):
+                    for key, value in loaded.items():
+                        if isinstance(key, str) and value is not None:
+                            if isinstance(value, str):
+                                metadata_dict[key.strip()] = " ".join(value.split())
+                            elif isinstance(value, (int, float, bool)):
+                                metadata_dict[key.strip()] = str(value)
+            except yaml.YAMLError:
+                pass
+            if "name" not in metadata_dict or "description" not in metadata_dict:
+                for line in frontmatter.strip().split("\n"):
+                    if ":" in line and not line.startswith((" ", "\t")):
+                        key, value = line.split(":", 1)
+                        k = key.strip()
+                        v = value.strip().strip("\"'")
+                        if k and v and k not in metadata_dict:
+                            metadata_dict[k] = v
 
             if "name" not in metadata_dict or "description" not in metadata_dict:
                 logger.warning(

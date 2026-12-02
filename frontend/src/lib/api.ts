@@ -2867,3 +2867,223 @@ export async function invokePeerCapability(
   }
   return res.json();
 }
+
+// -----------------------------------------------------------------------------
+// Online Skills & MCP Registry
+// -----------------------------------------------------------------------------
+
+export interface RegistryProviderHealth {
+  provider: string;
+  status: 'ok' | 'stale' | 'degraded' | 'disabled';
+  from_cache: boolean;
+  cached_at?: number | null;
+  error?: string | null;
+}
+
+export interface RegistryMcpEnvVar {
+  name: string;
+  description?: string;
+  default?: string;
+  isRequired?: boolean;
+  isSecret?: boolean;
+}
+
+export interface RegistryMcpArgSpec {
+  type?: 'positional' | 'named';
+  name?: string;
+  value?: string;
+  valueHint?: string;
+  description?: string;
+  default?: string;
+  isRequired?: boolean;
+  isRepeated?: boolean;
+  choices?: string[];
+  variables?: Record<
+    string,
+    { description?: string; default?: string; isRequired?: boolean; choices?: string[] }
+  >;
+}
+
+export interface RegistryMcpPackage {
+  registryType?: string;
+  registry_name?: string;
+  identifier?: string;
+  name?: string;
+  version?: string;
+  runtimeHint?: string;
+  runtime_hint?: string;
+  transport?: { type?: string; url?: string };
+  environmentVariables?: RegistryMcpEnvVar[];
+  packageArguments?: RegistryMcpArgSpec[];
+  runtimeArguments?: RegistryMcpArgSpec[];
+}
+
+export interface RegistryMcpRemote {
+  type: 'streamable-http' | 'sse';
+  url: string;
+  headers?: RegistryMcpEnvVar[];
+  variables?: Record<
+    string,
+    { description?: string; default?: string; isRequired?: boolean; choices?: string[] }
+  >;
+}
+
+export interface RegistryMcpServer {
+  provider: string;
+  uid: string;
+  name: string;
+  title: string;
+  description: string;
+  version: string;
+  stars?: number | null;
+  license?: string | null;
+  repository_url?: string | null;
+  website_url?: string | null;
+  icon_url?: string | null;
+  transports: Array<'stdio' | 'streamable-http' | 'sse'>;
+  packages: RegistryMcpPackage[];
+  remotes: RegistryMcpRemote[];
+  trust_badge: 'official' | 'verified' | 'community';
+  installed: boolean;
+  installed_name?: string | null;
+}
+
+export interface RegistryMcpSearchResponse {
+  items: RegistryMcpServer[];
+  next_cursors: Record<string, string | null>;
+  source_health: RegistryProviderHealth[];
+  from_cache: boolean;
+}
+
+export interface RegistrySkillItem {
+  provider: string;
+  uid: string;
+  name: string;
+  title: string;
+  description: string;
+  source: string;
+  source_type: 'github' | 'well_known';
+  author?: string | null;
+  installs?: number | null;
+  trust_badge: 'official' | 'verified' | 'community';
+  homepage_url?: string | null;
+  icon_url?: string | null;
+  subpath: string;
+  has_scripts?: boolean | null;
+  installed: boolean;
+}
+
+export interface RegistrySkillDetail {
+  item: RegistrySkillItem;
+  description?: string;
+  body?: string;
+  skill_md: string;
+  files: string[];
+  has_scripts: boolean;
+}
+
+export interface RegistrySkillSearchResponse {
+  items: RegistrySkillItem[];
+  source_health: RegistryProviderHealth[];
+  from_cache: boolean;
+}
+
+export async function fetchMcpRegistry(params: {
+  q?: string;
+  source?: string;
+  cursor?: string | null;
+  limit?: number;
+  refresh?: boolean;
+}): Promise<RegistryMcpSearchResponse> {
+  const qs = new URLSearchParams();
+  if (params.q) qs.set('q', params.q);
+  if (params.source) qs.set('source', params.source);
+  if (params.cursor) qs.set('cursor', params.cursor);
+  if (params.limit) qs.set('limit', String(params.limit));
+  if (params.refresh) qs.set('refresh', '1');
+  const res = await fetch(`${getApiBase()}/registry/mcp?${qs.toString()}`);
+  if (!res.ok) throw new Error(`Failed to fetch MCP registry (HTTP ${res.status})`);
+  return res.json();
+}
+
+export async function installMcpRegistryServer(payload: {
+  server: RegistryMcpServer;
+  provider: string;
+  kind: 'remote' | 'package';
+  index: number;
+  local_name?: string;
+  env?: Record<string, string>;
+  headers?: Record<string, string>;
+  args?: Record<string, string>;
+  variables?: Record<string, string>;
+  enable?: boolean;
+}): Promise<{ success: boolean; name: string; probe?: McpProbeResult }> {
+  const res = await fetch(`${getApiBase()}/registry/mcp/install`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error((body as { error?: string }).error || `Install failed (HTTP ${res.status})`);
+  }
+  return body;
+}
+
+export async function fetchSkillsRegistry(params: {
+  q?: string;
+  source?: string;
+  limit?: number;
+  refresh?: boolean;
+}): Promise<RegistrySkillSearchResponse> {
+  const qs = new URLSearchParams();
+  if (params.q) qs.set('q', params.q);
+  if (params.source) qs.set('source', params.source);
+  if (params.limit) qs.set('limit', String(params.limit));
+  if (params.refresh) qs.set('refresh', '1');
+  const res = await fetch(`${getApiBase()}/registry/skills?${qs.toString()}`);
+  if (!res.ok) throw new Error(`Failed to fetch skills registry (HTTP ${res.status})`);
+  return res.json();
+}
+
+export async function previewRegistrySkill(params: {
+  source: string;
+  skill_id: string;
+  provider: string;
+  source_type?: 'github' | 'well_known';
+  subpath?: string;
+}): Promise<RegistrySkillDetail> {
+  const qs = new URLSearchParams({
+    source: params.source,
+    skill_id: params.skill_id,
+    provider: params.provider,
+  });
+  if (params.source_type) qs.set('source_type', params.source_type);
+  if (params.subpath) qs.set('subpath', params.subpath);
+  const res = await fetch(`${getApiBase()}/registry/skills/detail?${qs.toString()}`);
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error((body as { error?: string }).error || `Preview failed (HTTP ${res.status})`);
+  }
+  return body;
+}
+
+export async function installRegistrySkill(payload: {
+  source: string;
+  skill_id: string;
+  provider: string;
+  source_type?: 'github' | 'well_known';
+  subpath?: string;
+  activate?: boolean;
+}): Promise<{ success: boolean; name: string; file_count: number; has_scripts: boolean }> {
+  const res = await fetch(`${getApiBase()}/registry/skills/install`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error((body as { error?: string }).error || `Install failed (HTTP ${res.status})`);
+  }
+  return body;
+}

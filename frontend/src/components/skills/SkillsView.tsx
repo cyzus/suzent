@@ -4,7 +4,9 @@ import { XMarkIcon, MagnifyingGlassIcon } from '@heroicons/react/24/outline';
 import { useSkills } from '../../hooks/useSkills';
 import { MarkdownRenderer } from '../chat/MarkdownRenderer';
 import { BrutalButton, BrutalIconButton } from '../BrutalButton';
+import { BrutalSegmentedTabs } from '../BrutalSegmentedTabs';
 import { RefreshButton } from '../RefreshButton';
+import { SkillsDiscoverPanel, type SkillRegistrySource } from './SkillsDiscoverPanel';
 import { useI18n } from '../../i18n';
 import { Skill } from '../../types/skills';
 import { isImeComposing } from '../../lib/ime';
@@ -36,7 +38,12 @@ const SOURCE_ORDER = [
 export const SkillsView: React.FC<SkillsViewProps> = ({ chatId }) => {
   const { skills, loading, error, loadSkills, reload, toggle } = useSkills();
   const [selectedSkill, setSelectedSkill] = useState<Skill | null>(null);
+  const [activeTab, setActiveTab] = useState<'installed' | 'discover'>('installed');
   const [query, setQuery] = useState('');
+  const [discoverQuery, setDiscoverQuery] = useState('');
+  const [discoverSource, setDiscoverSource] = useState<SkillRegistrySource>('all');
+  const [discoverLoading, setDiscoverLoading] = useState(false);
+  const [discoverRefreshNonce, setDiscoverRefreshNonce] = useState(0);
   const [enabledOnly, setEnabledOnly] = useState(false);
   const { t } = useI18n();
 
@@ -129,8 +136,8 @@ export const SkillsView: React.FC<SkillsViewProps> = ({ chatId }) => {
 
   return (
     <div className="h-full w-full overflow-y-auto px-4 md:px-6 py-5 space-y-5 max-w-5xl mx-auto scrollbar-thin">
-      <div className="flex flex-wrap items-center gap-2 pb-1">
-        <div className="min-w-0 mr-auto">
+      <div className="flex flex-wrap items-center gap-3 pb-1">
+        <div className="min-w-0">
           <h2 className="font-brutal text-xl uppercase tracking-tight leading-none">
             {t('skills.title')}
           </h2>
@@ -138,100 +145,164 @@ export const SkillsView: React.FC<SkillsViewProps> = ({ chatId }) => {
             {t('skills.enabledCount', { enabled: enabledCount, total: skills.length })}
           </p>
         </div>
-        <div className="relative">
-          <MagnifyingGlassIcon className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-neutral-400" />
-          <input
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder={t('skills.searchPlaceholder')}
-            aria-label={t('skills.searchPlaceholder')}
-            className="w-40 sm:w-56 border-2 border-brutal-black bg-white dark:bg-zinc-900 py-1 pl-7 pr-2 font-mono text-xs focus:outline-none focus:ring-2 focus:ring-brutal-yellow"
-          />
-        </div>
-        <BrutalButton
-          onClick={() => setEnabledOnly((value) => !value)}
-          size="xs"
-          surface="flat"
-          isActive={enabledOnly}
-          title={t('skills.enabledOnly')}
-        >
-          {t('skills.enabledOnly')}
-        </BrutalButton>
-        <RefreshButton
-          onClick={() => void reload(chatId)}
-          label={t('skills.reload')}
-          spinning={loading}
+
+        <BrutalSegmentedTabs
+          value={activeTab}
+          onChange={setActiveTab}
+          className="mr-auto"
+          tabs={[
+            { id: 'installed', label: t('registry.tabs.installed') },
+            { id: 'discover', label: t('registry.tabs.discover') },
+          ]}
+          tabClassName="px-2.5 py-1 text-xs font-mono font-bold uppercase"
         />
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative">
+            <MagnifyingGlassIcon className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-neutral-400" />
+            <input
+              value={activeTab === 'installed' ? query : discoverQuery}
+              onChange={(event) =>
+                activeTab === 'installed'
+                  ? setQuery(event.target.value)
+                  : setDiscoverQuery(event.target.value)
+              }
+              placeholder={
+                activeTab === 'installed'
+                  ? t('skills.searchPlaceholder')
+                  : t('registry.common.searchSkillsPlaceholder')
+              }
+              aria-label={
+                activeTab === 'installed'
+                  ? t('skills.searchPlaceholder')
+                  : t('registry.common.searchSkillsPlaceholder')
+              }
+              className="w-44 sm:w-56 border-2 border-brutal-black bg-white dark:bg-zinc-900 py-1 pl-7 pr-2 font-mono text-xs focus:outline-none focus:ring-2 focus:ring-brutal-yellow"
+            />
+          </div>
+
+          {activeTab === 'installed' ? (
+            <>
+              <BrutalButton
+                onClick={() => setEnabledOnly((value) => !value)}
+                size="xs"
+                surface="flat"
+                isActive={enabledOnly}
+                title={t('skills.enabledOnly')}
+              >
+                {t('skills.enabledOnly')}
+              </BrutalButton>
+              <RefreshButton
+                onClick={() => void reload(chatId)}
+                label={t('skills.reload')}
+                spinning={loading}
+              />
+            </>
+          ) : (
+            <>
+              {(['all', 'curated', 'skills_sh'] as const).map((src) => (
+                <BrutalButton
+                  key={src}
+                  size="xs"
+                  surface="flat"
+                  isActive={discoverSource === src}
+                  onClick={() => setDiscoverSource(src)}
+                >
+                  {src === 'all'
+                    ? t('registry.sources.all')
+                    : src === 'curated'
+                      ? t('registry.sources.curated')
+                      : t('registry.sources.skillsSh')}
+                </BrutalButton>
+              ))}
+              <RefreshButton
+                onClick={() => setDiscoverRefreshNonce((n) => n + 1)}
+                label={t('registry.common.refresh')}
+                spinning={discoverLoading}
+              />
+            </>
+          )}
+        </div>
       </div>
 
-      <div className="space-y-5">
-        {groupedSkills.map((group) => (
-          <section
-            key={group.source}
-            className="border-t border-neutral-200 pt-4 first:border-t-0 first:pt-0 dark:border-zinc-800"
-          >
-            <header className="mb-2 flex items-center justify-between gap-3">
-              <h3 className="font-brutal text-sm uppercase tracking-tight">
-                {sourceLabel(group.source)}
-              </h3>
-              <span className="bg-neutral-100 px-1.5 py-0.5 font-mono text-[10px] text-neutral-600 dark:bg-zinc-800 dark:text-zinc-300">
-                {t('skills.sourceCount', { count: group.skills.length })}
-              </span>
-            </header>
-            <div className="divide-y divide-neutral-200 dark:divide-zinc-800">
-              {group.skills.map((skill) => (
-                <div
-                  key={skill.id}
-                  role="button"
-                  tabIndex={0}
-                  title={skill.hostPath || skill.path}
-                  onClick={() => setSelectedSkill(skill)}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter' || event.key === ' ') {
-                      event.preventDefault();
-                      setSelectedSkill(skill);
-                    }
-                  }}
-                  className={`flex items-center gap-3 px-3 py-2 cursor-pointer transition-colors hover:bg-neutral-100 dark:hover:bg-zinc-700 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-brutal-yellow ${!skill.enabled ? 'opacity-60' : ''}`}
-                >
-                  <button
-                    type="button"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      toggle(skill.id, chatId);
+      {activeTab === 'discover' ? (
+        <SkillsDiscoverPanel
+          query={discoverQuery}
+          source={discoverSource}
+          refreshNonce={discoverRefreshNonce}
+          onLoadingChange={setDiscoverLoading}
+          onInstalled={() => void loadSkills(chatId)}
+        />
+      ) : (
+        <div className="space-y-5">
+          {groupedSkills.map((group) => (
+            <section
+              key={group.source}
+              className="border-t border-neutral-200 pt-4 first:border-t-0 first:pt-0 dark:border-zinc-800"
+            >
+              <header className="mb-2 flex items-center justify-between gap-3">
+                <h3 className="font-brutal text-sm uppercase tracking-tight">
+                  {sourceLabel(group.source)}
+                </h3>
+                <span className="bg-neutral-100 px-1.5 py-0.5 font-mono text-[10px] text-neutral-600 dark:bg-zinc-800 dark:text-zinc-300">
+                  {t('skills.sourceCount', { count: group.skills.length })}
+                </span>
+              </header>
+              <div className="divide-y divide-neutral-200 dark:divide-zinc-800">
+                {group.skills.map((skill) => (
+                  <div
+                    key={skill.id}
+                    role="button"
+                    tabIndex={0}
+                    title={skill.hostPath || skill.path}
+                    onClick={() => setSelectedSkill(skill)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault();
+                        setSelectedSkill(skill);
+                      }
                     }}
-                    className={`shrink-0 w-9 h-5 flex items-center border-2 border-brutal-black p-0.5 transition-colors ${skill.enabled ? 'bg-brutal-green justify-end' : 'bg-white dark:bg-zinc-700 justify-start'}`}
-                    title={skill.enabled ? t('skills.disableSkill') : t('skills.enableSkill')}
-                    aria-pressed={skill.enabled}
+                    className={`flex items-center gap-3 px-3 py-2 cursor-pointer transition-colors hover:bg-neutral-100 dark:hover:bg-zinc-700 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-brutal-yellow ${!skill.enabled ? 'opacity-60' : ''}`}
                   >
-                    <div
-                      className={`w-3 h-3 border-2 border-brutal-black ${skill.enabled ? 'bg-white' : 'bg-neutral-300 dark:bg-zinc-500'}`}
-                    />
-                  </button>
-                  <div className="min-w-0 flex-1 flex flex-col sm:flex-row sm:items-baseline sm:gap-3">
-                    <span className="font-mono text-xs font-black uppercase truncate sm:max-w-[16rem] sm:shrink-0">
-                      {skill.name}
-                    </span>
-                    <span className="min-w-0 truncate text-[11px] text-neutral-600 dark:text-neutral-400">
-                      {plainDescription(skill.description)}
-                    </span>
+                    <button
+                      type="button"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        toggle(skill.id, chatId);
+                      }}
+                      className={`shrink-0 w-9 h-5 flex items-center border-2 border-brutal-black p-0.5 transition-colors ${skill.enabled ? 'bg-brutal-green justify-end' : 'bg-white dark:bg-zinc-700 justify-start'}`}
+                      title={skill.enabled ? t('skills.disableSkill') : t('skills.enableSkill')}
+                      aria-pressed={skill.enabled}
+                    >
+                      <div
+                        className={`w-3 h-3 border-2 border-brutal-black ${skill.enabled ? 'bg-white' : 'bg-neutral-300 dark:bg-zinc-500'}`}
+                      />
+                    </button>
+                    <div className="min-w-0 flex-1 flex flex-col sm:flex-row sm:items-baseline sm:gap-3">
+                      <span className="font-mono text-xs font-black uppercase truncate sm:max-w-[16rem] sm:shrink-0">
+                        {skill.name}
+                      </span>
+                      <span className="min-w-0 truncate text-[11px] text-neutral-600 dark:text-neutral-400">
+                        {plainDescription(skill.description)}
+                      </span>
+                    </div>
                   </div>
-                </div>
-              ))}
+                ))}
+              </div>
+            </section>
+          ))}
+          {visibleSkills.length === 0 && (
+            <div className="border-2 border-brutal-black bg-white text-center p-10 dark:bg-zinc-800">
+              <p className="font-mono text-neutral-400">
+                {skills.length === 0 ? t('skills.emptyTitle') : t('skills.noMatches')}
+              </p>
+              {skills.length === 0 && (
+                <p className="text-sm text-neutral-400 mt-2">{t('skills.emptyDesc')}</p>
+              )}
             </div>
-          </section>
-        ))}
-        {visibleSkills.length === 0 && (
-          <div className="border-2 border-brutal-black bg-white text-center p-10 dark:bg-zinc-800">
-            <p className="font-mono text-neutral-400">
-              {skills.length === 0 ? t('skills.emptyTitle') : t('skills.noMatches')}
-            </p>
-            {skills.length === 0 && (
-              <p className="text-sm text-neutral-400 mt-2">{t('skills.emptyDesc')}</p>
-            )}
-          </div>
-        )}
-      </div>
+          )}
+        </div>
+      )}
 
       {selectedSkill && (
         <div

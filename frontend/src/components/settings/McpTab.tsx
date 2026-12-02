@@ -32,6 +32,7 @@ import { BrutalOnOff } from '../BrutalOnOff';
 import { BrutalButton, BrutalIconButton } from '../BrutalButton';
 import { formatKeyValueList, parseKeyValueList } from '../../lib/mcpKeyValue';
 import { hoverText } from '../../lib/hoverText';
+import { McpRegistryPanel } from './McpRegistryPanel';
 
 type MCPUrlServer = {
   type: 'url';
@@ -313,6 +314,14 @@ export function McpTab({
       ) : (
         <SettingsHeader title={t('settings.mcp.title')} />
       )}
+
+      {/* Discover MCP Registry Card */}
+      <McpRegistryPanel
+        onInstalled={async (name, probe) => {
+          if (probe) setProbes((prev) => ({ ...prev, [name]: probe }));
+          await refreshServerList();
+        }}
+      />
 
       {/* Add MCP Server Card */}
       <CollapsibleSettingsCard
