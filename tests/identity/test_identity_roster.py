@@ -222,3 +222,31 @@ def test_signature_covers_profile(tmp_path) -> None:
     assert keys.verify(
         signed.signer_pubkey_hex, signed.body.signing_message(), signed.sig
     )
+
+
+def test_chain_rejects_cycles_and_self_vouching() -> None:
+    user = UserKey.generate()
+    first, second = _device(), _device()
+    to_second = extend_chain(
+        [user.attest(first.public_hex)], first.public_hex, first.sign, second.public_hex
+    )
+    back_to_first = extend_chain(
+        to_second, second.public_hex, second.sign, first.public_hex
+    )
+    assert not verify_chain(user.public_hex, first.public_hex, back_to_first)
+    self_link = extend_chain(
+        [user.attest(first.public_hex)], first.public_hex, first.sign, first.public_hex
+    )
+    assert not verify_chain(user.public_hex, first.public_hex, self_link)
+
+
+def test_restore_from_an_existing_phrase(tmp_path) -> None:
+    original = UserKey.generate()
+    store = _store(tmp_path)
+
+    restored = store.create("Suzy", "Laptop", phrase=original.phrase)
+
+    assert restored.public_hex == original.public_hex
+    assert store.roster().body.user_key == original.public_hex
+    with pytest.raises(PhraseError):
+        _store(tmp_path, name="other.json").create("Suzy", phrase="zoo " * 24)

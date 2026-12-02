@@ -446,6 +446,13 @@ export const en = {
     deviceNamePlaceholder: 'For example: Laptop',
     create: 'Create my identity',
     creating: 'Creating…',
+    restoreToggle: 'I already have a recovery phrase',
+    restoreCancel: 'Start a new identity instead',
+    restorePhrase: 'Recovery phrase',
+    restorePlaceholder: '24 words, separated by spaces',
+    restoreHint:
+      'From another Suzent or from enoxian. The same words give the same identity in both. This device starts a fresh device list.',
+    restore: 'Use this identity',
     desktopOnly: 'Open the Suzent desktop app on this computer to create your identity.',
     backupTitle: 'Write down your recovery phrase',
     backupIntro:

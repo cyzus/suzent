@@ -133,3 +133,21 @@ def test_rename_preset_revoke_and_forget(monkeypatch, store) -> None:
     assert len(revoked.json()["identity"]["devices"]) == 1
     forgot = client.post("/identity/phrase/forget", headers=LOCAL).json()
     assert forgot["identity"]["has_phrase"] is False
+
+
+def test_restore_does_not_echo_the_phrase(monkeypatch, store) -> None:
+    from suzent.identity.user import UserKey
+
+    client = _client(monkeypatch)
+    original = UserKey.generate()
+
+    restored = client.post(
+        "/identity", json={"name": "Suzy", "phrase": original.phrase}, headers=LOCAL
+    ).json()
+
+    assert restored["phrase"] is None
+    assert restored["identity"]["user_key"] == original.public_hex
+    bad = client.post(
+        "/identity", json={"name": "Suzy", "phrase": "zoo " * 24}, headers=LOCAL
+    )
+    assert bad.status_code == 400

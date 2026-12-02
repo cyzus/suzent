@@ -155,11 +155,13 @@ function PhraseBackup({
 function CreateIdentity({
   onCreated,
 }: {
-  onCreated: (state: IdentityState, phrase: string) => void;
+  onCreated: (state: IdentityState, phrase: string | null) => void;
 }): React.ReactElement {
   const { t } = useI18n();
   const [name, setName] = useState('');
   const [deviceName, setDeviceName] = useState('');
+  const [restoring, setRestoring] = useState(false);
+  const [words, setWords] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -167,7 +169,11 @@ function CreateIdentity({
     setBusy(true);
     setError(null);
     try {
-      const { phrase, ...state } = await createIdentity(name.trim(), deviceName.trim());
+      const { phrase, ...state } = await createIdentity(
+        name.trim(),
+        deviceName.trim(),
+        restoring ? words.trim() : undefined
+      );
       onCreated(state, phrase);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -213,9 +219,50 @@ function CreateIdentity({
               />
             </label>
           </div>
-          <BrutalButton type="submit" variant="primary" size="sm" disabled={busy || !name.trim()}>
-            {busy ? t('identity.creating') : t('identity.create')}
-          </BrutalButton>
+          {restoring && (
+            <label className="block space-y-1">
+              <span className="text-xs font-bold uppercase">{t('identity.restorePhrase')}</span>
+              <textarea
+                value={words}
+                onChange={(event) => setWords(event.target.value)}
+                placeholder={t('identity.restorePlaceholder')}
+                rows={3}
+                className={`${inputClass} font-mono`}
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
+              />
+              <span className="block text-[11px] text-neutral-600 dark:text-neutral-300">
+                {t('identity.restoreHint')}
+              </span>
+            </label>
+          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <BrutalButton
+              type="submit"
+              variant="primary"
+              size="sm"
+              disabled={busy || !name.trim() || (restoring && !words.trim())}
+            >
+              {busy
+                ? t('identity.creating')
+                : restoring
+                  ? t('identity.restore')
+                  : t('identity.create')}
+            </BrutalButton>
+            <BrutalButton
+              type="button"
+              size="sm"
+              surface="flat"
+              onClick={() => {
+                setRestoring((value) => !value);
+                setWords('');
+                setError(null);
+              }}
+            >
+              {restoring ? t('identity.restoreCancel') : t('identity.restoreToggle')}
+            </BrutalButton>
+          </div>
           {error && <p className="text-xs font-bold text-brutal-red">{error}</p>}
         </form>
       ) : (

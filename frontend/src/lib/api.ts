@@ -2917,9 +2917,14 @@ export function fetchIdentity(): Promise<IdentityState> {
 
 export function createIdentity(
   name: string,
-  deviceName?: string
-): Promise<IdentityState & { phrase: string }> {
-  return identityRequest('', 'POST', { name, device_name: deviceName || null });
+  deviceName?: string,
+  phrase?: string
+): Promise<IdentityState & { phrase: string | null }> {
+  return identityRequest('', 'POST', {
+    name,
+    device_name: deviceName || null,
+    phrase: phrase || null,
+  });
 }
 
 export function renameIdentity(name: string): Promise<IdentityState> {

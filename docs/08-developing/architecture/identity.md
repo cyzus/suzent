@@ -54,13 +54,18 @@ The founding device keeps the seed in the secret store under
 `forget-phrase` deletes it. The user key only vouches for devices and signs
 rosters; nothing else needs it online.
 
+`suzent identity restore` (or "I already have a recovery phrase" in
+Settings) takes an existing phrase instead, including one created by
+`enox`. It starts a new roster with this device as its only member.
+
 ## Attestation chains
 
 A device belongs to the user when a chain of links leads from the user key to
 its device key (`suzent.identity.chain`). The user key signs the first link
 and any linked device can sign the next, up to four links. A chain that passes
 through a revoked key is invalid, so revoking a device also disowns every
-device it linked, unless the roster re-links them from another device.
+device it linked, unless the roster re-links them from another device. As in
+enoxian, a key may be vouched for only once in a chain and never by itself.
 
 ## Roster
 
@@ -89,6 +94,27 @@ separately; the roster signs its SHA-256 and media type.
 Store operations (`suzent.identity.store`) sign each change with this
 device's key: `create`, `accept` (adopt a newer roster from another device),
 `link`, `set_preset`, `set_profile`, and `revoke`.
+
+## Compatibility with enoxian
+
+`tests/identity/fixtures/enoxian_vectors.json` was produced by enoxian's own
+code (`UserIdentity`, `DeviceIdentity::attest`, `verify_chain`), and
+`test_enoxian_compat.py` checks that Suzent derives the same user keys from the
+same phrases, makes byte-identical attestations, and accepts enoxian's chains.
+In the other direction, enoxian's `verify_chain` accepted chains made by
+Suzent and rejected the wrong-user and cycle cases.
+
+Differences that remain:
+
+- Each program keeps its own device key. enoxian derives its device key with
+  HKDF (salt `enoxian-device-v1`, info `circle/__device__`) from a seed in
+  `~/.enoxian/identity.toml`; Suzent's lives in the OS keyring. On one computer
+  they are two devices of the same user.
+- The roster, presets, revocations and profile are Suzent's; enoxian checks
+  only the chain.
+- enoxian no longer stores the phrase on any device. Suzent keeps the seed in
+  the OS keyring on the device that created or restored the identity until
+  `forget-phrase`.
 
 ## Settings page and API
 

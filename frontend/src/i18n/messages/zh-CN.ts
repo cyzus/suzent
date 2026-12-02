@@ -421,6 +421,13 @@ export const zhCN = {
     deviceNamePlaceholder: '例如：笔记本',
     create: '创建我的身份',
     creating: '正在创建…',
+    restoreToggle: '我已有恢复短语',
+    restoreCancel: '改为新建身份',
+    restorePhrase: '恢复短语',
+    restorePlaceholder: '24 个词，用空格隔开',
+    restoreHint:
+      '来自另一台 Suzent 或 enoxian 都可以，同样的词在两边就是同一个身份。这台设备会从新的设备列表开始。',
+    restore: '使用这个身份',
     desktopOnly: '请在这台电脑上打开 Suzent 桌面应用来创建身份。',
     backupTitle: '抄下你的恢复短语',
     backupIntro:

@@ -271,6 +271,7 @@ Pair other computers and phones, and let devices use each other. See
 | --- | --- |
 | `suzent identity show` | Show this device's public key and fingerprint, whether it vouches for the relay key, and the identity and devices it belongs to. |
 | `suzent identity create --name <name>` | Create your identity on this device and print its 24-word recovery phrase. |
+| `suzent identity restore --name <name>` | Use an identity you already have by typing its 24-word recovery phrase, from another Suzent or from enoxian. |
 | `suzent identity phrase` | Show the recovery phrase again, on the device that created the identity. |
 | `suzent identity forget-phrase` | Remove the recovery phrase from this device. Keep your written copy first. |
 | `suzent identity rename <name>` | Change the display name your devices show for you. |

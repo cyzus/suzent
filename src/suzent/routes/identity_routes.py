@@ -95,11 +95,14 @@ async def identity_create(request: Request) -> JSONResponse:
     data = await request.json()
 
     def action() -> dict:
+        phrase = str(data.get("phrase") or "").strip() or None
         user = get_identity_store().create(
             str(data.get("name", "")).strip(),
             str(data.get("device_name") or "").strip() or None,
+            phrase,
         )
-        return {"phrase": user.phrase, **_state()}
+        # A restored identity's words are already written down somewhere.
+        return {"phrase": None if phrase else user.phrase, **_state()}
 
     return await _run(request, action)
 

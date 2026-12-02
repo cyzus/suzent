@@ -57,12 +57,21 @@ class IdentityStore:
         verify_roster(signed, None)
         return signed
 
-    def create(self, name: str, device_name: str | None = None) -> UserKey:
-        """Start a new identity with this device as its first member."""
+    def create(
+        self,
+        name: str,
+        device_name: str | None = None,
+        phrase: str | None = None,
+    ) -> UserKey:
+        """Start an identity with this device as its first member.
+
+        With ``phrase`` it is the identity those words already hold, for
+        example one created in enoxian; the device list starts fresh.
+        """
         with self._lock:
             if self._path.exists():
                 raise RosterError("This device already belongs to an identity")
-            user = UserKey.generate()
+            user = UserKey.from_phrase(phrase) if phrase else UserKey.generate()
             member = RosterDevice(
                 device_key=self.device.public_hex,
                 name=device_name or socket.gethostname() or "This computer",
@@ -84,7 +93,9 @@ class IdentityStore:
             verify_roster(signed, None)
             self._secrets.set_backend_only(USER_SEED_SECRET, user.seed.hex())
             self._save(signed)
-            logger.info("Created identity {}", user.fingerprint)
+            logger.info(
+                "{} identity {}", "Restored" if phrase else "Created", user.fingerprint
+            )
             return user
 
     def accept(self, signed: SignedRoster) -> RosterBody:

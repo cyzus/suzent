@@ -57,13 +57,17 @@ def verify_chain(
         return False
     revoked_keys = {_canonical(key) for key in revoked}
     expected_signer = _canonical(user_pubkey_hex)
+    seen: set[str | None] = set()
     for link in chain:
         signer = _canonical(link.signer_pubkey_hex)
         subject = _canonical(link.subject_pubkey_hex)
         if signer is None or signer != expected_signer or not link.is_valid():
             return False
-        if subject in revoked_keys:
+        # As in enoxian: a key is vouched for once, so a cycle cannot pad a
+        # chain, and nothing vouches for itself.
+        if subject in seen or subject == signer or subject in revoked_keys:
             return False
+        seen.add(subject)
         expected_signer = subject
     return expected_signer == _canonical(device_pubkey_hex)
 

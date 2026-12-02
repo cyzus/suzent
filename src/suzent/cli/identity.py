@@ -92,6 +92,26 @@ def create(
     )
 
 
+@identity_app.command("restore")
+def restore(
+    name: str = typer.Option(..., "--name", help="Your display name"),
+    device_name: str = typer.Option(None, "--device-name", help="Name for this device"),
+) -> None:
+    """Use an identity you already have, from its 24-word recovery phrase.
+
+    The phrase can come from another Suzent or from enoxian.
+    """
+    from suzent.identity.roster import RosterError
+    from suzent.identity.store import get_identity_store
+
+    words = typer.prompt("Recovery phrase", hide_input=True)
+    try:
+        user = get_identity_store().create(name, device_name, words)
+    except (RosterError, ValueError) as exc:
+        _fail(str(exc))
+    typer.echo(f"This device now belongs to {name} ({user.fingerprint})")
+
+
 @identity_app.command("phrase")
 def phrase() -> None:
     """Show the recovery phrase again, if this device still keeps it."""
