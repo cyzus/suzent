@@ -17,6 +17,9 @@ from suzent.utils import format_elapsed
 
 logger = get_logger(__name__)
 _OUTPUT_LIMIT = 8000
+# The completion notice is delivered as a system reminder, whose budget is
+# 6,000 characters in all; the full output stays reachable through check_command.
+_NOTICE_OUTPUT_LIMIT = 4000
 _HISTORY_LIMIT = 256
 
 
@@ -206,8 +209,8 @@ class BackgroundCommands:
                             f"Background shell command {task.command_id} {task.status}.\n"
                             f"Task: {task.description}\nExit code: {task.exit_code}\n"
                             f"Elapsed: {_elapsed(task)}\n"
-                            f"{task.error or ''}\nOutput (last {_OUTPUT_LIMIT} characters):\n"
-                            f"{task.result_summary}\n"
+                            f"{task.error or ''}\nOutput (last {_NOTICE_OUTPUT_LIMIT} characters):\n"
+                            f"{task.result_summary[-_NOTICE_OUTPUT_LIMIT:]}\n"
                             "Use check_command for the retained full output if needed."
                         ),
                         payload={"task_id": task.task_id, "kind": "shell"},

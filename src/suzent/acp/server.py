@@ -1038,6 +1038,7 @@ def redirect_logs_to_stderr(level: str = "WARNING") -> None:
         sys.stderr,
         level=level.upper(),
         format=suzent_logger.FILE_FORMAT,
+        diagnose=False,
     )
     suzent_logger._logging_configured = True
 

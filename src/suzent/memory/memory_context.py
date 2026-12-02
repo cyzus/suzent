@@ -208,6 +208,21 @@ interruption, and record the answer with `memory_update`:
 
 # ===== Phase 4: Improved Retrieval Formatting =====
 
+#: Per-memory ceiling for retrieved memories injected into context. A memory
+#: can be a whole vault page, and five of them reached 89,000 characters — far
+#: past the system-reminder budget, which then kept only the head of the first
+#: one. Capping each keeps every hit visible.
+MAX_RETRIEVED_MEMORY_CHARS = 800
+
+
+def _clip_memory(content: str) -> str:
+    if len(content) <= MAX_RETRIEVED_MEMORY_CHARS:
+        return content
+    return (
+        content[:MAX_RETRIEVED_MEMORY_CHARS].rstrip()
+        + f" … [cut from {len(content)} characters; memory_search for the rest]"
+    )
+
 
 def format_retrieved_memories_section(
     memories: List[Dict[str, Any]], tag_important: bool = True
@@ -226,10 +241,10 @@ def format_retrieved_memories_section(
 
     for i, memory in enumerate(memories, 1):
         if isinstance(memory, str):
-            lines.append(f"- {memory}")
+            lines.append(f"- {_clip_memory(memory)}")
             continue
 
-        content = memory.get("content", "")
+        content = _clip_memory(memory.get("content", ""))
         importance = memory.get("importance", 0)
 
         metadata = memory.get("metadata", {})

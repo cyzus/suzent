@@ -133,4 +133,41 @@ describe('MarkdownRenderer', () => {
     expect(render(content, { isStreaming: true })).toContain('&lt;strong&gt;');
     expect(render(content)).toContain('<strong>Preview</strong>');
   });
+
+  it('stops bare GFM autolinks before trailing CJK punctuation and attached Chinese prose', () => {
+    const html = render(
+      '- **PR**：https://github.com/cyzus/suzent/pull/907（分支 `fix/composer-bottom-spacing`）\n' +
+        '- 详情：https://github.com/cyzus/suzent/pull/907的说明\n' +
+        '- 维基：https://zh.wikipedia.org/wiki/人工智能（简介）\n' +
+        '- 显式：[查看](https://example.com/path?q=中文) 和 `https://example.com/code（不变）`'
+    );
+
+    expect(html).toMatch(
+      /href="https:\/\/github\.com\/cyzus\/suzent\/pull\/907"[^>]*>https:\/\/github\.com\/cyzus\/suzent\/pull\/907<\/a>（分支/
+    );
+    expect(html).toMatch(
+      /href="https:\/\/github\.com\/cyzus\/suzent\/pull\/907"[^>]*>https:\/\/github\.com\/cyzus\/suzent\/pull\/907<\/a>的说明/
+    );
+    expect(html).toMatch(
+      /href="https:\/\/zh\.wikipedia\.org\/wiki\/%E4%BA%BA%E5%B7%A5%E6%99%BA%E8%83%BD"[^>]*>https:\/\/zh\.wikipedia\.org\/wiki\/人工智能<\/a>（简介）/
+    );
+    expect(html).toMatch(
+      /href="https:\/\/example\.com\/path\?q=%E4%B8%AD%E6%96%87"[^>]*>查看<\/a>/
+    );
+    expect(html).toMatch(/<code[^>]*>https:\/\/example\.com\/code（不变）<\/code>/);
+    expect(html).not.toContain('%EF%BC%88');
+  });
+
+  it('handles non-BMP Unicode characters (emoji and CJK Extension B) in bare URLs before CJK punctuation', () => {
+    const html = render(
+      'https://example.com/🚀（发布） 和 https://zh.wikipedia.org/wiki/𠮷野家（简介）'
+    );
+
+    expect(html).toMatch(
+      /href="https:\/\/example\.com\/%F0%9F%9A%80"[^>]*>https:\/\/example\.com\/🚀<\/a>（发布）/
+    );
+    expect(html).toMatch(
+      /href="https:\/\/zh\.wikipedia\.org\/wiki\/%F0%A0%AE%B7%E9%87%8E%E5%AE%B6"[^>]*>https:\/\/zh\.wikipedia\.org\/wiki\/𠮷野家<\/a>（简介）/
+    );
+  });
 });
