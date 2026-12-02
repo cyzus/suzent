@@ -107,3 +107,28 @@ export function readFileReference(data: DataTransfer | null): FileReference | nu
   }
   return null;
 }
+
+export type MathPart = { kind: 'text'; text: string } | { kind: 'inline' | 'display'; tex: string };
+
+// `$$…$$`, or `$…$` that hugs its content so prices like "$5 and $10" stay text.
+// An escaped `\$` is never a delimiter, inside a formula or out.
+const MATH =
+  /(?<!\\)\$\$((?:\\[\s\S]|[^\\$]|\$(?!\$))+?)\$\$|(?<!\\)\$(?=\S)((?:\\.|[^$\\\n])*?[^\s\\])\$(?!\d)/g;
+
+/** Split quoted text into plain runs and the TeX formulas a quote carries over from a reply. */
+export function splitMath(text: string): MathPart[] {
+  const parts: MathPart[] = [];
+  let last = 0;
+  for (const match of text.matchAll(MATH)) {
+    const index = match.index ?? 0;
+    if (index > last) parts.push({ kind: 'text', text: text.slice(last, index) });
+    parts.push(
+      match[1] !== undefined
+        ? { kind: 'display', tex: match[1].trim() }
+        : { kind: 'inline', tex: match[2] }
+    );
+    last = index + match[0].length;
+  }
+  if (last < text.length) parts.push({ kind: 'text', text: text.slice(last) });
+  return parts;
+}

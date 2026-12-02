@@ -1,5 +1,5 @@
 import { splitQuotes } from '../../lib/composerInsert';
-import { QuoteBlock } from './QuoteCard';
+import { QuoteBlock, QuoteText } from './QuoteCard';
 import { showImageMenu } from '../ImageContextMenu';
 import { FOCAL_CHAT_ID } from '../../lib/focalAgent';
 import { useChatImages } from '../ChatImageGallery';
@@ -507,10 +507,15 @@ const UserMessageComponent: React.FC<UserMessageProps> = ({
                 {splitQuotes(content).map((part, idx) =>
                   part.quote ? (
                     <QuoteBlock key={idx}>
-                      <ClickableContent
-                        content={part.text}
-                        onFileClick={onFileClick}
-                        fileChipTone="neutral"
+                      <QuoteText
+                        text={part.text}
+                        renderText={(text) => (
+                          <ClickableContent
+                            content={text}
+                            onFileClick={onFileClick}
+                            fileChipTone="neutral"
+                          />
+                        )}
                       />
                     </QuoteBlock>
                   ) : (
