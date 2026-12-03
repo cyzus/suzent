@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Each computer now has its own device identity key, kept in the system keychain, as the first step toward one identity across all your devices (see it with `suzent identity show`).
 - Gemini visual analysis can now describe complex images and videos that previously returned an empty response after reaching Suzent's token limit.
 - Add Google Calendar built-in service with in-app OAuth client setup, JSON import, and quick personal-mode onboarding.
+- Add a computer to your identity from another network: with a relay set up, the new computer types the relay address shown next to the four words.
 - Add another computer to your identity from Settings → Devices: type its four words on the new computer, compare the number on both screens, and confirm.
 - You can use an identity you already have, from another Suzent or from enoxian, by entering its 24-word recovery phrase.
 - You can create one identity for all your devices with `suzent identity create`, backed up by a 24-word recovery phrase.
