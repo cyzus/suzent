@@ -2165,7 +2165,7 @@ Suzent 会记住你分享过的事实、你的偏好以及过往对话的上下�
 
 如果两台电脑在同步完成前改了同一个文件，同步软件会把两份都留下（例如 `user (conflicted copy).md`）。Suzent 会在下一次整理时把它们合并，并删掉多出来的那份。使用 OneDrive 时，请把这个文件夹设为**始终保留在此设备上**：Suzent 会跳过只存在云端的文件。
 
-同一个笔记本只用一种方式同步。如果文件夹已经由这些软件同步，就不要再为它打开 GitHub 同步。
+同一个笔记本只用一种方式同步。如果文件夹已经由这些软件同步，就不要再为它打开 GitHub 同步，也不要再用 Git 仓库同步（见下文）。
 
 <a id="memorymd-is-a-map"></a>
 
@@ -2179,6 +2179,22 @@ Suzent 会记住你分享过的事实、你的偏好以及过往对话的上下�
 如果旧笔记本是 Suzent 的默认文件夹，它会作为备份保留在 Suzent 的数据文件夹里（`notebook-backups/`）。你自己选的文件夹会原样保留，因为别的电脑可能还在用它。
 
 在新电脑上，设置向导的最后一屏会问你是否在别的电脑上用过 Suzent。在那里选中你的笔记本文件夹，新电脑就能直接用上已有的记忆。
+
+### 用 Git 仓库同步
+
+除了同步文件夹，你的电脑也可以通过一个私有 Git 仓库共用记忆库。每台电脑把记忆库放在本地文件夹里，大家共用一份历史：在记忆库的历史里能看到每台电脑的改动，以及是哪台电脑改的。
+
+打开 **设置 › 记忆系统**，在 **用 Git 仓库同步** 下选 **用 GitHub 私有仓库**（Suzent 会帮你登录 GitHub，并创建一个私有仓库 `suzent-vault`），或者选 **用其他 Git 地址**，填你自己的服务器，比如 NAS、Gitea 或 GitLab，用这台电脑的 SSH key 连接。在其他电脑上做同样的操作，每台电脑都会把自己的记忆合并进共享的记忆库。两边都有、但内容不同的页面会保留成两份，下次整理时合并，不会覆盖任何内容。
+
+之后 Suzent 会自己同步：启动时同步一次，记忆有改动后大约半分钟同步一次，另外每十分钟看一次其他电脑有没有新改动。整理正在进行时会先等它结束。两台电脑改了同一页的不同地方时，改动会自动合在一起；改了同一处时，由记忆整理 agent 来合并这一页，它会读每台电脑改了什么、为什么改；如果合并不了，两个版本都会留下，下次整理时再合并。同步不会因为冲突而卡住。
+
+需要注意几点：
+
+- **只用一种同步方式。** 放在 OneDrive、iCloud 云盘等同步文件夹里的记忆库不能同时用 Git 仓库同步，要先挪到本地文件夹。已经有自己 Git 仓库的文件夹（比如用了 Obsidian Git 插件）也不能用。
+- **发现密钥会先停下。** 上传前 Suzent 会检查改动里有没有 API key 等密钥。发现的话就什么都不上传，并在设置卡片上显示在哪里。历史不会被改写，所以从页面里删掉密钥也挡不住它被上传：请先到服务商那里更换这个密钥，再选 **仍然上传**。
+- **大文件只留在本机。** 超过 20 MB 的文件（比如视频）不进历史，所以不会通过这种方式同步到其他电脑。
+- **GitHub 能看到 GitHub 仓库的内容。** 私有仓库能挡住别人，但挡不住 GitHub 自己。介意的话，用你自己的服务器。
+- **停止同步** 后，记忆库和它的历史都还留在这台电脑上，只是不再共享。
 
 ### 历史记录
 
@@ -9183,8 +9199,10 @@ overwrites a destination.
 `~/.suzent/notebook.git`, outside the vault, because a `.git` folder inside a
 OneDrive or iCloud folder gets corrupted by the sync app. The vault is set as the
 work tree each time it is opened (pygit2, a bare repository, so not even a `.git`
-pointer file lands in the vault); `.state/` and other tools' folders are excluded
-in `info/exclude`. Commits follow pieces of work, never single writes:
+pointer file lands in the vault); other tools' folders, and `.state/` unless the
+history is shared through a remote, are excluded in `info/exclude`. Files over
+`MAX_FILE_BYTES` (20 MB) stay as last committed, or out if never committed, and
+are listed in `VaultHistory.too_large`. Commits follow pieces of work, never single writes:
 
 - The dream and lint agents commit their own work: one commit per page created,
   merged, corrected or retired, plus one file-less `Skip N candidates` commit for
@@ -9227,9 +9245,60 @@ in `info/exclude`. Commits follow pieces of work, never single writes:
 - When memory starts on a different folder than the history last saw, one commit
   records the move.
 
-Each computer keeps its own history and nothing is pushed or pulled. pygit2 is
-used rather than the `git` command, which many computers lack and which on a Mac
-without developer tools opens an install dialog.
+Without a remote each computer keeps its own history. pygit2 is used for the
+history itself rather than the `git` command, which many computers lack and
+which on a Mac without developer tools opens an install dialog; fetching,
+merging and pushing use the `git` command (`git_command.run_git`, the bundled
+git first).
+
+### Sharing the history through a Git remote
+
+`memory/vault_remote.py` adds an `origin` remote to `notebook.git` (set from
+**Settings › Memory System › Sync with a Git repository**; routes
+`/memory/notebook/remote*`). A history with a remote sets
+`VaultHistory.share_state`: `.state/` is committed too, so each computer's logs
+and the shared `lint.json` travel with the pages. "Outside Suzent" commits leave
+`.state/` as last committed, because Suzent writes it itself, often just after a
+commit; those writes ride along with Suzent's next commit.
+
+`VaultRemote.sync` commits what is pending, fetches, merges `origin/main` into
+`HEAD` (`--allow-unrelated-histories`, so a new computer's own history is kept as
+a second parent when it joins) and pushes `HEAD:main`. History is never
+rewritten: no rebase, no force push. A rejected push fetches, merges and retries,
+three times. The steps under `VaultHistory.exclusive()` hold the history's write
+lock, so a chat turn's commit never lands in the middle of a merge.
+
+Conflicts are settled in three tiers:
+
+1. `.state/` files the program merges itself: append-only files and logs are a
+   union of lines, `lint.json` keeps the later run, anything else keeps this
+   computer's copy.
+2. Pages are handed to `DreamRunner.resolve_merge`: a short agent run (chat
+   `system-dream-merge`, 10 minute limit, file tools plus git in its shell) that
+   reads `git log --merge -p`, writes each page whole and commits the merge. It
+   needs host mode, a git and a model, and does not run while a tidy-up holds the
+   dream lock.
+3. `_after_agent` checks the result: the merge is finished, contains
+   `origin/main`, and the pages have no conflict markers. Otherwise (or with no
+   agent) each conflicted page keeps this computer's version and the other side
+   is written as `<page> (<DEVICE> conflicted copy <date>).md`, the name
+   `sync_conflicts` recognises, for the next tidy-up to merge. An abandoned merge
+   is merged again without the agent.
+
+Before pushing, the added lines of the commits to push are scanned for key
+formats (`_SECRET_PATTERNS`: Anthropic, OpenAI, GitHub, AWS, Google, Slack,
+private keys). A hit stops the push and is shown on the settings card; the user
+can push anyway, which records the hits' fingerprints in
+`runtime/vault-sync.json` so they do not block again.
+
+A background loop (`vault_remote.start_loop`, started with memory) syncs when
+memory starts, about 30 seconds after the newest unpushed commit, and every 10
+minutes otherwise, skipping while a dream run holds the vault. GitHub remotes get
+the stored GitHub sign-in as an `http.extraHeader` in the git environment, never
+in a config file; other remotes use the computer's own credentials (SSH keys).
+`connect` refuses a vault in a cloud-drive folder (`detect_provider`) or one with
+its own `.git`, and rolls the remote back if the first sync fails. With a remote
+set, the old GitHub sync (`sync/payload.py`) leaves `notebook/` alone.
 
 ### Moving the vault
 
@@ -14302,6 +14371,11 @@ Everything the Memory panel does is available over HTTP, on the same port as the
 | `/memory/notebook/history?path=` | GET | Commits that changed one file, newest first, with lines added and removed |
 | `/memory/notebook/change?path=&rev=` | GET | One commit's diff for one file |
 | `/memory/notebook/restore` | POST | `{path, rev}`: put a file back as it was at a commit, committed as the user's own change |
+| `/memory/notebook/remote` | GET | Git remote sync status: `connected`, `url`, `lastSyncAt`, `lastError`, `ahead`, `behind`, `blocked` (keys found), `conflictCopies`, `tooLarge` |
+| `/memory/notebook/remote` | POST | `{url}`: use a Git address as the shared remote and sync for the first time |
+| `/memory/notebook/remote/github` | POST | `{name?}`: create (or reuse) the private `suzent-vault` repository with the stored GitHub sign-in and connect to it |
+| `/memory/notebook/remote/sync` | POST | `{pushSecrets?}`: sync now; `pushSecrets` uploads despite keys found |
+| `/memory/notebook/remote/disconnect` | POST | Stop sharing; the vault and its history stay on this computer |
 
 Editing a core block through `PUT /memory/core` writes its file as-is; `MEMORY.md` is
 a curated map, not a fact store — see
@@ -15313,6 +15387,21 @@ Not done yet:
   in the same commit. Folding would need the logs (or a draining inbox of them) in
   the history first, plus a migration that applies the existing tombstones.
   Deleting a memory from the Memory page uses the same tombstones.
+- **Retire the old GitHub sync.** With the vault shared through its own Git
+  remote, the old sync (`sync/`, the GitHub Sync settings section and the
+  `/sync/*` routes) only carries skills and portable config. Next: skills move
+  into the vault's `skills/` (one shared folder; a `SKILL.md` declares what it
+  `requires`, such as an OS or a program, and the loader skips one this computer
+  cannot run; turning a skill on or off stays per computer), portable config
+  into `.suzent/config/`, a one-time migration of the old `suzent-sync`
+  repository, and then the old sync is removed.
+- **The user's own Suzent as the vault remote.** An always-on computer or NAS
+  running Suzent keeps a bare copy of the vault history that the other
+  computers push to and pull from over the relay, authenticated by device
+  certificates, with no GitHub. Needs the unified identity.
+- **Optional end-to-end encryption of a shared vault.** A GitHub remote can read
+  the vault. Encrypting it means no web view or search on GitHub and merging
+  only on the computers.
 - **Agent-made commits in chats.** Chat turns are committed automatically at turn
   end. Giving the chat agent `vault_history` too can follow once the dream's own
   commits have proven useful.
