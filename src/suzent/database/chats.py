@@ -473,6 +473,24 @@ class ChatOperationsMixin:
             ).first()
         return None if row is None else (row[1] or {})
 
+    def get_chat_titles(self, chat_ids: Iterable[str]) -> Dict[str, str]:
+        """Map chat IDs to titles without loading messages or agent state."""
+        unique_ids = list(dict.fromkeys(cid for cid in chat_ids if cid))
+        if not unique_ids:
+            return {}
+        titles: Dict[str, str] = {}
+        with self._session() as session:
+            for start in range(0, len(unique_ids), 500):
+                batch = unique_ids[start : start + 500]
+                rows = session.exec(
+                    select(ChatModel.id, ChatModel.title).where(
+                        col(ChatModel.id).in_(batch)
+                    )
+                ).all()
+                for chat_id, title in rows:
+                    titles[chat_id] = title
+        return titles
+
     def get_chat_access_info(self, chat_id: str) -> Optional[Dict[str, Any]]:
         """Lightweight metadata needed for path/volume resolution without messages or agent_state."""
         with self._session() as session:
