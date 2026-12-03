@@ -24,6 +24,7 @@
     ".releases/changes/agent-desktop-1-2.json",
     ".releases/changes/agent-inbox-parallel-delivery.json",
     ".releases/changes/agent-inbox-system-reminders.json",
+    ".releases/changes/agent-mcp-server.json",
     ".releases/changes/align-model-wait-notice.json",
     ".releases/changes/anchor-long-press-menus.json",
     ".releases/changes/appearance-typography-motion.json",

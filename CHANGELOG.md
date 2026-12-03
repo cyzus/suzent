@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [v0.30.0] - 2026-12-03
 
 ### Release notes
+- Claude Code, Codex and other MCP apps on your computer can now use Suzent through `suzent mcp serve`: search your memory, and, once you allow each in Settings → External Agents, save memories, search your past chats and send you notifications.
 - The desktop app now ships its own git, so the memory organizer can use the vault's history on Windows and on Macs without developer tools.
 - Increase bottom spacing under the desktop chat composer so the bordered input box and shadow float cleanly above the window edge.
 - Unify the desktop chat composer into a single-row toolbar with upward-opening permission/mode controls and icons, add a monochrome provider icon rail to the model picker, and embed capability-aware per-model thinking and ACP configuration controls directly inside the engine menu.
