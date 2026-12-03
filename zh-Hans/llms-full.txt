@@ -3166,6 +3166,12 @@ Suzent 会用它。即使你不在家，你的智能体依然是主权的。
 地址。把中继地址交给 GitHub 或其他服务即可。详见
 [Webhooks through a relay](https://suzent.com/zh-Hans/docs/features/automation#webhooks-through-a-relay)。
 
+## 用于你的其他电脑
+
+你的几台电脑属于同一个身份、但不在同一个网络时，中继会帮它们传递需要的东西：用 4
+个词添加新电脑，以及让每台电脑上的设备名单保持一致。每台电脑都要设置同一个中继。
+名单用只有你的设备才有的密钥锁住，中继读不到。需要中继 1.5 或更新版本。
+
 ## 重置中继地址
 
 中继设置里的 **重置中继地址** 会换一组新地址。如果另一台 Suzent 占用了这个地址，
@@ -8799,6 +8805,20 @@ listed in our own roster. `POST /identity/roster` takes a signed roster
 (at most 256 KiB), runs `store.receive` on it, and answers with the server's
 own roster, so one exchange updates both sides. The auth boundary exempts both
 routes, because the roster is signed and the challenge proves membership.
+
+Devices that never share a network use a box on the user's relay
+(`RelayBox`, suzent-relay 1.5 or later, `GET/PUT /roster/<id>` with the relay
+key). Each roster carries `sync_key`, 32 random bytes made with the identity
+(and added by the next change to a roster that lacks it). The box id is
+HKDF-SHA256 of it with info `suzent-roster-box-v1/id`, and the box holds the
+signed roster sealed with ChaCha20-Poly1305 under info
+`suzent-roster-box-v1/seal`, with the id as associated data. On every sync a
+device reads the box, runs `store.receive` on it, and writes its own roster
+back unless the box already says the same. `sync_key` is never shown by
+`GET /identity`; it travels only inside rosters, so a removed device still
+knows it and could read the list, but cannot change it. A roster without
+`sync_key` leaves the field out of what it signs, so rosters signed before it
+existed still verify. Devices meet only if they use the same relay.
 
 `store.receive` checks the roster on its own and refuses another user's
 roster. It uses a roster only when the signer may change the roster according
