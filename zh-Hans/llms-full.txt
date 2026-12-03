@@ -8708,7 +8708,9 @@ it.
 3. Both derive the confirmation number (`ddd-ddd`) and a reply key from the
    X25519 secret, salted with the code. The user compares the numbers. An
    attacker who raced to the mailbox holds a different secret and so shows a
-   different number.
+   different number. Only the source asks for approval, since it decides who
+   joins; the target shows the number with a button that cancels if it
+   differs, and otherwise finishes when the reply arrives.
 4. On the source the user picks the name and preset and confirms with
    `verify_user`. The source signs the key into the roster (`store.link`) and
    puts a sealed `reply` holding the transcript hash, the user key, the chain
@@ -8747,7 +8749,7 @@ desktop app drives them through local-only routes:
 | `POST/GET /identity/link/add` | source | Start, or read the code, number and status |
 | `POST /identity/link/add/decide` | source | `{approve, name, preset}` |
 | `POST/GET /identity/link/join` | target | Start with `{words, device_name, address?}`, or read status |
-| `POST /identity/link/join/confirm` | target | `{accepted}` once the numbers are compared |
+| `POST /identity/link/join/confirm` | target | `{accepted: false}` cancels when the numbers differ |
 | `POST /identity/link/join/cancel` | target | Stop looking |
 
 In the UI the source is Settings → Devices → Add device (`AddDeviceFlow.tsx`);
