@@ -63,9 +63,11 @@ The notebook is an Obsidian-compatible vault. See [Notebook](./llm-wiki.md).
 /mnt/notebook/           # Your notebook folder
   index.md               # Catalogue of every page, for you to browse
   2_Wiki/, 3_Personal/…  # Pages the agent files your memory into
-  sovereign-brain/                # What the agent carries into every conversation
+  sovereign-brain/       # What the agent carries into every conversation
     MEMORY.md            # The map of your memory the agent always sees
     persona.md, user.md  # Editable profile notes
+    config/              # Your settings, shared by your computers
+    skills/              # Your own skills
   .state/devices/
     DESKTOP-1234/        # One hidden folder per computer, named after it
       logs/
@@ -95,8 +97,7 @@ tidy-up and removes the extra copy. For OneDrive, set the folder to **Always kee
 on this device**: Suzent skips files that are only stored online.
 
 Use one way of syncing a notebook at a time. If the folder is already synced by
-one of these apps, leave GitHub sync off for it, and do not also sync it with a
-Git repository (see below).
+one of these apps, do not also sync it with a Git repository (see below).
 
 **Choosing the folder.** Open **Settings › Memory System** and use **Change
 location…** under **Memory vault**. The card shows which sync app keeps the folder in
@@ -143,6 +144,11 @@ page, the changes are combined. When they changed the same lines, the memory
 organizer merges the page, reading what each computer changed and why; if it
 cannot, both versions are kept and merged at the next tidy-up. Sync never stops
 because of a conflict.
+
+Your own [skills](../skills.md) and settings live in the vault too, so they
+travel the same way. Each computer keeps its own choice of which skills are
+switched on. API keys never go into the vault; your computers pass them to each
+other directly. See [Sync between computers](../github-sync.md).
 
 A few things to know:
 

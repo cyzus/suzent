@@ -236,12 +236,20 @@ export interface Task {
   chatRunning?: boolean;
 }
 
+/** The saved model needs a key this computer doesn't have; chats use `using`. */
+export interface ModelFallback {
+  wanted: string;
+  provider: string;
+  using: string;
+}
+
 // Added: configuration options exposed by backend (derived from suzent.config.Config)
 export interface ConfigOptions {
   title: string;
   models: string[];
   starredModels?: string[];
   defaultModel?: string | null; // first model from a provider with credentials; null if none configured
+  modelFallback?: ModelFallback | null;
   agents: string[];
   tools: string[]; // full list of tool options
   defaultTools: string[]; // default enabled tools

@@ -114,6 +114,7 @@ def test_official_skills_are_enabled_by_default(tmp_path: Path, monkeypatch):
     monkeypatch.setattr(manager_module, "USER_CONFIG_DIR", tmp_path / "config")
     monkeypatch.setattr(manager_module, "sync_managed_skills_dirs", lambda: None)
     monkeypatch.setattr(manager_module, "get_external_skill_sources", list)
+    monkeypatch.setattr(manager_module, "vault_skills_dir", lambda: None)
 
     manager = SkillManager()
 

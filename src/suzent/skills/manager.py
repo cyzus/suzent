@@ -12,8 +12,17 @@ from suzent.config.paths import LEGACY_USER_SKILLS_DIR
 from suzent.logger import get_logger
 from suzent.tools.filesystem.path_resolver import PathResolver
 from .loader import SkillLoader
+from .vault import move_local_skills_to_vault, vault_skills_dir
 
 logger = get_logger(__name__)
+
+
+def _shared_skills_dir() -> Path | None:
+    """The vault's skills folder, after moving this computer's skills into it."""
+    vault_dir = vault_skills_dir()
+    if vault_dir is not None:
+        move_local_skills_to_vault(vault_dir, USER_SKILLS_DIR)
+    return vault_dir
 
 
 def _mount_segment(value: str) -> str:
@@ -59,6 +68,7 @@ class SkillManager:
         sandbox_enabled: bool = True,
     ):
         self.uses_default_sources = skills_dir is None
+        self.vault_dir: Path | None = None
         self.skills_dirs: list[Path]
         preferred_virtual_roots: dict[Path, str] = {}
         default_enabled_roots: set[Path] = set()
@@ -67,22 +77,29 @@ class SkillManager:
             sync_managed_skills_dirs()
             external_sources = get_external_skill_sources()
             external_dirs = [source for source, _ in external_sources]
+            vault_dir = self.vault_dir = _shared_skills_dir()
             self.skills_dirs = [OFFICIAL_SKILLS_DIR]
             if LEGACY_USER_SKILLS_DIR.is_dir():
                 self.skills_dirs.append(LEGACY_USER_SKILLS_DIR)
-            self.skills_dirs.extend([*external_dirs, USER_SKILLS_DIR])
-            virtual_roots = {
-                OFFICIAL_SKILLS_DIR: "/mnt/skills/official",
-                USER_SKILLS_DIR: "/mnt/skills/user",
-            }
-            source_roots = {
-                OFFICIAL_SKILLS_DIR: "official",
-                USER_SKILLS_DIR: "user",
-            }
-            source_ids = {
-                OFFICIAL_SKILLS_DIR: "official",
-                USER_SKILLS_DIR: "user",
-            }
+            self.skills_dirs.extend(external_dirs)
+            virtual_roots = {OFFICIAL_SKILLS_DIR: "/mnt/skills/official"}
+            source_roots = {OFFICIAL_SKILLS_DIR: "official"}
+            source_ids = {OFFICIAL_SKILLS_DIR: "official"}
+            if vault_dir is not None:
+                # Shared skills keep the "user" id, so on/off choices made before
+                # they moved into the vault still apply.
+                self.skills_dirs.append(vault_dir)
+                virtual_roots[vault_dir] = "/mnt/skills/user"
+                source_roots[vault_dir] = "user"
+                source_ids[vault_dir] = "user"
+            # Last, so a skill kept on this computer wins over the vault's
+            # different copy of the same name.
+            self.skills_dirs.append(USER_SKILLS_DIR)
+            virtual_roots[USER_SKILLS_DIR] = (
+                "/mnt/skills/local" if vault_dir else "/mnt/skills/user"
+            )
+            source_roots[USER_SKILLS_DIR] = "user"
+            source_ids[USER_SKILLS_DIR] = "user:local" if vault_dir else "user"
             if LEGACY_USER_SKILLS_DIR.is_dir():
                 source_roots[LEGACY_USER_SKILLS_DIR] = "user"
                 source_ids[LEGACY_USER_SKILLS_DIR] = "user:legacy"
@@ -174,7 +191,9 @@ class SkillManager:
 
     @classmethod
     def get_instance(cls):
-        if cls._instance is None:
+        # The vault can appear or move after start (memory starts later, or the
+        # user picks another folder), which changes where shared skills live.
+        if cls._instance is None or cls._instance.vault_dir != vault_skills_dir():
             cls._instance = SkillManager()
         return cls._instance
 
@@ -224,12 +243,18 @@ class SkillManager:
 
     def is_skill_enabled(self, identifier: str) -> bool:
         skill = self.loader.get_skill(identifier)
-        if skill is None:
+        if skill is None or skill.unavailable is not None:
             return False
         if skill.id in self.disabled_skills:
             return False
+        # A skill left in ~/.suzent/skills had the "user" id before shared
+        # skills moved into the vault; its earlier choice still applies.
+        earlier_id = (
+            f"user:{skill.metadata.name}" if skill.source_id == "user:local" else None
+        )
         return (
             skill.id in self.enabled_skills
+            or earlier_id in self.enabled_skills
             or skill.metadata.name in self.enabled_skills
             or skill.default_enabled
         )
@@ -261,6 +286,7 @@ class SkillManager:
         """Reload all skills from disk."""
         if self.uses_default_sources:
             sync_managed_skills_dirs()
+            _shared_skills_dir()
         self.loader.load_skills()
         # Re-verify enabled skills exist?
         available_ids = {s.id for s in self.loader.list_skills()}

@@ -123,9 +123,14 @@ def test_pages_leave_out_copies_hidden_files_and_core_files(tmp_path, monkeypatc
     _write(vault / "log.md", "x\n")
     for name in ("MEMORY.md", "user.md", "persona.md"):
         _write(vault / "sovereign-brain" / name, "x\n")
+    skills = vault / "sovereign-brain" / "skills"
+    _write(skills / "brew" / "SKILL.md", "---\nname: brew\n---\n")
+    _write(skills / "brew" / "references" / "steps.md", "x\n")
+    _write(skills / "ideas" / "notes.md", "a note\n")
 
     assert [store.notebook_rel(p) for p in store.list_notebook_pages()] == [
-        "2_Wiki/tea.md"
+        "2_Wiki/tea.md",
+        "sovereign-brain/skills/ideas/notes.md",
     ]
 
 

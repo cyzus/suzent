@@ -152,6 +152,20 @@ async def get_config(request: Request) -> JSONResponse:
     return JSONResponse(await asyncio.to_thread(_frontend_config))
 
 
+def _model_without_key(model: str | None, default_model: str | None) -> dict | None:
+    """The saved model and its provider, when this computer has no key for it."""
+    if not model or not default_model or "/" not in model or model == default_model:
+        return None
+    from suzent.core.providers.catalog import PROVIDER_REGISTRY
+    from suzent.core.providers.helpers import get_configured_provider_ids
+
+    prefix = model.split("/", 1)[0]
+    spec = next((p for p in PROVIDER_REGISTRY if prefix in (p.id, *p.aliases)), None)
+    if spec is None or prefix in get_configured_provider_ids():
+        return None
+    return {"wanted": model, "provider": spec.label, "using": default_model}
+
+
 def _frontend_config() -> dict[str, Any]:
     from suzent.core.context_compressor import resolve_context_limit
     from suzent.core.model_factory import resolve_thinking_support
@@ -231,6 +245,12 @@ def _frontend_config() -> dict[str, Any]:
             data["userPreferences"]["volume_metadata"] = db.get_volume_metadata(
                 user_prefs.sandbox_volumes
             )
+        fallback = _model_without_key(user_prefs.model, default_model)
+        if fallback:
+            # Settings synced from another computer can name a model whose key
+            # this computer doesn't have yet: start chats on one it can run.
+            data["modelFallback"] = fallback
+            data["userPreferences"]["model"] = default_model
     else:
         # Even if no user_prefs, provide memory config defaults
         data["userPreferences"] = {
@@ -314,9 +334,9 @@ async def save_default_permission_mode(request: Request) -> JSONResponse:
 
 
 def _get_default_config_path() -> Path:
-    from suzent.config.paths import user_config_file
+    from suzent.config.shared import shared_config_file
 
-    return user_config_file("default.yaml")
+    return shared_config_file("default.yaml")
 
 
 def _load_default_config_file() -> dict[str, Any]:

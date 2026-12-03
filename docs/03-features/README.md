@@ -51,6 +51,6 @@ on a computer you own: that is what makes it a
 | [Mobile app](./mobile.md) | Chatting with your agent and answering its approvals from your phone. |
 | [Your own relay](./relay.md) | Reaching your agent from your phone on any network, and webhooks from the internet, through a relay you deploy. |
 | [Devices & other agents](./nodes.md) | Your phone and other computers, other Suzents, A2A agents, and your editor. |
-| [GitHub Sync](./github-sync.md) | Carrying your agent's settings, skills, and memory to another computer. |
+| [Sync between computers](./github-sync.md) | Carrying your agent's memory, skills, settings, and API keys to your other computers. |
 | [Chat apps](../05-chat-apps/README.md) | Telegram, Slack, Discord, Feishu, and WeChat. |
 | [Models](../04-models/README.md) | Any provider, cloud or local, and which model does which job. |

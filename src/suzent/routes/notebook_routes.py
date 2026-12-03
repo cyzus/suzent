@@ -304,11 +304,21 @@ def _remote_error(e: Exception) -> JSONResponse:
     return JSONResponse({"error": str(e), "code": code}, status_code=400)
 
 
+def _used_old_sync() -> bool:
+    """Whether this computer had set up the GitHub sync that this one replaced."""
+    from suzent.config import USER_CONFIG_DIR
+
+    return (USER_CONFIG_DIR / "sync_profiles.json").is_file()
+
+
 async def get_vault_remote(request: Request) -> JSONResponse:
     remote, error = _remote_or_error()
     if error:
-        return JSONResponse({"connected": False, "available": False})
-    return JSONResponse({"available": True, **await asyncio.to_thread(remote.status)})
+        return JSONResponse(
+            {"connected": False, "available": False, "usedOldSync": _used_old_sync()}
+        )
+    status = await asyncio.to_thread(remote.status)
+    return JSONResponse({"available": True, "usedOldSync": _used_old_sync(), **status})
 
 
 async def connect_vault_remote(request: Request) -> JSONResponse:

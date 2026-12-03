@@ -11,23 +11,15 @@ from typing import Any
 import yaml
 
 from suzent.config import USER_CONFIG_DIR
-
-
-_LOCAL_KEYS: frozenset[str] = frozenset(
-    {
-        "sandbox_volumes",
-        "sandbox_data_path",
-        "workspace_root",
-        "lancedb_uri",
-    }
-)
+from suzent.config.shared import LOCAL_PREFERENCES as _LOCAL_KEYS
+from suzent.config.shared import shared_config_file
 
 
 def get_user_config_path() -> Path:
     override = os.getenv("SUZENT_USER_CONFIG_PATH")
     if override:
         return Path(override).expanduser().resolve()
-    return USER_CONFIG_DIR / "config.yaml"
+    return shared_config_file("config.yaml")
 
 
 def get_local_config_path() -> Path:

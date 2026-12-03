@@ -89,6 +89,10 @@ _HTTP_EXEMPT_PATHS = {
     # public; see suzent.identity.sync.
     "/identity/device",
     "/identity/roster",
+    # API keys for another of the user's computers: answered only to a full
+    # device in the roster that signed the request, and sealed to that request;
+    # see suzent.identity.key_share.
+    "/identity/keys",
 }
 
 

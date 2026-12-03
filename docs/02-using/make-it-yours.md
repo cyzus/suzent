@@ -51,9 +51,10 @@ the same steps every time.
 
 ## Back it up
 
-Turn on [GitHub Sync](../03-features/github-sync.md) in **Settings → Data & Sync**
-to keep your settings, skills, and memory in a private repository you own. It
-also moves them to a new computer. API keys are never synced.
+Sync your memory vault with a private repository you own, under
+**Settings → Memory System**. Your settings and skills travel inside it, and
+your API keys go straight from one of your computers to another. See
+[Sync between computers](../03-features/github-sync.md).
 
 ## Look and language
 

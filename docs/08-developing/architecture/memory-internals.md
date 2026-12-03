@@ -168,8 +168,53 @@ minutes otherwise, skipping while a dream run holds the vault. GitHub remotes ge
 the stored GitHub sign-in as an `http.extraHeader` in the git environment, never
 in a config file; other remotes use the computer's own credentials (SSH keys).
 `connect` refuses a vault in a cloud-drive folder (`detect_provider`) or one with
-its own `.git`, and rolls the remote back if the first sync fails. With a remote
-set, the old GitHub sync (`sync/payload.py`) leaves `notebook/` alone.
+its own `.git`, and rolls the remote back if the first sync fails.
+
+### Skills in the vault
+
+User skills live in the vault's `sovereign-brain/skills/` (`skills/vault.py`),
+so they travel with the vault by either sync mode and the user can see them.
+`is_skill_path` marks `sovereign-brain/skills/<name>/` folders that hold a
+`SKILL.md`:
+`list_notebook_pages` leaves them out, so indexing, search, cleanup and the
+dream skip them, and the dream prompt says never to edit them. Other notes
+there stay pages. `SkillManager` loads that folder as the
+`user` source (skill ids unchanged, so `skills.json` choices still apply) and
+first moves each skill folder from `~/.suzent/skills/` into it. A name the vault
+already has with different content stays local, loaded as `user:local` after the
+vault so it wins on that computer. `get_instance` rebuilds the manager when the
+vault folder changes. Host shells get `SUZENT_USER_SKILLS_DIR` pointing at the
+vault folder for the creator and installer scripts. `skills.json` (on/off) stays
+in `~/.suzent/config/`, per computer.
+
+`requires: {os: [...], bins: [...]}` in SKILL.md frontmatter is parsed with YAML
+(name and description keep the line parser). The loader sets
+`Skill.unavailable` when the OS doesn't match or a program is missing from `PATH`;
+such a skill is never enabled, is left out of the agent's catalog, and the
+toggle route answers 409.
+
+### Settings in the vault
+
+`config.yaml` (user preferences, memory settings, `config_blobs` such as
+`_PROVIDER_CONFIG_*` and `_ROLE_MODELS_*`), `default.yaml` and
+`providers.user.json` live in the vault's `sovereign-brain/config/`
+(`config/shared.py`), beside the core files; the dream prompt says never to
+edit them. `shared_config_file(name)` is the one way to their path:
+it finds the vault from `local.yaml` alone (a `/mnt/notebook` volume, then
+`notebook_dir`, else `<data dir>/notebook`), because the vault's location
+cannot depend on anything stored in the vault. On first use with a vault it
+moves this computer's copy in, sending computer-specific keys (`LOCAL_KEYS`:
+paths, volumes, voice settings and so on) to `local.yaml`; when the vault
+already has the file, the vault's values win and the local copy fills gaps
+(a deep merge). The old file stays as `<name>.moved-to-vault`. `default.yaml`
+read from the vault ignores `LOCAL_KEYS`. Without a vault folder the files stay
+in `~/.suzent/config/`. `local.yaml`, `skills.json`, identity, devices and
+secrets always stay local. API keys move between computers through
+`identity/key_share.py` (see the identity architecture page).
+
+When synced settings name a model whose provider has no key here,
+`/config` returns `modelFallback` and the default model in its place, and the
+app shows which key is missing.
 
 ### Moving the vault
 

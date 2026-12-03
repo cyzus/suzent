@@ -134,24 +134,11 @@ from suzent.routes.config_routes import (
     delete_custom_provider,
     sync_capabilities,
 )
-from suzent.routes.sync_routes import (
-    create_sync_profile,
-    discard_outgoing_sync,
+from suzent.routes.github_auth_routes import (
     get_github_auth_status,
-    get_sync_file_diff,
-    get_sync_plan,
-    get_sync_profiles,
-    get_sync_quickstart_info,
-    get_sync_status,
     logout_github_auth,
     poll_github_auth,
-    pull_sync,
-    push_sync,
-    quickstart_sync,
-    run_auto_sync,
-    save_auto_config,
     start_github_auth,
-    validate_sync_profile,
 )
 from suzent.routes.goal_task_routes import (
     get_project_goal,
@@ -254,6 +241,7 @@ from suzent.routes.identity_routes import (
     identity_rename,
     identity_revoke_device,
     identity_roster_swap,
+    identity_share_keys,
     identity_set_preset,
     identity_state,
 )
@@ -416,8 +404,6 @@ from suzent.nodes.manager import NodeManager
 from suzent.core.social_brain import SocialBrain
 from suzent.core.scheduler import SchedulerBrain
 from suzent.core.heartbeat import HeartbeatRunner
-from suzent.sync.automation import SyncAutomationRunner
-from suzent.sync.service import GitHubSyncService
 from suzent.config import PROJECT_DIR as _project_dir
 
 load_dotenv(_project_dir / ".env")
@@ -448,7 +434,6 @@ node_advertiser = None
 outbound_manager = None
 scheduler_brain: SchedulerBrain = None
 heartbeat_runner: HeartbeatRunner = None
-sync_automation_runner: SyncAutomationRunner = None
 agent_inbox_dispatcher = None
 
 
@@ -948,15 +933,6 @@ async def startup():
         except Exception as e:
             logger.error(f"Failed to start HeartbeatRunner: {e}")
 
-        global sync_automation_runner
-        try:
-            app.state.github_sync_service = GitHubSyncService()
-            sync_automation_runner = SyncAutomationRunner(app.state.github_sync_service)
-            app.state.sync_automation_runner = sync_automation_runner
-            await sync_automation_runner.start()
-        except Exception as e:
-            logger.error(f"Failed to start SyncAutomationRunner: {e}")
-
         app.state.background_services_ready = True
         logger.info("Application background services are ready")
 
@@ -1158,7 +1134,6 @@ async def shutdown():
         outbound_manager, \
         scheduler_brain, \
         heartbeat_runner, \
-        sync_automation_runner, \
         agent_inbox_dispatcher
 
     # Cancel any pending ask_question futures so their tasks can exit cleanly
@@ -1201,9 +1176,6 @@ async def shutdown():
 
     if heartbeat_runner:
         await _stop(heartbeat_runner.stop(), "HeartbeatRunner")
-
-    if sync_automation_runner:
-        await _stop(sync_automation_runner.stop(), "SyncAutomationRunner")
 
     if scheduler_brain:
         await _stop(scheduler_brain.stop(), "SchedulerBrain")
@@ -1342,12 +1314,21 @@ async def _run_roster_sync(app) -> None:
     except Exception as exc:
         logger.warning("Roster sync is off: {}", exc)
         return
+    import httpx
+
+    from suzent.core.secrets import get_secret_manager
+    from suzent.identity.key_share import fetch_missing_keys
 
     def relay() -> tuple[str, str | None] | None:
         service = getattr(app.state, "relay", None)
         return service.roster_endpoint() if service is not None else None
 
-    sync = RosterSync(store, peers, relay=relay)
+    key_client = httpx.AsyncClient(timeout=5, trust_env=False)
+
+    async def share_keys(base: str, peer: str) -> None:
+        await fetch_missing_keys(key_client, store, get_secret_manager(), base, peer)
+
+    sync = RosterSync(store, peers, relay=relay, after_swap=share_keys)
     store.on_change(sync.poke)
     await sync.run()
 
@@ -1548,19 +1529,6 @@ app = Starlette(
         Route("/config/capabilities/sync", sync_capabilities, methods=["POST"]),
         Route("/config/social", get_social_config, methods=["GET"]),
         Route("/config/social", save_social_config, methods=["POST"]),
-        Route("/sync/status", get_sync_status, methods=["GET"]),
-        Route("/sync/quickstart/info", get_sync_quickstart_info, methods=["GET"]),
-        Route("/sync/quickstart", quickstart_sync, methods=["POST"]),
-        Route("/sync/profiles", get_sync_profiles, methods=["GET"]),
-        Route("/sync/profiles", create_sync_profile, methods=["POST"]),
-        Route("/sync/validate", validate_sync_profile, methods=["POST"]),
-        Route("/sync/plan", get_sync_plan, methods=["POST"]),
-        Route("/sync/diff", get_sync_file_diff, methods=["POST"]),
-        Route("/sync/discard-outgoing", discard_outgoing_sync, methods=["POST"]),
-        Route("/sync/pull", pull_sync, methods=["POST"]),
-        Route("/sync/push", push_sync, methods=["POST"]),
-        Route("/sync/auto", save_auto_config, methods=["POST"]),
-        Route("/sync/auto/run", run_auto_sync, methods=["POST"]),
         Route("/sync/auth/start", start_github_auth, methods=["POST"]),
         Route("/sync/auth/poll", poll_github_auth, methods=["POST"]),
         Route("/sync/auth/status", get_github_auth_status, methods=["GET"]),
@@ -1621,6 +1589,7 @@ app = Starlette(
         Route("/pair/{mailbox_id}/{slot}", pair_slot, methods=["GET", "POST"]),
         Route("/identity/device", identity_device, methods=["GET"]),
         Route("/identity/roster", identity_roster_swap, methods=["POST"]),
+        Route("/identity/keys", identity_share_keys, methods=["POST"]),
         Route("/identity/removed/dismiss", identity_removed_dismiss, methods=["POST"]),
         Route("/identity/leave", identity_leave, methods=["POST"]),
         Route("/system/idle", get_system_idle, methods=["GET"]),
