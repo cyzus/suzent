@@ -54,8 +54,11 @@ def _supports_native_video(model_id: str) -> bool:
 
 
 def _vision_model_settings(model_id: str) -> ModelSettings:
-    settings: dict[str, Any] = {"max_tokens": VISION_MAX_TOKENS}
     provider = model_id.partition("/")[0]
+    if provider == "gemini":
+        # Gemini shares its output budget between reasoning and visible text.
+        return ModelSettings()
+    settings: dict[str, Any] = {"max_tokens": VISION_MAX_TOKENS}
     if provider in _LOCAL_THINKING_PROVIDERS:
         settings["extra_body"] = {"chat_template_kwargs": {"enable_thinking": False}}
     return ModelSettings(**settings)
