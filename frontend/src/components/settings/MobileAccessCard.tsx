@@ -12,6 +12,7 @@ import {
   mobilePairingOrigins,
   type MobileDevice,
   type MobileInvitation,
+  type MobileJoinRequest,
   type MobilePending,
   type MobilePermissions,
 } from '../../lib/mobileApi';
@@ -26,6 +27,8 @@ import {
   SettingsListAction,
 } from './SettingsCard';
 import { CopyButton } from './CopyButton';
+import { verifyUser } from '../../lib/desktop';
+import { confirmSensitive, notifyIdentityChanged } from '../identity/identityEvents';
 
 const emptyPermissions = (): MobilePermissions => ({
   chat_ids: [],
@@ -230,6 +233,7 @@ export function MobileAccessCard({
   const [qr, setQR] = useState('');
   const [now, setNow] = useState(Date.now());
   const [pending, setPending] = useState<MobilePending[]>([]);
+  const [joinRequests, setJoinRequests] = useState<MobileJoinRequest[]>([]);
   const [devices, setDevices] = useState<MobileDevice[]>([]);
   const [chats, setChats] = useState<{ id: string; title: string }[]>([]);
   const [busy, setBusy] = useState(false);
@@ -244,11 +248,15 @@ export function MobileAccessCard({
       setOrigin((current) => current || `http://${config.lan_host}:${config.port}`);
   }, [config]);
   const refresh = useCallback(async () => {
-    const [pendingResult, deviceResult] = await Promise.all([
+    const [pendingResult, deviceResult, joinResult] = await Promise.all([
       mobileRequest<{ pending: MobilePending[] }>('pairing/pending'),
       mobileRequest<{ devices: MobileDevice[] }>('devices'),
+      mobileRequest<{ requests: MobileJoinRequest[] }>('identity/requests').catch(() => ({
+        requests: [],
+      })),
     ]);
     setPending(pendingResult.pending);
+    setJoinRequests(joinResult.requests);
     setDevices(deviceResult.devices);
     setEditing((current) =>
       current && !deviceResult.devices.some((device) => device.device_id === current.deviceId)
@@ -524,6 +532,59 @@ export function MobileAccessCard({
             )}
           </div>
         </div>
+        {joinRequests
+          .filter((request) => request.expires_at * 1000 > now)
+          .map((request) => (
+            <div
+              key={request.device_id}
+              className="border-2 border-brutal-black dark:border-white/15 p-4 space-y-3"
+            >
+              <strong className="block">
+                {t('mobileAccess.joinRequestTitle', { name: request.name })}
+              </strong>
+              <p className="text-xs text-neutral-600 dark:text-neutral-400">
+                {t('mobileAccess.joinRequestHelp', {
+                  preset: t(`mobileAccess.preset_${request.preset}`),
+                })}{' '}
+                <span className="font-mono">{request.fingerprint}</span>
+              </p>
+              <div className="flex gap-2">
+                <BrutalButton
+                  disabled={busy}
+                  variant="warning"
+                  onClick={() =>
+                    void act(async () => {
+                      const ok = await confirmSensitive(
+                        verifyUser,
+                        t('mobileAccess.joinReason', { name: request.name }),
+                        t('mobileAccess.joinConfirm', { name: request.name })
+                      );
+                      if (!ok) return;
+                      await mobileRequest(`identity/requests/${request.device_id}/decide`, {
+                        approve: true,
+                      });
+                      notifyIdentityChanged();
+                    })
+                  }
+                >
+                  {t('mobileAccess.joinApprove')}
+                </BrutalButton>
+                <BrutalButton
+                  surface="flat"
+                  disabled={busy}
+                  onClick={() =>
+                    void act(() =>
+                      mobileRequest(`identity/requests/${request.device_id}/decide`, {
+                        approve: false,
+                      })
+                    )
+                  }
+                >
+                  {t('mobileAccess.deny')}
+                </BrutalButton>
+              </div>
+            </div>
+          ))}
         {pending
           .filter((device) => device.expires_at * 1000 > now && device !== scanned)
           .map((device) => (
@@ -628,6 +689,7 @@ export function MobileAccessCard({
                 ) : (
                   <Badge>{t(`mobileAccess.preset_${presetOf(device.permissions)}`)}</Badge>
                 )}
+                {device.device_key && <Badge tone="blue">{t('mobileAccess.inIdentity')}</Badge>}
               </div>
               <div className="flex flex-wrap items-start gap-x-3 gap-y-2 border-t-2 border-brutal-black bg-white p-3 dark:bg-zinc-800">
                 <SettingsListAction

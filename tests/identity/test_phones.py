@@ -1,0 +1,274 @@
+import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from starlette.applications import Starlette
+from starlette.routing import Route
+from starlette.testclient import TestClient
+
+from suzent.identity import keys
+from suzent.identity.device import DeviceIdentity
+from suzent.identity.store import IdentityStore
+from suzent.mobile.identity import (
+    PRESET_PERMISSIONS,
+    follow_roster,
+    key_proof_message,
+    preset_for,
+)
+from suzent.mobile.pairing import ClientPermissions, PairingStore
+from suzent.routes import mobile_routes as routes
+
+
+class Phone:
+    def __init__(self) -> None:
+        self.device = DeviceIdentity(Ed25519PrivateKey.generate())
+
+    @property
+    def key(self) -> str:
+        return self.device.public_hex
+
+    def proof(self, purpose: str, subject: str) -> str:
+        return self.device.sign(key_proof_message(purpose, subject, self.key))
+
+
+@pytest.fixture
+def setup(tmp_path, monkeypatch):
+    identity = IdentityStore(
+        DeviceIdentity(Ed25519PrivateKey.generate()), tmp_path / "identity.json"
+    )
+    identity.create("Suzy", "Laptop")
+    phones = PairingStore(tmp_path / "clients.json")
+    identity.on_change(lambda: follow_roster(identity, phones))
+    monkeypatch.setattr(routes, "get_identity_store", lambda: identity)
+    app = Starlette(
+        routes=[
+            *routes.mobile_routes,
+            Route("/mobile/client/identity", routes.client_identity, methods=["GET"]),
+            Route(
+                "/mobile/client/identity/join",
+                routes.client_identity_join,
+                methods=["POST"],
+            ),
+        ]
+    )
+    app.state.mobile_store = phones
+    with TestClient(app) as client:
+        yield identity, phones, client
+
+
+def _pair(
+    client,
+    phones,
+    phone: Phone | None,
+    permissions: ClientPermissions,
+    installation: str | None = None,
+):
+    invitation = phones.invite(permissions, "Laptop")
+    body = {
+        "pairing_id": invitation["pairing_id"],
+        "invitation": invitation["invitation"],
+        "display_name": "Suzy's iPhone",
+        "platform": "ios",
+        "confirm_permissions": True,
+    }
+    if installation:
+        body["installation_id"] = installation
+    if phone:
+        body["device_key"] = phone.key
+        body["key_proof"] = phone.proof("claim", invitation["pairing_id"])
+    claimed = client.post("/mobile/pairing/claim", json=body)
+    assert claimed.status_code == 200, claimed.text
+    return client.post(
+        "/mobile/pairing/collect",
+        json={
+            "pairing_id": invitation["pairing_id"],
+            "pickup_secret": claimed.json()["pickup_secret"],
+        },
+    ).json()
+
+
+def _auth(token: str) -> dict:
+    return {"authorization": f"Bearer {token}"}
+
+
+def test_a_phone_with_a_key_joins_the_identity(setup) -> None:
+    identity, phones, client = setup
+    phone = Phone()
+    result = _pair(client, phones, phone, PRESET_PERMISSIONS["chat"])
+
+    member = identity.roster().body.device(phone.key)
+    assert member.platform == "ios"
+    assert member.preset == "chat"
+    assert not member.can_link
+    assert result["identity"]["device_key"] == phone.key
+    assert result["identity"]["roster"]["body"]["version"] == (
+        identity.roster().body.version
+    )
+    assert phones.verify(result["token"]).device_key == phone.key
+
+    status = client.get("/mobile/client/identity", headers=_auth(result["token"]))
+    assert status.json()["status"] == "joined"
+
+
+def test_a_wrong_key_proof_is_refused(setup) -> None:
+    _, phones, client = setup
+    invitation = phones.invite(PRESET_PERMISSIONS["full"], "Laptop")
+    response = client.post(
+        "/mobile/pairing/claim",
+        json={
+            "pairing_id": invitation["pairing_id"],
+            "invitation": invitation["invitation"],
+            "display_name": "Phone",
+            "platform": "android",
+            "confirm_permissions": True,
+            "device_key": Phone().key,
+            "key_proof": Phone().proof("claim", invitation["pairing_id"]),
+        },
+    )
+    assert response.status_code == 400
+
+
+def test_a_phone_shared_some_chats_stays_outside_the_identity(setup) -> None:
+    identity, phones, client = setup
+    phone = Phone()
+    result = _pair(client, phones, phone, ClientPermissions(chat_ids=["a"], send=True))
+    assert "identity" not in result
+    assert identity.roster().body.device(phone.key) is None
+    assert phones.verify(result["token"]).device_key is None
+
+
+def test_removing_the_phone_from_the_roster_ends_its_access(setup) -> None:
+    identity, phones, client = setup
+    phone = Phone()
+    token = _pair(client, phones, phone, PRESET_PERMISSIONS["full"])["token"]
+    identity.revoke(phone.key)
+    assert phones.verify(token) is None
+
+
+def test_a_new_preset_in_the_roster_reaches_the_phone(setup) -> None:
+    identity, phones, client = setup
+    phone = Phone()
+    token = _pair(client, phones, phone, PRESET_PERMISSIONS["full"])["token"]
+    identity.set_preset(phone.key, "read")
+    assert phones.verify(token).permissions == PRESET_PERMISSIONS["read"]
+
+
+def test_leaving_the_identity_keeps_the_phone_paired(setup) -> None:
+    identity, phones, client = setup
+    phone = Phone()
+    token = _pair(client, phones, phone, PRESET_PERMISSIONS["full"])["token"]
+    identity.leave()
+    follow_roster(identity, phones)
+    grant = phones.verify(token)
+    assert grant is not None and grant.device_key is None
+
+
+def test_permissions_of_a_phone_in_the_identity_go_through_the_roster(setup) -> None:
+    identity, phones, client = setup
+    phone = Phone()
+    result = _pair(client, phones, phone, PRESET_PERMISSIONS["full"])
+    device_id = result["device"]["device_id"]
+
+    custom = client.post(
+        f"/mobile/devices/{device_id}/permissions",
+        json={"permissions": ClientPermissions(chat_ids=["a"]).model_dump()},
+    )
+    assert custom.status_code == 409
+
+    chat = client.post(
+        f"/mobile/devices/{device_id}/permissions",
+        json={"permissions": PRESET_PERMISSIONS["chat"].model_dump()},
+    )
+    assert chat.status_code == 200
+    assert identity.roster().body.device(phone.key).preset == "chat"
+    assert phones.verify(result["token"]).permissions == PRESET_PERMISSIONS["chat"]
+
+    client.post(f"/mobile/devices/{device_id}/management", json={"enabled": True})
+    assert identity.roster().body.device(phone.key).preset == "chat"
+    assert client.post(f"/mobile/devices/{device_id}/revoke").status_code == 200
+    assert phone.key in identity.roster().body.revoked
+
+
+def test_a_paired_phone_asks_to_join_and_the_user_approves(setup) -> None:
+    identity, phones, client = setup
+    token = _pair(client, phones, None, PRESET_PERMISSIONS["full"])["token"]
+    device_id = phones.verify(token).device_id
+    phone = Phone()
+
+    status = client.get("/mobile/client/identity", headers=_auth(token))
+    assert status.json() == {"status": "none"}
+    forged = client.post(
+        "/mobile/client/identity/join",
+        headers=_auth(token),
+        json={"device_key": phone.key, "key_proof": phone.proof("join", "other")},
+    )
+    assert forged.status_code == 400
+
+    asked = client.post(
+        "/mobile/client/identity/join",
+        headers=_auth(token),
+        json={"device_key": phone.key, "key_proof": phone.proof("join", device_id)},
+    )
+    assert asked.status_code == 202
+    assert client.get("/mobile/client/identity", headers=_auth(token)).json() == {
+        "status": "pending"
+    }
+    (request,) = client.get("/mobile/identity/requests").json()["requests"]
+    assert request["preset"] == "full"
+    assert request["fingerprint"] == keys.fingerprint(phone.key)
+
+    decided = client.post(
+        f"/mobile/identity/requests/{device_id}/decide", json={"approve": True}
+    )
+    assert decided.status_code == 200
+    assert identity.roster().body.device(phone.key).preset == "full"
+    joined = client.get("/mobile/client/identity", headers=_auth(token)).json()
+    assert joined["status"] == "joined"
+    assert joined["device_key"] == phone.key
+
+
+def test_the_phone_routes_refuse_without_a_credential(setup) -> None:
+    _, _, client = setup
+    assert client.get("/mobile/client/identity").status_code == 401
+
+
+def test_presets_match_the_phone_permission_presets() -> None:
+    assert preset_for(PRESET_PERMISSIONS["chat"]) == "chat"
+    assert preset_for(ClientPermissions(all_chats=True, send=True)) is None
+    assert preset_for(ClientPermissions(chat_ids=["a"])) is None
+
+
+def test_pairing_again_with_other_permissions_changes_the_preset(setup) -> None:
+    identity, phones, client = setup
+    phone = Phone()
+    _pair(client, phones, phone, PRESET_PERMISSIONS["full"], installation="a" * 32)
+    again = _pair(
+        client, phones, phone, PRESET_PERMISSIONS["read"], installation="a" * 32
+    )
+    assert identity.roster().body.device(phone.key).preset == "read"
+    assert phones.confirm(again["token"])
+    identity.set_profile(name="Suzy C")
+    assert phones.verify(again["token"]).permissions == PRESET_PERMISSIONS["read"]
+
+
+def test_a_declined_phone_stops_asking(setup) -> None:
+    _, phones, client = setup
+    token = _pair(client, phones, None, PRESET_PERMISSIONS["full"])["token"]
+    device_id = phones.verify(token).device_id
+    phone = Phone()
+    body = {"device_key": phone.key, "key_proof": phone.proof("join", device_id)}
+    client.post("/mobile/client/identity/join", headers=_auth(token), json=body)
+    client.post(
+        f"/mobile/identity/requests/{device_id}/decide", json={"approve": False}
+    )
+    status = client.get("/mobile/client/identity", headers=_auth(token)).json()
+    assert status == {"status": "declined"}
+    again = client.post("/mobile/client/identity/join", headers=_auth(token), json=body)
+    assert again.status_code == 400
+
+
+def test_roster_keys_stay_out_of_the_grants_file(setup, tmp_path) -> None:
+    _, phones, client = setup
+    phone = Phone()
+    token = _pair(client, phones, phone, PRESET_PERMISSIONS["full"])["token"]
+    # Builds without roster keys reject unknown fields in this file.
+    assert phone.key not in (tmp_path / "clients.json").read_text()
+    assert PairingStore(tmp_path / "clients.json").verify(token).device_key == phone.key

@@ -2958,6 +2958,8 @@ export interface IdentityDevice {
   added_by: string | null;
   first: boolean;
   this_device: boolean;
+  /** Set for phones. */
+  platform: 'ios' | 'android' | null;
 }
 
 export interface IdentityProfile {

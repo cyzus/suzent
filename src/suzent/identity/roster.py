@@ -69,6 +69,8 @@ class RosterDevice(BaseModel):
     can_link: bool = True
     chain: list[ChainLink]
     added_at: float
+    # Set for phones; computers leave it out.
+    platform: Literal["ios", "android"] | None = None
 
 
 class RosterBody(BaseModel):
@@ -90,9 +92,12 @@ class RosterBody(BaseModel):
 
     def signing_message(self) -> bytes:
         body = self.model_dump(mode="json")
+        # Rosters signed before these fields existed must still verify.
         if body["sync_key"] is None:
-            # Rosters signed before the field existed must still verify.
             del body["sync_key"]
+        for device in body["devices"]:
+            if device["platform"] is None:
+                del device["platform"]
         payload = json.dumps(
             body,
             sort_keys=True,

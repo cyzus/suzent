@@ -73,6 +73,8 @@ dependencies {
     implementation("io.noties.markwon:ext-tables:4.6.2")
     implementation("io.noties.markwon:ext-strikethrough:4.6.2")
     implementation("org.mozilla:rhino:1.8.0")
+    // Ed25519 for the phone's identity key; the platform only has it from Android 13.
+    implementation("org.bouncycastle:bcprov-jdk18on:1.80")
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     testImplementation("junit:junit:4.13.2")

@@ -261,6 +261,25 @@ picks up a reply where it left off. If it can't, **Connection help** has
 **Pair again**, **Forget connection**, and a way to switch to each other
 computer you've paired.
 
+## Your phone as one of your devices
+
+If you've set up your identity (**Settings → Identity**), a phone you pair with
+**Full control**, **Chat only** or **Read only** also becomes one of your
+devices. It shows with a phone icon under **Settings → Devices** on every
+computer in your identity, and **My device** appears next to it under
+**Paired phones**. Nothing changes in how you pair: you still scan the QR code.
+This needs the latest version of the app.
+
+- Changing its choice under **Paired phones** or **Settings → Devices** updates
+  it everywhere.
+- **Revoke access**, or removing it under **Settings → Devices** on any of your
+  computers, removes it from your devices and cuts it off.
+- A phone that was paired before it could join asks the first time you open
+  the updated app. The computer shows **wants to join your identity**; click
+  **Add to my devices** and confirm with Touch ID or Windows Hello.
+- A phone you've shared only some conversations with (**Custom**) stays a
+  separate guest and doesn't join.
+
 ## Change or remove access
 
 On your computer, **Paired phones** under **Mobile access** lists each phone

@@ -106,6 +106,8 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
     var supportsPairingRepair = false
     var supportsInstallationId = false
         private set
+    var supportsIdentity = false
+        private set
 
     suspend fun capabilities() {
         try {
@@ -113,6 +115,7 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
             validateMobileCapabilities(value, pairing = true)
             supportsPairingRepair = value.optInt("pairing_repair") == 1
             supportsInstallationId = value.optInt("installation_id") == 1
+            supportsIdentity = value.optInt("identity") == 1
         }
         catch (failure: HttpFailure) {
             if (failure.code == 404 || failure.code == 405) throw PairingFailure(PairingFailure.Reason.INCOMPATIBLE)
@@ -186,14 +189,20 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
     suspend fun pairingPreview(invitation: PairingInvitation): PairingPreview = PairingPreview.parse(
         json("mobile/pairing/preview", JSONObject().put("pairing_id", invitation.id)), invitation)
 
-    suspend fun claim(invitation: PairingInvitation, name: String, confirmPermissions: Boolean = false, repairProof: String? = null, rotate: Boolean = false, installationId: String? = null): JSONObject = json("mobile/pairing/claim",
+    suspend fun claim(invitation: PairingInvitation, name: String, confirmPermissions: Boolean = false, repairProof: String? = null, rotate: Boolean = false, installationId: String? = null, identityKey: PhoneKey? = null): JSONObject = json("mobile/pairing/claim",
         JSONObject().put("pairing_id", invitation.id).put("invitation", invitation.secret)
-            .put("display_name", name).put("platform", "android").apply { if (confirmPermissions) put("confirm_permissions", true); repairProof?.let { put("repair_proof", it); put("rotate", rotate) }; installationId?.let { put("installation_id", it) } })
+            .put("display_name", name).put("platform", "android").apply {
+                if (confirmPermissions) put("confirm_permissions", true); repairProof?.let { put("repair_proof", it); put("rotate", rotate) }; installationId?.let { put("installation_id", it) }
+                identityKey?.let { put("device_key", it.publicHex); put("key_proof", it.proof("claim", invitation.id)) }
+            })
     suspend fun collect(id: String, pickupSecret: String): JSONObject = json("mobile/pairing/collect",
         JSONObject().put("pairing_id", id).put("pickup_secret", pickupSecret))
 
     suspend fun confirmPairing() { json("mobile/client/pairing/confirm", JSONObject()) }
     suspend fun forgetPairing() { json("mobile/client/pairing/forget", JSONObject()) }
+    suspend fun identity(): IdentityStatus = IdentityStatus.parse(json("mobile/client/identity"))
+    suspend fun joinIdentity(key: PhoneKey, deviceId: String): IdentityStatus = IdentityStatus.parse(json("mobile/client/identity/join",
+        JSONObject().put("device_key", key.publicHex).put("key_proof", key.proof("join", deviceId))))
 
     override suspend fun chatPage(query: ChatPageQuery, offset: Int, limit: Int): ChatPage {
         if (!supportsPagination) return super.chatPage(query, offset, limit)
