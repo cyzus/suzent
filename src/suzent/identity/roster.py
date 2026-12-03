@@ -12,6 +12,7 @@ signature covers who the user is and which devices speak for them.
 from __future__ import annotations
 
 import json
+import secrets
 import time
 from typing import Literal
 
@@ -79,14 +80,21 @@ class RosterBody(BaseModel):
     profile: Profile
     devices: list[RosterDevice]
     revoked: list[str] = Field(default_factory=list)
+    # The identity's own secret for its roster box on the relay. Only rosters
+    # carry it, and only the user's devices receive rosters.
+    sync_key: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
     def device(self, pubkey_hex: str) -> RosterDevice | None:
         canonical = keys.decode_public_key_hex(pubkey_hex)
         return next((d for d in self.devices if d.device_key == canonical), None)
 
     def signing_message(self) -> bytes:
+        body = self.model_dump(mode="json")
+        if body["sync_key"] is None:
+            # Rosters signed before the field existed must still verify.
+            del body["sync_key"]
         payload = json.dumps(
-            self.model_dump(mode="json"),
+            body,
             sort_keys=True,
             separators=(",", ":"),
             ensure_ascii=False,
@@ -164,11 +172,20 @@ def verify_roster(signed: SignedRoster, current: RosterBody | None) -> RosterBod
     return body
 
 
+def new_sync_key() -> str:
+    return secrets.token_hex(32)
+
+
 def _content(body: RosterBody) -> tuple:
     devices = sorted(
         (d.model_dump_json() for d in body.devices),
     )
-    return (body.profile.model_dump_json(), tuple(devices), tuple(sorted(body.revoked)))
+    return (
+        body.profile.model_dump_json(),
+        tuple(devices),
+        tuple(sorted(body.revoked)),
+        body.sync_key,
+    )
 
 
 def same_content(a: RosterBody, b: RosterBody) -> bool:
@@ -206,4 +223,5 @@ def merge_bodies(ours: RosterBody, theirs: RosterBody) -> RosterBody:
         profile=newer.profile,
         devices=kept,
         revoked=revoked,
+        sync_key=newer.sync_key or older.sync_key,
     )

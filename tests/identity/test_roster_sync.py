@@ -256,3 +256,122 @@ def test_a_device_cannot_link_itself(pair) -> None:
     laptop, _ = pair
     with pytest.raises(RosterError):
         laptop.link(laptop.device.public_hex, "Me")
+
+
+def _relay_box() -> tuple[httpx.AsyncClient, dict[str, bytes]]:
+    """A stand-in for suzent-relay's /roster: needs the key, overwrites."""
+    boxes: dict[str, bytes] = {}
+
+    async def box(request):
+        from starlette.responses import Response
+
+        if request.headers.get("authorization") != "Bearer k":
+            return Response(status_code=401)
+        box_id = request.path_params["box_id"]
+        if request.method == "GET":
+            found = boxes.get(box_id)
+            return Response(found) if found else Response(status_code=404)
+        boxes[box_id] = await request.body()
+        return Response(status_code=201)
+
+    app = Starlette(routes=[Route("/roster/{box_id}", box, methods=["GET", "PUT"])])
+    client = httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://relay"
+    )
+    return client, boxes
+
+
+async def _nowhere() -> list[str]:
+    return []
+
+
+def _via_relay(store: IdentityStore, client: httpx.AsyncClient) -> RosterSync:
+    return RosterSync(
+        store, _nowhere, client, relay=lambda: ("http://relay/roster", "k")
+    )
+
+
+async def test_devices_on_different_networks_meet_on_the_relay(pair) -> None:
+    laptop, desktop = pair
+    client, boxes = _relay_box()
+    laptop.link(_key(), "Tablet")
+    await _via_relay(laptop, client).sync_once()
+    assert len(boxes) == 1
+    sealed = next(iter(boxes.values()))
+    assert b"Tablet" not in sealed and b"Suzy" not in sealed
+
+    await _via_relay(desktop, client).sync_once()
+    assert "Tablet" in _names(desktop)
+    assert next(iter(boxes.values())) == sealed  # nothing new to write back
+
+
+async def test_changes_on_both_sides_merge_through_the_relay(pair) -> None:
+    laptop, desktop = pair
+    client, _ = _relay_box()
+    laptop.link(_key(), "Tablet")
+    desktop.link(_key(), "Work PC")
+    await _via_relay(laptop, client).sync_once()
+    await _via_relay(desktop, client).sync_once()
+    await _via_relay(laptop, client).sync_once()
+    assert (
+        _names(laptop)
+        == _names(desktop)
+        == {
+            "Laptop",
+            "Desktop",
+            "Tablet",
+            "Work PC",
+        }
+    )
+
+
+async def test_a_change_from_a_device_one_side_has_not_met_spreads_on_the_relay(
+    tmp_path, pair
+) -> None:
+    laptop, desktop = pair
+    phone = _store(tmp_path, "c.json")
+    phone.accept(desktop.link(phone.device.public_hex, "Tablet PC"))
+    phone.link(_key(), "Work PC")
+    client, _ = _relay_box()
+    for _ in range(3):
+        # The laptop has not heard of the tablet, so it takes the change only
+        # once the desktop, which it knows, signs it.
+        for store in (phone, desktop, laptop):
+            await _via_relay(store, client).sync_once()
+    assert (
+        _names(laptop)
+        == _names(phone)
+        == {
+            "Laptop",
+            "Desktop",
+            "Tablet PC",
+            "Work PC",
+        }
+    )
+
+
+async def test_a_removed_device_learns_it_from_the_relay(pair) -> None:
+    laptop, desktop = pair
+    client, _ = _relay_box()
+    laptop.revoke(desktop.device.public_hex)
+    await _via_relay(laptop, client).sync_once()
+    await _via_relay(desktop, client).sync_once()
+    assert desktop.roster() is None and desktop.removed() is not None
+
+
+async def test_a_wrong_relay_key_changes_nothing(pair) -> None:
+    laptop, _ = pair
+    client, boxes = _relay_box()
+    sync = RosterSync(
+        laptop, _nowhere, client, relay=lambda: ("http://relay/roster", "x")
+    )
+    await sync.sync_once()
+    assert boxes == {}
+
+
+def test_every_roster_gets_a_sync_key_and_old_ones_still_verify(pair) -> None:
+    laptop, _ = pair
+    body = laptop.roster().body
+    assert body.sync_key and len(body.sync_key) == 64
+    legacy = body.model_copy(update={"sync_key": None})
+    assert b"sync_key" not in legacy.signing_message()

@@ -1342,7 +1342,12 @@ async def _run_roster_sync(app) -> None:
     except Exception as exc:
         logger.warning("Roster sync is off: {}", exc)
         return
-    sync = RosterSync(store, peers)
+
+    def relay() -> tuple[str, str | None] | None:
+        service = getattr(app.state, "relay", None)
+        return service.roster_endpoint() if service is not None else None
+
+    sync = RosterSync(store, peers, relay=relay)
     store.on_change(sync.poke)
     await sync.run()
 
