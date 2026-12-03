@@ -1,0 +1,41 @@
+{
+  "chain_to_desktop": [
+    {
+      "sig": "786da17a6e67d9577b10ae5e1fe02fb3cd18646b52d8dbc0068293faf7bf393f533710bb0c85993f2924cddf4c6d8a9544c3c9820f39803ae2bbfd290bde6e01",
+      "signer_pubkey_hex": "08011220677b1a140b0016c4995d7f48fcad878ed1296af36296989ffc94dc79181dc665",
+      "subject_pubkey_hex": "08011220f04f8dbe242aeba2cd8825c955dff10f4ad531294269c165dec0557e503cf18e"
+    },
+    {
+      "sig": "36649272ee9ec3fa89ca9c656d1fd123fe9811de92a3e0296dcfb797524d9d9a6a0ec50024574328feebe6806cb3e9bec9ac6f179b2d0898ec7866e9b916e80b",
+      "signer_pubkey_hex": "08011220f04f8dbe242aeba2cd8825c955dff10f4ad531294269c165dec0557e503cf18e",
+      "subject_pubkey_hex": "08011220e7168997d3e5453ffa7c10fdefb9f864dcd555acdfca0180a16c34c792060514"
+    }
+  ],
+  "device_seed_derivation": "HKDF-SHA256(salt=enoxian-device-v1, ikm=seed, info=circle/__device__)",
+  "devices": [
+    {
+      "device_pubkey_hex": "08011220f04f8dbe242aeba2cd8825c955dff10f4ad531294269c165dec0557e503cf18e",
+      "seed_hex": "1111111111111111111111111111111111111111111111111111111111111111"
+    },
+    {
+      "device_pubkey_hex": "08011220e7168997d3e5453ffa7c10fdefb9f864dcd555acdfca0180a16c34c792060514",
+      "seed_hex": "2222222222222222222222222222222222222222222222222222222222222222"
+    }
+  ],
+  "root_attestation_sig": "786da17a6e67d9577b10ae5e1fe02fb3cd18646b52d8dbc0068293faf7bf393f533710bb0c85993f2924cddf4c6d8a9544c3c9820f39803ae2bbfd290bde6e01",
+  "user_pubkey_hex": "08011220677b1a140b0016c4995d7f48fcad878ed1296af36296989ffc94dc79181dc665",
+  "users": [
+    {
+      "phrase": "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art",
+      "user_pubkey_hex": "0801122054310097bcf2a86e39b4e1c2f448a58a088c9c65c7d40dfcceb83c98cba98331"
+    },
+    {
+      "phrase": "legal winner thank year wave sausage worth useful legal winner thank year wave sausage worth useful legal winner thank year wave sausage worth title",
+      "user_pubkey_hex": "08011220677b1a140b0016c4995d7f48fcad878ed1296af36296989ffc94dc79181dc665"
+    },
+    {
+      "phrase": "cricket useful coyote mother demand lecture become theme laptop grab unveil monster fiber edit web point humble mistake sense blush remind together stomach vapor",
+      "user_pubkey_hex": "08011220f821ec93d3cd357b8d2ff2dc1f2fe54d0ea072bb9ee0838fd1f7cda17e940601"
+    }
+  ]
+}

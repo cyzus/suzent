@@ -19,6 +19,35 @@ const siteRule = (destination: 'session' | 'global') => [
 ];
 
 describe('browser code approval', () => {
+  it('shows only the first pending request and advances when it is resolved', () => {
+    const request = (id: string): AGUIPart => ({
+      type: 'tool',
+      toolCallId: id,
+      approvalId: id,
+      toolName: 'run_command',
+      state: 'approval-requested',
+      args: JSON.stringify({ description: id }),
+      permission: { behavior: 'ask', reason: id, reasonCode: 'test', risk: 'medium', actions: [] },
+    });
+    const render = (parts: AGUIPart[]) =>
+      renderToStaticMarkup(
+        <I18nProvider>
+          <PermissionApprovalDock parts={parts} onDecision={() => undefined} />
+        </I18nProvider>
+      );
+    const first = request('first-request');
+    const second = request('second-request');
+    const initial = render([first, second]);
+    expect(initial).toContain('first-request');
+    expect(initial).not.toContain('second-request');
+    expect(
+      render([
+        { type: 'tool', toolCallId: 'first-request', state: 'running', toolName: 'run_command' },
+        second,
+      ])
+    ).toContain('second-request');
+  });
+
   it('shows the code, its site and a choice per site', () => {
     const part = {
       type: 'tool',

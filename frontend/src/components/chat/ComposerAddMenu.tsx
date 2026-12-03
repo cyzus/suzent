@@ -314,7 +314,10 @@ export const ComposerAddMenu: React.FC<ComposerAddMenuProps> = ({
   );
 
   return (
-    <div ref={containerRef} className="relative shrink-0 flex items-center gap-1 min-w-0">
+    <div
+      ref={containerRef}
+      className="chat-composer-add relative shrink min-w-0 flex items-center gap-1"
+    >
       <button
         type="button"
         onClick={() => (menuOpen ? closeMenu() : setMenuOpen(true))}
@@ -343,10 +346,10 @@ export const ComposerAddMenu: React.FC<ComposerAddMenuProps> = ({
           disabled={disabled}
           aria-haspopup="menu"
           title={activePaths.join('\n')}
-          className="h-7 min-w-0 max-w-[10rem] flex items-center gap-1 px-1.5 text-xs font-medium text-neutral-600 dark:text-neutral-300 hover:bg-neutral-200 hover:text-brutal-black dark:hover:bg-zinc-700 dark:hover:text-white transition-colors disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-brutal-blue"
+          className="chat-composer-folder h-7 min-w-0 max-w-[10rem] flex items-center gap-1 px-1.5 text-xs font-medium text-neutral-600 dark:text-neutral-300 hover:bg-neutral-200 hover:text-brutal-black dark:hover:bg-zinc-700 dark:hover:text-white transition-colors disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-brutal-blue"
         >
           <FolderIcon className="w-3.5 h-3.5 shrink-0" />
-          <span className="truncate">{folderSummary}</span>
+          <span className="chat-composer-folder-label truncate">{folderSummary}</span>
         </button>
       )}
 

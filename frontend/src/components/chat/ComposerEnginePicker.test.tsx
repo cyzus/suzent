@@ -47,7 +47,7 @@ const acpFastOpt: AcpSessionConfigOption = {
 };
 
 describe('ComposerEnginePicker', () => {
-  it('renders a clean model trigger when thinking is auto and adds a compact chip only when non-default', () => {
+  it('renders progressive monochrome thinking icons across effort states without bare status text', () => {
     const autoHtml = renderToStaticMarkup(
       <ComposerEnginePicker
         isAcpRuntime={false}
@@ -69,10 +69,38 @@ describe('ComposerEnginePicker', () => {
       />
     );
     expect(autoHtml).toContain('gemini-4-neon');
-    expect(autoHtml).not.toContain('chatInput.thinkingValues.high');
     expect(autoHtml).toContain('data-thinking-effort="auto"');
+    expect(autoHtml).toContain('data-thinking-icon="auto"');
+    expect(autoHtml).toContain('max-w-full min-w-0 overflow-hidden');
 
-    const highHtml = renderToStaticMarkup(
+    const offHtml = renderToStaticMarkup(
+      <ComposerEnginePicker
+        isAcpRuntime={false}
+        currentModel="gemini/gemini-4-argon"
+        models={['gemini/gemini-4-argon']}
+        starredModels={[]}
+        acpAgents={baseAcpAgents}
+        canChooseRuntime={true}
+        isExistingChat={false}
+        thinkingEffort="off"
+        onThinkingChange={() => {}}
+        modelThinkingSupport={{ 'gemini/gemini-4-argon': 'effort' }}
+        acpModelOption={null}
+        acpEffortOption={null}
+        acpSecondaryOptions={[]}
+        onAcpConfigOptionChange={() => {}}
+        onSelectModel={() => {}}
+        onSelectAcpAgent={() => {}}
+      />
+    );
+    expect(offHtml).toContain('gemini-4-argon');
+    expect(offHtml).toContain('data-thinking-effort="off"');
+    expect(offHtml).toContain('data-thinking-icon="off"');
+    expect(offHtml).toContain(
+      '<span class="sr-only">chatInput.thinkingTitle: chatInput.thinkingValues.off</span>'
+    );
+
+    const xhighHtml = renderToStaticMarkup(
       <ComposerEnginePicker
         isAcpRuntime={false}
         currentModel="anthropic/claude-opus-4-7"
@@ -81,7 +109,7 @@ describe('ComposerEnginePicker', () => {
         acpAgents={baseAcpAgents}
         canChooseRuntime={true}
         isExistingChat={false}
-        thinkingEffort="high"
+        thinkingEffort="xhigh"
         onThinkingChange={() => {}}
         modelThinkingSupport={{ 'anthropic/claude-opus-4-7': 'effort' }}
         acpModelOption={null}
@@ -92,12 +120,13 @@ describe('ComposerEnginePicker', () => {
         onSelectAcpAgent={() => {}}
       />
     );
-    expect(highHtml).toContain('claude-opus-4-7');
-    expect(highHtml).toContain('chatInput.thinkingValues.high');
-    expect(highHtml).toContain('data-thinking-effort="high"');
+    expect(xhighHtml).toContain('claude-opus-4-7');
+    expect(xhighHtml).toContain('data-thinking-effort="xhigh"');
+    expect(xhighHtml).toContain('data-thinking-icon="xhigh"');
+    expect(xhighHtml).toContain('thinking-xhigh-spark');
   });
 
-  it('hides thinking badge for models without thinking support and simplifies toggle models', () => {
+  it('hides thinking icon for models without thinking support and maps toggle models to icon variants', () => {
     const noneHtml = renderToStaticMarkup(
       <ComposerEnginePicker
         isAcpRuntime={false}
@@ -120,7 +149,28 @@ describe('ComposerEnginePicker', () => {
     );
     expect(noneHtml).toContain('gpt-4o');
     expect(noneHtml).toContain('data-thinking-support="none"');
-    expect(noneHtml).not.toContain('chatInput.thinkingValues.high');
+    expect(noneHtml).not.toContain('data-thinking-icon=');
+
+    const unselectedHtml = renderToStaticMarkup(
+      <ComposerEnginePicker
+        isAcpRuntime={false}
+        currentModel=""
+        models={['gemini/gemini-4-neon']}
+        starredModels={[]}
+        acpAgents={baseAcpAgents}
+        canChooseRuntime={true}
+        isExistingChat={false}
+        thinkingEffort="auto"
+        onThinkingChange={() => {}}
+        acpModelOption={null}
+        acpEffortOption={null}
+        acpSecondaryOptions={[]}
+        onAcpConfigOptionChange={() => {}}
+        onSelectModel={() => {}}
+        onSelectAcpAgent={() => {}}
+      />
+    );
+    expect(unselectedHtml).not.toContain('data-thinking-icon=');
 
     const toggleHtml = renderToStaticMarkup(
       <ComposerEnginePicker
@@ -143,8 +193,11 @@ describe('ComposerEnginePicker', () => {
       />
     );
     expect(toggleHtml).toContain('qwen3-32b');
-    expect(toggleHtml).toContain('chatInput.thinkingToggleOn');
     expect(toggleHtml).toContain('data-thinking-effort="medium"');
+    expect(toggleHtml).toContain('data-thinking-icon="on"');
+    expect(toggleHtml).toContain(
+      '<span class="sr-only">chatInput.thinkingTitle: chatInput.thinkingToggleOn</span>'
+    );
   });
 
   it('shows ACP active model and non-default effort/secondary chips, keeping trigger interactive when ACP options exist', () => {

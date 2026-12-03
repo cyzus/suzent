@@ -45,6 +45,10 @@ class Handler(BaseHTTPRequestHandler):
         ):
             self._send(200, {"ok": True})
             threading.Thread(target=server.shutdown).start()
+        elif self.path == "/fake/restart":
+            # What the real backend does after the agent restarts it.
+            self._send(200, {"ok": True})
+            threading.Thread(target=lambda: (time.sleep(0.1), os._exit(75))).start()
         else:
             self._send(403, {})
 

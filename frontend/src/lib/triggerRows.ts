@@ -2,7 +2,7 @@ import type { Message } from '../types/api';
 import { focalRequestText } from './focalAgent';
 import { isQuietReply } from './quietReply';
 
-export type TriggerKind = 'agent' | 'scheduled' | 'goal' | 'other';
+export type TriggerKind = 'agent' | 'scheduled' | 'goal' | 'restart' | 'other';
 
 export type TriggerState = 'replied' | 'quiet' | 'pending';
 
@@ -39,6 +39,7 @@ const INBOX_MARKER = /<!--\s*suzent-agent-inbox:[\s\S]*?-->/gi;
 const AGENT_HEADER = /^\[Agent message from (.+) \(([^)\n]+)\)\]\s*/;
 const SCHEDULED_HEADER = /^\*\*Scheduled Task:\s*(.+?)\*\*\s*/;
 const GOAL_HEADER = /^\[Goal mode\]\s*/;
+const RESTART_HEADER = /^\[Suzent restarted\]\s*/;
 
 export function parseTrigger(content: string | undefined | null): ParsedTrigger {
   const raw = (content ?? '').replace(INBOX_MARKER, '').trim();
@@ -63,6 +64,15 @@ export function parseTrigger(content: string | undefined | null): ParsedTrigger 
       source,
       body: raw.slice(scheduled[0].length).trim(),
       key: `scheduled:${source}`,
+    };
+  }
+
+  if (RESTART_HEADER.test(raw)) {
+    return {
+      kind: 'restart',
+      source: '',
+      body: raw.replace(RESTART_HEADER, '').trim(),
+      key: 'restart',
     };
   }
 

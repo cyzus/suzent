@@ -1831,14 +1831,38 @@ def _web_foreground(port: int, host: str, debug: bool, open_browser: bool) -> No
         cmd.append("--debug")
 
     typer.echo(f"Serving Suzent at http://{host}:{port}/")
-    proc = subprocess.Popen(cmd, cwd=get_project_root(), env=env)
     if open_browser:
         _open_in_background(port)
-    try:
-        proc.wait()
-    except KeyboardInterrupt:
-        typer.echo("Stopping...")
-        _terminate_process_gracefully(proc)
+    _run_backend_supervised(
+        cmd, env, cwd=get_project_root(), stop_message="Stopping..."
+    )
+
+
+def _run_backend_supervised(
+    cmd: list[str],
+    env: dict[str, str],
+    cwd: Path | None = None,
+    stop_message: str = "\n🛑 Stopping server...",
+) -> int:
+    """Run the backend in the foreground, starting it again when it asks to restart.
+
+    The backend exits with RESTART_EXIT_CODE after the agent restarts it, for
+    instance to load code it just changed. Returns the final exit code.
+    """
+    from suzent.core.run_resume import RESTART_EXIT_CODE, SUPERVISED_ENV
+
+    env = {**env, SUPERVISED_ENV: "1"}
+    while True:
+        process = subprocess.Popen(cmd, cwd=cwd, env=env)
+        try:
+            code = process.wait()
+        except KeyboardInterrupt:
+            typer.echo(stop_message)
+            _terminate_process_gracefully(process)
+            return 130
+        if code != RESTART_EXIT_CODE:
+            return code
+        typer.echo("🔄 Restarting Suzent Server...")
 
 
 def _terminate_process_gracefully(process: subprocess.Popen, timeout: float = 5.0):
@@ -2076,20 +2100,15 @@ def register_commands(app: typer.Typer):
             # NOTE: Do NOT use CREATE_NEW_PROCESS_GROUP on Windows here.
             # It can prevent Ctrl+C from propagating naturally from the console,
             # leaving the backend process alive after the CLI is interrupted.
-            process = subprocess.Popen(cmd, env=env)
-            return_code = process.wait()
-
+            return_code = _run_backend_supervised(cmd, env)
+            if return_code == 130:
+                typer.echo("🛑 Server stopped.")
             # 130 = terminated via SIGINT/Ctrl+C on many platforms.
-            if return_code not in (0, 130):
+            elif return_code != 0:
                 typer.echo(f"❌ Server failed with exit code {return_code}")
                 raise typer.Exit(code=1)
-        except KeyboardInterrupt:
-            typer.echo("\n🛑 Stopping server...")
-            try:
-                _terminate_process_gracefully(process)
-            except Exception:
-                pass
-            typer.echo("🛑 Server stopped.")
+        except typer.Exit:
+            raise
         except Exception as e:
             typer.echo(f"❌ Server failed: {e}")
             raise typer.Exit(code=1)

@@ -4,6 +4,7 @@ import { ChatBubbleBottomCenterTextIcon } from '@heroicons/react/24/outline';
 import { useI18n } from '../../i18n';
 import { requestComposerInsert } from '../../lib/composerInsert';
 import { isImeComposing } from '../../lib/ime';
+import { quoteTextFromRange } from '../../lib/quoteSelection';
 
 interface QuoteAnchor {
   /** Horizontal centre of the selection. */
@@ -21,13 +22,14 @@ const GAP = 8;
 function quotableSelection(container: HTMLElement | null): QuoteAnchor | null {
   const selection = window.getSelection();
   if (!container || !selection || selection.rangeCount === 0 || selection.isCollapsed) return null;
-  const text = selection.toString();
-  if (!text.trim()) return null;
+  if (!selection.toString().trim()) return null;
   const range = selection.getRangeAt(0);
   const common = range.commonAncestorContainer;
   if (!container.contains(common)) return null;
   const element = common instanceof Element ? common : common.parentElement;
   if (element?.closest('input, textarea, [contenteditable="true"]')) return null;
+  const text = quoteTextFromRange(range);
+  if (!text.trim()) return null;
   const box = range.getBoundingClientRect();
   return { x: box.left + box.width / 2, top: box.top, bottom: box.bottom, text };
 }

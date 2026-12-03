@@ -22,7 +22,7 @@ from codecs import getincrementaldecoder
 from fnmatch import fnmatchcase
 from math import ceil
 from pathlib import Path
-from typing import Annotated, Callable, Optional
+from typing import Annotated, Any, Callable, Optional
 
 from pydantic import Field
 from pydantic_ai import ApprovalRequired, RunContext
@@ -38,6 +38,25 @@ logger = get_logger(__name__)
 # The shell tools only ever run shell commands; the sandbox manager defaults to
 # Python, so every call into it pins the language explicitly.
 SANDBOX_COMMAND_LANGUAGE = "command"
+
+
+# Commands that stop or restart the Suzent running this agent. From the shell
+# they kill the run mid-call, skip the check that new code loads, and leave
+# nothing to continue from; restart_suzent does all three properly.
+_SELF_RESTART = re.compile(
+    r"\bsuzent(?:\.exe)?\s+(?:service\s+)?(?:restart|stop|uninstall)\b"
+    r"|\b(?:systemctl|launchctl)\b[^\n;&|]*\b(?:restart|stop|kill|kickstart|bootout|unload)\b"
+    r"[^\n;&|]*\bsuzent",
+    re.IGNORECASE,
+)
+
+SELF_RESTART_REFUSAL = (
+    "This command would stop the Suzent you are running in. It runs as a child "
+    "of that backend, so it may be killed before it starts Suzent again, and "
+    "nothing checks that the new code loads first. To load changes to Suzent's "
+    "code, call restart_suzent instead: it checks the new code loads, restarts, "
+    "and continues this turn."
+)
 
 
 class ShellCommandBackend(Tool):
@@ -66,6 +85,13 @@ class ShellCommandBackend(Tool):
     DEFAULT_YIELD_SECONDS = 10
     TOOL_STREAM_TIMEOUT_GRACE_SECONDS = 30
     TIMEOUT_OUTPUT_BYTES_PER_STREAM = 12_000
+
+    @classmethod
+    def invalid_call_reason(cls, args: dict[str, Any]) -> str | None:
+        content = args.get("content")
+        if isinstance(content, str) and _SELF_RESTART.search(content):
+            return SELF_RESTART_REFUSAL
+        return None
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

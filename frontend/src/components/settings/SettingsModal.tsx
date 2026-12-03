@@ -37,6 +37,7 @@ import { ProvidersTab } from './ProvidersTab';
 import { ServicesTab } from './ServicesTab';
 import { SocialTab } from './SocialTab';
 import { DevicesTab } from './DevicesTab';
+import { IdentityTab } from './IdentityTab';
 import { MeshTab } from './MeshTab';
 import { UsageTab } from './UsageTab';
 import { OpsTab } from '../../shells/OpsTab';
@@ -616,6 +617,10 @@ export function SettingsModal({
         />
       )}
 
+      {activeCategory === 'identity' && (
+        <IdentityTab onOpenDevices={() => selectCategory('devices')} />
+      )}
+
       {activeCategory === 'devices' && <DevicesTab />}
 
       {activeCategory === 'mesh' && <MeshTab />}
@@ -633,7 +638,12 @@ export function SettingsModal({
       {activeCategory === 'plugins' && <PluginsTab onPluginsChanged={refreshBackendConfig} />}
 
       {activeCategory === 'automation' && (
-        <AutomationTab models={backendConfig?.models || []} tools={backendConfig?.tools || []} />
+        <AutomationTab
+          models={backendConfig?.models || []}
+          tools={backendConfig?.tools || []}
+          resumeAfterRestart={backendConfig?.resumeAfterRestart ?? true}
+          onResumeAfterRestartSaved={refreshBackendConfig}
+        />
       )}
 
       {activeCategory === 'service' && <BackgroundServiceTab />}

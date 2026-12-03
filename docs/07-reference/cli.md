@@ -268,6 +268,19 @@ Pair other computers and phones, and let devices use each other. See
 | `suzent nodes disconnect <url>` | Stop one of those connections. | |
 | `suzent nodes host` | Offer this computer's speaker and camera to Suzent, until you press Ctrl+C. The camera needs the Camera plugin (`suzent plugin install camera`). | `--name` / `-n`, `--capabilities` / `-c`, `--url` |
 
+## Identity
+
+| Command | What it does |
+| --- | --- |
+| `suzent identity show` | Show this device's public key and fingerprint, whether it vouches for the relay key, and the identity and devices it belongs to. |
+| `suzent identity create --name <name>` | Create your identity on this device and print its 24-word recovery phrase. It is shown only this once; Suzent does not keep it. |
+| `suzent identity restore --name <name>` | Use an identity you already have by typing its 24-word recovery phrase, from another Suzent or from enoxian. |
+| `suzent identity rename <name>` | Change the display name your devices show for you. |
+| `suzent identity preset <device> full\|chat\|read` | Change what a device may do on your other devices. `<device>` is its fingerprint from `show`. |
+| `suzent identity revoke <device>` | Remove a device for good, along with any device that only it had linked. |
+
+Adding a second device arrives with pairing codes in a later release.
+
 ## Editors (ACP)
 
 | Command | What it does | Key options |
