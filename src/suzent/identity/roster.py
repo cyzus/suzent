@@ -127,7 +127,7 @@ def _check_members(body: RosterBody) -> None:
         seen.add(key)
 
 
-def _may_sign(authority: RosterBody, signer: str) -> bool:
+def may_sign(authority: RosterBody, signer: str) -> bool:
     if signer == authority.user_key:
         return True
     device = authority.device(signer)
@@ -159,7 +159,7 @@ def verify_roster(signed: SignedRoster, current: RosterBody | None) -> RosterBod
         if not set(current.revoked) <= set(body.revoked):
             raise RosterError("A revocation cannot be undone")
     _check_members(body)
-    if not _may_sign(current or body, signer):
+    if not may_sign(current or body, signer):
         raise RosterError("The signer may not change this roster")
     return body
 

@@ -5,7 +5,7 @@ from starlette.applications import Starlette
 from starlette.routing import Route
 
 from suzent.identity.device import DeviceIdentity
-from suzent.identity.roster import RosterError
+from suzent.identity.roster import RosterError, SignedRoster
 from suzent.identity.store import IdentityStore
 from suzent.identity.sync import RosterSync
 from suzent.routes import identity_routes
@@ -35,7 +35,7 @@ def test_a_newer_roster_is_adopted_and_the_same_one_is_ignored(pair) -> None:
     laptop, desktop = pair
     laptop.link(_key(), "Tablet")
     assert desktop.receive(laptop.roster()) == "adopted"
-    assert desktop.roster() == laptop.roster()
+    assert desktop.roster().body == laptop.roster().body
     assert desktop.receive(laptop.roster()) == "same"
 
 
@@ -49,7 +49,7 @@ def test_a_fork_keeps_both_sides(pair) -> None:
     assert _names(desktop) == {"Laptop", "Desktop", "Tablet", "Work PC"}
     # The merged roster is newer than both, so the laptop just adopts it.
     assert laptop.receive(desktop.roster()) == "adopted"
-    assert laptop.roster() == desktop.roster()
+    assert laptop.roster().body == desktop.roster().body
 
 
 def test_an_older_roster_changes_nothing(pair) -> None:
@@ -114,9 +114,47 @@ def test_other_users_and_removed_signers_are_refused(tmp_path, pair) -> None:
     desktop.link(_key(), "Sneaky")
     forked = desktop.roster()
     laptop.revoke(desktop.device.public_hex)
-    with pytest.raises(RosterError):
-        laptop.receive(forked)
+    before = laptop.roster()
+    assert laptop.receive(forked) == "kept"
     assert laptop.receive(stale) in ("same", "kept")
+    assert laptop.roster() == before
+
+
+def test_a_restricted_device_cannot_raise_its_own_preset(tmp_path, pair) -> None:
+    laptop, desktop = pair
+    phone = _store(tmp_path, "c.json")
+    phone.accept(laptop.link(phone.device.public_hex, "Phone", "chat", False))
+    desktop.receive(laptop.roster())
+    body = phone.roster().body
+    raised = body.next(
+        devices=[
+            d.model_copy(update={"preset": "full", "can_link": True})
+            if d.device_key == phone.device.public_hex
+            else d
+            for d in body.devices
+        ]
+    )
+    forged = SignedRoster(
+        body=raised,
+        signer_pubkey_hex=phone.device.public_hex,
+        sig=phone.device.sign(raised.signing_message()),
+    )
+    laptop.link(_key(), "Tablet")  # a fork, so a merge would be tried
+    assert laptop.receive(forged) == "kept"
+    assert laptop.roster().body.device(phone.device.public_hex).preset == "chat"
+
+
+def test_a_roster_from_a_device_we_have_not_met_still_spreads(tmp_path, pair) -> None:
+    laptop, desktop = pair
+    tablet = _store(tmp_path, "t.json")
+    tablet.accept(laptop.link(tablet.device.public_hex, "Tablet"))
+    tablet.set_profile(name="Suzy Chi")
+    # The desktop has never heard of the tablet, so it cannot trust its
+    # signature, but the laptop vouches for the roster once it adopts it.
+    assert desktop.receive(tablet.roster()) == "kept"
+    assert laptop.receive(tablet.roster()) == "adopted"
+    assert desktop.receive(laptop.roster()) == "adopted"
+    assert desktop.roster().body.profile.name == "Suzy Chi"
 
 
 def test_listeners_hear_about_changes(pair) -> None:
@@ -155,8 +193,20 @@ async def test_sync_swaps_rosters_both_ways(pair, monkeypatch) -> None:
     sync = RosterSync(laptop, _desktop, _serving(desktop, monkeypatch))
     assert await sync.sync_once() == 1
     # The desktop merged both sides and sent the result straight back.
-    assert laptop.roster() == desktop.roster()
+    assert laptop.roster().body == desktop.roster().body
     assert _names(laptop) == {"Laptop", "Desktop", "Tablet", "Work PC"}
+
+
+async def test_a_removed_device_learns_it_even_after_its_own_edits(
+    pair, monkeypatch
+) -> None:
+    laptop, desktop = pair
+    desktop.set_profile(name="Suzy Chi")  # now signed by the desktop
+    laptop.revoke(desktop.device.public_hex)
+    sync = RosterSync(desktop, _desktop, _serving(laptop, monkeypatch))
+    assert await sync.sync_once() == 1
+    assert desktop.roster() is None
+    assert desktop.removed() is not None
 
 
 async def test_sync_sends_nothing_to_a_device_outside_the_roster(

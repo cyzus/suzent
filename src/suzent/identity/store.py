@@ -27,6 +27,7 @@ from suzent.identity.roster import (
     RosterDevice,
     RosterError,
     SignedRoster,
+    may_sign,
     merge_bodies,
     same_content,
     verify_roster,
@@ -153,11 +154,21 @@ class IdentityStore:
             if theirs.user_key != ours.user_key:
                 raise RosterError("The roster belongs to a different user")
             signer = keys.decode_public_key_hex(signed.signer_pubkey_hex)
-            if signer in {keys.decode_public_key_hex(k) for k in ours.revoked}:
-                raise RosterError("The roster was signed by a removed device")
             if same_content(theirs, ours):
                 return "same"
-            result = self._take(signed, ours, theirs)
+            # Only a signer this device already trusts to change the roster
+            # counts: a restricted member could otherwise raise its own
+            # preset and have it merged and re-signed here. A removed device
+            # is answered with our roster, so it still learns of its removal.
+            if not may_sign(ours, signer):
+                return "kept"
+            me = self.device.public_hex
+            if me in {keys.decode_public_key_hex(k) for k in theirs.revoked}:
+                # A removal holds whatever else either side changed.
+                self._adopt(signed)
+                result: Received = "adopted"
+            else:
+                result = self._take(signed, ours, theirs)
             if result in ("same", "kept"):
                 return result
         self._changed()
@@ -174,7 +185,7 @@ class IdentityStore:
             except RosterError:
                 pass
             else:
-                self._adopt(signed)
+                self._adopt(self._vouch(signed, theirs))
                 return "adopted"
         me = ours.device(self.device.public_hex)
         if same_content(merged, ours) or me is None or not me.can_link:
@@ -188,6 +199,21 @@ class IdentityStore:
         verify_roster(resigned, ours)
         self._adopt(resigned)
         return "merged"
+
+    def _vouch(self, signed: SignedRoster, body: RosterBody) -> SignedRoster:
+        """The same roster signed by this device, when it may link.
+
+        A device that has not yet heard of the roster's signer would refuse
+        it; re-signed by a device it already trusts, the roster still spreads.
+        """
+        me = body.device(self.device.public_hex)
+        if me is None or not me.can_link or signed.signer_pubkey_hex == me.device_key:
+            return signed
+        return SignedRoster(
+            body=body,
+            signer_pubkey_hex=self.device.public_hex,
+            sig=self.device.sign(body.signing_message()),
+        )
 
     def _adopt(self, signed: SignedRoster) -> None:
         if signed.body.device(self.device.public_hex) is None:

@@ -229,8 +229,14 @@ listed in our own roster. `POST /identity/roster` takes a signed roster
 own roster, so one exchange updates both sides. The auth boundary exempts both
 routes, because the roster is signed and the challenge proves membership.
 
-`store.receive` checks the roster on its own, refuses another user's roster or
-one signed by a device we revoked, and then:
+`store.receive` checks the roster on its own and refuses another user's
+roster. It uses a roster only when the signer may change the roster according
+to our own copy (the user key or a device with `can_link`), so a restricted
+device cannot raise its own preset by signing a roster that says so. A
+roster that removes this device is adopted whatever else changed. When a
+device that may link adopts a roster signed by someone else, it signs the
+same body again itself, so devices that have not yet heard of the original
+signer still accept it. Otherwise:
 
 - `same`: the content matches ours.
 - `adopted`: theirs already includes everything we have and passes the usual
@@ -240,8 +246,10 @@ one signed by a device we revoked, and then:
   whose chain now passes through a revoked key, keeps the later-issued entry
   where both list a device (and the later profile), and gets version
   max + 1. This device signs it if it may link.
-- `kept`: ours already includes theirs, or this device may not link and so
-  waits for a device that can.
+- `kept`: ours already includes theirs, the signer is not one we trust, or
+  this device may not link and so waits for a device that can. The route
+  still answers with our roster, which is how a removed device learns it was
+  removed.
 
 When a received roster no longer lists this device, `identity.json` moves to
 `identity.removed.json` and `GET /identity` reports `"removed": true`. The
