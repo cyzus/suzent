@@ -19,7 +19,7 @@ import time
 import traceback
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import Any, Literal, Protocol
 
 import httpx
 
@@ -27,6 +27,7 @@ from suzent.identity import keys
 from suzent.identity.chain import verify_chain
 from suzent.identity.device import default_device_name
 from suzent.identity.mailbox import MailboxStore, Slot, get_mailbox_store
+from suzent.identity.nearby import JoinAnnouncer, Joiner
 from suzent.identity.pairing import (
     SESSION_TIMEOUT_SECS,
     VERSION,
@@ -36,6 +37,8 @@ from suzent.identity.pairing import (
     Offer,
     PairingError,
     Session,
+    check_commitment,
+    commitment,
 )
 from suzent.identity.roster import Preset, SignedRoster
 from suzent.identity.store import IdentityStore, get_identity_store
@@ -46,6 +49,16 @@ logger = get_logger(__name__)
 POLL_INTERVAL = 0.7
 RELAY_TIMEOUT = 10
 MAX_REPLY = 256 * 1024
+# Waiting to be picked from the nearby list can take a while.
+NEARBY_TIMEOUT_SECS = 600
+
+
+class Announcer(Protocol):
+    def start(self) -> None: ...
+
+    def stop(self) -> None: ...
+
+
 type Status = Literal["waiting", "confirm", "sending", "done", "failed", "cancelled"]
 
 
@@ -140,6 +153,7 @@ class AddDevice(_Run):
         mailbox: MailboxStore,
         relay: tuple[str, str | None] | None = None,
         client: httpx.AsyncClient | None = None,
+        nearby: Joiner | None = None,
     ) -> None:
         super().__init__()
         signed = store.roster()
@@ -150,7 +164,9 @@ class AddDevice(_Run):
             raise PairingError("This device may not add devices")
         self._store = store
         self._mailbox = mailbox
-        self.code = Code.generate()
+        # A nearby computer brought its own code and committed to its key.
+        self.nearby = nearby
+        self.code = Code.from_hex(nearby.code) if nearby else Code.generate()
         self._session = Session(self.code)
         self._agreed: Agreed | None = None
         self.offer: Offer | None = None
@@ -198,6 +214,8 @@ class AddDevice(_Run):
     async def _run(self) -> None:
         sealed, via = await self._offer()
         offer = self.code.open_offer(sealed)
+        if self.nearby:
+            check_commitment(offer, self.nearby.commit)
         agreed = self._session.agree(
             bytes.fromhex(offer.ephemeral_pubkey), is_source=True
         )
@@ -260,7 +278,10 @@ class AddDevice(_Run):
             "status": self.status,
             "expires_at": self.expires_at,
             "error": self.error,
-            "code": self.code.display() if self.status == "waiting" else None,
+            "code": self.code.display()
+            if self.status == "waiting" and not self.nearby
+            else None,
+            "nearby": self.nearby.name if self.nearby else None,
             "relay": self._relay.base.removesuffix("/pair")
             if self._relay and self.relay_status == "ready"
             else None,
@@ -282,21 +303,29 @@ class JoinIdentity(_Run):
     def __init__(
         self,
         store: IdentityStore,
-        code: Code,
+        code: Code | None,
         bases: Callable[[], Awaitable[Iterable[str]]],
         client: httpx.AsyncClient | None = None,
         label: str | None = None,
+        announcer: Callable[[str, Code, str], Announcer] = JoinAnnouncer,
     ) -> None:
+        """With ``code`` None, wait to be picked from the nearby list instead."""
         super().__init__()
         if store.roster() is not None:
             raise PairingError("This device already belongs to an identity")
         self._store = store
-        self.code = code
-        self._session = Session(code)
+        self.nearby = code is None
+        self.code = code or Code.generate()
+        self._session = Session(self.code)
         self._bases = bases
         # No ambient credentials: a pairing server never sees a token.
         self._client = client or httpx.AsyncClient(timeout=5, trust_env=False)
         self._label = (label or default_device_name())[:100]
+        self.commit = commitment(self._session.public)
+        self._announcer: Announcer | None = None
+        if self.nearby:
+            self.expires_at = time.time() + NEARBY_TIMEOUT_SECS
+            self._announcer = announcer(self._label, self.code, self.commit)
         self._agreed: Agreed | None = None
         self._confirmed = asyncio.Event()
         self._accepted = False
@@ -341,6 +370,15 @@ class JoinIdentity(_Run):
             await asyncio.sleep(POLL_INTERVAL)
 
     async def _run(self) -> None:
+        if self._announcer is None:
+            return await self._pair()
+        await asyncio.to_thread(self._announcer.start)
+        try:
+            await self._pair()
+        finally:
+            await asyncio.to_thread(self._announcer.stop)
+
+    async def _pair(self) -> None:
         base, hello = await self._find()
         self.found = base
         self._agreed = self._session.agree(hello, is_source=False)
@@ -361,6 +399,10 @@ class JoinIdentity(_Run):
             if self._confirmed.is_set() and not self._accepted:
                 raise PairingError("Cancelled on this device")
             await asyncio.sleep(POLL_INTERVAL)
+        if self.nearby:
+            # Anyone on the network could have picked this computer, so the
+            # user confirms the number here too before it joins.
+            await self._confirmed.wait()
         if self._confirmed.is_set() and not self._accepted:
             raise PairingError("Cancelled on this device")
         payload = self._agreed.open_payload(sealed)
@@ -397,6 +439,8 @@ class JoinIdentity(_Run):
             if self._agreed and self.status in ("confirm", "sending")
             else None,
             "device_label": self._label,
+            "nearby": self.nearby,
+            "confirmed": self._confirmed.is_set(),
         }
 
 
@@ -406,11 +450,29 @@ class LinkManager:
     def __init__(self) -> None:
         self.adding: AddDevice | None = None
         self.joining: JoinIdentity | None = None
+        # The computers the last nearby listing showed, by id, so the UI picks
+        # one without ever handling its code.
+        self._seen: dict[str, Joiner] = {}
 
-    def start_add(self, relay: tuple[str, str | None] | None = None) -> AddDevice:
+    def seen_nearby(self, joiners: Iterable[Joiner]) -> list[Joiner]:
+        self._seen = {j.id: j for j in joiners}
+        return list(self._seen.values())
+
+    def start_add(
+        self,
+        relay: tuple[str, str | None] | None = None,
+        nearby_id: str | None = None,
+    ) -> AddDevice:
+        nearby = None
+        if nearby_id is not None:
+            if (nearby := self._seen.get(nearby_id)) is None:
+                raise PairingError("That computer is no longer waiting nearby")
+            relay = None
         if self.adding:
             self.adding.cancel()
-        self.adding = AddDevice(get_identity_store(), get_mailbox_store(), relay)
+        self.adding = AddDevice(
+            get_identity_store(), get_mailbox_store(), relay, nearby=nearby
+        )
         return self.adding
 
     def start_join(
@@ -419,7 +481,8 @@ class LinkManager:
         bases: Callable[[], Awaitable[Iterable[str]]],
         label: str | None = None,
     ) -> JoinIdentity:
-        code = Code.parse(words)
+        """Join with the four words, or with none wait to be picked nearby."""
+        code = Code.parse(words) if words.strip() else None
         if self.joining:
             self.joining.cancel()
         self.joining = JoinIdentity(get_identity_store(), code, bases, label=label)

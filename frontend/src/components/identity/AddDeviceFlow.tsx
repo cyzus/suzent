@@ -1,13 +1,15 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { PlusIcon } from '@heroicons/react/24/outline';
+import { ComputerDesktopIcon, PlusIcon } from '@heroicons/react/24/outline';
 
 import { useI18n } from '../../i18n';
 import {
   decideAddDevice,
   fetchAddDevice,
+  fetchNearbyComputers,
   startAddDevice,
   type AddDeviceState,
   type IdentityPreset,
+  type NearbyComputer,
 } from '../../lib/api';
 import { verifyUser } from '../../lib/desktop';
 import { BrutalButton } from '../BrutalButton';
@@ -16,6 +18,8 @@ import { confirmSensitive, notifyIdentityChanged } from './identityEvents';
 
 const PRESETS: IdentityPreset[] = ['full', 'chat', 'read'];
 const POLL_MS = 1000;
+// Each listing listens on the network for about 1.5 seconds.
+const NEARBY_POLL_MS = 2500;
 const ACTIVE = new Set(['waiting', 'confirm', 'sending']);
 
 function useSecondsLeft(expiresAt?: number): number {
@@ -35,8 +39,31 @@ export function AddDeviceFlow(): React.ReactElement {
   const [preset, setPreset] = useState<IdentityPreset>('full');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [nearby, setNearby] = useState<NearbyComputer[]>([]);
   const secondsLeft = useSecondsLeft(state?.expires_at);
   const status = state?.status ?? null;
+  const listing = status === 'waiting' && !state?.nearby;
+
+  useEffect(() => {
+    if (!listing) return;
+    let stopped = false;
+    let timer = 0;
+    const poll = (): void => {
+      fetchNearbyComputers()
+        .then((found) => {
+          if (!stopped) setNearby(found);
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          if (!stopped) timer = window.setTimeout(poll, NEARBY_POLL_MS);
+        });
+    };
+    poll();
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+    };
+  }, [listing]);
 
   useEffect(() => {
     if (!status || !ACTIVE.has(status)) return;
@@ -87,9 +114,39 @@ export function AddDeviceFlow(): React.ReactElement {
 
   return (
     <div className="mt-3 space-y-3 border-2 border-brutal-black bg-[#FFFDF8] p-4 dark:border-zinc-500 dark:bg-zinc-800">
+      {status === 'waiting' && state?.nearby && (
+        <p className="text-sm">{t('identity.addDeviceNearbyConnecting', { name: state.nearby })}</p>
+      )}
+
+      {listing && (
+        <div className="space-y-2">
+          <p className="text-xs font-bold uppercase">{t('identity.addDeviceNearbyTitle')}</p>
+          {nearby.length === 0 ? (
+            <p className="text-xs text-neutral-600 dark:text-neutral-300">
+              {t('identity.addDeviceNearbyEmpty')}
+            </p>
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              {nearby.map((computer) => (
+                <BrutalButton
+                  key={computer.id}
+                  size="sm"
+                  surface="flat"
+                  disabled={busy}
+                  onClick={() => void run(() => startAddDevice(computer.id))}
+                >
+                  <ComputerDesktopIcon className="mr-1 inline h-4 w-4 stroke-2" />
+                  {computer.name}
+                </BrutalButton>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {status === 'waiting' && state?.code && (
         <>
-          <p className="text-sm">{t('identity.addDeviceIntro')}</p>
+          <p className="text-sm">{t('identity.addDeviceOrWords')}</p>
           <div
             className="select-all font-mono text-2xl font-black tracking-wide"
             data-testid="pairing-code"

@@ -249,6 +249,7 @@ from suzent.routes.identity_routes import (
     identity_join_confirm,
     identity_join_state,
     identity_leave,
+    identity_nearby,
     identity_removed_dismiss,
     identity_rename,
     identity_revoke_device,
@@ -1604,6 +1605,7 @@ app = Starlette(
         ),
         Route("/identity/link/add", identity_add_device, methods=["POST"]),
         Route("/identity/link/add", identity_add_device_state, methods=["GET"]),
+        Route("/identity/link/nearby", identity_nearby, methods=["GET"]),
         Route(
             "/identity/link/add/decide", identity_add_device_decide, methods=["POST"]
         ),

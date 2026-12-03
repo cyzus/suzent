@@ -18,6 +18,7 @@ from suzent.config import CONFIG
 from suzent.identity import keys
 from suzent.identity.device import default_device_name
 from suzent.identity.link import get_link_manager
+from suzent.identity.nearby import browse_joiners
 from suzent.identity.pairing import PairingError
 from suzent.identity.roster import RosterBody, RosterError, SignedRoster
 from suzent.identity.store import get_identity_store
@@ -231,7 +232,14 @@ async def identity_add_device(request: Request) -> JSONResponse:
     if denied := _local_only(request):
         return denied
     try:
-        run = get_link_manager().start_add(_relay_pairing(request))
+        data = await request.json()
+    except ValueError:
+        data = {}
+    nearby = data.get("nearby") if isinstance(data, dict) else None
+    try:
+        run = get_link_manager().start_add(
+            _relay_pairing(request), str(nearby) if nearby else None
+        )
     except (PairingError, RosterError) as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
     return JSONResponse(_add_state(request, run))
@@ -250,6 +258,14 @@ def _add_state(request: Request, run) -> dict:
         f"{a['host']}:{port}" for a in _pairing_addresses(port) if a.get("host")
     ]
     return state
+
+
+async def identity_nearby(request: Request) -> JSONResponse:
+    """Computers on this network waiting to join, for the user to pick."""
+    if denied := _local_only(request):
+        return denied
+    joiners = get_link_manager().seen_nearby(await browse_joiners())
+    return JSONResponse({"nearby": [{"id": j.id, "name": j.name} for j in joiners]})
 
 
 async def identity_add_device_state(request: Request) -> JSONResponse:

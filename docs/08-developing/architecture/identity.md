@@ -207,15 +207,43 @@ a relay URL. The relay only sees the mailbox id and sealed bytes, and a relay
 that answers in the new device's place shows a different number. If the relay
 refuses or is too old, pairing nearby still works and the panel says why.
 
+### Nearby pairing
+
+On the same LAN the user picks the new computer by name instead of typing the
+code (`suzent.identity.nearby`). Opening "Join from another device" starts a
+`JoinIdentity` with no code: it draws one, makes its X25519 key, and announces
+`_suzent-join._tcp` over mDNS with TXT `v=1`, `name`, `code` (16 hex digits)
+and `commit` = SHA-256 of `"suzent-nearby-v1/commit"` followed by its X25519
+public key. It then looks for the mailbox as usual and waits up to ten
+minutes. Add device lists these announcements (`GET /identity/link/nearby`,
+which keeps them server-side by id) and `POST /identity/link/add` with
+`{nearby: id}` runs the usual pairing with that code.
+
+The code is public here, so two things replace its secrecy:
+
+- The source refuses an offer whose X25519 key does not match the announced
+  commitment. The joining computer commits before it sees the source's key,
+  and the source's key is fixed before it sees the joining computer's, so a
+  man in the middle cannot try keys until both numbers match; it gets one
+  chance in a million.
+- Anyone on the network could pick a computer that is waiting, so the joining
+  computer also asks the user to confirm the number before it adopts the
+  roster. With the four words only the source asks, since only someone who
+  saw the code can start a pairing.
+
+mDNS stays on one link, so computers that only share a Tailscale network, or
+reach each other through the relay, use the four words.
+
 `suzent.identity.link` runs each side as a background task the UI polls
 (`AddDevice`, `JoinIdentity`, one of each at a time in `LinkManager`). The
 desktop app drives them through local-only routes:
 
 | Route | Side | Purpose |
 |---|---|---|
-| `POST/GET /identity/link/add` | source | Start, or read the code, number and status |
+| `POST/GET /identity/link/add` | source | Start (optionally `{nearby: id}`), or read the code, number and status |
+| `GET /identity/link/nearby` | source | Computers on the LAN waiting to join |
 | `POST /identity/link/add/decide` | source | `{approve, name, preset}` |
-| `POST/GET /identity/link/join` | target | Start with `{words, device_name, address?}`, or read status |
+| `POST/GET /identity/link/join` | target | Start with `{words, device_name, address?}` (no words: wait nearby), or read status |
 | `POST /identity/link/join/confirm` | target | `{accepted: false}` cancels when the numbers differ |
 | `POST /identity/link/join/cancel` | target | Stop looking |
 
