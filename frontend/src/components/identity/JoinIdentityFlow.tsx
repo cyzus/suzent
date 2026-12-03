@@ -148,7 +148,7 @@ export function JoinIdentityFlow({
           <input
             value={address}
             onChange={(event) => setAddress(event.target.value)}
-            placeholder="192.168.1.20:25314"
+            placeholder="192.168.1.20:25314 / https://relay.example.com"
             className={`${inputClass} font-mono`}
             autoComplete="off"
             spellCheck={false}

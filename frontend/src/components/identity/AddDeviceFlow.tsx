@@ -99,13 +99,24 @@ export function AddDeviceFlow(): React.ReactElement {
           <p className="text-xs text-neutral-600 dark:text-neutral-300">
             {t('identity.addDeviceExpires', { seconds: secondsLeft })}
           </p>
-          {state.reachable ? (
-            state.addresses.length > 0 && (
-              <p className="text-xs text-neutral-600 dark:text-neutral-300">
-                {t('identity.addDeviceAddresses', { addresses: state.addresses.join(' / ') })}
-              </p>
-            )
-          ) : (
+          {state.reachable && state.addresses.length > 0 && (
+            <p className="text-xs text-neutral-600 dark:text-neutral-300">
+              {t('identity.addDeviceAddresses', { addresses: state.addresses.join(' / ') })}
+            </p>
+          )}
+          {state.relay && (
+            <p className="text-xs text-neutral-600 dark:text-neutral-300">
+              {t('identity.addDeviceRelay', { relay: state.relay })}
+            </p>
+          )}
+          {state.relay_status === 'failed' && state.relay_error && (
+            <p className="text-xs text-neutral-600 dark:text-neutral-300">
+              {t('identity.addDeviceRelayFailed', {
+                error: t(`identity.relayError_${state.relay_error}`),
+              })}
+            </p>
+          )}
+          {!state.reachable && !state.relay && state.relay_status !== 'opening' && (
             <p className="text-xs font-bold text-brutal-red">
               {t('identity.addDeviceUnreachable')}
             </p>
