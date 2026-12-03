@@ -84,6 +84,11 @@ _HTTP_EXEMPT_PATHS = {
     # page must be fetchable without one. It is static markup carrying no
     # secrets; the /ws/node handshake it then performs still requires approval.
     "/node",
+    # Swapping the device roster between the user's own devices. A roster is
+    # taken only if it is validly signed for this user, and the device key is
+    # public; see suzent.identity.sync.
+    "/identity/device",
+    "/identity/roster",
 }
 
 
