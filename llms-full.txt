@@ -781,9 +781,10 @@ the same steps every time.
 
 ## Back it up
 
-Turn on [GitHub Sync](https://suzent.com/docs/features/github-sync) in **Settings → Data & Sync**
-to keep your settings, skills, and memory in a private repository you own. It
-also moves them to a new computer. API keys are never synced.
+Sync your memory vault with a private repository you own, under
+**Settings → Memory System**. Your settings and skills travel inside it, and
+your API keys go straight from one of your computers to another. See
+[Sync between computers](https://suzent.com/docs/features/github-sync).
 
 ## Look and language
 
@@ -1655,7 +1656,7 @@ Two limits to know:
 
 ---
 
-# GitHub Sync
+# Sync between computers
 
 Source: https://suzent.com/docs/features/github-sync
 
@@ -1663,81 +1664,63 @@ Source: https://suzent.com/docs/features/github-sync
 
 
 **Sovereign continuity.** Portability is what lets an agent outlive the
-computer it started on. GitHub Sync moves the parts that make up your agent,
-while your API keys stay on each device, so moving to a new computer never
-means shipping your keys. See
+computer it started on. Your agent travels with its memory vault, and its API
+keys travel only between your own computers, never through a third party. See
 [what makes an agent sovereign](https://suzent.com/sovereign).
 
-GitHub Sync keeps a copy of your agent in a private GitHub repository that you
-own. Set it up on a second computer and the same agent, with the same memory
-and skills, is there too.
+## What goes where
 
-## What syncs
+| What | How it reaches your other computers |
+| --- | --- |
+| Memory | The memory vault, through a Git repository or a synced folder |
+| Your own skills | Inside the vault, in its `sovereign-brain/skills/` folder |
+| Settings: chosen model, model roles, tools, thinking, memory settings, providers you added | Inside the vault, in its `sovereign-brain/config/` folder |
+| API keys | Sent directly from one of your computers to another, encrypted |
+| Which skills are on, folder paths, mounted folders, voice settings | Stay on each computer |
+| Chats, the device key, paired phones | Stay on each computer |
 
-| Synced | Stays on each device |
-|---|---|
-| Settings (`default.yaml`, `config.yaml`, `skills.json`) | API keys and provider sign-ins |
-| Your own skills | `.env`, `local.yaml`, and other secrets |
-| Your notebook, with your memory map and profile (Markdown files) | Chat history, search indexes, caches |
-| | Each computer's daily memory logs, which it files into the notebook itself |
-| | MCP servers, permission rules, and device pairings |
+## Set it up
 
-Secrets are never uploaded. After setting up a new computer, add your API keys
-there in **Settings → Providers**.
+1. **Share the vault.** Follow
+   "Syncing with a Git repository" in [Memory](https://suzent.com/docs/features/memory),
+   or keep the vault in a synced folder such as OneDrive or iCloud Drive. Your
+   skills and settings move into the vault the next time Suzent starts, and
+   travel with it from then on.
+2. **Add the computers to your identity.** In **Settings → Devices**, choose
+   **Add device** on a computer you already use and follow the steps on the new
+   one. See [Devices](https://suzent.com/docs/features/nodes).
 
-## Set up
+That's all. When two of your computers can reach each other, on the same
+network or over Tailscale, the one that is missing an API key gets it from the
+other.
 
-1. Open **Settings → Data & Sync → GitHub Sync**.
-2. Click **Sign in to GitHub**, open the link shown, and enter the code.
-3. Accept the suggested repository name (`suzent-brain`) or type your own.
-   Suzent creates it as a private repository if it doesn't exist.
-4. Click **Quick start**.
+## How API keys travel
 
-On your other computer, repeat the same steps with the same repository name,
-then **Pull** to bring everything down. Auto-sync waits for this first pull, so
-the new computer's default settings never overwrite your synced brain.
+API keys never go into the vault or any Git history, so a repository that
+leaks, or GitHub itself, never sees them. Instead:
 
-## Everyday use
+- Your computers check in with each other every few minutes when they can
+  reach each other.
+- A computer that lacks a provider's key asks the other for it. The answer is
+  encrypted for that one request and signed with the sending computer's device
+  key, so only your own computers can read it.
+- Only computers in your identity with **Full control** receive keys.
+- A computer only fills in keys it doesn't have. A key you set on it yourself
+  is never replaced, and removing a key on one computer doesn't remove it on
+  the others.
 
-Suzent compares your computer with the repository and shows what changed:
+Until the key arrives, a computer whose synced settings name a model it can't
+use starts new chats with a model it can, and says which key is missing.
 
-- **Push** appears when you have local changes to upload.
-- **Pull** appears when the repository has changes to download.
-- **Discard** undoes a local change to one file, and **Discard local changes**
-  undoes them all.
-- **Pull remote changes** replaces your local synced files with the
-  repository's version.
+## Moving from the old GitHub sync
 
-Click a file to see exactly what changed before you confirm. Anything that
-would delete or overwrite memory always asks first.
-
-**Pull** only updates the files that changed in the repository. Local changes
-you haven't pushed yet stay in place and go up with your next push. If the same
-file changed on both computers, Suzent asks before replacing your local copy.
-
-Turn on **Auto-sync** to sync every few hours: Suzent pulls incoming changes and
-pushes your own automatically, even when each computer changed different files.
-It stops and asks only when the same file changed on both computers, or before
-deleting or replacing memory. If a push failed earlier (for example, while you
-were offline), the next sync sends it.
-
-## Troubleshooting
-
-**A provider works on one computer but not another.** API keys don't sync, on
-purpose. Add the key on the new computer.
-
-**GitHub sign-in expired.** Sign in again from the GitHub Sync panel. This
-sign-in is separate from your model provider keys.
-
-**A pull says the branches have diverged.** Try again after a moment. If it
-keeps happening, run **Quick start** again on a fresh local folder, and avoid
-editing files in the sync folder (`~/.suzent/github-sync`) by hand.
-
-**Upgrading from an older version that synced encrypted keys.** Older versions
-could upload encrypted API keys. That is no longer supported, and the next push
-removes them from the repository (they remain in its Git history). Make sure
-each computer has its keys set locally before upgrading, and rotate any key you
-think may have been exposed.
+Earlier versions synced settings, skills and memory through a separate
+`suzent-brain` repository under **Settings → Data & Sync**. That sync is
+retired: everything it carried now travels with the vault. Your settings,
+skills and memory stay on the computer, and the vault's sync card says so the
+first time. Connect the vault to a Git repository (Suzent suggests a new
+private `suzent-vault` repository) to keep syncing. The old repository is left
+as it was; delete it on GitHub when you no longer need it.
 
 
 ---
@@ -2266,9 +2249,11 @@ The notebook is an Obsidian-compatible vault. See [Notebook](https://suzent.com/
 /mnt/notebook/           # Your notebook folder
   index.md               # Catalogue of every page, for you to browse
   2_Wiki/, 3_Personal/…  # Pages the agent files your memory into
-  sovereign-brain/                # What the agent carries into every conversation
+  sovereign-brain/       # What the agent carries into every conversation
     MEMORY.md            # The map of your memory the agent always sees
     persona.md, user.md  # Editable profile notes
+    config/              # Your settings, shared by your computers
+    skills/              # Your own skills
   .state/devices/
     DESKTOP-1234/        # One hidden folder per computer, named after it
       logs/
@@ -2298,8 +2283,7 @@ tidy-up and removes the extra copy. For OneDrive, set the folder to **Always kee
 on this device**: Suzent skips files that are only stored online.
 
 Use one way of syncing a notebook at a time. If the folder is already synced by
-one of these apps, leave GitHub sync off for it, and do not also sync it with a
-Git repository (see below).
+one of these apps, do not also sync it with a Git repository (see below).
 
 **Choosing the folder.** Open **Settings › Memory System** and use **Change
 location…** under **Memory vault**. The card shows which sync app keeps the folder in
@@ -2346,6 +2330,11 @@ page, the changes are combined. When they changed the same lines, the memory
 organizer merges the page, reading what each computer changed and why; if it
 cannot, both versions are kept and merged at the next tidy-up. Sync never stops
 because of a conflict.
+
+Your own [skills](https://suzent.com/docs/features/skills) and settings live in the vault too, so they
+travel the same way. Each computer keeps its own choice of which skills are
+switched on. API keys never go into the vault; your computers pass them to each
+other directly. See [Sync between computers](https://suzent.com/docs/features/github-sync).
 
 A few things to know:
 
@@ -3345,7 +3334,7 @@ on a computer you own: that is what makes it a
 | [Mobile app](https://suzent.com/docs/features/mobile) | Chatting with your agent and answering its approvals from your phone. |
 | [Your own relay](https://suzent.com/docs/features/relay) | Reaching your agent from your phone on any network, and webhooks from the internet, through a relay you deploy. |
 | [Devices & other agents](https://suzent.com/docs/features/nodes) | Your phone and other computers, other Suzents, A2A agents, and your editor. |
-| [GitHub Sync](https://suzent.com/docs/features/github-sync) | Carrying your agent's settings, skills, and memory to another computer. |
+| [Sync between computers](https://suzent.com/docs/features/github-sync) | Carrying your agent's memory, skills, settings, and API keys to your other computers. |
 | [Chat apps](https://suzent.com/docs/chat-apps) | Telegram, Slack, Discord, Feishu, and WeChat. |
 | [Models](https://suzent.com/docs/models) | Any provider, cloud or local, and which model does which job. |
 
@@ -3490,7 +3479,8 @@ editing skill files.
 Built-in skills and skills in the project you are working in start switched on.
 Skills Suzent finds in your home folder, such as `~/.claude/skills/` or
 `~/.codex/skills/`, usually belong to other agents, so they start switched off
-until you turn them on. Your choices apply to every chat.
+until you turn them on. Your choices apply to every chat on this computer.
+Each computer keeps its own on and off choices, even when your skills sync.
 
 ## Adding skills
 
@@ -3499,7 +3489,8 @@ github.com/owner/repo" or "create a skill for how I like release notes
 written". The built-in installer and creator skills take it from there.
 
 **Or add a folder yourself.** A skill is a folder containing a `SKILL.md`
-file. Put it in `~/.suzent/skills/`:
+file. Put it in `~/.suzent/skills/`. The next time Suzent loads skills, it
+moves the folder into your memory vault (see below):
 
 ```text
 ~/.suzent/skills/
@@ -3534,10 +3525,43 @@ The `description` decides when the agent reaches for the skill, so say both
 what it does and when to use it. Keep the body short and practical, and move
 long material into `references/`.
 
+### Skills that need a certain computer
+
+If a skill only works on some systems, or needs a program installed, say so in
+the header with `requires`:
+
+```markdown
+---
+name: mail
+description: Read and send email with himalaya.
+requires:
+  os: [mac, linux]
+  bins: [himalaya]
+---
+```
+
+`os` takes `mac`, `windows` and `linux`. `bins` lists programs that must be on
+the computer's `PATH`. On a computer that doesn't meet them, the skill stays
+in the list, greyed out, with the reason, such as "This computer is missing
+himalaya", and the agent doesn't see it.
+
+## Your skills sync with your memory
+
+Your own skills live in your memory vault, in its `sovereign-brain/skills/`
+folder, where you can open and edit them like any other file. Wherever the
+vault goes, they go: syncing the vault through a Git repository or a synced
+folder brings the same skills to every computer. Memory treats each skill
+folder (one with a `SKILL.md`) as a skill, not a note: it isn't searched as
+memory and the agent doesn't tidy it up.
+
+If the vault already has a different skill with the same name, the one in
+`~/.suzent/skills/` stays there and is used on this computer only.
+
 ## Where Suzent finds skills
 
 - **Bundled** skills that ship with Suzent.
-- **User** skills in `~/.suzent/skills/`.
+- **User** skills in your memory vault's `sovereign-brain/skills/` folder, plus any
+  kept on this computer in `~/.suzent/skills/`.
 - **Repository** skills in the project you are working in: a `skills/` folder,
   or `.claude/skills/`, `.agents/skills/`, `.codex/skills/`, or `.grok/skills/`.
   Skills written for other agents that use the same `SKILL.md` format work as
@@ -7063,9 +7087,8 @@ else, set the `SUZENT_DATA_DIR` environment variable before starting Suzent.
 | `sandbox/shared/` | The folder shared by all projects. |
 | `notebook/` | The [notebook](https://suzent.com/docs/features/memory/llm-wiki) vault. |
 | `memory/` | The memory search index, rebuilt from the Markdown files. |
-| `skills/` | Skills you added. See [Skills](https://suzent.com/docs/features/skills). |
+| `skills/` | Drop a skill folder here and it moves into your memory vault. See [Skills](https://suzent.com/docs/features/skills). |
 | `runtime/` | Logs. `server.log` is the background service's log. |
-| `github-sync/` | The local copy used by [GitHub Sync](https://suzent.com/docs/features/github-sync). |
 | `browser_profile/` | The agent's own browser profile, when it remembers logins. |
 
 API keys are not kept in these files. Suzent stores them in your system's
@@ -7088,9 +7111,9 @@ These are in `~/.suzent/config/`:
 
 | File | What it holds |
 |---|---|
-| `default.yaml` | Your own settings, for anything without a screen in the app. Synced by GitHub Sync. |
+| `default.yaml` | Your own settings, for anything without a screen in the app. Moves into your memory vault and syncs with it. |
 | `local.yaml` | Settings that only make sense on this computer, such as folder paths. Never synced. |
-| `config.yaml` | Preferences the app saves for you. Let the app manage it. |
+| `config.yaml` | Preferences the app saves for you. Moves into your memory vault and syncs with it. Let the app manage it. |
 | `permissions.yaml` | Your "always allow" rules and the default permission mode. See [Permissions & approvals](https://suzent.com/docs/features/tools/human-in-the-loop#where-rules-are-kept). |
 | `permission-audit.jsonl` | A log of every permission decision. |
 | `skills.json` | Which skills are switched on or off. |
@@ -7270,8 +7293,8 @@ See [The data folder](https://suzent.com/docs/reference/configuration#the-data-f
 Suzent runs on your computer and doesn't send usage analytics. Your messages
 go to the model provider you choose, and with Ollama nothing leaves your
 machine. Web searches go to DuckDuckGo, or to your own SearXNG. Suzent also
-checks GitHub for new releases. GitHub Sync and chat apps only send data once
-you set them up.
+checks GitHub for new releases. Syncing your memory vault and chat apps only
+send data once you set them up.
 
 ### Can I use the phone app away from home without Tailscale?
 
@@ -7282,10 +7305,10 @@ hosted relay, and phone traffic through yours is end-to-end encrypted. See
 
 ### How do I back up Suzent, or move to a new computer?
 
-Turn on [GitHub Sync](https://suzent.com/docs/features/github-sync). It keeps your settings,
-skills, and memory in a private GitHub repository you own, and brings them to
-another computer. API keys are never synced, so add them again in
-**Settings → Providers** on the new computer.
+Sync your memory vault with a private Git repository you own. Your settings and
+skills travel inside the vault, and once the new computer is added to your
+identity, your old computer sends it your API keys directly. See
+[Sync between computers](https://suzent.com/docs/features/github-sync).
 
 Your conversations are not synced. Each one is a plain-text file in
 `~/.suzent/chats/`, so copying that folder keeps all of them. Quit Suzent first
@@ -7430,7 +7453,6 @@ Open **Settings** from the bottom of the left sidebar. Pages are grouped into
 | **Appearance** | Theme, color scheme, language, fonts, chat text size and width, and motion. | [Making it yours](https://suzent.com/docs/using/make-it-yours#look-and-language) |
 | **Background Service** | Keep Suzent running after you quit, start it at sign-in, and choose what closing the window does. | [Automation](https://suzent.com/docs/features/automation#keep-suzent-running-in-the-background) |
 | **Security** | Turn the sandbox on for every chat, and create host tokens for remote administration. | [Workspace & sandbox](https://suzent.com/docs/features/filesystem), [Permissions & approvals](https://suzent.com/docs/features/tools/human-in-the-loop) |
-| **Data & Sync** | Sync your settings, skills, and memory through GitHub. | [GitHub Sync](https://suzent.com/docs/features/github-sync) |
 | **Usage** | See what you've spent and how many tokens you've used. | [FAQ](https://suzent.com/docs/reference/faq#how-much-am-i-spending) |
 | **About** | Version, update status, commit, distribution, runtime, and installation ID. | [Updating](https://suzent.com/docs/getting-started/updating) |
 
@@ -9165,6 +9187,31 @@ When a received roster no longer lists this device, `identity.json` moves to
 identity page then shows a notice until the user dismisses it
 (`POST /identity/removed/dismiss`, local only) or joins again.
 
+## Passing API keys between computers
+
+After each successful roster swap, `RosterSync` calls its `after_swap` hook,
+which the server wires to `identity.key_share.fetch_missing_keys`. API keys
+never go into the memory vault or any Git history; this is the only way they
+move.
+
+1. The asking device generates an X25519 key and sends `POST /identity/keys`
+   with its device key, that ephemeral public key, `have` (the provider secret
+   names it already holds, from `shareable_key_names()`: every provider's
+   `env_keys` and `secret` fields) and an Ed25519 signature over
+   `"suzent-key-share-request-v1"`, the ephemeral key and `have`.
+2. The answering device checks the signature and that the asker is a `full`
+   device in its roster, makes its own X25519 key, derives a ChaCha20-Poly1305
+   key with HKDF-SHA256 (info binds both ephemeral keys), and seals the values
+   of the keys the asker lacks with both device keys as associated data. It
+   signs `"suzent-key-share-reply-v1"`, both ephemeral keys and the hash of the
+   nonce and ciphertext.
+3. The asker checks the reply came from the device it swapped with and is a
+   full member, decrypts, keeps only known provider secret names, and stores
+   those it still lacks (`store_missing`). It never overwrites a key.
+
+The auth boundary exempts the route like the roster routes: an answer is
+useful only to the device that holds the request's ephemeral key.
+
 ## Relay key binding
 
 The relay's end-to-end encryption uses a P-256 key (`relay_identity.pem`),
@@ -9461,7 +9508,7 @@ those days on its own.
 ## Sharing the vault between computers
 
 The vault may sit in a folder that a file-sync service (OneDrive, iCloud Drive,
-Dropbox, Syncthing, Nutstore) or GitHub sync shares between the user's computers.
+Dropbox, Syncthing, Nutstore) or a Git remote shares between the user's computers.
 The layout is split so that nothing in the vault is one computer's private state:
 
 - **Each computer consolidates its own logs.** Daily logs, the watermark
@@ -9493,9 +9540,9 @@ The layout is split so that nothing in the vault is one computer's private state
   through `atomic_write_text` (temp file plus `os.replace`), so a sync client never
   uploads half a file.
 
-GitHub sync carries the vault as `notebook/` in its payload. The old `memory/`
-folder (daily logs and core files from before the split) stays on the remote as it
-is and is never applied, so two computers never consolidate the same logs.
+Instead of a sync service, computers can share the vault through a Git remote
+(`memory/vault_remote.py`); see memory-internals. The vault also carries the
+user's skills (`sovereign-brain/skills/`) and portable settings (`sovereign-brain/config/`).
 
 ## Invariants worth not breaking
 
@@ -9833,8 +9880,53 @@ minutes otherwise, skipping while a dream run holds the vault. GitHub remotes ge
 the stored GitHub sign-in as an `http.extraHeader` in the git environment, never
 in a config file; other remotes use the computer's own credentials (SSH keys).
 `connect` refuses a vault in a cloud-drive folder (`detect_provider`) or one with
-its own `.git`, and rolls the remote back if the first sync fails. With a remote
-set, the old GitHub sync (`sync/payload.py`) leaves `notebook/` alone.
+its own `.git`, and rolls the remote back if the first sync fails.
+
+### Skills in the vault
+
+User skills live in the vault's `sovereign-brain/skills/` (`skills/vault.py`),
+so they travel with the vault by either sync mode and the user can see them.
+`is_skill_path` marks `sovereign-brain/skills/<name>/` folders that hold a
+`SKILL.md`:
+`list_notebook_pages` leaves them out, so indexing, search, cleanup and the
+dream skip them, and the dream prompt says never to edit them. Other notes
+there stay pages. `SkillManager` loads that folder as the
+`user` source (skill ids unchanged, so `skills.json` choices still apply) and
+first moves each skill folder from `~/.suzent/skills/` into it. A name the vault
+already has with different content stays local, loaded as `user:local` after the
+vault so it wins on that computer. `get_instance` rebuilds the manager when the
+vault folder changes. Host shells get `SUZENT_USER_SKILLS_DIR` pointing at the
+vault folder for the creator and installer scripts. `skills.json` (on/off) stays
+in `~/.suzent/config/`, per computer.
+
+`requires: {os: [...], bins: [...]}` in SKILL.md frontmatter is parsed with YAML
+(name and description keep the line parser). The loader sets
+`Skill.unavailable` when the OS doesn't match or a program is missing from `PATH`;
+such a skill is never enabled, is left out of the agent's catalog, and the
+toggle route answers 409.
+
+### Settings in the vault
+
+`config.yaml` (user preferences, memory settings, `config_blobs` such as
+`_PROVIDER_CONFIG_*` and `_ROLE_MODELS_*`), `default.yaml` and
+`providers.user.json` live in the vault's `sovereign-brain/config/`
+(`config/shared.py`), beside the core files; the dream prompt says never to
+edit them. `shared_config_file(name)` is the one way to their path:
+it finds the vault from `local.yaml` alone (a `/mnt/notebook` volume, then
+`notebook_dir`, else `<data dir>/notebook`), because the vault's location
+cannot depend on anything stored in the vault. On first use with a vault it
+moves this computer's copy in, sending computer-specific keys (`LOCAL_KEYS`:
+paths, volumes, voice settings and so on) to `local.yaml`; when the vault
+already has the file, the vault's values win and the local copy fills gaps
+(a deep merge). The old file stays as `<name>.moved-to-vault`. `default.yaml`
+read from the vault ignores `LOCAL_KEYS`. Without a vault folder the files stay
+in `~/.suzent/config/`. `local.yaml`, `skills.json`, identity, devices and
+secrets always stay local. API keys move between computers through
+`identity/key_share.py` (see the identity architecture page).
+
+When synced settings name a model whose provider has no key here,
+`/config` returns `modelFallback` and the default model in its place, and the
+app shows which key is missing.
 
 ### Moving the vault
 
@@ -15141,46 +15233,22 @@ Both systems resolve which LLM model to use in this order:
 Memory is **disabled** for both cron and heartbeat executions to avoid polluting the knowledge base with routine automated output.
 
 
-## GitHub Sync
+## GitHub sign-in
 
-All routes are served by the local Suzent HTTP API.
+GitHub's device flow, used to create the memory vault's private GitHub
+repository and to authenticate its sync (see the `/memory/notebook/remote*`
+routes).
 
 | Endpoint | Method | Description |
 |---|---|---|
-| `/sync/status` | GET | Profile and repository status |
-| `/sync/quickstart/info` | GET | Default paths and GitHub authentication state |
-| `/sync/quickstart` | POST | Create or connect the sync repository |
-| `/sync/profiles` | GET, POST | List or save profiles |
-| `/sync/plan` | POST | Preview file changes without retaining worktree mutations |
-| `/sync/diff` | POST | Load one selected file's textual diff |
-| `/sync/pull` | POST | Pull and apply portable files |
-| `/sync/push` | POST | Build, commit, and push portable files |
-| `/sync/discard-outgoing` | POST | Restore all outgoing changes, or selected `paths` |
-| `/sync/auto` | POST | Save automation settings |
-| `/sync/auto/run` | POST | Run one automatic sync cycle |
 | `/sync/auth/start` | POST | Start GitHub Device Flow |
 | `/sync/auth/poll` | POST | Poll Device Flow completion |
 | `/sync/auth/status` | GET | Read GitHub authentication state |
 | `/sync/auth/logout` | POST | Clear the stored GitHub token |
 
-
-### Sync repository layout
-
-
-```text
-github-sync/
-  suzent-sync/
-    config/
-      config.yaml
-      default.yaml
-      skills.json
-    skills/
-    memory/
-```
-
-The default repository path is `~/.suzent/github-sync`. Sync profiles live in
-`~/.suzent/config/sync_profiles.json` and are not portable because repository
-paths and automation settings are device-specific.
+The old GitHub sync (`/sync/status`, `/sync/quickstart`, `/sync/profiles`,
+`/sync/plan`, `/sync/pull`, `/sync/push` and the rest) is gone: memory, skills
+and settings travel with the vault, API keys through `/identity/keys`.
 
 
 ## Social channels
@@ -16004,14 +16072,11 @@ Not done yet:
   in the same commit. Folding would need the logs (or a draining inbox of them) in
   the history first, plus a migration that applies the existing tombstones.
   Deleting a memory from the Memory page uses the same tombstones.
-- **Retire the old GitHub sync.** With the vault shared through its own Git
-  remote, the old sync (`sync/`, the GitHub Sync settings section and the
-  `/sync/*` routes) only carries skills and portable config. Next: skills move
-  into the vault's `skills/` (one shared folder; a `SKILL.md` declares what it
-  `requires`, such as an OS or a program, and the loader skips one this computer
-  cannot run; turning a skill on or off stays per computer), portable config
-  into `.suzent/config/`, a one-time migration of the old `suzent-sync`
-  repository, and then the old sync is removed.
+- **API keys over the relay.** Computers pass API keys to each other only when
+  they reach each other on the LAN or Tailscale (`identity/key_share.py`).
+  Sending them through the relay's mailbox would cover computers that are never
+  on the same network. Keys also only fill gaps: a changed or removed key does
+  not reach the other computers.
 - **The user's own Suzent as the vault remote.** An always-on computer or NAS
   running Suzent keeps a bare copy of the vault history that the other
   computers push to and pull from over the relay, authenticated by device
@@ -16157,7 +16222,7 @@ five-question ownership test, see
 - [Memory](https://suzent.com/docs/features/memory), [Notebook](https://suzent.com/docs/features/memory/llm-wiki), [Advanced memory settings](https://suzent.com/docs/features/memory/configuration)
 - [Tools](https://suzent.com/docs/features/tools), [Permissions & approvals](https://suzent.com/docs/features/tools/human-in-the-loop), [Browser](https://suzent.com/docs/features/tools/browser)
 - [Skills](https://suzent.com/docs/features/skills), [Workspace & sandbox](https://suzent.com/docs/features/filesystem), [Automation](https://suzent.com/docs/features/automation)
-- [Mobile app](https://suzent.com/docs/features/mobile), [Your own relay](https://suzent.com/docs/features/relay), [Devices & other agents](https://suzent.com/docs/features/nodes), [GitHub Sync](https://suzent.com/docs/features/github-sync)
+- [Mobile app](https://suzent.com/docs/features/mobile), [Your own relay](https://suzent.com/docs/features/relay), [Devices & other agents](https://suzent.com/docs/features/nodes), [Sync between computers](https://suzent.com/docs/features/github-sync)
 
 ## Models
 

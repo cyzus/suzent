@@ -14,7 +14,7 @@ Full documentation: https://suzent.com/zh-Hans/llms-full.txt
 - [Suzent Regent, the agent at the top of the sidebar](https://suzent.com/zh-Hans/docs/using/regent)
 - [Automation](https://suzent.com/zh-Hans/docs/features/automation)
 - [工作区与沙盒](https://suzent.com/zh-Hans/docs/features/filesystem)
-- [GitHub Sync](https://suzent.com/zh-Hans/docs/features/github-sync)
+- [Sync between computers](https://suzent.com/zh-Hans/docs/features/github-sync)
 - [Mailbox](https://suzent.com/zh-Hans/docs/features/mailbox)
 - [Advanced memory settings](https://suzent.com/zh-Hans/docs/features/memory/configuration)
 - [Notebook](https://suzent.com/zh-Hans/docs/features/memory/llm-wiki)
