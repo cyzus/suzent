@@ -261,6 +261,7 @@ class IdentityStore:
         name: str,
         preset: Preset = "full",
         can_link: bool = True,
+        platform: Literal["ios", "android"] | None = None,
     ) -> SignedRoster:
         """Vouch for another device and add it to the roster.
 
@@ -283,6 +284,7 @@ class IdentityStore:
                 can_link=can_link,
                 chain=chain,
                 added_at=time.time(),
+                platform=platform,
             )
             others = [d for d in body.devices if d.device_key != subject]
             return body.next(devices=[*others, member])

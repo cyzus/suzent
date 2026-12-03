@@ -58,6 +58,7 @@ public struct MobileCapabilities: Decodable, Sendable {
     public let streamProtocols: [Int]
     public let pairingRepair: Int?
     public let installationId: Int?
+    public let identity: Int?
 
     public func validate() throws {
         guard clientProtocol == 1, pairingProtocol == 1, streamProtocols.contains(1) else {
@@ -170,6 +171,10 @@ public struct PairingResult: Decodable, Sendable {
     public let token: String?
     public let reused: Bool?
     public let device: ClientDevice?
+    /// The signed roster, when the computer added this phone to the user's identity.
+    public var identityRoster: Data?
+
+    private enum CodingKeys: String, CodingKey { case status, token, reused, device }
 }
 
 public enum PairingError: Error, LocalizedError {

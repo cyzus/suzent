@@ -45,6 +45,8 @@ class ClientGrant(BaseModel):
     installation: str | None = None
     # Set on the desktop; outlives re-pairing, unlike the name the phone reports.
     custom_name: str | None = None
+    # The phone's own key once it is one of the user's devices in the roster.
+    device_key: str | None = None
 
 
 class PairingError(ValueError):
@@ -71,12 +73,37 @@ class PairingStore:
         self._pending: dict[str, dict] = {}
         self._grants: dict[str, ClientGrant] = {}
         if path.exists():
+            # Roster keys live beside the grants, where builds without them
+            # never look, so a downgrade still reads the grants.
+            bound = (
+                json.loads(self._keys_path.read_text(encoding="utf-8"))
+                if self._keys_path.exists()
+                else {}
+            )
             self._grants = {
-                digest: ClientGrant.model_validate(record)
+                digest: ClientGrant.model_validate(
+                    {**record, "device_key": bound.get(digest)}
+                )
                 for digest, record in json.loads(
                     path.read_text(encoding="utf-8")
                 ).items()
             }
+
+    @property
+    def _keys_path(self) -> Path:
+        return self.path.with_name(f"{self.path.stem}.keys.json")
+
+    def _write(self, path: Path, data: dict) -> None:
+        temporary = path.with_name(f".{path.name}.{secrets.token_hex(8)}")
+        try:
+            fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "w") as output:
+                json.dump(data, output)
+                output.flush()
+                os.fsync(output.fileno())
+            os.replace(temporary, path)
+        finally:
+            temporary.unlink(missing_ok=True)
 
     def _save(self, grants: dict[str, ClientGrant]) -> None:
         grants = {
@@ -85,26 +112,21 @@ class PairingStore:
             if grant.provisional_until is None or grant.provisional_until > time.time()
         }
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        temporary = self.path.with_name(f".{self.path.name}.{secrets.token_hex(8)}")
-        try:
-            fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-            with os.fdopen(fd, "w") as output:
-                # Omitted when unset so older builds, which reject unknown fields,
-                # can still read the file after a downgrade.
-                json.dump(
-                    {
-                        key: grant.model_dump(
-                            exclude=None if grant.custom_name else {"custom_name"}
-                        )
-                        for key, grant in grants.items()
-                    },
-                    output,
+        self._write(
+            self._keys_path,
+            {key: g.device_key for key, g in grants.items() if g.device_key},
+        )
+        # Fields older builds reject are left out of the grants file.
+        self._write(
+            self.path,
+            {
+                key: grant.model_dump(
+                    exclude={"device_key"}
+                    | ({"custom_name"} if grant.custom_name is None else set())
                 )
-                output.flush()
-                os.fsync(output.fileno())
-            os.replace(temporary, self.path)
-        finally:
-            temporary.unlink(missing_ok=True)
+                for key, grant in grants.items()
+            },
+        )
         self._grants = grants
 
     def _prune(self) -> None:
@@ -184,6 +206,7 @@ class PairingStore:
         repair_proof: str | None = None,
         rotate: bool = False,
         installation_id: str | None = None,
+        device_key: str | None = None,
     ) -> dict:
         if not display_name.strip() or len(display_name) > 100:
             raise PairingError("Invalid device name")
@@ -230,6 +253,7 @@ class PairingStore:
                 platform=platform,
                 pickup_hash=_digest(pickup),
                 installation=_digest(installation_id) if installation_id else None,
+                device_key=device_key,
             )
             del pending["invitation_hash"]
             return {
@@ -291,6 +315,7 @@ class PairingStore:
                     "status": "approved",
                     "reused": True,
                     "device": previous.model_dump(),
+                    "device_key": pending.get("device_key"),
                 }
             # A phone that lost its token still reports the same installation, so
             # the new grant replaces the stale one once the phone confirms it.
@@ -321,7 +346,12 @@ class PairingStore:
             )
             self._save({**self._grants, _digest(token): grant})
             del self._pending[pairing_id]
-            return {"status": "approved", "token": token, "device": grant.model_dump()}
+            return {
+                "status": "approved",
+                "token": token,
+                "device": grant.model_dump(),
+                "device_key": pending.get("device_key"),
+            }
 
     def verify(self, token: str) -> ClientGrant | None:
         with self._lock:
@@ -439,6 +469,64 @@ class PairingStore:
                 }
             )
             return True
+
+    def grant(self, device_id: str) -> ClientGrant | None:
+        with self._lock:
+            return next(
+                (
+                    g.model_copy(deep=True)
+                    for g in self._grants.values()
+                    if g.device_id == device_id and g.provisional_until is None
+                ),
+                None,
+            )
+
+    def _update_device(self, device_id: str, **changes) -> bool:
+        with self._lock:
+            if not any(g.device_id == device_id for g in self._grants.values()):
+                return False
+            self._save(
+                {
+                    key: grant.model_copy(update=changes)
+                    if grant.device_id == device_id
+                    else grant
+                    for key, grant in self._grants.items()
+                }
+            )
+            return True
+
+    def bind_key(self, device_id: str, device_key: str | None) -> bool:
+        """Tie a phone's grant to its roster entry, or untie it."""
+        return self._update_device(device_id, device_key=device_key)
+
+    def follow_roster(
+        self, keys: dict[str, ClientPermissions], revoked: set[str]
+    ) -> list[str]:
+        """Bring phones in the roster in line with it; returns revoked device ids.
+
+        ``keys`` maps each listed phone's key to what its preset allows. A
+        revoked key loses its grant; a listed one takes its preset's
+        permissions. A key the roster no longer mentions is untied, since
+        this computer may have left the identity while the phone stays.
+        """
+        with self._lock:
+            grants: dict[str, ClientGrant] = {}
+            removed: set[str] = set()
+            for digest, grant in self._grants.items():
+                key = grant.device_key
+                if key is None:
+                    grants[digest] = grant
+                elif key in revoked:
+                    removed.add(grant.device_id)
+                elif key in keys:
+                    grants[digest] = grant.model_copy(
+                        update={"permissions": keys[key].model_copy(deep=True)}
+                    )
+                else:
+                    grants[digest] = grant.model_copy(update={"device_key": None})
+            if grants != self._grants:
+                self._save(grants)
+            return sorted(removed)
 
     def revoke(self, device_id: str) -> bool:
         with self._lock:

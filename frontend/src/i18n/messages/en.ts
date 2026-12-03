@@ -654,6 +654,13 @@ export const en = {
     scan: 'One-time access invitation. Share only with your phone.',
     expires: 'Expires in {seconds}s',
     copy: 'Copy invitation',
+    inIdentity: 'My device',
+    joinRequestTitle: '{name} wants to join your identity',
+    joinRequestHelp:
+      'It becomes one of your devices with {preset}, and you can remove it from any of your computers. Key',
+    joinApprove: 'Add to my devices',
+    joinReason: 'add {name} to your devices',
+    joinConfirm: 'Add {name} to your devices?',
     requestBadge: 'Scanned · waiting for you',
     requestAccess: 'Will get:',
     all_chats: 'Read all conversations, including future ones',
