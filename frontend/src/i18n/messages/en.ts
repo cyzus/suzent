@@ -480,7 +480,8 @@ export const en = {
     route_waiting: 'Connecting…',
     controlShow: 'Use',
     controlHide: 'Hide',
-    localToolsDescription: 'Screens, speakers and other hardware on this computer the agent can use.',
+    localToolsDescription:
+      'Screens, speakers and other hardware on this computer the agent can use.',
     devicesTitle: 'Your devices',
     devicesDescription: 'Devices that belong to this identity, and what each may do on the others.',
     thisDevice: 'This device',
