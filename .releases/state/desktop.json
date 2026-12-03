@@ -301,6 +301,7 @@
     ".releases/changes/no-bundle-tauri-release.json",
     ".releases/changes/no-empty-acp-cli-chats.json",
     ".releases/changes/no-flash-project-regent.json",
+    ".releases/changes/non-blocking-plugins-and-kanban.json",
     ".releases/changes/notebook-location-setting.json",
     ".releases/changes/notification-audio-resume.json",
     ".releases/changes/notifications-skip-stop-steer.json",
