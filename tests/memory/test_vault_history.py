@@ -205,6 +205,7 @@ async def test_each_finished_tidy_up_closes_with_its_summary(monkeypatch, histor
     )
 
     assert [c.subject for c in await history.log()] == [
+        "Tidy-up stopped: timeout",
         "Tidy-up: Tea",
         "Start vault history",
     ]
@@ -279,3 +280,40 @@ async def test_restoring_a_binary_file_keeps_its_bytes(history, vault):
     await history.restore("HEAD~1", "4_Assets/logo.png")
 
     assert (vault / "4_Assets" / "logo.png").read_bytes() == data
+
+
+async def test_a_stopped_runs_edits_are_set_aside_but_others_stay(history, vault):
+    await history.start()
+    _write(vault / "2_Wiki" / "tea.md", "half done\n")
+    _write(vault / "2_Wiki" / "new.md", "half new\n")
+    _write(vault / "2_Wiki" / "mine.md", "typed in Obsidian\n")
+
+    ref = await history.set_aside(
+        "Tidy-up stopped: timed out", {"2_Wiki/tea.md", "2_Wiki/new.md"}
+    )
+
+    assert ref and ref.startswith("refs/suzent/set-aside/")
+    assert (vault / "2_Wiki" / "tea.md").read_text(encoding="utf-8") == "black\n"
+    assert not (vault / "2_Wiki" / "new.md").exists()
+    assert (vault / "2_Wiki" / "mine.md").exists()
+    kept = history._repo.revparse_single(ref).peel(pygit2.Commit)
+    assert kept.tree["2_Wiki/tea.md"].data == b"half done\n"
+
+
+async def test_a_stopped_tidy_up_sets_its_own_edits_aside(monkeypatch, history, vault):
+    from suzent.core.dream_runner import DreamRunner
+    from suzent.memory import vault_history
+
+    monkeypatch.setattr(vault_history, "_history", history)
+    await history.start()
+    runner = DreamRunner()
+
+    async def run():
+        _write(vault / "2_Wiki" / "tea.md", "half done\n")
+        runner._touched_paths.add("2_Wiki/tea.md")
+        return {"ran": True, "phase": "ingest", "advanced": False, "summary": "late"}
+
+    await runner._in_history(run())
+
+    assert (vault / "2_Wiki" / "tea.md").read_text(encoding="utf-8") == "black\n"
+    assert (await history.log())[0].subject == "Tidy-up stopped: late"

@@ -78,8 +78,11 @@ in `info/exclude`. Commits follow pieces of work, never single writes:
   what they chose not to file. In host mode with `git` on the PATH they get the
   shell tools, started in the vault with `GIT_DIR`, `GIT_WORK_TREE` and a Suzent
   author set (`VaultHistory.shell_env`, passed as the run's `extra_shell_env`), so
-  plain `git` works; each git command goes through approval like any other, which
-  the headless auto mode settles with the classifier. With the sandbox on (the
+  plain `git` works. The run's working folder is the vault, so its file edits there
+  are workspace edits that auto mode allows without the approval model (which
+  took 8–20 s per edit and made runs time out), and runtime allow rules
+  (`_GIT_ALLOW_RULES`) pass `git log/show/diff/status/add/commit/restore` the same
+  way; every other command still goes to the classifier. With the sandbox on (the
   container cannot see `notebook.git`) or without git they get `vault_history`
   (`tools/recall/vault_history_tool.py`) instead: `log`, `show`, `diff`, `file`,
   `restore` and `commit`, with no way to rewrite commits.
@@ -87,6 +90,12 @@ in `info/exclude`. Commits follow pieces of work, never single writes:
   the head before the run and, if it is no longer an ancestor afterwards, adds a
   "Keep the history a tidy-up rewrote" merge commit with the old head as a second
   parent (`VaultHistory.keep_history`), so nothing a run dropped is lost.
+- A run that stopped (timeout, model error) keeps the commits it made. Its
+  uncommitted edits to files it wrote with `write_file`/`edit_file` are put back
+  to the last commit and kept under `refs/suzent/set-aside/<time>`
+  (`VaultHistory.set_aside`); edits to other files, such as one made in Obsidian
+  meanwhile, stay. The same batch is redone next run. A run may take
+  `memory_consolidation_timeout_seconds` (30 minutes by default).
 - `DreamRunner._in_history` closes each tidy-up or lint pass with one commit, its
   summary the message and a `Watermark:` trailer, holding whatever the agent left
   uncommitted. A finished run is closed even when nothing is left (an empty

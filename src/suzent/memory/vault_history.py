@@ -385,6 +385,55 @@ class VaultHistory:
                 logger.warning(f"Vault history: could not read commits: {e}")
                 return 0
 
+    def _set_aside(self, label: str, paths: set[str]) -> str | None:
+        self._open()
+        repo = self._repo
+        if repo.head_is_unborn or not paths:
+            return None
+        head = repo[repo.head.target]
+        changed = {
+            path
+            for path, flags in repo.status().items()
+            if path in paths and not flags & pygit2.enums.FileStatus.IGNORED
+        }
+        if not changed:
+            return None
+        index = repo.index
+        index.read()
+        index.add_all()
+        signature = pygit2.Signature(*SUZENT_AUTHOR)
+        oid = repo.create_commit(
+            None, signature, signature, label + "\n", index.write_tree(), [head.id]
+        )
+        index.read_tree(head.tree)
+        index.write()
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        ref = f"refs/suzent/set-aside/{stamp}"
+        repo.create_reference(ref, oid, force=True)
+        for path in changed:
+            target = self.vault / path
+            try:
+                blob = repo[head.tree[path].id]
+            except KeyError:
+                target.unlink(missing_ok=True)
+                continue
+            target.write_bytes(blob.data)
+        return ref
+
+    async def set_aside(self, label: str, paths: set[str]) -> str | None:
+        """Put *paths* back as they were at the last commit, keeping their edits on a ref.
+
+        Undoes a stopped run's half-finished edits to the files it wrote, and
+        only those: an edit made in Obsidian meanwhile stays. Everything changed
+        is kept under ``refs/suzent/set-aside/``. None when nothing was undone.
+        """
+        async with self._lock:
+            try:
+                return await asyncio.to_thread(self._set_aside, label, paths)
+            except Exception as e:
+                logger.warning(f"Vault history: could not set changes aside: {e}")
+                return None
+
     async def head(self) -> str | None:
         """The newest commit's full id, or None before the first."""
         async with self._lock:

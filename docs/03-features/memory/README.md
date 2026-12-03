@@ -133,7 +133,9 @@ The organizer reads this history too, using git when your computer has it.
 Before it rewrites a page you edited, it checks what you changed and keeps your
 edit. If it makes a page worse, it can put the page back the way it was. Entries
 are only ever added, never removed: if a run rewrites the history, Suzent joins
-the old entries back in.
+the old entries back in. If a tidy-up is cut short (it may run for up to 30
+minutes), the changes it had already recorded stay and its unfinished edits are
+undone; it picks the same logs up again next time.
 
 The history lives in Suzent's data folder, not in the vault, so your sync app
 never touches it.

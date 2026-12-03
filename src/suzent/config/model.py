@@ -143,7 +143,7 @@ class ConfigModel(BaseModel):
     memory_consolidation_min_hours: float = 24.0
     memory_consolidation_min_facts: int = 20
     memory_consolidation_interval_seconds: int = 1800
-    memory_consolidation_timeout_seconds: int = 600
+    memory_consolidation_timeout_seconds: int = 1800
     memory_consolidation_max_days: int = 14
     memory_consolidation_max_retries: int = 3
     # Confirmations and expiring claims are queued by the write path, not by a daily

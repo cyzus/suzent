@@ -27,6 +27,19 @@ from suzent.memory import memory_context
 logger = get_logger(__name__)
 
 DREAM_CHAT_ID = "system-dream"
+# Git commands the tidy-up runs without asking the approval model: each one only
+# reads the vault history or adds to it, and `keep_history` joins back anything
+# a rewrite drops. Anything else in the shell is still reviewed.
+_GIT_ALLOW_RULES = [
+    {
+        "tool": "ShellTool",
+        "behavior": "allow",
+        "matcher": {"type": "command_prefix", "value": f"git {sub}"},
+        "source": "runtime",
+        "description": "Vault history command run by the memory tidy-up",
+    }
+    for sub in ("log", "show", "diff", "status", "add", "commit", "restore")
+]
 DREAM_LINT_CHAT_ID = "system-dream-lint"
 _REASONING_DETAILS_RE = re.compile(
     r"<details\s+data-reasoning=[\"']true[\"'][^>]*>.*?</details>\s*",
@@ -63,6 +76,8 @@ class DreamRunner(BaseBrain):
         self._phase: str = "idle"
         self._background_task: Optional[asyncio.Task] = None
         self._reindex_task: Optional[asyncio.Task] = None
+        # Vault files the running agent wrote, to undo if the run stops half way.
+        self._touched_paths: set[str] = set()
         # Lint pacing (ephemeral; the durable "last lint" date is shared in the vault).
         self._last_lint_attempt_at: float = 0.0
 
@@ -603,7 +618,9 @@ class DreamRunner(BaseBrain):
         and whatever the agent left uncommitted, including the edits of a run
         that stopped half way. A finished run is closed even when the agent
         committed everything, so each run is marked in the history. Commits the
-        agent rewrote with its shell are joined back in first.
+        agent rewrote with its shell are joined back in first. A run that stopped
+        keeps its commits, and its uncommitted edits to the files it wrote are
+        set aside (`VaultHistory.set_aside`) rather than left half made.
         """
         from suzent.memory.vault_history import get_history, tidy_up_message
 
@@ -612,13 +629,20 @@ class DreamRunner(BaseBrain):
         if history:
             await history.record_outside_changes()
             before = await history.head()
+            self._touched_paths = set()
         result = await run
         if history:
             await history.keep_history(before)
         if history and result.get("ran"):
             message, trailers = tidy_up_message(result)
             finished = result.get("advanced") or result.get("ok")
-            await history.commit(message, trailers=trailers, allow_empty=bool(finished))
+            if not finished:
+                # The batch is redone from the same logs next time, so a half-made
+                # edit would only leave the vault inconsistent until then.
+                aside = await history.set_aside(message, self._touched_paths)
+                if aside:
+                    logger.info(f"[dream] set unfinished edits aside as {aside}")
+            await history.commit(message, trailers=trailers, allow_empty=True)
         return result
 
     def _record_result(self, result: dict[str, Any]) -> None:
@@ -1103,6 +1127,35 @@ class DreamRunner(BaseBrain):
                 logger.warning(f"[dream] could not resolve host roots: {e}")
         return memory_context.resolve_dream_roots(sandbox_enabled, resolver)
 
+    def _note_touched(self, event) -> None:
+        if event.tool_name not in ("write_file", "edit_file"):
+            return
+        from suzent.memory.vault_history import HistoryError, get_history
+
+        history = get_history()
+        path = str((event.arguments or {}).get("file_path") or "")
+        if not history or not path:
+            return
+        try:
+            self._touched_paths.add(history.rel_path(path))
+        except HistoryError:
+            pass
+
+    @staticmethod
+    def _vault_dir() -> Optional[str]:
+        """The vault on this computer, as the run's working folder (host mode only).
+
+        Writes inside the working folder are workspace edits, which auto mode
+        allows without asking the approval model each time; the vault history
+        can undo any of them.
+        """
+        from suzent.memory.vault_history import get_history
+
+        history = get_history()
+        if history is None or CONFIG.sandbox_enabled:
+            return None
+        return str(history.vault)
+
     @staticmethod
     def _git_shell_env() -> Optional[dict[str, str]]:
         """The shell environment for running git on the vault history, if it can.
@@ -1161,9 +1214,11 @@ class DreamRunner(BaseBrain):
             "tools": self._dream_tools(bool(git_env)),
             "static_instructions": system_prompt,
         }
+        if vault := self._vault_dir():
+            base["cwd"] = vault
         if git_env:
-            base["cwd"] = git_env["GIT_WORK_TREE"]
             base["extra_shell_env"] = git_env
+            base["permission_rules"] = _GIT_ALLOW_RULES
         from suzent.core.role_router import get_role_router
 
         dream_model = get_role_router().get_model_id("dream")
@@ -1185,6 +1240,7 @@ class DreamRunner(BaseBrain):
                 _saw_text = True
             elif isinstance(event, ToolCall):
                 _saw_text = False  # next text starts a fresh (later) block
+                self._note_touched(event)
 
         full = await asyncio.wait_for(
             ChatProcessor().process_turn_text(
