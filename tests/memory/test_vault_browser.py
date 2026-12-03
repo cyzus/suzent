@@ -172,3 +172,26 @@ def test_restore_refuses_hidden_paths(client: TestClient):
         "/restore", content=json.dumps({"path": ".obsidian/app.json", "rev": "HEAD"})
     )
     assert response.status_code == 400
+
+
+def test_links_out_of_the_vault_or_into_hidden_folders_are_left_out(
+    vault: Path, tmp_path: Path
+):
+    outside = tmp_path / "outside.md"
+    outside.write_text("london secret outside\n")
+    (vault / "alias.md").symlink_to(outside)
+    (vault / "state-alias.md").symlink_to(
+        vault / ".state/devices/PC/logs/2026-12-01.md"
+    )
+    (vault / "tea-alias.md").symlink_to(vault / "2_Wiki/Tea.md")
+
+    paths = [f.path for f in vault_browser.list_files(vault)[0]]
+    assert "alias.md" not in paths and "state-alias.md" not in paths
+    assert "tea-alias.md" in paths
+    assert all(
+        "secret" not in r["snippet"] for r in vault_browser.search(vault, "secret")
+    )
+    assert vault_browser.search(vault, "london secret") == []
+    for bad in ("alias.md", "state-alias.md"):
+        with pytest.raises(vault_browser.BrowserError):
+            vault_browser.page_path(vault, bad)

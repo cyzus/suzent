@@ -41,8 +41,21 @@ class VaultFile:
     online_only: bool = False
 
 
+def _inside(vault: Path, full: Path) -> bool:
+    """Whether *full*, links followed, is a visible file of the vault."""
+    try:
+        rel = full.resolve().relative_to(vault.resolve())
+    except (OSError, ValueError):
+        return False
+    return not any(part.startswith(".") for part in rel.parts)
+
+
 def _walk(vault: Path):
-    """Visible files, as (vault-relative path, real path, online-only)."""
+    """Visible files, as (vault-relative path, real path, online-only).
+
+    A link that leads outside the vault or into a hidden folder is left out, so
+    search and backlinks never read what the page route refuses to serve.
+    """
     for root, dirs, files in os.walk(vault):
         dirs[:] = sorted(d for d in dirs if not d.startswith("."))
         base = Path(root)
@@ -53,6 +66,8 @@ def _walk(vault: Path):
                 rel = (base / placeholder.group("name")).relative_to(vault)
                 yield rel.as_posix(), full, True
             elif not name.startswith("."):
+                if full.is_symlink() and not _inside(vault, full):
+                    continue
                 rel = full.relative_to(vault).as_posix()
                 yield rel, full, is_cloud_placeholder(full)
 
@@ -87,12 +102,10 @@ def page_path(vault: Path, rel: str) -> Path:
         p in ("..", ".") or p.startswith(".") for p in clean.parts
     ):
         raise BrowserError(f"{rel} is not a page in the vault")
-    full = (vault / clean).resolve()
-    try:
-        full.relative_to(vault.resolve())
-    except ValueError as e:
-        raise BrowserError(f"{rel} is not a page in the vault") from e
-    return full
+    full = vault / clean
+    if not _inside(vault, full):
+        raise BrowserError(f"{rel} is not a page in the vault")
+    return full.resolve()
 
 
 def _link_target(raw: str) -> str:

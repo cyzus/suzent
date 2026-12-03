@@ -5,7 +5,7 @@
  * version, which the vault history records as the user's own commit.
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowPathIcon,
   ChevronRightIcon,
@@ -251,7 +251,7 @@ const HistoryList: React.FC<{
   return (
     <div className="space-y-2">
       {error && <p className="text-xs text-brutal-red">{error}</p>}
-      {history.changes.map((change, i) => (
+      {history.changes.map((change) => (
         <div
           key={change.sha}
           className="space-y-1 border-b border-neutral-200 pb-2 last:border-b-0 dark:border-zinc-700"
@@ -285,15 +285,13 @@ const HistoryList: React.FC<{
                 ? t('memoryView.vault.hideChange')
                 : t('memoryView.vault.showChange')}
             </button>
-            {i > 0 && (
-              <button
-                type="button"
-                onClick={() => setRestoring(change)}
-                className="font-bold underline-offset-2 hover:underline"
-              >
-                {t('memoryView.vault.restore')}
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => setRestoring(change)}
+              className="font-bold underline-offset-2 hover:underline"
+            >
+              {t('memoryView.vault.restore')}
+            </button>
           </div>
           {openSha === change.sha &&
             (patches[change.sha] === undefined ? (
@@ -373,20 +371,27 @@ export const VaultBrowser: React.FC = () => {
       .catch(() => setVaultPath(null));
   }, [loadFiles, select]);
 
+  // Only the newest navigation may fill the page: a slow answer for the page
+  // left behind would otherwise show its history beside another page's path.
+  const loadSeq = useRef(0);
   const loadPage = useCallback(async (path: string) => {
+    const seq = ++loadSeq.current;
+    setPage(null);
     setPageError(null);
     setHistory(null);
     try {
-      setPage(await memoryApi.getVaultPage(path));
+      const next = await memoryApi.getVaultPage(path);
+      if (seq === loadSeq.current) setPage(next);
     } catch (err) {
-      setPage(null);
-      setPageError(err instanceof Error ? err.message : String(err));
+      if (seq === loadSeq.current) setPageError(err instanceof Error ? err.message : String(err));
     }
+    let history: VaultPageHistory;
     try {
-      setHistory(await memoryApi.getVaultPageHistory(path));
+      history = await memoryApi.getVaultPageHistory(path);
     } catch {
-      setHistory({ available: false, changes: [] });
+      history = { available: false, changes: [] };
     }
+    if (seq === loadSeq.current) setHistory(history);
   }, []);
 
   useEffect(() => {
