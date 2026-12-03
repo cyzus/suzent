@@ -243,6 +243,7 @@ from suzent.routes.identity_routes import (
     identity_rename,
     identity_revoke_device,
     identity_roster_swap,
+    identity_peer_access,
     identity_share_keys,
     identity_set_preset,
     identity_state,
@@ -301,19 +302,10 @@ from suzent.routes.node_routes import (
     connect_node,
     list_connections,
     disconnect_node,
-    grant_request,
-    grant_status,
-    list_grants,
-    approve_grant,
-    deny_grant,
-    request_control,
-    control_status,
     list_peers,
     set_peer_mode,
-    set_peer_reverse,
     remove_peer,
     trigger_peer,
-    peer_offer,
     peer_invoke,
     serve_peer_file,
     invoke_peer,
@@ -1328,29 +1320,47 @@ async def _run_roster_sync(app) -> None:
         service = getattr(app.state, "relay", None)
         return service.roster_endpoint() if service is not None else None
 
+    from suzent.identity import peer_access
+    from suzent.nodes.peer_store import get_peer_grant_store
+
     key_client = httpx.AsyncClient(timeout=5, trust_env=False)
+    peer_store = getattr(app.state, "peer_store", None) or get_peer_grant_store()
+    app.state.peer_store = peer_store
 
     async def share_keys(base: str, peer: str) -> None:
         await exchange_keys(
             key_client, store, get_key_ledger(), get_secret_manager(), base, peer
         )
 
-    async def share_keys_by_relay(endpoint: tuple[str, str | None]) -> None:
-        await exchange_through_relay(
-            key_client, store, get_key_ledger(), get_secret_manager(), endpoint
-        )
+    def device_tokens():
+        node_manager = getattr(app.state, "node_manager", None)
+        return node_manager.device_store if node_manager is not None else None
+
+    async def after_swap(base: str, peer: str) -> None:
+        await share_keys(base, peer)
+        if (tokens := device_tokens()) is not None:
+            await peer_access.fetch_access(
+                key_client, store, peer_store, tokens, base, peer
+            )
+
+    async def through_relay() -> None:
+        service = getattr(app.state, "relay", None)
+        contact = service.peer_contact() if service is not None else None
+        await peer_access.sync_contacts(key_client, store, peer_store, relay(), contact)
+        if (endpoint := relay()) is not None:
+            await exchange_through_relay(
+                key_client, store, get_key_ledger(), get_secret_manager(), endpoint
+            )
 
     sync = RosterSync(
-        store,
-        peers,
-        relay=relay,
-        after_swap=share_keys,
-        after_relay=share_keys_by_relay,
+        store, peers, relay=relay, after_swap=after_swap, after_sync=through_relay
     )
     store.on_change(sync.poke)
 
     def follow() -> None:
         follow_roster(store, mobile_store_for(app))
+        if (tokens := device_tokens()) is not None:
+            peer_access.follow_roster(store, tokens, peer_store)
 
     store.on_change(follow)
     try:
@@ -1619,6 +1629,7 @@ app = Starlette(
         Route("/identity/keys", identity_share_keys, methods=["POST"]),
         Route("/identity/keys/status", identity_keys_status, methods=["GET"]),
         Route("/identity/keys/local", identity_keys_local, methods=["POST"]),
+        Route("/identity/access", identity_peer_access, methods=["POST"]),
         Route("/identity/removed/dismiss", identity_removed_dismiss, methods=["POST"]),
         Route("/identity/leave", identity_leave, methods=["POST"]),
         Route("/system/idle", get_system_idle, methods=["GET"]),
@@ -1734,15 +1745,7 @@ app = Starlette(
         Route("/nodes/connect/stop", disconnect_node, methods=["POST"]),
         Route("/nodes/connections", list_connections, methods=["GET"]),
         # Control-grant: target-side bootstrap (auth-exempt) + operator approval
-        Route("/nodes/grant-request", grant_request, methods=["POST"]),
-        Route("/nodes/grant-status/{request_id}", grant_status, methods=["GET"]),
-        Route("/nodes/grants", list_grants, methods=["GET"]),
-        Route("/nodes/grants/{request_id}/approve", approve_grant, methods=["POST"]),
-        Route("/nodes/grants/{request_id}/deny", deny_grant, methods=["POST"]),
         # Control-grant: controller side
-        Route("/nodes/control", request_control, methods=["POST"]),
-        Route("/nodes/control-status", control_status, methods=["GET"]),
-        Route("/nodes/peer-offer", peer_offer, methods=["POST"]),
         Route("/nodes/peer-invoke", peer_invoke, methods=["POST"]),
         Route("/nodes/peer-files/{file_id}", serve_peer_file, methods=["GET"]),
         Route("/channels/suzent/inbound", suzent_channel_inbound, methods=["POST"]),
@@ -1791,7 +1794,6 @@ app = Starlette(
             methods=["GET"],
         ),
         Route("/nodes/peers/{peer_id}/mode", set_peer_mode, methods=["POST"]),
-        Route("/nodes/peers/{peer_id}/reverse", set_peer_reverse, methods=["POST"]),
         Route("/nodes/peers/{peer_id}/remove", remove_peer, methods=["POST"]),
         Route("/nodes/peers/{peer_id}/trigger", trigger_peer, methods=["POST"]),
         # Zero-install browser node: open this URL on a phone or TV.

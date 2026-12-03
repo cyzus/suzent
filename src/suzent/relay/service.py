@@ -29,6 +29,10 @@ logger = get_logger(__name__)
 KEY_SECRET = "SUZENT_RELAY::registration_key"
 WEBHOOK_CHANNEL_SECRET = "SUZENT_RELAY::webhook_channel"
 PHONE_CHANNEL_SECRET = "SUZENT_RELAY::phone_channel"
+PEER_CHANNEL_SECRET = "SUZENT_RELAY::peer_channel"
+# What the user's other computers may reach through the peers channel; their
+# access token is still checked inside.
+PEER_PATHS = ("/identity/access", "/nodes", "/channels/suzent/", "/chat", "/a2a/")
 _SEVERITY = {
     RelayState.CONNECTED: 0,
     RelayState.STOPPED: 1,
@@ -67,6 +71,7 @@ class RelayService:
         self.enabled = False
         self.webhook_agent: RelayAgent | None = None
         self.phone_agent: RelayAgent | None = None
+        self.peer_agent: RelayAgent | None = None
         self._identity: RelayIdentity | None = None
         self._load()
 
@@ -114,8 +119,8 @@ class RelayService:
         return self._identity
 
     async def _stop_agents(self) -> None:
-        agents = (self.webhook_agent, self.phone_agent)
-        self.webhook_agent = self.phone_agent = None
+        agents = (self.webhook_agent, self.phone_agent, self.peer_agent)
+        self.webhook_agent = self.phone_agent = self.peer_agent = None
         for agent in agents:
             if agent is not None:
                 await agent.stop()
@@ -154,6 +159,14 @@ class RelayService:
             E2EEndpoint(MobileGateway(self.app), self.identity, phone_token),
             "phones",
         )
+        peer_token = self._channel_token(PEER_CHANNEL_SECRET)
+        self.peer_agent = self._agent(
+            peer_token,
+            E2EEndpoint(
+                PathGate(self.app, http_prefixes=PEER_PATHS), self.identity, peer_token
+            ),
+            "computers",
+        )
 
     async def configure(
         self, *, url: str | None, key: str | None, enabled: bool
@@ -183,6 +196,7 @@ class RelayService:
         async with self.lock:
             self.secrets.delete(WEBHOOK_CHANNEL_SECRET)
             self.secrets.delete(PHONE_CHANNEL_SECRET)
+            self.secrets.delete(PEER_CHANNEL_SECRET)
             await self._restart()
         logger.info("Relay channels reset")
 
@@ -219,10 +233,25 @@ class RelayService:
             "key": b64url(self.identity.public),
         }
 
+    def peer_contact(self) -> dict[str, Any] | None:
+        """How the user's other computers reach this one through the relay.
+
+        Shared only with them, sealed in the identity's contacts box.
+        """
+        if self.peer_agent is None:
+            return None
+        return {
+            "version": 1,
+            "url": self.peer_agent.base_url,
+            "channel": self.peer_agent.token,
+            "key": b64url(self.identity.public),
+        }
+
     def status(self) -> dict[str, Any]:
         # Both channels share the relay and the key, so show whichever is
         # doing worse.
-        statuses = [a.status for a in (self.webhook_agent, self.phone_agent) if a]
+        agents = (self.webhook_agent, self.phone_agent, self.peer_agent)
+        statuses = [a.status for a in agents if a]
         state = max(statuses, key=lambda s: _SEVERITY[s.state], default=None)
         return {
             "url": self.url,

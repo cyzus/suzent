@@ -80,7 +80,7 @@ def _canonical(value: Any) -> bytes:
     return json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
 
 
-def _raw(public: X25519PublicKey) -> bytes:
+def raw_x25519(public: X25519PublicKey) -> bytes:
     return public.public_bytes(Encoding.Raw, PublicFormat.Raw)
 
 
@@ -89,6 +89,18 @@ def _aead(shared: bytes, info: bytes) -> ChaCha20Poly1305:
         shared
     )
     return ChaCha20Poly1305(key)
+
+
+def exchange_cipher(
+    private: X25519PrivateKey,
+    peer: bytes,
+    requester_eph: bytes,
+    sender_eph: bytes,
+    info: bytes,
+) -> ChaCha20Poly1305:
+    """The cipher for one exchange, bound to both sides' ephemeral keys."""
+    shared = private.exchange(X25519PublicKey.from_public_bytes(peer))
+    return _aead(shared, info + requester_eph + sender_eph)
 
 
 def _full_member(store: IdentityStore, device_key: str) -> bool:
@@ -123,7 +135,7 @@ def build_request(
 ) -> tuple[dict, X25519PrivateKey]:
     ledger.refresh(secrets, store.device.public_hex)
     ephemeral = X25519PrivateKey.generate()
-    raw = _raw(ephemeral.public_key())
+    raw = raw_x25519(ephemeral.public_key())
     manifest = ledger.manifest()
     request = {
         "device_key": store.device.public_hex,
@@ -164,7 +176,7 @@ def answer(
     ledger.refresh(secrets, me)
     records = ledger.newer_than(secrets, manifest)
     ephemeral = X25519PrivateKey.generate()
-    ours = _raw(ephemeral.public_key())
+    ours = raw_x25519(ephemeral.public_key())
     nonce = os.urandom(12)
     aad = bytes.fromhex(device_key) + bytes.fromhex(me)
     shared = ephemeral.exchange(X25519PublicKey.from_public_bytes(theirs))
@@ -202,7 +214,7 @@ def open_reply(
         raise KeyShareError("Malformed reply") from exc
     if sender != peer or len(ours) != 32 or len(nonce) != 12:
         raise KeyShareError("Malformed reply")
-    mine = _raw(ephemeral.public_key())
+    mine = raw_x25519(ephemeral.public_key())
     if not keys.verify(
         peer, _reply_message(mine, ours, nonce, ct), str(reply.get("sig", ""))
     ):
@@ -286,7 +298,7 @@ def seal_offer(
 ) -> dict:
     sender = store.device.public_hex
     ephemeral = X25519PrivateKey.generate()
-    eph = _raw(ephemeral.public_key())
+    eph = raw_x25519(ephemeral.public_key())
     shared = ephemeral.exchange(X25519PublicKey.from_public_bytes(recipient_enc))
     nonce = os.urandom(12)
     aad = bytes.fromhex(recipient) + bytes.fromhex(sender)
@@ -324,7 +336,7 @@ def open_offer(store: IdentityStore, sender: str, offer: dict[str, Any]) -> Reco
         raise KeyShareError("Bad signature")
     enc = _enc_key(store)
     shared = enc.exchange(X25519PublicKey.from_public_bytes(eph))
-    info = _offer_info(me, sender, eph, _raw(enc.public_key()))
+    info = _offer_info(me, sender, eph, raw_x25519(enc.public_key()))
     try:
         plain = _aead(shared, info).decrypt(
             nonce, ct, bytes.fromhex(me) + bytes.fromhex(sender)
@@ -432,7 +444,7 @@ def update_box(
         if changes:
             received[sender] = changes
 
-    enc = _raw(_enc_key(store).public_key())
+    enc = raw_x25519(_enc_key(store).public_key())
     manifest = ledger.manifest()
     devices[me] = {
         "enc": enc.hex(),

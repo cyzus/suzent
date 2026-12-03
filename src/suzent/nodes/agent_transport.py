@@ -6,6 +6,8 @@ from typing import Any
 
 import httpx
 
+from suzent.relay.peer_client import peer_base, peer_client
+
 from suzent.nodes.peer_store import PeerGrantStore, get_peer_grant_store
 
 REMOTE_AGENT_PREFIX = "peer:"
@@ -87,12 +89,10 @@ class PeerAgentTransport:
     ) -> httpx.Response:
         """Issue one authenticated request through the shared peer grant."""
         try:
-            async with httpx.AsyncClient(
-                timeout=_REQUEST_TIMEOUT_SECONDS, trust_env=False
-            ) as client:
+            async with peer_client(peer, timeout=_REQUEST_TIMEOUT_SECONDS) as client:
                 return await client.request(
                     method,
-                    f"{peer['base_url']}{path}",
+                    f"{peer_base(peer)}{path}",
                     headers={"Authorization": f"Bearer {peer['token']}"},
                     json=json,
                 )

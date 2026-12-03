@@ -53,7 +53,7 @@ def test_scope_allows():
     assert scope_allows("full", "/chat")
     assert scope_allows("agent", "/chat")
     assert scope_allows("agent", "/chat/stop")
-    assert scope_allows("agent", "/nodes/peer-offer")  # mutual handshake
+    assert not scope_allows("agent", "/nodes/peer-offer")  # old pairing is gone
     assert scope_allows("agent", "/channels/suzent/inbox")
     assert scope_allows("agent", "/channels/suzent/session")
     assert scope_allows("agent", "/channels/suzent/stop")

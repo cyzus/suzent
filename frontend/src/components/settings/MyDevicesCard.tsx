@@ -6,6 +6,8 @@ import {
   fetchIdentity,
   revokeIdentityDevice,
   setIdentityDevicePreset,
+  type ConnectedNode,
+  type ControlledPeer,
   type IdentityDevice,
   type IdentityPreset,
   type UserIdentity,
@@ -25,6 +27,8 @@ import {
   SettingsListAction,
   SettingsListItem,
 } from './SettingsCard';
+import { NodeInvokePanel, PeerInvokePanel } from './NodeInvokePanel';
+import { PeerTriggerPanel } from './PeerTriggerPanel';
 
 const PRESETS: IdentityPreset[] = ['full', 'chat', 'read'];
 
@@ -39,60 +43,106 @@ function deviceOrigin(
   return by ? t('identity.originBy', { name: by.name }) : t('identity.originRemoved');
 }
 
+/** How this computer reaches another one of the identity, for its status chip. */
+function routeOf(peer: ControlledPeer | undefined): 'direct' | 'relay' | 'offline' | 'waiting' {
+  if (!peer) return 'waiting';
+  if (!peer.online) return 'offline';
+  return peer.route === 'relay' ? 'relay' : 'direct';
+}
+
+const ROUTE_TONE = {
+  direct: 'green',
+  relay: 'blue',
+  offline: 'neutral',
+  waiting: 'neutral',
+} as const;
+
 function DeviceRow({
   device,
   origin,
   busy,
+  peer,
+  localNode,
+  myPreset,
   onPreset,
   onRevoke,
 }: {
   device: IdentityDevice;
   origin: string;
   busy: boolean;
+  /** The link to this computer, made from the roster; phones have none. */
+  peer?: ControlledPeer;
+  /** This computer's own capabilities, on its own row. */
+  localNode?: ConnectedNode;
+  /** What this computer may do on the others. */
+  myPreset?: IdentityPreset;
   onPreset: (preset: IdentityPreset) => void;
   onRevoke: () => void;
 }): React.ReactElement {
   const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const computer = !device.platform && !device.this_device;
+  const route = routeOf(peer);
+  const canOpen =
+    (computer && peer && route !== 'offline' && myPreset !== 'read') ||
+    (device.this_device && (localNode?.capabilities.length ?? 0) > 0);
   return (
     <SettingsListItem>
-      <div className="flex flex-wrap items-center gap-3 px-3 py-2.5">
-        {device.platform ? (
-          <DevicePhoneMobileIcon className="h-5 w-5 shrink-0 stroke-2" />
-        ) : (
-          <ComputerDesktopIcon className="h-5 w-5 shrink-0 stroke-2" />
-        )}
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="truncate text-sm font-bold">{device.name}</span>
-            {device.this_device && <Badge tone="blue">{t('identity.thisDevice')}</Badge>}
+      <div className="flex w-full flex-col">
+        <div className="flex flex-wrap items-center gap-3 px-3 py-2.5">
+          {device.platform ? (
+            <DevicePhoneMobileIcon className="h-5 w-5 shrink-0 stroke-2" />
+          ) : (
+            <ComputerDesktopIcon className="h-5 w-5 shrink-0 stroke-2" />
+          )}
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="truncate text-sm font-bold">{device.name}</span>
+              {device.this_device && <Badge tone="blue">{t('identity.thisDevice')}</Badge>}
+              {computer && <Badge tone={ROUTE_TONE[route]}>{t(`identity.route_${route}`)}</Badge>}
+            </div>
+            <div className="text-[11px] text-neutral-500">
+              <span className="font-mono">{device.fingerprint}</span> · {origin}
+            </div>
           </div>
-          <div className="text-[11px] text-neutral-500">
-            <span className="font-mono">{device.fingerprint}</span> · {origin}
-          </div>
-        </div>
-        {device.this_device ? (
-          <span className="text-xs font-bold uppercase">
-            {t(`identity.preset_${device.preset}`)}
-          </span>
-        ) : (
-          <>
-            <BrutalSelect
-              value={device.preset}
-              ariaLabel={t('identity.presetLabel')}
-              disabled={busy || !isDesktop()}
-              onChange={(value) => onPreset(value as IdentityPreset)}
-              options={PRESETS.map((preset) => ({
-                value: preset,
-                label: t(`identity.preset_${preset}`),
-                hint: t(`identity.presetHint_${preset}`),
-              }))}
-              menuAlign="end"
-              className="w-40"
-            />
-            <SettingsListAction tone="red" disabled={busy || !isDesktop()} onClick={onRevoke}>
-              {t('identity.revoke')}
+          {canOpen && (
+            <SettingsListAction tone="blue" onClick={() => setOpen((value) => !value)}>
+              {open ? t('identity.controlHide') : t('identity.controlShow')}
             </SettingsListAction>
-          </>
+          )}
+          {device.this_device ? (
+            <span className="text-xs font-bold uppercase">
+              {t(`identity.preset_${device.preset}`)}
+            </span>
+          ) : (
+            <>
+              <BrutalSelect
+                value={device.preset}
+                ariaLabel={t('identity.presetLabel')}
+                disabled={busy || !isDesktop()}
+                onChange={(value) => onPreset(value as IdentityPreset)}
+                options={PRESETS.map((preset) => ({
+                  value: preset,
+                  label: t(`identity.preset_${preset}`),
+                  hint: t(`identity.presetHint_${preset}`),
+                }))}
+                menuAlign="end"
+                className="w-40"
+              />
+              <SettingsListAction tone="red" disabled={busy || !isDesktop()} onClick={onRevoke}>
+                {t('identity.revoke')}
+              </SettingsListAction>
+            </>
+          )}
+        </div>
+        {open && canOpen && (
+          <div className="space-y-3 border-t-2 border-brutal-black px-3 py-3 dark:border-zinc-600">
+            {peer && <PeerTriggerPanel peerId={peer.peer_id} paused={false} />}
+            {peer && myPreset === 'full' && <PeerInvokePanel peerId={peer.peer_id} />}
+            {device.this_device && localNode && (
+              <NodeInvokePanel nodeId={localNode.node_id} capabilities={localNode.capabilities} />
+            )}
+          </div>
         )}
       </div>
     </SettingsListItem>
@@ -100,7 +150,13 @@ function DeviceRow({
 }
 
 /** Settings → Devices: the devices that belong to the user's identity. */
-export function MyDevicesCard(): React.ReactElement | null {
+export function MyDevicesCard({
+  peers = [],
+  localNode,
+}: {
+  peers?: ControlledPeer[];
+  localNode?: ConnectedNode;
+}): React.ReactElement | null {
   const { t } = useI18n();
   const [identity, setIdentity] = useState<UserIdentity | null>(null);
   const [busy, setBusy] = useState(false);
@@ -134,7 +190,23 @@ export function MyDevicesCard(): React.ReactElement | null {
     }
   };
 
-  if (!identity) return null;
+  if (!identity) {
+    // Outside an identity, this computer's own hardware controls still belong here.
+    if (!localNode?.capabilities.length) return null;
+    return (
+      <SettingsCard>
+        <SectionCardHeader
+          icon={<ComputerDesktopIcon className="h-5 w-5 stroke-2" />}
+          title={t('identity.thisDevice')}
+          description={t('identity.localToolsDescription')}
+        />
+        <NodeInvokePanel nodeId={localNode.node_id} capabilities={localNode.capabilities} />
+      </SettingsCard>
+    );
+  }
+  const myPreset = identity.devices.find((device) => device.this_device)?.preset;
+  const peerFor = (deviceKey: string): ControlledPeer | undefined =>
+    peers.find((peer) => peer.device_key === deviceKey);
 
   return (
     <SettingsCard>
@@ -150,6 +222,9 @@ export function MyDevicesCard(): React.ReactElement | null {
             device={device}
             origin={deviceOrigin(device, identity.devices, t)}
             busy={busy}
+            peer={peerFor(device.device_key)}
+            localNode={device.this_device ? localNode : undefined}
+            myPreset={myPreset}
             onPreset={(preset) =>
               void act(async () => {
                 // Full control can add devices, so raising to it needs the owner.
