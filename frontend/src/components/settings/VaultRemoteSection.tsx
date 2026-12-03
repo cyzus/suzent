@@ -29,6 +29,7 @@ export interface VaultRemoteStatus {
   lastMerge?: 'git' | 'agent' | 'copies' | null;
   conflictCopies?: string[];
   tooLarge?: string[];
+  usedOldSync?: boolean;
 }
 
 interface SyncResponse {
@@ -183,6 +184,11 @@ export function VaultRemoteSection({ cloudProvider }: Props): React.ReactElement
 
       {!status.connected && !cloudProvider && (
         <div className="space-y-3">
+          {status.usedOldSync && (
+            <p className="text-xs leading-relaxed font-bold text-brutal-black dark:text-white">
+              {t('settings.data.notebook.remote.oldSyncRetired')}
+            </p>
+          )}
           <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
             {t('settings.data.notebook.remote.intro')}
           </p>

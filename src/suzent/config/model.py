@@ -20,7 +20,6 @@ from suzent.config.paths import (
     PROJECT_DIR,
     USER_CONFIG_DIR,
     legacy_config_layer,
-    user_config_file,
 )
 
 
@@ -279,9 +278,11 @@ class ConfigModel(BaseModel):
         # checkout that predates this kept it in config/; it is copied over
         # once. When both already existed, the checkout copy stays a lower
         # layer so nothing the user had set there is lost.
-        user_default_path = user_config_file(
-            "default.yaml", user_config_dir=user_cfg_dir, project_dir=PROJECT_DIR
-        )
+        # default.yaml lives in the memory vault once there is one, shared with
+        # the user's other computers.
+        from suzent.config.shared import shared_config_file, shared_values
+
+        user_default_path = shared_config_file("default.yaml", user_cfg_dir)
         default_path = legacy_config_layer(
             "default.yaml", user_config_dir=user_cfg_dir, project_dir=PROJECT_DIR
         )
@@ -326,6 +327,8 @@ class ConfigModel(BaseModel):
         if user_default_path.exists():
             raw_user = _read_file(user_default_path)
             if isinstance(raw_user, dict):
+                if user_default_path.parent != user_cfg_dir:
+                    raw_user = shared_values(raw_user)
                 user_data = _normalize_keys(raw_user)
                 loaded_files.append(user_default_path)
 

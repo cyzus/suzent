@@ -78,6 +78,7 @@ def test_pairing_mailbox_is_reachable_without_a_token():
 def test_roster_swap_is_reachable_without_a_token():
     assert is_http_exempt("/identity/device")
     assert is_http_exempt("/identity/roster")
+    assert is_http_exempt("/identity/keys")
     assert not is_http_exempt("/identity/removed/dismiss")
     assert not is_http_exempt("/identity/roster/extra")
 

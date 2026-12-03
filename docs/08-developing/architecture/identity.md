@@ -294,6 +294,31 @@ When a received roster no longer lists this device, `identity.json` moves to
 identity page then shows a notice until the user dismisses it
 (`POST /identity/removed/dismiss`, local only) or joins again.
 
+## Passing API keys between computers
+
+After each successful roster swap, `RosterSync` calls its `after_swap` hook,
+which the server wires to `identity.key_share.fetch_missing_keys`. API keys
+never go into the memory vault or any Git history; this is the only way they
+move.
+
+1. The asking device generates an X25519 key and sends `POST /identity/keys`
+   with its device key, that ephemeral public key, `have` (the provider secret
+   names it already holds, from `shareable_key_names()`: every provider's
+   `env_keys` and `secret` fields) and an Ed25519 signature over
+   `"suzent-key-share-request-v1"`, the ephemeral key and `have`.
+2. The answering device checks the signature and that the asker is a `full`
+   device in its roster, makes its own X25519 key, derives a ChaCha20-Poly1305
+   key with HKDF-SHA256 (info binds both ephemeral keys), and seals the values
+   of the keys the asker lacks with both device keys as associated data. It
+   signs `"suzent-key-share-reply-v1"`, both ephemeral keys and the hash of the
+   nonce and ciphertext.
+3. The asker checks the reply came from the device it swapped with and is a
+   full member, decrypts, keeps only known provider secret names, and stores
+   those it still lacks (`store_missing`). It never overwrites a key.
+
+The auth boundary exempts the route like the roster routes: an answer is
+useful only to the device that holds the request's ephemeral key.
+
 ## Relay key binding
 
 The relay's end-to-end encryption uses a P-256 key (`relay_identity.pem`),

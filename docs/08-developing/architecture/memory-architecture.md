@@ -282,7 +282,7 @@ those days on its own.
 ## Sharing the vault between computers
 
 The vault may sit in a folder that a file-sync service (OneDrive, iCloud Drive,
-Dropbox, Syncthing, Nutstore) or GitHub sync shares between the user's computers.
+Dropbox, Syncthing, Nutstore) or a Git remote shares between the user's computers.
 The layout is split so that nothing in the vault is one computer's private state:
 
 - **Each computer consolidates its own logs.** Daily logs, the watermark
@@ -314,9 +314,9 @@ The layout is split so that nothing in the vault is one computer's private state
   through `atomic_write_text` (temp file plus `os.replace`), so a sync client never
   uploads half a file.
 
-GitHub sync carries the vault as `notebook/` in its payload. The old `memory/`
-folder (daily logs and core files from before the split) stays on the remote as it
-is and is never applied, so two computers never consolidate the same logs.
+Instead of a sync service, computers can share the vault through a Git remote
+(`memory/vault_remote.py`); see memory-internals. The vault also carries the
+user's skills (`.suzent/skills/`) and portable settings (`.suzent/config/`).
 
 ## Invariants worth not breaking
 

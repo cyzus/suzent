@@ -29,6 +29,8 @@ SYNC_INTERVAL = 300
 MAX_ROSTER = 256 * 1024
 
 type Peers = Callable[[], Awaitable[Iterable[str]]]
+# Called with a peer's address and device key after a swap with it.
+type AfterSwap = Callable[[str, str], Awaitable[None]]
 
 
 def hello_message(nonce: str) -> bytes:
@@ -42,9 +44,11 @@ class RosterSync:
         peers: Peers,
         client: httpx.AsyncClient | None = None,
         interval: float = SYNC_INTERVAL,
+        after_swap: AfterSwap | None = None,
     ) -> None:
         self._store = store
         self._peers = peers
+        self._after_swap = after_swap
         # No ambient credentials: peers are reached as strangers would be.
         self._client = client or httpx.AsyncClient(timeout=5, trust_env=False)
         self._interval = interval
@@ -108,9 +112,21 @@ class RosterSync:
             return False
         if response.status_code != 200 or len(response.content) > MAX_ROSTER:
             return False
-        theirs = response.json().get("roster")
+        await self._take_roster(peer, response.json().get("roster"))
+        if self._after_swap is not None:
+            try:
+                await self._after_swap(base, peer)
+            except Exception:
+                logger.warning(
+                    "After the roster swap with {}: {}",
+                    keys.fingerprint(peer),
+                    traceback.format_exc(),
+                )
+        return True
+
+    async def _take_roster(self, peer: str, theirs: dict | None) -> None:
         if not theirs:
-            return True
+            return
         try:
             result = await asyncio.to_thread(
                 self._store.receive, SignedRoster.model_validate(theirs)
@@ -119,7 +135,6 @@ class RosterSync:
             logger.warning(
                 "Ignored the roster from {}: {}", keys.fingerprint(peer), exc
             )
-            return True
+            return
         if result in ("adopted", "merged"):
             logger.info("Roster {} from {}", result, keys.fingerprint(peer))
-        return True

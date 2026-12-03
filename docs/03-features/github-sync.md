@@ -1,84 +1,66 @@
 ---
 sidebar_position: 9
-title: GitHub Sync
-description: Keep your agent's settings, skills, and memory in a private GitHub repository and carry them to another computer.
+title: Sync between computers
+description: Carry your agent's memory, skills, settings and API keys to your other computers.
 ---
 
-# GitHub Sync
+# Sync between computers
 
 **Sovereign continuity.** Portability is what lets an agent outlive the
-computer it started on. GitHub Sync moves the parts that make up your agent,
-while your API keys stay on each device, so moving to a new computer never
-means shipping your keys. See
+computer it started on. Your agent travels with its memory vault, and its API
+keys travel only between your own computers, never through a third party. See
 [what makes an agent sovereign](https://suzent.com/sovereign).
 
-GitHub Sync keeps a copy of your agent in a private GitHub repository that you
-own. Set it up on a second computer and the same agent, with the same memory
-and skills, is there too.
+## What goes where
 
-## What syncs
+| What | How it reaches your other computers |
+| --- | --- |
+| Memory | The memory vault, through a Git repository or a synced folder |
+| Your own skills | Inside the vault, in its hidden `.suzent/skills/` folder |
+| Settings: chosen model, model roles, tools, thinking, memory settings, providers you added | Inside the vault, in its hidden `.suzent/config/` folder |
+| API keys | Sent directly from one of your computers to another, encrypted |
+| Which skills are on, folder paths, mounted folders, voice settings | Stay on each computer |
+| Chats, the device key, paired phones | Stay on each computer |
 
-| Synced | Stays on each device |
-|---|---|
-| Settings (`default.yaml`, `config.yaml`, `skills.json`) | API keys and provider sign-ins |
-| Your own skills | `.env`, `local.yaml`, and other secrets |
-| Your notebook, with your memory map and profile (Markdown files) | Chat history, search indexes, caches |
-| | Each computer's daily memory logs, which it files into the notebook itself |
-| | MCP servers, permission rules, and device pairings |
+## Set it up
 
-Secrets are never uploaded. After setting up a new computer, add your API keys
-there in **Settings → Providers**.
+1. **Share the vault.** Follow
+   [Syncing with a Git repository](memory/README.md#syncing-with-a-git-repository),
+   or keep the vault in a synced folder such as OneDrive or iCloud Drive. Your
+   skills and settings move into the vault the next time Suzent starts, and
+   travel with it from then on.
+2. **Add the computers to your identity.** In **Settings → Devices**, choose
+   **Add device** on a computer you already use and follow the steps on the new
+   one. See [Devices](nodes.md).
 
-## Set up
+That's all. When two of your computers can reach each other, on the same
+network or over Tailscale, the one that is missing an API key gets it from the
+other.
 
-1. Open **Settings → Data & Sync → GitHub Sync**.
-2. Click **Sign in to GitHub**, open the link shown, and enter the code.
-3. Accept the suggested repository name (`suzent-brain`) or type your own.
-   Suzent creates it as a private repository if it doesn't exist.
-4. Click **Quick start**.
+## How API keys travel
 
-On your other computer, repeat the same steps with the same repository name,
-then **Pull** to bring everything down. Auto-sync waits for this first pull, so
-the new computer's default settings never overwrite your synced brain.
+API keys never go into the vault or any Git history, so a repository that
+leaks, or GitHub itself, never sees them. Instead:
 
-## Everyday use
+- Your computers check in with each other every few minutes when they can
+  reach each other.
+- A computer that lacks a provider's key asks the other for it. The answer is
+  encrypted for that one request and signed with the sending computer's device
+  key, so only your own computers can read it.
+- Only computers in your identity with **Full control** receive keys.
+- A computer only fills in keys it doesn't have. A key you set on it yourself
+  is never replaced, and removing a key on one computer doesn't remove it on
+  the others.
 
-Suzent compares your computer with the repository and shows what changed:
+Until the key arrives, a computer whose synced settings name a model it can't
+use starts new chats with a model it can, and says which key is missing.
 
-- **Push** appears when you have local changes to upload.
-- **Pull** appears when the repository has changes to download.
-- **Discard** undoes a local change to one file, and **Discard local changes**
-  undoes them all.
-- **Pull remote changes** replaces your local synced files with the
-  repository's version.
+## Moving from the old GitHub sync
 
-Click a file to see exactly what changed before you confirm. Anything that
-would delete or overwrite memory always asks first.
-
-**Pull** only updates the files that changed in the repository. Local changes
-you haven't pushed yet stay in place and go up with your next push. If the same
-file changed on both computers, Suzent asks before replacing your local copy.
-
-Turn on **Auto-sync** to sync every few hours: Suzent pulls incoming changes and
-pushes your own automatically, even when each computer changed different files.
-It stops and asks only when the same file changed on both computers, or before
-deleting or replacing memory. If a push failed earlier (for example, while you
-were offline), the next sync sends it.
-
-## Troubleshooting
-
-**A provider works on one computer but not another.** API keys don't sync, on
-purpose. Add the key on the new computer.
-
-**GitHub sign-in expired.** Sign in again from the GitHub Sync panel. This
-sign-in is separate from your model provider keys.
-
-**A pull says the branches have diverged.** Try again after a moment. If it
-keeps happening, run **Quick start** again on a fresh local folder, and avoid
-editing files in the sync folder (`~/.suzent/github-sync`) by hand.
-
-**Upgrading from an older version that synced encrypted keys.** Older versions
-could upload encrypted API keys. That is no longer supported, and the next push
-removes them from the repository (they remain in its Git history). Make sure
-each computer has its keys set locally before upgrading, and rotate any key you
-think may have been exposed.
+Earlier versions synced settings, skills and memory through a separate
+`suzent-brain` repository under **Settings → Data & Sync**. That sync is
+retired: everything it carried now travels with the vault. Your settings,
+skills and memory stay on the computer, and the vault's sync card says so the
+first time. Connect the vault to a Git repository (Suzent suggests a new
+private `suzent-vault` repository) to keep syncing. The old repository is left
+as it was; delete it on GitHub when you no longer need it.

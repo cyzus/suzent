@@ -216,7 +216,7 @@ suzent update
 
 ## <img src="docs/assets/robot-reader.svg" width="28" style="vertical-align: middle;" /> **延续它的存在**
 
-GitHub 同步通过私有仓库携带可迁移的配置、用户技能和 Markdown 记忆，而凭证始终留在本机。提供商可能消失，模型可能更换，电脑可能替换，但智能体的连续性不会随之而去。
+记忆库通过你自己的私有 Git 仓库携带 Markdown 记忆、你的技能和可迁移的设置，而 API key 只在你自己的电脑之间端到端加密传递。提供商可能消失，模型可能更换，电脑可能替换，但智能体的连续性不会随之而去。
 
 ---
 
@@ -263,7 +263,7 @@ GitHub 同步通过私有仓库携带可迁移的配置、用户技能和 Markdo
 | [聊天应用](docs/05-chat-apps/README.md) | Telegram、Slack、Discord、飞书、微信 |
 | [你自己的中继](docs/03-features/relay.md) | 自己部署中继（relay），手机在任何网络都能连上智能体，还能接收 webhook |
 | [设备与其他智能体](docs/03-features/nodes.md) | 手机、其他电脑、A2A 智能体和你的编辑器 |
-| [GitHub 同步](docs/03-features/github-sync.md) | 通过私有仓库把智能体带到另一台电脑 |
+| [电脑之间同步](docs/03-features/github-sync.md) | 通过你自己的仓库把智能体带到其他电脑 |
 | [开发指南](docs/08-developing/contributing/development-guide.md) | 环境搭建、工作流、构建与架构 |
 | [原生移动端](docs/08-developing/architecture/mobile.md) | SwiftUI/Compose 开发预览、monorepo 结构与实施计划 |
 
