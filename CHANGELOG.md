@@ -43,6 +43,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Tools panel now lists the tools inside each MCP server and connected service, and picks up new tools after the backend restarts without a reload.
 - Stop bare GFM autolinks before trailing CJK punctuation or directly attached CJK prose so links like URLs followed by Chinese parentheses stay clickable and clean.
 - Share the memory vault and its history between your computers through a private GitHub repository or your own Git server: Suzent syncs on its own, the memory organizer merges pages both computers changed, and keys are held back before upload.
+- Settings now travel inside the memory vault and your computers pass API keys to each other directly, end-to-end encrypted; the old GitHub sync under Data & Sync is retired.
+- Your own skills now live in the memory vault and sync with it to your other computers; a skill can say which systems or programs it needs, and computers that lack them show why it is greyed out.
 - Windows can now save large sign-in tokens for connected services such as Google Calendar.
 
 ## [v0.29.2] - 2026-12-01

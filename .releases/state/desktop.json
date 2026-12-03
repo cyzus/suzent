@@ -478,6 +478,8 @@
     ".releases/changes/usage-unified-activity-chart.json",
     ".releases/changes/user-config-in-data-dir.json",
     ".releases/changes/vault-git-remote.json",
+    ".releases/changes/vault-settings-and-keys.json",
+    ".releases/changes/vault-skills.json",
     ".releases/changes/video-and-voice.json",
     ".releases/changes/vision-active-model-and-relay-capabilities.json",
     ".releases/changes/vite-prebundle-tauri-plugins.json",
