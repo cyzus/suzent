@@ -12,6 +12,7 @@ import {
 } from '../../lib/api';
 import { isDesktop, verifyUser } from '../../lib/desktop';
 import { BrutalSelect } from '../BrutalSelect';
+import { AddDeviceFlow } from '../identity/AddDeviceFlow';
 import {
   confirmSensitive,
   notifyIdentityChanged,
@@ -129,7 +130,18 @@ export function MyDevicesCard(): React.ReactElement | null {
             device={device}
             busy={busy}
             onPreset={(preset) =>
-              void act(() => setIdentityDevicePreset(device.device_key, preset))
+              void act(async () => {
+                // Full control can add devices, so raising to it needs the owner.
+                if (preset === 'full') {
+                  const ok = await confirmSensitive(
+                    verifyUser,
+                    t('identity.raiseReason', { name: device.name }),
+                    t('identity.raiseConfirm', { name: device.name })
+                  );
+                  if (!ok) return;
+                }
+                return setIdentityDevicePreset(device.device_key, preset);
+              })
             }
             onRevoke={() =>
               void act(async () => {
@@ -144,9 +156,7 @@ export function MyDevicesCard(): React.ReactElement | null {
           />
         ))}
       </div>
-      <p className="mt-3 text-xs text-neutral-600 dark:text-neutral-300">
-        {t('identity.addDeviceSoon')}
-      </p>
+      {isDesktop() && <AddDeviceFlow />}
       {error && <p className="mt-2 text-xs font-bold text-brutal-red">{error}</p>}
     </SettingsCard>
   );

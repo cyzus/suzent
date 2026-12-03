@@ -70,6 +70,11 @@ def test_agent_path_allowed_peer_files_prefix_only():
     assert not agent_path_allowed("/sandbox/serve/chat/file.png")
 
 
+def test_pairing_mailbox_is_reachable_without_a_token():
+    assert is_http_exempt("/pair/" + "ab" * 32 + "/offer")
+    assert not is_http_exempt("/identity/link/add")
+
+
 def test_peer_file_route_accepts_self_authenticating_transfer_grants():
     assert is_http_exempt("/nodes/peer-files/pf_abc123")
 

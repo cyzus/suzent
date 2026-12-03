@@ -2993,3 +2993,66 @@ export function setIdentityDevicePreset(
 export function revokeIdentityDevice(deviceKey: string): Promise<IdentityState> {
   return identityRequest(`/devices/${deviceKey}`, 'DELETE');
 }
+
+export type LinkStatus = 'waiting' | 'confirm' | 'sending' | 'done' | 'failed' | 'cancelled';
+
+export interface AddDeviceState {
+  status: LinkStatus | null;
+  expires_at?: number;
+  error?: string | null;
+  /** The four words, while waiting for the new device. */
+  code?: string | null;
+  confirmation?: string;
+  device_label?: string;
+  device_fingerprint?: string;
+  /** Whether other devices on the network can reach this one. */
+  reachable: boolean;
+  addresses: string[];
+}
+
+export interface JoinState extends Partial<IdentityState> {
+  status: LinkStatus | null;
+  expires_at?: number;
+  error?: string | null;
+  confirmation?: string | null;
+}
+
+export function startAddDevice(): Promise<AddDeviceState> {
+  return identityRequest('/link/add', 'POST');
+}
+
+export function fetchAddDevice(): Promise<AddDeviceState> {
+  return identityRequest('/link/add', 'GET');
+}
+
+export function decideAddDevice(
+  approve: boolean,
+  name?: string,
+  preset?: IdentityPreset
+): Promise<AddDeviceState> {
+  return identityRequest('/link/add/decide', 'POST', { approve, name, preset });
+}
+
+export function startJoinIdentity(
+  words: string,
+  deviceName?: string,
+  address?: string
+): Promise<JoinState> {
+  return identityRequest('/link/join', 'POST', {
+    words,
+    device_name: deviceName || null,
+    address: address || null,
+  });
+}
+
+export function fetchJoinIdentity(): Promise<JoinState> {
+  return identityRequest('/link/join', 'GET');
+}
+
+export function confirmJoinIdentity(accepted: boolean): Promise<JoinState> {
+  return identityRequest('/link/join/confirm', 'POST', { accepted });
+}
+
+export function cancelJoinIdentity(): Promise<JoinState> {
+  return identityRequest('/link/join/cancel', 'POST');
+}

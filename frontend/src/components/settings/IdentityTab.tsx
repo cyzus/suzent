@@ -7,6 +7,7 @@ import { isDesktop } from '../../lib/desktop';
 import { useMemory } from '../../hooks/useMemory';
 import { BrutalButton } from '../BrutalButton';
 import { IdentityStarChart } from '../identity/IdentityStarChart';
+import { JoinIdentityFlow } from '../identity/JoinIdentityFlow';
 import { CoreMemoryBlock } from '../memory/CoreMemoryBlock';
 import { notifyIdentityChanged } from '../identity/identityEvents';
 import { SettingsHeader } from './SettingsHeader';
@@ -171,6 +172,7 @@ function CreateIdentity({
   const [name, setName] = useState('');
   const [deviceName, setDeviceName] = useState('');
   const [restoring, setRestoring] = useState(false);
+  const [joining, setJoining] = useState(false);
   const [words, setWords] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -199,7 +201,12 @@ function CreateIdentity({
         title={t('identity.createTitle')}
         description={t('identity.createDescription')}
       />
-      {isDesktop() ? (
+      {isDesktop() && joining ? (
+        <JoinIdentityFlow
+          onJoined={(state) => onCreated(state, null)}
+          onBack={() => setJoining(false)}
+        />
+      ) : isDesktop() ? (
         <form
           className="space-y-3"
           onSubmit={(event) => {
@@ -272,6 +279,19 @@ function CreateIdentity({
             >
               {restoring ? t('identity.restoreCancel') : t('identity.restoreToggle')}
             </BrutalButton>
+            {!restoring && (
+              <BrutalButton
+                type="button"
+                size="sm"
+                surface="flat"
+                onClick={() => {
+                  setJoining(true);
+                  setError(null);
+                }}
+              >
+                {t('identity.joinToggle')}
+              </BrutalButton>
+            )}
           </div>
           {error && <p className="text-xs font-bold text-brutal-red">{error}</p>}
         </form>

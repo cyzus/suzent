@@ -488,7 +488,6 @@ export const en = {
     revokeReason: 'remove {name} from your identity',
     revokeConfirm:
       'Remove {name} for good? It and any device it added lose access. This cannot be undone.',
-    addDeviceSoon: 'Adding another device with a short pairing code is coming in the next update.',
     phraseTitle: 'Recovery phrase',
     chartLabel: "{name}'s star chart: {count} devices",
     phraseOffline: 'Only in your written copy',
@@ -499,6 +498,40 @@ export const en = {
       'From user.md in your memory vault, which Suzent reads in every chat. Editing here edits that file.',
     knownLoading: 'Loading…',
     knownUnavailable: 'Memory is not ready yet.',
+    addDevice: 'Add device',
+    addDeviceIntro:
+      'On the new computer, open Settings → Identity → Join from another device and type these 4 words:',
+    addDeviceExpires: 'Valid for {seconds} more seconds.',
+    addDeviceAddresses:
+      'If the new computer cannot find this one, it can type an address: {addresses}',
+    addDeviceUnreachable:
+      'Network access is off on this computer, so other computers cannot find it. Allow LAN access in Settings → Mesh first.',
+    addDeviceCompare: 'Does the new device show the same number?',
+    addDeviceWho: '"{name}" is asking to join, fingerprint {fingerprint}.',
+    addDeviceReason: 'add {name} to your identity',
+    addDeviceConfirm:
+      'Add {name} to your identity? It will use your devices with the access you chose.',
+    addDeviceMatch: 'Numbers match, add it',
+    addDeviceMismatch: 'They differ, cancel',
+    addDeviceSending: 'Signing it into your device list…',
+    addDeviceDone: 'Added {name}.',
+    addAnother: 'Add another',
+    cancel: 'Cancel',
+    close: 'Close',
+    raiseReason: 'give {name} full control',
+    raiseConfirm: 'Give {name} full control? It will be able to add and remove devices.',
+    joinToggle: 'Join from another device',
+    joinIntro:
+      'On a device that already has your identity, open Settings → Devices → Add device and type the 4 words it shows here. Both devices need to be on the same network or Tailscale.',
+    joinWords: 'Pairing code',
+    joinAddress: "The other device's address",
+    joinAddressToggle: "Can't find the other device? Type its address",
+    joinStart: 'Join',
+    joinSearching: 'Looking for your other device…',
+    joinCompare: 'Does the other device show the same number?',
+    joinMatch: 'Numbers match',
+    joinWaiting: 'Waiting for the other device to approve…',
+    joinBack: 'Back',
   },
   relay: {
     title: 'Relay',
