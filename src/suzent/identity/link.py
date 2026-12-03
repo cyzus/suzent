@@ -84,6 +84,12 @@ async def _guard(run: _Run, work: Awaitable[None]) -> None:
         run.fail("Pairing failed")
 
 
+class _RelayRefused(PairingError):
+    def __init__(self, reason: str, message: str) -> None:
+        super().__init__(message)
+        self.reason = reason
+
+
 class _RelayDrop:
     """The same mailbox on the user's relay, for a device on another network."""
 
@@ -101,16 +107,16 @@ class _RelayDrop:
                 f"{self._url}/{slot}", content=body, headers=self._headers
             )
         except httpx.HTTPError as exc:
-            raise PairingError("Could not reach your relay") from exc
+            raise _RelayRefused("unreachable", "Could not reach your relay") from exc
         match response.status_code:
             case 201:
                 return
             case 401:
-                raise PairingError("Your relay refused the registration key")
+                raise _RelayRefused("key", "Your relay refused the registration key")
             case 404 if slot == Slot.HELLO:
-                raise PairingError("Your relay is too old for pairing; update it")
+                raise _RelayRefused("old", "Your relay is too old for pairing")
             case status:
-                raise PairingError(f"Your relay refused ({status})")
+                raise _RelayRefused("refused", f"Your relay refused ({status})")
 
     async def get(self, slot: Slot) -> bytes | None:
         try:
@@ -151,6 +157,7 @@ class AddDevice(_Run):
         self._relay: _RelayDrop | None = None
         # "off", "opening", "ready" or "failed", for the UI.
         self.relay_status = "off"
+        # A stable reason for the UI to translate: unreachable, key, old, refused.
         self.relay_error: str | None = None
         if relay is not None:
             self._relay = _RelayDrop(
@@ -164,9 +171,9 @@ class AddDevice(_Run):
     async def _open_relay(self) -> None:
         try:
             await self._relay.put(Slot.HELLO, self._session.public)
-        except PairingError as exc:
+        except _RelayRefused as exc:
             logger.warning("Pairing over the relay is unavailable: {}", exc)
-            self.relay_status, self.relay_error = "failed", str(exc)
+            self.relay_status, self.relay_error = "failed", exc.reason
             self._relay = None
         else:
             self.relay_status = "ready"

@@ -148,7 +148,7 @@ async def test_a_refused_relay_leaves_pairing_nearby_working(tmp_path, boxes) ->
         "failed",
         None,
     )
-    assert "registration key" in state["relay_error"]
+    assert state["relay_error"] == "key"
     adding.cancel()
 
 

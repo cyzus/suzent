@@ -481,6 +481,10 @@ export const zhCN = {
     addDeviceAddresses: '新电脑找不到这台时，可以手动填地址：{addresses}',
     addDeviceRelay: '不在同一个网络？在新电脑上填中继地址：{relay}',
     addDeviceRelayFailed: '中继暂时用不了：{error}',
+    relayError_unreachable: '连不上中继',
+    relayError_key: '中继不接受这台电脑的注册密钥',
+    relayError_old: '中继版本太旧，请更新到 1.4 或更高',
+    relayError_refused: '中继拒绝了请求',
     addDeviceUnreachable:
       '这台电脑还没打开网络访问，其他电脑找不到它。请在 设置 → 智能体网格 里允许局域网访问，或者在本页下方设置中继。',
     addDeviceCompare: '新设备上显示的数字和这里一样吗？',

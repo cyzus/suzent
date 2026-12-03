@@ -111,7 +111,9 @@ export function AddDeviceFlow(): React.ReactElement {
           )}
           {state.relay_status === 'failed' && state.relay_error && (
             <p className="text-xs text-neutral-600 dark:text-neutral-300">
-              {t('identity.addDeviceRelayFailed', { error: state.relay_error })}
+              {t('identity.addDeviceRelayFailed', {
+                error: t(`identity.relayError_${state.relay_error}`),
+              })}
             </p>
           )}
           {!state.reachable && !state.relay && state.relay_status !== 'opening' && (

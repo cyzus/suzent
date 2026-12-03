@@ -3013,7 +3013,7 @@ export interface AddDeviceState {
   /** The relay address, once the mailbox is open there too. */
   relay?: string | null;
   relay_status?: 'off' | 'opening' | 'ready' | 'failed';
-  relay_error?: string | null;
+  relay_error?: 'unreachable' | 'key' | 'old' | 'refused' | null;
 }
 
 export interface JoinState extends Partial<IdentityState> {
