@@ -214,6 +214,40 @@ the target is the identity page's "Join from another device"
 (`JoinIdentityFlow.tsx`). Raising a device to Full control also asks
 `verify_user`.
 
+## Keeping the roster in sync
+
+`suzent.identity.sync.RosterSync` keeps every device's roster current. It
+pushes as soon as the local roster changes (`store.on_change`), and pulls at
+start and every 300 seconds. Peers are the Suzents `discover_all` finds on the
+LAN and Tailscale.
+
+Before sending anything, a device asks the peer to prove who it is:
+`GET /identity/device?nonce=…` returns the peer's device key and a signature
+over `"suzent-roster-hello-v1"` and the nonce. The roster goes only to devices
+listed in our own roster. `POST /identity/roster` takes a signed roster
+(at most 256 KiB), runs `store.receive` on it, and answers with the server's
+own roster, so one exchange updates both sides. The auth boundary exempts both
+routes, because the roster is signed and the challenge proves membership.
+
+`store.receive` checks the roster on its own, refuses another user's roster or
+one signed by a device we revoked, and then:
+
+- `same`: the content matches ours.
+- `adopted`: theirs already includes everything we have and passes the usual
+  checks against ours, so we take it as is.
+- `merged`: both sides changed. The merge (`roster.merge_bodies`) takes the
+  union of devices and of revocations, drops revoked devices and any device
+  whose chain now passes through a revoked key, keeps the later-issued entry
+  where both list a device (and the later profile), and gets version
+  max + 1. This device signs it if it may link.
+- `kept`: ours already includes theirs, or this device may not link and so
+  waits for a device that can.
+
+When a received roster no longer lists this device, `identity.json` moves to
+`identity.removed.json` and `GET /identity` reports `"removed": true`. The
+identity page then shows a notice until the user dismisses it
+(`POST /identity/removed/dismiss`, local only) or joins again.
+
 ## Relay key binding
 
 The relay's end-to-end encryption uses a P-256 key (`relay_identity.pem`),

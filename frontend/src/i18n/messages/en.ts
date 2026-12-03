@@ -510,6 +510,9 @@ export const en = {
       'If the new computer cannot find this one, it can type an address: {addresses}',
     addDeviceRelay: 'Not on the same network? On the new computer, type the relay address: {relay}',
     addDeviceRelayFailed: 'Your relay cannot be used right now: {error}',
+    removedNotice:
+      'Another of your devices removed this computer from your identity. You can create an identity again, or join from another device.',
+    removedDismiss: 'Got it',
     relayError_unreachable: 'it cannot be reached',
     relayError_key: "it refused this computer's registration key",
     relayError_old: 'it is too old; update it to 1.4 or later',

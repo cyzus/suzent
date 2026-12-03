@@ -481,6 +481,9 @@ export const zhCN = {
     addDeviceAddresses: '新电脑找不到这台时，可以手动填地址：{addresses}',
     addDeviceRelay: '不在同一个网络？在新电脑上填中继地址：{relay}',
     addDeviceRelayFailed: '中继暂时用不了：{error}',
+    removedNotice:
+      '你的另一台设备把这台电脑从身份中移除了。你可以重新创建身份，或者从其他设备再加入一次。',
+    removedDismiss: '知道了',
     relayError_unreachable: '连不上中继',
     relayError_key: '中继不接受这台电脑的注册密钥',
     relayError_old: '中继版本太旧，请更新到 1.4 或更高',

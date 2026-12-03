@@ -18,8 +18,9 @@ from suzent.config import CONFIG
 from suzent.identity import keys
 from suzent.identity.link import get_link_manager
 from suzent.identity.pairing import PairingError
-from suzent.identity.roster import RosterBody, RosterError
+from suzent.identity.roster import RosterBody, RosterError, SignedRoster
 from suzent.identity.store import get_identity_store
+from suzent.identity.sync import MAX_ROSTER, hello_message
 from suzent.logger import get_logger
 from suzent.tools.browser.extension.routes import local_setup_request
 
@@ -76,7 +77,54 @@ def _state() -> dict:
     return {
         "device": {"key": device.public_hex, "fingerprint": device.fingerprint},
         "identity": _identity_json(signed.body, device.public_hex) if signed else None,
+        "removed": signed is None and store.removed() is not None,
     }
+
+
+async def identity_device(request: Request) -> JSONResponse:
+    """This device's key, proven by signing the caller's nonce.
+
+    Open to anyone: another of the user's devices asks before it sends the
+    roster, and a device key is public anyway.
+    """
+    nonce = request.query_params.get("nonce", "")
+    if not 16 <= len(nonce) <= 128:
+        return JSONResponse({"error": "A nonce is required"}, status_code=400)
+    device = get_identity_store().device
+    return JSONResponse(
+        {"device_key": device.public_hex, "sig": device.sign(hello_message(nonce))}
+    )
+
+
+async def identity_roster_swap(request: Request) -> JSONResponse:
+    """Take another device's roster and answer with ours.
+
+    Open to anyone: a roster counts only if it is validly signed for this
+    user, and ours goes back only to whoever sent such a roster.
+    """
+    body = await request.body()
+    if len(body) > MAX_ROSTER:
+        return JSONResponse({"error": "Too large"}, status_code=413)
+    store = get_identity_store()
+    try:
+        signed = SignedRoster.model_validate_json(body)
+        result = await asyncio.to_thread(store.receive, signed)
+    except (RosterError, ValueError) as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    ours = store.roster()
+    return JSONResponse(
+        {
+            "status": result,
+            "roster": ours.model_dump(mode="json") if ours else None,
+        }
+    )
+
+
+async def identity_removed_dismiss(request: Request) -> JSONResponse:
+    if denied := _local_only(request):
+        return denied
+    get_identity_store().dismiss_removed()
+    return JSONResponse(_state())
 
 
 async def _run(request: Request, action) -> JSONResponse:

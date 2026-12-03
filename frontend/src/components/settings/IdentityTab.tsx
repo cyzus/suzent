@@ -2,7 +2,13 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { FingerPrintIcon } from '@heroicons/react/24/outline';
 
 import { useI18n } from '../../i18n';
-import { createIdentity, fetchIdentity, renameIdentity, type IdentityState } from '../../lib/api';
+import {
+  createIdentity,
+  dismissIdentityRemoved,
+  fetchIdentity,
+  renameIdentity,
+  type IdentityState,
+} from '../../lib/api';
 import { isDesktop } from '../../lib/desktop';
 import { useMemory } from '../../hooks/useMemory';
 import { BrutalButton } from '../BrutalButton';
@@ -397,6 +403,25 @@ export function IdentityTab({ onOpenDevices }: { onOpenDevices?: () => void }): 
     return (
       <SettingsPage>
         <SettingsHeader title={t('identity.title')} subtitle={t('identity.subtitle')} />
+        {state?.removed && isDesktop() && (
+          <div
+            role="status"
+            className="mb-4 flex flex-wrap items-center gap-3 border-2 border-brutal-black bg-[#FFF4E5] p-4 text-sm dark:border-zinc-500 dark:bg-zinc-800"
+          >
+            <p className="min-w-0 flex-1">{t('identity.removedNotice')}</p>
+            <BrutalButton
+              size="sm"
+              surface="flat"
+              onClick={() =>
+                void dismissIdentityRemoved()
+                  .then(setState)
+                  .catch(() => undefined)
+              }
+            >
+              {t('identity.removedDismiss')}
+            </BrutalButton>
+          </div>
+        )}
         <CreateIdentity
           onCreated={(next, phrase) => {
             setState(next);

@@ -162,3 +162,48 @@ def verify_roster(signed: SignedRoster, current: RosterBody | None) -> RosterBod
     if not _may_sign(current or body, signer):
         raise RosterError("The signer may not change this roster")
     return body
+
+
+def _content(body: RosterBody) -> tuple:
+    devices = sorted(
+        (d.model_dump_json() for d in body.devices),
+    )
+    return (body.profile.model_dump_json(), tuple(devices), tuple(sorted(body.revoked)))
+
+
+def same_content(a: RosterBody, b: RosterBody) -> bool:
+    """Whether two rosters say the same thing, whatever their versions."""
+    return _content(a) == _content(b)
+
+
+def merge_bodies(ours: RosterBody, theirs: RosterBody) -> RosterBody:
+    """One roster that keeps both sides of a fork, for a linking device to sign.
+
+    Devices are the union of both sides; a revocation on either side wins,
+    along with every device only a revoked device vouched for. Where both
+    list a device, and for the profile, the side issued later wins.
+    """
+    if ours.user_key != theirs.user_key:
+        raise RosterError("The roster belongs to a different user")
+    newer, older = (
+        (theirs, ours) if theirs.issued_at > ours.issued_at else (ours, theirs)
+    )
+    revoked = sorted(
+        {keys.decode_public_key_hex(k) for k in [*ours.revoked, *theirs.revoked]}
+    )
+    devices = {d.device_key: d for d in older.devices}
+    devices.update({d.device_key: d for d in newer.devices})
+    kept = [
+        d
+        for d in sorted(devices.values(), key=lambda d: d.added_at)
+        if d.device_key not in revoked
+        and verify_chain(ours.user_key, d.device_key, d.chain, revoked)
+    ]
+    return RosterBody(
+        user_key=ours.user_key,
+        version=max(ours.version, theirs.version) + 1,
+        issued_at=time.time(),
+        profile=newer.profile,
+        devices=kept,
+        revoked=revoked,
+    )

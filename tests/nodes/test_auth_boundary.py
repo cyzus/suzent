@@ -75,6 +75,13 @@ def test_pairing_mailbox_is_reachable_without_a_token():
     assert not is_http_exempt("/identity/link/add")
 
 
+def test_roster_swap_is_reachable_without_a_token():
+    assert is_http_exempt("/identity/device")
+    assert is_http_exempt("/identity/roster")
+    assert not is_http_exempt("/identity/removed/dismiss")
+    assert not is_http_exempt("/identity/roster/extra")
+
+
 def test_peer_file_route_accepts_self_authenticating_transfer_grants():
     assert is_http_exempt("/nodes/peer-files/pf_abc123")
 

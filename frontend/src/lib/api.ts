@@ -2976,6 +2976,8 @@ export interface UserIdentity {
 export interface IdentityState {
   device: { key: string; fingerprint: string };
   identity: UserIdentity | null;
+  /** Another of the user's devices removed this one from the identity. */
+  removed?: boolean;
 }
 
 async function identityRequest<T>(path: string, method: string, body?: unknown): Promise<T> {
@@ -3081,6 +3083,10 @@ export function fetchJoinIdentity(): Promise<JoinState> {
 
 export function confirmJoinIdentity(accepted: boolean): Promise<JoinState> {
   return identityRequest('/link/join/confirm', 'POST', { accepted });
+}
+
+export function dismissIdentityRemoved(): Promise<IdentityState> {
+  return identityRequest('/removed/dismiss', 'POST');
 }
 
 export function cancelJoinIdentity(): Promise<JoinState> {

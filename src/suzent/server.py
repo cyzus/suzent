@@ -243,12 +243,15 @@ from suzent.routes.identity_routes import (
     identity_add_device_decide,
     identity_add_device_state,
     identity_create,
+    identity_device,
     identity_join,
     identity_join_cancel,
     identity_join_confirm,
     identity_join_state,
+    identity_removed_dismiss,
     identity_rename,
     identity_revoke_device,
+    identity_roster_swap,
     identity_set_preset,
     identity_state,
 )
@@ -1317,6 +1320,31 @@ async def _warm_artifact_index(chat_log_import: asyncio.Task) -> None:
         logger.warning("Artifact index warm-up failed: {}", exc)
 
 
+async def _run_roster_sync(app) -> None:
+    from suzent.config import DEFAULT_PORT
+    from suzent.identity.store import get_identity_store
+    from suzent.identity.sync import RosterSync
+    from suzent.nodes.discovery import discover_all
+
+    async def peers() -> list[str]:
+        port = int(getattr(app.state, "server_port", DEFAULT_PORT))
+        found = await discover_all(port, probe=False)
+        return [
+            f"http://{peer['host']}:{peer['port']}"
+            for peer in [*found["lan"], *found["tailscale"]]
+            if peer.get("host") and peer.get("port")
+        ]
+
+    try:
+        store = get_identity_store()
+    except Exception as exc:
+        logger.warning("Roster sync is off: {}", exc)
+        return
+    sync = RosterSync(store, peers)
+    store.on_change(sync.poke)
+    await sync.run()
+
+
 @asynccontextmanager
 async def lifespan(app):
     await startup()
@@ -1327,6 +1355,7 @@ async def lifespan(app):
     from suzent.mobile.tls import MobileTLS
     from suzent.relay.service import RelayService
 
+    app.state.roster_sync = asyncio.create_task(_run_roster_sync(app))
     app.state.mobile_tls = MobileTLS(app, USER_CONFIG_DIR / "mobile_tls")
     app.state.relay = RelayService(app, USER_CONFIG_DIR / "relay.json")
     try:
@@ -1340,6 +1369,7 @@ async def lifespan(app):
                 )
         yield
     finally:
+        app.state.roster_sync.cancel()
         await app.state.relay.stop()
         await app.state.mobile_tls.stop()
         await shutdown()
@@ -1581,6 +1611,9 @@ app = Starlette(
         Route("/identity/link/join/confirm", identity_join_confirm, methods=["POST"]),
         Route("/identity/link/join/cancel", identity_join_cancel, methods=["POST"]),
         Route("/pair/{mailbox_id}/{slot}", pair_slot, methods=["GET", "POST"]),
+        Route("/identity/device", identity_device, methods=["GET"]),
+        Route("/identity/roster", identity_roster_swap, methods=["POST"]),
+        Route("/identity/removed/dismiss", identity_removed_dismiss, methods=["POST"]),
         Route("/system/idle", get_system_idle, methods=["GET"]),
         Route("/system/files", list_host_files, methods=["GET"]),
         Route("/system/open_explorer", open_in_explorer, methods=["POST"]),
