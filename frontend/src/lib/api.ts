@@ -2974,8 +2974,11 @@ export interface UserIdentity {
 }
 
 export interface IdentityState {
-  device: { key: string; fingerprint: string };
+  /** `name` is this computer's own name, suggested for its roster entry. */
+  device: { key: string; fingerprint: string; name?: string };
   identity: UserIdentity | null;
+  /** Another of the user's devices removed this one from the identity. */
+  removed?: boolean;
 }
 
 async function identityRequest<T>(path: string, method: string, body?: unknown): Promise<T> {
@@ -3081,6 +3084,14 @@ export function fetchJoinIdentity(): Promise<JoinState> {
 
 export function confirmJoinIdentity(accepted: boolean): Promise<JoinState> {
   return identityRequest('/link/join/confirm', 'POST', { accepted });
+}
+
+export function leaveIdentity(): Promise<IdentityState> {
+  return identityRequest('/leave', 'POST');
+}
+
+export function dismissIdentityRemoved(): Promise<IdentityState> {
+  return identityRequest('/removed/dismiss', 'POST');
 }
 
 export function cancelJoinIdentity(): Promise<JoinState> {

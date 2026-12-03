@@ -1,9 +1,16 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { FingerPrintIcon } from '@heroicons/react/24/outline';
+import { ArrowRightStartOnRectangleIcon, FingerPrintIcon } from '@heroicons/react/24/outline';
 
 import { useI18n } from '../../i18n';
-import { createIdentity, fetchIdentity, renameIdentity, type IdentityState } from '../../lib/api';
-import { isDesktop } from '../../lib/desktop';
+import {
+  createIdentity,
+  dismissIdentityRemoved,
+  fetchIdentity,
+  leaveIdentity,
+  renameIdentity,
+  type IdentityState,
+} from '../../lib/api';
+import { isDesktop, verifyUser } from '../../lib/desktop';
 import { useMemory } from '../../hooks/useMemory';
 import { BrutalButton } from '../BrutalButton';
 import { IdentityStarChart } from '../identity/IdentityStarChart';
@@ -164,13 +171,17 @@ function PhraseBackup({
 }
 
 function CreateIdentity({
+  suggestedDeviceName,
   onCreated,
 }: {
+  suggestedDeviceName?: string;
   onCreated: (state: IdentityState, phrase: string | null) => void;
 }): React.ReactElement {
   const { t } = useI18n();
   const [name, setName] = useState('');
-  const [deviceName, setDeviceName] = useState('');
+  // null until edited, so the suggestion fills in once the state loads.
+  const [editedDeviceName, setDeviceName] = useState<string | null>(null);
+  const deviceName = editedDeviceName ?? suggestedDeviceName ?? '';
   const [restoring, setRestoring] = useState(false);
   const [joining, setJoining] = useState(false);
   const [words, setWords] = useState('');
@@ -203,6 +214,7 @@ function CreateIdentity({
       />
       {isDesktop() && joining ? (
         <JoinIdentityFlow
+          suggestedDeviceName={suggestedDeviceName}
           onJoined={(state) => onCreated(state, null)}
           onBack={() => setJoining(false)}
         />
@@ -397,7 +409,27 @@ export function IdentityTab({ onOpenDevices }: { onOpenDevices?: () => void }): 
     return (
       <SettingsPage>
         <SettingsHeader title={t('identity.title')} subtitle={t('identity.subtitle')} />
+        {state?.removed && isDesktop() && (
+          <div
+            role="status"
+            className="mb-4 flex flex-wrap items-center gap-3 border-2 border-brutal-black bg-[#FFF4E5] p-4 text-sm dark:border-zinc-500 dark:bg-zinc-800"
+          >
+            <p className="min-w-0 flex-1">{t('identity.removedNotice')}</p>
+            <BrutalButton
+              size="sm"
+              surface="flat"
+              onClick={() =>
+                void dismissIdentityRemoved()
+                  .then(setState)
+                  .catch(() => undefined)
+              }
+            >
+              {t('identity.removedDismiss')}
+            </BrutalButton>
+          </div>
+        )}
         <CreateIdentity
+          suggestedDeviceName={state?.device.name}
           onCreated={(next, phrase) => {
             setState(next);
             notifyIdentityChanged();
@@ -423,6 +455,38 @@ export function IdentityTab({ onOpenDevices }: { onOpenDevices?: () => void }): 
       </div>
 
       <KnownAboutYou />
+
+      {isDesktop() && (
+        <SettingsCard>
+          <SectionCardHeader
+            icon={<ArrowRightStartOnRectangleIcon className="h-5 w-5 stroke-2" />}
+            title={t('identity.leaveTitle')}
+            description={t('identity.leaveDescription')}
+          />
+          <BrutalButton
+            size="sm"
+            surface="flat"
+            variant="danger"
+            onClick={() =>
+              void act(async () => {
+                const others = identity.devices.filter((d) => !d.this_device);
+                const warning =
+                  others.length === 0
+                    ? t('identity.leaveOnly')
+                    : others.some((d) => d.can_link)
+                      ? t('identity.leaveOthers')
+                      : t('identity.leaveLastLinker');
+                // The warning matters even when the OS can verify the user.
+                if (!window.confirm(warning)) return;
+                if ((await verifyUser(t('identity.leaveReason'))) === 'denied') return;
+                return leaveIdentity();
+              })
+            }
+          >
+            {t('identity.leaveButton')}
+          </BrutalButton>
+        </SettingsCard>
+      )}
     </SettingsPage>
   );
 }
