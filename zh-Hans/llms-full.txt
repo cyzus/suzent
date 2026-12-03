@@ -1906,7 +1906,7 @@ memory_consolidation_min_facts: 20            # New facts needed before a run is
 memory_consolidation_min_confirmations: 25    # Repeated facts that justify a run on their own
 memory_consolidation_max_days: 14             # Days of logs read in one run
 memory_consolidation_max_retries: 3           # Attempts before a stuck batch is skipped
-memory_consolidation_timeout_seconds: 600
+memory_consolidation_timeout_seconds: 1800  # How long one tidy-up may run (30 minutes)
 memory_consolidation_model: null              # Legacy; set the Memory organizer role in Settings → Model Roles instead
 memory_map_max_lines: 30                      # Size cap on the MEMORY.md map
 ```
@@ -2069,7 +2069,6 @@ Git all work on it directly.
 notebook/
   schema.md          # The rules of your vault — edit this to change how pages are filed
   index.md           # Catalog of pages the agent has written
-  log.md             # What the agent did, and when
   0_Inbox/           # Raw material you dropped in, waiting to be processed
   1_Projects/        # Active work: roadmaps, meeting notes, TODOs
   2_Wiki/            # The knowledge layer
@@ -2183,7 +2182,11 @@ Suzent 会记住你分享过的事实、你的偏好以及过往对话的上下�
 
 ### 历史记录
 
-Suzent 会在每台电脑上记下记忆库的历史，你能看到什么时候改了什么。每次整理是一条，每个改了记忆的聊天回合也是一条，并写明是哪个对话。你自己在 Obsidian 或其他软件里改的、从别的电脑同步过来的文件，会单独记一条，标成“Suzent 之外的改动”。历史存在 Suzent 的数据文件夹里，不在记忆库里，所以同步软件不会碰到它。
+Suzent 会在每台电脑上记下记忆库的历史，你能看到什么时候改了什么。dream 每做一处改动都单独记一条，写明改了什么、为什么改，每次整理结束时再记一条总结。每个改了记忆的聊天回合也是一条，并写明是哪个对话。你自己在 Obsidian 或其他软件里改的、从别的电脑同步过来的文件，会单独记一条，标成“Suzent 之外的改动”。
+
+dream 也会读这份历史，电脑上装了 git 时就直接用 git。改写你动过的页面之前，它会先看你改了什么，并保留你的改动。如果它把某页改坏了，可以把这一页恢复成以前的样子。历史只会增加，不会删除：哪次整理改写了历史，Suzent 会把原来的记录接回来。一次整理最多跑 30 分钟；如果中途被打断，已经记下的改动会保留，没改完的会撤回，下次再从同一批日志接着整理。
+
+历史存在 Suzent 的数据文件夹里，不在记忆库里，所以同步软件不会碰到它。
 
 ### MEMORY.md 是一张地图
 
@@ -2220,7 +2223,7 @@ Suzent 会在每台电脑上记下记忆库的历史，你能看到什么时候�
 - **替换**：页面里的内容已经过时，就更正它。
 - **新增**：这是新的事实，就记下来。
 
-每个页面都会写明自己是哪一类：关于你的事实、过往工作的经验或通用知识。dream 会按笔记本 `schema.md` 的说明放置每一类；没写的话，就放在同类页面旁边，或者放进你已有的最合适的文件夹。新笔记本里，关于你的事实放在 `3_Personal/`，经验放在 `2_Wiki/Experience/`，知识放在 `2_Wiki/` 下。你的文件夹不必和默认一致：dream 从不修改 `schema.md`，也从不新建带编号的顶层文件夹。想指定位置，就在 `schema.md` 里写明每一类放哪里。dream 从不碰当天的日志，中途被打断的整理会重试而不是跳过。它改动过的内容都会列在笔记本的 `log.md` 里。
+每个页面都会写明自己是哪一类：关于你的事实、过往工作的经验或通用知识。dream 会按笔记本 `schema.md` 的说明放置每一类；没写的话，就放在同类页面旁边，或者放进你已有的最合适的文件夹。新笔记本里，关于你的事实放在 `3_Personal/`，经验放在 `2_Wiki/Experience/`，知识放在 `2_Wiki/` 下。你的文件夹不必和默认一致：dream 从不修改 `schema.md`，也从不新建带编号的顶层文件夹。想指定位置，就在 `schema.md` 里写明每一类放哪里。dream 从不碰当天的日志，中途被打断的整理会重试而不是跳过。它改了什么、哪些事实没有收录，都记在记忆库的[历史记录](#历史记录)里。
 
 **事实会温和地过期。** 每条关于你的事实都会按类型获得一个复查日期：身份信息永不过期，偏好一年，技术环境六个月，目标三个月，临时情况三周。到期后，dream 会根据最近的对话重新核对。过期从不删除任何内容，只会降低未被确认的事实在搜索中的权重。
 
@@ -2228,7 +2231,7 @@ Suzent 会在每台电脑上记下记忆库的历史，你能看到什么时候�
 
 ## 设置
 
-在 **设置 → 记忆系统** 中开启或关闭记忆。它使用的模型在 **设置 → 模型角色** 中设置：dream 使用 **Dream** 角色，挑选事实使用 **记忆提取** 角色，记忆搜索使用 **向量嵌入** 角色（见[模型角色](https://suzent.com/zh-Hans/docs/models/model-roles)）。
+在 **设置 → 记忆系统** 中选择记忆库的位置。它使用的模型在 **设置 → 模型角色** 中设置：dream 使用 **Dream** 角色，挑选事实使用 **记忆提取** 角色，记忆搜索使用 **向量嵌入** 角色（见[模型角色](https://suzent.com/zh-Hans/docs/models/model-roles)）。
 
 dream 的运行频率、笔记本的位置等调优项，见[高级记忆设置](https://suzent.com/zh-Hans/docs/features/memory/configuration)。
 
@@ -8806,10 +8809,13 @@ open review questions (not to be asked again; an answered one is applied and del
 and the deterministic lint findings from `memory_map.lint_store`. The lint pass gets the
 findings too.
 
-The agent records every operation in `.state/devices/<computer>/dream_ops.md` (`- update`, `- create`,
-`- retire`, `- skip <candidate>: <reason>`). After a good ingest or lint the runner
-appends it to `log.md` under the run's entry and clears it (`flush_dream_ops`); the
-agent itself never writes `log.md`.
+The agent commits every operation to the vault history with `vault_history`: one
+commit per page it creates, merges, corrects or retires, saying what and why, and one
+commit that changes no file listing the candidates it skipped with their reasons.
+Before rewriting a page that changed recently it reads the page's commits, so an edit
+the user made outside Suzent is kept rather than undone. The runner closes the run with
+one commit carrying the summary and whatever was left uncommitted (see
+memory-internals.md, "History").
 
 Up to `OPEN_QUESTIONS_SHOWN` (5) review questions are rendered into the core memory
 prompt under "Open memory questions", for the main agent to ask when natural and answer
@@ -8840,15 +8846,17 @@ The layout is split so that nothing in the vault is one computer's private state
 
 - **Each computer consolidates its own logs.** Daily logs, the watermark
   (`dream_state.json`) and the hand-off files (`confirmations.jsonl`,
-  `superseded.txt`, `dream_ops.md`) live in the computer's own vault folder,
+  `superseded.txt`) live in the computer's own vault folder,
   `.state/devices/<computer>/`, which no other computer writes. They sync with the
   vault, so they are backed up and another computer can read what this one
-  captured, but they never conflict. A watermark in a shared `log.md` would let
+  captured, but they never conflict. A shared watermark would let
   one computer's run skip another computer's unconsolidated days. A fact captured on one computer reaches the others
   once that computer's dream files it.
-- **Lint coordinates through `log.md`.** Its cadence gate reads the last
-  `## [date] lint` entry from the shared `log.md`, so a lint on one computer
-  postpones it on the others without any lock.
+- **Lint coordinates through `.state/lint.json`.** Its cadence gate reads the
+  last lint date from that shared file (or, in an old vault, the last
+  `## [date] lint` entry of `log.md`), so a lint on one computer postpones it on
+  the others without any lock. The vault history cannot do this: each computer
+  keeps its own.
 - **Conflict copies.** A sync service keeps both versions of a file two computers
   changed between syncs, under a renamed copy. `memory/sync_conflicts.py`
   recognises the naming schemes (an explicit "conflicted copy", Syncthing's
@@ -9067,8 +9075,9 @@ DATA_DIR/
       user.md
     schema.md
     index.md                      # catalogue of pages, for the user
-    log.md                        # run history (also the last lint date)
+    log.md                        # old vaults only: run history before the vault history
     .state/                       # shared between computers
+      lint.json                   # when any computer last linted the vault
       tombstones.jsonl
       rejected.jsonl              # claims the user said are wrong
       review_queue.md             # open questions the dream could not settle
@@ -9078,7 +9087,6 @@ DATA_DIR/
         dream_state.json          # watermark and retry counters
         confirmations.jsonl       # restatements waiting for the dream
         superseded.txt            # log lines the dream folded, for the runner to retire
-        dream_ops.md              # the dream's op log, flushed to log.md by the runner
     0_Inbox/
     1_Projects/
     2_Wiki/
@@ -9110,9 +9118,35 @@ work tree each time it is opened (pygit2, a bare repository, so not even a `.git
 pointer file lands in the vault); `.state/` and other tools' folders are excluded
 in `info/exclude`. Commits follow pieces of work, never single writes:
 
-- `DreamRunner._in_history` makes each tidy-up or lint pass one commit, its
-  summary the message and a `Watermark:` trailer; a run that stopped half way is
-  committed too, as "Tidy-up stopped".
+- The dream and lint agents commit their own work: one commit per page created,
+  merged, corrected or retired, plus one file-less `Skip N candidates` commit for
+  what they chose not to file. In host mode with `git` on the PATH they get the
+  shell tools, started in the vault with `GIT_DIR`, `GIT_WORK_TREE` and a Suzent
+  author set (`VaultHistory.shell_env`, passed as the run's `extra_shell_env`), so
+  plain `git` works. The run's working folder is the vault, so its file edits there
+  are workspace edits that auto mode allows without the approval model (which
+  took 8–20 s per edit and made runs time out), and runtime allow rules
+  (`_GIT_ALLOW_RULES`) pass `git log/show/diff/status/add/commit/restore` the same
+  way; every other command still goes to the classifier. With the sandbox on (the
+  container cannot see `notebook.git`) or without git they get `vault_history`
+  (`tools/recall/vault_history_tool.py`) instead: `log`, `show`, `diff`, `file`,
+  `restore` and `commit`, with no way to rewrite commits.
+- A shell can rewrite history (`reset`, `rebase`, `--amend`). `_in_history` notes
+  the head before the run and, if it is no longer an ancestor afterwards, adds a
+  "Keep the history a tidy-up rewrote" merge commit with the old head as a second
+  parent (`VaultHistory.keep_history`), so nothing a run dropped is lost.
+- A run that stopped (timeout, model error) keeps the commits it made. Its
+  uncommitted edits to files it wrote with `write_file`/`edit_file` are put back
+  to the last commit and kept under `refs/suzent/set-aside/<time>`
+  (`VaultHistory.set_aside`); edits to other files, such as one made in Obsidian
+  meanwhile, stay. The same batch is redone next run. A run may take
+  `memory_consolidation_timeout_seconds` (30 minutes by default).
+- `DreamRunner._in_history` closes each tidy-up or lint pass with one commit, its
+  summary the message and a `Watermark:` trailer, holding whatever the agent left
+  uncommitted. A finished run is closed even when nothing is left (an empty
+  commit), so each run is marked; a run that stopped half way is committed as
+  "Tidy-up stopped" only if it left changes. The ingest watermark advances when
+  pages changed or the agent made a commit (its skips count as work).
 - `ChatProcessor` commits at the end of a turn if the vault changed, with a
   `Chat:` trailer naming the chat.
 - Before either, anything changed since Suzent last wrote (an Obsidian edit, a
@@ -9151,7 +9185,8 @@ In sandbox mode, the agent sees the notebook as `/mnt/notebook/` and its daily l
 - `MEMORY.md` curated long-term summary.
 - `persona.md` and `user.md` core blocks.
 - Project-scoped `context.md` files.
-- Notebook `log.md` helpers for watermark and lint entries.
+- The watermark (`dream_state.json`) and the shared last-lint date (`.state/lint.json`,
+  falling back to the `## [date] lint` entries of an old `log.md`).
 - `runtime/memory/recall_log.jsonl` retrieval usage signals.
 - Notebook `.state/tombstones.jsonl` normalized deletion tombstones.
 
@@ -9196,7 +9231,7 @@ The indexer watches and reindexes:
 - this computer's daily logs,
 - notebook content pages under the vault root.
 
-It excludes root notebook navigation files (`schema.md`, `index.md`, `log.md`) and files under `.state/`.
+It excludes root notebook navigation files (`schema.md`, `index.md`, an old `log.md`) and files under `.state/`.
 
 Index granularity differs by source:
 
@@ -9218,7 +9253,7 @@ The archival table stores indexed content with metadata such as source type, sou
 
 ## WikiManager
 
-`WikiManager` is an idempotent bootstrapper for the notebook vault. It creates the root, seeds `schema.md` from `skills/notebook/schema_example.md`, creates a starter `index.md` and `log.md`, and ensures the standard zone folders exist. It does not continuously manage wiki content after bootstrap.
+`WikiManager` is an idempotent bootstrapper for the notebook vault. It creates the root, seeds `schema.md` from `skills/notebook/schema_example.md`, creates a starter `index.md`, and ensures the standard zone folders exist. It does not continuously manage wiki content after bootstrap.
 
 ## DreamRunner
 
@@ -9226,7 +9261,7 @@ The archival table stores indexed content with metadata such as source type, sou
 
 Main responsibilities:
 
-- Determine pending archive dates from the watermark in notebook `log.md`.
+- Determine pending archive dates from this computer's watermark (`dream_state.json`).
 - Skip today’s in-progress daily log.
 - Batch pending dates by `memory_consolidation_max_days`.
 - Start a hidden dream chat for the consolidation agent.
@@ -15181,6 +15216,19 @@ Not done yet:
   hybrid search until the index uses an n-gram (or CJK-aware) tokenizer. The
   index is created only with the table, so existing stores need a one-time
   rebuild on startup.
+- **Tombstones and `superseded.txt` replaced by history.** The daily logs live in
+  `.state/devices/<computer>/logs/`, outside the vault history, so a fact the dream
+  folds into a page is still hidden from search by a tombstone rather than removed
+  in the same commit. Folding would need the logs (or a draining inbox of them) in
+  the history first, plus a migration that applies the existing tombstones.
+  Deleting a memory from the Memory page uses the same tombstones.
+- **Ship git with the desktop app.** The tidy-up agent uses `git` in its shell
+  when the computer has it and falls back to the `vault_history` tool otherwise.
+  Windows has no git by default and a Mac without the developer tools prompts to
+  install them, so the installers should carry one (MinGit on Windows).
+- **Agent-made commits in chats.** Chat turns are committed automatically at turn
+  end. Giving the chat agent `vault_history` too can follow once the dream's own
+  commits have proven useful.
 
 ## A2A
 
