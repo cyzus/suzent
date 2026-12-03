@@ -20,6 +20,7 @@ short wordlist (CC BY 3.0 US) is vendored byte for byte (sha256
 
 from __future__ import annotations
 
+import hashlib
 import hmac
 import json
 import os
@@ -56,6 +57,11 @@ INFO_TRANSCRIPT = b"enoxian-pair-v1/transcript"
 # Suzent's addition: the offer's device key is otherwise sealed only with the
 # code, so whoever learns the code could swap it without changing the number.
 INFO_DEVICE_PROOF = b"suzent-pair-v1/device-proof"
+# Nearby pairing announces the code on the network, so the code no longer
+# keeps a man in the middle out. The joining device commits to its X25519 key
+# in the announcement, before it sees the other side's key; without that, an
+# attacker could try keys until both screens showed the same number.
+COMMIT_DOMAIN = b"suzent-nearby-v1/commit"
 
 _SEPARATORS = re.compile(r"[\s.,]+")
 
@@ -137,6 +143,16 @@ class Code:
             value = value * LIST_LEN + index[word]
         return cls(value)
 
+    @classmethod
+    def from_hex(cls, text: str) -> Code:
+        try:
+            raw = bytes.fromhex(text)
+        except ValueError:
+            raise PairingError("Not a pairing code") from None
+        if len(raw) != 8:
+            raise PairingError("Not a pairing code")
+        return cls(int.from_bytes(raw, "big"))
+
     def display(self) -> str:
         words = wordlist()
         value = self._value
@@ -179,6 +195,22 @@ class Code:
         if not hmac.compare_digest(offer.session_id, self.session_id):
             raise PairingError("The offer does not match this pairing code")
         return offer
+
+
+def commitment(ephemeral_public: bytes) -> str:
+    """What a joining device announces nearby before revealing its key."""
+    return hashlib.sha256(COMMIT_DOMAIN + ephemeral_public).hexdigest()
+
+
+def check_commitment(offer: Offer, expected: str) -> None:
+    try:
+        public = bytes.fromhex(offer.ephemeral_pubkey)
+    except ValueError:
+        raise PairingError("The other device's key is not hex") from None
+    if not hmac.compare_digest(commitment(public), expected):
+        raise PairingError(
+            "Another computer answered instead of the one you picked; start again"
+        )
 
 
 class Offer(BaseModel):

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useI18n } from '../../i18n';
 import {
@@ -16,7 +16,7 @@ const ACTIVE = new Set(['waiting', 'confirm', 'sending']);
 const inputClass =
   'w-full border-2 border-brutal-black bg-white px-3 py-2 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-brutal-blue dark:bg-zinc-800 dark:text-white';
 
-/** "Join from another device": type the four words another device shows. */
+/** "Join from another device": wait to be picked nearby, or type the four words. */
 export function JoinIdentityFlow({
   suggestedDeviceName,
   onJoined,
@@ -35,6 +35,7 @@ export function JoinIdentityFlow({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const status = state?.status ?? null;
+  const announced = useRef(false);
 
   useEffect(() => {
     if (!status || !ACTIVE.has(status)) return;
@@ -63,25 +64,60 @@ export function JoinIdentityFlow({
     }
   }, []);
 
+  // Opening "Join" is the same as raising a hand: wait to be picked nearby.
+  useEffect(() => {
+    if (announced.current) return;
+    announced.current = true;
+    void run(() => startJoinIdentity('', suggestedDeviceName ?? ''));
+  }, [run, suggestedDeviceName]);
+
+  const askHere = status === 'confirm' && state?.nearby && !state.confirmed;
+
   if (status && status !== 'failed' && status !== 'cancelled') {
     return (
       <div className="space-y-3">
-        {status === 'waiting' && <p className="text-sm">{t('identity.joinSearching')}</p>}
+        {status === 'waiting' && state?.nearby && (
+          <>
+            <p className="text-sm font-bold">
+              {t('identity.joinNearbyWaiting', { name: state.device_label ?? '' })}
+            </p>
+            <p className="text-xs text-neutral-600 dark:text-neutral-300">
+              {t('identity.joinNearbyHint')}
+            </p>
+          </>
+        )}
+        {status === 'waiting' && !state?.nearby && (
+          <p className="text-sm">{t('identity.joinSearching')}</p>
+        )}
         {status === 'confirm' && (
           <>
-            <p className="text-sm">{t('identity.joinCompare')}</p>
+            <p className="text-sm">
+              {askHere ? t('identity.joinNearbyCompare') : t('identity.joinCompare')}
+            </p>
             <div className="font-mono text-4xl font-black tracking-widest">
               {state?.confirmation}
             </div>
-            <p className="text-sm">{t('identity.joinWaiting')}</p>
-            <BrutalButton
-              size="sm"
-              surface="flat"
-              disabled={busy}
-              onClick={() => void run(() => confirmJoinIdentity(false))}
-            >
-              {t('identity.addDeviceMismatch')}
-            </BrutalButton>
+            {!askHere && <p className="text-sm">{t('identity.joinWaiting')}</p>}
+            <div className="flex flex-wrap gap-2">
+              {askHere && (
+                <BrutalButton
+                  size="sm"
+                  variant="primary"
+                  disabled={busy}
+                  onClick={() => void run(() => confirmJoinIdentity(true))}
+                >
+                  {t('identity.joinMatch')}
+                </BrutalButton>
+              )}
+              <BrutalButton
+                size="sm"
+                surface="flat"
+                disabled={busy}
+                onClick={() => void run(() => confirmJoinIdentity(false))}
+              >
+                {t('identity.addDeviceMismatch')}
+              </BrutalButton>
+            </div>
           </>
         )}
         {status === 'sending' && <p className="text-sm">{t('identity.joinWaiting')}</p>}
@@ -92,7 +128,9 @@ export function JoinIdentityFlow({
             disabled={busy}
             onClick={() => void run(cancelJoinIdentity)}
           >
-            {t('identity.cancel')}
+            {status === 'waiting' && state?.nearby
+              ? t('identity.joinNearbyUseWords')
+              : t('identity.cancel')}
           </BrutalButton>
         )}
         {error && <p className="text-xs font-bold text-brutal-red">{error}</p>}
@@ -163,6 +201,15 @@ export function JoinIdentityFlow({
       <div className="flex flex-wrap gap-2">
         <BrutalButton type="submit" size="sm" variant="primary" disabled={busy || !words.trim()}>
           {t('identity.joinStart')}
+        </BrutalButton>
+        <BrutalButton
+          type="button"
+          size="sm"
+          surface="flat"
+          disabled={busy}
+          onClick={() => void run(() => startJoinIdentity('', deviceName.trim()))}
+        >
+          {t('identity.joinNearbyStart')}
         </BrutalButton>
         <BrutalButton type="button" size="sm" surface="flat" onClick={onBack}>
           {t('identity.joinBack')}

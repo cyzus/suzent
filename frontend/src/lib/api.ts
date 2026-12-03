@@ -3031,6 +3031,8 @@ export interface AddDeviceState {
   error?: string | null;
   /** The four words, while waiting for the new device. */
   code?: string | null;
+  /** The nearby computer the user picked, by name. */
+  nearby?: string | null;
   confirmation?: string;
   device_label?: string;
   device_fingerprint?: string;
@@ -3048,10 +3050,28 @@ export interface JoinState extends Partial<IdentityState> {
   expires_at?: number;
   error?: string | null;
   confirmation?: string | null;
+  /** The name this computer joins under. */
+  device_label?: string;
+  /** Waiting to be picked from another computer's nearby list. */
+  nearby?: boolean;
+  /** Whether the user has answered the number on this computer. */
+  confirmed?: boolean;
 }
 
-export function startAddDevice(): Promise<AddDeviceState> {
-  return identityRequest('/link/add', 'POST');
+export interface NearbyComputer {
+  id: string;
+  name: string;
+}
+
+/** Computers on this network waiting to join, as they announce themselves. */
+export async function fetchNearbyComputers(): Promise<NearbyComputer[]> {
+  const result = await identityRequest<{ nearby: NearbyComputer[] }>('/link/nearby', 'GET');
+  return result.nearby;
+}
+
+/** Start adding a device: by the four words, or the nearby computer picked. */
+export function startAddDevice(nearby?: string): Promise<AddDeviceState> {
+  return identityRequest('/link/add', 'POST', nearby ? { nearby } : undefined);
 }
 
 export function fetchAddDevice(): Promise<AddDeviceState> {
