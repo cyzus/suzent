@@ -87,6 +87,7 @@ Full documentation: https://suzent.com/zh-Hans/llms-full.txt
 - [Chat Storage](https://suzent.com/zh-Hans/docs/developing/architecture/chat-storage)
 - [Desktop shell](https://suzent.com/zh-Hans/docs/developing/architecture/desktop-shell)
 - [Focal Agent (Suzent Regent)](https://suzent.com/zh-Hans/docs/developing/architecture/focal-agent)
+- [Identity](https://suzent.com/zh-Hans/docs/developing/architecture/identity)
 - [Memory Architecture](https://suzent.com/zh-Hans/docs/developing/architecture/memory-architecture)
 - [Memory Internals](https://suzent.com/zh-Hans/docs/developing/architecture/memory-internals)
 - [Native mobile clients](https://suzent.com/zh-Hans/docs/developing/architecture/mobile)
