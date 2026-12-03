@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The desktop app now ships its own git, so the memory organizer can use the vault's history on Windows and on Macs without developer tools.
 - Increase bottom spacing under the desktop chat composer so the bordered input box and shadow float cleanly above the window edge.
 - Unify the desktop chat composer into a single-row toolbar with upward-opening permission/mode controls and icons, add a monochrome provider icon rail to the model picker, and embed capability-aware per-model thinking and ACP configuration controls directly inside the engine menu.
+- Computers in your identity can now control each other without separate pairing, on the same network or through your relay, and Settings → Devices shows them in one list with screens and accessories in their own section.
 - Each computer now has its own device identity key, kept in the system keychain, as the first step toward one identity across all your devices (see it with `suzent identity show`).
 - Gemini visual analysis can now describe complex images and videos that previously returned an empty response after reaching Suzent's token limit.
 - Add Google Calendar built-in service with in-app OAuth client setup, JSON import, and quick personal-mode onboarding.

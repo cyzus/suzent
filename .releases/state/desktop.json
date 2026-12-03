@@ -98,6 +98,7 @@
     ".releases/changes/composer-message-queue.json",
     ".releases/changes/composer-provider-rail.json",
     ".releases/changes/composer-voice-send-toggle.json",
+    ".releases/changes/computers-trust-by-roster.json",
     ".releases/changes/context-menu-actions.json",
     ".releases/changes/context-only-rewind-and-git-status.json",
     ".releases/changes/conversation-task-checklist.json",
