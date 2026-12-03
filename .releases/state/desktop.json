@@ -178,6 +178,7 @@
     ".releases/changes/identity-add-device-relay.json",
     ".releases/changes/identity-add-device.json",
     ".releases/changes/identity-default-device-name.json",
+    ".releases/changes/identity-join-single-approval.json",
     ".releases/changes/identity-leave.json",
     ".releases/changes/identity-restore-phrase.json",
     ".releases/changes/identity-roster-sync.json",

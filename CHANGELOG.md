@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add a computer to your identity from another network: with a relay set up, the new computer types the relay address shown next to the four words.
 - Add another computer to your identity from Settings → Devices: type its four words on the new computer, compare the number on both screens, and confirm.
 - When you create or join your identity, the device name now starts as this computer's own name.
+- Adding a computer to your identity now needs approval only on the computer that is already in it; the new one just shows the number to compare.
 - You can take a computer out of your identity from the identity page, and join again later.
 - You can use an identity you already have, from another Suzent or from enoxian, by entering its 24-word recovery phrase.
 - Your devices now keep their shared device list in sync on the same network, merge changes made on two devices at once, and tell a removed device that it was removed.
