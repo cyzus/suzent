@@ -555,6 +555,18 @@ export const en = {
     joinCompare: 'Check that the other device shows the same number, then approve it there.',
     joinWaiting: 'Waiting for the other device to approve…',
     joinBack: 'Back',
+    addDeviceNearbyTitle: 'Computers nearby waiting to join',
+    addDeviceNearbyEmpty:
+      'None yet. On the new computer, open Settings → Identity → Join from another device and it shows up here.',
+    addDeviceNearbyConnecting: 'Connecting to “{name}”…',
+    addDeviceOrWords: 'Not on the same network? Type these 4 words on the new computer:',
+    joinNearbyWaiting:
+      'On your other computer, open Settings → Devices → Add device and pick “{name}”.',
+    joinNearbyHint: 'Both computers need to be on the same Wi-Fi or local network.',
+    joinNearbyUseWords: 'Use the 4 words instead',
+    joinNearbyStart: 'Wait for a computer nearby to pick this one',
+    joinNearbyCompare: 'Does the other computer show the same number? Confirm only if it does.',
+    joinMatch: 'Numbers match',
   },
   relay: {
     title: 'Relay',

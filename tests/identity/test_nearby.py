@@ -1,0 +1,139 @@
+import asyncio
+
+import pytest
+
+from suzent.identity.link import AddDevice, JoinIdentity, LinkManager
+from suzent.identity.nearby import JoinAnnouncer, Joiner, _joiner
+from suzent.identity.pairing import Code, PairingError, Session, commitment
+from suzent.identity.store import IdentityStore
+
+from suzent.identity import link, mailbox
+from suzent.identity.mailbox import MailboxStore
+
+from .test_link import _bases, _client, _store, _until
+
+
+@pytest.fixture
+def boxes(monkeypatch) -> MailboxStore:
+    store = MailboxStore()
+    monkeypatch.setattr(mailbox, "get_mailbox_store", lambda: store)
+    monkeypatch.setattr(link, "POLL_INTERVAL", 0.01)
+    return store
+
+
+class _Announcer:
+    def __init__(self, name: str, code: Code, commit: str) -> None:
+        self.joiner = Joiner(name=name, code=code.bytes.hex(), commit=commit)
+        self.started = self.stopped = False
+
+    def start(self) -> None:
+        self.started = True
+
+    def stop(self) -> None:
+        self.stopped = True
+
+
+def _waiting(tmp_path, name: str = "b.json") -> tuple[IdentityStore, JoinIdentity]:
+    desktop = _store(tmp_path, name)
+    joining = JoinIdentity(desktop, None, _bases, _client(), "Desktop", _Announcer)
+    return desktop, joining
+
+
+async def _announced(joining: JoinIdentity) -> Joiner:
+    await _until_started(joining)
+    return joining._announcer.joiner
+
+
+async def _until_started(joining: JoinIdentity) -> None:
+    for _ in range(100):
+        if joining._announcer.started:
+            return
+        await asyncio.sleep(0.01)
+    raise AssertionError("never announced")
+
+
+async def test_pick_a_nearby_computer_and_confirm_on_both(tmp_path, boxes) -> None:
+    laptop = _store(tmp_path, "a.json")
+    laptop.create("Suzy", "Laptop")
+    desktop, joining = _waiting(tmp_path)
+    joiner = await _announced(joining)
+    assert joiner.name == "Desktop"
+
+    adding = AddDevice(laptop, boxes, nearby=joiner)
+    assert adding.state()["code"] is None
+    await _until(adding, "confirm")
+    await _until(joining, "confirm")
+    assert adding.state()["confirmation"] == joining.state()["confirmation"]
+
+    adding.approve("Desktop", "full")
+    await asyncio.sleep(0.1)
+    # Picked by someone on the network: it waits for the user here too.
+    assert joining.status == "confirm" and desktop.roster() is None
+    joining.confirm(True)
+    await _until(joining, "done")
+    assert desktop.roster().body == laptop.roster().body
+    assert joining._announcer.stopped
+
+
+async def test_a_declined_pick_joins_nothing(tmp_path, boxes) -> None:
+    laptop = _store(tmp_path, "a.json")
+    laptop.create("Suzy")
+    desktop, joining = _waiting(tmp_path)
+    adding = AddDevice(laptop, boxes, nearby=await _announced(joining))
+    await _until(joining, "confirm")
+    await _until(adding, "confirm")
+    adding.approve("Desktop", "full")
+    await asyncio.sleep(0.05)
+    joining.confirm(False)
+    await _until(joining, "failed")
+    assert desktop.roster() is None
+
+
+async def test_an_offer_without_the_announced_key_is_refused(tmp_path, boxes) -> None:
+    laptop = _store(tmp_path, "a.json")
+    laptop.create("Suzy")
+    desktop, joining = _waiting(tmp_path)
+    real = await _announced(joining)
+    # Someone else answers with a key the announcement did not commit to.
+    forged = Joiner(
+        name=real.name,
+        code=real.code,
+        commit=commitment(Session(Code.from_hex(real.code)).public),
+    )
+    adding = AddDevice(laptop, boxes, nearby=forged)
+    await _until(adding, "failed")
+    assert "instead of the one you picked" in adding.error
+    assert len(laptop.roster().body.devices) == 1
+    joining.cancel()
+
+
+def test_only_listed_computers_can_be_picked(tmp_path) -> None:
+    manager = LinkManager()
+    with pytest.raises(PairingError):
+        manager.start_add(nearby_id="0" * 64)
+
+
+def test_announcements_are_parsed_strictly() -> None:
+    code = Code.generate().bytes.hex()
+    good = {
+        b"v": b"1",
+        b"name": b"Desktop",
+        b"code": code.encode(),
+        b"commit": b"ab" * 32,
+    }
+    assert _joiner(good) == Joiner("Desktop", code, "ab" * 32)
+    assert _joiner({**good, b"v": b"2"}) is None
+    assert _joiner({**good, b"code": b"zz" * 8}) is None
+    assert _joiner({**good, b"name": b""}) is None
+    assert _joiner({**good, b"commit": b"ab"}) is None
+    assert _joiner({**good, b"name": b"\xff"}) is None
+
+
+def test_a_stop_during_start_still_withdraws_the_announcement(monkeypatch) -> None:
+    announcer = JoinAnnouncer("Desktop", Code.generate(), "ab" * 32)
+    calls: list[str] = []
+    monkeypatch.setattr(announcer, "_register", lambda: calls.append("register"))
+    monkeypatch.setattr(announcer, "_unregister", lambda: calls.append("unregister"))
+    announcer.stop()
+    announcer.start()
+    assert calls == ["unregister"]
