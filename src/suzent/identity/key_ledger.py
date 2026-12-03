@@ -108,6 +108,8 @@ class KeyLedger:
         self._path = path
         self._lock = threading.RLock()
         self._salt = ""
+        # Whether the keys already here were recorded once, at version 0.
+        self._started = False
         self._entries: dict[str, Entry] = {}
         self._load()
 
@@ -120,6 +122,7 @@ class KeyLedger:
             logger.warning("Starting a new API key ledger: {}", exc)
             data = {}
         self._salt = str(data.get("salt") or pysecrets.token_hex(16))
+        self._started = bool(data.get("started"))
         self._entries = {}
         for name, raw in (data.get("keys") or {}).items():
             try:
@@ -132,6 +135,7 @@ class KeyLedger:
         tmp = self._path.with_suffix(".tmp")
         payload = {
             "salt": self._salt,
+            "started": self._started,
             "keys": {name: asdict(e) for name, e in sorted(self._entries.items())},
         }
         tmp.write_text(json.dumps(payload, indent=1), encoding="utf-8")
@@ -160,7 +164,10 @@ class KeyLedger:
                 if value:
                     digest = self._digest(value)
                     if entry is None:
-                        self._entries[name] = Entry(v=0, by=me, digest=digest)
+                        # Keys from before the ledger never replace each other;
+                        # one added later is a change like any other.
+                        version = self._next(None) if self._started else 0
+                        self._entries[name] = Entry(v=version, by=me, digest=digest)
                     elif entry.deleted or entry.digest != digest:
                         self._entries[name] = Entry(
                             v=self._next(entry),
@@ -183,6 +190,9 @@ class KeyLedger:
                 elif entry is not None and not entry.local_only and entry.at < cutoff:
                     del self._entries[name]
                     changed = True
+            if not self._started:
+                self._started = True
+                changed = True
             if changed:
                 self._save()
 
@@ -291,9 +301,10 @@ class KeyLedger:
                     del self._entries[name]
             self._save()
 
-    def received_names(self, secrets: SecretManager) -> list[str]:
+    def received_names(self, secrets: SecretManager, me: str) -> list[str]:
         """Keys here that another computer sent and nobody changed here since."""
         with self._lock:
+            self.refresh(secrets, me)
             return sorted(
                 name
                 for name, e in self._entries.items()
@@ -303,10 +314,10 @@ class KeyLedger:
                 and secrets.get_backend_only(name)
             )
 
-    def forget_received(self, secrets: SecretManager) -> list[str]:
+    def forget_received(self, secrets: SecretManager, me: str) -> list[str]:
         """Delete the keys other computers sent, here only (not a tombstone)."""
         with self._lock:
-            names = self.received_names(secrets)
+            names = self.received_names(secrets, me)
             for name in names:
                 secrets.delete(name)
                 del self._entries[name]
@@ -318,8 +329,9 @@ class KeyLedger:
             invalidate_default_model_cache()
         return names
 
-    def status(self, secrets: SecretManager) -> list[dict[str, Any]]:
+    def status(self, secrets: SecretManager, me: str) -> list[dict[str, Any]]:
         with self._lock:
+            self.refresh(secrets, me)
             rows = []
             for name in shareable_key_names():
                 e = self._entries.get(name)

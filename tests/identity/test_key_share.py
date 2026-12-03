@@ -169,10 +169,34 @@ def test_leaving_can_forget_only_the_keys_that_came_from_others(pair) -> None:
     desktop.secrets.set_backend_only("ANTHROPIC_API_KEY", "ant-own")
     _swap(desktop, laptop)
 
-    assert desktop.ledger.received_names(desktop.secrets) == ["OPENAI_API_KEY"]
-    assert desktop.ledger.forget_received(desktop.secrets) == ["OPENAI_API_KEY"]
-    assert desktop.value("OPENAI_API_KEY") is None
+    assert desktop.ledger.received_names(desktop.secrets, desktop.key) == [
+        "OPENAI_API_KEY"
+    ]
+    # A key replaced here since stays, even before the next sync noticed it.
+    desktop.secrets.set_backend_only("OPENAI_API_KEY", "sk-mine")
+    assert desktop.ledger.forget_received(desktop.secrets, desktop.key) == []
+    assert desktop.value("OPENAI_API_KEY") == "sk-mine"
+
+    _swap(laptop, desktop)
+    laptop.secrets.set_backend_only("DEEPSEEK_API_KEY", "ds")
+    _swap(desktop, laptop)
+    assert desktop.ledger.forget_received(desktop.secrets, desktop.key) == [
+        "DEEPSEEK_API_KEY"
+    ]
     assert desktop.value("ANTHROPIC_API_KEY") == "ant-own"
+
+
+def test_a_key_added_later_replaces_an_old_one_elsewhere(pair) -> None:
+    laptop, desktop = pair
+    laptop.secrets.set_backend_only("OPENAI_API_KEY", "sk-old")
+    laptop.ledger.refresh(laptop.secrets, laptop.key)
+    desktop.ledger.refresh(desktop.secrets, desktop.key)
+
+    # Entered after the desktop's ledger started: a change like any other.
+    _edit(desktop, "OPENAI_API_KEY", "sk-new")
+    _swap(laptop, desktop)
+
+    assert laptop.value("OPENAI_API_KEY") == "sk-new"
 
 
 def test_a_stranger_gets_nothing(pair, tmp_path) -> None:

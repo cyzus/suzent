@@ -228,7 +228,8 @@ def _shared_key_count() -> int:
     from suzent.core.secrets import get_secret_manager
     from suzent.identity.key_ledger import get_key_ledger
 
-    rows = get_key_ledger().status(get_secret_manager())
+    me = get_identity_store().device.public_hex
+    rows = get_key_ledger().status(get_secret_manager(), me)
     return sum(1 for row in rows if row["stored"] and not row["local_only"])
 
 
@@ -261,11 +262,14 @@ async def identity_leave(request: Request) -> JSONResponse:
         from suzent.core.secrets import get_secret_manager
         from suzent.identity.key_ledger import get_key_ledger
 
-        get_identity_store().leave()
+        store = get_identity_store()
+        store.leave()
         state = _state()
         if forget:
             state["forgot_keys"] = len(
-                get_key_ledger().forget_received(get_secret_manager())
+                get_key_ledger().forget_received(
+                    get_secret_manager(), store.device.public_hex
+                )
             )
         return state
 
@@ -284,7 +288,7 @@ async def identity_keys_status(request: Request) -> JSONResponse:
         store = get_identity_store()
         signed = store.roster()
         me = store.device.public_hex
-        rows = get_key_ledger().status(get_secret_manager())
+        rows = get_key_ledger().status(get_secret_manager(), me)
         for row in rows:
             by = row.pop("by")
             member = signed.body.device(by) if signed and by else None
