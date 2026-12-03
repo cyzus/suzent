@@ -31,12 +31,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The memory organizer now works with the memory vault's history: it uses git to check what you changed before rewriting a page, records each change it makes as its own entry, can put back a page it made worse, no longer waits for approval on each edit to your vault, gets up to 30 minutes per run, and undoes its unfinished edits when a run is cut short.
 - Memory › Vault lets you read your memory vault inside Suzent: browse and search pages, follow links between them, see which pages link to a page, and view or restore earlier versions.
 - Suzent keeps a local history of your memory vault: each tidy-up and each chat that changed your memory is one entry, and edits made outside Suzent are recorded separately.
+- Adding a nearby computer takes one step on each side: pick it by its number on your computer, then agree on the new one, each with Touch ID or Windows Hello.
 - Choose where your notebook lives in Settings › Memory System: move it to a OneDrive, iCloud or Dropbox folder, merge in a notebook from another computer, or use an Obsidian vault; the card shows which sync app keeps it in step and which computers share it, and setup on a new computer can join your existing notebook.
 - Phones you pair with a preset become one of your devices in your identity, and an already paired phone asks to join the first time you open the updated app.
 - Drag queued messages above the chat input into a new order, or move them with the arrow keys.
 - Quote selected text from a conversation into your next message, and reference files by dragging them from the Files panel into the chat or choosing Reference in chat from their right-click menu.
 - Quotes now wait as a card above the message box and show as a quote block once sent, and file references show as a named chip with a file or folder icon.
 - Quoting a reply that contains math keeps each formula intact and shows it typeset in the quote, instead of a jumble of symbols.
+- A computer that left your identity and was removed from it can now be added again.
 - Long recalled memories, background command output and Mailbox events no longer get cut off without notice when they are handed to the agent.
 - A task interrupted by quitting, an update or a crash now continues the next time Suzent starts, and the agent can restart Suzent to load changes to its own code and keep working in the same turn (with your approval).
 - Chat shows pending approvals one at a time in the order they arrive, without a scrolling approval list.
