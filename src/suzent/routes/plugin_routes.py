@@ -89,11 +89,16 @@ async def _refresh_node_capabilities(request: Request) -> None:
         await outbound.refresh_capabilities()
 
 
-async def list_plugins(request: Request) -> JSONResponse:
+def _list_plugins_sync() -> list[dict[str, Any]]:
+    from suzent.plugins import deps
+
     records = get_plugin_manager().discover().values()
-    return JSONResponse(
-        [_describe(record) for record in sorted(records, key=lambda r: r.id)]
-    )
+    with deps.installed_snapshot():
+        return [_describe(record) for record in sorted(records, key=lambda r: r.id)]
+
+
+async def list_plugins(request: Request) -> JSONResponse:
+    return JSONResponse(await asyncio.to_thread(_list_plugins_sync))
 
 
 async def install_plugin(request: Request) -> JSONResponse:
@@ -111,8 +116,9 @@ async def install_plugin(request: Request) -> JSONResponse:
         await asyncio.to_thread(manager.install_dependencies, record, PROJECT_DIR)
     except DependencyError as exc:
         logger.warning(f"Installing packages for plugin '{record.id}' failed: {exc}")
+        plugin_data = await asyncio.to_thread(_describe, manager.resolve(record.id))
         return JSONResponse(
-            {"error": str(exc), "plugin": _describe(manager.resolve(record.id))},
+            {"error": str(exc), "plugin": plugin_data},
             status_code=502,
         )
     manager.activate(record.id)
@@ -122,7 +128,7 @@ async def install_plugin(request: Request) -> JSONResponse:
         await _reload_social(request)
         # Same for node hardware: camera.snap appears once OpenCV is installed.
         await _refresh_node_capabilities(request)
-    return JSONResponse(_describe(manager.resolve(record.id)))
+    return JSONResponse(await asyncio.to_thread(_describe, manager.resolve(record.id)))
 
 
 async def remove_plugin(request: Request) -> JSONResponse:
@@ -137,7 +143,7 @@ async def remove_plugin(request: Request) -> JSONResponse:
         # Stops the chat apps this plugin provided (see ChannelManager).
         await _reload_social(request)
         await _refresh_node_capabilities(request)
-    return JSONResponse(_describe(manager.resolve(record.id)))
+    return JSONResponse(await asyncio.to_thread(_describe, manager.resolve(record.id)))
 
 
 def _integration_or_error(request: Request):

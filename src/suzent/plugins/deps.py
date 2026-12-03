@@ -8,6 +8,8 @@ the exact ``uv sync`` run on upgrade cannot remove them.
 
 from __future__ import annotations
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 import importlib
 import importlib.metadata
 import os
@@ -16,6 +18,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from typing import Iterator
 
 from suzent.import_caches import refresh_import_caches
 from suzent.logger import get_logger
@@ -77,33 +80,79 @@ def _dist_name(dist) -> str:
         return ""
 
 
+_installed_snapshot: ContextVar[list[set[str] | None] | None] = ContextVar(
+    "_installed_snapshot", default=None
+)
+
+
+def installed_names(path: list[str] | None = None) -> set[str]:
+    """Normalized names of all readable distributions on ``path`` (or sys.path)."""
+    distributions = importlib.metadata.distributions(**({"path": path} if path else {}))
+    names: set[str] = set()
+    for dist in distributions:
+        dist_name = _dist_name(dist)
+        if dist_name:
+            names.add(_normalize(dist_name))
+    return names
+
+
+@contextmanager
+def installed_snapshot() -> Iterator[None]:
+    """Reuse one scan of the main environment's distributions across checks.
+
+    The scan runs lazily on the first lookup so batches with no packages to
+    verify do not touch disk.
+    """
+    holder: list[set[str] | None] = [None]
+    token = _installed_snapshot.set(holder)
+    try:
+        yield
+    finally:
+        _installed_snapshot.reset(token)
+
+
+def _env_installed() -> set[str]:
+    holder = _installed_snapshot.get()
+    if holder is None:
+        return installed_names()
+    if holder[0] is None:
+        holder[0] = installed_names()
+    return holder[0]
+
+
 def _installed(name: str, path: list[str] | None = None) -> bool:
     wanted = _normalize(name)
-    distributions = importlib.metadata.distributions(**({"path": path} if path else {}))
-    return any(_normalize(_dist_name(dist)) == wanted for dist in distributions)
+    if path is None:
+        return wanted in _env_installed()
+    return wanted in installed_names(path)
 
 
 def missing_packages(
     extras: list[str], dependencies: list[str], deps_dir: Path | None
 ) -> list[str]:
     """Packages a plugin declares that are not installed where it would find them."""
-    missing = [
-        name
-        for extra in extras
-        for name in extra_requirements(extra)
-        if not _installed(name)
+    extra_names = [name for extra in extras for name in extra_requirements(extra)]
+    dep_names = [
+        match.group(1)
+        for requirement in dependencies
+        if (match := _NAME_RE.match(requirement))
     ]
-    for requirement in dependencies:
-        match = _NAME_RE.match(requirement)
-        if not match:
-            continue
-        name = match.group(1)
-        in_own_dir = (
-            deps_dir is not None
-            and deps_dir.is_dir()
-            and _installed(name, [str(deps_dir)])
-        )
-        if not in_own_dir and not _installed(name):
+    if not extra_names and not dep_names:
+        return []
+
+    env_installed = _env_installed()
+    missing = [name for name in extra_names if _normalize(name) not in env_installed]
+    if not dep_names:
+        return missing
+
+    own_installed = (
+        installed_names([str(deps_dir)])
+        if deps_dir is not None and deps_dir.is_dir()
+        else set()
+    )
+    for name in dep_names:
+        normalized = _normalize(name)
+        if normalized not in own_installed and normalized not in env_installed:
             missing.append(name)
     return missing
 
