@@ -75,8 +75,13 @@ in `info/exclude`. Commits follow pieces of work, never single writes:
 
 - The dream and lint agents commit their own work: one commit per page created,
   merged, corrected or retired, plus one file-less `Skip N candidates` commit for
-  what they chose not to file. In host mode with `git` on the PATH they get the
-  shell tools, started in the vault with `GIT_DIR`, `GIT_WORK_TREE` and a Suzent
+  what they chose not to file. In host mode with a git to run they get the
+  shell tools. The desktop installers ship a portable git (dugite-native, pinned
+  with sha256 in `scripts/build_desktop_runtime.py`) at `runtime/git`, beside the
+  bundled Python; `memory/git_command.py` prefers it, then the computer's own git
+  (never the Mac `/usr/bin/git` stub without developer tools), and puts it on
+  the PATH of the tidy-up's shell only, with the `GIT_EXEC_PATH` and friends it
+  needs, so the user's own git elsewhere is untouched. The agents start in the vault with `GIT_DIR`, `GIT_WORK_TREE` and a Suzent
   author set (`VaultHistory.shell_env`, passed as the run's `extra_shell_env`), so
   plain `git` works. The run's working folder is the vault, so its file edits there
   are workspace edits that auto mode allows without the approval model (which

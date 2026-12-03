@@ -12,7 +12,6 @@ docs/03-features/memory/README.md for the user-facing behaviour.
 
 import asyncio
 import re
-import shutil
 import time
 from datetime import datetime, timezone
 from typing import Any, Awaitable, List, Optional
@@ -1163,13 +1162,17 @@ class DreamRunner(BaseBrain):
         A sandboxed shell runs in a container that cannot see the history, and a
         computer without git cannot run it; both get the vault_history tool.
         """
+        from suzent.memory.git_command import git_env
         from suzent.memory.vault_history import get_history
 
         history = get_history()
-        if history is None or CONFIG.sandbox_enabled or not shutil.which("git"):
+        if history is None or CONFIG.sandbox_enabled:
+            return None
+        git = git_env()
+        if git is None:
             return None
         try:
-            return history.shell_env()
+            return {**git, **history.shell_env()}
         except Exception as e:
             logger.warning(f"[dream] could not prepare git for the shell: {e}")
             return None
