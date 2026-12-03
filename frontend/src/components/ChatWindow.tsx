@@ -77,6 +77,7 @@ import {
 import { buildTriggerPlan } from '../lib/triggerRows';
 import { planSendFailureRecovery, type SendAction } from './chat/sendRecovery';
 import { QueuedMessages, type QueuedMessage } from './chat/QueuedMessages';
+import { moveQueuedItem } from './chat/moveQueuedItem';
 import { formatQuestionAnswer } from '../lib/questionAnswer';
 import { useI18n } from '../i18n';
 import { useHeartbeatRunning } from '../hooks/useHeartbeatRunning';
@@ -3136,6 +3137,14 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     }));
   };
 
+  const moveQueuedMessage = (id: string, insertAt: number) => {
+    if (!currentChatId) return;
+    setMessageQueues((prev) => ({
+      ...prev,
+      [currentChatId]: moveQueuedItem(prev[currentChatId] ?? [], id, insertAt),
+    }));
+  };
+
   const clearQueuedMessages = () => {
     if (!currentChatId) return;
     setMessageQueues((prev) => ({ ...prev, [currentChatId]: [] }));
@@ -4230,6 +4239,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                           onSteer={steerQueuedMessage}
                           onRemove={removeQueuedMessage}
                           onClear={clearQueuedMessages}
+                          onMove={moveQueuedMessage}
                         />
                       )}
                       <ChatInputPanel

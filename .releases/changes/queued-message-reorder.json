@@ -1,0 +1,6 @@
+{
+  "products": {
+    "desktop": "minor"
+  },
+  "summary": "Drag queued messages above the chat input into a new order, or move them with the arrow keys."
+}
