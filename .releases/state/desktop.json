@@ -216,6 +216,7 @@
     ".releases/changes/memory-batch-extraction.json",
     ".releases/changes/memory-curated-view.json",
     ".releases/changes/memory-extraction-context.json",
+    ".releases/changes/memory-git-aware-tidy-up.json",
     ".releases/changes/memory-in-synced-notebook.json",
     ".releases/changes/memory-recent-saved.json",
     ".releases/changes/memory-search-experience.json",
