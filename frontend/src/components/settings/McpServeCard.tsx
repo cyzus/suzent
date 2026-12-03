@@ -12,6 +12,35 @@ import { SectionCardHeader, SettingsCard } from './SettingsCard';
 
 export const CLAUDE_CODE_MCP_COMMAND = 'claude mcp add suzent -- suzent mcp serve';
 
+const MCP_JSON_CONFIG = `{
+  "mcpServers": {
+    "suzent": { "command": "suzent", "args": ["mcp", "serve"] }
+  }
+}`;
+
+const SETUP_EXAMPLES: Array<{ app: string; hint?: string; value: string }> = [
+  {
+    app: 'settings.mcpServe.claudeCode',
+    hint: 'settings.mcpServe.runInTerminal',
+    value: CLAUDE_CODE_MCP_COMMAND,
+  },
+  {
+    app: 'settings.mcpServe.codex',
+    hint: 'settings.mcpServe.runInTerminal',
+    value: 'codex mcp add suzent -- suzent mcp serve',
+  },
+  {
+    app: 'settings.mcpServe.geminiCli',
+    hint: 'settings.mcpServe.runInTerminal',
+    value: 'gemini mcp add suzent suzent mcp serve',
+  },
+  {
+    app: 'settings.mcpServe.jsonApps',
+    hint: 'settings.mcpServe.jsonHint',
+    value: MCP_JSON_CONFIG,
+  },
+];
+
 const DEFAULT_ACCESS: ExternalAgentAccess = {
   memory_read: true,
   memory_write: false,
@@ -66,17 +95,31 @@ export function McpServeCard(): React.ReactElement {
         title={t('settings.mcpServe.title')}
         description={t('settings.mcpServe.desc')}
       />
-      <div>
-        <div className="text-[10px] font-bold uppercase text-neutral-500 dark:text-neutral-400 mb-1">
-          {t('settings.mcpServe.claudeCode')}
-        </div>
-        <div className="flex items-center gap-2">
-          <code className="flex-1 min-w-0 font-mono text-xs border-2 border-brutal-black bg-neutral-50 dark:bg-zinc-900 px-3 py-2 break-all">
-            {CLAUDE_CODE_MCP_COMMAND}
-          </code>
-          <CopyButton value={CLAUDE_CODE_MCP_COMMAND} />
-        </div>
-        <p className="text-xs text-neutral-600 dark:text-neutral-400 mt-2">
+      <div className="space-y-3">
+        <p className="text-xs text-neutral-600 dark:text-neutral-400">
+          {t('settings.mcpServe.setupHint')}
+        </p>
+        {SETUP_EXAMPLES.map(({ app, hint, value }) => (
+          <div key={app}>
+            <div className="flex items-baseline gap-2 mb-1">
+              <span className="text-[10px] font-bold uppercase text-neutral-500 dark:text-neutral-400">
+                {t(app)}
+              </span>
+              {hint && (
+                <span className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                  {t(hint)}
+                </span>
+              )}
+            </div>
+            <div className="flex items-start gap-2">
+              <pre className="flex-1 min-w-0 m-0 font-mono text-xs border-2 border-brutal-black bg-neutral-50 dark:bg-zinc-900 px-3 py-2 whitespace-pre-wrap break-all">
+                {value}
+              </pre>
+              <CopyButton value={value} />
+            </div>
+          </div>
+        ))}
+        <p className="text-xs text-neutral-600 dark:text-neutral-400">
           {t('settings.mcpServe.otherApps')}
         </p>
       </div>

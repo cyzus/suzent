@@ -29,8 +29,14 @@ claude mcp add suzent -- suzent mcp serve
 codex mcp add suzent -- suzent mcp serve
 ```
 
-**其他应用**（Cursor、Claude Desktop、Windsurf 等）：添加一个在本机运行的 MCP 服务器，
-命令填 `suzent`，参数填 `mcp serve`。写在 JSON 配置文件里是这样：
+**Gemini CLI**
+
+```bash
+gemini mcp add suzent suzent mcp serve
+```
+
+**Cursor、Claude Desktop、Windsurf 等** 把 MCP 服务器写在 JSON 配置文件里：Cursor 是
+`~/.cursor/mcp.json`，Claude Desktop 是 **设置 → 开发者 → 编辑配置** 打开的那个文件。加上这段：
 
 ```json
 {
@@ -40,7 +46,9 @@ codex mcp add suzent -- suzent mcp serve
 }
 ```
 
-**设置 → 外部智能体 → 其他 agent（MCP）** 里也有这条命令，可以一键复制。
+**其他支持 MCP 的应用**：添加一个本地（stdio）服务器，命令填 `suzent`，参数填 `mcp serve`。
+
+这些示例在 **设置 → 外部智能体 → 其他 agent（MCP）** 里也有，每条都可以一键复制。
 
 ## 决定应用能做什么
 

@@ -32,9 +32,15 @@ claude mcp add suzent -- suzent mcp serve
 codex mcp add suzent -- suzent mcp serve
 ```
 
-**Other apps** (Cursor, Claude Desktop, Windsurf and others): add an MCP server
-that runs on your computer, with the command `suzent` and the arguments
-`mcp serve`. In a JSON settings file that looks like this:
+**Gemini CLI**
+
+```bash
+gemini mcp add suzent suzent mcp serve
+```
+
+**Cursor, Claude Desktop, Windsurf and others** keep their MCP servers in a JSON
+settings file: `~/.cursor/mcp.json` for Cursor, and for Claude Desktop the file
+that **Settings → Developer → Edit Config** opens. Add this:
 
 ```json
 {
@@ -44,8 +50,11 @@ that runs on your computer, with the command `suzent` and the arguments
 }
 ```
 
-The same command is in **Settings → External Agents → Other agents (MCP)**, with a
-button to copy it.
+**Any other MCP app**: add a local (stdio) server with the command `suzent` and the
+arguments `mcp serve`.
+
+These examples are also in **Settings → External Agents → Other agents (MCP)**, each
+with a button to copy it.
 
 ## Choose what apps may do
 

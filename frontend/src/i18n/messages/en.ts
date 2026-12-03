@@ -1444,8 +1444,15 @@ export const en = {
     mcpServe: {
       title: 'Other agents (MCP)',
       desc: 'Let Claude Code, Codex, Cursor and other MCP apps on this computer use Suzent.',
+      setupHint: 'Keep Suzent running, then add it to your app in one of these ways.',
+      runInTerminal: 'Run in a terminal',
       claudeCode: 'Claude Code',
-      otherApps: 'Other apps: command suzent, arguments mcp serve',
+      codex: 'Codex',
+      geminiCli: 'Gemini CLI',
+      jsonApps: 'Cursor, Claude Desktop, Windsurf and others',
+      jsonHint: 'Add to the app’s MCP settings file, e.g. ~/.cursor/mcp.json',
+      otherApps:
+        'Any other MCP app: add a local (stdio) server with the command suzent and the arguments mcp serve. If the app can’t find suzent, use its full path from “which suzent” (macOS, Linux) or “where suzent” (Windows).',
       allowTitle: 'What they may do',
       privacyNote: 'What an app reads is sent to its own AI model.',
       memoryRead: 'Search your memory',

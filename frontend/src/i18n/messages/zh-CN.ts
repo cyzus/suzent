@@ -1519,8 +1519,15 @@ export const zhCN = {
     mcpServe: {
       title: '其他 agent（MCP）',
       desc: '让这台电脑上的 Claude Code、Codex、Cursor 等支持 MCP 的应用使用 Suzent。',
+      setupHint: '保持 Suzent 运行，然后用下面任一种方式把它加到你的应用里。',
+      runInTerminal: '在终端里运行',
       claudeCode: 'Claude Code',
-      otherApps: '其他应用：命令填 suzent，参数填 mcp serve',
+      codex: 'Codex',
+      geminiCli: 'Gemini CLI',
+      jsonApps: 'Cursor、Claude Desktop、Windsurf 等',
+      jsonHint: '加到应用的 MCP 配置文件里，比如 ~/.cursor/mcp.json',
+      otherApps:
+        '其他支持 MCP 的应用：添加一个本地（stdio）服务器，命令填 suzent，参数填 mcp serve。如果应用找不到 suzent，请填完整路径，可以用 "which suzent"（macOS、Linux）或 "where suzent"（Windows）查到。',
       allowTitle: '允许它们',
       privacyNote: '应用读到的内容会发给它自己使用的 AI 模型。',
       memoryRead: '搜索你的记忆',
