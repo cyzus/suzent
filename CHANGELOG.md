@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When you create or join your identity, the device name now starts as this computer's own name.
 - Adding a computer to your identity now needs approval only on the computer that is already in it; the new one just shows the number to compare.
 - You can take a computer out of your identity from the identity page, and join again later.
+- Add a computer on the same network by picking its name from a list, then checking the same number on both screens.
 - You can use an identity you already have, from another Suzent or from enoxian, by entering its 24-word recovery phrase.
 - Your devices now keep their shared device list in sync on the same network, merge changes made on two devices at once, and tell a removed device that it was removed.
 - You can create one identity for all your devices with `suzent identity create`, backed up by a 24-word recovery phrase.
