@@ -41,8 +41,14 @@ async def stream(request: Request) -> StreamingResponse:
     return StreamingResponse(lines(), media_type="text/event-stream")
 
 
+async def slow(request: Request) -> JSONResponse:
+    await asyncio.sleep(5)
+    return JSONResponse({})
+
+
 computer = Starlette(
     routes=[
+        Route("/channels/suzent/slow", slow),
         Route("/channels/suzent/whoami", echo, methods=["GET", "POST"]),
         Route("/channels/suzent/inbound", stream, methods=["POST"]),
         Route("/config", echo),
@@ -163,3 +169,14 @@ async def test_a_refused_upgrade_counts_as_unreachable(identity: RelayIdentity) 
         async with peer_client({"relay": contact.describe()}, timeout=10) as client:
             with pytest.raises(httpx.ConnectError):
                 await client.get("http://peer.invalid/channels/suzent/whoami")
+
+
+async def test_a_silent_computer_times_out(identity: RelayIdentity) -> None:
+    async with ChannelRelay(_endpoint(identity)) as relay:
+        contact = RelayContact(relay.url, CHANNEL, identity.public)
+        timeout = httpx.Timeout(10.0, read=0.2)
+        async with peer_client(
+            {"relay": contact.describe()}, timeout=timeout
+        ) as client:
+            with pytest.raises(httpx.ReadTimeout):
+                await client.get("http://peer.invalid/channels/suzent/slow")

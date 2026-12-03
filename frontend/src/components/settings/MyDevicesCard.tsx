@@ -189,7 +189,20 @@ export function MyDevicesCard({
     }
   };
 
-  if (!identity) return null;
+  if (!identity) {
+    // Outside an identity, this computer's own hardware controls still belong here.
+    if (!localNode?.capabilities.length) return null;
+    return (
+      <SettingsCard>
+        <SectionCardHeader
+          icon={<ComputerDesktopIcon className="h-5 w-5 stroke-2" />}
+          title={t('identity.thisDevice')}
+          description={t('identity.localToolsDescription')}
+        />
+        <NodeInvokePanel nodeId={localNode.node_id} capabilities={localNode.capabilities} />
+      </SettingsCard>
+    );
+  }
   const myPreset = identity.devices.find((device) => device.this_device)?.preset;
   const peerFor = (deviceKey: string): ControlledPeer | undefined =>
     peers.find((peer) => peer.device_key === deviceKey);

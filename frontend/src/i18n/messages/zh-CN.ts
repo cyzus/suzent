@@ -455,6 +455,7 @@ export const zhCN = {
     route_waiting: '连接中…',
     controlShow: '使用',
     controlHide: '收起',
+    localToolsDescription: '这台电脑上智能体可以使用的屏幕、音箱和其他硬件。',
     devicesTitle: '你的设备',
     devicesDescription: '属于这个身份的设备，以及每台设备能在其他设备上做什么。',
     thisDevice: '本机',

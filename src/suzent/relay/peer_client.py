@@ -25,7 +25,7 @@ from typing import Any
 
 import httpx
 from websockets.asyncio.client import ClientConnection, connect
-from websockets.exceptions import ConnectionClosed, InvalidHandshake
+from websockets.exceptions import ConnectionClosed, ConnectionClosedOK, InvalidHandshake
 
 from suzent.logger import get_logger
 from suzent.relay.agent import (
@@ -92,8 +92,16 @@ class _Tunnel:
     async def send_binary(self, data: bytes) -> None:
         await self.ws.send(self.session.encrypt(bytes((FRAME_BINARY,)) + data))
 
-    async def frames(self) -> AsyncIterator[dict[str, Any] | bytes]:
-        async for message in self.ws:
+    async def frames(
+        self, read_timeout: float | None
+    ) -> AsyncIterator[dict[str, Any] | bytes]:
+        while True:
+            try:
+                message = await asyncio.wait_for(self.ws.recv(), read_timeout)
+            except ConnectionClosedOK:
+                return
+            except TimeoutError as exc:
+                raise httpx.ReadTimeout("The other computer stopped answering") from exc
             if not isinstance(message, bytes):
                 raise E2EError("Plaintext message on an encrypted channel")
             plain = self.session.decrypt(message)
@@ -182,7 +190,7 @@ class RelayTransport(httpx.AsyncBaseTransport):
                     piece = chunk[start : start + MAX_CHUNK]
                     await tunnel.send_binary(encode_binary(HBODY, frame_id, piece))
             await tunnel.send_text({"t": "hreqend", "id": frame_id})
-            frames = tunnel.frames()
+            frames = tunnel.frames(request.extensions.get("timeout", {}).get("read"))
             async for frame in frames:
                 if isinstance(frame, bytes) or frame.get("id") != frame_id:
                     continue
@@ -249,7 +257,13 @@ def peer_client(peer: dict[str, Any], **kwargs: Any) -> httpx.AsyncClient:
             logger.warning("Ignoring a malformed relay contact")
     timeout = kwargs.pop("timeout", None)
     if contact is not None:
-        timeout = httpx.Timeout(timeout, connect=DIRECT_CONNECT_TIMEOUT_S)
+        base = timeout if isinstance(timeout, httpx.Timeout) else httpx.Timeout(timeout)
+        timeout = httpx.Timeout(
+            connect=DIRECT_CONNECT_TIMEOUT_S,
+            read=base.read,
+            write=base.write,
+            pool=base.pool,
+        )
     return httpx.AsyncClient(
         transport=PeerTransport(contact), timeout=timeout, **kwargs
     )
