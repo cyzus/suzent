@@ -1342,6 +1342,7 @@ async def _run_roster_sync(app) -> None:
     except Exception as exc:
         logger.warning("Roster sync is off: {}", exc)
         return
+
     def relay() -> tuple[str, str | None] | None:
         service = getattr(app.state, "relay", None)
         return service.roster_endpoint() if service is not None else None
