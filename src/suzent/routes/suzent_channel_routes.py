@@ -20,6 +20,8 @@ from urllib.parse import urlparse
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+
+from suzent.relay.peer_client import peer_base, peer_client
 from starlette.requests import Request
 from starlette.responses import JSONResponse, StreamingResponse
 
@@ -521,9 +523,9 @@ async def suzent_channel_grant_changed(request: Request) -> JSONResponse:
         if not rec:
             continue
         try:
-            async with httpx.AsyncClient(timeout=5) as client:
+            async with peer_client(rec, timeout=5) as client:
                 r = await client.get(
-                    f"{rec['base_url']}/channels/suzent/whoami",
+                    f"{peer_base(rec)}/channels/suzent/whoami",
                     headers={"Authorization": f"Bearer {rec['token']}"},
                 )
             if r.status_code in (401, 403):

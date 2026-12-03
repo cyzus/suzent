@@ -1057,7 +1057,7 @@ export interface ApprovedDevice {
   device_id: string;
   display_name: string;
   platform: string;
-  scope?: 'node' | 'agent' | 'full';
+  scope?: 'node' | 'read' | 'chat' | 'agent' | 'full';
   status?: 'active' | 'paused';
   token_hint?: string;
   callback_url?: string;
@@ -1186,16 +1186,7 @@ export async function discoverNodes(
   return await res.json();
 }
 
-// ─── Control-grant (peer agent control) ──────────────────────────────
-
-export interface ControlRequest {
-  request_id: string;
-  controller_name: string;
-  controller_host: string;
-  controller_addr?: string;
-  controller_identity?: string;
-  requested_at: string;
-}
+// ─── Peers (computers this one can drive) ────────────────────────────
 
 export interface ControlledPeer {
   peer_id: string;
@@ -1209,22 +1200,10 @@ export interface ControlledPeer {
   added_at: string;
   online?: boolean;
   outbound_status?: 'ready' | 'revoked' | 'offline';
-}
-
-export async function fetchGrants(): Promise<ControlRequest[]> {
-  const res = await fetch(`${getApiBase()}/nodes/grants`);
-  if (!res.ok) return [];
-  return (await res.json()).grants || [];
-}
-
-export async function approveGrant(requestId: string): Promise<void> {
-  const res = await fetch(`${getApiBase()}/nodes/grants/${requestId}/approve`, { method: 'POST' });
-  if (!res.ok) throw new Error((await res.text()) || 'Failed to approve');
-}
-
-export async function denyGrant(requestId: string): Promise<void> {
-  const res = await fetch(`${getApiBase()}/nodes/grants/${requestId}/deny`, { method: 'POST' });
-  if (!res.ok) throw new Error((await res.text()) || 'Failed to deny');
+  /** How it was reached on the last check: directly or through the relay. */
+  route?: 'direct' | 'relay' | null;
+  /** Set for the user's own computers, linked through the identity roster. */
+  device_key?: string;
 }
 
 export async function fetchPeers(): Promise<ControlledPeer[]> {
@@ -1234,44 +1213,12 @@ export async function fetchPeers(): Promise<ControlledPeer[]> {
 }
 
 /** Enable/disable the inbound direction: let this peer trigger our agent. */
-export async function setPeerReverse(peerId: string, enabled: boolean): Promise<void> {
-  const res = await fetch(`${getApiBase()}/nodes/peers/${peerId}/reverse`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ enabled }),
-  });
-  if (!res.ok) throw new Error((await res.text()) || 'Failed to update inbound access');
-}
-
 export async function removePeer(peerId: string): Promise<void> {
   const res = await fetch(`${getApiBase()}/nodes/peers/${peerId}/remove`, { method: 'POST' });
   if (!res.ok) throw new Error((await res.text()) || 'Failed to remove peer');
 }
 
 /** Start controlling a peer: request a grant, then poll until approved. */
-export async function requestControl(
-  baseUrl: string
-): Promise<{ request_id: string; base_url: string }> {
-  const res = await fetch(`${getApiBase()}/nodes/control`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ base_url: baseUrl }),
-  });
-  if (!res.ok) throw new Error((await res.text()) || 'Failed to request control');
-  return await res.json();
-}
-
-export async function controlStatus(
-  baseUrl: string,
-  requestId: string,
-  name = ''
-): Promise<{ status: string; peer_id?: string }> {
-  const url = `${getApiBase()}/nodes/control-status?base_url=${encodeURIComponent(baseUrl)}&request_id=${encodeURIComponent(requestId)}&name=${encodeURIComponent(name)}`;
-  const res = await fetch(url);
-  if (!res.ok) throw new Error((await res.text()) || 'Failed to poll control status');
-  return await res.json();
-}
-
 export async function fetchNodeConfig(): Promise<NodeAuthConfig> {
   const res = await fetch(`${getApiBase()}/nodes/config`);
   if (!res.ok) throw new Error('Failed to load node config');

@@ -109,11 +109,13 @@ class RosterSync:
         interval: float = SYNC_INTERVAL,
         relay: RelayEndpoint = lambda: None,
         after_swap: AfterSwap | None = None,
+        after_sync: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
         self._store = store
         self._peers = peers
         self._relay = relay
         self._after_swap = after_swap
+        self._after_sync = after_sync
         # No ambient credentials: peers are reached as strangers would be.
         self._client = client or httpx.AsyncClient(timeout=5, trust_env=False)
         self._interval = interval
@@ -145,6 +147,11 @@ class RosterSync:
         bases = list(dict.fromkeys(await self._peers()))
         results = await asyncio.gather(*(self._swap(base) for base in bases))
         await self._through_relay()
+        if self._after_sync is not None:
+            try:
+                await self._after_sync()
+            except Exception:
+                logger.warning("After the roster sync: {}", traceback.format_exc())
         return sum(results)
 
     async def _through_relay(self) -> None:
