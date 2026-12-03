@@ -213,7 +213,7 @@ public final class SuzentClient: Sendable {
         return result
     }
 
-    public func claim(_ invitation: PairingInvitation, name: String, confirmPermissions: Bool = false, repairProof: String? = nil, rotate: Bool = false, installationID: String? = nil) async throws -> PairingClaim {
+    public func claim(_ invitation: PairingInvitation, name: String, confirmPermissions: Bool = false, repairProof: String? = nil, rotate: Bool = false, installationID: String? = nil, identityKey: PhoneKey? = nil) async throws -> PairingClaim {
         var request = try request("mobile/pairing/claim")
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -224,6 +224,10 @@ public final class SuzentClient: Sendable {
         if confirmPermissions { body["confirm_permissions"] = true }
         if let repairProof { body["repair_proof"] = repairProof; body["rotate"] = rotate }
         if let installationID { body["installation_id"] = installationID }
+        if let identityKey {
+            body["device_key"] = identityKey.publicHex
+            body["key_proof"] = try identityKey.proof(purpose: "claim", subject: invitation.pairingId)
+        }
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         let (data, response) = try await session.data(for: request)
         try validate(response)
@@ -231,8 +235,26 @@ public final class SuzentClient: Sendable {
     }
 
     public func collect(pairingID: String, pickupSecret: String) async throws -> PairingResult {
-        try mobileDecode(PairingResult.self, await data("mobile/pairing/collect", body: [
+        let response = try await data("mobile/pairing/collect", body: [
             "pairing_id": pairingID, "pickup_secret": pickupSecret
+        ])
+        var result = try mobileDecode(PairingResult.self, response)
+        if let object = try? JSONSerialization.jsonObject(with: response) as? [String: Any] {
+            result.identityRoster = try? IdentityStatus.roster(in: object)
+        }
+        return result
+    }
+
+    /// Where this phone stands in the user's identity on this computer.
+    public func identity() async throws -> IdentityStatus {
+        try IdentityStatus(json: await data("mobile/client/identity"))
+    }
+
+    /// Asks this computer to add the phone to the user's identity; the user approves there.
+    public func joinIdentity(key: PhoneKey, deviceID: String) async throws -> IdentityStatus {
+        try IdentityStatus(json: await data("mobile/client/identity/join", body: [
+            "device_key": key.publicHex,
+            "key_proof": try key.proof(purpose: "join", subject: deviceID),
         ]))
     }
 

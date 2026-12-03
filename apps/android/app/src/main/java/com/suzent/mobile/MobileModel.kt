@@ -178,6 +178,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     var nodeEnabled by mutableStateOf(false)
     var nodeStatus by mutableStateOf(text(R.string.node_off))
     private val store = CredentialStore(application)
+    private val identityStore = PhoneIdentityStore(application)
     var desktops by mutableStateOf(SavedDesktops())
         private set
     /** The saved desktop being probed before a switch; the current one stays usable meanwhile. */
@@ -490,7 +491,9 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                     confirmPermissions = invitation.phoneConfirmation && pairingPreview != null,
                     repairProof = previous?.let { pairingRepairProof(it, invitation, "phone") },
                     rotate = known?.origin != bootstrapOrigin,
-                    installationId = store.installationId().takeIf { bootstrap.supportsInstallationId })
+                    installationId = store.installationId().takeIf { bootstrap.supportsInstallationId },
+                    // Pairing never waits on the identity: without a key the phone pairs as before.
+                    identityKey = if (bootstrap.supportsIdentity) runCatching { identityStore.key() }.getOrNull() else null)
                 val recognized = previous != null && claim.optString("server_proof") == pairingRepairProof(previous, invitation, "desktop")
                 require(!claim.has("server_proof") || recognized)
                 if (generation != current) return@launch
@@ -507,6 +510,9 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                             require(!reused || (recognized && known?.origin == bootstrapOrigin))
                             val credential = if (reused) requireNotNull(previous) else result.getString("token")
                             require(credential.isNotEmpty())
+                            result.optJSONObject("identity")?.optJSONObject("roster")?.let { roster ->
+                                runCatching { identityStore.saveRoster(roster) }
+                            }
                             val saved = Connection(Backend.parse(invitation.origin, BuildConfig.DEBUG).origin.toString(),
                                 credential, nodeToken = if (recognized) known?.nodeToken.orEmpty() else "", clientProtocol = 1, previousToken = if (recognized && !reused) previous.orEmpty() else "",
                                 previousOrigin = if (recognized && !reused) known?.origin.orEmpty() else "",
@@ -624,8 +630,32 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             selected = initialChat
             restoreModel(initialChat)
             connected = true
+            syncIdentity(candidate, id, session.id)
             if (viaRelay) startDirectUpgrade(id, saved, candidate)
         } catch (failure: Exception) { candidate.close(); throw failure }
+    }
+
+    /**
+     * Keeps this phone's copy of the user's device list, and asks a computer it paired with before
+     * it had a device key to add it, once per computer.
+     */
+    private fun syncIdentity(client: BackendClient, desktopId: String, deviceId: String) {
+        if (!client.supportsIdentity) return
+        viewModelScope.launch {
+            try {
+                val status = client.identity()
+                when (status.status) {
+                    "joined" -> status.roster?.let(identityStore::saveRoster)
+                    "none" -> if (!identityStore.askedToJoin(desktopId)) {
+                        client.joinIdentity(identityStore.key(), deviceId)
+                        identityStore.markAskedToJoin(desktopId)
+                    }
+                }
+            } catch (failure: CancellationException) { throw failure }
+            catch (_: Exception) {
+                // The identity is optional; a computer that refuses (a phone with some chats only) is fine.
+            }
+        }
     }
 
     private fun startDirectUpgrade(id: String, saved: Connection, relayed: BackendClient) {

@@ -106,3 +106,60 @@ enum CredentialStore {
         var errorDescription: String? { String(localized: "Could not access secure credentials.") }
     }
 }
+
+/// This phone's identity key and the newest roster it has seen, kept in the Keychain on this device.
+enum PhoneIdentityStore {
+    private static let service = "com.suzent.mobile.identity"
+
+    private static func query(_ account: String) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: service,
+         kSecAttrAccount as String: account]
+    }
+
+    private static func read(_ account: String) throws -> Data? {
+        var request = query(account)
+        request[kSecReturnData as String] = true
+        request[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(request as CFDictionary, &result)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess, let data = result as? Data else { throw CredentialStore.StoreError.failed(status) }
+        return data
+    }
+
+    private static func write(_ account: String, _ data: Data) throws {
+        let status = SecItemUpdate(query(account) as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+        if status == errSecItemNotFound {
+            var item = query(account)
+            item[kSecValueData as String] = data
+            item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            let added = SecItemAdd(item as CFDictionary, nil)
+            guard added == errSecSuccess else { throw CredentialStore.StoreError.failed(added) }
+        } else if status != errSecSuccess { throw CredentialStore.StoreError.failed(status) }
+    }
+
+    /// The phone's device key, made the first time it is needed and kept from then on.
+    static func key() throws -> PhoneKey {
+        if let seed = try read("key") { return try PhoneKey(seed: seed) }
+        let key = PhoneKey.generate()
+        try write("key", key.seed)
+        return key
+    }
+
+    /// Keeps a roster only when it is newer than the one already saved.
+    static func saveRoster(_ roster: Data) throws {
+        guard let version = IdentityStatus.version(of: roster) else { return }
+        if let saved = try read("roster"), let current = IdentityStatus.version(of: saved), current >= version { return }
+        try write("roster", roster)
+    }
+
+    /// Asks each computer to add this phone once; the user's answer there stands.
+    static func askedToJoin(_ desktopID: String) -> Bool {
+        UserDefaults.standard.bool(forKey: "identity.asked.\(desktopID)")
+    }
+
+    static func markAskedToJoin(_ desktopID: String) {
+        UserDefaults.standard.set(true, forKey: "identity.asked.\(desktopID)")
+    }
+}
