@@ -89,12 +89,16 @@ async def test_add_and_join_share_one_roster(tmp_path, boxes) -> None:
     )
 
 
-def _relay(key: str) -> httpx.AsyncClient:
+def _relay(key: str, flaky_replies: int = 0) -> httpx.AsyncClient:
     """A stand-in for suzent-relay's /pair: hello and reply need the key."""
     slots: dict[str, bytes] = {}
+    failures = {"reply": flaky_replies}
 
     async def slot(request: Request) -> Response:
         name = f"{request.path_params['mailbox_id']}/{request.path_params['slot']}"
+        if request.method == "POST" and failures.get(request.path_params["slot"]):
+            failures[request.path_params["slot"]] -= 1
+            return Response(status_code=503)
         if request.method == "GET":
             return Response(slots[name]) if name in slots else Response(status_code=404)
         if request.path_params["slot"] != "offer":
@@ -113,10 +117,11 @@ def _relay(key: str) -> httpx.AsyncClient:
     )
 
 
-async def test_add_and_join_through_the_relay(tmp_path, boxes) -> None:
+@pytest.mark.parametrize("flaky_replies", [0, 3])
+async def test_add_and_join_through_the_relay(tmp_path, boxes, flaky_replies) -> None:
     laptop, desktop = _store(tmp_path, "a.json"), _store(tmp_path, "b.json")
     laptop.create("Suzy", "Laptop")
-    relay = _relay("secret")
+    relay = _relay("secret", flaky_replies)
 
     async def only_relay() -> list[str]:
         return ["http://relay/pair"]

@@ -111,6 +111,9 @@ class _RelayDrop:
         match response.status_code:
             case 201:
                 return
+            case 409 if slot == Slot.REPLY:
+                # An earlier attempt got through but its answer was lost.
+                return
             case 401:
                 raise _RelayRefused("key", "Your relay refused the registration key")
             case 404 if slot == Slot.HELLO:
@@ -227,9 +230,22 @@ class AddDevice(_Run):
         if via is None:
             self._mailbox.put(self.code.mailbox_id, Slot.REPLY, sealed)
         else:
-            await via.put(Slot.REPLY, sealed)
+            await self._deliver(via, sealed)
         logger.info("Added device {} to the identity", keys.fingerprint(device_key))
         self.status = "done"
+
+    async def _deliver(self, via: _RelayDrop, sealed: bytes) -> None:
+        # The device is already in the roster, so keep trying until the code
+        # expires rather than leave the new device without its identity.
+        while True:
+            try:
+                await via.put(Slot.REPLY, sealed)
+                return
+            except _RelayRefused as exc:
+                if exc.reason == "key":
+                    raise
+                logger.debug("Retrying the pairing reply over the relay: {}", exc)
+                await asyncio.sleep(POLL_INTERVAL)
 
     def approve(self, name: str, preset: Preset) -> None:
         if self.status != "confirm":
