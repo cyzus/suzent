@@ -8,6 +8,7 @@ user. The recovery phrase leaves only once, in the answer that creates it.
 from __future__ import annotations
 
 import asyncio
+import json
 import traceback
 from urllib.parse import urlsplit
 
@@ -124,6 +125,32 @@ async def identity_roster_swap(request: Request) -> JSONResponse:
             "roster": ours.model_dump(mode="json") if ours else None,
         }
     )
+
+
+async def identity_share_keys(request: Request) -> JSONResponse:
+    """Hand the API keys another of the user's computers lacks, sealed to it.
+
+    Open to anyone: only a full device in our roster, proven by its signature,
+    gets an answer, and the answer is readable only with that request's key.
+    """
+    from suzent.core.secrets import get_secret_manager
+    from suzent.identity.key_share import MAX_REQUEST, KeyShareError, answer
+
+    body = await request.body()
+    if len(body) > MAX_REQUEST:
+        return JSONResponse({"error": "Too large"}, status_code=413)
+    try:
+        payload = json.loads(body)
+        if not isinstance(payload, dict):
+            raise ValueError("Expected an object")
+        reply = await asyncio.to_thread(
+            answer, get_identity_store(), get_secret_manager(), payload
+        )
+    except KeyShareError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=403)
+    except ValueError:
+        return JSONResponse({"error": "Malformed request"}, status_code=400)
+    return JSONResponse(reply)
 
 
 async def identity_removed_dismiss(request: Request) -> JSONResponse:

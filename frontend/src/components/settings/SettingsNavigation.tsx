@@ -8,7 +8,6 @@ import {
   CircleStackIcon,
   ClockIcon,
   BellIcon,
-  CloudArrowUpIcon,
   ComputerDesktopIcon,
   Cog6ToothIcon,
   CpuChipIcon,
@@ -48,7 +47,6 @@ export type SettingsCategory =
   | 'service'
   | 'browser'
   | 'security'
-  | 'data'
   | 'usage'
   | 'ops'
   | 'about';
@@ -72,7 +70,6 @@ export const SETTINGS_CATEGORY_IDS: readonly SettingsCategory[] = [
   'service',
   'browser',
   'security',
-  'data',
   'usage',
   'ops',
   'about',
@@ -151,7 +148,6 @@ const ALL_CATEGORY_GROUPS: CategoryGroup[] = [
       // same questions of the host over /ops/*.
       { id: 'ops', labelKey: 'console.nav.ops', icon: CpuChipIcon, webOnly: true },
       { id: 'security', labelKey: 'settings.categories.security', icon: ShieldCheckIcon },
-      { id: 'data', labelKey: 'settings.categories.data', icon: CloudArrowUpIcon },
       { id: 'usage', labelKey: 'settings.categories.usage', icon: ChartBarIcon },
       { id: 'about', labelKey: 'settings.categories.about', icon: InformationCircleIcon },
     ],

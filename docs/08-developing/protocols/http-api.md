@@ -230,46 +230,22 @@ Both systems resolve which LLM model to use in this order:
 Memory is **disabled** for both cron and heartbeat executions to avoid polluting the knowledge base with routine automated output.
 
 
-## GitHub Sync
+## GitHub sign-in
 
-All routes are served by the local Suzent HTTP API.
+GitHub's device flow, used to create the memory vault's private GitHub
+repository and to authenticate its sync (see the `/memory/notebook/remote*`
+routes).
 
 | Endpoint | Method | Description |
 |---|---|---|
-| `/sync/status` | GET | Profile and repository status |
-| `/sync/quickstart/info` | GET | Default paths and GitHub authentication state |
-| `/sync/quickstart` | POST | Create or connect the sync repository |
-| `/sync/profiles` | GET, POST | List or save profiles |
-| `/sync/plan` | POST | Preview file changes without retaining worktree mutations |
-| `/sync/diff` | POST | Load one selected file's textual diff |
-| `/sync/pull` | POST | Pull and apply portable files |
-| `/sync/push` | POST | Build, commit, and push portable files |
-| `/sync/discard-outgoing` | POST | Restore all outgoing changes, or selected `paths` |
-| `/sync/auto` | POST | Save automation settings |
-| `/sync/auto/run` | POST | Run one automatic sync cycle |
 | `/sync/auth/start` | POST | Start GitHub Device Flow |
 | `/sync/auth/poll` | POST | Poll Device Flow completion |
 | `/sync/auth/status` | GET | Read GitHub authentication state |
 | `/sync/auth/logout` | POST | Clear the stored GitHub token |
 
-
-### Sync repository layout
-
-
-```text
-github-sync/
-  suzent-sync/
-    config/
-      config.yaml
-      default.yaml
-      skills.json
-    skills/
-    memory/
-```
-
-The default repository path is `~/.suzent/github-sync`. Sync profiles live in
-`~/.suzent/config/sync_profiles.json` and are not portable because repository
-paths and automation settings are device-specific.
+The old GitHub sync (`/sync/status`, `/sync/quickstart`, `/sync/profiles`,
+`/sync/plan`, `/sync/pull`, `/sync/push` and the rest) is gone: memory, skills
+and settings travel with the vault, API keys through `/identity/keys`.
 
 
 ## Social channels

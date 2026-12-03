@@ -1,3 +1,9 @@
+/** Why this computer can't use a skill, from the skill's `requires`. */
+export interface SkillUnavailable {
+  os: string[];
+  bins: string[];
+}
+
 export interface Skill {
   id: string;
   name: string;
@@ -8,4 +14,5 @@ export interface Skill {
   path: string;
   source?: string;
   sourceId?: string;
+  unavailable?: SkillUnavailable | null;
 }

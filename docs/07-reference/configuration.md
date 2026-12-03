@@ -26,9 +26,8 @@ else, set the `SUZENT_DATA_DIR` environment variable before starting Suzent.
 | `sandbox/shared/` | The folder shared by all projects. |
 | `notebook/` | The [notebook](../03-features/memory/llm-wiki.md) vault. |
 | `memory/` | The memory search index, rebuilt from the Markdown files. |
-| `skills/` | Skills you added. See [Skills](../03-features/skills.md). |
+| `skills/` | Drop a skill folder here and it moves into your memory vault. See [Skills](../03-features/skills.md). |
 | `runtime/` | Logs. `server.log` is the background service's log. |
-| `github-sync/` | The local copy used by [GitHub Sync](../03-features/github-sync.md). |
 | `browser_profile/` | The agent's own browser profile, when it remembers logins. |
 
 API keys are not kept in these files. Suzent stores them in your system's
@@ -51,9 +50,9 @@ These are in `~/.suzent/config/`:
 
 | File | What it holds |
 |---|---|
-| `default.yaml` | Your own settings, for anything without a screen in the app. Synced by GitHub Sync. |
+| `default.yaml` | Your own settings, for anything without a screen in the app. Moves into your memory vault and syncs with it. |
 | `local.yaml` | Settings that only make sense on this computer, such as folder paths. Never synced. |
-| `config.yaml` | Preferences the app saves for you. Let the app manage it. |
+| `config.yaml` | Preferences the app saves for you. Moves into your memory vault and syncs with it. Let the app manage it. |
 | `permissions.yaml` | Your "always allow" rules and the default permission mode. See [Permissions & approvals](../03-features/tools/human-in-the-loop.md#where-rules-are-kept). |
 | `permission-audit.jsonl` | A log of every permission decision. |
 | `skills.json` | Which skills are switched on or off. |

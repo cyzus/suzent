@@ -1180,6 +1180,12 @@ class ShellCommandBackend(Tool):
             env["PROJECT_SLUG"] = project_slug
             env["PROJECT_PATH"] = str(sandbox_data_path / "projects" / project_slug)
         env["SHARED_PATH"] = str(sandbox_data_path / "shared")
+        from suzent.skills.vault import vault_skills_dir
+
+        shared_skills = vault_skills_dir()
+        if shared_skills is not None:
+            # The skill creator and installer write new skills here.
+            env["SUZENT_USER_SKILLS_DIR"] = str(shared_skills)
 
         if self.custom_volumes:
             from suzent.tools.filesystem.path_resolver import PathResolver

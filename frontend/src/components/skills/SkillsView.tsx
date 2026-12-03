@@ -6,7 +6,7 @@ import { MarkdownRenderer } from '../chat/MarkdownRenderer';
 import { BrutalButton, BrutalIconButton } from '../BrutalButton';
 import { RefreshButton } from '../RefreshButton';
 import { useI18n } from '../../i18n';
-import { Skill } from '../../types/skills';
+import { Skill, SkillUnavailable } from '../../types/skills';
 import { isImeComposing } from '../../lib/ime';
 
 /** Strip the light markdown skill descriptions carry so rows stay single-line. */
@@ -92,6 +92,18 @@ export const SkillsView: React.FC<SkillsViewProps> = ({ chatId }) => {
         skills: sourceSkills.sort((left, right) => left.name.localeCompare(right.name)),
       }));
   }, [visibleSkills]);
+
+  const unavailableReason = (unavailable: SkillUnavailable): string => {
+    if (unavailable.os.length > 0) {
+      const names = unavailable.os.map((os) => {
+        const key = `skills.osNames.${os}`;
+        const label = t(key);
+        return label === key ? os : label;
+      });
+      return t('skills.unavailableOs', { systems: names.join(' / ') });
+    }
+    return t('skills.unavailableBins', { bins: unavailable.bins.join(', ') });
+  };
 
   const sourceLabel = (source: string): string => {
     const knownSources: Record<string, string> = {
@@ -196,12 +208,19 @@ export const SkillsView: React.FC<SkillsViewProps> = ({ chatId }) => {
                 >
                   <button
                     type="button"
+                    disabled={!!skill.unavailable}
                     onClick={(event) => {
                       event.stopPropagation();
                       toggle(skill.id, chatId);
                     }}
-                    className={`shrink-0 w-9 h-5 flex items-center border-2 border-brutal-black p-0.5 transition-colors ${skill.enabled ? 'bg-brutal-green justify-end' : 'bg-white dark:bg-zinc-700 justify-start'}`}
-                    title={skill.enabled ? t('skills.disableSkill') : t('skills.enableSkill')}
+                    className={`shrink-0 w-9 h-5 flex items-center border-2 border-brutal-black p-0.5 transition-colors disabled:cursor-not-allowed ${skill.enabled ? 'bg-brutal-green justify-end' : 'bg-white dark:bg-zinc-700 justify-start'}`}
+                    title={
+                      skill.unavailable
+                        ? unavailableReason(skill.unavailable)
+                        : skill.enabled
+                          ? t('skills.disableSkill')
+                          : t('skills.enableSkill')
+                    }
                     aria-pressed={skill.enabled}
                   >
                     <div
@@ -213,7 +232,9 @@ export const SkillsView: React.FC<SkillsViewProps> = ({ chatId }) => {
                       {skill.name}
                     </span>
                     <span className="min-w-0 truncate text-[11px] text-neutral-600 dark:text-neutral-400">
-                      {plainDescription(skill.description)}
+                      {skill.unavailable
+                        ? unavailableReason(skill.unavailable)
+                        : plainDescription(skill.description)}
                     </span>
                   </div>
                 </div>
@@ -253,6 +274,11 @@ export const SkillsView: React.FC<SkillsViewProps> = ({ chatId }) => {
                 <p className="mt-2 font-mono text-xs text-neutral-500 dark:text-neutral-400 break-all">
                   {selectedSkill.hostPath || selectedSkill.path}
                 </p>
+                {selectedSkill.unavailable && (
+                  <p className="mt-2 text-xs font-bold text-brutal-black dark:text-white">
+                    {unavailableReason(selectedSkill.unavailable)}
+                  </p>
+                )}
                 {selectedSkill.hostPath && selectedSkill.path !== selectedSkill.hostPath && (
                   <p className="mt-1 font-mono text-[10px] text-neutral-400 dark:text-neutral-500 break-all">
                     {t('skills.sandboxPath')}: {selectedSkill.path}
