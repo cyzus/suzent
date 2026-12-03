@@ -2343,6 +2343,16 @@ undone; it picks the same logs up again next time.
 The history lives in Suzent's data folder, not in the vault, so your sync app
 never touches it.
 
+### Browsing the vault
+
+Open **Memory › Vault** to read your vault inside Suzent. The left side lists
+its folders and pages, and the search box finds pages by name or text. Links
+between pages work like in Obsidian. Beside each page you see the pages that
+link to it and its history: who changed it (a chat, a tidy-up, or you), on
+which computer, and what changed. **Restore this version** puts a page back
+the way it was; the version it replaces stays in the history. Pages are read
+here and edited in Obsidian or any editor.
+
 ### MEMORY.md is a map
 
 `MEMORY.md` is loaded into every conversation. It is a short list of links,
@@ -9389,8 +9399,13 @@ in `info/exclude`. Commits follow pieces of work, never single writes:
 
 - The dream and lint agents commit their own work: one commit per page created,
   merged, corrected or retired, plus one file-less `Skip N candidates` commit for
-  what they chose not to file. In host mode with `git` on the PATH they get the
-  shell tools, started in the vault with `GIT_DIR`, `GIT_WORK_TREE` and a Suzent
+  what they chose not to file. In host mode with a git to run they get the
+  shell tools. The desktop installers ship a portable git (dugite-native, pinned
+  with sha256 in `scripts/build_desktop_runtime.py`) at `runtime/git`, beside the
+  bundled Python; `memory/git_command.py` prefers it, then the computer's own git
+  (never the Mac `/usr/bin/git` stub without developer tools), and puts it on
+  the PATH of the tidy-up's shell only, with the `GIT_EXEC_PATH` and friends it
+  needs, so the user's own git elsewhere is untouched. The agents start in the vault with `GIT_DIR`, `GIT_WORK_TREE` and a Suzent
   author set (`VaultHistory.shell_env`, passed as the run's `extra_shell_env`), so
   plain `git` works. The run's working folder is the vault, so its file edits there
   are workspace edits that auto mode allows without the approval model (which
@@ -9572,6 +9587,18 @@ The memory system is designed to avoid silent loss:
 - Embedding failures abort file replacement before old rows are deleted.
 - Tombstones are applied during every source-type reindex.
 - Invalid bytes in markdown are replaced during reads instead of aborting the whole pass.
+
+## Vault browser
+
+Memory › Vault (`frontend/src/components/memory/VaultBrowser.tsx`) reads the vault
+through `memory/vault_browser.py` and the `/memory/notebook/*` routes in
+`routes/notebook_routes.py`. Links are resolved on the server the way Obsidian does
+(a path when the link names one, else the shallowest file with that name), and the
+page response maps each written link to its file so the client never re-implements
+resolution. Backlinks scan every visible Markdown file per request, which is fine at
+hundreds of pages. Restoring a version first commits what is on disk as an outside
+change, then restores and commits as `You` (`USER_AUTHOR`), which the tidy-up prompt
+treats as the user's own edit and `own_commits_since` does not count.
 
 ## HTTP API
 
@@ -14480,6 +14507,12 @@ Everything the Memory panel does is available over HTTP, on the same port as the
 | `/memory/dream/status` | GET | Consolidation progress and pending work |
 | `/memory/consolidate` | POST | Run consolidation now |
 | `/memory/lint` | POST | Run the notebook audit now |
+| `/memory/notebook/files` | GET | The vault's visible files (hidden folders such as `.state` left out), with conflict-copy and online-only flags |
+| `/memory/notebook/page?path=` | GET | One vault file: its text, each link it writes mapped to the file it opens, and the pages linking to it |
+| `/memory/notebook/search?q=` | GET | Vault files whose name, then whose text, holds the query |
+| `/memory/notebook/history?path=` | GET | Commits that changed one file, newest first, with lines added and removed |
+| `/memory/notebook/change?path=&rev=` | GET | One commit's diff for one file |
+| `/memory/notebook/restore` | POST | `{path, rev}`: put a file back as it was at a commit, committed as the user's own change |
 
 Editing a core block through `PUT /memory/core` writes its file as-is; `MEMORY.md` is
 a curated map, not a fact store — see
@@ -15491,10 +15524,6 @@ Not done yet:
   in the same commit. Folding would need the logs (or a draining inbox of them) in
   the history first, plus a migration that applies the existing tombstones.
   Deleting a memory from the Memory page uses the same tombstones.
-- **Ship git with the desktop app.** The tidy-up agent uses `git` in its shell
-  when the computer has it and falls back to the `vault_history` tool otherwise.
-  Windows has no git by default and a Mac without the developer tools prompts to
-  install them, so the installers should carry one (MinGit on Windows).
 - **Agent-made commits in chats.** Chat turns are committed automatically at turn
   end. Giving the chat agent `vault_history` too can follow once the dream's own
   commits have proven useful.
