@@ -1,0 +1,1 @@
+{"products": {"desktop": "patch"}, "summary": "Keep plugin listing and the all-projects board from blocking the server event loop."}

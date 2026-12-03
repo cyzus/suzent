@@ -398,3 +398,62 @@ def test_saving_chat_app_settings_turns_its_plugin_on(tmp_path, monkeypatch):
     assert manager.enabled_ids() == {"telegram"}
     assert installs == ["telegram"]
     assert reloads == [config]
+
+
+def test_list_plugins_scans_distributions_once_and_runs_off_event_loop(
+    tmp_path, monkeypatch
+):
+    import threading
+    from suzent.routes import plugin_routes
+
+    builtin = tmp_path / "builtin"
+    _write(builtin, "telegram", "extras: [telegram]\ndefault_enabled: true\n")
+    _write(builtin, "slack", "extras: [slack]\ndefault_enabled: true\n")
+    manager = _manager(tmp_path, builtin)
+    manager.load()
+    monkeypatch.setattr(plugin_routes, "get_plugin_manager", lambda: manager)
+
+    scan_threads: list[int] = []
+    real_distributions = deps.importlib.metadata.distributions
+
+    def counting_distributions(**kwargs):
+        scan_threads.append(threading.get_ident())
+        return real_distributions(**kwargs)
+
+    monkeypatch.setattr(
+        deps.importlib.metadata, "distributions", counting_distributions
+    )
+
+    async def call_route():
+        loop_thread = threading.get_ident()
+        response = await plugin_routes.list_plugins(None)
+        return loop_thread, response
+
+    loop_thread, response = asyncio.run(call_route())
+
+    assert response.status_code == 200
+    # telegram has 2 requirements and slack has 1; one snapshot scan covers them all.
+    assert len(scan_threads) == 1
+    assert scan_threads[0] != loop_thread
+
+
+def test_list_plugins_skips_distribution_scan_when_no_packages_to_check(
+    tmp_path, monkeypatch
+):
+    from suzent.routes import plugin_routes
+
+    builtin = tmp_path / "builtin"
+    _write(builtin, "telegram", "extras: [telegram]\n")
+    _write(builtin, "plain", "default_enabled: true\n")
+    manager = _manager(tmp_path, builtin)
+    manager.load()
+    monkeypatch.setattr(plugin_routes, "get_plugin_manager", lambda: manager)
+
+    def fail_distributions(**_kwargs):
+        raise AssertionError("distributions() should not be scanned")
+
+    monkeypatch.setattr(deps.importlib.metadata, "distributions", fail_distributions)
+
+    response = asyncio.run(plugin_routes.list_plugins(None))
+
+    assert response.status_code == 200
