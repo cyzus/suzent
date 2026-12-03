@@ -170,6 +170,7 @@ from suzent.routes.mcp_routes import (
     set_mcp_server_enabled,
     test_mcp_server,
 )
+from suzent.routes.external_agent_routes import external_agent_routes
 from suzent.routes.memory_routes import (
     get_core_memory,
     update_core_memory_block,
@@ -1631,6 +1632,7 @@ app = Starlette(
         Route("/memory/dream/status", get_dream_status, methods=["GET"]),
         Route("/memory/consolidate", consolidate_memory, methods=["POST"]),
         Route("/memory/lint", lint_memory, methods=["POST"]),
+        *external_agent_routes(),
         Route(
             "/session/{session_id}/state",
             get_session_state,

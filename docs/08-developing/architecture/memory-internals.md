@@ -339,6 +339,15 @@ An adjacent session route belongs to the session layer rather than memory:
 |----------|--------|-------------|
 | `/session/{id}/state` | GET | Get agent state snapshot |
 
+## Writes from other agents
+
+`suzent mcp serve` (see [Agent MCP server](../protocols/agent-mcp.md)) can add memories through
+`POST /external-agents/memory/remember`. It calls `MemoryManager.apply_memory_update`
+with `via`, the slug of the MCP client's `clientInfo.name` or `--agent`. A fact written
+that way is tagged `source:external_agent via:<agent>` for `kind:user` (never
+`explicit`), and keeps the usual source tag plus `via:` for the other kinds. The dream
+brief tells the dream it never wins over the user's own words. Retraction is not exposed.
+
 ## Tombstones do not change a file's mtime
 
 The indexer is delete-then-add keyed on mtime, so appending a tombstone does not cause the
