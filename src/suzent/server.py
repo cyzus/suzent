@@ -1344,7 +1344,14 @@ async def _run_roster_sync(app) -> None:
                 key_client, store, peer_store, tokens, base, peer
             )
 
-    sync = RosterSync(store, peers, relay=relay, after_swap=after_swap)
+    async def through_relay() -> None:
+        service = getattr(app.state, "relay", None)
+        contact = service.peer_contact() if service is not None else None
+        await peer_access.sync_contacts(key_client, store, peer_store, relay(), contact)
+
+    sync = RosterSync(
+        store, peers, relay=relay, after_swap=after_swap, after_sync=through_relay
+    )
     store.on_change(sync.poke)
 
     def follow() -> None:

@@ -17,6 +17,7 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, StreamingResponse
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
+from suzent.relay.peer_client import peer_base, peer_client
 from suzent.config import CONFIG
 from suzent.logger import get_logger
 from suzent.nodes.base import NodeCapability
@@ -1014,41 +1015,50 @@ async def list_peers(request: Request) -> JSONResponse:
         import httpx
         from urllib.parse import urlparse
 
-        host = _host_of(p["base_url"])
-        port = urlparse(p["base_url"]).port or DEFAULT_PORT
-        online = await discovery.probe_reachable(host, port, timeout=1.5)
+        rec = (store.get(p["peer_id"]) if store else None) or {}
+        # How we reach it: "direct" (LAN/Tailscale), "relay", or None.
+        route = None
+        if p["base_url"]:
+            host = _host_of(p["base_url"])
+            port = urlparse(p["base_url"]).port or DEFAULT_PORT
+            if await discovery.probe_reachable(host, port, timeout=1.5):
+                route = "direct"
+        if route is None and rec.get("relay"):
+            route = "relay"
         # Outbound status: is our grant token still accepted by the peer?
         #   offline → unreachable; revoked → reachable but token rejected;
         #   ready   → reachable and token valid.
+        online = route is not None
         if not online:
             status = "offline"
+        elif not rec.get("token"):
+            status = "revoked"
         else:
-            rec = store.get(p["peer_id"]) if store else None
-            token = (rec or {}).get("token")
-            if not token:
-                status = "revoked"
-            else:
-                try:
-                    async with httpx.AsyncClient(timeout=4) as client:
-                        r = await client.get(
-                            f"{p['base_url']}/channels/suzent/whoami",
-                            headers={"Authorization": f"Bearer {token}"},
-                        )
-                    # whoami returns peer_id when the token maps to a live grant;
-                    # a revoked/paused token yields null (or 401/403).
-                    ok = r.status_code == 200 and bool((r.json() or {}).get("peer_id"))
-                    status = "ready" if ok else "revoked"
-                except httpx.HTTPError:
-                    # Reachable a moment ago but whoami failed — call it offline
-                    # rather than falsely claiming revoked.
-                    online, status = False, "offline"
+            try:
+                async with peer_client(
+                    rec, timeout=4 if route == "direct" else 15
+                ) as client:
+                    r = await client.get(
+                        f"{peer_base(rec)}/channels/suzent/whoami",
+                        headers={"Authorization": f"Bearer {rec['token']}"},
+                    )
+                # whoami returns peer_id when the token maps to a live grant;
+                # a revoked/paused token yields null (or 401/403).
+                ok = r.status_code == 200 and bool((r.json() or {}).get("peer_id"))
+                status = "ready" if ok else "revoked"
+            except httpx.HTTPError:
+                # Reachable a moment ago but whoami failed — call it offline
+                # rather than falsely claiming revoked.
+                online, status, route = False, "offline", None
         _peer_status_cache[p["peer_id"]] = {
             "online": online,
             "outbound_status": status,
+            "route": route,
             "at": now,
         }
         p["online"] = online
         p["outbound_status"] = status
+        p["route"] = route
 
     stale = []
     for p in peers:
@@ -1056,6 +1066,7 @@ async def list_peers(request: Request) -> JSONResponse:
         if not force and cached and now - cached["at"] < _PEER_STATUS_TTL_SECONDS:
             p["online"] = cached["online"]
             p["outbound_status"] = cached["outbound_status"]
+            p["route"] = cached.get("route")
         else:
             stale.append(p)
 
@@ -1147,12 +1158,12 @@ async def proxy_peer_file(request: Request):
     if peer.get("mode") == "paused":
         return JSONResponse({"error": "Peer is paused"}, status_code=409)
 
-    url = f"{peer['base_url']}/nodes/peer-files/{file_id}"
+    url = f"{peer_base(peer)}/nodes/peer-files/{file_id}"
     headers = {"Authorization": f"Bearer {peer['token']}"}
 
     upstream_client = None
     try:
-        upstream_client = httpx.AsyncClient(timeout=None)
+        upstream_client = peer_client(peer, timeout=None)
         request_upstream = upstream_client.build_request("GET", url, headers=headers)
         upstream = await upstream_client.send(request_upstream, stream=True)
         if upstream.status_code == 404:
@@ -1225,9 +1236,9 @@ async def invoke_peer(request: Request) -> JSONResponse:
     if body.get("timeout") is not None:
         payload["timeout"] = body["timeout"]
     try:
-        async with httpx.AsyncClient(timeout=body.get("timeout") or 60) as client:
+        async with peer_client(peer, timeout=body.get("timeout") or 60) as client:
             r = await client.post(
-                f"{peer['base_url']}/nodes/peer-invoke",
+                f"{peer_base(peer)}/nodes/peer-invoke",
                 json=payload,
                 headers={"Authorization": f"Bearer {peer['token']}"},
             )
@@ -1253,9 +1264,9 @@ async def peer_capabilities(request: Request) -> JSONResponse:
     if not peer:
         return JSONResponse({"error": "Unknown peer"}, status_code=404)
     try:
-        async with httpx.AsyncClient(timeout=8) as client:
+        async with peer_client(peer, timeout=8) as client:
             r = await client.get(
-                f"{peer['base_url']}/nodes",
+                f"{peer_base(peer)}/nodes",
                 headers={"Authorization": f"Bearer {peer['token']}"},
             )
         if r.status_code != 200:
@@ -1442,6 +1453,11 @@ async def trigger_peer(request: Request):
             status_code=400,
         )
 
+    if raw_attachments and not peer.get("base_url"):
+        return JSONResponse(
+            {"error": "Files can only be sent on the same network for now"},
+            status_code=409,
+        )
     registry = _get_peer_file_registry(request)
     registered: list[str] = []
     attachment_refs: list[dict] = []
@@ -1484,13 +1500,13 @@ async def trigger_peer(request: Request):
     if attachment_refs:
         payload["attachments"] = attachment_refs
     headers = {"Authorization": f"Bearer {peer['token']}"}
-    url = f"{peer['base_url']}/channels/suzent/inbound"
+    url = f"{peer_base(peer)}/channels/suzent/inbound"
 
     async def _stream():
         import httpx
 
         try:
-            async with httpx.AsyncClient(timeout=None) as client:
+            async with peer_client(peer, timeout=None) as client:
                 async with client.stream(
                     "POST", url, json=payload, headers=headers
                 ) as resp:

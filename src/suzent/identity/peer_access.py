@@ -15,6 +15,13 @@ The tokens live in the same stores as other control grants, marked with the
 holder's device key, so the existing peer features work on them unchanged.
 Whenever the roster changes, tokens of removed computers are revoked, scopes
 follow new presets, and peers that left the roster are forgotten.
+
+Computers that never share a network reach each other through the relay.
+Each one writes how to reach its ``peers`` channel (``RelayContact``) into the
+identity's contacts box on the relay, signed with its device key and sealed
+with a key derived from the roster's ``sync_key``; the others read it, ask for
+access through the encrypted channel, and keep the contact on the peer record
+so calls fall back to the relay whenever the direct address fails.
 """
 
 from __future__ import annotations
@@ -33,11 +40,13 @@ from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
 
 from suzent.identity import keys
 from suzent.identity.key_share import exchange_cipher, raw_x25519
+from suzent.identity.pairing import PairingError, _hkdf, _open, _seal
 from suzent.identity.roster import Preset, RosterDevice
 from suzent.identity.store import IdentityStore
 from suzent.logger import get_logger
 from suzent.nodes.device_store import DeviceTokenStore
 from suzent.nodes.peer_store import PeerGrantStore
+from suzent.relay.peer_client import RelayContact, peer_client
 
 logger = get_logger(__name__)
 
@@ -47,6 +56,10 @@ KDF_INFO = b"suzent-peer-access-v1"
 HOLDER_PREFIX = "identity:"
 MAX_SKEW = 300
 MAX_REPLY = 16 * 1024
+CONTACT_DOMAIN = b"suzent-relay-contact-v1"
+CONTACTS_ID_INFO = b"suzent-contacts-box-v1/id"
+CONTACTS_SEAL_INFO = b"suzent-contacts-box-v1/seal"
+MAX_CONTACTS = 64 * 1024
 
 SCOPES: dict[Preset, str] = {"full": "agent", "chat": "chat", "read": "read"}
 
@@ -207,15 +220,9 @@ def _replace_old_link(
         logger.info("Moved the old link with {} to the roster", keys.fingerprint(peer))
 
 
-async def fetch_access(
-    client: httpx.AsyncClient,
-    store: IdentityStore,
-    peers: PeerGrantStore,
-    tokens: DeviceTokenStore,
-    base: str,
-    peer: str,
+async def _request_access(
+    client: httpx.AsyncClient, store: IdentityStore, base: str, peer: str
 ) -> str | None:
-    """Ask the computer at ``base`` (device ``peer``) for access; the peer id."""
     request, ephemeral = build_request(store, peer)
     try:
         response = await client.post(f"{base}/identity/access", json=request)
@@ -227,9 +234,23 @@ async def fetch_access(
         )
         return None
     try:
-        token = open_reply(store, ephemeral, peer, response.json())
+        return open_reply(store, ephemeral, peer, response.json())
     except (PeerAccessError, ValueError) as exc:
         logger.warning("Ignored access from {}: {}", keys.fingerprint(peer), exc)
+        return None
+
+
+async def fetch_access(
+    client: httpx.AsyncClient,
+    store: IdentityStore,
+    peers: PeerGrantStore,
+    tokens: DeviceTokenStore,
+    base: str,
+    peer: str,
+) -> str | None:
+    """Ask the computer at ``base`` (device ``peer``) for access; the peer id."""
+    token = await _request_access(client, store, base, peer)
+    if token is None:
         return None
     member = _computer(store, peer)
     if member is None:
@@ -270,3 +291,123 @@ def follow_roster(
         if key is not None and key not in listed:
             peers.remove(peer["peer_id"])
             logger.info("Forgot {}, no longer listed", keys.fingerprint(key))
+
+
+def _contact_message(device_key: str, contact: dict[str, Any]) -> bytes:
+    return keys.framed(
+        CONTACT_DOMAIN,
+        bytes.fromhex(device_key) + json.dumps(contact, sort_keys=True).encode(),
+    )
+
+
+class ContactsBox:
+    """The identity's relay contacts, one signed entry per computer."""
+
+    def __init__(
+        self, base: str, key: str | None, sync_key: str, client: httpx.AsyncClient
+    ) -> None:
+        secret = bytes.fromhex(sync_key)
+        self.id = _hkdf(None, secret, CONTACTS_ID_INFO).hex()
+        self._seal_key = _hkdf(None, secret, CONTACTS_SEAL_INFO)
+        self._url = f"{base}/{self.id}"
+        self._headers = {"authorization": f"Bearer {key}"} if key else {}
+        self._client = client
+
+    async def read(self) -> dict[str, dict]:
+        response = await self._client.get(self._url, headers=self._headers)
+        if response.status_code == 404:
+            return {}
+        response.raise_for_status()
+        if len(response.content) > MAX_CONTACTS:
+            raise PeerAccessError("The contacts box is too large")
+        try:
+            raw = _open(self._seal_key, self.id.encode(), response.content)
+        except PairingError as exc:
+            raise PeerAccessError("The contacts box did not open") from exc
+        entries = json.loads(raw)
+        return entries if isinstance(entries, dict) else {}
+
+    async def write(self, entries: dict[str, dict]) -> None:
+        sealed = _seal(self._seal_key, self.id.encode(), json.dumps(entries).encode())
+        response = await self._client.put(
+            self._url, content=sealed, headers=self._headers
+        )
+        response.raise_for_status()
+
+
+def _listed_contacts(store: IdentityStore, entries: dict) -> dict[str, RelayContact]:
+    """The contacts in ``entries`` signed by a computer the roster lists."""
+    found: dict[str, RelayContact] = {}
+    for key, entry in entries.items():
+        if not isinstance(entry, dict) or _computer(store, key) is None:
+            continue
+        contact = entry.get("contact")
+        if not isinstance(contact, dict) or not keys.verify(
+            key, _contact_message(key, contact), str(entry.get("sig", ""))
+        ):
+            continue
+        try:
+            found[key] = RelayContact.parse(contact)
+        except (KeyError, ValueError):
+            continue
+    return found
+
+
+async def sync_contacts(
+    client: httpx.AsyncClient,
+    store: IdentityStore,
+    peers: PeerGrantStore,
+    relay: tuple[str, str | None] | None,
+    contact: dict[str, Any] | None,
+) -> None:
+    """Publish this computer's relay contact and reach the others through theirs."""
+    signed = store.roster()
+    if signed is None or signed.body.sync_key is None or relay is None:
+        return
+    base, key = relay
+    box = ContactsBox(base, key, signed.body.sync_key, client)
+    try:
+        entries = await box.read()
+    except (httpx.HTTPError, PeerAccessError, ValueError) as exc:
+        logger.debug("Could not read the contacts box: {}", exc)
+        return
+    me = store.device.public_hex
+    if contact is not None:
+        # Entries of computers no longer listed are dropped on the way.
+        kept = {k: v for k, v in entries.items() if _computer(store, k) is not None}
+        kept[me] = {
+            "contact": contact,
+            "sig": store.device.sign(_contact_message(me, contact)),
+        }
+        if kept != entries:
+            try:
+                await box.write(kept)
+            except httpx.HTTPError as exc:
+                logger.debug("Could not write the contacts box: {}", exc)
+    for peer, found in _listed_contacts(store, entries).items():
+        await _reach_through_relay(store, peers, peer, found)
+
+
+async def _reach_through_relay(
+    store: IdentityStore, peers: PeerGrantStore, peer: str, contact: RelayContact
+) -> None:
+    marked = holder(peer)
+    record = next(
+        (p for p in peers.list_peers() if p.get("node_identity") == marked), None
+    )
+    described = contact.describe()
+    if record is not None:
+        await asyncio.to_thread(peers.set_relay, record["peer_id"], described)
+        return
+    member = _computer(store, peer)
+    if member is None:
+        return
+    async with peer_client({"relay": described}, timeout=15) as client:
+        token = await _request_access(client, store, "http://peer.invalid", peer)
+    if token is None:
+        return
+    peer_id = await asyncio.to_thread(
+        peers.add, member.name, "", token, "trigger", marked
+    )
+    await asyncio.to_thread(peers.set_relay, peer_id, described)
+    logger.info("Reached {} through the relay", keys.fingerprint(peer))

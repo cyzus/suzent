@@ -136,3 +136,54 @@ def test_phones_are_left_to_their_own_pairing(pair, monkeypatch) -> None:
     with pytest.raises(PeerAccessError):
         answer(laptop, tokens, request)
     assert peer_access.SCOPES["read"] == "read"
+
+
+def _box_client() -> tuple[httpx.AsyncClient, dict[str, bytes]]:
+    boxes: dict[str, bytes] = {}
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        box = request.url.path.rsplit("/", 1)[-1]
+        if request.method == "PUT":
+            boxes[box] = request.content
+            return httpx.Response(204)
+        if box not in boxes:
+            return httpx.Response(404)
+        return httpx.Response(200, content=boxes[box])
+
+    return httpx.AsyncClient(transport=httpx.MockTransport(handle)), boxes
+
+
+async def test_computers_find_each_other_in_the_contacts_box(pair, tmp_path) -> None:
+    laptop, desktop, _, peers = pair
+    client, boxes = _box_client()
+    relay = ("http://relay/roster", None)
+    contact = {
+        "version": 1,
+        "url": "https://relay.example",
+        "channel": "c" * 32,
+        "key": "BA" + "A" * 85,
+    }
+    peer_id = peers.add(
+        "Laptop", "http://laptop", "t", node_identity=holder(laptop.device.public_hex)
+    )
+
+    await peer_access.sync_contacts(client, laptop, peers, relay, contact)
+    assert len(boxes) == 1
+    written = dict(boxes)
+    await peer_access.sync_contacts(client, laptop, peers, relay, contact)
+    assert boxes == written
+
+    await peer_access.sync_contacts(client, desktop, peers, relay, None)
+    assert peers.get(peer_id)["relay"]["channel"] == "c" * 32
+
+    # An entry a stranger signed is ignored.
+    stranger = _store(tmp_path, "s.json")
+    entries = {
+        stranger.device.public_hex: {
+            "contact": contact,
+            "sig": stranger.device.sign(
+                peer_access._contact_message(stranger.device.public_hex, contact)
+            ),
+        }
+    }
+    assert peer_access._listed_contacts(desktop, entries) == {}

@@ -93,7 +93,7 @@ class PeerGrantStore:
                     p
                     for p, record in self._peers.items()
                     if (node_identity and record.get("node_identity") == node_identity)
-                    or record.get("base_url") == base_url
+                    or (base_url and record.get("base_url") == base_url.rstrip("/"))
                 ),
                 uuid.uuid4().hex[:12],
             )
@@ -108,8 +108,9 @@ class PeerGrantStore:
             resolved_identity = node_identity or previous.get("node_identity", "")
             if resolved_identity:
                 updated["node_identity"] = resolved_identity
-            if previous.get("reverse_device_id"):
-                updated["reverse_device_id"] = previous["reverse_device_id"]
+            for kept in ("reverse_device_id", "relay"):
+                if previous.get(kept):
+                    updated[kept] = previous[kept]
             self._peers[peer_id] = updated
             self._save()
         return peer_id
@@ -141,6 +142,19 @@ class PeerGrantStore:
             self._save()
             return True
 
+    def set_relay(self, peer_id: str, contact: dict[str, Any] | None) -> bool:
+        """Record how to reach this peer through the relay, or forget it."""
+        with self._lock:
+            rec = self._peers.get(peer_id)
+            if not rec or rec.get("relay") == contact:
+                return False
+            if contact:
+                rec["relay"] = contact
+            else:
+                rec.pop("relay", None)
+            self._save()
+            return True
+
     def list_peers(self) -> list[dict[str, Any]]:
         """List peers without exposing raw tokens."""
         with self._lock:
@@ -152,6 +166,7 @@ class PeerGrantStore:
                     "mode": r.get("mode", "trigger"),
                     "node_identity": r.get("node_identity", ""),
                     "reverse_enabled": bool(r.get("reverse_device_id")),
+                    "via_relay": bool(r.get("relay")),
                     "added_at": r.get("added_at", ""),
                 }
                 for pid, r in self._peers.items()
