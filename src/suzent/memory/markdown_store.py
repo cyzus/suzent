@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from suzent.logger import get_logger
+from suzent.skills.vault import is_skill_path
 from suzent.memory.sync_conflicts import (
     atomic_write_text,
     conflict_original,
@@ -118,13 +119,16 @@ class MarkdownMemoryStore:
         """All content pages in the vault (recursive *.md).
 
         Leaves out nav and core files, hidden files and folders (.state, .obsidian,
-        .trash, temp files), sync conflict copies and online-only placeholders.
+        .trash, temp files), skill folders, sync conflict copies and online-only
+        placeholders.
         """
         devices = known_devices(self.notebook_dir)
         pages = []
         for p in self.notebook_dir.rglob("*.md"):
             rel = p.relative_to(self.notebook_dir)
             if any(part.startswith(".") for part in rel.parts):
+                continue
+            if is_skill_path(self.notebook_dir, rel):
                 continue
             if len(rel.parts) == 1 and p.name in self._NAV_FILES:
                 continue

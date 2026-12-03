@@ -11,7 +11,7 @@ available immediately.
 
 A Suzent skill is a directory containing a `SKILL.md` (required) plus optional
 `scripts/`, `references/`, and `assets/`. User-authored skills live in the
-memory vault's `.suzent/skills/<name>/` (`$SUZENT_USER_SKILLS_DIR`), so they
+memory vault's `skills/<name>/` (`$SUZENT_USER_SKILLS_DIR`), so they
 sync with the vault to the user's other computers. A skill written to
 `~/.suzent/skills/<name>/` is moved there on the next load.
 

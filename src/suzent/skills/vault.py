@@ -1,8 +1,9 @@
 """Skills shared through the memory vault.
 
-User skills live in the vault's hidden `.suzent/skills/` folder, so every
-computer that shares the vault (a Git remote or a synced folder) gets them.
-Hidden keeps them out of memory pages, search and the tidy-up agent.
+User skills live in the vault's `skills/` folder, so every computer that
+shares the vault (a Git remote or a synced folder) gets them, and the user
+can see and edit them beside their notes. Memory leaves skill folders alone:
+see `is_skill_path`.
 `~/.suzent/skills/` stays as an inbox: a skill dropped there moves into the
 vault on the next load, unless the vault already has a different one by that
 name, in which case it stays and is loaded on this computer only.
@@ -19,7 +20,7 @@ from suzent.logger import get_logger
 
 logger = get_logger(__name__)
 
-VAULT_SKILLS_REL = Path(".suzent") / "skills"
+VAULT_SKILLS_REL = Path("skills")
 # Folders under ~/.suzent/skills that are not skills.
 _RESERVED = {"external", "user"}
 
@@ -34,6 +35,17 @@ def vault_skills_dir() -> Path | None:
         logger.debug("No memory vault for skills: {}", exc)
         return None
     return vault / VAULT_SKILLS_REL if vault.is_dir() else None
+
+
+def is_skill_path(vault: Path, rel: Path) -> bool:
+    """Whether a vault-relative path is inside a skill folder (`skills/<name>/`
+    with a SKILL.md). Other notes under `skills/` are ordinary pages."""
+    parts = rel.parts
+    return (
+        len(parts) >= 3
+        and parts[0] == VAULT_SKILLS_REL.name
+        and (vault / parts[0] / parts[1] / "SKILL.md").is_file()
+    )
 
 
 def _same_tree(left: Path, right: Path) -> bool:
