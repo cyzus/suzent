@@ -135,6 +135,7 @@ async def identity_share_keys(request: Request) -> JSONResponse:
     gets an answer, and the answer is readable only with that request's key.
     """
     from suzent.core.secrets import get_secret_manager
+    from suzent.identity.key_ledger import get_key_ledger
     from suzent.identity.key_share import MAX_REQUEST, KeyShareError, answer
 
     body = await request.body()
@@ -145,7 +146,11 @@ async def identity_share_keys(request: Request) -> JSONResponse:
         if not isinstance(payload, dict):
             raise ValueError("Expected an object")
         reply = await asyncio.to_thread(
-            answer, get_identity_store(), get_secret_manager(), payload
+            answer,
+            get_identity_store(),
+            get_key_ledger(),
+            get_secret_manager(),
+            payload,
         )
     except KeyShareError as exc:
         return JSONResponse({"error": str(exc)}, status_code=403)
@@ -219,20 +224,93 @@ async def identity_set_preset(request: Request) -> JSONResponse:
     return await _run(request, action)
 
 
+def _shared_key_count() -> int:
+    from suzent.core.secrets import get_secret_manager
+    from suzent.identity.key_ledger import get_key_ledger
+
+    rows = get_key_ledger().status(get_secret_manager())
+    return sum(1 for row in rows if row["stored"] and not row["local_only"])
+
+
 async def identity_revoke_device(request: Request) -> JSONResponse:
     device_key = request.path_params["device_key"]
 
     def action() -> dict:
-        get_identity_store().revoke(device_key)
-        return _state()
+        store = get_identity_store()
+        signed = store.roster()
+        member = signed.body.device(device_key) if signed else None
+        store.revoke(device_key)
+        state = _state()
+        # A full device may already hold the keys this one shares.
+        state["api_keys_at_risk"] = (
+            _shared_key_count() if member and member.preset == "full" else 0
+        )
+        return state
 
     return await _run(request, action)
 
 
 async def identity_leave(request: Request) -> JSONResponse:
+    try:
+        data = await request.json()
+    except ValueError:
+        data = {}
+    forget = isinstance(data, dict) and bool(data.get("forget_keys"))
+
     def action() -> dict:
+        from suzent.core.secrets import get_secret_manager
+        from suzent.identity.key_ledger import get_key_ledger
+
         get_identity_store().leave()
-        return _state()
+        state = _state()
+        if forget:
+            state["forgot_keys"] = len(
+                get_key_ledger().forget_received(get_secret_manager())
+            )
+        return state
+
+    return await _run(request, action)
+
+
+async def identity_keys_status(request: Request) -> JSONResponse:
+    """The API keys this computer shares with the user's others, and how."""
+    if denied := _local_only(request):
+        return denied
+
+    def read() -> dict:
+        from suzent.core.secrets import get_secret_manager
+        from suzent.identity.key_ledger import get_key_ledger
+
+        store = get_identity_store()
+        signed = store.roster()
+        me = store.device.public_hex
+        rows = get_key_ledger().status(get_secret_manager())
+        for row in rows:
+            by = row.pop("by")
+            member = signed.body.device(by) if signed and by else None
+            row["from_device"] = (
+                member.name if row["received"] and member and by != me else None
+            )
+        return {"keys": rows, "received": sum(1 for r in rows if r["from_device"])}
+
+    return JSONResponse(await asyncio.to_thread(read))
+
+
+async def identity_keys_local(request: Request) -> JSONResponse:
+    """Keep one API key on this computer only, or share it again."""
+    data = await request.json()
+    name = str(data.get("name", ""))
+
+    def action() -> dict:
+        from suzent.core.secrets import get_secret_manager
+        from suzent.identity.key_ledger import get_key_ledger, shareable_key_names
+
+        if name not in shareable_key_names():
+            raise ValueError("Not a provider key")
+        get_key_ledger().set_local_only(
+            get_secret_manager(), name, bool(data.get("local_only"))
+        )
+        return {"ok": True}
 
     return await _run(request, action)
 

@@ -352,28 +352,92 @@ identity page then shows a notice until the user dismisses it
 
 ## Passing API keys between computers
 
-After each successful roster swap, `RosterSync` calls its `after_swap` hook,
-which the server wires to `identity.key_share.fetch_missing_keys`. API keys
-never go into the memory vault or any Git history; this is the only way they
-move.
+API keys never go into the memory vault or any Git history; this is the only
+way they move. Only `full` devices in the roster send or receive them.
 
-1. The asking device generates an X25519 key and sends `POST /identity/keys`
-   with its device key, that ephemeral public key, `have` (the provider secret
-   names it already holds, from `shareable_key_names()`: every provider's
-   `env_keys` and `secret` fields) and an Ed25519 signature over
-   `"suzent-key-share-request-v1"`, the ephemeral key and `have`.
-2. The answering device checks the signature and that the asker is a `full`
-   device in its roster, makes its own X25519 key, derives a ChaCha20-Poly1305
-   key with HKDF-SHA256 (info binds both ephemeral keys), and seals the values
-   of the keys the asker lacks with both device keys as associated data. It
-   signs `"suzent-key-share-reply-v1"`, both ephemeral keys and the hash of the
-   nonce and ciphertext.
-3. The asker checks the reply came from the device it swapped with and is a
-   full member, decrypts, keeps only known provider secret names, and stores
-   those it still lacks (`store_missing`). It never overwrites a key.
+### The ledger
+
+`identity/key_ledger.py` keeps `config/identity-keys.json`, per computer: for
+every provider secret name (`shareable_key_names()`: each provider's `env_keys`
+and `secret` fields) a version `v`, the device key `by` that made it, whether
+it is a deletion, an HMAC digest of the value under a local salt (never the
+value), whether it was `received` from another computer, and `local_only`.
+
+- `refresh` notices edits made here by comparing digests, so nothing that
+  saves a key needs to report it. A changed or new value gets
+  `v = max(v + 1, now in ms)` (a hybrid clock: later edits win across
+  computers, and a slow clock still moves forward); a removed one becomes a
+  tombstone, kept 90 days. Keys found the first time get `v = 0`.
+- `wins(v, by, entry)`: higher `v` wins; on a tie, the larger `by`, except
+  that `v = 0` never replaces anything. So two computers that held different
+  keys before the ledger keep their own until the user edits one.
+- `manifest()` is `{name: [v, by, deleted, local_only]}`; `newer_than(manifest)`
+  are the records `{name: {v, by, value}}` (value `None` for a deletion, sent
+  only to a computer that still lists the key) that beat it; `apply(records)`
+  takes in those that beat the local entry and returns the changes.
+- A `local_only` key is never sent or replaced. Turning it off resets the entry
+  to version 0, so it rejoins without overriding anything.
+- `forget_received` deletes, here only, the keys that came from another
+  computer and were not changed here since.
+
+### Directly, after a roster swap
+
+`RosterSync`'s `after_swap` hook runs `exchange_keys`:
+
+1. The asker refreshes its ledger and sends `POST /identity/keys` with its
+   device key, a fresh X25519 public key, its `manifest` and an Ed25519
+   signature over `"suzent-key-share-request-v2"`, the ephemeral key and the
+   canonical JSON of the manifest.
+2. The answerer checks the signature and that both sides are `full`, makes its
+   own X25519 key, derives a ChaCha20-Poly1305 key with HKDF-SHA256 (info binds
+   both ephemeral keys), and seals `newer_than(manifest)` with both device keys
+   as associated data. It signs `"suzent-key-share-reply-v2"`, both ephemeral
+   keys and the hash of the nonce and ciphertext.
+3. The asker checks the reply came from the device it swapped with, decrypts
+   and `apply`s.
 
 The auth boundary exempts the route like the roster routes: an answer is
 useful only to the device that holds the request's ephemeral key.
+
+### Through the relay
+
+After the roster box, `RosterSync`'s `after_relay` hook runs
+`exchange_through_relay`. It uses a second box on the relay's `/roster/<id>`
+store (no relay change), at an id derived from the roster's `sync_key` with
+`"suzent-key-box-v1/id"` and sealed with a key derived with
+`"suzent-key-box-v1/seal"`. The box holds:
+
+- `devices`: per device, an X25519 public key derived from its device key
+  (`DeviceIdentity.derive_secret("suzent-key-box-v1/enc")`), its manifest and
+  a device-key signature over `"suzent-key-box-device-v1"`, the device key,
+  the X25519 key and the manifest. Entries of devices that are not `full` in
+  the reader's roster, or with a bad signature, are dropped.
+- `offers[recipient][sender]`: `newer_than(recipient's manifest)`, sealed with
+  an ephemeral X25519 key against the recipient's box key (HKDF info binds
+  both device keys and both X25519 keys, associated data both device keys),
+  plus `covers` (`[name, v, by, deleted]` of each record, in the clear) and a
+  sender signature over `"suzent-key-box-offer-v1"`, both device keys, the
+  ephemeral key, nonce, ciphertext hash and `covers`.
+
+Each round a device opens the offers addressed to it (checking signature and
+that the plaintext matches `covers`), applies them and removes them, writes its
+own entry, and leaves an offer for every device whose manifest is behind,
+keeping an existing one when its `covers` are unchanged. It writes the box only
+when something changed. Concurrent writers can drop each other's changes; the
+next round puts them back. Versions make a replayed offer harmless, and phones
+in the roster, which can open the box, find manifests and offers they cannot
+decrypt. Recipient keys are long-lived here, so unlike the direct path a later
+leak of a device key exposes the offers still in the box.
+
+### Telling the user
+
+Changes and deletions from another computer go to the Mailbox
+(`source_kind="identity"`); filling in a missing key is logged only.
+`GET /identity/keys/status` lists the keys stored here, where each came from
+and `local_only`; `POST /identity/keys/local` sets it. `POST /identity/leave`
+with `forget_keys` also runs `forget_received`. `DELETE /identity/devices/{key}`
+reports `api_keys_at_risk`, the shared keys a removed `full` device may hold,
+so the page can tell the user to replace them at the provider.
 
 ## Relay key binding
 

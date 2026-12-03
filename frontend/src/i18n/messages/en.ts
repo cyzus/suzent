@@ -518,6 +518,17 @@ export const en = {
       'Take this computer out of your identity and go back to creating or joining one. Its device key stays.',
     leaveButton: 'Leave this identity',
     leaveReason: 'take this computer out of your identity',
+    leaveForgetKeys:
+      'Also delete the {count} API keys your other computers sent to this one? Keys you set here stay.',
+    revokedKeysWarning:
+      "{name} may already hold the {count} API keys your computers share. If it was lost or stolen, cancel those keys on each provider's site and create new ones; the new keys reach your other computers by themselves.",
+    sharedKeysTitle: 'API keys shared between your computers',
+    sharedKeysDescription:
+      'Your full-control computers pass these keys to each other directly or through your relay, encrypted, and the latest change wins. They never go into the memory vault.',
+    sharedKeyHere: 'Set on this computer',
+    sharedKeyFrom: 'From {name}',
+    sharedKeyLocal: 'Kept on this computer only',
+    sharedKeyLocalLabel: 'Only here',
     leaveOnly:
       'This is the only device in your identity. After leaving, only your recovery phrase brings it back. Leave?',
     leaveLastLinker:

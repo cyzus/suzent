@@ -210,7 +210,8 @@ already has the file, the vault's values win and the local copy fills gaps
 read from the vault ignores `LOCAL_KEYS`. Without a vault folder the files stay
 in `~/.suzent/config/`. `local.yaml`, `skills.json`, identity, devices and
 secrets always stay local. API keys move between computers through
-`identity/key_share.py` (see the identity architecture page).
+`identity/key_share.py` and `identity/key_ledger.py` (see the identity
+architecture page).
 
 When synced settings name a model whose provider has no key here,
 `/config` returns `modelFallback` and the default model in its place, and the

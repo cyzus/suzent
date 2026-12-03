@@ -124,3 +124,106 @@ def test_restore_does_not_echo_the_phrase(monkeypatch, store) -> None:
         "/identity", json={"name": "Suzy", "phrase": "zoo " * 24}, headers=LOCAL
     )
     assert bad.status_code == 400
+
+
+def _key_client(monkeypatch, tmp_path):
+    import suzent.core.secrets as secrets_module
+    import suzent.identity.key_ledger as ledger_module
+    from suzent.core.secrets import SecretManager
+    from suzent.identity.key_ledger import KeyLedger
+
+    class Backend(dict):
+        def set(self, key, value):
+            self[key] = value
+
+        def delete(self, key):
+            self.pop(key, None)
+
+        def list_keys(self):
+            return list(self)
+
+    names = ["ANTHROPIC_API_KEY", "OPENAI_API_KEY"]
+    for name in names:
+        # Set first so the delete is recorded and undone: saving a key exports it.
+        monkeypatch.setenv(name, "")
+        monkeypatch.delenv(name)
+    monkeypatch.setattr(ledger_module, "shareable_key_names", lambda: names)
+    monkeypatch.setattr(ledger_module, "provider_label", lambda name: name[:6])
+    monkeypatch.setattr(
+        "suzent.core.providers.helpers.invalidate_default_model_cache", lambda: None
+    )
+    secrets = SecretManager(Backend())
+    ledger = KeyLedger(tmp_path / "keys.json")
+    monkeypatch.setattr(secrets_module, "get_secret_manager", lambda: secrets)
+    monkeypatch.setattr(ledger_module, "get_key_ledger", lambda: ledger)
+    monkeypatch.setattr(routes, "local_setup_request", lambda _request: True)
+    app = Starlette(
+        routes=[
+            Route(
+                "/identity/devices/{device_key}",
+                routes.identity_revoke_device,
+                methods=["DELETE"],
+            ),
+            Route("/identity/leave", routes.identity_leave, methods=["POST"]),
+            Route("/identity/keys/status", routes.identity_keys_status),
+            Route("/identity/keys/local", routes.identity_keys_local, methods=["POST"]),
+        ]
+    )
+    return TestClient(app), secrets, ledger
+
+
+def test_api_key_status_local_switch_and_revoke_warning(
+    monkeypatch, store, tmp_path
+) -> None:
+    client, secrets, ledger = _key_client(monkeypatch, tmp_path)
+    store.create("Suzy", "Laptop")
+    other = DeviceIdentity(Ed25519PrivateKey.generate())
+    store.link(other.public_hex, "Desktop")
+    secrets.set_backend_only("OPENAI_API_KEY", "sk")
+    secrets.set_backend_only("ANTHROPIC_API_KEY", "ant")
+    ledger.apply(
+        secrets,
+        {"ANTHROPIC_API_KEY": {"v": 5, "by": other.public_hex, "value": "ant2"}},
+    )
+
+    status = client.get("/identity/keys/status", headers=LOCAL).json()
+    rows = {row["name"]: row for row in status["keys"]}
+    assert rows["ANTHROPIC_API_KEY"]["from_device"] == "Desktop"
+    assert rows["OPENAI_API_KEY"]["from_device"] is None
+    assert status["received"] == 1
+
+    assert (
+        client.post(
+            "/identity/keys/local",
+            json={"name": "OPENAI_API_KEY", "local_only": True},
+            headers=LOCAL,
+        ).status_code
+        == 200
+    )
+    assert ledger.entry("OPENAI_API_KEY").local_only
+    assert (
+        client.post(
+            "/identity/keys/local",
+            json={"name": "HOME", "local_only": True},
+            headers=LOCAL,
+        ).status_code
+        == 400
+    )
+
+    revoked = client.delete(f"/identity/devices/{other.public_hex}", headers=LOCAL)
+    # Only the shared key could have reached the desktop.
+    assert revoked.json()["api_keys_at_risk"] == 1
+
+
+def test_leaving_can_forget_received_keys(monkeypatch, store, tmp_path) -> None:
+    client, secrets, ledger = _key_client(monkeypatch, tmp_path)
+    store.create("Suzy", "Laptop")
+    secrets.set_backend_only("OPENAI_API_KEY", "sk-own")
+    ledger.refresh(secrets, store.device.public_hex)
+    ledger.apply(secrets, {"ANTHROPIC_API_KEY": {"v": 5, "by": "x", "value": "ant"}})
+
+    left = client.post("/identity/leave", json={"forget_keys": True}, headers=LOCAL)
+
+    assert left.json()["forgot_keys"] == 1
+    assert secrets.get_backend_only("ANTHROPIC_API_KEY") is None
+    assert secrets.get_backend_only("OPENAI_API_KEY") == "sk-own"

@@ -40,6 +40,8 @@ type Peers = Callable[[], Awaitable[Iterable[str]]]
 type AfterSwap = Callable[[str, str], Awaitable[None]]
 # The relay's roster boxes and its key, or None without a relay.
 type RelayEndpoint = Callable[[], tuple[str, str | None] | None]
+# Called with the relay's boxes and key after the roster box was synced.
+type AfterRelay = Callable[[tuple[str, str | None]], Awaitable[None]]
 
 BOX_ID_INFO = b"suzent-roster-box-v1/id"
 BOX_SEAL_INFO = b"suzent-roster-box-v1/seal"
@@ -109,11 +111,13 @@ class RosterSync:
         interval: float = SYNC_INTERVAL,
         relay: RelayEndpoint = lambda: None,
         after_swap: AfterSwap | None = None,
+        after_relay: AfterRelay | None = None,
     ) -> None:
         self._store = store
         self._peers = peers
         self._relay = relay
         self._after_swap = after_swap
+        self._after_relay = after_relay
         # No ambient credentials: peers are reached as strangers would be.
         self._client = client or httpx.AsyncClient(timeout=5, trust_env=False)
         self._interval = interval
@@ -145,6 +149,12 @@ class RosterSync:
         bases = list(dict.fromkeys(await self._peers()))
         results = await asyncio.gather(*(self._swap(base) for base in bases))
         await self._through_relay()
+        endpoint = self._relay()
+        if endpoint is not None and self._after_relay is not None:
+            try:
+                await self._after_relay(endpoint)
+            except Exception:
+                logger.warning("After the relay sync: {}", traceback.format_exc())
         return sum(results)
 
     async def _through_relay(self) -> None:

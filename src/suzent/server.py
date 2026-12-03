@@ -235,6 +235,8 @@ from suzent.routes.identity_routes import (
     identity_join_cancel,
     identity_join_confirm,
     identity_join_state,
+    identity_keys_local,
+    identity_keys_status,
     identity_leave,
     identity_nearby,
     identity_removed_dismiss,
@@ -1319,7 +1321,8 @@ async def _run_roster_sync(app) -> None:
     import httpx
 
     from suzent.core.secrets import get_secret_manager
-    from suzent.identity.key_share import fetch_missing_keys
+    from suzent.identity.key_ledger import get_key_ledger
+    from suzent.identity.key_share import exchange_keys, exchange_through_relay
 
     def relay() -> tuple[str, str | None] | None:
         service = getattr(app.state, "relay", None)
@@ -1328,9 +1331,22 @@ async def _run_roster_sync(app) -> None:
     key_client = httpx.AsyncClient(timeout=5, trust_env=False)
 
     async def share_keys(base: str, peer: str) -> None:
-        await fetch_missing_keys(key_client, store, get_secret_manager(), base, peer)
+        await exchange_keys(
+            key_client, store, get_key_ledger(), get_secret_manager(), base, peer
+        )
 
-    sync = RosterSync(store, peers, relay=relay, after_swap=share_keys)
+    async def share_keys_by_relay(endpoint: tuple[str, str | None]) -> None:
+        await exchange_through_relay(
+            key_client, store, get_key_ledger(), get_secret_manager(), endpoint
+        )
+
+    sync = RosterSync(
+        store,
+        peers,
+        relay=relay,
+        after_swap=share_keys,
+        after_relay=share_keys_by_relay,
+    )
     store.on_change(sync.poke)
 
     def follow() -> None:
@@ -1601,6 +1617,8 @@ app = Starlette(
         Route("/identity/device", identity_device, methods=["GET"]),
         Route("/identity/roster", identity_roster_swap, methods=["POST"]),
         Route("/identity/keys", identity_share_keys, methods=["POST"]),
+        Route("/identity/keys/status", identity_keys_status, methods=["GET"]),
+        Route("/identity/keys/local", identity_keys_local, methods=["POST"]),
         Route("/identity/removed/dismiss", identity_removed_dismiss, methods=["POST"]),
         Route("/identity/leave", identity_leave, methods=["POST"]),
         Route("/system/idle", get_system_idle, methods=["GET"]),

@@ -35,6 +35,7 @@ import { BrutalSelect } from '../BrutalSelect';
 import { BrutalButton } from '../BrutalButton';
 import { SettingsHeader } from './SettingsHeader';
 import { MyDevicesCard } from './MyDevicesCard';
+import { SharedKeysCard } from './SharedKeysCard';
 import { NodeInvokePanel, PeerInvokePanel } from './NodeInvokePanel';
 import { CopyButton } from './CopyButton';
 import { MobileAccessCard } from './MobileAccessCard';
@@ -438,6 +439,7 @@ export function DevicesTab(): React.ReactElement {
       {/* Network status — the toggle lives in Mesh; this is read-only. */}
       <NetworkAccessStrip />
       <MyDevicesCard />
+      <SharedKeysCard />
       <MobileAccessCard config={config} />
       <RelayCard />
 

@@ -488,6 +488,17 @@ export const zhCN = {
     leaveDescription: '这台电脑退出身份，回到创建或加入的界面。设备密钥会保留。',
     leaveButton: '离开此身份',
     leaveReason: '让这台电脑离开你的身份',
+    leaveForgetKeys:
+      '顺便删掉其他电脑传给这台的 {count} 个 API key 吗？在这台电脑上自己设置的会保留。',
+    revokedKeysWarning:
+      '{name} 可能已经拿到了你的电脑之间共享的 {count} 个 API key。如果它丢了或被偷了，请到各个平台作废这些 key 并重新生成，新的 key 会自动传到你的其他电脑。',
+    sharedKeysTitle: '电脑之间共享的 API key',
+    sharedKeysDescription:
+      '你的「完全控制」电脑之间会直接或经由你的 relay 加密传递这些 key，以最后一次改动为准。它们不会进记忆库。',
+    sharedKeyHere: '在这台电脑上设置',
+    sharedKeyFrom: '来自 {name}',
+    sharedKeyLocal: '只在这台电脑用',
+    sharedKeyLocalLabel: '只在这里',
     leaveOnly: '这是身份里唯一的设备。离开后，只能用助记词恢复这个身份。确定离开？',
     leaveLastLinker: '其他设备都不能添加设备。离开后，这台电脑只能用助记词重新进入。确定离开？',
     leaveOthers:

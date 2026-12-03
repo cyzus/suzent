@@ -33,27 +33,46 @@ keys travel only between your own computers, never through a third party. See
    **Add device** on a computer you already use and follow the steps on the new
    one. See [Devices](nodes.md).
 
-That's all. When two of your computers can reach each other, on the same
-network or over Tailscale, the one that is missing an API key gets it from the
-other.
+That's all. Your computers pass API keys to each other directly when they are
+on the same network or Tailscale, and through your [relay](relay.md) when they
+are not.
 
 ## How API keys travel
 
 API keys never go into the vault or any Git history, so a repository that
 leaks, or GitHub itself, never sees them. Instead:
 
-- Your computers check in with each other every few minutes when they can
-  reach each other.
-- A computer that lacks a provider's key asks the other for it. The answer is
-  encrypted for that one request and signed with the sending computer's device
-  key, so only your own computers can read it.
-- Only computers in your identity with **Full control** receive keys.
-- A computer only fills in keys it doesn't have. A key you set on it yourself
-  is never replaced, and removing a key on one computer doesn't remove it on
-  the others.
+- Your computers check in with each other every few minutes, directly when
+  they can reach each other and otherwise through your relay.
+- Each computer knows which version of every key it holds. When you add,
+  change or delete a key on one computer, the others follow. If you changed it
+  on two computers, the latest change wins.
+- Keys travel encrypted so that only the receiving computer can read them, and
+  signed by the sending computer, so only your own computers take part. Your
+  relay only passes along sealed data.
+- Only computers in your identity with **Full control** send or receive keys.
+  Phones never do.
+- Keys you already had on two computers before this feature stay as they are
+  until you change one of them.
+- When another computer changes or deletes one of your keys, you get a note in
+  the Mailbox.
 
-Until the key arrives, a computer whose synced settings name a model it can't
+**Settings → Devices → API keys shared between your computers** lists the
+keys on this computer and where each came from. Switch on **Only here** for a
+key this computer should keep to itself, such as a work account's key: it is
+neither sent nor replaced.
+
+Until a key arrives, a computer whose synced settings name a model it can't
 use starts new chats with a model it can, and says which key is missing.
+
+### Leaving or removing a computer
+
+- **Leave this identity** asks whether to also delete the keys your other
+  computers sent to this one. Keys you set on it yourself stay.
+- When you remove a computer from **Settings → Devices**, it keeps any keys it
+  already received. If it was lost or stolen, cancel those keys on each
+  provider's site and create new ones; the new keys reach your other computers
+  by themselves.
 
 ## Moving from the old GitHub sync
 

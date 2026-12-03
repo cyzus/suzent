@@ -105,6 +105,7 @@ export function MyDevicesCard(): React.ReactElement | null {
   const [identity, setIdentity] = useState<UserIdentity | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [keysAtRisk, setKeysAtRisk] = useState<{ name: string; count: number } | null>(null);
 
   const load = useCallback(() => {
     fetchIdentity()
@@ -170,12 +171,25 @@ export function MyDevicesCard(): React.ReactElement | null {
                   t('identity.revokeReason', { name: device.name }),
                   t('identity.revokeConfirm', { name: device.name })
                 );
-                if (ok) return revokeIdentityDevice(device.device_key);
+                if (!ok) return;
+                const next = await revokeIdentityDevice(device.device_key);
+                setKeysAtRisk(
+                  next.api_keys_at_risk ? { name: device.name, count: next.api_keys_at_risk } : null
+                );
+                return next;
               })
             }
           />
         ))}
       </div>
+      {keysAtRisk && (
+        <p
+          role="status"
+          className="mt-2 border-2 border-brutal-black bg-[#FFF4E5] p-3 text-xs dark:border-zinc-500 dark:bg-zinc-800"
+        >
+          {t('identity.revokedKeysWarning', keysAtRisk)}
+        </p>
+      )}
       {isDesktop() && <AddDeviceFlow />}
       {error && <p className="mt-2 text-xs font-bold text-brutal-red">{error}</p>}
     </SettingsCard>
