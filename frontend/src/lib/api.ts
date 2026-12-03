@@ -2676,25 +2676,28 @@ async function a2aJson<T>(res: Response, fallback: string): Promise<T> {
   return (await res.json()) as T;
 }
 
-export interface MemoryExternalAccess {
-  write_enabled: boolean;
+export interface ExternalAgentAccess {
+  memory_read: boolean;
+  memory_write: boolean;
+  chats_read: boolean;
+  notify: boolean;
 }
 
-export async function fetchMemoryExternalAccess(): Promise<MemoryExternalAccess | null> {
-  const res = await fetch(`${getApiBase()}/memory/external-access`);
+export async function fetchExternalAgentAccess(): Promise<ExternalAgentAccess | null> {
+  const res = await fetch(`${getApiBase()}/external-agents/access`);
   if (!res.ok) return null;
-  return (await res.json()) as MemoryExternalAccess;
+  return (await res.json()) as ExternalAgentAccess;
 }
 
-export async function saveMemoryExternalAccess(
-  writeEnabled: boolean
-): Promise<MemoryExternalAccess> {
-  const res = await fetch(`${getApiBase()}/memory/external-access`, {
+export async function saveExternalAgentAccess(
+  changes: Partial<ExternalAgentAccess>
+): Promise<ExternalAgentAccess> {
+  const res = await fetch(`${getApiBase()}/external-agents/access`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ write_enabled: writeEnabled }),
+    body: JSON.stringify(changes),
   });
-  return a2aJson<MemoryExternalAccess>(res, 'Failed to update memory access');
+  return a2aJson<ExternalAgentAccess>(res, 'Failed to update external agent access');
 }
 
 export async function fetchA2AStatus(): Promise<A2AStatus | null> {

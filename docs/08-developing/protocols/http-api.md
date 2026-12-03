@@ -71,8 +71,6 @@ Everything the Memory panel does is available over HTTP, on the same port as the
 | `/memory/dream/status` | GET | Consolidation progress and pending work |
 | `/memory/consolidate` | POST | Run consolidation now |
 | `/memory/lint` | POST | Run the notebook audit now |
-| `/memory/external-access` | GET/POST | Whether other agents may write memories (`write_enabled`) |
-| `/memory/remember` | POST | Another agent records a fact; 403 `external_write_disabled` until allowed |
 | `/memory/notebook/files` | GET | The vault's visible files (hidden folders such as `.state` left out), with conflict-copy and online-only flags |
 | `/memory/notebook/page?path=` | GET | One vault file: its text, each link it writes mapped to the file it opens, and the pages linking to it |
 | `/memory/notebook/search?q=` | GET | Vault files whose name, then whose text, holds the query |

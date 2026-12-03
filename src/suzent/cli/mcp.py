@@ -8,7 +8,7 @@ Usage:
     suzent mcp remove sqlite
     suzent mcp enable sqlite
     suzent mcp disable sqlite
-    suzent mcp serve            # serve Suzent's memory to other agents over stdio
+    suzent mcp serve            # serve Suzent to other agents over stdio
     suzent mcp skill --dir ~/.claude/skills   # install the matching agent skill
 
 Backend routes (see src/suzent/routes/mcp_routes.py):
@@ -28,7 +28,7 @@ from suzent.client import get_client
 from suzent.client.base import ClientError
 
 mcp_app = typer.Typer(
-    help="Manage MCP (Model Context Protocol) servers, or serve memory to other agents."
+    help="Manage MCP (Model Context Protocol) servers, or serve Suzent to other agents."
 )
 
 
@@ -50,12 +50,12 @@ def serve(
         help="Log level for diagnostics on stderr (stdout carries the protocol)",
     ),
 ):
-    """Serve Suzent's memory as an MCP server on stdin/stdout.
+    """Serve Suzent to other agents as an MCP server on stdin/stdout.
 
     Add it to another agent, e.g. `claude mcp add suzent -- suzent mcp serve`.
     """
     from suzent.acp.server import redirect_logs_to_stderr
-    from suzent.memory.mcp_server import serve_stdio
+    from suzent.agent_mcp.server import serve_stdio
 
     redirect_logs_to_stderr(log_level)
     raise typer.Exit(code=asyncio.run(serve_stdio(base_url=server_url, agent=agent)))
@@ -69,14 +69,14 @@ def skill(
         help="Skills folder to install into, e.g. ~/.claude/skills (default: print it)",
     ),
 ):
-    """Print or install the skill that teaches other agents to use Suzent's memory."""
-    from suzent.memory.mcp_server import SKILL_PATH
+    """Print or install the skill that teaches other agents when to use Suzent."""
+    from suzent.agent_mcp.server import SKILL_PATH
 
     text = SKILL_PATH.read_text(encoding="utf-8")
     if directory is None:
         typer.echo(text, nl=False)
         return
-    target = directory.expanduser() / "suzent-memory" / "SKILL.md"
+    target = directory.expanduser() / "suzent" / "SKILL.md"
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(text, encoding="utf-8")
     typer.echo(f"Installed {target}")

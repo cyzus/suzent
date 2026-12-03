@@ -128,7 +128,7 @@ dream 也会读这份历史，电脑上装了 git 时就直接用 git。改写�
 
 dream 的运行频率、笔记本的位置等调优项，见[高级记忆设置](./configuration.md)。
 
-电脑上的 Claude Code、Codex 等其他 agent 也可以搜索这份记忆，经你允许后还能写入。见[让其他 agent 共享记忆](./other-agents.md)。
+电脑上的 Claude Code、Codex 等其他 agent 也可以搜索这份记忆，经你允许后还能写入。见[在其他 agent 中使用 Suzent](../other-agents.md)。
 
 <a id="checking-and-tidying-your-memory-files"></a>
 

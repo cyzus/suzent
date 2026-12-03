@@ -16,6 +16,7 @@ import {
 import { SettingsHeader } from './SettingsHeader';
 import { AcpAgentIcon } from '../AcpAgentIcon';
 import { AcpConnections } from './AcpConnections';
+import { McpServeCard } from './McpServeCard';
 import { fetchAcpLogins, startAcpLogin, cancelAcpLogin, isLoginActive } from '../../lib/acpLogin';
 import type { AcpLoginState } from '../../lib/acpLogin';
 import { hoverText } from '../../lib/hoverText';
@@ -521,6 +522,7 @@ export function AcpAgentsTab(): React.ReactElement {
 
       {/* Inbound: Editor Connections (suzent acp) */}
       <AcpConnections />
+      <McpServeCard />
     </SettingsPage>
   );
 }

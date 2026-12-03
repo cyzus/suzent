@@ -1200,15 +1200,6 @@ export const en = {
       subtitle: 'Manage background consolidation and the notebook vault',
       systemConfigTitle: 'System Configuration',
       systemConfigDesc: 'Configure the notebook mount path for your workspace.',
-      otherAgentsTitle: 'Other agents',
-      otherAgentsDesc:
-        'Let Claude Code, Codex, Cursor and other MCP apps on this computer search your memory. Add this command to the app as an MCP server. Nothing leaves your computer.',
-      otherAgentsCommand: 'Claude Code',
-      otherAgentsOtherApps: 'Other apps: command suzent, arguments mcp serve',
-      otherAgentsWrite: 'Let them save memories',
-      otherAgentsWriteDesc:
-        'Saved memories are marked with the agent that wrote them, and Suzent files them into your notes like any other. They can never delete or change what is already there.',
-      otherAgentsSaveFailed: 'Could not save this setting',
       dreamTitle: 'Memory organizing',
       statusBarIdle: 'Memory idle',
       openMemorySettings: 'Open memory settings',
@@ -1449,6 +1440,21 @@ export const en = {
       confirmBinary:
         'Suzent will download {name} {version} (the npm package {package}), check it against the SHA-256 pinned in this plugin, and keep it in its own folder. In China mode it downloads from npmmirror first.',
       confirmBinaryQuestion: 'Install {name} now?',
+    },
+    mcpServe: {
+      title: 'Other agents (MCP)',
+      desc: 'Let Claude Code, Codex, Cursor and other MCP apps on this computer use Suzent.',
+      claudeCode: 'Claude Code',
+      otherApps: 'Other apps: command suzent, arguments mcp serve',
+      allowTitle: 'What they may do',
+      privacyNote: 'What an app reads is sent to its own AI model.',
+      memoryRead: 'Search your memory',
+      memoryWrite: 'Save memories',
+      memoryWriteDesc: 'Marked with the app that wrote them. Existing memories can’t be changed.',
+      chatsRead: 'Search past chats',
+      notify: 'Send you notifications',
+      notifyDesc: 'Shown as Suzent notifications and kept in the Mailbox.',
+      saveFailed: 'Could not save this setting',
     },
     acp: {
       title: 'External Agents',
