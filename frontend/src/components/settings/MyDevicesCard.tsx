@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ComputerDesktopIcon } from '@heroicons/react/24/outline';
+import { ComputerDesktopIcon, DevicePhoneMobileIcon } from '@heroicons/react/24/outline';
 
 import { useI18n } from '../../i18n';
 import {
@@ -56,7 +56,11 @@ function DeviceRow({
   return (
     <SettingsListItem>
       <div className="flex flex-wrap items-center gap-3 px-3 py-2.5">
-        <ComputerDesktopIcon className="h-5 w-5 shrink-0 stroke-2" />
+        {device.platform ? (
+          <DevicePhoneMobileIcon className="h-5 w-5 shrink-0 stroke-2" />
+        ) : (
+          <ComputerDesktopIcon className="h-5 w-5 shrink-0 stroke-2" />
+        )}
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <span className="truncate text-sm font-bold">{device.name}</span>

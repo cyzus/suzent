@@ -252,6 +252,35 @@ the target is the identity page's "Join from another device"
 (`JoinIdentityFlow.tsx`). Raising a device to Full control also asks
 `verify_user`.
 
+## Phones
+
+Phones pair with the QR code as before (`docs/08-developing/architecture/mobile.md`)
+and join the roster on the way (`suzent.mobile.identity`):
+
+- The phone keeps an Ed25519 device key and sends `device_key` and
+  `key_proof` with `POST /mobile/pairing/claim`. The proof signs
+  `"suzent-phone-key-v1"` followed by the length-prefixed
+  `claim:<pairing_id>:<device_key hex>`.
+- When the approved permissions match a preset (all chats, no per-chat list),
+  `collect` links the key with that preset, `can_link: false` and `platform`
+  (`ios` or `android`; computers leave it out, and the signing message drops
+  it when empty so older rosters still verify), binds the phone's grant to the
+  key, and returns `identity: {user_key, device_key, chain, roster}`.
+- The grant then follows the roster (`follow_roster`, a roster change
+  listener): a new preset becomes the grant's permissions, a revoked key loses
+  its grant, and a key no longer listed (this computer left the identity) is
+  untied but keeps working. Editing a bound phone's permissions under Mobile
+  access sets its preset in the roster (custom sets get `409`), and revoking
+  it there revokes the key.
+- A phone paired before it had a key calls `POST /mobile/client/identity/join`
+  with its credential and a proof over `join:<device_id>:<key>`. The request
+  waits in memory for 10 minutes; the computer lists it at
+  `GET /mobile/identity/requests` and approves with
+  `POST /mobile/identity/requests/{device_id}/decide` after `verify_user`.
+- `GET /mobile/client/identity` gives the phone `joined` with its roster and
+  chain, `pending`, `none`, or `unavailable` (no identity here).
+- `/mobile/capabilities` lists `identity: 1`.
+
 ## Keeping the roster in sync
 
 `suzent.identity.sync.RosterSync` keeps every device's roster current. It

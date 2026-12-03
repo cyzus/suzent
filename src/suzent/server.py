@@ -1326,7 +1326,9 @@ async def _run_roster_sync(app) -> None:
     from suzent.config import DEFAULT_PORT
     from suzent.identity.store import get_identity_store
     from suzent.identity.sync import RosterSync
+    from suzent.mobile.identity import follow_roster
     from suzent.nodes.discovery import discover_all
+    from suzent.routes.mobile_routes import mobile_store_for
 
     async def peers() -> list[str]:
         port = int(getattr(app.state, "server_port", DEFAULT_PORT))
@@ -1349,6 +1351,15 @@ async def _run_roster_sync(app) -> None:
 
     sync = RosterSync(store, peers, relay=relay)
     store.on_change(sync.poke)
+
+    def follow() -> None:
+        follow_roster(store, mobile_store_for(app))
+
+    store.on_change(follow)
+    try:
+        await asyncio.to_thread(follow)
+    except Exception as exc:
+        logger.warning("Could not apply the roster to paired phones: {}", exc)
     await sync.run()
 
 

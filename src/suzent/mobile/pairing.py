@@ -45,6 +45,8 @@ class ClientGrant(BaseModel):
     installation: str | None = None
     # Set on the desktop; outlives re-pairing, unlike the name the phone reports.
     custom_name: str | None = None
+    # The phone's own key once it is one of the user's devices in the roster.
+    device_key: str | None = None
 
 
 class PairingError(ValueError):
@@ -94,7 +96,11 @@ class PairingStore:
                 json.dump(
                     {
                         key: grant.model_dump(
-                            exclude=None if grant.custom_name else {"custom_name"}
+                            exclude={
+                                name
+                                for name in ("custom_name", "device_key")
+                                if getattr(grant, name) is None
+                            }
                         )
                         for key, grant in grants.items()
                     },
@@ -184,6 +190,7 @@ class PairingStore:
         repair_proof: str | None = None,
         rotate: bool = False,
         installation_id: str | None = None,
+        device_key: str | None = None,
     ) -> dict:
         if not display_name.strip() or len(display_name) > 100:
             raise PairingError("Invalid device name")
@@ -230,6 +237,7 @@ class PairingStore:
                 platform=platform,
                 pickup_hash=_digest(pickup),
                 installation=_digest(installation_id) if installation_id else None,
+                device_key=device_key,
             )
             del pending["invitation_hash"]
             return {
@@ -291,6 +299,7 @@ class PairingStore:
                     "status": "approved",
                     "reused": True,
                     "device": previous.model_dump(),
+                    "device_key": pending.get("device_key"),
                 }
             # A phone that lost its token still reports the same installation, so
             # the new grant replaces the stale one once the phone confirms it.
@@ -321,7 +330,12 @@ class PairingStore:
             )
             self._save({**self._grants, _digest(token): grant})
             del self._pending[pairing_id]
-            return {"status": "approved", "token": token, "device": grant.model_dump()}
+            return {
+                "status": "approved",
+                "token": token,
+                "device": grant.model_dump(),
+                "device_key": pending.get("device_key"),
+            }
 
     def verify(self, token: str) -> ClientGrant | None:
         with self._lock:
@@ -439,6 +453,64 @@ class PairingStore:
                 }
             )
             return True
+
+    def grant(self, device_id: str) -> ClientGrant | None:
+        with self._lock:
+            return next(
+                (
+                    g.model_copy(deep=True)
+                    for g in self._grants.values()
+                    if g.device_id == device_id and g.provisional_until is None
+                ),
+                None,
+            )
+
+    def _update_device(self, device_id: str, **changes) -> bool:
+        with self._lock:
+            if not any(g.device_id == device_id for g in self._grants.values()):
+                return False
+            self._save(
+                {
+                    key: grant.model_copy(update=changes)
+                    if grant.device_id == device_id
+                    else grant
+                    for key, grant in self._grants.items()
+                }
+            )
+            return True
+
+    def bind_key(self, device_id: str, device_key: str | None) -> bool:
+        """Tie a phone's grant to its roster entry, or untie it."""
+        return self._update_device(device_id, device_key=device_key)
+
+    def follow_roster(
+        self, keys: dict[str, ClientPermissions], revoked: set[str]
+    ) -> list[str]:
+        """Bring phones in the roster in line with it; returns revoked device ids.
+
+        ``keys`` maps each listed phone's key to what its preset allows. A
+        revoked key loses its grant; a listed one takes its preset's
+        permissions. A key the roster no longer mentions is untied, since
+        this computer may have left the identity while the phone stays.
+        """
+        with self._lock:
+            grants: dict[str, ClientGrant] = {}
+            removed: set[str] = set()
+            for digest, grant in self._grants.items():
+                key = grant.device_key
+                if key is None:
+                    grants[digest] = grant
+                elif key in revoked:
+                    removed.add(grant.device_id)
+                elif key in keys:
+                    grants[digest] = grant.model_copy(
+                        update={"permissions": keys[key].model_copy(deep=True)}
+                    )
+                else:
+                    grants[digest] = grant.model_copy(update={"device_key": None})
+            if grants != self._grants:
+                self._save(grants)
+            return sorted(removed)
 
     def revoke(self, device_id: str) -> bool:
         with self._lock:

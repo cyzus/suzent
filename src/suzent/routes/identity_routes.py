@@ -66,6 +66,7 @@ def _identity_json(body: RosterBody, this_device: str) -> dict:
                 "added_by": _added_by(body, d.chain),
                 "first": d.device_key == first,
                 "this_device": d.device_key == this_device,
+                "platform": d.platform,
             }
             for d in body.devices
         ],

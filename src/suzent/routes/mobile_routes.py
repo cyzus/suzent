@@ -10,8 +10,21 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from suzent.config import USER_CONFIG_DIR
+from suzent.identity.roster import RosterError
+from suzent.identity.store import IdentityStore, get_identity_store
+from suzent.logger import get_logger
+from suzent.mobile.identity import (
+    JoinRequests,
+    check_key_proof,
+    follow_roster,
+    identity_payload,
+    link_phone,
+    preset_for,
+)
 from suzent.mobile.pairing import ClientPermissions, PairingError, PairingStore
 from suzent.relay.service import RelayService
+
+logger = get_logger(__name__)
 
 
 class InviteRequest(BaseModel):
@@ -35,6 +48,9 @@ class ClaimRequest(BaseModel):
     rotate: StrictBool = False
     repair_proof: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     installation_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
+    # The phone's identity key and its signature over this pairing.
+    device_key: str | None = Field(default=None, pattern=r"^[a-f0-9]{72}$")
+    key_proof: str | None = Field(default=None, pattern=r"^[a-f0-9]{128}$")
 
 
 class PickupRequest(BaseModel):
@@ -66,19 +82,49 @@ class RelayRequest(BaseModel):
     enabled: StrictBool
 
 
+class ClientJoinRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    device_key: str = Field(pattern=r"^[a-f0-9]{72}$")
+    key_proof: str = Field(pattern=r"^[a-f0-9]{128}$")
+
+
+class JoinDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    approve: StrictBool
+
+
 class ManagementRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     enabled: StrictBool
 
 
 def get_mobile_store(request: HTTPConnection) -> PairingStore:
-    state = request.app.state
+    return mobile_store_for(request.app)
+
+
+def mobile_store_for(app) -> PairingStore:
+    state = app.state
     if not hasattr(state, "mobile_store"):
         try:
             state.mobile_store = PairingStore(USER_CONFIG_DIR / "mobile_clients.json")
         except (OSError, ValueError, TypeError):
             raise HTTPException(503, "Mobile authorization store unavailable") from None
     return state.mobile_store
+
+
+def get_join_requests(request: HTTPConnection) -> JoinRequests:
+    state = request.app.state
+    if not hasattr(state, "phone_join_requests"):
+        state.phone_join_requests = JoinRequests()
+    return state.phone_join_requests
+
+
+def identity_store() -> IdentityStore | None:
+    try:
+        return get_identity_store()
+    except Exception as exc:
+        logger.warning("The identity is unavailable: {}", exc)
+        return None
 
 
 def reply(data: dict, status: int = 200) -> JSONResponse:
@@ -94,6 +140,7 @@ async def capabilities(request: Request) -> JSONResponse:
             "pairing_repair": 1,
             "installation_id": 1,
             "local_tls": 1,
+            "identity": 1,
         }
     )
 
@@ -151,7 +198,12 @@ async def cancel(request: Request) -> JSONResponse:
 async def claim(request: Request) -> JSONResponse:
     try:
         body = ClaimRequest.model_validate(await request.json())
-        return reply(get_mobile_store(request).claim(**body.model_dump()))
+        fields = body.model_dump(exclude={"key_proof"})
+        if body.device_key is not None:
+            fields["device_key"] = check_key_proof(
+                "claim", body.pairing_id, body.device_key, body.key_proof or ""
+            )
+        return reply(get_mobile_store(request).claim(**fields))
     except (ValidationError, ValueError):
         return reply({"error": "Invitation unavailable or invalid"}, 400)
 
@@ -159,7 +211,17 @@ async def claim(request: Request) -> JSONResponse:
 async def collect(request: Request) -> JSONResponse:
     try:
         body = PickupRequest.model_validate(await request.json())
-        return reply(get_mobile_store(request).collect(**body.model_dump()))
+        store = get_mobile_store(request)
+        result = store.collect(**body.model_dump())
+        device_key = result.pop("device_key", None)
+        if device_key and (identity := identity_store()):
+            grant = store.grant(result["device"]["device_id"])
+            if grant and (signed := link_phone(identity, store, grant, device_key)):
+                result["identity"] = identity_payload(signed, device_key)
+                result["device"]["device_key"] = signed.body.device(
+                    device_key
+                ).device_key
+        return reply(result)
     except (ValidationError, ValueError):
         return reply({"error": "Pairing unavailable or invalid"}, 400)
 
@@ -183,9 +245,56 @@ async def devices(request: Request) -> JSONResponse:
     return reply({"devices": get_mobile_store(request).devices()})
 
 
+def _in_roster(request: Request) -> tuple[IdentityStore, str] | None:
+    """The identity and roster key of a phone that belongs to the identity."""
+    grant = get_mobile_store(request).grant(request.path_params["device_id"])
+    if grant is None or grant.device_key is None:
+        return None
+    identity = identity_store()
+    signed = identity.roster() if identity else None
+    if signed is None or signed.body.device(grant.device_key) is None:
+        return None
+    return identity, grant.device_key
+
+
 async def revoke(request: Request) -> JSONResponse:
-    removed = get_mobile_store(request).revoke(request.path_params["device_id"])
+    removed = False
+    if member := _in_roster(request):
+        identity, device_key = member
+        try:
+            # Removing it from the roster ends its access on every computer,
+            # and here through the roster listener.
+            identity.revoke(device_key)
+            removed = True
+        except RosterError as exc:
+            logger.warning("Could not remove the phone from the identity: {}", exc)
+    removed = (
+        get_mobile_store(request).revoke(request.path_params["device_id"]) or removed
+    )
     return reply({"ok": removed}, 200 if removed else 404)
+
+
+def _set_phone_permissions(
+    request: Request, permissions: ClientPermissions
+) -> JSONResponse:
+    if member := _in_roster(request):
+        preset = preset_for(permissions)
+        if preset is None:
+            return reply(
+                {"error": "A phone in your identity uses one of the presets"}, 409
+            )
+        identity, device_key = member
+        try:
+            identity.set_preset(device_key, preset)
+        except RosterError:
+            return reply({"error": "This computer may not change devices"}, 403)
+        # The roster listener has applied the preset to the phone's grant.
+        follow_roster(identity, get_mobile_store(request))
+        return reply({"ok": True})
+    updated = get_mobile_store(request).set_permissions(
+        request.path_params["device_id"], permissions
+    )
+    return reply({"ok": updated}, 200 if updated else 404)
 
 
 async def update_permissions(request: Request) -> JSONResponse:
@@ -193,10 +302,7 @@ async def update_permissions(request: Request) -> JSONResponse:
         body = PermissionsRequest.model_validate(await request.json(), strict=True)
     except (ValidationError, ValueError):
         return reply({"error": "Invalid device permissions"}, 400)
-    updated = get_mobile_store(request).set_permissions(
-        request.path_params["device_id"], body.permissions
-    )
-    return reply({"ok": updated}, 200 if updated else 404)
+    return _set_phone_permissions(request, body.permissions)
 
 
 async def rename(request: Request) -> JSONResponse:
@@ -215,10 +321,12 @@ async def management(request: Request) -> JSONResponse:
         body = ManagementRequest.model_validate(await request.json())
     except (ValidationError, ValueError):
         return reply({"error": "Invalid management permission"}, 400)
-    updated = get_mobile_store(request).set_management(
-        request.path_params["device_id"], body.enabled
+    grant = get_mobile_store(request).grant(request.path_params["device_id"])
+    if grant is None:
+        return reply({"ok": False}, 404)
+    return _set_phone_permissions(
+        request, grant.permissions.model_copy(update={"manage_chats": body.enabled})
     )
-    return reply({"ok": updated}, 200 if updated else 404)
 
 
 def get_relay(request: Request) -> RelayService:
@@ -252,6 +360,67 @@ async def relay_reset(request: Request) -> JSONResponse:
     return reply(relay.status())
 
 
+async def join_requests(request: Request) -> JSONResponse:
+    return reply({"requests": get_join_requests(request).listing()})
+
+
+async def decide_join(request: Request) -> JSONResponse:
+    try:
+        body = JoinDecision.model_validate(await request.json())
+    except (ValidationError, ValueError):
+        return reply({"error": "Invalid decision"}, 400)
+    join = get_join_requests(request).pop(request.path_params["device_id"])
+    if join is None:
+        return reply({"error": "Request unavailable"}, 404)
+    if not body.approve:
+        return reply({"ok": True})
+    store = get_mobile_store(request)
+    grant = store.grant(join.device_id)
+    identity = identity_store()
+    if grant is None or identity is None:
+        return reply({"error": "Request unavailable"}, 404)
+    if link_phone(identity, store, grant, join.device_key) is None:
+        return reply({"error": "This computer cannot add the phone"}, 409)
+    return reply({"ok": True})
+
+
+async def client_identity(request: Request) -> JSONResponse:
+    """The roster for a phone in the identity, or where its request stands."""
+    from suzent.api.access import authorize
+
+    grant = authorize(request).grant
+    if grant is None:
+        return reply({"error": "Phones only"}, 403)
+    identity = identity_store()
+    signed = identity.roster() if identity else None
+    if grant.device_key and signed and signed.body.device(grant.device_key):
+        return reply({"status": "joined", **identity_payload(signed, grant.device_key)})
+    if get_join_requests(request).get(grant.device_id):
+        return reply({"status": "pending"})
+    return reply({"status": "none" if signed else "unavailable"})
+
+
+async def client_identity_join(request: Request) -> JSONResponse:
+    """An already paired phone asks to join the identity with its new key."""
+    from suzent.api.access import authorize
+
+    grant = authorize(request).grant
+    if grant is None:
+        return reply({"error": "Phones only"}, 403)
+    try:
+        body = ClientJoinRequest.model_validate(await request.json())
+        device_key = check_key_proof(
+            "join", grant.device_id, body.device_key, body.key_proof
+        )
+        identity = identity_store()
+        if identity is None or identity.roster() is None:
+            return reply({"status": "unavailable"}, 409)
+        get_join_requests(request).add(grant, device_key)
+    except (ValidationError, ValueError) as exc:
+        return reply({"error": str(exc) or "Invalid request"}, 400)
+    return reply({"status": "pending"}, 202)
+
+
 mobile_routes = [
     Route("/mobile/capabilities", capabilities, methods=["GET"]),
     Route("/mobile/pairing/invite", invite, methods=["POST"]),
@@ -268,6 +437,10 @@ mobile_routes = [
     Route("/mobile/devices/{device_id}/management", management, methods=["POST"]),
     Route("/mobile/devices/{device_id}/rename", rename, methods=["POST"]),
     Route("/mobile/devices/{device_id}/revoke", revoke, methods=["POST"]),
+    Route("/mobile/identity/requests", join_requests, methods=["GET"]),
+    Route(
+        "/mobile/identity/requests/{device_id}/decide", decide_join, methods=["POST"]
+    ),
     Route("/mobile/relay", relay_status, methods=["GET"]),
     Route("/mobile/relay", relay_configure, methods=["POST"]),
     Route("/mobile/relay/reset", relay_reset, methods=["POST"]),

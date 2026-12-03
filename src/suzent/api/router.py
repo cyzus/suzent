@@ -120,6 +120,16 @@ def build_legacy_routes() -> list[BaseRoute]:
                 handler("forget_pairing"),
                 methods=["POST"],
             ),
+            Route(
+                "/mobile/client/identity",
+                handler("mobile_routes.client_identity"),
+                methods=["GET"],
+            ),
+            Route(
+                "/mobile/client/identity/join",
+                handler("mobile_routes.client_identity_join"),
+                methods=["POST"],
+            ),
         ]
     )
     return routes
