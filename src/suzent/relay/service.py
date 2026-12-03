@@ -192,6 +192,12 @@ class RelayService:
             return None
         return self.webhook_agent.public_url(path)
 
+    def pairing_endpoint(self) -> tuple[str, str | None] | None:
+        """The relay's pairing mailboxes and the key that opens one, when set up."""
+        if not (self.enabled and self.url):
+            return None
+        return f"{self.url}/pair", self.secrets.get_backend_only(KEY_SECRET) or None
+
     def phone_descriptor(self) -> dict[str, Any] | None:
         """What a phone needs to reach this desktop through the relay.
 

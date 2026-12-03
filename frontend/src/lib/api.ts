@@ -3010,6 +3010,10 @@ export interface AddDeviceState {
   /** Whether other devices on the network can reach this one. */
   reachable: boolean;
   addresses: string[];
+  /** The relay address, once the mailbox is open there too. */
+  relay?: string | null;
+  relay_status?: 'off' | 'opening' | 'ready' | 'failed';
+  relay_error?: string | null;
 }
 
 export interface JoinState extends Partial<IdentityState> {

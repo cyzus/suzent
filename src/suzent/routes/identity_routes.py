@@ -158,14 +158,19 @@ def _address_base(address: str) -> str:
     parts = urlsplit(address)
     if parts.scheme not in ("http", "https") or not parts.hostname:
         raise PairingError("Not an address, like 192.168.1.20:25314")
-    return f"{parts.scheme}://{parts.netloc}/pair"
+    return f"{parts.scheme}://{parts.netloc}{parts.path}/pair"
+
+
+def _relay_pairing(request: Request) -> tuple[str, str | None] | None:
+    relay = getattr(request.app.state, "relay", None)
+    return relay.pairing_endpoint() if relay is not None else None
 
 
 async def identity_add_device(request: Request) -> JSONResponse:
     if denied := _local_only(request):
         return denied
     try:
-        run = get_link_manager().start_add()
+        run = get_link_manager().start_add(_relay_pairing(request))
     except (PairingError, RosterError) as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
     return JSONResponse(_add_state(request, run))
@@ -220,17 +225,20 @@ async def identity_join(request: Request) -> JSONResponse:
     address = str(data.get("address") or "").strip()
     self_port = request.url.port or 0
 
+    own_relay = _relay_pairing(request)
+
     async def bases() -> list[str]:
         if address:
             return [_address_base(address)]
         from suzent.nodes.discovery import discover_all
 
         found = await discover_all(self_port, probe=False)
-        return [
+        nearby = [
             f"http://{peer['host']}:{peer['port']}/pair"
             for peer in [*found["lan"], *found["tailscale"]]
             if peer.get("host") and peer.get("port")
         ]
+        return [*nearby, own_relay[0]] if own_relay else nearby
 
     try:
         if address:

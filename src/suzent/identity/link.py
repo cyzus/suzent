@@ -44,6 +44,7 @@ from suzent.logger import get_logger
 logger = get_logger(__name__)
 
 POLL_INTERVAL = 0.7
+RELAY_TIMEOUT = 10
 MAX_REPLY = 256 * 1024
 type Status = Literal["waiting", "confirm", "sending", "done", "failed", "cancelled"]
 
@@ -83,10 +84,54 @@ async def _guard(run: _Run, work: Awaitable[None]) -> None:
         run.fail("Pairing failed")
 
 
+class _RelayDrop:
+    """The same mailbox on the user's relay, for a device on another network."""
+
+    def __init__(
+        self, base: str, key: str | None, mailbox_id: str, client: httpx.AsyncClient
+    ) -> None:
+        self.base = base
+        self._url = f"{base}/{mailbox_id}"
+        self._headers = {"authorization": f"Bearer {key}"} if key else {}
+        self._client = client
+
+    async def put(self, slot: Slot, body: bytes) -> None:
+        try:
+            response = await self._client.post(
+                f"{self._url}/{slot}", content=body, headers=self._headers
+            )
+        except httpx.HTTPError as exc:
+            raise PairingError("Could not reach your relay") from exc
+        match response.status_code:
+            case 201:
+                return
+            case 401:
+                raise PairingError("Your relay refused the registration key")
+            case 404 if slot == Slot.HELLO:
+                raise PairingError("Your relay is too old for pairing; update it")
+            case status:
+                raise PairingError(f"Your relay refused ({status})")
+
+    async def get(self, slot: Slot) -> bytes | None:
+        try:
+            response = await self._client.get(f"{self._url}/{slot}")
+        except httpx.HTTPError:
+            return None
+        if response.status_code != 200 or len(response.content) > MAX_REPLY:
+            return None
+        return response.content
+
+
 class AddDevice(_Run):
     """The existing device's side."""
 
-    def __init__(self, store: IdentityStore, mailbox: MailboxStore) -> None:
+    def __init__(
+        self,
+        store: IdentityStore,
+        mailbox: MailboxStore,
+        relay: tuple[str, str | None] | None = None,
+        client: httpx.AsyncClient | None = None,
+    ) -> None:
         super().__init__()
         signed = store.roster()
         if signed is None:
@@ -103,11 +148,45 @@ class AddDevice(_Run):
         self._decided = asyncio.Event()
         self._choice: tuple[str, Preset] | None = None
         mailbox.put(self.code.mailbox_id, Slot.HELLO, self._session.public)
+        self._relay: _RelayDrop | None = None
+        # "off", "opening", "ready" or "failed", for the UI.
+        self.relay_status = "off"
+        self.relay_error: str | None = None
+        if relay is not None:
+            self._relay = _RelayDrop(
+                *relay,
+                self.code.mailbox_id,
+                client or httpx.AsyncClient(timeout=RELAY_TIMEOUT, trust_env=False),
+            )
+            self.relay_status = "opening"
         self.task = asyncio.create_task(_guard(self, self._run()))
 
+    async def _open_relay(self) -> None:
+        try:
+            await self._relay.put(Slot.HELLO, self._session.public)
+        except PairingError as exc:
+            logger.warning("Pairing over the relay is unavailable: {}", exc)
+            self.relay_status, self.relay_error = "failed", str(exc)
+            self._relay = None
+        else:
+            self.relay_status = "ready"
+
+    async def _offer(self) -> tuple[bytes, _RelayDrop | None]:
+        opening = asyncio.create_task(self._open_relay()) if self._relay else None
+        try:
+            while True:
+                if sealed := self._mailbox.get(self.code.mailbox_id, Slot.OFFER):
+                    return sealed, None
+                relay = self._relay if self.relay_status == "ready" else None
+                if relay and (sealed := await relay.get(Slot.OFFER)):
+                    return sealed, relay
+                await asyncio.sleep(POLL_INTERVAL)
+        finally:
+            if opening and not opening.done():
+                opening.cancel()
+
     async def _run(self) -> None:
-        while (sealed := self._mailbox.get(self.code.mailbox_id, Slot.OFFER)) is None:
-            await asyncio.sleep(POLL_INTERVAL)
+        sealed, via = await self._offer()
         offer = self.code.open_offer(sealed)
         agreed = self._session.agree(
             bytes.fromhex(offer.ephemeral_pubkey), is_source=True
@@ -137,9 +216,11 @@ class AddDevice(_Run):
             attestation_chain=member.chain,
             roster=signed.model_dump(mode="json"),
         )
-        self._mailbox.put(
-            self.code.mailbox_id, Slot.REPLY, self._agreed.seal_payload(payload)
-        )
+        sealed = self._agreed.seal_payload(payload)
+        if via is None:
+            self._mailbox.put(self.code.mailbox_id, Slot.REPLY, sealed)
+        else:
+            await via.put(Slot.REPLY, sealed)
         logger.info("Added device {} to the identity", keys.fingerprint(device_key))
         self.status = "done"
 
@@ -158,6 +239,11 @@ class AddDevice(_Run):
             "expires_at": self.expires_at,
             "error": self.error,
             "code": self.code.display() if self.status == "waiting" else None,
+            "relay": self._relay.base.removesuffix("/pair")
+            if self._relay and self.relay_status == "ready"
+            else None,
+            "relay_status": self.relay_status,
+            "relay_error": self.relay_error,
         }
         if self.offer and self._agreed:
             state.update(
@@ -297,10 +383,10 @@ class LinkManager:
         self.adding: AddDevice | None = None
         self.joining: JoinIdentity | None = None
 
-    def start_add(self) -> AddDevice:
+    def start_add(self, relay: tuple[str, str | None] | None = None) -> AddDevice:
         if self.adding:
             self.adding.cancel()
-        self.adding = AddDevice(get_identity_store(), get_mailbox_store())
+        self.adding = AddDevice(get_identity_store(), get_mailbox_store(), relay)
         return self.adding
 
     def start_join(

@@ -4,6 +4,8 @@ import httpx
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from starlette.applications import Starlette
+from starlette.requests import Request
+from starlette.responses import Response
 from starlette.routing import Route
 
 from suzent.identity import link, mailbox
@@ -85,6 +87,69 @@ async def test_add_and_join_share_one_roster(tmp_path, boxes) -> None:
         "chat",
         False,
     )
+
+
+def _relay(key: str) -> httpx.AsyncClient:
+    """A stand-in for suzent-relay's /pair: hello and reply need the key."""
+    slots: dict[str, bytes] = {}
+
+    async def slot(request: Request) -> Response:
+        name = f"{request.path_params['mailbox_id']}/{request.path_params['slot']}"
+        if request.method == "GET":
+            return Response(slots[name]) if name in slots else Response(status_code=404)
+        if request.path_params["slot"] != "offer":
+            if request.headers.get("authorization") != f"Bearer {key}":
+                return Response(status_code=401)
+        if name in slots:
+            return Response(status_code=409)
+        slots[name] = await request.body()
+        return Response(status_code=201)
+
+    app = Starlette(
+        routes=[Route("/pair/{mailbox_id}/{slot}", slot, methods=["GET", "POST"])]
+    )
+    return httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://relay"
+    )
+
+
+async def test_add_and_join_through_the_relay(tmp_path, boxes) -> None:
+    laptop, desktop = _store(tmp_path, "a.json"), _store(tmp_path, "b.json")
+    laptop.create("Suzy", "Laptop")
+    relay = _relay("secret")
+
+    async def only_relay() -> list[str]:
+        return ["http://relay/pair"]
+
+    adding = AddDevice(laptop, boxes, ("http://relay/pair", "secret"), relay)
+    joining = JoinIdentity(
+        desktop, Code.parse(adding.state()["code"]), only_relay, relay, "Desktop"
+    )
+    await _until(adding, "confirm")
+    assert adding.state()["relay_status"] == "ready"
+    await _until(joining, "confirm")
+    joining.confirm(True)
+    adding.approve("Desktop", "full")
+    await _until(joining, "done")
+    assert desktop.roster().body == laptop.roster().body
+
+
+async def test_a_refused_relay_leaves_pairing_nearby_working(tmp_path, boxes) -> None:
+    laptop = _store(tmp_path, "a.json")
+    laptop.create("Suzy")
+    adding = AddDevice(laptop, boxes, ("http://relay/pair", "wrong"), _relay("secret"))
+    for _ in range(100):
+        if adding.relay_status != "opening":
+            break
+        await asyncio.sleep(0.01)
+    state = adding.state()
+    assert (state["status"], state["relay_status"], state["relay"]) == (
+        "waiting",
+        "failed",
+        None,
+    )
+    assert "registration key" in state["relay_error"]
+    adding.cancel()
 
 
 async def test_reject_on_either_side_applies_nothing(tmp_path, boxes) -> None:

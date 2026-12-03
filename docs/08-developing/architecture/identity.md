@@ -183,8 +183,19 @@ The mailbox (`suzent.identity.mailbox`) lives in the source's server at
 has none; the auth boundary exempts the prefix. Each slot is written once,
 a mailbox lasts 120 seconds, a slot holds at most 64 KiB, the server keeps at
 most 1024 mailboxes, and a source address (an IPv6 /64) gets 60 requests per
-10 seconds. The source must accept LAN connections (Settings → Mesh) for
-another computer to reach it; the add-device panel says so when it does not.
+10 seconds. For another computer to reach it, the source must accept LAN
+connections (Settings → Mesh), or the user must have a relay.
+
+With a relay set up (Settings → Devices → Relay), the source also opens the
+same mailbox on the relay (`RelayService.pairing_endpoint`, suzent-relay 1.4 or
+later): it writes `hello` there with the registration key as a bearer token,
+polls `offer` in both places, and writes `reply` wherever the offer came from.
+The relay needs the key for `hello` and `reply` but not for `offer`, so the new
+device needs only the relay's address. The panel shows that address; the new
+device searches its own relay automatically, and its address field also takes
+a relay URL. The relay only sees the mailbox id and sealed bytes, and a relay
+that answers in the new device's place shows a different number. If the relay
+refuses or is too old, pairing nearby still works and the panel says why.
 
 `suzent.identity.link` runs each side as a background task the UI polls
 (`AddDevice`, `JoinIdentity`, one of each at a time in `LinkManager`). The
