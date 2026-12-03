@@ -25,7 +25,7 @@ keys travel only between your own computers, never through a third party. See
 ## Set it up
 
 1. **Share the vault.** Follow
-   [Syncing with a Git repository](memory/README.md#syncing-with-a-git-repository),
+   "Syncing with a Git repository" in [Memory](memory/README.md),
    or keep the vault in a synced folder such as OneDrive or iCloud Drive. Your
    skills and settings move into the vault the next time Suzent starts, and
    travel with it from then on.

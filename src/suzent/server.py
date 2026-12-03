@@ -1314,17 +1314,21 @@ async def _run_roster_sync(app) -> None:
     except Exception as exc:
         logger.warning("Roster sync is off: {}", exc)
         return
-    from suzent.core.secrets import get_secret_manager
     import httpx
 
+    from suzent.core.secrets import get_secret_manager
     from suzent.identity.key_share import fetch_missing_keys
+
+    def relay() -> tuple[str, str | None] | None:
+        service = getattr(app.state, "relay", None)
+        return service.roster_endpoint() if service is not None else None
 
     key_client = httpx.AsyncClient(timeout=5, trust_env=False)
 
     async def share_keys(base: str, peer: str) -> None:
         await fetch_missing_keys(key_client, store, get_secret_manager(), base, peer)
 
-    sync = RosterSync(store, peers, after_swap=share_keys)
+    sync = RosterSync(store, peers, relay=relay, after_swap=share_keys)
     store.on_change(sync.poke)
     await sync.run()
 

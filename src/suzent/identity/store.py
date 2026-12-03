@@ -32,6 +32,7 @@ from suzent.identity.roster import (
     SignedRoster,
     may_sign,
     merge_bodies,
+    new_sync_key,
     same_content,
     verify_roster,
 )
@@ -130,6 +131,7 @@ class IdentityStore:
                 issued_at=time.time(),
                 profile=Profile(name=name),
                 devices=[member],
+                sync_key=new_sync_key(),
             )
             signed = SignedRoster(
                 body=body,
@@ -333,7 +335,10 @@ class IdentityStore:
             if me is None or not me.can_link:
                 raise RosterError("This device may not change the roster")
             # model_copy skips validation; a bad preset must not get signed.
-            body = RosterBody.model_validate(change(current.body).model_dump())
+            changed = change(current.body)
+            if changed.sync_key is None:
+                changed = changed.model_copy(update={"sync_key": new_sync_key()})
+            body = RosterBody.model_validate(changed.model_dump())
             signed = SignedRoster(
                 body=body,
                 signer_pubkey_hex=self.device.public_hex,
