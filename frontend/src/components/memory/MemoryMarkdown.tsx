@@ -31,7 +31,16 @@ interface MemoryMarkdownProps {
   searchQuery?: string;
   variant?: MemoryMarkdownVariant;
   className?: string;
+  /**
+   * In the vault browser: each link target the page writes, mapped to the vault
+   * file it opens (null when no file matches). With `onOpenPage`, links that
+   * resolve open that page in place instead of rendering as plain names.
+   */
+  links?: Record<string, string | null>;
+  onOpenPage?: (path: string) => void;
 }
+
+const PAGE_HREF = '#vault-page:';
 
 /**
  * Frontmatter is metadata, not prose. It is part of a page's first chunk, and
@@ -50,6 +59,16 @@ function renderWikiLinks(raw: string): string {
   return raw.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_m, target, label) =>
     String(label || target).trim()
   );
+}
+
+/** `[[Page#Heading|label]]` as a link the `a` renderer opens in the browser. */
+function linkWikiLinks(raw: string, links: Record<string, string | null>): string {
+  return raw.replace(/(!?)\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_m, embed, target, label) => {
+    const text = String(label || target).trim();
+    const resolved = links[String(target).split('#')[0].trim()];
+    if (embed || !resolved) return text;
+    return `[${text.replace(/[[\]]/g, '\\$&')}](${PAGE_HREF}${encodeURIComponent(resolved)})`;
+  });
 }
 
 function escapeRegExp(value: string): string {
@@ -226,15 +245,45 @@ export const MemoryMarkdown: React.FC<MemoryMarkdownProps> = ({
   searchQuery,
   variant = 'card',
   className = '',
+  links,
+  onOpenPage,
 }) => {
-  const prepared = useMemo(() => renderWikiLinks(stripFrontmatter(content)), [content]);
+  const prepared = useMemo(() => {
+    const body = stripFrontmatter(content);
+    return onOpenPage && links ? linkWikiLinks(body, links) : renderWikiLinks(body);
+  }, [content, links, onOpenPage]);
   // Order matters: raw -> sanitize -> highlight. The highlighter's `<mark>` is
   // added after sanitizing, or its classNames would be stripped with the rest.
   const plugins: PluggableList = useMemo(
     () => [rehypeRaw, [rehypeSanitize, SANITIZE_SCHEMA], rehypeHighlight(searchQuery)],
     [searchQuery]
   );
-  const components = useMemo(() => componentsFor(variant), [variant]);
+  const components = useMemo(() => {
+    const base = componentsFor(variant);
+    if (!onOpenPage) return base;
+    const external = SHARED.a as React.FC<{ href?: string; children?: React.ReactNode }>;
+    return {
+      ...base,
+      a: ({ href, children }: { href?: string; children?: React.ReactNode }) => {
+        const target = href?.startsWith(PAGE_HREF)
+          ? decodeURIComponent(href.slice(PAGE_HREF.length))
+          : href
+            ? links?.[href]
+            : null;
+        if (!target) return external({ href, children });
+        return (
+          <button
+            type="button"
+            onClick={() => onOpenPage(target)}
+            title={target}
+            className="font-medium text-brutal-blue underline decoration-brutal-blue/50 underline-offset-2 hover:decoration-brutal-blue dark:text-sky-300"
+          >
+            {children}
+          </button>
+        );
+      },
+    } as Components;
+  }, [variant, links, onOpenPage]);
 
   return (
     <div className={`memory-md break-words text-[15px] leading-7 ${className}`}>

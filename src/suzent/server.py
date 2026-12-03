@@ -245,8 +245,14 @@ from suzent.routes.identity_routes import (
 )
 from suzent.routes.notebook_routes import (
     get_notebook_status,
+    get_vault_page,
+    get_vault_page_change,
+    get_vault_page_history,
     inspect_notebook_folder,
+    list_vault_files,
     open_notebook_folder,
+    restore_vault_page,
+    search_vault,
     set_notebook_location,
 )
 from suzent.routes.session_routes import (
@@ -1580,6 +1586,12 @@ app = Starlette(
         Route("/memory/notebook/inspect", inspect_notebook_folder, methods=["POST"]),
         Route("/memory/notebook/location", set_notebook_location, methods=["POST"]),
         Route("/memory/notebook/open", open_notebook_folder, methods=["POST"]),
+        Route("/memory/notebook/files", list_vault_files, methods=["GET"]),
+        Route("/memory/notebook/page", get_vault_page, methods=["GET"]),
+        Route("/memory/notebook/search", search_vault, methods=["GET"]),
+        Route("/memory/notebook/history", get_vault_page_history, methods=["GET"]),
+        Route("/memory/notebook/change", get_vault_page_change, methods=["GET"]),
+        Route("/memory/notebook/restore", restore_vault_page, methods=["POST"]),
         Route("/memory/daily", list_memory_daily_logs, methods=["GET"]),
         Route("/memory/daily/{date}", get_memory_daily_log, methods=["GET"]),
         Route("/memory/file", get_memory_file, methods=["GET"]),

@@ -392,7 +392,7 @@ def _history_rule(git_shell: bool) -> str:
 History: the vault is a git repository. Your shell starts in the vault with git already pointed
 at it, so plain `git log`, `git show`, `git diff`, `git add`, `git commit` and `git restore` work.
 Chats, your tidy-ups and edits made outside Suzent (in Obsidian, or synced from another computer)
-each get their own commits; the user's own edits are authored "Outside Suzent".
+each get their own commits; the user's own edits are authored "Outside Suzent" or "You".
 - Never rewrite history: no `reset`, `rebase`, `commit --amend`, `push`, `gc`, `filter-branch`,
   and no deleting branches or tags. A rewrite is undone when the run ends.
 - Use the shell for git. Read and edit pages with the file tools."""
@@ -404,13 +404,13 @@ each get their own commits; the user's own edits are authored "Outside Suzent".
         how = """\
 History: every change to the vault is a git commit, made with `vault_history`. Chats, your
 tidy-ups and edits made outside Suzent (in Obsidian, or synced from another computer) each get
-their own commits; the user's own edits are authored "Outside Suzent"."""
+their own commits; the user's own edits are authored "Outside Suzent" or "You"."""
         undo = "`restore` it from an earlier commit and commit that with the reason"
         skip = "`commit`"
     return f"""{how}
 - Before you rewrite or retire something that changed recently, read that page's log and the
-  commit. Do not undo an edit the user made outside Suzent; if it conflicts with a candidate,
-  the user's edit wins.
+  commit. Do not undo an edit the user made (outside Suzent, or a restore by "You"); if it
+  conflicts with a candidate, the user's edit wins.
 - Commit each piece of work as you finish it, not the whole run at once: one commit per page
   created, merged, split, corrected or retired. The first line says what changed, under 72
   characters. After a blank line say why, and for a correction or retirement quote the text

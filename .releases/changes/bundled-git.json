@@ -1,0 +1,1 @@
+{"products": {"desktop": "patch"}, "summary": "The desktop app now ships its own git, so the memory organizer can use the vault's history on Windows and on Macs without developer tools."}

@@ -140,6 +140,16 @@ undone; it picks the same logs up again next time.
 The history lives in Suzent's data folder, not in the vault, so your sync app
 never touches it.
 
+### Browsing the vault
+
+Open **Memory › Vault** to read your vault inside Suzent. The left side lists
+its folders and pages, and the search box finds pages by name or text. Links
+between pages work like in Obsidian. Beside each page you see the pages that
+link to it and its history: who changed it (a chat, a tidy-up, or you), on
+which computer, and what changed. **Restore this version** puts a page back
+the way it was; the version it replaces stays in the history. Pages are read
+here and edited in Obsidian or any editor.
+
 ### MEMORY.md is a map
 
 `MEMORY.md` is loaded into every conversation. It is a short list of links,

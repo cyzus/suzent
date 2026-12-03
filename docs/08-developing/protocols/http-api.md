@@ -71,6 +71,12 @@ Everything the Memory panel does is available over HTTP, on the same port as the
 | `/memory/dream/status` | GET | Consolidation progress and pending work |
 | `/memory/consolidate` | POST | Run consolidation now |
 | `/memory/lint` | POST | Run the notebook audit now |
+| `/memory/notebook/files` | GET | The vault's visible files (hidden folders such as `.state` left out), with conflict-copy and online-only flags |
+| `/memory/notebook/page?path=` | GET | One vault file: its text, each link it writes mapped to the file it opens, and the pages linking to it |
+| `/memory/notebook/search?q=` | GET | Vault files whose name, then whose text, holds the query |
+| `/memory/notebook/history?path=` | GET | Commits that changed one file, newest first, with lines added and removed |
+| `/memory/notebook/change?path=&rev=` | GET | One commit's diff for one file |
+| `/memory/notebook/restore` | POST | `{path, rev}`: put a file back as it was at a commit, committed as the user's own change |
 
 Editing a core block through `PUT /memory/core` writes its file as-is; `MEMORY.md` is
 a curated map, not a fact store — see
