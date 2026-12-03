@@ -2484,6 +2484,9 @@ uses **Memory Extraction**, and memory search uses **Embedding** (see
 How often the organizer runs, where the notebook lives, and other tuning are in
 [Advanced memory settings](https://suzent.com/docs/features/memory/configuration).
 
+Claude Code, Codex and other agents on your computer can search this memory too, and
+save to it if you allow it. See [Use Suzent from other agents](https://suzent.com/docs/features/other-agents).
+
 ## Checking and tidying your memory files
 
 Two commands help when memory has grown untidy:
@@ -3007,6 +3010,123 @@ suzent nodes approve <code>
 suzent nodes devices                # approved devices
 suzent nodes revoke <device_id>     # remove a device; it must pair again
 ```
+
+
+---
+
+# Use Suzent from other agents
+
+Source: https://suzent.com/docs/features/other-agents
+
+
+
+
+Suzent knows who you are, what you prefer, what worked last time, and what you
+have talked about. Other AI apps you use can draw on that too, so you don't have to
+explain yourself again in Claude Code, Codex or Cursor. They can also tell you
+through Suzent when a long job has finished.
+
+Your data stays sovereign. The other app talks to the Suzent running on the same
+computer, Suzent stays the only one that keeps your files, and you choose what each
+app may do. Keep in mind that whatever an app reads is sent to that app's own AI
+model.
+
+## Connect an app
+
+Suzent needs to be running. Then add it to the app as an MCP server.
+
+**Claude Code**
+
+```bash
+claude mcp add suzent -- suzent mcp serve
+```
+
+**Codex**
+
+```bash
+codex mcp add suzent -- suzent mcp serve
+```
+
+**Gemini CLI**
+
+```bash
+gemini mcp add suzent suzent mcp serve
+```
+
+**Cursor, Claude Desktop, Windsurf and others** keep their MCP servers in a JSON
+settings file: `~/.cursor/mcp.json` for Cursor, and for Claude Desktop the file
+that **Settings → Developer → Edit Config** opens. Add this:
+
+```json
+{
+  "mcpServers": {
+    "suzent": { "command": "suzent", "args": ["mcp", "serve"] }
+  }
+}
+```
+
+**Any other MCP app**: add a local (stdio) server with the command `suzent` and the
+arguments `mcp serve`.
+
+These examples are also in **Settings → External Agents → Other agents (MCP)**, each
+with a button to copy it.
+
+## Choose what apps may do
+
+In **Settings → External Agents → Other agents (MCP)**, turn each one on or off.
+The switches apply to every app you connect.
+
+| Switch | Tools the app gets | Starts |
+|---|---|---|
+| Search your memory | `memory_search` finds memories by meaning; `memory_profile` reads who you are, your preferences and key facts. | On |
+| Save memories | `memory_remember` adds a memory. | Off |
+| Search past chats | `chat_search` finds your earlier conversations with Suzent; `chat_read` reads one. | Off |
+| Send you notifications | `notify_user` shows a Suzent notification, for example "tests passed". | Off |
+
+When something is off, the app is told it isn't allowed and carries on without it.
+
+**Saved memories** are marked with the app that wrote them, such as `claude-code`,
+so you can always tell them apart from what you said to Suzent yourself. Suzent files
+them into your notes like everything else, and what you tell Suzent directly still
+wins if the two disagree. An app can only add: it can't change or delete anything
+that is already there. To correct a memory, tell Suzent.
+
+**Notifications** show up like Suzent's own, with the app's name, and stay in the
+Mailbox. They don't start any work in Suzent.
+
+## Teach the app when to use Suzent
+
+The tools work on their own, but a skill tells the app when to look things up, when
+to save, and when to notify you. Install it for Claude Code with:
+
+```bash
+suzent mcp skill --dir ~/.claude/skills
+```
+
+For Codex, use `--dir ~/.codex/skills`. Run `suzent mcp skill` without `--dir` to
+print the skill and paste it wherever your app keeps its instructions.
+
+## Other ways to connect
+
+- To use Suzent itself as the agent inside an editor such as Zed, see **Editor
+  connections** on the same settings page (`suzent acp`).
+- To let Suzent drive Claude Code or Codex for you, add them under
+  **Settings → External Agents**.
+
+## Troubleshooting
+
+**"Cannot connect to Suzent server"**: start Suzent first, with the app or
+`suzent start`.
+
+**"Suzent has not allowed this for other agents"**: turn on the matching switch in
+**Settings → External Agents → Other agents (MCP)**.
+
+**The app says `suzent` is not found**: the app can't see the `suzent` command.
+Use its full path instead. Run `which suzent` (macOS and Linux) or `where suzent`
+(Windows) in a terminal to find it.
+
+Apps on another computer can't connect yet. The server only talks to the Suzent on
+the same machine.
 
 
 ---
@@ -6750,6 +6870,8 @@ To install or write a skill, ask the agent. See [Skills](https://suzent.com/docs
 | `suzent mcp enable <name>` | Enable a server. | |
 | `suzent mcp disable <name>` | Disable a server. | |
 | `suzent mcp remove <name>` | Remove a server. | |
+| `suzent mcp serve` | Let another agent, such as Claude Code or Codex, use Suzent: your memory, past chats and notifications, as you allow. You don't run this yourself: add it to that app as an MCP server. See [Use Suzent from other agents](https://suzent.com/docs/features/other-agents). | `--agent` |
+| `suzent mcp skill` | Print the skill that teaches other agents when to use Suzent, or install it. | `--dir` |
 
 For example:
 
@@ -9768,6 +9890,15 @@ An adjacent session route belongs to the session layer rather than memory:
 | Endpoint | Method | Description |
 |----------|--------|-------------|
 | `/session/{id}/state` | GET | Get agent state snapshot |
+
+## Writes from other agents
+
+`suzent mcp serve` (see [Agent MCP server](https://suzent.com/docs/developing/protocols/agent-mcp)) can add memories through
+`POST /external-agents/memory/remember`. It calls `MemoryManager.apply_memory_update`
+with `via`, the slug of the MCP client's `clientInfo.name` or `--agent`. A fact written
+that way is tagged `source:external_agent via:<agent>` for `kind:user` (never
+`explicit`), and keeps the usual source tag plus `via:` for the other kinds. The dream
+brief tells the dream it never wins over the user's own words. Retraction is not exposed.
 
 ## Tombstones do not change a file's mtime
 
@@ -14589,6 +14720,78 @@ enox agent install suzent
 agent servers (command `suzent`, args `["acp"]`), and it will be spawned with
 the workspace as the process cwd and the session `cwd`. Check the client's own
 docs for where that configuration lives.
+
+
+---
+
+# Agent MCP server — Suzent's tools in other agents
+
+Source: https://suzent.com/docs/developing/protocols/agent-mcp
+
+
+
+
+`suzent mcp serve` lets MCP clients on the same computer (Claude Code, Codex,
+Cursor, ...) use parts of Suzent as tools. It complements the other inbound
+surfaces: [ACP](https://suzent.com/docs/developing/protocols/acp) makes Suzent the agent inside an editor and
+[A2A](https://suzent.com/docs/developing/protocols/a2a) hands it whole tasks, while MCP lends single capabilities to an
+agent that stays in charge.
+
+## Shape
+
+`src/suzent/agent_mcp/server.py` is a stdio MCP server built on the MCP SDK's
+`FastMCP`. Like `suzent acp` it is a translator: each tool is one loopback call to
+the running backend, so the backend stays the only owner of memory, chats and the
+database. It refuses a non-loopback `--server-url`. The CLI callback keeps stdout
+free of log lines for `mcp serve` and `mcp skill` (`_stdout_is_reserved`).
+
+The backend side is `src/suzent/routes/external_agent_routes.py`, a narrow set of
+routes under `/external-agents/` that exist only for this server. Each checks its
+capability switch and returns `403 {"reasonCode": "capability_disabled"}` when off.
+The switches are not a security boundary against local processes, which can call the
+full loopback API anyway; they are the user's consent for what MCP apps are offered.
+
+| Capability | CONFIG key (default) | Tool | Route |
+|---|---|---|---|
+| `memory_read` | `external_agent_memory_read` (on) | `memory_search` | `GET /external-agents/memory/search?query=&limit=&kind=` |
+| | | `memory_profile` | `GET /external-agents/memory/profile` (`user` and `facts` blocks; never `persona`) |
+| `memory_write` | `external_agent_memory_write` (off) | `memory_remember` | `POST /external-agents/memory/remember` |
+| `chats_read` | `external_agent_chats_read` (off) | `chat_search` | `GET /external-agents/chats/search?query=&limit=` |
+| | | `chat_read` | `GET /external-agents/chats/{chat_id}?offset=` |
+| `notify` | `external_agent_notify` (off) | `notify_user` | `POST /external-agents/notify` |
+
+`GET`/`POST /external-agents/access` read and set the switches (a partial object of
+booleans), persisted to `local.yaml`. The UI is the "Other agents (MCP)" card on
+Settings → External Agents (`McpServeCard.tsx`).
+
+Every tool is listed whatever the switches say, because clients cache the tool list
+at start and the user may flip a switch mid-session. A refused call returns the
+route's message as the tool result.
+
+## Attribution
+
+The calling agent is the slug of the client's `clientInfo.name`, or `--agent`.
+
+- `memory_remember` calls `MemoryManager.apply_memory_update(via=...)`, see
+  [Memory internals](https://suzent.com/docs/developing/architecture/memory-internals#writes-from-other-agents).
+- `notify_user` stores a Mailbox item (`source_kind: external_agent`, `source_name`
+  the agent, `event_type` the title) through `mailbox.notify_user`, which marks it
+  notified and creates a background notification. No agent is woken.
+- `chat_search` and `chat_read` reuse `SessionSearchTool`'s discovery and read
+  modes, so external agents see the same sanitized transcripts as Suzent's own
+  recall: no reasoning, no tool output.
+
+## Skill
+
+`src/suzent/agent_mcp/SKILL.md` ships in the package and teaches the calling agent
+when to use each tool. `suzent mcp skill` prints it; `--dir <skills folder>` writes
+`<dir>/suzent/SKILL.md`.
+
+## Not yet
+
+Agents on another computer (over LAN or the relay) cannot connect; the server only
+talks to the local backend. Suzent does not attach this server to the Claude Code
+or Codex sessions it drives over ACP (`mcpServers: []`).
 
 
 ---
