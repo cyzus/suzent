@@ -8627,7 +8627,11 @@ separately; the roster signs its SHA-256 and media type.
 
 Store operations (`suzent.identity.store`) sign each change with this
 device's key: `create`, `accept` (adopt a newer roster from another device),
-`link`, `set_preset`, `set_profile`, and `revoke`.
+`link`, `set_preset`, `set_profile`, and `revoke`. Linking a device that is
+still listed replaces its entry, so a device that left can join again.
+`leave` takes this device out of the identity locally (it deletes
+`identity.json` and signs nothing); the other devices list it until they
+remove it.
 
 ## Compatibility with enoxian
 
@@ -8665,12 +8669,16 @@ output needs a new version.
 
 `GET /identity` returns the device key and the roster summary to any
 authorized client. Every change (`POST /identity`, `/identity/profile`,
-`/identity/devices/{key}/preset`, `DELETE /identity/devices/{key}`) answers
+`/identity/devices/{key}/preset`, `DELETE /identity/devices/{key}`,
+`POST /identity/leave`) answers
 only the local desktop app (`local_setup_request` plus an `x-suzent-identity: 1`
 header), so the web UI and paired phones can read the identity but not change
 it. Before removing a device the desktop app asks the OS
 to confirm the user (`verify_user`: Touch ID on macOS, Windows Hello on
 Windows) and falls back to an in-app confirmation where neither is available.
+Leaving the identity always shows its warning first (the only device, the
+last device that can add others, or still listed elsewhere) and then asks
+`verify_user`.
 
 ## Adding a device
 
@@ -8746,6 +8754,48 @@ In the UI the source is Settings → Devices → Add device (`AddDeviceFlow.tsx`
 the target is the identity page's "Join from another device"
 (`JoinIdentityFlow.tsx`). Raising a device to Full control also asks
 `verify_user`.
+
+## Keeping the roster in sync
+
+`suzent.identity.sync.RosterSync` keeps every device's roster current. It
+pushes as soon as the local roster changes (`store.on_change`), and pulls at
+start and every 300 seconds. Peers are the Suzents `discover_all` finds on the
+LAN and Tailscale.
+
+Before sending anything, a device asks the peer to prove who it is:
+`GET /identity/device?nonce=…` returns the peer's device key and a signature
+over `"suzent-roster-hello-v1"` and the nonce. The roster goes only to devices
+listed in our own roster. `POST /identity/roster` takes a signed roster
+(at most 256 KiB), runs `store.receive` on it, and answers with the server's
+own roster, so one exchange updates both sides. The auth boundary exempts both
+routes, because the roster is signed and the challenge proves membership.
+
+`store.receive` checks the roster on its own and refuses another user's
+roster. It uses a roster only when the signer may change the roster according
+to our own copy (the user key or a device with `can_link`), so a restricted
+device cannot raise its own preset by signing a roster that says so. A
+roster that removes this device is adopted whatever else changed. When a
+device that may link adopts a roster signed by someone else, it signs the
+same body again itself, so devices that have not yet heard of the original
+signer still accept it. Otherwise:
+
+- `same`: the content matches ours.
+- `adopted`: theirs already includes everything we have and passes the usual
+  checks against ours, so we take it as is.
+- `merged`: both sides changed. The merge (`roster.merge_bodies`) takes the
+  union of devices and of revocations, drops revoked devices and any device
+  whose chain now passes through a revoked key, keeps the later-issued entry
+  where both list a device (and the later profile), and gets version
+  max + 1. This device signs it if it may link.
+- `kept`: ours already includes theirs, the signer is not one we trust, or
+  this device may not link and so waits for a device that can. The route
+  still answers with our roster, which is how a removed device learns it was
+  removed.
+
+When a received roster no longer lists this device, `identity.json` moves to
+`identity.removed.json` and `GET /identity` reports `"removed": true`. The
+identity page then shows a notice until the user dismisses it
+(`POST /identity/removed/dismiss`, local only) or joins again.
 
 ## Relay key binding
 
