@@ -21,10 +21,30 @@ import type {
   ProjectContext,
   ProjectContextsResponse,
   RepositoryContextResponse,
+  VaultFilesResponse,
+  VaultPage,
+  VaultPageHistory,
+  VaultSearchResult,
 } from '../types/memory';
 import { getApiBase } from './api';
 
 const memoryEndpoint = () => `${getApiBase()}/memory`;
+
+async function errorText(response: Response): Promise<string> {
+  try {
+    const data = (await response.json()) as { error?: string };
+    if (data.error) return data.error;
+  } catch {
+    // Not JSON: fall back to the status line.
+  }
+  return response.statusText || `HTTP ${response.status}`;
+}
+
+async function getJson<T>(url: string): Promise<T> {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(await errorText(response));
+  return (await response.json()) as T;
+}
 
 export const memoryApi = {
   /**
@@ -280,6 +300,39 @@ export const memoryApi = {
       throw new Error(`Failed to load chat memory activity: ${response.statusText}`);
     }
     return await response.json();
+  },
+
+  async listVaultFiles(): Promise<VaultFilesResponse> {
+    return getJson(`${memoryEndpoint()}/notebook/files`);
+  },
+
+  async getVaultPage(path: string): Promise<VaultPage> {
+    return getJson(`${memoryEndpoint()}/notebook/page?path=${encodeURIComponent(path)}`);
+  },
+
+  async searchVault(query: string): Promise<VaultSearchResult[]> {
+    const data = await getJson<{ results: VaultSearchResult[] }>(
+      `${memoryEndpoint()}/notebook/search?q=${encodeURIComponent(query)}`
+    );
+    return data.results;
+  },
+
+  async getVaultPageHistory(path: string): Promise<VaultPageHistory> {
+    return getJson(`${memoryEndpoint()}/notebook/history?path=${encodeURIComponent(path)}`);
+  },
+
+  async getVaultPageChange(path: string, rev: string): Promise<{ patch: string }> {
+    const params = new URLSearchParams({ path, rev });
+    return getJson(`${memoryEndpoint()}/notebook/change?${params}`);
+  },
+
+  async restoreVaultPage(path: string, rev: string): Promise<void> {
+    const response = await fetch(`${memoryEndpoint()}/notebook/restore`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path, rev }),
+    });
+    if (!response.ok) throw new Error(await errorText(response));
   },
 
   async getDreamStatus(): Promise<DreamStatus> {

@@ -264,6 +264,18 @@ The memory system is designed to avoid silent loss:
 - Tombstones are applied during every source-type reindex.
 - Invalid bytes in markdown are replaced during reads instead of aborting the whole pass.
 
+## Vault browser
+
+Memory › Vault (`frontend/src/components/memory/VaultBrowser.tsx`) reads the vault
+through `memory/vault_browser.py` and the `/memory/notebook/*` routes in
+`routes/notebook_routes.py`. Links are resolved on the server the way Obsidian does
+(a path when the link names one, else the shallowest file with that name), and the
+page response maps each written link to its file so the client never re-implements
+resolution. Backlinks scan every visible Markdown file per request, which is fine at
+hundreds of pages. Restoring a version first commits what is on disk as an outside
+change, then restores and commits as `You` (`USER_AUTHOR`), which the tidy-up prompt
+treats as the user's own edit and `own_commits_since` does not count.
+
 ## HTTP API
 
 The memory routes are registered in `src/suzent/server.py` and documented for users in

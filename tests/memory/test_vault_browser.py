@@ -1,0 +1,174 @@
+import json
+from pathlib import Path
+
+import pytest
+from starlette.applications import Starlette
+from starlette.routing import Route
+from starlette.testclient import TestClient
+
+from suzent.memory import vault_browser
+from suzent.memory import vault_history
+from suzent.routes import notebook_routes
+
+
+def _write(vault: Path, rel: str, text: str) -> None:
+    path = vault / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+@pytest.fixture
+def vault(tmp_path: Path) -> Path:
+    root = tmp_path / "vault"
+    _write(root, "index.md", "- [[Tea]]\n- [London](2_Wiki/London.md)\n")
+    _write(root, "2_Wiki/Tea.md", "Oolong in the afternoon, near [[London|town]].\n")
+    _write(root, "2_Wiki/London.md", "Lives in London. See [[Tea#Brewing]].\n")
+    _write(root, "3_People/Kai.md", "Works on [[Missing page]].\n")
+    _write(root, ".state/devices/PC/logs/2026-12-01.md", "secret log\n")
+    _write(root, ".obsidian/app.json", "{}")
+    return root
+
+
+def test_lists_visible_files_only(vault: Path):
+    files, truncated = vault_browser.list_files(vault)
+
+    assert not truncated
+    assert [f.path for f in files] == [
+        "index.md",
+        "2_Wiki/London.md",
+        "2_Wiki/Tea.md",
+        "3_People/Kai.md",
+    ]
+
+
+def test_links_resolve_like_obsidian(vault: Path):
+    files, _ = vault_browser.list_files(vault)
+    index = vault_browser.LinkIndex([f.path for f in files])
+
+    text = (vault / "index.md").read_text()
+    assert vault_browser.page_links(text, "index.md", index) == {
+        "Tea": "2_Wiki/Tea.md",
+        "2_Wiki/London.md": "2_Wiki/London.md",
+    }
+    assert index.wiki("Missing page") is None
+    assert index.wiki("tea") == "2_Wiki/Tea.md"
+    assert index.wiki("2_Wiki/London") == "2_Wiki/London.md"
+    assert index.wiki("Wiki/London") is None
+
+
+def test_backlinks_count_wiki_and_markdown_links(vault: Path):
+    files, _ = vault_browser.list_files(vault)
+    index = vault_browser.LinkIndex([f.path for f in files])
+
+    assert vault_browser.backlinks(vault, "2_Wiki/Tea.md", index) == [
+        "2_Wiki/London.md",
+        "index.md",
+    ]
+    assert vault_browser.backlinks(vault, "2_Wiki/London.md", index) == [
+        "2_Wiki/Tea.md",
+        "index.md",
+    ]
+
+
+@pytest.mark.parametrize(
+    "path", ["../outside.md", ".state/devices/PC/logs/2026-12-01.md", "a/../../x.md"]
+)
+def test_refuses_hidden_and_outside_paths(vault: Path, path: str):
+    with pytest.raises(vault_browser.BrowserError):
+        vault_browser.page_path(vault, path)
+
+
+def test_absolute_paths_stay_inside_the_vault(vault: Path):
+    assert vault_browser.page_path(vault, "/etc/passwd") == (
+        vault.resolve() / "etc" / "passwd"
+    )
+
+
+def test_search_by_name_then_text(vault: Path):
+    results = vault_browser.search(vault, "london")
+
+    assert [r["path"] for r in results] == [
+        "2_Wiki/London.md",
+        "index.md",
+        "2_Wiki/Tea.md",
+    ]
+    assert "London" in results[2]["snippet"]
+    assert vault_browser.search(vault, "secret") == []
+
+
+def test_icloud_placeholder_listed_as_online_only(vault: Path):
+    _write(vault, "2_Wiki/.Coffee.md.icloud", "")
+
+    files, _ = vault_browser.list_files(vault)
+
+    coffee = next(f for f in files if f.path == "2_Wiki/Coffee.md")
+    assert coffee.online_only
+
+
+@pytest.fixture
+def client(vault: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(notebook_routes, "resolve_notebook_dir", lambda: str(vault))
+    history = vault_history.VaultHistory(vault, tmp_path / "notebook.git", "PC")
+    monkeypatch.setattr(notebook_routes, "get_history", lambda: history)
+    app = Starlette(
+        routes=[
+            Route("/files", notebook_routes.list_vault_files),
+            Route("/page", notebook_routes.get_vault_page),
+            Route("/search", notebook_routes.search_vault),
+            Route("/history", notebook_routes.get_vault_page_history),
+            Route("/change", notebook_routes.get_vault_page_change),
+            Route("/restore", notebook_routes.restore_vault_page, methods=["POST"]),
+        ]
+    )
+    with TestClient(app) as c:
+        c.history = history
+        yield c
+
+
+def test_page_route_resolves_links_and_backlinks(client: TestClient):
+    page = client.get("/page", params={"path": "2_Wiki/Tea.md"}).json()
+
+    assert page["content"].startswith("Oolong")
+    assert page["links"] == {"London": "2_Wiki/London.md"}
+    assert page["backlinks"] == ["2_Wiki/London.md", "index.md"]
+    assert client.get("/page", params={"path": ".obsidian/app.json"}).status_code == 400
+    assert client.get("/page", params={"path": "nope.md"}).status_code == 404
+
+
+async def test_history_change_and_restore(client: TestClient, vault: Path):
+    history = client.history
+    await history.start()
+    _write(vault, "2_Wiki/Tea.md", "Green tea now.\nNo more oolong.\n")
+    await history.commit("Tidy-up: Tea changed")
+
+    changes = client.get("/history", params={"path": "2_Wiki/Tea.md"}).json()
+    assert changes["available"]
+    newest, first = changes["changes"]
+    assert newest["subject"] == "Tidy-up: Tea changed"
+    assert (newest["added"], newest["deleted"]) == (2, 1)
+    assert newest["device"] == "PC"
+
+    change = client.get(
+        "/change", params={"path": "2_Wiki/Tea.md", "rev": newest["sha"]}
+    ).json()
+    assert "+Green tea now." in change["patch"]
+
+    # A hand edit not yet committed is kept as its own commit before the restore.
+    _write(vault, "2_Wiki/Tea.md", "Hand edit.\n")
+    done = client.post(
+        "/restore", content=json.dumps({"path": "2_Wiki/Tea.md", "rev": first["sha"]})
+    ).json()
+
+    assert done["outcome"] == "restored"
+    assert (vault / "2_Wiki/Tea.md").read_text().startswith("Oolong")
+    log = await history.log(3)
+    assert [c.author for c in log] == ["You", "Outside Suzent", "Suzent"]
+    assert log[0].subject.startswith("Restore 2_Wiki/Tea.md")
+    assert await history.own_commits_since(None) < len(await history.log(10))
+
+
+def test_restore_refuses_hidden_paths(client: TestClient):
+    response = client.post(
+        "/restore", content=json.dumps({"path": ".obsidian/app.json", "rev": "HEAD"})
+    )
+    assert response.status_code == 400
