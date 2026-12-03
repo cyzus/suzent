@@ -57,6 +57,8 @@ _EXCLUDES = (
 
 SUZENT_AUTHOR = ("Suzent", "suzent@localhost")
 OUTSIDE_AUTHOR = ("Outside Suzent", "outside@localhost")
+# What the user does through Suzent's own screens, such as restoring a page.
+USER_AUTHOR = ("You", "you@localhost")
 
 
 _PATCH_MAX = 20_000
@@ -73,6 +75,14 @@ class Commit:
     author: str
     date: str
     body: str = ""
+    device: str = ""
+
+
+@dataclass(frozen=True)
+class PageChange:
+    commit: Commit
+    added: int
+    deleted: int
 
 
 def _subject(text: str) -> str:
@@ -176,6 +186,7 @@ class VaultHistory:
         *,
         trailers: dict[str, str] | None = None,
         outside: bool = False,
+        by_user: bool = False,
         allow_empty: bool = False,
     ) -> str | None:
         """Commit everything that changed in the vault; None when nothing did.
@@ -183,7 +194,9 @@ class VaultHistory:
         *allow_empty* records a decision that changed no file, such as a tidy-up
         that judged every candidate and filed none of them.
         """
-        author = OUTSIDE_AUTHOR if outside else SUZENT_AUTHOR
+        author = (
+            USER_AUTHOR if by_user else OUTSIDE_AUTHOR if outside else SUZENT_AUTHOR
+        )
         async with self._lock:
             try:
                 return await asyncio.to_thread(
@@ -223,12 +236,21 @@ class VaultHistory:
             timezone(timedelta(minutes=commit.author.offset)),
         )
         subject, _, body = commit.message.partition("\n")
+        device = next(
+            (
+                line[len("Device: ") :].strip()
+                for line in body.splitlines()
+                if line.startswith("Device: ")
+            ),
+            "",
+        )
         return Commit(
             sha=str(commit.id)[:7],
             subject=subject,
             author=commit.author.name,
             date=when.isoformat(),
             body=body.strip(),
+            device=device,
         )
 
     @staticmethod
@@ -265,6 +287,38 @@ class VaultHistory:
         """Newest first; with *path* (vault-relative), only commits that changed it."""
         async with self._lock:
             return await asyncio.to_thread(self._log, limit, path)
+
+    def _page_history(self, path: str, limit: int) -> list[PageChange]:
+        self._open()
+        repo = self._repo
+        if repo.head_is_unborn:
+            return []
+        changes = []
+        for commit in repo.walk(
+            repo.head.target,
+            pygit2.enums.SortMode.TOPOLOGICAL | pygit2.enums.SortMode.TIME,
+        ):
+            if len(changes) >= limit:
+                break
+            if not self._touches(commit, path):
+                continue
+            if commit.parents:
+                diff = repo.diff(commit.parents[0], commit)
+            else:
+                diff = commit.tree.diff_to_tree(swap=True)
+            added = deleted = 0
+            for patch in diff:
+                if path in (patch.delta.new_file.path, patch.delta.old_file.path):
+                    _, plus, minus = patch.line_stats
+                    added += plus
+                    deleted += minus
+            changes.append(PageChange(self._as_commit(commit), added, deleted))
+        return changes
+
+    async def page_history(self, path: str, limit: int = 30) -> list[PageChange]:
+        """The commits that changed one file, newest first, with lines added and removed."""
+        async with self._lock:
+            return await asyncio.to_thread(self._page_history, path, limit)
 
     @staticmethod
     def _patch_text(diff: pygit2.Diff, path: str | None) -> str:
@@ -369,7 +423,7 @@ class VaultHistory:
         for commit in repo.walk(repo.head.target, pygit2.enums.SortMode.TOPOLOGICAL):
             if commit.id == stop:
                 break
-            if commit.author.name == OUTSIDE_AUTHOR[0]:
+            if commit.author.name in (OUTSIDE_AUTHOR[0], USER_AUTHOR[0]):
                 continue
             if any(line.startswith("Chat: ") for line in commit.message.splitlines()):
                 continue
@@ -377,7 +431,7 @@ class VaultHistory:
         return count
 
     async def own_commits_since(self, before: str | None) -> int:
-        """How many commits since *before* are a tidy-up's own: not a chat's, not outside."""
+        """How many commits since *before* are a tidy-up's own: not a chat's or the user's."""
         async with self._lock:
             try:
                 return await asyncio.to_thread(self._own_commits_since, before)

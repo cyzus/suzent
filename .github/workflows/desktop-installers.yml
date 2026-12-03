@@ -159,6 +159,8 @@ jobs:
           if (-not ($userPath -split ';' -contains $bin)) { throw "Installer did not add $bin to PATH" }
           & (Join-Path $bin 'suzent.cmd') --version
           if ($LASTEXITCODE -ne 0) { throw 'suzent --version failed' }
+          & (Join-Path (Split-Path $app) 'resources\runtime\python\python.exe') -m suzent.memory.git_command --require-bundled
+          if ($LASTEXITCODE -ne 0) { throw 'bundled git check failed' }
           npm run e2e -- --app $app --screenshot "$env:RUNNER_TEMP\desktop.png"
           if ($LASTEXITCODE -ne 0) { throw 'smoke test failed' }
           $uninstaller = Get-ChildItem (Split-Path $app) -Filter 'Uninstall*.exe' | Select-Object -First 1
@@ -184,6 +186,7 @@ jobs:
             xcrun stapler validate "$app"
           fi
           "$app/Contents/Resources/bin/suzent" --version
+          "$app/Contents/Resources/runtime/python/bin/python3" -m suzent.memory.git_command --require-bundled
           npm run e2e -- --app "$app/Contents/MacOS/SUZENT" --screenshot "$RUNNER_TEMP/desktop.png"
           test -x "$HOME/.local/bin/suzent"
           "$HOME/.local/bin/suzent" --version
@@ -199,6 +202,7 @@ jobs:
           sudo apt-get install -y ./release/Suzent-*-linux-amd64.deb
           test -x /opt/SUZENT/resources/bin/suzent
           /opt/SUZENT/resources/bin/suzent --version
+          /opt/SUZENT/resources/runtime/python/bin/python3 -m suzent.memory.git_command --require-bundled
           xvfb-run -a npm run e2e -- --app /opt/SUZENT/suzent-desktop --screenshot "$RUNNER_TEMP/desktop.png"
           "$HOME/.local/bin/suzent" --version
           appimage="$(ls release/Suzent-*.AppImage | head -1)"

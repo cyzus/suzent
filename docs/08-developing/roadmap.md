@@ -125,10 +125,6 @@ Not done yet:
   in the same commit. Folding would need the logs (or a draining inbox of them) in
   the history first, plus a migration that applies the existing tombstones.
   Deleting a memory from the Memory page uses the same tombstones.
-- **Ship git with the desktop app.** The tidy-up agent uses `git` in its shell
-  when the computer has it and falls back to the `vault_history` tool otherwise.
-  Windows has no git by default and a Mac without the developer tools prompts to
-  install them, so the installers should carry one (MinGit on Windows).
 - **Agent-made commits in chats.** Chat turns are committed automatically at turn
   end. Giving the chat agent `vault_history` too can follow once the dream's own
   commits have proven useful.
