@@ -144,6 +144,9 @@ organizer merges the page, reading what each computer changed and why; if it
 cannot, both versions are kept and merged at the next tidy-up. Sync never stops
 because of a conflict.
 
+Your own [skills](../skills.md) live in the vault too, so they travel the same
+way. Each computer keeps its own choice of which skills are switched on.
+
 A few things to know:
 
 - **Only one way of syncing.** A vault in OneDrive, iCloud Drive or another

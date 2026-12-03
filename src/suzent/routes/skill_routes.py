@@ -28,6 +28,9 @@ async def get_skills(request):
             "source": skill.source,
             "sourceId": skill.source_id,
             "enabled": manager.is_skill_enabled(skill.id),
+            "unavailable": skill.unavailable.model_dump()
+            if skill.unavailable
+            else None,
         }
         for skill in skills
     ]
@@ -58,6 +61,14 @@ async def toggle_skill(request):
     skill = manager.loader.get_skill(skill_name)
     if not skill:
         return JSONResponse({"error": "Skill not found"}, status_code=404)
+    if skill.unavailable is not None and requested_state is not False:
+        return JSONResponse(
+            {
+                "error": "This computer doesn't meet the skill's requirements",
+                "unavailable": skill.unavailable.model_dump(),
+            },
+            status_code=409,
+        )
 
     if isinstance(requested_state, bool):
         if requested_state:

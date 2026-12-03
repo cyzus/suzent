@@ -171,6 +171,25 @@ in a config file; other remotes use the computer's own credentials (SSH keys).
 its own `.git`, and rolls the remote back if the first sync fails. With a remote
 set, the old GitHub sync (`sync/payload.py`) leaves `notebook/` alone.
 
+### Skills in the vault
+
+User skills live in the vault's hidden `.suzent/skills/` (`skills/vault.py`), so
+they travel with the vault by either sync mode; hidden folders are not pages, so
+indexing, search and the dream skip them. `SkillManager` loads that folder as the
+`user` source (skill ids unchanged, so `skills.json` choices still apply) and
+first moves each skill folder from `~/.suzent/skills/` into it. A name the vault
+already has with different content stays local, loaded as `user:local` after the
+vault so it wins on that computer. `get_instance` rebuilds the manager when the
+vault folder changes. Host shells get `SUZENT_USER_SKILLS_DIR` pointing at the
+vault folder for the creator and installer scripts. `skills.json` (on/off) stays
+in `~/.suzent/config/`, per computer.
+
+`requires: {os: [...], bins: [...]}` in SKILL.md frontmatter is parsed with YAML
+(name and description keep the line parser). The loader sets
+`Skill.unavailable` when the OS doesn't match or a program is missing from `PATH`;
+such a skill is never enabled, is left out of the agent's catalog, and the
+toggle route answers 409.
+
 ### Moving the vault
 
 `memory/notebook_location.py` backs **Settings › Memory System › Notebook** (routes in

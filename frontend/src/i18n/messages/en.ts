@@ -3794,7 +3794,15 @@ export const en = {
     mainBody: 'Main body',
     sandboxPath: 'Sandbox path',
     emptyTitle: 'No skills found',
-    emptyDesc: "Add user skills to '~/.suzent/skills' to see them here.",
+    emptyDesc:
+      "Add your own skills to '~/.suzent/skills'. They move into your memory vault and sync with it.",
+    unavailableOs: 'Only for {systems}',
+    unavailableBins: 'This computer is missing {bins}',
+    osNames: {
+      mac: 'macOS',
+      windows: 'Windows',
+      linux: 'Linux',
+    },
   },
   memoryStats: {
     totalMemories: 'Total memories',

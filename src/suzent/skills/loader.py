@@ -1,8 +1,11 @@
 import re
 from pathlib import Path
 from typing import Dict, Optional, List
+
+import yaml
+
 from suzent.logger import get_logger
-from .models import Skill, SkillMetadata
+from .models import Skill, SkillMetadata, SkillRequirements
 
 logger = get_logger(__name__)
 
@@ -74,7 +77,9 @@ class SkillLoader:
                 return None
 
             metadata = SkillMetadata(
-                name=metadata_dict["name"], description=metadata_dict["description"]
+                name=metadata_dict["name"],
+                description=metadata_dict["description"],
+                requires=_requirements(frontmatter),
             )
 
             return Skill(
@@ -87,6 +92,7 @@ class SkillLoader:
                 source_id=source_id,
                 default_enabled=default_enabled,
                 virtual_path=virtual_path,
+                unavailable=metadata.requires.check() if metadata.requires else None,
             )
         except Exception as e:
             logger.error(f"Error parsing SKILL.md at {path}: {e}")
@@ -147,3 +153,27 @@ class SkillLoader:
 
     def list_skills(self) -> List[Skill]:
         return list(self.skills.values())
+
+
+def _requirements(frontmatter: str) -> SkillRequirements | None:
+    """`requires:` is nested YAML, which the line parser above can't read.
+
+    Name and description stay with the line parser: plenty of skills have an
+    unquoted colon in their description, which is not valid YAML.
+    """
+    if "requires" not in frontmatter:
+        return None
+    try:
+        data = yaml.safe_load(frontmatter)
+    except yaml.YAMLError:
+        block = re.search(r"^requires:.*(?:\n[ \t]+.*)*", frontmatter, re.MULTILINE)
+        if block is None:
+            return None
+        try:
+            data = yaml.safe_load(block.group(0))
+        except yaml.YAMLError:
+            logger.warning("Skill frontmatter has an unreadable requires block")
+            return None
+    if not isinstance(data, dict):
+        return None
+    return SkillRequirements.parse(data.get("requires"))

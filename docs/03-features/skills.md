@@ -39,7 +39,8 @@ editing skill files.
 Built-in skills and skills in the project you are working in start switched on.
 Skills Suzent finds in your home folder, such as `~/.claude/skills/` or
 `~/.codex/skills/`, usually belong to other agents, so they start switched off
-until you turn them on. Your choices apply to every chat.
+until you turn them on. Your choices apply to every chat on this computer.
+Each computer keeps its own on and off choices, even when your skills sync.
 
 ## Adding skills
 
@@ -48,7 +49,8 @@ github.com/owner/repo" or "create a skill for how I like release notes
 written". The built-in installer and creator skills take it from there.
 
 **Or add a folder yourself.** A skill is a folder containing a `SKILL.md`
-file. Put it in `~/.suzent/skills/`:
+file. Put it in `~/.suzent/skills/`. The next time Suzent loads skills, it
+moves the folder into your memory vault (see below):
 
 ```text
 ~/.suzent/skills/
@@ -83,10 +85,41 @@ The `description` decides when the agent reaches for the skill, so say both
 what it does and when to use it. Keep the body short and practical, and move
 long material into `references/`.
 
+### Skills that need a certain computer
+
+If a skill only works on some systems, or needs a program installed, say so in
+the header with `requires`:
+
+```markdown
+---
+name: mail
+description: Read and send email with himalaya.
+requires:
+  os: [mac, linux]
+  bins: [himalaya]
+---
+```
+
+`os` takes `mac`, `windows` and `linux`. `bins` lists programs that must be on
+the computer's `PATH`. On a computer that doesn't meet them, the skill stays
+in the list, greyed out, with the reason, such as "This computer is missing
+himalaya", and the agent doesn't see it.
+
+## Your skills sync with your memory
+
+Your own skills live in your memory vault, in the hidden `.suzent/skills/`
+folder. Wherever the vault goes, they go: syncing the vault through a Git
+repository or a synced folder brings the same skills to every computer. Being
+hidden keeps them out of memory search and out of what the agent tidies up.
+
+If the vault already has a different skill with the same name, the one in
+`~/.suzent/skills/` stays there and is used on this computer only.
+
 ## Where Suzent finds skills
 
 - **Bundled** skills that ship with Suzent.
-- **User** skills in `~/.suzent/skills/`.
+- **User** skills in your memory vault's `.suzent/skills/` folder, plus any
+  kept on this computer in `~/.suzent/skills/`.
 - **Repository** skills in the project you are working in: a `skills/` folder,
   or `.claude/skills/`, `.agents/skills/`, `.codex/skills/`, or `.grok/skills/`.
   Skills written for other agents that use the same `SKILL.md` format work as

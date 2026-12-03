@@ -6,7 +6,8 @@ description: Install a Suzent AgentSkill from a Git repo, ZIP URL, or owner/repo
 ## Overview
 
 This skill installs an AgentSkill into Suzent's user skills directory
-(`~/.suzent/skills/<name>/`) from one of:
+(`$SUZENT_USER_SKILLS_DIR/<name>/`, the memory vault's `.suzent/skills/`,
+falling back to `~/.suzent/skills/<name>/`) from one of:
 
 - a **Git repo** URL (ends in `.git` or is a recognizable repo URL),
 - a **ZIP** URL (ends in `.zip`), or
@@ -43,7 +44,7 @@ The script:
 3. Locates the `SKILL.md` (resolving into a subdirectory for monorepos) and
    validates that its frontmatter parses under Suzent's loader (flat
    `name:`/`description:` only — see the `suzent-skill-creator` skill).
-4. Copies the validated directory to `~/.suzent/skills/<name>/`, cleaning up
+4. Copies the validated directory to the user skills directory, cleaning up
    on any failure.
 
 ### 2. Activate and verify
