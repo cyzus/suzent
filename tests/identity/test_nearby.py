@@ -107,6 +107,34 @@ async def test_an_offer_without_the_announced_key_is_refused(tmp_path, boxes) ->
     joining.cancel()
 
 
+async def test_the_list_shows_the_number_and_picking_approves(
+    tmp_path, boxes, monkeypatch
+) -> None:
+    laptop = _store(tmp_path, "a.json")
+    laptop.create("Suzy", "Laptop")
+    monkeypatch.setattr(link, "get_identity_store", lambda: laptop)
+    monkeypatch.setattr(link, "get_mailbox_store", lambda: boxes)
+    desktop, joining = _waiting(tmp_path)
+    joiner = await _announced(joining)
+    manager = LinkManager()
+
+    ((_, run),) = manager.seen_nearby([joiner])
+    await _until(run, "confirm")
+    await _until(joining, "confirm")
+    ((_, again),) = manager.seen_nearby([joiner])
+    assert again is run
+    assert run.state()["confirmation"] == joining.state()["confirmation"]
+    assert desktop.roster() is None and len(laptop.roster().body.devices) == 1
+
+    picked = manager.start_add(nearby_id=joiner.id)
+    assert picked is run and manager.adding is run
+    picked.approve("", "full")
+    joining.confirm(True)
+    await _until(joining, "done")
+    member = laptop.roster().body.device(desktop.device.public_hex)
+    assert member.name == "Desktop"
+
+
 def test_only_listed_computers_can_be_picked(tmp_path) -> None:
     manager = LinkManager()
     with pytest.raises(PairingError):

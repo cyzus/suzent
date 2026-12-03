@@ -95,6 +95,13 @@ class IdentityStore:
                 logger.info("This device left the identity")
             self.dismiss_removed()
 
+    def renew_device_key(self, renew: Callable[[], DeviceIdentity]) -> None:
+        """Take a new device key before joining, while outside any identity."""
+        with self._lock:
+            if self._path.exists():
+                raise RosterError("This device already belongs to an identity")
+            self.device = renew()
+
     def roster(self) -> SignedRoster | None:
         if not self._path.exists():
             return None

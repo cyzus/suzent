@@ -69,6 +69,10 @@ class DeviceIdentity:
                 "The device key could not be read from the secret store; "
                 "refusing to create a new one"
             )
+        return cls._create(secrets, public_record)
+
+    @classmethod
+    def _create(cls, secrets: SecretManager, public_record: Path) -> DeviceIdentity:
         key = Ed25519PrivateKey.generate()
         seed = key.private_bytes(Encoding.Raw, PrivateFormat.Raw, NoEncryption())
         secrets.set_backend_only(DEVICE_KEY_SECRET, seed.hex())
@@ -101,6 +105,19 @@ def get_device_identity() -> DeviceIdentity:
     with _lock:
         if _cached is None:
             _cached = DeviceIdentity.load_or_create(get_secret_manager())
+        return _cached
+
+
+def renew_device_identity() -> DeviceIdentity:
+    """Give this device a new key, for a device outside any identity.
+
+    The old key may have been removed from the user's roster, and removals
+    are permanent, so a device joining again comes with a key nobody has
+    seen.
+    """
+    global _cached
+    with _lock:
+        _cached = DeviceIdentity._create(get_secret_manager(), PUBLIC_RECORD)
         return _cached
 
 
