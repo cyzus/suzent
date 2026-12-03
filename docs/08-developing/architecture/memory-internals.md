@@ -70,8 +70,10 @@ overwrites a destination.
 `~/.suzent/notebook.git`, outside the vault, because a `.git` folder inside a
 OneDrive or iCloud folder gets corrupted by the sync app. The vault is set as the
 work tree each time it is opened (pygit2, a bare repository, so not even a `.git`
-pointer file lands in the vault); `.state/` and other tools' folders are excluded
-in `info/exclude`. Commits follow pieces of work, never single writes:
+pointer file lands in the vault); other tools' folders, and `.state/` unless the
+history is shared through a remote, are excluded in `info/exclude`. Files over
+`MAX_FILE_BYTES` (20 MB) stay as last committed, or out if never committed, and
+are listed in `VaultHistory.too_large`. Commits follow pieces of work, never single writes:
 
 - The dream and lint agents commit their own work: one commit per page created,
   merged, corrected or retired, plus one file-less `Skip N candidates` commit for
@@ -114,9 +116,60 @@ in `info/exclude`. Commits follow pieces of work, never single writes:
 - When memory starts on a different folder than the history last saw, one commit
   records the move.
 
-Each computer keeps its own history and nothing is pushed or pulled. pygit2 is
-used rather than the `git` command, which many computers lack and which on a Mac
-without developer tools opens an install dialog.
+Without a remote each computer keeps its own history. pygit2 is used for the
+history itself rather than the `git` command, which many computers lack and
+which on a Mac without developer tools opens an install dialog; fetching,
+merging and pushing use the `git` command (`git_command.run_git`, the bundled
+git first).
+
+### Sharing the history through a Git remote
+
+`memory/vault_remote.py` adds an `origin` remote to `notebook.git` (set from
+**Settings › Memory System › Sync with a Git repository**; routes
+`/memory/notebook/remote*`). A history with a remote sets
+`VaultHistory.share_state`: `.state/` is committed too, so each computer's logs
+and the shared `lint.json` travel with the pages. "Outside Suzent" commits leave
+`.state/` as last committed, because Suzent writes it itself, often just after a
+commit; those writes ride along with Suzent's next commit.
+
+`VaultRemote.sync` commits what is pending, fetches, merges `origin/main` into
+`HEAD` (`--allow-unrelated-histories`, so a new computer's own history is kept as
+a second parent when it joins) and pushes `HEAD:main`. History is never
+rewritten: no rebase, no force push. A rejected push fetches, merges and retries,
+three times. The steps under `VaultHistory.exclusive()` hold the history's write
+lock, so a chat turn's commit never lands in the middle of a merge.
+
+Conflicts are settled in three tiers:
+
+1. `.state/` files the program merges itself: append-only files and logs are a
+   union of lines, `lint.json` keeps the later run, anything else keeps this
+   computer's copy.
+2. Pages are handed to `DreamRunner.resolve_merge`: a short agent run (chat
+   `system-dream-merge`, 10 minute limit, file tools plus git in its shell) that
+   reads `git log --merge -p`, writes each page whole and commits the merge. It
+   needs host mode, a git and a model, and does not run while a tidy-up holds the
+   dream lock.
+3. `_after_agent` checks the result: the merge is finished, contains
+   `origin/main`, and the pages have no conflict markers. Otherwise (or with no
+   agent) each conflicted page keeps this computer's version and the other side
+   is written as `<page> (<DEVICE> conflicted copy <date>).md`, the name
+   `sync_conflicts` recognises, for the next tidy-up to merge. An abandoned merge
+   is merged again without the agent.
+
+Before pushing, the added lines of the commits to push are scanned for key
+formats (`_SECRET_PATTERNS`: Anthropic, OpenAI, GitHub, AWS, Google, Slack,
+private keys). A hit stops the push and is shown on the settings card; the user
+can push anyway, which records the hits' fingerprints in
+`runtime/vault-sync.json` so they do not block again.
+
+A background loop (`vault_remote.start_loop`, started with memory) syncs when
+memory starts, about 30 seconds after the newest unpushed commit, and every 10
+minutes otherwise, skipping while a dream run holds the vault. GitHub remotes get
+the stored GitHub sign-in as an `http.extraHeader` in the git environment, never
+in a config file; other remotes use the computer's own credentials (SSH keys).
+`connect` refuses a vault in a cloud-drive folder (`detect_provider`) or one with
+its own `.git`, and rolls the remote back if the first sync fails. With a remote
+set, the old GitHub sync (`sync/payload.py`) leaves `notebook/` alone.
 
 ### Moving the vault
 

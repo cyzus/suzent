@@ -125,6 +125,21 @@ Not done yet:
   in the same commit. Folding would need the logs (or a draining inbox of them) in
   the history first, plus a migration that applies the existing tombstones.
   Deleting a memory from the Memory page uses the same tombstones.
+- **Retire the old GitHub sync.** With the vault shared through its own Git
+  remote, the old sync (`sync/`, the GitHub Sync settings section and the
+  `/sync/*` routes) only carries skills and portable config. Next: skills move
+  into the vault's `skills/` (one shared folder; a `SKILL.md` declares what it
+  `requires`, such as an OS or a program, and the loader skips one this computer
+  cannot run; turning a skill on or off stays per computer), portable config
+  into `.suzent/config/`, a one-time migration of the old `suzent-sync`
+  repository, and then the old sync is removed.
+- **The user's own Suzent as the vault remote.** An always-on computer or NAS
+  running Suzent keeps a bare copy of the vault history that the other
+  computers push to and pull from over the relay, authenticated by device
+  certificates, with no GitHub. Needs the unified identity.
+- **Optional end-to-end encryption of a shared vault.** A GitHub remote can read
+  the vault. Encrypting it means no web view or search on GitHub and merging
+  only on the computers.
 - **Agent-made commits in chats.** Chat turns are committed automatically at turn
   end. Giving the chat agent `vault_history` too can follow once the dream's own
   commits have proven useful.

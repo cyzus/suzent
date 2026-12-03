@@ -128,7 +128,7 @@ class SyncPayloadBuilder:
             restored.append("skills")
 
         notebook_source = payload_dir / "notebook"
-        if notebook_source.exists():
+        if notebook_source.exists() and not _vault_has_own_remote():
             if replace_memory:
                 for path, _ in self._notebook_files():
                     path.unlink()
@@ -179,6 +179,8 @@ class SyncPayloadBuilder:
             target = self.user_skills_dir.joinpath(*rel.parts[1:])
         elif top == "notebook":
             if not _is_notebook_file(rel.relative_to("notebook")):
+                return None
+            if _vault_has_own_remote():
                 return None
             target = self.notebook_dir.joinpath(*rel.parts[1:])
         else:
@@ -305,7 +307,7 @@ class SyncPayloadBuilder:
     def _notebook_files(self) -> list[tuple[Path, Path]]:
         """(file, vault-relative path) for every vault file that syncs."""
         vault = self.notebook_dir
-        if not vault.exists():
+        if not vault.exists() or _vault_has_own_remote():
             return []
         files = []
         for path in sorted(vault.rglob("*")):
@@ -313,6 +315,14 @@ class SyncPayloadBuilder:
             if path.is_file() and _is_portable_file(path) and _is_notebook_file(rel):
                 files.append((path, rel))
         return files
+
+
+def _vault_has_own_remote() -> bool:
+    """The vault syncs through its own Git remote, so this sync leaves it alone."""
+    from suzent.memory.vault_history import history_git_dir
+    from suzent.memory.vault_remote import has_remote
+
+    return has_remote(history_git_dir())
 
 
 def _sha256(path: Path) -> str:

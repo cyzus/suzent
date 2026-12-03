@@ -8,6 +8,7 @@ import { pickHostDirectory } from '../../lib/hostPathPicker';
 import { isImeComposing } from '../../lib/ime';
 import { BrutalButton } from '../BrutalButton';
 import { Badge, SectionCardHeader, SettingsCard } from './SettingsCard';
+import { VaultRemoteSection } from './VaultRemoteSection';
 
 export interface NotebookDevice {
   name: string;
@@ -22,6 +23,7 @@ export interface NotebookStatus {
   isDefault: boolean;
   provider: string | null;
   obsidian: boolean;
+  gitRemote?: boolean;
   conflicts: number;
   onlineOnly: number;
   devices: NotebookDevice[];
@@ -277,6 +279,8 @@ export function NotebookSection(): React.ReactElement {
             <Badge tone="blue">
               {t('settings.data.notebook.syncedBy', { name: providerName })}
             </Badge>
+          ) : status?.gitRemote ? (
+            <Badge tone="blue">{t('settings.data.notebook.syncedByGit')}</Badge>
           ) : status ? (
             <Badge>{t('settings.data.notebook.localOnly')}</Badge>
           ) : null
@@ -333,6 +337,8 @@ export function NotebookSection(): React.ReactElement {
           <NotebookStatusLine status={status} onChoose={() => void chooseFolder()} />
 
           {status.devices.length > 0 && <DeviceList devices={status.devices} />}
+
+          <VaultRemoteSection cloudProvider={status.exists ? providerName : null} />
         </div>
       )}
 
