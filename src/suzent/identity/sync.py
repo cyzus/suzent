@@ -83,6 +83,21 @@ class RelayBox:
         response.raise_for_status()
 
 
+def _signer_rank(signed: SignedRoster) -> tuple[int, str]:
+    """Lower for a signer more devices know: the user key, then short chains.
+
+    Devices re-sign rosters they adopt, so the box may hold the same list
+    signed by a device that some others have not heard of yet. Among equal
+    lists the box settles on the best known signer, which every device
+    accepts, and devices with a worse one leave it alone.
+    """
+    signer = keys.decode_public_key_hex(signed.signer_pubkey_hex)
+    if signer == signed.body.user_key:
+        return 0, signer
+    device = signed.body.device(signer)
+    return (len(device.chain) if device else 1_000), signer
+
+
 class RosterSync:
     def __init__(
         self,
@@ -148,7 +163,13 @@ class RosterSync:
                 if result in ("adopted", "merged"):
                     logger.info("Roster {} from the relay", result)
         ours = self._store.roster()
-        if ours is None or (found and same_content(ours.body, found.body)):
+        if ours is None:
+            return
+        if (
+            found
+            and same_content(ours.body, found.body)
+            and _signer_rank(ours) >= _signer_rank(found)
+        ):
             return
         try:
             await box.write(ours)

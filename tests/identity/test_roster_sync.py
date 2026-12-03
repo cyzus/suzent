@@ -325,6 +325,31 @@ async def test_changes_on_both_sides_merge_through_the_relay(pair) -> None:
     )
 
 
+async def test_a_change_from_a_device_one_side_has_not_met_spreads_on_the_relay(
+    tmp_path, pair
+) -> None:
+    laptop, desktop = pair
+    phone = _store(tmp_path, "c.json")
+    phone.accept(desktop.link(phone.device.public_hex, "Tablet PC"))
+    phone.link(_key(), "Work PC")
+    client, _ = _relay_box()
+    for _ in range(3):
+        # The laptop has not heard of the tablet, so it takes the change only
+        # once the desktop, which it knows, signs it.
+        for store in (phone, desktop, laptop):
+            await _via_relay(store, client).sync_once()
+    assert (
+        _names(laptop)
+        == _names(phone)
+        == {
+            "Laptop",
+            "Desktop",
+            "Tablet PC",
+            "Work PC",
+        }
+    )
+
+
 async def test_a_removed_device_learns_it_from_the_relay(pair) -> None:
     laptop, desktop = pair
     client, _ = _relay_box()
