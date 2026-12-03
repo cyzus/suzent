@@ -233,3 +233,36 @@ def test_shell_launch_registers_command_for_monitoring(
     assert result.success
     assert registry.get("shell_abc")["mode"] == mode
     assert registry.get("shell_abc")["description"] == "Print result"
+
+
+async def test_stop_for_chat_stops_running_and_silences_unseen_results(commands):
+    registry, enqueue = commands
+    manager = SimpleNamespace(kill_process=Mock(return_value=True))
+    registry.register("chat", "run", "Dev server", "sandbox", manager=manager)
+    registry.register("chat", "done", "Build", "host")
+    registry.register("other", "keep", "Other build", "sandbox", manager=manager)
+    registry.observe("chat", "done", {"done": True, "exit_code": 0})
+
+    assert await registry.stop_for_chat("chat") == ["Dev server"]
+
+    manager.kill_process.assert_called_once_with("chat", "run")
+    assert registry.get("shell_run")["status"] == "cancelled"
+    # A result already finished but not yet delivered must not wake the agent.
+    assert registry.suppress_wakeup("shell_done")
+    registry._notify_finished()
+    enqueue.assert_not_called()
+    assert registry.get("shell_keep")["status"] == "running"
+    assert not registry.suppress_wakeup("shell_keep")
+
+
+async def test_stop_for_chat_silences_command_that_exits_before_kill(commands):
+    registry, enqueue = commands
+    manager = SimpleNamespace(kill_process=Mock(return_value=False))
+    registry.register("chat", "abc", "Build", "sandbox", manager=manager)
+
+    assert await registry.stop_for_chat("chat") == []
+
+    registry.observe("chat", "abc", {"done": True, "exit_code": 0})
+    await registry.tick()
+    enqueue.assert_not_called()
+    assert registry.suppress_wakeup("shell_abc")
