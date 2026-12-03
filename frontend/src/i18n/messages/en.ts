@@ -565,8 +565,17 @@ export const en = {
     joinNearbyHint: 'Both computers need to be on the same Wi-Fi or local network.',
     joinNearbyUseWords: 'Use the 4 words instead',
     joinNearbyStart: 'Wait for a computer nearby to pick this one',
-    joinNearbyCompare: 'Does the other computer show the same number? Confirm only if it does.',
-    joinMatch: 'Numbers match',
+    joinNearbyCompare: 'Does the other computer show the same number? Agree only if it does.',
+    joinNearbyReason: 'Let {name} add this computer to your identity',
+    joinNearbyAgreeConfirm:
+      'Once this computer joins, your other devices can control it. Let {name} add it?',
+    joinAgree: 'Agree',
+    joinNearbyFrom: '“{name}” wants to add this computer to its identity.',
+    addDeviceNearbyPick:
+      'Check that the new computer shows the same number, then pick it here. Choose its access first.',
+    addDeviceNearbyConnectingShort: 'connecting…',
+    addDeviceNearbyFingerprint: 'Fingerprint {fingerprint}',
+    addDeviceNearbyDone: 'Added {name}. Agree on that computer to finish.',
   },
   relay: {
     title: 'Relay',

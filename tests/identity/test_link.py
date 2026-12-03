@@ -13,6 +13,7 @@ from suzent.identity.device import DeviceIdentity
 from suzent.identity.link import AddDevice, JoinIdentity
 from suzent.identity.mailbox import MailboxStore, Slot
 from suzent.identity.pairing import Code, PairingError
+from suzent.identity.roster import RosterError
 from suzent.identity.store import IdentityStore
 from suzent.routes.identity_routes import _identity_json
 
@@ -180,6 +181,40 @@ async def test_wrong_code_never_finds_the_mailbox(tmp_path, boxes) -> None:
     assert (adding.status, joining.status) == ("waiting", "waiting")
     adding.cancel()
     joining.cancel()
+
+
+async def test_a_removed_device_joins_again_with_a_new_key(tmp_path, boxes) -> None:
+    laptop, desktop = _store(tmp_path, "a.json"), _store(tmp_path, "b.json")
+    laptop.create("Suzy", "Laptop")
+    old_key = desktop.device.public_hex
+    laptop.link(old_key, "Desktop", "chat", can_link=False)
+    laptop.revoke(old_key)
+
+    adding = AddDevice(laptop, boxes)
+    joining = JoinIdentity(
+        desktop, Code.parse(adding.state()["code"]), _bases, _client()
+    )
+    await _until(adding, "failed")
+    assert "removed before" in adding.state()["error"]
+    joining.cancel()
+
+    desktop.renew_device_key(lambda: DeviceIdentity(Ed25519PrivateKey.generate()))
+    assert desktop.device.public_hex != old_key
+    adding = AddDevice(laptop, boxes)
+    joining = JoinIdentity(
+        desktop, Code.parse(adding.state()["code"]), _bases, _client()
+    )
+    await _until(adding, "confirm")
+    adding.approve("Desktop", "chat")
+    await _until(joining, "done")
+    assert desktop.roster().body.device(desktop.device.public_hex) is not None
+
+
+def test_a_device_in_an_identity_keeps_its_key(tmp_path) -> None:
+    member = _store(tmp_path, "m.json")
+    member.create("Suzy")
+    with pytest.raises(RosterError):
+        member.renew_device_key(lambda: DeviceIdentity(Ed25519PrivateKey.generate()))
 
 
 def test_only_linking_devices_can_add_and_joined_devices_cannot_join(tmp_path):

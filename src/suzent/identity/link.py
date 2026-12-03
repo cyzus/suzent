@@ -25,7 +25,7 @@ import httpx
 
 from suzent.identity import keys
 from suzent.identity.chain import verify_chain
-from suzent.identity.device import default_device_name
+from suzent.identity.device import default_device_name, renew_device_identity
 from suzent.identity.mailbox import MailboxStore, Slot, get_mailbox_store
 from suzent.identity.nearby import JoinAnnouncer, Joiner
 from suzent.identity.pairing import (
@@ -51,6 +51,7 @@ RELAY_TIMEOUT = 10
 MAX_REPLY = 256 * 1024
 # Waiting to be picked from the nearby list can take a while.
 NEARBY_TIMEOUT_SECS = 600
+MAX_NEARBY_EXCHANGES = 8
 
 
 class Announcer(Protocol):
@@ -223,6 +224,11 @@ class AddDevice(_Run):
         device_key = keys.decode_public_key_hex(offer.device_pubkey_hex)
         if device_key == self._store.device.public_hex:
             raise PairingError("That is this device")
+        if device_key in signed_revoked(self._store):
+            raise PairingError(
+                "That device was removed before. Update Suzent on it and start "
+                "joining again."
+            )
         self._agreed = agreed
         self.offer = offer.model_copy(update={"device_pubkey_hex": device_key})
         self.status = "confirm"
@@ -330,6 +336,9 @@ class JoinIdentity(_Run):
         self._confirmed = asyncio.Event()
         self._accepted = False
         self.found: str | None = None
+        # Names of the computers behind the addresses searched, to say who is
+        # asking; the confirmation number is what proves it.
+        self.base_names: dict[str, str] = {}
         self.task = asyncio.create_task(_guard(self, self._run()))
 
     async def _get(self, base: str, slot: Slot) -> bytes | None:
@@ -439,9 +448,15 @@ class JoinIdentity(_Run):
             if self._agreed and self.status in ("confirm", "sending")
             else None,
             "device_label": self._label,
+            "adder": self.base_names.get(self.found) if self.found else None,
             "nearby": self.nearby,
             "confirmed": self._confirmed.is_set(),
         }
+
+
+def signed_revoked(store: IdentityStore) -> set[str]:
+    signed = store.roster()
+    return set(signed.body.revoked) if signed else set()
 
 
 class LinkManager:
@@ -450,29 +465,51 @@ class LinkManager:
     def __init__(self) -> None:
         self.adding: AddDevice | None = None
         self.joining: JoinIdentity | None = None
-        # The computers the last nearby listing showed, by id, so the UI picks
-        # one without ever handling its code.
-        self._seen: dict[str, Joiner] = {}
+        # A key exchange already running with each computer seen nearby, so
+        # the list shows its number and picking it is the approval.
+        self._exchanges: dict[str, AddDevice] = {}
 
-    def seen_nearby(self, joiners: Iterable[Joiner]) -> list[Joiner]:
-        self._seen = {j.id: j for j in joiners}
-        return list(self._seen.values())
+    def seen_nearby(self, joiners: Iterable[Joiner]) -> list[tuple[Joiner, AddDevice]]:
+        self._exchanges = {
+            k: run
+            for k, run in self._exchanges.items()
+            if run is self.adding or run.status in ("waiting", "confirm")
+        }
+        shown = []
+        for joiner in {j.id: j for j in joiners}.values():
+            run = self._exchanges.get(joiner.id)
+            if run is None:
+                if len(self._exchanges) >= MAX_NEARBY_EXCHANGES:
+                    continue
+                run = AddDevice(
+                    get_identity_store(), get_mailbox_store(), nearby=joiner
+                )
+                self._exchanges[joiner.id] = run
+            shown.append((joiner, run))
+        return shown
+
+    def stop_nearby(self) -> None:
+        for run in self._exchanges.values():
+            if run is not self.adding:
+                run.cancel()
+        self._exchanges = {}
 
     def start_add(
         self,
         relay: tuple[str, str | None] | None = None,
         nearby_id: str | None = None,
     ) -> AddDevice:
-        nearby = None
         if nearby_id is not None:
-            if (nearby := self._seen.get(nearby_id)) is None:
+            run = self._exchanges.get(nearby_id)
+            if run is None or run.status not in ("waiting", "confirm"):
                 raise PairingError("That computer is no longer waiting nearby")
-            relay = None
+            if self.adding and self.adding is not run:
+                self.adding.cancel()
+            self.adding = run
+            return run
         if self.adding:
             self.adding.cancel()
-        self.adding = AddDevice(
-            get_identity_store(), get_mailbox_store(), relay, nearby=nearby
-        )
+        self.adding = AddDevice(get_identity_store(), get_mailbox_store(), relay)
         return self.adding
 
     def start_join(
@@ -485,7 +522,11 @@ class LinkManager:
         code = Code.parse(words) if words.strip() else None
         if self.joining:
             self.joining.cancel()
-        self.joining = JoinIdentity(get_identity_store(), code, bases, label=label)
+        store = get_identity_store()
+        if store.roster() is None:
+            # A key that was removed from the roster can never come back.
+            store.renew_device_key(renew_device_identity)
+        self.joining = JoinIdentity(store, code, bases, label=label)
         return self.joining
 
 
