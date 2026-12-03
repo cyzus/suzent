@@ -239,12 +239,11 @@ async def test_a_run_that_only_records_skips_advances(monkeypatch):
         page_states=[{"p": 1.0}, {"p": 1.0}],
         agent=_anoop,
     )
-    heads = iter(["a1", "b2"])
 
-    async def _head():
-        return next(heads)
+    async def _own(before):
+        return True
 
-    monkeypatch.setattr(runner, "_history_head", _head)
+    monkeypatch.setattr(runner, "_made_own_commits", _own)
 
     result = await runner.force_run()
 

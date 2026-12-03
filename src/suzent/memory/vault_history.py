@@ -314,7 +314,7 @@ class VaultHistory:
         async with self._lock:
             return await asyncio.to_thread(self._diff, since, path)
 
-    def _file_at(self, rev: str, path: str) -> str | None:
+    def _blob_at(self, rev: str, path: str) -> bytes | None:
         self._open()
         commit = self._resolve(rev)
         try:
@@ -323,7 +323,11 @@ class VaultHistory:
             return None
         if not isinstance(blob, pygit2.Blob):
             raise HistoryError(f"{path} is a folder")
-        return blob.data.decode("utf-8", errors="replace")
+        return blob.data
+
+    def _file_at(self, rev: str, path: str) -> str | None:
+        data = self._blob_at(rev, path)
+        return None if data is None else data.decode("utf-8", errors="replace")
 
     async def file_at(self, rev: str, path: str) -> str | None:
         """A file as it was at a commit; None when it did not exist then."""
@@ -331,15 +335,15 @@ class VaultHistory:
             return await asyncio.to_thread(self._file_at, rev, path)
 
     def _restore(self, rev: str, path: str) -> str:
-        text = self._file_at(rev, path)
+        data = self._blob_at(rev, path)
         target = self.vault / path
-        if text is None:
+        if data is None:
             if target.exists():
                 target.unlink()
                 return "removed"
             return "absent"
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(text, encoding="utf-8")
+        target.write_bytes(data)
         return "restored"
 
     async def restore(self, rev: str, path: str) -> str:
@@ -354,6 +358,32 @@ class VaultHistory:
         self._open()
         repo = self._repo
         return None if repo.head_is_unborn else str(repo.head.target)
+
+    def _own_commits_since(self, before: str | None) -> int:
+        self._open()
+        repo = self._repo
+        if repo.head_is_unborn:
+            return 0
+        stop = pygit2.Oid(hex=before) if before else None
+        count = 0
+        for commit in repo.walk(repo.head.target, pygit2.enums.SortMode.TOPOLOGICAL):
+            if commit.id == stop:
+                break
+            if commit.author.name == OUTSIDE_AUTHOR[0]:
+                continue
+            if any(line.startswith("Chat: ") for line in commit.message.splitlines()):
+                continue
+            count += 1
+        return count
+
+    async def own_commits_since(self, before: str | None) -> int:
+        """How many commits since *before* are a tidy-up's own: not a chat's, not outside."""
+        async with self._lock:
+            try:
+                return await asyncio.to_thread(self._own_commits_since, before)
+            except Exception as e:
+                logger.warning(f"Vault history: could not read commits: {e}")
+                return 0
 
     async def head(self) -> str | None:
         """The newest commit's full id, or None before the first."""

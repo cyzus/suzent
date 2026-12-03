@@ -251,3 +251,31 @@ async def test_history_a_run_rewrote_is_joined_back(history, vault):
         "Tea is green",
     ]
     assert await history.keep_history(await history.head()) is None
+
+
+async def test_only_a_tidy_ups_own_commits_count_as_its_work(history, vault):
+    await history.start()
+    before = await history.head()
+    _write(vault / "index.md", "chat\n")
+    await history.commit("Chat: drinks", trailers={"Chat": "c1"})
+    _write(vault / "2_Wiki" / "tea.md", "obsidian\n")
+    await history.record_outside_changes()
+
+    assert await history.own_commits_since(before) == 0
+
+    await history.commit("Skip 2 candidates", allow_empty=True)
+
+    assert await history.own_commits_since(before) == 1
+
+
+async def test_restoring_a_binary_file_keeps_its_bytes(history, vault):
+    data = b"\x89PNG\r\n\x1a\n\xff\xfe"
+    (vault / "4_Assets").mkdir()
+    (vault / "4_Assets" / "logo.png").write_bytes(data)
+    await history.start()
+    (vault / "4_Assets" / "logo.png").write_bytes(b"broken")
+    await history.commit("Break the logo")
+
+    await history.restore("HEAD~1", "4_Assets/logo.png")
+
+    assert (vault / "4_Assets" / "logo.png").read_bytes() == data

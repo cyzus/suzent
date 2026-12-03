@@ -194,6 +194,14 @@ class DreamRunner(BaseBrain):
         history = get_history()
         return await history.head() if history else None
 
+    @staticmethod
+    async def _made_own_commits(before: Optional[str]) -> bool:
+        """Whether this run committed anything; chats commit to the same history."""
+        from suzent.memory.vault_history import get_history
+
+        history = get_history()
+        return bool(history and await history.own_commits_since(before))
+
     def status(self) -> dict[str, Any]:
         """Return a frontend-safe snapshot of dream consolidation state."""
         running = self._lock.locked() or self._phase == "queued"
@@ -521,7 +529,7 @@ class DreamRunner(BaseBrain):
             changed = self._content_pages_state(mgr) != before
             # A batch the dream judged and skipped in full changes no page but is
             # still worked: it commits its skips to the vault history.
-            recorded = (await self._history_head()) not in (head_before, None)
+            recorded = await self._made_own_commits(head_before)
             if not (agent_ok and (changed or recorded)):
                 if not queues_only:
                     self._failures[w_new] = self._failures.get(w_new, 0) + 1
