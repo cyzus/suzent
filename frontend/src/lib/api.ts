@@ -3086,6 +3086,10 @@ export function confirmJoinIdentity(accepted: boolean): Promise<JoinState> {
   return identityRequest('/link/join/confirm', 'POST', { accepted });
 }
 
+export function leaveIdentity(): Promise<IdentityState> {
+  return identityRequest('/leave', 'POST');
+}
+
 export function dismissIdentityRemoved(): Promise<IdentityState> {
   return identityRequest('/removed/dismiss', 'POST');
 }

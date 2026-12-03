@@ -484,6 +484,14 @@ export const zhCN = {
     removedNotice:
       '你的另一台设备把这台电脑从身份中移除了。你可以重新创建身份，或者从其他设备再加入一次。',
     removedDismiss: '知道了',
+    leaveTitle: '离开此身份',
+    leaveDescription: '这台电脑退出身份，回到创建或加入的界面。设备密钥会保留。',
+    leaveButton: '离开此身份',
+    leaveReason: '让这台电脑离开你的身份',
+    leaveOnly: '这是身份里唯一的设备。离开后，只能用助记词恢复这个身份。确定离开？',
+    leaveLastLinker: '其他设备都不能添加设备。离开后，这台电脑只能用助记词重新进入。确定离开？',
+    leaveOthers:
+      '其他设备上仍会显示这台电脑，直到你在那边移除它。以后可以从其他设备重新加入。确定离开？',
     relayError_unreachable: '连不上中继',
     relayError_key: '中继不接受这台电脑的注册密钥',
     relayError_old: '中继版本太旧，请更新到 1.4 或更高',

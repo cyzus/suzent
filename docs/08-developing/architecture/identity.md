@@ -94,7 +94,11 @@ separately; the roster signs its SHA-256 and media type.
 
 Store operations (`suzent.identity.store`) sign each change with this
 device's key: `create`, `accept` (adopt a newer roster from another device),
-`link`, `set_preset`, `set_profile`, and `revoke`.
+`link`, `set_preset`, `set_profile`, and `revoke`. Linking a device that is
+still listed replaces its entry, so a device that left can join again.
+`leave` takes this device out of the identity locally (it deletes
+`identity.json` and signs nothing); the other devices list it until they
+remove it.
 
 ## Compatibility with enoxian
 
@@ -132,12 +136,16 @@ output needs a new version.
 
 `GET /identity` returns the device key and the roster summary to any
 authorized client. Every change (`POST /identity`, `/identity/profile`,
-`/identity/devices/{key}/preset`, `DELETE /identity/devices/{key}`) answers
+`/identity/devices/{key}/preset`, `DELETE /identity/devices/{key}`,
+`POST /identity/leave`) answers
 only the local desktop app (`local_setup_request` plus an `x-suzent-identity: 1`
 header), so the web UI and paired phones can read the identity but not change
 it. Before removing a device the desktop app asks the OS
 to confirm the user (`verify_user`: Touch ID on macOS, Windows Hello on
 Windows) and falls back to an in-app confirmation where neither is available.
+Leaving the identity always shows its warning first (the only device, the
+last device that can add others, or still listed elsewhere) and then asks
+`verify_user`.
 
 ## Adding a device
 

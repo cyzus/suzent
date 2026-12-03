@@ -1,15 +1,16 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { FingerPrintIcon } from '@heroicons/react/24/outline';
+import { ArrowRightStartOnRectangleIcon, FingerPrintIcon } from '@heroicons/react/24/outline';
 
 import { useI18n } from '../../i18n';
 import {
   createIdentity,
   dismissIdentityRemoved,
   fetchIdentity,
+  leaveIdentity,
   renameIdentity,
   type IdentityState,
 } from '../../lib/api';
-import { isDesktop } from '../../lib/desktop';
+import { isDesktop, verifyUser } from '../../lib/desktop';
 import { useMemory } from '../../hooks/useMemory';
 import { BrutalButton } from '../BrutalButton';
 import { IdentityStarChart } from '../identity/IdentityStarChart';
@@ -454,6 +455,38 @@ export function IdentityTab({ onOpenDevices }: { onOpenDevices?: () => void }): 
       </div>
 
       <KnownAboutYou />
+
+      {isDesktop() && (
+        <SettingsCard>
+          <SectionCardHeader
+            icon={<ArrowRightStartOnRectangleIcon className="h-5 w-5 stroke-2" />}
+            title={t('identity.leaveTitle')}
+            description={t('identity.leaveDescription')}
+          />
+          <BrutalButton
+            size="sm"
+            surface="flat"
+            variant="danger"
+            onClick={() =>
+              void act(async () => {
+                const others = identity.devices.filter((d) => !d.this_device);
+                const warning =
+                  others.length === 0
+                    ? t('identity.leaveOnly')
+                    : others.some((d) => d.can_link)
+                      ? t('identity.leaveOthers')
+                      : t('identity.leaveLastLinker');
+                // The warning matters even when the OS can verify the user.
+                if (!window.confirm(warning)) return;
+                if ((await verifyUser(t('identity.leaveReason'))) === 'denied') return;
+                return leaveIdentity();
+              })
+            }
+          >
+            {t('identity.leaveButton')}
+          </BrutalButton>
+        </SettingsCard>
+      )}
     </SettingsPage>
   );
 }

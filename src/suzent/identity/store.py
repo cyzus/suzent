@@ -81,6 +81,19 @@ class IdentityStore:
     def dismiss_removed(self) -> None:
         self._removed_path.unlink(missing_ok=True)
 
+    def leave(self) -> None:
+        """Take this device out of the identity, here only.
+
+        The other devices still list it until they remove it; joining again
+        later replaces that entry. The recovery phrase is what brings the
+        identity back if no other device keeps it.
+        """
+        with self._lock:
+            if self._path.exists():
+                self._path.unlink()
+                logger.info("This device left the identity")
+            self.dismiss_removed()
+
     def roster(self) -> SignedRoster | None:
         if not self._path.exists():
             return None
@@ -247,13 +260,17 @@ class IdentityStore:
         preset: Preset = "full",
         can_link: bool = True,
     ) -> SignedRoster:
-        """Vouch for another device and add it to the roster."""
+        """Vouch for another device and add it to the roster.
+
+        A device still listed (one that left the identity on its own) is
+        linked afresh, replacing its old entry.
+        """
 
         def change(body: RosterBody) -> RosterBody:
             me = body.device(self.device.public_hex)
             subject = keys.decode_public_key_hex(device_key)
-            if body.device(subject) is not None:
-                raise RosterError("That device is already linked")
+            if subject == self.device.public_hex:
+                raise RosterError("A device cannot link itself")
             chain = extend_chain(
                 me.chain, self.device.public_hex, self.device.sign, subject
             )
@@ -265,7 +282,8 @@ class IdentityStore:
                 chain=chain,
                 added_at=time.time(),
             )
-            return body.next(devices=[*body.devices, member])
+            others = [d for d in body.devices if d.device_key != subject]
+            return body.next(devices=[*others, member])
 
         return self._update(change)
 

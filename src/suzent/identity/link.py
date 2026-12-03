@@ -203,9 +203,8 @@ class AddDevice(_Run):
         )
         agreed.check_device_proof(offer)
         device_key = keys.decode_public_key_hex(offer.device_pubkey_hex)
-        roster = self._store.roster()
-        if roster and roster.body.device(device_key) is not None:
-            raise PairingError("That device is already one of yours")
+        if device_key == self._store.device.public_hex:
+            raise PairingError("That is this device")
         self._agreed = agreed
         self.offer = offer.model_copy(update={"device_pubkey_hex": device_key})
         self.status = "confirm"

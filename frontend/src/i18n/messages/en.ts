@@ -513,6 +513,17 @@ export const en = {
     removedNotice:
       'Another of your devices removed this computer from your identity. You can create an identity again, or join from another device.',
     removedDismiss: 'Got it',
+    leaveTitle: 'Leave this identity',
+    leaveDescription:
+      'Take this computer out of your identity and go back to creating or joining one. Its device key stays.',
+    leaveButton: 'Leave this identity',
+    leaveReason: 'take this computer out of your identity',
+    leaveOnly:
+      'This is the only device in your identity. After leaving, only your recovery phrase brings it back. Leave?',
+    leaveLastLinker:
+      'None of your other devices can add devices. After leaving, this computer can get back in only with your recovery phrase. Leave?',
+    leaveOthers:
+      'Your other devices keep listing this computer until you remove it there. You can join again later from one of them. Leave?',
     relayError_unreachable: 'it cannot be reached',
     relayError_key: "it refused this computer's registration key",
     relayError_old: 'it is too old; update it to 1.4 or later',

@@ -234,3 +234,25 @@ async def test_the_swap_route_refuses_a_bad_roster(pair, monkeypatch) -> None:
         response = await client.post("/identity/roster", content=b"{}")
         assert response.status_code == 400
         assert (await client.get("/identity/device")).status_code == 400
+
+
+def test_a_device_that_left_can_be_linked_again(pair) -> None:
+    laptop, desktop = pair
+    desktop.leave()
+    assert desktop.roster() is None
+    assert desktop.removed() is None
+    # The laptop still lists it; linking it again replaces the old entry.
+    relinked = laptop.link(desktop.device.public_hex, "Desktop again", "chat", False)
+    assert desktop.accept(relinked) is not None
+    entries = [
+        d
+        for d in laptop.roster().body.devices
+        if d.device_key == desktop.device.public_hex
+    ]
+    assert [(d.name, d.preset) for d in entries] == [("Desktop again", "chat")]
+
+
+def test_a_device_cannot_link_itself(pair) -> None:
+    laptop, _ = pair
+    with pytest.raises(RosterError):
+        laptop.link(laptop.device.public_hex, "Me")

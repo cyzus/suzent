@@ -200,6 +200,14 @@ async def identity_revoke_device(request: Request) -> JSONResponse:
     return await _run(request, action)
 
 
+async def identity_leave(request: Request) -> JSONResponse:
+    def action() -> dict:
+        get_identity_store().leave()
+        return _state()
+
+    return await _run(request, action)
+
+
 def _link_state(run) -> dict | None:
     return run.state() if run else None
 
