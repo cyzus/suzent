@@ -239,8 +239,16 @@ from suzent.routes.system_routes import (
     open_in_explorer,
     host_path,
 )
+from suzent.identity.mailbox import pair_slot
 from suzent.routes.identity_routes import (
+    identity_add_device,
+    identity_add_device_decide,
+    identity_add_device_state,
     identity_create,
+    identity_join,
+    identity_join_cancel,
+    identity_join_confirm,
+    identity_join_state,
     identity_rename,
     identity_revoke_device,
     identity_set_preset,
@@ -1560,6 +1568,16 @@ app = Starlette(
         Route(
             "/identity/devices/{device_key}", identity_revoke_device, methods=["DELETE"]
         ),
+        Route("/identity/link/add", identity_add_device, methods=["POST"]),
+        Route("/identity/link/add", identity_add_device_state, methods=["GET"]),
+        Route(
+            "/identity/link/add/decide", identity_add_device_decide, methods=["POST"]
+        ),
+        Route("/identity/link/join", identity_join, methods=["POST"]),
+        Route("/identity/link/join", identity_join_state, methods=["GET"]),
+        Route("/identity/link/join/confirm", identity_join_confirm, methods=["POST"]),
+        Route("/identity/link/join/cancel", identity_join_cancel, methods=["POST"]),
+        Route("/pair/{mailbox_id}/{slot}", pair_slot, methods=["GET", "POST"]),
         Route("/system/idle", get_system_idle, methods=["GET"]),
         Route("/system/files", list_host_files, methods=["GET"]),
         Route("/system/open_explorer", open_in_explorer, methods=["POST"]),
