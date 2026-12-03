@@ -16,13 +16,33 @@
   container: chat-composer / inline-size;
 }
 
-@container chat-composer (max-width: 440px) {
+@container chat-composer (max-width: 480px) {
+  .chat-composer-folder {
+    max-width: 7rem;
+  }
+
+  .chat-composer-model {
+    max-width: 184px;
+  }
+}
+
+@container chat-composer (max-width: 390px) {
   .chat-composer-cwd {
     display: none;
   }
 
-  .chat-composer-model > button {
-    max-width: 176px;
+  .chat-composer-folder-label {
+    display: none;
+  }
+
+  .chat-composer-model {
+    max-width: 168px;
+  }
+}
+
+@container chat-composer (max-width: 330px) {
+  .chat-composer-mode-label {
+    display: none;
   }
 }
 
@@ -746,6 +766,52 @@ code {
   60% {
     transform: translateY(1px);
   }
+}
+
+@keyframes thinking-xhigh-ray-odd {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes thinking-xhigh-ray-even {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.3;
+  }
+}
+
+@keyframes thinking-xhigh-spark {
+  0%,
+  100% {
+    transform: scale(0.75) rotate(0deg);
+    opacity: 0.45;
+  }
+  50% {
+    transform: scale(1.18) rotate(12deg);
+    opacity: 1;
+  }
+}
+
+.thinking-xhigh-ray-odd {
+  animation: thinking-xhigh-ray-odd 2s ease-in-out infinite;
+}
+
+.thinking-xhigh-ray-even {
+  animation: thinking-xhigh-ray-even 2s ease-in-out infinite;
+}
+
+.thinking-xhigh-spark {
+  transform-box: view-box;
+  transform-origin: 19.5px 4.5px;
+  animation: thinking-xhigh-spark 2s ease-in-out infinite;
 }
 
 @keyframes tool-icon-cursor-hop {
