@@ -2830,10 +2830,10 @@ pair, over links you approve, with each device declaring what it can do. See
 Suzent can reach beyond the computer it runs on:
 
 - **Your phone** can chat with your agent through the Suzent app.
-- **Other devices** (laptops, servers, phones, even a TV browser) can lend the
-  agent their hardware, such as a camera or speaker.
-- **Another Suzent** on a different computer can be asked to do work with its
+- **Your other computers** running Suzent can be asked to do work with their
   own files and memory.
+- **Screens and accessories** (a TV browser, a tablet, a small server) can lend
+  the agent their hardware, such as a screen or speaker.
 - **Other agents** that speak the open A2A standard can take on delegated work.
 - **Your code editor** can use Suzent as its agent through ACP.
 
@@ -2863,43 +2863,25 @@ The Suzent app for Android and iOS pairs from **Settings → Devices → Mobile
 access**, with its own permissions for each phone. See
 [Mobile app](https://suzent.com/docs/features/mobile).
 
-## Connect another device
+## Your other computers
 
-Open **Settings → Devices → Discover**. Suzent lists devices on your local
-network and your Tailscale network.
+Computers you add to your identity under **Settings → Devices → Your devices**
+trust each other from then on. There is nothing else to pair or approve: each
+computer gets access to the others on its own, and what it may do follows the
+level you gave it in that list:
 
-- **To use a device's hardware**, click **Connect** on it. A pairing code
-  appears, and whoever owns that device approves it in their **Settings →
-  Devices**.
-- **To add a phone, tablet, or TV without installing anything**, use **Add a
-  screen (phone, tablet, TV)** and scan the QR code with that device's camera.
-- **To connect a headless server**, run this on the server, then approve the
-  pairing code on your main computer:
+- **Full control**: talk to the other computer's agent and use its hardware,
+  such as its speaker or screen.
+- **Chat**: talk to the other computer's agent.
+- **Read only**: see what the other computer offers.
 
-  ```bash
-  suzent nodes host --name "My Server"
-  ```
-
-Approval is a one-time step. The device remembers its access and reconnects on
-its own until you revoke it.
-
-Once connected, just ask: "take a photo with my phone", or "play this on the
-living-room speaker". You can see each device's abilities in the device list.
-
-A computer's webcam is offered only once the **Camera**
-[plugin](https://suzent.com/docs/features/plugins) is installed on it.
-
-## Drive another Suzent
-
-If both computers run Suzent, one can ask the other's agent to do work using
-that computer's own files, memory, and tools.
-
-1. On the computer that will give the orders, open **Settings → Devices →
-   Discover** and click **Control** on the other one.
-2. On the other computer, approve the request in **Settings → Devices**.
-3. Now ask your agent, for example, "ask my desktop to summarize ~/notes". The
-   other computer's reply streams back, and the conversation appears in its
-   chat list too.
+Each computer in the list shows how it is reached right now: **Same network**,
+**Via relay** (when you set up a [relay](https://suzent.com/docs/features/relay), computers on different
+networks still reach each other, end-to-end encrypted), or **Offline**. Click
+**Use** on a computer to send its agent a request or run one of its
+capabilities. Or just ask your agent, for example, "ask my desktop to summarize
+~/notes". The other computer's reply streams back, and the conversation
+appears in its chat list too.
 
 From the command line, with files attached:
 
@@ -2907,15 +2889,38 @@ From the command line, with files attached:
 suzent nodes trigger "Desktop" "summarize these" --file ./notes.txt
 ```
 
-A control grant lets the other computer run its agent for you, and nothing
-else: it can't read your settings or files directly. Each link has two
-independent directions, so "I can control them" and "they can control me" are
-granted and revoked separately. Pause or remove a link at any time in the
-device list.
+Sending files works when both computers are on the same network.
 
-To operate a computer fully from elsewhere, create a host token in **Settings →
-Security**. It grants complete access, is
-shown only once, and can be revoked like any device. Treat it like a password.
+Changing a computer's level, or removing it from the list, takes effect on
+every computer at the next sync, which happens right away on the same network
+and within a few minutes through the relay.
+
+Links made before your computers shared an identity, and host tokens, appear
+under **Other connections**. They keep working until you remove them. To
+operate a computer fully from elsewhere, create a host token in **Settings →
+Security**. It grants complete access, is shown only once, and can be revoked
+there. Treat it like a password.
+
+## Screens and accessories
+
+Phones, tablets, TVs and small servers that don't run Suzent can still lend
+this computer their hardware, such as a camera or speaker. They appear under
+**Settings → Devices → Screens and accessories**.
+
+- **To add a phone, tablet, or TV without installing anything**, open **Add
+  screen** and scan the QR code with that device's camera.
+- **To connect a headless server**, open **Pair a device from the command
+  line**, run the command shown on the server, then approve its pairing code in
+  the same section.
+
+Approval is a one-time step. The device remembers its access and reconnects on
+its own until you remove it.
+
+Once connected, just ask: "show this on the living-room TV", or "play this on
+the kitchen speaker". Click a device to see what it can do.
+
+A computer's webcam is offered only once the **Camera**
+[plugin](https://suzent.com/docs/features/plugins) is installed on it.
 
 ## Work with other agents (A2A)
 
@@ -9273,6 +9278,45 @@ move.
 The auth boundary exempts the route like the roster routes: an answer is
 useful only to the device that holds the request's ephemeral key.
 
+## Access between computers
+
+Computers in the same identity control each other without a separate pairing
+(`suzent.identity.peer_access`). After each roster swap, the asking computer
+sends `POST /identity/access` with a fresh X25519 key, the time, and an Ed25519
+signature with its device key over `"suzent-peer-access-request-v1"` followed
+by that key, the target's device key and the time. The target answers only a
+computer (no `platform`) its roster lists, within five minutes of the stated
+time, with an access token sealed to that key (X25519 + HKDF + ChaCha20-Poly1305,
+as for API keys) and signed by its own device key.
+
+The token is an ordinary peer grant in `node_devices.json`, marked with
+`node_identity = "identity:<device key>"`, and its scope follows the asking
+computer's preset: `full` gets `agent` (agent and capabilities), `chat` gets
+`chat` (agent only), `read` gets `read` (capability list). The asking computer
+keeps it as a peer in `node_peers.json` under the same mark, so the peer
+features (trigger, invoke, files, the Agent tools) work unchanged. A roster
+listener revokes tokens of computers no longer listed, rescopes the rest, and
+drops peers that left (`follow_roster`).
+
+### Through the relay
+
+Computers that never share a network meet on the relay. Each computer opens a
+third relay channel, `peers`, served only through the end-to-end tunnel
+(`E2EEndpoint`) and only to the peer paths, and writes how to reach it (relay
+URL, channel token, static P-256 key) into the identity's **contacts box**: one
+relay box (the same `/roster/<id>` store) at an id derived from the roster's
+`sync_key` with `"suzent-contacts-box-v1/id"`, sealed with a key derived with
+`"suzent-contacts-box-v1/seal"`. Each entry is signed by its computer's device
+key; readers keep only entries from computers their roster lists, and writers
+drop entries of computers no longer listed.
+
+A computer that finds another's contact asks it for access through that
+channel and stores the contact on the peer record. `suzent.relay.peer_client`
+plays the phone's part of the tunnel as an httpx transport, so every peer call
+tries the direct address first and falls back to the relay when it cannot
+connect. Sending files to a peer still needs the direct route, because the
+receiving computer downloads them from the sender.
+
 ## Relay key binding
 
 The relay's end-to-end encryption uses a P-256 key (`relay_identity.pem`),
@@ -15540,48 +15584,31 @@ async def run_node():
 asyncio.run(run_node())
 ```
 
-## Peer control (control-grant)
+## Peer control between the user's computers
 
-For two devices that each run a full Suzent server, "drive the other's agent" is
-a **control-grant** over HTTP — simpler and more robust than the WebSocket mesh
-(which is for non-server companions like phones), and it streams like A2A.
+For two computers that each run a full Suzent server, "drive the other's agent"
+is a **peer grant** over HTTP: a token the driven computer issues, which the
+driving computer keeps in `peer_store` and presents on every call. The two
+computers of one identity get these tokens from the roster, with no separate
+pairing (`suzent.identity.peer_access`, see
+[Identity](https://suzent.com/docs/developing/architecture/identity#access-between-computers)):
 
-- **Connect = "I want to control them."** In **Settings → Devices → Discover**,
-  clicking **Control** on a peer sends it a grant request.
-- **Approve = consent to be driven.** The peer's operator sees it under
-  **Control requests** and approves; the peer mints a durable token and the
-  controller stores it (the controller doesn't gain anything the peer didn't
-  grant).
-- **Trigger.** The controller sends through the peer's Suzent channel
-  (below) with that token; the peer streams its agent's SSE events back. Gated by
-  the [auth boundary](#auth-boundary-scoped-tokens).
+- After a roster swap, each computer signs a request with its device key and
+  `POST`s it to the other's `/identity/access`. The answer is the token, sealed
+  to that request. A computer the roster does not list gets nothing.
+- The token's scope follows the asking computer's roster preset: `full` →
+  `agent`, `chat` → `chat`, `read` → `read` (see
+  [Auth boundary](#auth-boundary-scoped-tokens)).
+- Roster changes apply at once: a removed computer's token is revoked, a new
+  preset rescopes it, and the peer record of a computer that left is dropped.
+- Calls try the peer's LAN or Tailscale address first and fall back to its
+  end-to-end encrypted `peers` relay channel (`suzent.relay.peer_client`).
 
-### Two independent directions
-
-A link has **two directions, tracked separately**, so each side shows only what
-it owns (matched across networks by a stable per-install `node_identity`, else by
-address — never by the display name, which differs per side):
-
-- **Outbound — "I control them"** (a *status*: Ready / Revoked / Offline). Not a
-  toggle — whether you can trigger a peer just reflects reachability + a valid
-  grant. If the peer revoked your token, it shows **Revoked** with a
-  **Re-request** action.
-- **Inbound — "they control me"** (a toggle you own): whether the peer may
-  trigger you. A grant you issued can be **paused** (denied at the auth boundary
-  without dropping the durable token) or the whole link **removed**.
-
-"Mutual" is not a stored mode — it is simply both directions active. **Remove**
-fully severs a link: it drops the outbound peer record *and* revokes every
-inbound grant issued to that machine (the reverse grant plus any grant from a
-separate control-request approval, matched by address). Host tokens are
-standalone full-access credentials and keep their own **Revoke**. Each grant's
-row also shows lightweight usage (last-active + trigger count); rejected
-unauthenticated trigger attempts are collected in a quiet, expandable list.
-
-The bootstrap endpoints (`POST /nodes/grant-request`, `GET
-/nodes/grant-status/{id}`) are the only unauthenticated surface: they issue no
-secret, only queue an operator-gated request, are rate-capped + TTL'd, and the
-token is served once against an unguessable `request_id`.
+Tokens and peers made for the roster carry `node_identity =
+"identity:<device key>"`. Older grants made by the retired control-request
+pairing keep working until the user removes them under **Other connections**;
+a computer that later joins the identity takes over its old peer record and
+drops the reverse grant.
 
 ## Peer agents (Suzent channel)
 
@@ -15591,7 +15618,7 @@ sends the prompt; the target runs *its own* agent (its files, memory, tools) for
 your session and streams the reply back.
 
 ```bash
-# From device A, drive device B's agent (B must have granted A control):
+# From computer A, drive computer B's agent (both in the same identity):
 suzent nodes trigger "Device B" "summarize ~/notes"
 
 # Attach one or more files from device A for device B's agent:
@@ -15806,16 +15833,17 @@ Auth boundary (`auth_boundary.py`):
 - Loopback (`127.0.0.1`/`::1`/in-process) → full trust, no token.
 - Remote → must present a valid token; **scope** decides which routes:
   - `node` — WS handshake only, no HTTP routes
+  - `read` — `/nodes` (read-only capability list), `/channels/suzent/whoami`
+  - `chat` — the `agent` routes except `/nodes/peer-invoke`
   - `agent` — `/chat`, `/chat/stop`, `/nodes` (read-only capability list),
-    `/nodes/peer-offer`, `/nodes/peer-invoke`, `/channels/suzent/inbound`,
-    `/channels/suzent/whoami`
+    `/nodes/peer-invoke`, `/channels/suzent/inbound`, `/channels/suzent/whoami`
   - `full` — entire API ("use as host")
 - A `paused` grant resolves to no scope (treated as invalid → denied) without
   destroying the token.
 - Client IP is read **only** for the loopback decision; tokens are **not**
-  IP-bound. Bootstrap endpoints (`/nodes/grant-request`, `/nodes/grant-status`,
-  `/channels/suzent/grant-changed`) and the `/ws/node` handshake are exempt
-  (they self-authenticate / issue no secret).
+  IP-bound. `/identity/access` (answers only a computer in the roster, sealed to
+  its signed request), `/channels/suzent/grant-changed` and the `/ws/node`
+  handshake are exempt (they self-authenticate / issue no secret).
 
 Pairing is **approve-only**: the legacy `open` (no auth) and `token` (shared
 secret) connect modes were removed — every new device must be operator-approved,
