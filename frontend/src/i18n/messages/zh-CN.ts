@@ -1653,7 +1653,8 @@ export const zhCN = {
           title: '用 Git 仓库同步',
           intro:
             '通过一个私有仓库，把记忆库和它的历史共享给你的其他电脑。Suzent 会自己拉取、合并、推送；两台电脑改了同一处时，由 agent 来合并。',
-          cloudFirst: '这个文件夹已经由 {name} 同步。要改用 Git 仓库同步，请先把记忆库挪到本地文件夹。',
+          cloudFirst:
+            '这个文件夹已经由 {name} 同步。要改用 Git 仓库同步，请先把记忆库挪到本地文件夹。',
           useGitHub: '用 GitHub 私有仓库',
           useOther: '用其他 Git 地址',
           urlLabel: 'Git 地址',
