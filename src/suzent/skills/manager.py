@@ -247,8 +247,14 @@ class SkillManager:
             return False
         if skill.id in self.disabled_skills:
             return False
+        # A skill left in ~/.suzent/skills had the "user" id before shared
+        # skills moved into the vault; its earlier choice still applies.
+        earlier_id = (
+            f"user:{skill.metadata.name}" if skill.source_id == "user:local" else None
+        )
         return (
             skill.id in self.enabled_skills
+            or earlier_id in self.enabled_skills
             or skill.metadata.name in self.enabled_skills
             or skill.default_enabled
         )

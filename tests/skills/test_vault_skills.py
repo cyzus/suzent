@@ -158,3 +158,23 @@ def test_instance_follows_the_vault(
 
     assert SkillManager.get_instance() is not first
     assert SkillManager.get_instance().vault_dir == moved
+
+
+def test_skill_kept_local_keeps_its_earlier_on_choice(
+    default_sources: dict[str, Path],
+) -> None:
+    linked = default_sources["official"].parent / "elsewhere"
+    _write_skill(linked, "linked")
+    (default_sources["local"] / "linked").symlink_to(
+        linked / "linked", target_is_directory=True
+    )
+    (default_sources["config"] / "skills.json").write_text(
+        json.dumps({"enabled": ["user:linked"], "disabled": []}), encoding="utf-8"
+    )
+
+    manager = SkillManager()
+
+    assert manager.loader.get_skill("linked").id == "user:local:linked"
+    assert manager.is_skill_enabled("linked")
+    manager.disable_skill("linked")
+    assert not manager.is_skill_enabled("linked")
