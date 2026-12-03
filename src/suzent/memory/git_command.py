@@ -17,6 +17,7 @@ import os
 import shutil
 import subprocess
 import sys
+from collections.abc import Mapping
 from functools import lru_cache
 from pathlib import Path
 
@@ -90,20 +91,37 @@ def git_env() -> dict[str, str] | None:
     return None
 
 
-def run_git(*args: str, cwd: Path | None = None) -> subprocess.CompletedProcess:
-    """Run git with the same choice ``git_env`` makes (for checks and tests)."""
+def git_binary() -> str:
+    """The git to run: the bundled one's full path, else ``git`` from the PATH."""
+    root = bundled_git_dir()
+    return str(_git_binary(root)) if root else "git"
+
+
+def run_git(
+    *args: str,
+    cwd: Path | None = None,
+    extra_env: Mapping[str, str] | None = None,
+    timeout: float | None = None,
+) -> subprocess.CompletedProcess:
+    """Run git with the same choice ``git_env`` makes, never waiting on a prompt.
+
+    *extra_env* is laid over the process environment after the git paths, for
+    ``GIT_DIR`` and credentials.
+    """
     env = git_env()
     if env is None:
         raise FileNotFoundError("git")
-    root = bundled_git_dir()
-    git = str(_git_binary(root)) if root else "git"
     return subprocess.run(
-        [git, *args],
+        [git_binary(), *args],
         cwd=cwd,
-        env={**os.environ, **env},
+        env={**os.environ, **env, "GIT_TERMINAL_PROMPT": "0", **(extra_env or {})},
+        stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
+        timeout=timeout,
     )
 
 

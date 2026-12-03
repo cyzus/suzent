@@ -493,6 +493,10 @@ async def _initialize_memory_system() -> bool:
         history = open_history(resolved_notebook)
         if history:
             await history.start()
+            from suzent.memory import vault_remote
+
+            vault_remote.open_remote(history)
+            vault_remote.start_loop()
 
         # Add memory tools to CONFIG.tool_options so they appear in frontend
         # Discovery imports every tool module; on a cold disk under antivirus
@@ -560,6 +564,10 @@ async def shutdown_memory_system():
         except asyncio.CancelledError:
             pass
     _initialization_task = None
+
+    from suzent.memory import vault_remote
+
+    await vault_remote.stop_loop()
 
     if _dream_runner is not None:
         try:

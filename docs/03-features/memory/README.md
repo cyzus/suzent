@@ -95,7 +95,8 @@ tidy-up and removes the extra copy. For OneDrive, set the folder to **Always kee
 on this device**: Suzent skips files that are only stored online.
 
 Use one way of syncing a notebook at a time. If the folder is already synced by
-one of these apps, leave GitHub sync off for it.
+one of these apps, leave GitHub sync off for it, and do not also sync it with a
+Git repository (see below).
 
 **Choosing the folder.** Open **Settings › Memory System** and use **Change
 location…** under **Memory vault**. The card shows which sync app keeps the folder in
@@ -119,6 +120,47 @@ it is, because other computers may still use it.
 On a new computer, the last screen of setup asks whether you used Suzent on
 another computer. Choose your notebook folder there and the new computer starts
 with the memory you already have.
+
+### Syncing with a Git repository
+
+Instead of a synced folder, your computers can share the vault through a
+private Git repository. Each computer keeps the vault in a local folder, and
+they share one history: you see every computer's changes in the vault's
+history, with the computer that made them.
+
+Open **Settings › Memory System** and, under **Sync with a Git repository**,
+choose **Use a private GitHub repository** (Suzent signs you in to GitHub and
+creates a private `suzent-vault` repository) or **Use another Git address** for
+your own server, such as a NAS or a Gitea or GitLab instance, using this
+computer's SSH key. Do the same on your other computers: each one merges its
+memory into the shared vault. A page that both had with different text is kept
+as two copies and merged at the next tidy-up; nothing is overwritten.
+
+Suzent then syncs on its own: when it starts, about half a minute after memory
+changes, and every ten minutes to pick up your other computers' changes. It
+waits while a tidy-up runs. When two computers changed different parts of a
+page, the changes are combined. When they changed the same lines, the memory
+organizer merges the page, reading what each computer changed and why; if it
+cannot, both versions are kept and merged at the next tidy-up. Sync never stops
+because of a conflict.
+
+A few things to know:
+
+- **Only one way of syncing.** A vault in OneDrive, iCloud Drive or another
+  synced folder cannot also use a Git repository; move it to a local folder
+  first. A folder that already has its own Git repository (for example from the
+  Obsidian Git plugin) cannot be used either.
+- **Keys are held back.** Before uploading, Suzent looks for API keys and other
+  secrets in the changes. If it finds one, nothing is uploaded and the settings
+  card shows where. The history is never rewritten, so deleting the key from the
+  page does not keep it from being uploaded: change the key with its provider,
+  then choose **Upload anyway**.
+- **Large files stay local.** Files over 20 MB, such as videos, are not added to
+  the history, so they do not reach your other computers this way.
+- **GitHub can read a GitHub repository.** A private repository is hidden from
+  other people, but not from GitHub. If that matters to you, use your own server.
+- **Stop syncing** keeps the vault and its history on this computer; it just
+  stops sharing them.
 
 ### History
 

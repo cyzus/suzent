@@ -29,7 +29,9 @@ from suzent.memory.vault_history import (
     HistoryError,
     VaultHistory,
     get_history,
+    history_git_dir,
 )
+from suzent.memory.vault_remote import has_remote
 
 logger = get_logger(__name__)
 
@@ -45,6 +47,7 @@ def _status() -> dict:
         "isDefault": vault.resolve() == default_notebook_dir(),
         "provider": detect_provider(vault),
         "obsidian": (vault / ".obsidian").is_dir(),
+        "gitRemote": has_remote(history_git_dir()),
         "conflicts": health.conflicts if health else 0,
         "onlineOnly": health.online_only if health else 0,
         "devices": [
@@ -278,3 +281,134 @@ async def restore_vault_page(request: Request) -> JSONResponse:
     sha = await history.commit(f"Restore {rel} as it was at {commit.sha}", by_user=True)
     logger.info(f"Vault browser restored {rel} from {commit.sha}")
     return JSONResponse({"outcome": outcome, "commit": sha})
+
+
+# Sharing the vault history through a Git remote (Settings › Memory › Vault).
+
+GITHUB_VAULT_REPO = "suzent-vault"
+
+
+def _remote_or_error():
+    from suzent.memory.vault_remote import get_remote
+
+    remote = get_remote()
+    if remote is None:
+        return None, JSONResponse(
+            {"error": "Memory is not running", "code": "no_memory"}, status_code=409
+        )
+    return remote, None
+
+
+def _remote_error(e: Exception) -> JSONResponse:
+    code = getattr(e, "code", "error")
+    return JSONResponse({"error": str(e), "code": code}, status_code=400)
+
+
+async def get_vault_remote(request: Request) -> JSONResponse:
+    remote, error = _remote_or_error()
+    if error:
+        return JSONResponse({"connected": False, "available": False})
+    return JSONResponse({"available": True, **await asyncio.to_thread(remote.status)})
+
+
+async def connect_vault_remote(request: Request) -> JSONResponse:
+    from suzent.memory.vault_remote import RemoteError, run_merge_agent
+
+    remote, error = _remote_or_error()
+    if error:
+        return error
+    data = await request.json()
+    url = data.get("url") if isinstance(data, dict) else None
+    if not isinstance(url, str) or not url.strip():
+        return JSONResponse({"error": "A Git address is needed"}, status_code=400)
+    try:
+        report = await remote.connect(url, merge_agent=run_merge_agent)
+    except RemoteError as e:
+        return _remote_error(e)
+    return JSONResponse(
+        {"report": report.to_dict(), "status": await asyncio.to_thread(remote.status)},
+        status_code=400 if report.outcome == "error" else 200,
+    )
+
+
+def _github_vault_url(name: str) -> tuple[str | None, bool]:
+    """The user's private vault repository on GitHub, created if missing.
+
+    Returns (clone URL, whether the Suzent GitHub app must be installed first).
+    """
+    from suzent.sync.github_api import (
+        GitHubApiError,
+        create_private_repo,
+        get_authenticated_user,
+        repo_exists,
+        resolve_github_token,
+    )
+
+    token = resolve_github_token()
+    if not token:
+        raise PermissionError("Sign in with GitHub first")
+    user = get_authenticated_user(token)
+    try:
+        if not repo_exists(token, user, name):
+            create_private_repo(token, name, description="Suzent memory vault")
+    except GitHubApiError as e:
+        if "403" in str(e):
+            return None, True
+        raise
+    return f"https://github.com/{user}/{name}.git", False
+
+
+async def connect_vault_github(request: Request) -> JSONResponse:
+    from suzent.memory.vault_remote import RemoteError, run_merge_agent
+    from suzent.sync.github_device_flow import GITHUB_APP_INSTALL_URL
+
+    remote, error = _remote_or_error()
+    if error:
+        return error
+    data = await request.json()
+    name = (data.get("name") if isinstance(data, dict) else None) or GITHUB_VAULT_REPO
+    try:
+        url, install = await asyncio.to_thread(_github_vault_url, str(name).strip())
+    except PermissionError as e:
+        return JSONResponse({"error": str(e), "code": "signin"}, status_code=401)
+    except Exception as e:
+        return _remote_error(e)
+    if install or not url:
+        return JSONResponse(
+            {
+                "error": "Install the Suzent app on your GitHub account first",
+                "code": "install_app",
+                "installUrl": GITHUB_APP_INSTALL_URL,
+            },
+            status_code=409,
+        )
+    try:
+        report = await remote.connect(url, merge_agent=run_merge_agent)
+    except RemoteError as e:
+        return _remote_error(e)
+    return JSONResponse(
+        {"report": report.to_dict(), "status": await asyncio.to_thread(remote.status)},
+        status_code=400 if report.outcome == "error" else 200,
+    )
+
+
+async def disconnect_vault_remote(request: Request) -> JSONResponse:
+    remote, error = _remote_or_error()
+    if error:
+        return error
+    await remote.disconnect()
+    return JSONResponse({"status": await asyncio.to_thread(remote.status)})
+
+
+async def sync_vault_remote(request: Request) -> JSONResponse:
+    from suzent.memory.vault_remote import sync_now
+
+    remote, error = _remote_or_error()
+    if error:
+        return error
+    data = await request.json() if await request.body() else {}
+    push_secrets = bool(data.get("pushSecrets")) if isinstance(data, dict) else False
+    report = await sync_now(push_secrets=push_secrets)
+    return JSONResponse(
+        {"report": report.to_dict(), "status": await asyncio.to_thread(remote.status)}
+    )
