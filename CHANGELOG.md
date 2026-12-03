@@ -10,7 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Release notes
 - Increase bottom spacing under the desktop chat composer so the bordered input box and shadow float cleanly above the window edge.
 - Unify the desktop chat composer into a single-row toolbar with upward-opening permission/mode controls and icons, add a monochrome provider icon rail to the model picker, and embed capability-aware per-model thinking and ACP configuration controls directly inside the engine menu.
+- Each computer now has its own device identity key, kept in the system keychain, as the first step toward one identity across all your devices (see it with `suzent identity show`).
 - Add Google Calendar built-in service with in-app OAuth client setup, JSON import, and quick personal-mode onboarding.
+- You can use an identity you already have, from another Suzent or from enoxian, by entering its 24-word recovery phrase.
+- You can create one identity for all your devices with `suzent identity create`, backed up by a 24-word recovery phrase.
+- New Settings → Identity page: create one identity for all your devices, back up its recovery phrase, see your generated star-chart avatar, and manage what each device may do.
+- The identity page shows your devices as a star chart and what Suzent remembers about you, and your recovery phrase is shown only once and never stored.
 - Error tracebacks in the logs no longer include variable values, which could expose tokens such as a Telegram bot token.
 - Suzent keeps a local history of your memory vault: each tidy-up and each chat that changed your memory is one entry, and edits made outside Suzent are recorded separately.
 - Choose where your notebook lives in Settings › Memory System: move it to a OneDrive, iCloud or Dropbox folder, merge in a notebook from another computer, or use an Obsidian vault; the card shows which sync app keeps it in step and which computers share it, and setup on a new computer can join your existing notebook.
