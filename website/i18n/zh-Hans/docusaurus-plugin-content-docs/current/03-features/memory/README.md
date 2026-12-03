@@ -35,9 +35,11 @@ Suzent 会记住你分享过的事实、你的偏好以及过往对话的上下�
 /mnt/notebook/           # 你的笔记本文件夹
   index.md               # 所有页面的目录，供你浏览
   2_Wiki/、3_Personal/…  # 智能体把记忆整理进去的页面
-  sovereign-brain/                # 智能体每次对话都会带着的内容
+  sovereign-brain/       # 智能体每次对话都会带着的内容
     MEMORY.md            # 智能体每次都会看到的记忆地图
     persona.md, user.md  # 可编辑的档案笔记
+    config/              # 你的设置，各台电脑共用
+  skills/                # 你自己的技能
   .state/devices/
     DESKTOP-1234/        # 每台电脑一个隐藏文件夹，以电脑名命名
       logs/

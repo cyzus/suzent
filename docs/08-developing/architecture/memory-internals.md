@@ -196,8 +196,9 @@ toggle route answers 409.
 
 `config.yaml` (user preferences, memory settings, `config_blobs` such as
 `_PROVIDER_CONFIG_*` and `_ROLE_MODELS_*`), `default.yaml` and
-`providers.user.json` live in the vault's hidden `.suzent/config/`
-(`config/shared.py`). `shared_config_file(name)` is the one way to their path:
+`providers.user.json` live in the vault's `sovereign-brain/config/`
+(`config/shared.py`), beside the core files; the dream prompt says never to
+edit them. `shared_config_file(name)` is the one way to their path:
 it finds the vault from `local.yaml` alone (a `/mnt/notebook` volume, then
 `notebook_dir`, else `<data dir>/notebook`), because the vault's location
 cannot depend on anything stored in the vault. On first use with a vault it

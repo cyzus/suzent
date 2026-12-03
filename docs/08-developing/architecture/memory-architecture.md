@@ -316,7 +316,7 @@ The layout is split so that nothing in the vault is one computer's private state
 
 Instead of a sync service, computers can share the vault through a Git remote
 (`memory/vault_remote.py`); see memory-internals. The vault also carries the
-user's skills (`skills/`) and portable settings (`.suzent/config/`).
+user's skills (`skills/`) and portable settings (`sovereign-brain/config/`).
 
 ## Invariants worth not breaking
 

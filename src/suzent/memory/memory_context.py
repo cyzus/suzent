@@ -440,7 +440,8 @@ Filesystem:
 - Candidates (READ-ONLY): {roots.logs_root}/YYYY-MM-DD.md — NEVER edit or delete these.
 - The map: {roots.notebook_root}/sovereign-brain/MEMORY.md — one line per page or folder: what it holds, when to read it.
 - The vault (your workspace): {roots.notebook_root}/ — schema.md, index.md, zoned pages.
-  Its skills/<name>/ folders with a SKILL.md are the user's skills, not pages: never edit them.
+  Its skills/<name>/ folders with a SKILL.md are the user's skills, and sovereign-brain/config/
+  holds the user's settings. Neither is pages: never edit them.
 - Open questions for the user: {roots.review_queue_path}
 
 Rules:

@@ -2,8 +2,8 @@
 
 `config.yaml` (preferences, memory settings, provider setup and model roles),
 `default.yaml` (hand-edited defaults) and `providers.user.json` (providers the
-user added) live in the vault's hidden
-`.suzent/config/`, so every computer that shares the vault shares them.
+user added) live in the vault's `sovereign-brain/config/`, beside the agent's
+core files, so every computer that shares the vault shares them.
 `local.yaml` and everything else in `~/.suzent/config/` stay on this computer,
 and API keys stay in the system keyring.
 
@@ -27,7 +27,7 @@ from suzent.logger import get_logger
 logger = get_logger(__name__)
 
 SHARED_CONFIG_FILES = ("config.yaml", "default.yaml", "providers.user.json")
-SHARED_CONFIG_REL = Path(".suzent") / "config"
+SHARED_CONFIG_REL = Path("sovereign-brain") / "config"
 MOVED_SUFFIX = ".moved-to-vault"
 # Settings that describe this computer. They never go into the vault; a shared
 # file that has them (an older default.yaml) leaves them to local.yaml.

@@ -63,9 +63,11 @@ The notebook is an Obsidian-compatible vault. See [Notebook](./llm-wiki.md).
 /mnt/notebook/           # Your notebook folder
   index.md               # Catalogue of every page, for you to browse
   2_Wiki/, 3_Personal/…  # Pages the agent files your memory into
-  sovereign-brain/                # What the agent carries into every conversation
+  sovereign-brain/       # What the agent carries into every conversation
     MEMORY.md            # The map of your memory the agent always sees
     persona.md, user.md  # Editable profile notes
+    config/              # Your settings, shared by your computers
+  skills/                # Your own skills
   .state/devices/
     DESKTOP-1234/        # One hidden folder per computer, named after it
       logs/

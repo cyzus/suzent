@@ -51,7 +51,7 @@ def test_settings_move_into_the_vault_and_keep_computer_keys_local(
 
     path = shared_config_file("default.yaml", config)
 
-    assert path == vault / ".suzent" / "config" / "default.yaml"
+    assert path == vault / "sovereign-brain" / "config" / "default.yaml"
     assert _read(path) == {"DEFAULT_TOOLS": ["ReadFileTool"]}
     assert _read(config / "local.yaml")["sandbox_volumes"] == ["/data:/mnt/data"]
     assert not (config / "default.yaml").exists()
@@ -65,7 +65,7 @@ def test_joining_computer_keeps_the_vault_values_and_adds_its_own(
     vault = tmp_path / "Vault"
     _write(config / "local.yaml", {"notebook_dir": str(vault)})
     _write(
-        vault / ".suzent" / "config" / "config.yaml",
+        vault / "sovereign-brain" / "config" / "config.yaml",
         {"user_preferences": {"model": "shared/model"}},
     )
     _write(
@@ -104,7 +104,7 @@ def test_default_vault_is_beside_the_config_folder(tmp_path: Path) -> None:
     (tmp_path / "data" / "notebook").mkdir()
 
     assert shared_config_file("default.yaml", config) == (
-        tmp_path / "data" / "notebook" / ".suzent" / "config" / "default.yaml"
+        tmp_path / "data" / "notebook" / "sovereign-brain" / "config" / "default.yaml"
     )
 
 

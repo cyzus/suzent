@@ -17,7 +17,7 @@ keys travel only between your own computers, never through a third party. See
 | --- | --- |
 | Memory | The memory vault, through a Git repository or a synced folder |
 | Your own skills | Inside the vault, in its `skills/` folder |
-| Settings: chosen model, model roles, tools, thinking, memory settings, providers you added | Inside the vault, in its hidden `.suzent/config/` folder |
+| Settings: chosen model, model roles, tools, thinking, memory settings, providers you added | Inside the vault, in its `sovereign-brain/config/` folder |
 | API keys | Sent directly from one of your computers to another, encrypted |
 | Which skills are on, folder paths, mounted folders, voice settings | Stay on each computer |
 | Chats, the device key, paired phones | Stay on each computer |
