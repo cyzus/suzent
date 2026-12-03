@@ -73,24 +73,15 @@ export function JoinIdentityFlow({
             <div className="font-mono text-4xl font-black tracking-widest">
               {state?.confirmation}
             </div>
-            <div className="flex flex-wrap gap-2">
-              <BrutalButton
-                size="sm"
-                variant="primary"
-                disabled={busy}
-                onClick={() => void run(() => confirmJoinIdentity(true))}
-              >
-                {t('identity.joinMatch')}
-              </BrutalButton>
-              <BrutalButton
-                size="sm"
-                surface="flat"
-                disabled={busy}
-                onClick={() => void run(() => confirmJoinIdentity(false))}
-              >
-                {t('identity.addDeviceMismatch')}
-              </BrutalButton>
-            </div>
+            <p className="text-sm">{t('identity.joinWaiting')}</p>
+            <BrutalButton
+              size="sm"
+              surface="flat"
+              disabled={busy}
+              onClick={() => void run(() => confirmJoinIdentity(false))}
+            >
+              {t('identity.addDeviceMismatch')}
+            </BrutalButton>
           </>
         )}
         {status === 'sending' && <p className="text-sm">{t('identity.joinWaiting')}</p>}

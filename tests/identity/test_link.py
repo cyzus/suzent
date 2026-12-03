@@ -67,7 +67,6 @@ async def test_add_and_join_share_one_roster(tmp_path, boxes) -> None:
     assert adding.state()["confirmation"] == joining.state()["confirmation"]
     assert adding.state()["device_label"] == "Desktop"
 
-    joining.confirm(True)
     adding.approve("Office desktop", "chat")
     await _until(adding, "done")
     await _until(joining, "done")
@@ -133,7 +132,6 @@ async def test_add_and_join_through_the_relay(tmp_path, boxes, flaky_replies) ->
     await _until(adding, "confirm")
     assert adding.state()["relay_status"] == "ready"
     await _until(joining, "confirm")
-    joining.confirm(True)
     adding.approve("Desktop", "full")
     await _until(joining, "done")
     assert desktop.roster().body == laptop.roster().body
