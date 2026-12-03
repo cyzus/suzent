@@ -1,0 +1,180 @@
+import React, { useCallback, useEffect, useState } from 'react';
+
+import { useI18n } from '../../i18n';
+import {
+  cancelJoinIdentity,
+  confirmJoinIdentity,
+  fetchJoinIdentity,
+  startJoinIdentity,
+  type IdentityState,
+  type JoinState,
+} from '../../lib/api';
+import { BrutalButton } from '../BrutalButton';
+
+const POLL_MS = 1000;
+const ACTIVE = new Set(['waiting', 'confirm', 'sending']);
+const inputClass =
+  'w-full border-2 border-brutal-black bg-white px-3 py-2 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-brutal-blue dark:bg-zinc-800 dark:text-white';
+
+/** "Join from another device": type the four words another device shows. */
+export function JoinIdentityFlow({
+  onJoined,
+  onBack,
+}: {
+  onJoined: (state: IdentityState) => void;
+  onBack: () => void;
+}): React.ReactElement {
+  const { t } = useI18n();
+  const [words, setWords] = useState('');
+  const [deviceName, setDeviceName] = useState('');
+  const [address, setAddress] = useState('');
+  const [showAddress, setShowAddress] = useState(false);
+  const [state, setState] = useState<JoinState | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const status = state?.status ?? null;
+
+  useEffect(() => {
+    if (!status || !ACTIVE.has(status)) return;
+    const timer = window.setInterval(() => {
+      fetchJoinIdentity()
+        .then((next) => {
+          setState(next);
+          if (next.status === 'done' && next.device) {
+            onJoined({ device: next.device, identity: next.identity ?? null });
+          }
+        })
+        .catch(() => undefined);
+    }, POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [status, onJoined]);
+
+  const run = useCallback(async (action: () => Promise<JoinState>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      setState(await action());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
+  if (status && status !== 'failed' && status !== 'cancelled') {
+    return (
+      <div className="space-y-3">
+        {status === 'waiting' && <p className="text-sm">{t('identity.joinSearching')}</p>}
+        {status === 'confirm' && (
+          <>
+            <p className="text-sm">{t('identity.joinCompare')}</p>
+            <div className="font-mono text-4xl font-black tracking-widest">
+              {state?.confirmation}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <BrutalButton
+                size="sm"
+                variant="primary"
+                disabled={busy}
+                onClick={() => void run(() => confirmJoinIdentity(true))}
+              >
+                {t('identity.joinMatch')}
+              </BrutalButton>
+              <BrutalButton
+                size="sm"
+                surface="flat"
+                disabled={busy}
+                onClick={() => void run(() => confirmJoinIdentity(false))}
+              >
+                {t('identity.addDeviceMismatch')}
+              </BrutalButton>
+            </div>
+          </>
+        )}
+        {status === 'sending' && <p className="text-sm">{t('identity.joinWaiting')}</p>}
+        {status !== 'confirm' && (
+          <BrutalButton
+            size="sm"
+            surface="flat"
+            disabled={busy}
+            onClick={() => void run(cancelJoinIdentity)}
+          >
+            {t('identity.cancel')}
+          </BrutalButton>
+        )}
+        {error && <p className="text-xs font-bold text-brutal-red">{error}</p>}
+      </div>
+    );
+  }
+
+  return (
+    <form
+      className="space-y-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (words.trim()) {
+          void run(() => startJoinIdentity(words.trim(), deviceName.trim(), address.trim()));
+        }
+      }}
+    >
+      <p className="text-sm text-neutral-700 dark:text-neutral-300">{t('identity.joinIntro')}</p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="block space-y-1">
+          <span className="text-xs font-bold uppercase">{t('identity.joinWords')}</span>
+          <input
+            value={words}
+            onChange={(event) => setWords(event.target.value)}
+            placeholder="atom cargo salsa civic"
+            className={`${inputClass} font-mono`}
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+          />
+        </label>
+        <label className="block space-y-1">
+          <span className="text-xs font-bold uppercase">{t('identity.deviceName')}</span>
+          <input
+            value={deviceName}
+            onChange={(event) => setDeviceName(event.target.value)}
+            placeholder={t('identity.deviceNamePlaceholder')}
+            maxLength={64}
+            className={inputClass}
+          />
+        </label>
+      </div>
+      {showAddress ? (
+        <label className="block space-y-1">
+          <span className="text-xs font-bold uppercase">{t('identity.joinAddress')}</span>
+          <input
+            value={address}
+            onChange={(event) => setAddress(event.target.value)}
+            placeholder="192.168.1.20:25314"
+            className={`${inputClass} font-mono`}
+            autoComplete="off"
+            spellCheck={false}
+          />
+        </label>
+      ) : (
+        <button
+          type="button"
+          className="text-xs underline opacity-70 hover:opacity-100"
+          onClick={() => setShowAddress(true)}
+        >
+          {t('identity.joinAddressToggle')}
+        </button>
+      )}
+      {status === 'failed' && state?.error && (
+        <p className="text-xs font-bold text-brutal-red">{state.error}</p>
+      )}
+      {error && <p className="text-xs font-bold text-brutal-red">{error}</p>}
+      <div className="flex flex-wrap gap-2">
+        <BrutalButton type="submit" size="sm" variant="primary" disabled={busy || !words.trim()}>
+          {t('identity.joinStart')}
+        </BrutalButton>
+        <BrutalButton type="button" size="sm" surface="flat" onClick={onBack}>
+          {t('identity.joinBack')}
+        </BrutalButton>
+      </div>
+    </form>
+  );
+}

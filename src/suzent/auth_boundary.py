@@ -66,6 +66,9 @@ _HTTP_EXEMPT_PREFIXES = (
     # Inbound webhooks. External services can't hold a device grant; the
     # unguessable token in the URL is the credential, checked by the route.
     "/hooks/",
+    # The pairing mailbox. A device being added has no credential yet; slots
+    # hold only sealed bytes and the route rate-limits each source.
+    "/pair/",
 )
 
 
