@@ -198,6 +198,12 @@ class RelayService:
             return None
         return f"{self.url}/pair", self.secrets.get_backend_only(KEY_SECRET) or None
 
+    def roster_endpoint(self) -> tuple[str, str | None] | None:
+        """The relay's roster boxes and the key that opens them, when set up."""
+        if not (self.enabled and self.url):
+            return None
+        return f"{self.url}/roster", self.secrets.get_backend_only(KEY_SECRET) or None
+
     def phone_descriptor(self) -> dict[str, Any] | None:
         """What a phone needs to reach this desktop through the relay.
 
