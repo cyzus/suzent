@@ -67,7 +67,7 @@ The notebook is an Obsidian-compatible vault. See [Notebook](./llm-wiki.md).
     MEMORY.md            # The map of your memory the agent always sees
     persona.md, user.md  # Editable profile notes
     config/              # Your settings, shared by your computers
-  skills/                # Your own skills
+    skills/              # Your own skills
   .state/devices/
     DESKTOP-1234/        # One hidden folder per computer, named after it
       logs/

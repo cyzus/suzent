@@ -6,7 +6,7 @@ description: Install a Suzent AgentSkill from a Git repo, ZIP URL, or owner/repo
 ## Overview
 
 This skill installs an AgentSkill into Suzent's user skills directory
-(`$SUZENT_USER_SKILLS_DIR/<name>/`, the memory vault's `skills/`,
+(`$SUZENT_USER_SKILLS_DIR/<name>/`, the memory vault's `sovereign-brain/skills/`,
 falling back to `~/.suzent/skills/<name>/`) from one of:
 
 - a **Git repo** URL (ends in `.git` or is a recognizable repo URL),

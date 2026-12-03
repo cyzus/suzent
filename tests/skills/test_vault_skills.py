@@ -25,7 +25,7 @@ def default_sources(tmp_path: Path, monkeypatch) -> dict[str, Path]:
     dirs = {
         "official": tmp_path / "official",
         "local": tmp_path / "local",
-        "vault": tmp_path / "vault" / "skills",
+        "vault": tmp_path / "vault" / "sovereign-brain" / "skills",
         "config": tmp_path / "config",
     }
     for path in dirs.values():
@@ -150,7 +150,7 @@ def test_instance_follows_the_vault(
     first = SkillManager.get_instance()
     assert SkillManager.get_instance() is first
 
-    moved = default_sources["vault"].parent.parent / "other" / "skills"
+    moved = default_sources["config"].parent / "other" / "sovereign-brain" / "skills"
     moved.mkdir(parents=True)
     monkeypatch.setattr(manager_module, "vault_skills_dir", lambda: moved)
 

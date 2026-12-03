@@ -1,8 +1,8 @@
 """Skills shared through the memory vault.
 
-User skills live in the vault's `skills/` folder, so every computer that
-shares the vault (a Git remote or a synced folder) gets them, and the user
-can see and edit them beside their notes. Memory leaves skill folders alone:
+User skills live in the vault's `sovereign-brain/skills/` folder, beside the
+agent's core files and settings, so every computer that shares the vault (a
+Git remote or a synced folder) gets them, and the user can see and edit them. Memory leaves skill folders alone:
 see `is_skill_path`.
 `~/.suzent/skills/` stays as an inbox: a skill dropped there moves into the
 vault on the next load, unless the vault already has a different one by that
@@ -20,7 +20,7 @@ from suzent.logger import get_logger
 
 logger = get_logger(__name__)
 
-VAULT_SKILLS_REL = Path("skills")
+VAULT_SKILLS_REL = Path("sovereign-brain") / "skills"
 # Folders under ~/.suzent/skills that are not skills.
 _RESERVED = {"external", "user"}
 
@@ -38,13 +38,15 @@ def vault_skills_dir() -> Path | None:
 
 
 def is_skill_path(vault: Path, rel: Path) -> bool:
-    """Whether a vault-relative path is inside a skill folder (`skills/<name>/`
-    with a SKILL.md). Other notes under `skills/` are ordinary pages."""
+    """Whether a vault-relative path is inside a skill folder
+    (`sovereign-brain/skills/<name>/` with a SKILL.md). Other notes there are
+    ordinary pages."""
+    depth = len(VAULT_SKILLS_REL.parts)
     parts = rel.parts
     return (
-        len(parts) >= 3
-        and parts[0] == VAULT_SKILLS_REL.name
-        and (vault / parts[0] / parts[1] / "SKILL.md").is_file()
+        len(parts) > depth + 1
+        and Path(*parts[:depth]) == VAULT_SKILLS_REL
+        and (vault / VAULT_SKILLS_REL / parts[depth] / "SKILL.md").is_file()
     )
 
 

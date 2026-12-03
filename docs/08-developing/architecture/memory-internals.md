@@ -172,12 +172,13 @@ its own `.git`, and rolls the remote back if the first sync fails.
 
 ### Skills in the vault
 
-User skills live in the vault's `skills/` (`skills/vault.py`), so they travel
-with the vault by either sync mode and the user sees them beside their notes.
-`is_skill_path` marks `skills/<name>/` folders that hold a `SKILL.md`:
+User skills live in the vault's `sovereign-brain/skills/` (`skills/vault.py`),
+so they travel with the vault by either sync mode and the user can see them.
+`is_skill_path` marks `sovereign-brain/skills/<name>/` folders that hold a
+`SKILL.md`:
 `list_notebook_pages` leaves them out, so indexing, search, cleanup and the
 dream skip them, and the dream prompt says never to edit them. Other notes
-under `skills/` stay pages. `SkillManager` loads that folder as the
+there stay pages. `SkillManager` loads that folder as the
 `user` source (skill ids unchanged, so `skills.json` choices still apply) and
 first moves each skill folder from `~/.suzent/skills/` into it. A name the vault
 already has with different content stays local, loaded as `user:local` after the

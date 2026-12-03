@@ -107,12 +107,12 @@ himalaya", and the agent doesn't see it.
 
 ## Your skills sync with your memory
 
-Your own skills live in your memory vault, in its `skills/` folder, where you
-can open and edit them like any other file. Wherever the vault goes, they go:
-syncing the vault through a Git repository or a synced folder brings the same
-skills to every computer. Memory treats each skill folder (one with a
-`SKILL.md`) as a skill, not a note: it isn't searched as memory and the agent
-doesn't tidy it up. Other notes you keep in `skills/` stay ordinary notes.
+Your own skills live in your memory vault, in its `sovereign-brain/skills/`
+folder, where you can open and edit them like any other file. Wherever the
+vault goes, they go: syncing the vault through a Git repository or a synced
+folder brings the same skills to every computer. Memory treats each skill
+folder (one with a `SKILL.md`) as a skill, not a note: it isn't searched as
+memory and the agent doesn't tidy it up.
 
 If the vault already has a different skill with the same name, the one in
 `~/.suzent/skills/` stays there and is used on this computer only.
@@ -120,7 +120,7 @@ If the vault already has a different skill with the same name, the one in
 ## Where Suzent finds skills
 
 - **Bundled** skills that ship with Suzent.
-- **User** skills in your memory vault's `skills/` folder, plus any
+- **User** skills in your memory vault's `sovereign-brain/skills/` folder, plus any
   kept on this computer in `~/.suzent/skills/`.
 - **Repository** skills in the project you are working in: a `skills/` folder,
   or `.claude/skills/`, `.agents/skills/`, `.codex/skills/`, or `.grok/skills/`.
