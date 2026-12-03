@@ -64,7 +64,7 @@ def shareable_key_names() -> list[str]:
     return sorted(names)
 
 
-def _raw(public: X25519PublicKey) -> bytes:
+def raw_x25519(public: X25519PublicKey) -> bytes:
     return public.public_bytes(Encoding.Raw, PublicFormat.Raw)
 
 
@@ -77,15 +77,19 @@ def _reply_message(theirs: bytes, ours: bytes, nonce: bytes, ct: bytes) -> bytes
     return keys.framed(REPLY_DOMAIN, theirs + ours + digest)
 
 
-def _cipher(
-    private: X25519PrivateKey, peer: bytes, requester_eph: bytes, sender_eph: bytes
+def exchange_cipher(
+    private: X25519PrivateKey,
+    peer: bytes,
+    requester_eph: bytes,
+    sender_eph: bytes,
+    info: bytes = KDF_INFO,
 ) -> ChaCha20Poly1305:
     shared = private.exchange(X25519PublicKey.from_public_bytes(peer))
     key = HKDF(
         algorithm=hashes.SHA256(),
         length=32,
         salt=None,
-        info=KDF_INFO + requester_eph + sender_eph,
+        info=info + requester_eph + sender_eph,
     ).derive(shared)
     return ChaCha20Poly1305(key)
 
@@ -102,7 +106,7 @@ def build_request(
     store: IdentityStore, secrets: SecretManager
 ) -> tuple[dict, X25519PrivateKey]:
     ephemeral = X25519PrivateKey.generate()
-    raw = _raw(ephemeral.public_key())
+    raw = raw_x25519(ephemeral.public_key())
     have = [name for name in shareable_key_names() if secrets.get(name)]
     request = {
         "device_key": store.device.public_hex,
@@ -138,10 +142,10 @@ def answer(
         if name not in have and (value := secrets.get_backend_only(name))
     }
     ephemeral = X25519PrivateKey.generate()
-    ours = _raw(ephemeral.public_key())
+    ours = raw_x25519(ephemeral.public_key())
     nonce = os.urandom(12)
     aad = bytes.fromhex(device_key) + bytes.fromhex(store.device.public_hex)
-    ct = _cipher(ephemeral, theirs, theirs, ours).encrypt(
+    ct = exchange_cipher(ephemeral, theirs, theirs, ours).encrypt(
         nonce, json.dumps(values).encode(), aad
     )
     if values:
@@ -173,14 +177,14 @@ def open_reply(
         raise KeyShareError("Malformed reply") from exc
     if sender != peer or len(ours) != 32 or len(nonce) != 12:
         raise KeyShareError("Malformed reply")
-    mine = _raw(ephemeral.public_key())
+    mine = raw_x25519(ephemeral.public_key())
     if not keys.verify(
         peer, _reply_message(mine, ours, nonce, ct), str(reply.get("sig", ""))
     ):
         raise KeyShareError("Bad signature")
     aad = bytes.fromhex(store.device.public_hex) + bytes.fromhex(peer)
     try:
-        plain = _cipher(ephemeral, ours, mine, ours).decrypt(nonce, ct, aad)
+        plain = exchange_cipher(ephemeral, ours, mine, ours).decrypt(nonce, ct, aad)
     except InvalidTag as exc:
         raise KeyShareError("Could not decrypt") from exc
     values = json.loads(plain)

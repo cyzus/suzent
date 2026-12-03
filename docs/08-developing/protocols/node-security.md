@@ -35,16 +35,17 @@ Auth boundary (`auth_boundary.py`):
 - Loopback (`127.0.0.1`/`::1`/in-process) → full trust, no token.
 - Remote → must present a valid token; **scope** decides which routes:
   - `node` — WS handshake only, no HTTP routes
+  - `read` — `/nodes` (read-only capability list), `/channels/suzent/whoami`
+  - `chat` — the `agent` routes except `/nodes/peer-invoke`
   - `agent` — `/chat`, `/chat/stop`, `/nodes` (read-only capability list),
-    `/nodes/peer-offer`, `/nodes/peer-invoke`, `/channels/suzent/inbound`,
-    `/channels/suzent/whoami`
+    `/nodes/peer-invoke`, `/channels/suzent/inbound`, `/channels/suzent/whoami`
   - `full` — entire API ("use as host")
 - A `paused` grant resolves to no scope (treated as invalid → denied) without
   destroying the token.
 - Client IP is read **only** for the loopback decision; tokens are **not**
-  IP-bound. Bootstrap endpoints (`/nodes/grant-request`, `/nodes/grant-status`,
-  `/channels/suzent/grant-changed`) and the `/ws/node` handshake are exempt
-  (they self-authenticate / issue no secret).
+  IP-bound. `/identity/access` (answers only a computer in the roster, sealed to
+  its signed request), `/channels/suzent/grant-changed` and the `/ws/node`
+  handshake are exempt (they self-authenticate / issue no secret).
 
 Pairing is **approve-only**: the legacy `open` (no auth) and `token` (shared
 secret) connect modes were removed — every new device must be operator-approved,
