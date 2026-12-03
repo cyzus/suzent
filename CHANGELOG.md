@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - You can take a computer out of your identity from the identity page, and join again later.
 - Add a computer on the same network by picking its name from a list, then checking the same number on both screens.
 - You can use an identity you already have, from another Suzent or from enoxian, by entering its 24-word recovery phrase.
+- Your devices keep their shared device list in sync through your relay when they are not on the same network.
 - Your devices now keep their shared device list in sync on the same network, merge changes made on two devices at once, and tell a removed device that it was removed.
 - You can create one identity for all your devices with `suzent identity create`, backed up by a 24-word recovery phrase.
 - New Settings → Identity page: create one identity for all your devices, back up its recovery phrase, see your generated star-chart avatar, and manage what each device may do.
