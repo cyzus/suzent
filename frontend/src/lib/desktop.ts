@@ -242,3 +242,20 @@ export async function dismissMigrationNotice(): Promise<void> {
   if (!bridge || typeof bridge.dismissMigrationNotice !== 'function') return;
   await bridge.dismissMigrationNotice();
 }
+
+export type UserVerification = 'verified' | 'denied' | 'unavailable';
+
+/**
+ * Asks the OS to confirm the person at the computer (Touch ID, Windows Hello).
+ * 'unavailable' means the system has no such prompt; callers fall back to an
+ * in-app confirmation.
+ */
+export async function verifyUser(reason: string): Promise<UserVerification> {
+  if (!electron()) return 'unavailable';
+  try {
+    const result = await invoke<string>('verify_user', { reason });
+    return result === 'verified' || result === 'denied' ? result : 'unavailable';
+  } catch {
+    return 'unavailable';
+  }
+}

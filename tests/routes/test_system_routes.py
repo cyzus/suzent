@@ -14,6 +14,7 @@ def test_system_version_reports_running_backend_package(monkeypatch, tmp_path) -
     monkeypatch.setattr(system_routes, "get_runtime_kind", lambda: "source")
     monkeypatch.setattr(system_routes, "get_backend_source_root", lambda: tmp_path)
     monkeypatch.setattr(system_routes, "_installation_id", lambda: "a" * 32)
+    monkeypatch.setattr(system_routes, "_device_key", lambda: "08011220" + "b" * 64)
     monkeypatch.setattr(
         "suzent.config.get_data_dir", lambda: tmp_path / "data", raising=False
     )
@@ -34,6 +35,7 @@ def test_system_version_reports_running_backend_package(monkeypatch, tmp_path) -
         "build_source": "ci",
         "runtime": "source",
         "installation_id": "a" * 32,
+        "device_key": "08011220" + "b" * 64,
         "data_dir": str(tmp_path / "data"),
         "source_root": str(tmp_path),
     }

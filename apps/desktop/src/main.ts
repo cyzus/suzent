@@ -52,6 +52,7 @@ import {
 } from './storeStartup';
 import { SuzentTray } from './tray';
 import { DesktopUpdater } from './updater';
+import { verifyUser } from './userVerification';
 
 const APP_ID = 'com.suzent.app';
 const SCHEME = 'suzent';
@@ -224,8 +225,7 @@ async function stopBackend(): Promise<void> {
 }
 
 type NotificationTarget =
-  | { chatId: string }
-  | { view: 'mailbox'; mailboxItemId?: number; filter?: 'notifications' };
+  { chatId: string } | { view: 'mailbox'; mailboxItemId?: number; filter?: 'notifications' };
 
 function notificationTarget(value: unknown): NotificationTarget | null {
   if (!value || typeof value !== 'object') return null;
@@ -418,6 +418,7 @@ type Handler = (args: Record<string, unknown>, event: IpcMainInvokeEvent) => unk
 const commands: Record<string, Handler> = {
   // 0 until the backend passed its health check; the page keeps polling.
   get_backend_port: () => backend?.port ?? 0,
+  verify_user: (args) => verifyUser(String(args.reason ?? '')),
   get_backend_startup_error: () => startupError,
   retry_backend_start: () => {
     startupError = null;
