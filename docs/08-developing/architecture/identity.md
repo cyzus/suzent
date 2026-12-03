@@ -265,7 +265,9 @@ and join the roster on the way (`suzent.mobile.identity`):
   `collect` links the key with that preset, `can_link: false` and `platform`
   (`ios` or `android`; computers leave it out, and the signing message drops
   it when empty so older rosters still verify), binds the phone's grant to the
-  key, and returns `identity: {user_key, device_key, chain, roster}`.
+  key (kept in `mobile_clients.keys.json`, so older builds can still read
+  `mobile_clients.json` after a downgrade), and returns
+  `identity: {user_key, device_key, chain, roster}`.
 - The grant then follows the roster (`follow_roster`, a roster change
   listener): a new preset becomes the grant's permissions, a revoked key loses
   its grant, and a key no longer listed (this computer left the identity) is

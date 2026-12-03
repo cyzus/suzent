@@ -73,12 +73,37 @@ class PairingStore:
         self._pending: dict[str, dict] = {}
         self._grants: dict[str, ClientGrant] = {}
         if path.exists():
+            # Roster keys live beside the grants, where builds without them
+            # never look, so a downgrade still reads the grants.
+            bound = (
+                json.loads(self._keys_path.read_text(encoding="utf-8"))
+                if self._keys_path.exists()
+                else {}
+            )
             self._grants = {
-                digest: ClientGrant.model_validate(record)
+                digest: ClientGrant.model_validate(
+                    {**record, "device_key": bound.get(digest)}
+                )
                 for digest, record in json.loads(
                     path.read_text(encoding="utf-8")
                 ).items()
             }
+
+    @property
+    def _keys_path(self) -> Path:
+        return self.path.with_name(f"{self.path.stem}.keys.json")
+
+    def _write(self, path: Path, data: dict) -> None:
+        temporary = path.with_name(f".{path.name}.{secrets.token_hex(8)}")
+        try:
+            fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "w") as output:
+                json.dump(data, output)
+                output.flush()
+                os.fsync(output.fileno())
+            os.replace(temporary, path)
+        finally:
+            temporary.unlink(missing_ok=True)
 
     def _save(self, grants: dict[str, ClientGrant]) -> None:
         grants = {
@@ -87,30 +112,21 @@ class PairingStore:
             if grant.provisional_until is None or grant.provisional_until > time.time()
         }
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        temporary = self.path.with_name(f".{self.path.name}.{secrets.token_hex(8)}")
-        try:
-            fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-            with os.fdopen(fd, "w") as output:
-                # Omitted when unset so older builds, which reject unknown fields,
-                # can still read the file after a downgrade.
-                json.dump(
-                    {
-                        key: grant.model_dump(
-                            exclude={
-                                name
-                                for name in ("custom_name", "device_key")
-                                if getattr(grant, name) is None
-                            }
-                        )
-                        for key, grant in grants.items()
-                    },
-                    output,
+        self._write(
+            self._keys_path,
+            {key: g.device_key for key, g in grants.items() if g.device_key},
+        )
+        # Fields older builds reject are left out of the grants file.
+        self._write(
+            self.path,
+            {
+                key: grant.model_dump(
+                    exclude={"device_key"}
+                    | ({"custom_name"} if grant.custom_name is None else set())
                 )
-                output.flush()
-                os.fsync(output.fileno())
-            os.replace(temporary, self.path)
-        finally:
-            temporary.unlink(missing_ok=True)
+                for key, grant in grants.items()
+            },
+        )
         self._grants = grants
 
     def _prune(self) -> None:

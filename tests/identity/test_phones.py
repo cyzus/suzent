@@ -263,3 +263,12 @@ def test_a_declined_phone_stops_asking(setup) -> None:
     assert status == {"status": "declined"}
     again = client.post("/mobile/client/identity/join", headers=_auth(token), json=body)
     assert again.status_code == 400
+
+
+def test_roster_keys_stay_out_of_the_grants_file(setup, tmp_path) -> None:
+    _, phones, client = setup
+    phone = Phone()
+    token = _pair(client, phones, phone, PRESET_PERMISSIONS["full"])["token"]
+    # Builds without roster keys reject unknown fields in this file.
+    assert phone.key not in (tmp_path / "clients.json").read_text()
+    assert PairingStore(tmp_path / "clients.json").verify(token).device_key == phone.key
