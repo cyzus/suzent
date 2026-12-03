@@ -218,9 +218,13 @@ code (`suzent.identity.nearby`). Opening "Join from another device" starts a
 `_suzent-join._tcp` over mDNS with TXT `v=1`, `name`, `code` (16 hex digits)
 and `commit` = SHA-256 of `"suzent-nearby-v1/commit"` followed by its X25519
 public key. It then looks for the mailbox as usual and waits up to ten
-minutes. Add device lists these announcements (`GET /identity/link/nearby`,
-which keeps them server-side by id) and `POST /identity/link/add` with
-`{nearby: id}` runs the usual pairing with that code.
+minutes. Add device lists these announcements (`GET /identity/link/nearby`)
+and starts a key exchange with each one right away (`LinkManager.seen_nearby`,
+at most eight), so the list shows every computer's confirmation number before
+the user picks. `POST /identity/link/add` with `{nearby: id, preset}` is the
+approval: the user picks the entry whose number matches the new computer's
+screen and verifies with Touch ID or Windows Hello, and the source signs it in
+with no further step.
 
 The code is public here, so two things replace its secrecy:
 
@@ -230,9 +234,11 @@ The code is public here, so two things replace its secrecy:
   man in the middle cannot try keys until both numbers match; it gets one
   chance in a million.
 - Anyone on the network could pick a computer that is waiting, so the joining
-  computer also asks the user to confirm the number before it adopts the
-  roster. With the four words only the source asks, since only someone who
-  saw the code can start a pairing.
+  computer also asks the user to confirm the number, and verify with Touch ID
+  or Windows Hello, before it adopts the roster: once it joins, the other
+  devices can control it. It shows the name of the computer that reached it
+  (from discovery, so only the number proves it). With the four words only the
+  source asks, since only someone who saw the code can start a pairing.
 
 mDNS stays on one link, so computers that only share a Tailscale network, or
 reach each other through the relay, use the four words.
@@ -243,8 +249,8 @@ desktop app drives them through local-only routes:
 
 | Route | Side | Purpose |
 |---|---|---|
-| `POST/GET /identity/link/add` | source | Start (optionally `{nearby: id}`), or read the code, number and status |
-| `GET /identity/link/nearby` | source | Computers on the LAN waiting to join |
+| `POST/GET /identity/link/add` | source | Start, or add the nearby computer picked (`{nearby: id, preset}`), or read the code, number and status |
+| `GET /identity/link/nearby` | source | Computers on the LAN waiting to join, with their numbers |
 | `POST /identity/link/add/decide` | source | `{approve, name, preset}` |
 | `POST/GET /identity/link/join` | target | Start with `{words, device_name, address?}` (no words: wait nearby), or read status |
 | `POST /identity/link/join/confirm` | target | `{accepted: false}` cancels when the numbers differ |
