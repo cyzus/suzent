@@ -90,15 +90,22 @@ def test_the_watermark_moves_from_log_md_to_local_state(store):
     assert store.read_watermark() == "2026-11-29"
 
 
-@pytest.mark.asyncio
-async def test_advancing_the_watermark_keeps_the_retry_counters(store):
+def test_advancing_the_watermark_keeps_the_retry_counters(store):
     store.write_dream_failures({"2026-11-01": 2})
 
-    await store.write_watermark_entry("2026-12-01", "2026-11-30")
+    store.write_watermark("2026-11-30")
 
     assert store.read_watermark() == "2026-11-30"
     assert store.read_dream_failures() == {"2026-11-01": 2}
-    assert "watermark=2026-11-30" in store.read_notebook_log()
+
+
+def test_a_leftover_op_log_is_kept_in_log_md_and_removed(store):
+    (store.device_dir / "dream_ops.md").write_text("- create 2_Wiki/Rust.md\n")
+
+    migrate_to_vault_layout(store)
+
+    assert not (store.device_dir / "dream_ops.md").exists()
+    assert "- create 2_Wiki/Rust.md" in store.read_notebook_log()
 
 
 def test_running_twice_changes_nothing(store):

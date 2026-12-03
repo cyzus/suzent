@@ -23,8 +23,8 @@ If no notebook is configured, report that and skip notebook changes.
 
 - `schema.md`: user-owned conventions; never rewrite unless explicitly requested.
 - `index.md`: agent-maintained catalog; update according to the schema.
-- `log.md`: append-only operation history; never prepend, reorder, or edit an existing
-  entry unless the schema explicitly defines a different log policy.
+- No operation log is needed: Suzent commits every change to the vault's history
+  itself. An older vault may still have a `log.md`; leave its entries as they are.
 
 Use the schema's link style. Prefer full vault-relative paths when links could be ambiguous.
 
@@ -62,4 +62,3 @@ When filing is authorized:
    link the existing page instead of creating a second one.
 2. Follow `schema.md` for the destination and page structure.
 3. Update `index.md` only when required by the schema.
-4. Append a `query-filed` entry to `log.md` when the log convention requires it.

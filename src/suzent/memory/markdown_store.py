@@ -104,7 +104,7 @@ class MarkdownMemoryStore:
             f"runtime: {self.local_state_dir})"
         )
 
-    # --- Notebook vault: pages, log.md, watermark ---
+    # --- Notebook vault: pages, watermark, lint date ---
 
     _NAV_FILES = {"schema.md", "index.md", "log.md", "SCHEMA.md", "INDEX.md", "LOG.md"}
     # What the agent carries on every turn, in one visible folder of the vault so the
@@ -147,11 +147,6 @@ class MarkdownMemoryStore:
         p = self.notebook_log_path
         return _read_text(p) if p.exists() else ""
 
-    async def append_notebook_log(self, entry: str) -> None:
-        async with self._write_lock:
-            with open(self.notebook_log_path, "a", encoding="utf-8") as f:
-                f.write(entry.rstrip() + "\n")
-
     def read_watermark(self) -> Optional[str]:
         """The last daily-log date this computer has folded into the vault, or None.
 
@@ -166,33 +161,40 @@ class MarkdownMemoryStore:
         matches = re.findall(r"watermark=(\d{4}-\d{2}-\d{2})", self.read_notebook_log())
         return matches[-1] if matches else None
 
-    async def write_watermark_entry(self, run_date: str, watermark: str) -> None:
-        """Advance this computer's watermark and record the run in log.md."""
+    def write_watermark(self, watermark: str) -> None:
+        """Advance this computer's watermark; the run itself is in the vault history."""
         self._update_dream_state(
             watermark=watermark,
             tidied_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
         )
-        await self.append_notebook_log(
-            f"\n## [{run_date}] ingest | daily logs  watermark={watermark}"
-        )
+
+    @property
+    def lint_state_path(self) -> Path:
+        return self.notebook_state_dir / "lint.json"
 
     def read_last_lint_date(self) -> Optional[str]:
-        """Date of the most recent `## [YYYY-MM-DD] lint` entry in log.md, or None.
+        """When any computer sharing this vault last linted it, as YYYY-MM-DD.
 
-        The lint phase has no watermark (it audits the whole vault); its cadence gate
-        keys off how long ago the last lint ran, recorded by these log entries.
+        Lint audits the whole vault, so one pass a week is enough for all of
+        them: the date is kept in the shared vault, not per computer. Vaults
+        linted before the history existed have it only in log.md.
         """
+        try:
+            value = json.loads(_read_text(self.lint_state_path)).get("last")
+            if isinstance(value, str) and value:
+                return value
+        except (OSError, ValueError, AttributeError):
+            pass
         matches = re.findall(
             r"##\s*\[(\d{4}-\d{2}-\d{2})\]\s*lint\b", self.read_notebook_log()
         )
         return matches[-1] if matches else None
 
-    async def write_lint_entry(self, run_date: str, summary: str = "") -> None:
-        """Append the runner-owned lint event (mirrors write_watermark_entry)."""
-        line = f"\n## [{run_date}] lint"
-        if summary:
-            line += f"\n{summary.strip()}"
-        await self.append_notebook_log(line)
+    def write_last_lint_date(self, run_date: str) -> None:
+        atomic_write_text(
+            self.lint_state_path,
+            json.dumps({"last": run_date, "device": self.device_dir.name}),
+        )
 
     # --- Recall log (usage signal for the MEMORY.md map lint) ---
 
@@ -357,29 +359,6 @@ class MarkdownMemoryStore:
             for ln in _read_text(p).splitlines()
             if ln.strip().startswith("- ") and ln.strip()[2:].strip()
         ]
-
-    # --- Dream op log (agent hand-off to log.md) ---
-
-    @property
-    def dream_ops_path(self) -> Path:
-        return self.device_dir / "dream_ops.md"
-
-    async def flush_dream_ops(self) -> int:
-        """Move the operations the dream recorded into log.md; returns how many.
-
-        The agent may not write log.md (the runner owns the watermark there), so it
-        records each create, update, retire and skip in this file and the runner
-        appends them under the run's entry.
-        """
-        p = self.dream_ops_path
-        if not p.exists():
-            return 0
-        body = _read_text(p).strip()
-        if not body:
-            return 0
-        await self.append_notebook_log(body)
-        p.write_text("", encoding="utf-8")
-        return sum(1 for ln in body.splitlines() if ln.lstrip().startswith("- "))
 
     # --- Capture drops (what a gate turned away, for review) ---
 

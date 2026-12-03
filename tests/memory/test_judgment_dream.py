@@ -1,6 +1,6 @@
 """The dream judges typed candidates: it routes by tag, sees what the user rejected and
-what is still open, records its operations for log.md, and only wakes when there is
-something to judge."""
+what is still open, commits its own work to the vault history, and only wakes when
+there is something to judge."""
 
 import pytest
 
@@ -75,14 +75,29 @@ def test_the_brief_carries_rejected_claims_open_questions_and_findings():
     assert "Do not ask them again" in text
 
 
-def test_the_agent_records_operations_outside_log_md():
-    system = memory_context.build_dream_system_prompt(ROOTS)
-
-    assert ROOTS.dream_ops_path.endswith("/dream_ops.md")
-    assert ROOTS.dream_ops_path.startswith(ROOTS.device_root)
-    assert f"Record every operation in {ROOTS.dream_ops_path}" in system
-    assert "`- skip <candidate>: <reason>`" in system
+def test_the_agent_commits_its_own_work_to_the_vault_history():
+    for git_shell, tool in ((False, "vault_history"), (True, "git commit")):
+        system = memory_context.build_dream_system_prompt(ROOTS, git_shell=git_shell)
+        lint = memory_context.build_lint_system_prompt(ROOTS, git_shell=git_shell)
+        for prompt in (system, lint):
+            assert tool in prompt
+            assert "Commit each piece of work as you finish it" in prompt
+            assert "`Skip N candidates`" in prompt
+            assert "log.md" not in prompt
+            assert "dream_ops" not in prompt
+    assert "Never rewrite history" in system
     assert 'Never append\n  "(previously ...)"' in system
+
+
+@pytest.mark.parametrize(
+    ("git_shell", "added"),
+    [(True, "RunCommandTool"), (False, "VaultHistoryTool")],
+)
+def test_the_dream_gets_git_in_a_shell_or_the_history_tool(git_shell, added):
+    tools = DreamRunner._dream_tools(git_shell)
+
+    assert added in tools
+    assert ("VaultHistoryTool" in tools) is not git_shell
 
 
 def test_the_lint_brief_carries_findings():
@@ -149,14 +164,9 @@ def test_the_frontmatter_count_ranks_like_the_inline_marker():
 class _Store:
     def __init__(self, facts: int):
         self.facts = facts
-        self.flushed = 0
 
     def read_watermark(self):
         return "2026-10-13"
-
-    async def flush_dream_ops(self):
-        self.flushed += 1
-        return 3
 
 
 class _Mgr:
@@ -221,11 +231,3 @@ async def test_the_dream_runs_on_volume_or_once_a_day(
 
     assert calls["dream"] == int(runs)
     assert calls["advanced"] == []
-
-
-async def test_the_op_log_is_moved_to_log_md():
-    mgr = _Mgr(facts=0)
-
-    await DreamRunner._flush_dream_ops(mgr)
-
-    assert mgr.markdown_store.flushed == 1
