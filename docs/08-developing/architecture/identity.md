@@ -139,6 +139,70 @@ it. Before removing a device the desktop app asks the OS
 to confirm the user (`verify_user`: Touch ID on macOS, Windows Hello on
 Windows) and falls back to an in-app confirmation where neither is available.
 
+## Adding a device
+
+A device joins the identity by pairing with one that is already in it and may
+link (`can_link`, which only Full control devices get). The protocol is
+enoxian's `enox link` version 1, ported byte for byte in
+`suzent.identity.pairing`; `tests/identity/fixtures/enoxian_pairing_vectors.json`
+was produced by enoxian's `pairing.rs` and `test_pairing.py` checks the code
+words, mailbox id, session id, confirmation number and transcript hash against
+it.
+
+1. The existing device (source) draws a code of four words from the EFF short
+   wordlist (1296 words, vendored as `eff_short_wordlist.txt`), so about 41
+   bits. HKDF-SHA256 over the code's 8-byte big-endian value gives the mailbox
+   id, the session id and the offer key. The source puts its X25519 ephemeral
+   key in the mailbox's `hello` slot.
+2. The new device (target) finds `hello` on the addresses it was given or on
+   the ones `discover_all` finds on the LAN and Tailscale, then puts an `offer`
+   sealed with the offer key: its ephemeral key, its device key and a label.
+   Suzent adds `device_proof`, an HMAC of the device key under a key derived
+   from the X25519 secret (info `suzent-pair-v1/device-proof`). The offer key
+   comes from the code alone, so without this anyone who learned the code could
+   reseal the offer with their own device key while keeping the ephemeral key,
+   and both screens would still show the same number. The source refuses an
+   offer without a valid proof, so a Suzent can add enoxian devices only once
+   enoxian sends it too; enoxian ignores the field when a Suzent joins it.
+3. Both derive the confirmation number (`ddd-ddd`) and a reply key from the
+   X25519 secret, salted with the code. The user compares the numbers. An
+   attacker who raced to the mailbox holds a different secret and so shows a
+   different number.
+4. On the source the user picks the name and preset and confirms with
+   `verify_user`. The source signs the key into the roster (`store.link`) and
+   puts a sealed `reply` holding the transcript hash, the user key, the chain
+   and the signed roster (`roster`, a field enoxian ignores).
+5. The target checks the transcript hash, that the roster's user key matches,
+   that it is a member, and its chain, then adopts the roster (`store.accept`).
+
+Nothing secret is sent: no phrase and no private key. All sealing is
+ChaCha20-Poly1305 with the mailbox id as associated data.
+
+The mailbox (`suzent.identity.mailbox`) lives in the source's server at
+`/pair/{mailbox_id}/{hello|offer|reply}`. It needs no token, since a new device
+has none; the auth boundary exempts the prefix. Each slot is written once,
+a mailbox lasts 120 seconds, a slot holds at most 64 KiB, the server keeps at
+most 1024 mailboxes, and a source address (an IPv6 /64) gets 60 requests per
+10 seconds. The source must accept LAN connections (Settings → Mesh) for
+another computer to reach it; the add-device panel says so when it does not.
+
+`suzent.identity.link` runs each side as a background task the UI polls
+(`AddDevice`, `JoinIdentity`, one of each at a time in `LinkManager`). The
+desktop app drives them through local-only routes:
+
+| Route | Side | Purpose |
+|---|---|---|
+| `POST/GET /identity/link/add` | source | Start, or read the code, number and status |
+| `POST /identity/link/add/decide` | source | `{approve, name, preset}` |
+| `POST/GET /identity/link/join` | target | Start with `{words, device_name, address?}`, or read status |
+| `POST /identity/link/join/confirm` | target | `{accepted}` once the numbers are compared |
+| `POST /identity/link/join/cancel` | target | Stop looking |
+
+In the UI the source is Settings → Devices → Add device (`AddDeviceFlow.tsx`);
+the target is the identity page's "Join from another device"
+(`JoinIdentityFlow.tsx`). Raising a device to Full control also asks
+`verify_user`.
+
 ## Relay key binding
 
 The relay's end-to-end encryption uses a P-256 key (`relay_identity.pem`),

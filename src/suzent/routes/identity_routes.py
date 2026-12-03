@@ -9,11 +9,15 @@ from __future__ import annotations
 
 import asyncio
 import traceback
+from urllib.parse import urlsplit
 
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
+from suzent.config import CONFIG
 from suzent.identity import keys
+from suzent.identity.link import get_link_manager
+from suzent.identity.pairing import PairingError
 from suzent.identity.roster import RosterBody, RosterError
 from suzent.identity.store import get_identity_store
 from suzent.logger import get_logger
@@ -33,7 +37,15 @@ def _local_only(request: Request) -> JSONResponse | None:
     )
 
 
+def _added_by(body: RosterBody, chain: list) -> str | None:
+    """The device that signed this one in, or None when the user key did."""
+    signer = keys.decode_public_key_hex(chain[-1].signer_pubkey_hex)
+    return None if signer == body.user_key else signer
+
+
 def _identity_json(body: RosterBody, this_device: str) -> dict:
+    by_phrase = [d for d in body.devices if _added_by(body, d.chain) is None]
+    first = min(by_phrase, key=lambda d: d.added_at).device_key if by_phrase else None
     return {
         "user_key": body.user_key,
         "fingerprint": keys.fingerprint(body.user_key),
@@ -48,6 +60,8 @@ def _identity_json(body: RosterBody, this_device: str) -> dict:
                 "can_link": d.can_link,
                 "added_at": d.added_at,
                 "hops": len(d.chain),
+                "added_by": _added_by(body, d.chain),
+                "first": d.device_key == first,
                 "this_device": d.device_key == this_device,
             }
             for d in body.devices
@@ -131,3 +145,134 @@ async def identity_revoke_device(request: Request) -> JSONResponse:
         return _state()
 
     return await _run(request, action)
+
+
+def _link_state(run) -> dict | None:
+    return run.state() if run else None
+
+
+def _address_base(address: str) -> str:
+    address = address.strip().rstrip("/")
+    if "://" not in address:
+        address = f"http://{address}"
+    parts = urlsplit(address)
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        raise PairingError("Not an address, like 192.168.1.20:25314")
+    return f"{parts.scheme}://{parts.netloc}/pair"
+
+
+async def identity_add_device(request: Request) -> JSONResponse:
+    if denied := _local_only(request):
+        return denied
+    try:
+        run = get_link_manager().start_add()
+    except (PairingError, RosterError) as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    return JSONResponse(_add_state(request, run))
+
+
+def _add_state(request: Request, run) -> dict:
+    from suzent.routes.node_routes import _pairing_addresses, _server_port
+
+    state = _link_state(run) or {"status": None}
+    port = _server_port(request)
+    bind_host = str(getattr(request.app.state, "server_host", ""))
+    state["reachable"] = bool(getattr(CONFIG, "node_lan_bind", False)) and (
+        bind_host in {"0.0.0.0", "::"}
+    )
+    state["addresses"] = [
+        f"{a['host']}:{port}" for a in _pairing_addresses(port) if a.get("host")
+    ]
+    return state
+
+
+async def identity_add_device_state(request: Request) -> JSONResponse:
+    if denied := _local_only(request):
+        return denied
+    return JSONResponse(_add_state(request, get_link_manager().adding))
+
+
+async def identity_add_device_decide(request: Request) -> JSONResponse:
+    if denied := _local_only(request):
+        return denied
+    data = await request.json()
+    run = get_link_manager().adding
+    if run is None:
+        return JSONResponse({"error": "Nothing to approve"}, status_code=400)
+    try:
+        if data.get("approve"):
+            preset = data.get("preset", "full")
+            if preset not in ("full", "chat", "read"):
+                raise PairingError("Unknown preset")
+            run.approve(str(data.get("name") or ""), preset)
+        else:
+            run.reject()
+            run.cancel()
+    except PairingError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    return JSONResponse(_add_state(request, run))
+
+
+async def identity_join(request: Request) -> JSONResponse:
+    if denied := _local_only(request):
+        return denied
+    data = await request.json()
+    address = str(data.get("address") or "").strip()
+    self_port = request.url.port or 0
+
+    async def bases() -> list[str]:
+        if address:
+            return [_address_base(address)]
+        from suzent.nodes.discovery import discover_all
+
+        found = await discover_all(self_port, probe=False)
+        return [
+            f"http://{peer['host']}:{peer['port']}/pair"
+            for peer in [*found["lan"], *found["tailscale"]]
+            if peer.get("host") and peer.get("port")
+        ]
+
+    try:
+        if address:
+            _address_base(address)
+        run = get_link_manager().start_join(
+            str(data.get("words", "")),
+            bases,
+            str(data.get("device_name") or "") or None,
+        )
+    except (PairingError, RosterError) as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    return JSONResponse(_link_state(run))
+
+
+async def identity_join_state(request: Request) -> JSONResponse:
+    if denied := _local_only(request):
+        return denied
+    run = get_link_manager().joining
+    state = _link_state(run) or {"status": None}
+    if run and run.status == "done":
+        state.update(_state())
+    return JSONResponse(state)
+
+
+async def identity_join_confirm(request: Request) -> JSONResponse:
+    if denied := _local_only(request):
+        return denied
+    data = await request.json()
+    run = get_link_manager().joining
+    if run is None:
+        return JSONResponse({"error": "Nothing to confirm"}, status_code=400)
+    try:
+        run.confirm(bool(data.get("accepted")))
+    except PairingError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    return JSONResponse(_link_state(run))
+
+
+async def identity_join_cancel(request: Request) -> JSONResponse:
+    if denied := _local_only(request):
+        return denied
+    run = get_link_manager().joining
+    if run:
+        run.cancel()
+    return JSONResponse(_link_state(run) or {"status": None})

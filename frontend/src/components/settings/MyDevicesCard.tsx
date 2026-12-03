@@ -12,6 +12,7 @@ import {
 } from '../../lib/api';
 import { isDesktop, verifyUser } from '../../lib/desktop';
 import { BrutalSelect } from '../BrutalSelect';
+import { AddDeviceFlow } from '../identity/AddDeviceFlow';
 import {
   confirmSensitive,
   notifyIdentityChanged,
@@ -27,13 +28,26 @@ import {
 
 const PRESETS: IdentityPreset[] = ['full', 'chat', 'read'];
 
+function deviceOrigin(
+  device: IdentityDevice,
+  devices: IdentityDevice[],
+  t: (key: string, params?: Record<string, string | number>) => string
+): string {
+  if (device.first) return t('identity.originFirst');
+  if (!device.added_by) return t('identity.originPhrase');
+  const by = devices.find((other) => other.device_key === device.added_by);
+  return by ? t('identity.originBy', { name: by.name }) : t('identity.originRemoved');
+}
+
 function DeviceRow({
   device,
+  origin,
   busy,
   onPreset,
   onRevoke,
 }: {
   device: IdentityDevice;
+  origin: string;
   busy: boolean;
   onPreset: (preset: IdentityPreset) => void;
   onRevoke: () => void;
@@ -48,7 +62,9 @@ function DeviceRow({
             <span className="truncate text-sm font-bold">{device.name}</span>
             {device.this_device && <Badge tone="blue">{t('identity.thisDevice')}</Badge>}
           </div>
-          <div className="font-mono text-[11px] text-neutral-500">{device.fingerprint}</div>
+          <div className="text-[11px] text-neutral-500">
+            <span className="font-mono">{device.fingerprint}</span> · {origin}
+          </div>
         </div>
         {device.this_device ? (
           <span className="text-xs font-bold uppercase">
@@ -127,9 +143,21 @@ export function MyDevicesCard(): React.ReactElement | null {
           <DeviceRow
             key={device.device_key}
             device={device}
+            origin={deviceOrigin(device, identity.devices, t)}
             busy={busy}
             onPreset={(preset) =>
-              void act(() => setIdentityDevicePreset(device.device_key, preset))
+              void act(async () => {
+                // Full control can add devices, so raising to it needs the owner.
+                if (preset === 'full') {
+                  const ok = await confirmSensitive(
+                    verifyUser,
+                    t('identity.raiseReason', { name: device.name }),
+                    t('identity.raiseConfirm', { name: device.name })
+                  );
+                  if (!ok) return;
+                }
+                return setIdentityDevicePreset(device.device_key, preset);
+              })
             }
             onRevoke={() =>
               void act(async () => {
@@ -144,9 +172,7 @@ export function MyDevicesCard(): React.ReactElement | null {
           />
         ))}
       </div>
-      <p className="mt-3 text-xs text-neutral-600 dark:text-neutral-300">
-        {t('identity.addDeviceSoon')}
-      </p>
+      {isDesktop() && <AddDeviceFlow />}
       {error && <p className="mt-2 text-xs font-bold text-brutal-red">{error}</p>}
     </SettingsCard>
   );
