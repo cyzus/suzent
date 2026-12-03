@@ -354,13 +354,15 @@ class JoinIdentity(_Run):
             device_proof=self._agreed.device_proof(device_key),
         )
         await self._put(base, Slot.OFFER, self.code.seal_offer(offer))
+        # The user approves on the other device, which decides who joins.
+        # Here the number is only shown, with a way out if it differs.
         self.status = "confirm"
-        await self._confirmed.wait()
-        if not self._accepted:
-            raise PairingError("Cancelled on this device")
-        self.status = "sending"
         while (sealed := await self._get(base, Slot.REPLY)) is None:
+            if self._confirmed.is_set() and not self._accepted:
+                raise PairingError("Cancelled on this device")
             await asyncio.sleep(POLL_INTERVAL)
+        if self._confirmed.is_set() and not self._accepted:
+            raise PairingError("Cancelled on this device")
         payload = self._agreed.open_payload(sealed)
         await asyncio.to_thread(self._adopt, payload)
         self.status = "done"
