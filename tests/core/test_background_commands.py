@@ -266,3 +266,21 @@ async def test_stop_for_chat_silences_command_that_exits_before_kill(commands):
     await registry.tick()
     enqueue.assert_not_called()
     assert registry.suppress_wakeup("shell_abc")
+
+
+async def test_stop_for_chat_silences_finished_results_before_killing(commands):
+    registry, enqueue = commands
+    seen_during_kill: list[bool] = []
+
+    def kill(chat_id, command_id):
+        seen_during_kill.append(registry.suppress_wakeup("shell_done"))
+        return True
+
+    manager = SimpleNamespace(kill_process=Mock(side_effect=kill))
+    registry.register("chat", "run", "Dev server", "sandbox", manager=manager)
+    registry.register("chat", "done", "Build", "host")
+    registry.observe("chat", "done", {"done": True, "exit_code": 0})
+
+    await registry.stop_for_chat("chat")
+
+    assert seen_during_kill == [True]

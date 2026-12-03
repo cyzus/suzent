@@ -296,23 +296,22 @@ class BackgroundCommands:
 
         Returns the descriptions of the commands that were stopped.
         """
+        # Silence first: the stopped turn can finish while a kill is still
+        # waiting, and a result in the inbox would then start a new turn. A
+        # stop that fails or finds the command already exited keeps this mark.
         with self._lock:
-            running = [
-                task.task_id
-                for task in self._commands.values()
-                if task.parent_chat_id == chat_id and task.status == "running"
-            ]
+            running = []
+            for task in self._commands.values():
+                if task.parent_chat_id != chat_id:
+                    continue
+                task.consumed = True
+                if task.status == "running":
+                    running.append(task.task_id)
         stopped: list[str] = []
         for task_id in running:
             if await self.stop_command(task_id):
                 task = self.get(task_id)
                 stopped.append(task["description"] if task else task_id)
-        # A command that exited before the kill, or a result already in the
-        # inbox, would otherwise start a turn right after the user stopped one.
-        with self._lock:
-            for task in self._commands.values():
-                if task.parent_chat_id == chat_id:
-                    task.consumed = True
         return stopped
 
 
