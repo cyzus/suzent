@@ -154,6 +154,35 @@ async def identity_share_keys(request: Request) -> JSONResponse:
     return JSONResponse(reply)
 
 
+async def identity_peer_access(request: Request) -> JSONResponse:
+    """Give another of the user's computers access, scoped by its preset.
+
+    Open to anyone: only a computer the roster lists, proven by its signature,
+    gets an answer, and the token in it is readable only with that request's
+    key.
+    """
+    from suzent.identity.peer_access import PeerAccessError, answer
+
+    node_manager = getattr(request.app.state, "node_manager", None)
+    if node_manager is None:
+        return JSONResponse({"error": "Not ready"}, status_code=503)
+    body = await request.body()
+    if len(body) > 16 * 1024:
+        return JSONResponse({"error": "Too large"}, status_code=413)
+    try:
+        payload = json.loads(body)
+        if not isinstance(payload, dict):
+            raise ValueError("Expected an object")
+        reply = await asyncio.to_thread(
+            answer, get_identity_store(), node_manager.device_store, payload
+        )
+    except PeerAccessError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=403)
+    except ValueError:
+        return JSONResponse({"error": "Malformed request"}, status_code=400)
+    return JSONResponse(reply)
+
+
 async def identity_removed_dismiss(request: Request) -> JSONResponse:
     if denied := _local_only(request):
         return denied

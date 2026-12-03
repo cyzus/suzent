@@ -171,48 +171,31 @@ async def run_node():
 asyncio.run(run_node())
 ```
 
-## Peer control (control-grant)
+## Peer control between the user's computers
 
-For two devices that each run a full Suzent server, "drive the other's agent" is
-a **control-grant** over HTTP — simpler and more robust than the WebSocket mesh
-(which is for non-server companions like phones), and it streams like A2A.
+For two computers that each run a full Suzent server, "drive the other's agent"
+is a **peer grant** over HTTP: a token the driven computer issues, which the
+driving computer keeps in `peer_store` and presents on every call. The two
+computers of one identity get these tokens from the roster, with no separate
+pairing (`suzent.identity.peer_access`, see
+[Identity](../architecture/identity.md#access-between-computers)):
 
-- **Connect = "I want to control them."** In **Settings → Devices → Discover**,
-  clicking **Control** on a peer sends it a grant request.
-- **Approve = consent to be driven.** The peer's operator sees it under
-  **Control requests** and approves; the peer mints a durable token and the
-  controller stores it (the controller doesn't gain anything the peer didn't
-  grant).
-- **Trigger.** The controller sends through the peer's Suzent channel
-  (below) with that token; the peer streams its agent's SSE events back. Gated by
-  the [auth boundary](#auth-boundary-scoped-tokens).
+- After a roster swap, each computer signs a request with its device key and
+  `POST`s it to the other's `/identity/access`. The answer is the token, sealed
+  to that request. A computer the roster does not list gets nothing.
+- The token's scope follows the asking computer's roster preset: `full` →
+  `agent`, `chat` → `chat`, `read` → `read` (see
+  [Auth boundary](#auth-boundary-scoped-tokens)).
+- Roster changes apply at once: a removed computer's token is revoked, a new
+  preset rescopes it, and the peer record of a computer that left is dropped.
+- Calls try the peer's LAN or Tailscale address first and fall back to its
+  end-to-end encrypted `peers` relay channel (`suzent.relay.peer_client`).
 
-### Two independent directions
-
-A link has **two directions, tracked separately**, so each side shows only what
-it owns (matched across networks by a stable per-install `node_identity`, else by
-address — never by the display name, which differs per side):
-
-- **Outbound — "I control them"** (a *status*: Ready / Revoked / Offline). Not a
-  toggle — whether you can trigger a peer just reflects reachability + a valid
-  grant. If the peer revoked your token, it shows **Revoked** with a
-  **Re-request** action.
-- **Inbound — "they control me"** (a toggle you own): whether the peer may
-  trigger you. A grant you issued can be **paused** (denied at the auth boundary
-  without dropping the durable token) or the whole link **removed**.
-
-"Mutual" is not a stored mode — it is simply both directions active. **Remove**
-fully severs a link: it drops the outbound peer record *and* revokes every
-inbound grant issued to that machine (the reverse grant plus any grant from a
-separate control-request approval, matched by address). Host tokens are
-standalone full-access credentials and keep their own **Revoke**. Each grant's
-row also shows lightweight usage (last-active + trigger count); rejected
-unauthenticated trigger attempts are collected in a quiet, expandable list.
-
-The bootstrap endpoints (`POST /nodes/grant-request`, `GET
-/nodes/grant-status/{id}`) are the only unauthenticated surface: they issue no
-secret, only queue an operator-gated request, are rate-capped + TTL'd, and the
-token is served once against an unguessable `request_id`.
+Tokens and peers made for the roster carry `node_identity =
+"identity:<device key>"`. Older grants made by the retired control-request
+pairing keep working until the user removes them under **Other connections**;
+a computer that later joins the identity takes over its old peer record and
+drops the reverse grant.
 
 ## Peer agents (Suzent channel)
 
@@ -222,7 +205,7 @@ sends the prompt; the target runs *its own* agent (its files, memory, tools) for
 your session and streams the reply back.
 
 ```bash
-# From device A, drive device B's agent (B must have granted A control):
+# From computer A, drive computer B's agent (both in the same identity):
 suzent nodes trigger "Device B" "summarize ~/notes"
 
 # Attach one or more files from device A for device B's agent:

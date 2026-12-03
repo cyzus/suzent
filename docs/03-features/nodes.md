@@ -1,7 +1,7 @@
 ---
 sidebar_position: 8
 title: Devices & other agents
-description: Pair your phone and other computers, let one Suzent drive another, delegate to A2A agents, and use Suzent from your editor.
+description: Use your phone and other computers together, add screens and accessories, delegate to A2A agents, and use Suzent from your editor.
 ---
 
 # Devices & other agents
@@ -14,10 +14,10 @@ pair, over links you approve, with each device declaring what it can do. See
 Suzent can reach beyond the computer it runs on:
 
 - **Your phone** can chat with your agent through the Suzent app.
-- **Other devices** (laptops, servers, phones, even a TV browser) can lend the
-  agent their hardware, such as a camera or speaker.
-- **Another Suzent** on a different computer can be asked to do work with its
+- **Your other computers** running Suzent can be asked to do work with their
   own files and memory.
+- **Screens and accessories** (a TV browser, a tablet, a small server) can lend
+  the agent their hardware, such as a screen or speaker.
 - **Other agents** that speak the open A2A standard can take on delegated work.
 - **Your code editor** can use Suzent as its agent through ACP.
 
@@ -45,43 +45,25 @@ The Suzent app for Android and iOS pairs from **Settings → Devices → Mobile
 access**, with its own permissions for each phone. See
 [Mobile app](./mobile.md).
 
-## Connect another device
+## Your other computers
 
-Open **Settings → Devices → Discover**. Suzent lists devices on your local
-network and your Tailscale network.
+Computers you add to your identity under **Settings → Devices → Your devices**
+trust each other from then on. There is nothing else to pair or approve: each
+computer gets access to the others on its own, and what it may do follows the
+level you gave it in that list:
 
-- **To use a device's hardware**, click **Connect** on it. A pairing code
-  appears, and whoever owns that device approves it in their **Settings →
-  Devices**.
-- **To add a phone, tablet, or TV without installing anything**, use **Add a
-  screen (phone, tablet, TV)** and scan the QR code with that device's camera.
-- **To connect a headless server**, run this on the server, then approve the
-  pairing code on your main computer:
+- **Full control**: talk to the other computer's agent and use its hardware,
+  such as its speaker or screen.
+- **Chat**: talk to the other computer's agent.
+- **Read only**: see what the other computer offers.
 
-  ```bash
-  suzent nodes host --name "My Server"
-  ```
-
-Approval is a one-time step. The device remembers its access and reconnects on
-its own until you revoke it.
-
-Once connected, just ask: "take a photo with my phone", or "play this on the
-living-room speaker". You can see each device's abilities in the device list.
-
-A computer's webcam is offered only once the **Camera**
-[plugin](./plugins.md) is installed on it.
-
-## Drive another Suzent
-
-If both computers run Suzent, one can ask the other's agent to do work using
-that computer's own files, memory, and tools.
-
-1. On the computer that will give the orders, open **Settings → Devices →
-   Discover** and click **Control** on the other one.
-2. On the other computer, approve the request in **Settings → Devices**.
-3. Now ask your agent, for example, "ask my desktop to summarize ~/notes". The
-   other computer's reply streams back, and the conversation appears in its
-   chat list too.
+Each computer in the list shows how it is reached right now: **Same network**,
+**Via relay** (when you set up a [relay](./relay.md), computers on different
+networks still reach each other, end-to-end encrypted), or **Offline**. Click
+**Use** on a computer to send its agent a request or run one of its
+capabilities. Or just ask your agent, for example, "ask my desktop to summarize
+~/notes". The other computer's reply streams back, and the conversation
+appears in its chat list too.
 
 From the command line, with files attached:
 
@@ -89,15 +71,38 @@ From the command line, with files attached:
 suzent nodes trigger "Desktop" "summarize these" --file ./notes.txt
 ```
 
-A control grant lets the other computer run its agent for you, and nothing
-else: it can't read your settings or files directly. Each link has two
-independent directions, so "I can control them" and "they can control me" are
-granted and revoked separately. Pause or remove a link at any time in the
-device list.
+Sending files works when both computers are on the same network.
 
-To operate a computer fully from elsewhere, create a host token in **Settings →
-Security**. It grants complete access, is
-shown only once, and can be revoked like any device. Treat it like a password.
+Changing a computer's level, or removing it from the list, takes effect on
+every computer at the next sync, which happens right away on the same network
+and within a few minutes through the relay.
+
+Links made before your computers shared an identity, and host tokens, appear
+under **Other connections**. They keep working until you remove them. To
+operate a computer fully from elsewhere, create a host token in **Settings →
+Security**. It grants complete access, is shown only once, and can be revoked
+there. Treat it like a password.
+
+## Screens and accessories
+
+Phones, tablets, TVs and small servers that don't run Suzent can still lend
+this computer their hardware, such as a camera or speaker. They appear under
+**Settings → Devices → Screens and accessories**.
+
+- **To add a phone, tablet, or TV without installing anything**, open **Add
+  screen** and scan the QR code with that device's camera.
+- **To connect a headless server**, open **Pair a device from the command
+  line**, run the command shown on the server, then approve its pairing code in
+  the same section.
+
+Approval is a one-time step. The device remembers its access and reconnects on
+its own until you remove it.
+
+Once connected, just ask: "show this on the living-room TV", or "play this on
+the kitchen speaker". Click a device to see what it can do.
+
+A computer's webcam is offered only once the **Camera**
+[plugin](./plugins.md) is installed on it.
 
 ## Work with other agents (A2A)
 

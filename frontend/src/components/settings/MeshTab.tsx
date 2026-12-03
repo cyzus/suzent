@@ -158,7 +158,8 @@ export function MeshTab(): React.ReactElement {
     ]);
     setStatus(s);
     setAgents(a);
-    setPeers(p);
+    // The user's own computers live under Devices; Mesh is for other agents.
+    setPeers(p.filter((peer) => !peer.device_key));
     setOutbound(o);
     setInbound(i);
   }, []);
