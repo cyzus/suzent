@@ -37,7 +37,15 @@ def _local_only(request: Request) -> JSONResponse | None:
     )
 
 
+def _added_by(body: RosterBody, chain: list) -> str | None:
+    """The device that signed this one in, or None when the user key did."""
+    signer = keys.decode_public_key_hex(chain[-1].signer_pubkey_hex)
+    return None if signer == body.user_key else signer
+
+
 def _identity_json(body: RosterBody, this_device: str) -> dict:
+    by_phrase = [d for d in body.devices if _added_by(body, d.chain) is None]
+    first = min(by_phrase, key=lambda d: d.added_at).device_key if by_phrase else None
     return {
         "user_key": body.user_key,
         "fingerprint": keys.fingerprint(body.user_key),
@@ -52,6 +60,8 @@ def _identity_json(body: RosterBody, this_device: str) -> dict:
                 "can_link": d.can_link,
                 "added_at": d.added_at,
                 "hops": len(d.chain),
+                "added_by": _added_by(body, d.chain),
+                "first": d.device_key == first,
                 "this_device": d.device_key == this_device,
             }
             for d in body.devices

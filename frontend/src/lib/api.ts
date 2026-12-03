@@ -2931,6 +2931,8 @@ export interface IdentityDevice {
   can_link: boolean;
   added_at: number;
   hops: number;
+  added_by: string | null;
+  first: boolean;
   this_device: boolean;
 }
 

@@ -12,6 +12,7 @@ from suzent.identity.link import AddDevice, JoinIdentity
 from suzent.identity.mailbox import MailboxStore, Slot
 from suzent.identity.pairing import Code, PairingError
 from suzent.identity.store import IdentityStore
+from suzent.routes.identity_routes import _identity_json
 
 
 def _store(tmp_path, name: str) -> IdentityStore:
@@ -71,6 +72,13 @@ async def test_add_and_join_share_one_roster(tmp_path, boxes) -> None:
 
     roster = desktop.roster().body
     assert roster == laptop.roster().body
+    shown = {
+        d["name"]: d
+        for d in _identity_json(roster, desktop.device.public_hex)["devices"]
+    }
+    assert shown["Laptop"]["first"] and shown["Laptop"]["added_by"] is None
+    assert shown["Office desktop"]["added_by"] == laptop.device.public_hex
+    assert not shown["Office desktop"]["first"]
     member = roster.device(desktop.device.public_hex)
     assert (member.name, member.preset, member.can_link) == (
         "Office desktop",
