@@ -22,7 +22,10 @@ repository) or, where there is no git or the shell is sandboxed, through
 it left uncommitted. History is only ever added to; a shell can rewrite it, so
 ``keep_history`` joins anything a run dropped back in.
 
-Each computer keeps its own history. Nothing is pushed or pulled here.
+Each computer keeps its own history. With a Git remote (``vault_remote``) the
+computers share it, and ``.state`` (each computer's logs and the shared lint
+record) is committed too, so it reaches the others; without one, ``.state``
+stays out of the history.
 """
 
 from __future__ import annotations
@@ -41,9 +44,9 @@ logger = get_logger(__name__)
 _SUBJECT_MAX = 72
 _WORKTREE_KEY = "suzent.worktree"
 
-# Per-computer state and other tools' folders are not knowledge.
+# Other tools' folders and per-computer state are not knowledge.
+_STATE_EXCLUDE = ".state/"
 _EXCLUDES = (
-    ".state/",
     ".obsidian/workspace*.json",
     ".obsidian/cache",
     ".trash/",
@@ -62,6 +65,9 @@ USER_AUTHOR = ("You", "you@localhost")
 
 
 _PATCH_MAX = 20_000
+# Larger files (videos, big PDFs) stay out of the history so it stays small
+# enough to share; they are listed in the sync status instead.
+MAX_FILE_BYTES = 20 * 1024 * 1024
 
 
 class HistoryError(ValueError):
@@ -101,6 +107,9 @@ class VaultHistory:
         self.device = device
         self._lock = asyncio.Lock()
         self._repo: pygit2.Repository | None = None
+        # Shared with other computers through a remote: `.state` is committed too.
+        self.share_state = False
+        self.too_large: list[str] = []
 
     def _open(self) -> str:
         """Open the repository on the vault; say what it found: new, moved or same."""
@@ -118,11 +127,27 @@ class VaultHistory:
             found = "moved"
         repo.config[_WORKTREE_KEY] = str(self.vault)
         repo.workdir = str(self.vault)
+        self._repo = repo
+        self._write_excludes()
+        return found
+
+    def _write_excludes(self) -> None:
+        excludes = list(_EXCLUDES)
+        if not self.share_state:
+            excludes.insert(0, _STATE_EXCLUDE)
         info = self.git_dir / "info"
         info.mkdir(exist_ok=True)
-        (info / "exclude").write_text("\n".join(_EXCLUDES) + "\n", encoding="utf-8")
-        self._repo = repo
-        return found
+        (info / "exclude").write_text("\n".join(excludes) + "\n", encoding="utf-8")
+
+    def set_shared(self, shared: bool) -> None:
+        """Commit `.state` too (shared with other computers) or keep it out."""
+        self.share_state = shared
+        if self._repo is not None:
+            self._write_excludes()
+
+    def exclusive(self) -> asyncio.Lock:
+        """The lock every history write takes; held while a sync merges."""
+        return self._lock
 
     def _commit(
         self,
@@ -149,6 +174,18 @@ class VaultHistory:
             if racy_after is not None and modified >= racy_after:
                 index.remove(entry.path)
         index.add_all()
+        head_tree = None if repo.head_is_unborn else repo[repo.head.target].tree
+        self._leave_out_large(index, head_tree)
+        if author == OUTSIDE_AUTHOR and self.share_state:
+            # Suzent writes `.state` itself, often just after a commit; those
+            # writes ride along with its next commit rather than being labelled
+            # as outside edits.
+            self._keep_as_committed(index, head_tree, _STATE_EXCLUDE)
+        elif not self.share_state:
+            # No longer shared: stop tracking it (the files stay on disk).
+            for entry in list(index):
+                if entry.path.startswith(_STATE_EXCLUDE):
+                    index.remove(entry.path)
         index.write()
         tree = index.write_tree()
         parents = [] if repo.head_is_unborn else [repo.head.target]
@@ -165,6 +202,54 @@ class VaultHistory:
             "HEAD", signature, signature, "\n".join(lines) + "\n", tree, parents
         )
         return str(oid)[:7]
+
+    def _leave_out_large(self, index: pygit2.Index, head: pygit2.Tree | None) -> None:
+        """Keep files over MAX_FILE_BYTES as last committed, or out if never were."""
+        too_large = []
+        for entry in list(index):
+            try:
+                size = (self.vault / entry.path).stat().st_size
+            except OSError:
+                continue
+            if size <= MAX_FILE_BYTES:
+                continue
+            too_large.append(entry.path)
+            self._reset_entry(index, head, entry.path)
+        self.too_large = too_large
+
+    @staticmethod
+    def _reset_entry(index: pygit2.Index, head: pygit2.Tree | None, path: str) -> None:
+        try:
+            committed = head[path] if head is not None else None
+        except KeyError:
+            committed = None
+        if committed is None:
+            index.remove(path)
+        else:
+            index.add(pygit2.IndexEntry(path, committed.id, committed.filemode))
+
+    def _keep_as_committed(
+        self, index: pygit2.Index, head: pygit2.Tree | None, prefix: str
+    ) -> None:
+        """Put every path under *prefix* back as the last commit has it."""
+        for entry in list(index):
+            if entry.path.startswith(prefix):
+                self._reset_entry(index, head, entry.path)
+        if head is None:
+            return
+        try:
+            folder = head[prefix.rstrip("/")]
+        except KeyError:
+            return
+        stack = [(prefix, repo_tree) for repo_tree in [self._repo[folder.id]]]
+        while stack:
+            base, tree = stack.pop()
+            for item in tree:
+                path = base + item.name
+                if item.type_str == "tree":
+                    stack.append((path + "/", self._repo[item.id]))
+                elif path not in index:
+                    index.add(pygit2.IndexEntry(path, item.id, item.filemode))
 
     async def start(self) -> str | None:
         """Open the history when memory starts, committing what changed meanwhile."""
@@ -579,7 +664,11 @@ def open_history(vault: str | Path) -> VaultHistory:
     global _history
     from suzent.memory.sync_conflicts import device_name
 
-    _history = VaultHistory(Path(vault), history_git_dir(), device=device_name())
+    from suzent.memory.vault_remote import has_remote
+
+    git_dir = history_git_dir()
+    _history = VaultHistory(Path(vault), git_dir, device=device_name())
+    _history.share_state = has_remote(git_dir)
     return _history
 
 

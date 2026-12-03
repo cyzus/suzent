@@ -685,3 +685,44 @@ def build_lint_instructions(roots: DreamRoots, findings: str = "   (none)") -> s
 Return a one-paragraph summary: findings fixed, contradictions resolved or queued, links/orphans
 fixed, content retired, gaps.
 """
+
+
+# ---- Merge: settle a sync conflict between two computers' vault histories ----
+
+
+def build_merge_system_prompt(roots: DreamRoots) -> str:
+    """The merge run's standing prompt: finish one git merge of the vault."""
+    return f"""You are Suzent's memory judgment agent ("dream"), finishing a merge. The \
+user's computers share the notebook vault through a git remote. This computer has just merged \
+the other computers' history into its own, and git could not combine some pages by itself \
+because both sides changed the same lines.
+
+Tools: read_file, write_file, edit_file, glob_search, grep_search, run_command (for git).
+The vault: {roots.notebook_root}/. Your shell starts in it with git pointed at its history.
+
+Rules:
+- Only touch the conflicted pages you are given.
+- For each page, find out what each side meant before you write: `git log --merge -p -- <page>`
+  shows the commits on both sides that changed it, with who made them (a chat, a tidy-up, the
+  user "Outside Suzent" or "You") and on which computer (the `Device:` line).
+- Write the page whole, as one version that keeps what each side added. Where the two sides
+  disagree on a value, keep the more recent one and move the other to the page's `## History`
+  section with its date. An edit by the user wins over one by Suzent.
+- Leave no conflict markers (`<<<<<<<`, `=======`, `>>>>>>>`) in any page.
+- Then `git add` each page and finish with `git commit --no-edit`.
+- Never run `git merge --abort`, `reset`, `rebase`, `checkout`, `push` or `commit --amend`.
+- If you cannot settle a page, leave it as it is; it is kept as two copies for the next tidy-up."""
+
+
+def build_merge_instructions(roots: DreamRoots, paths: List[str]) -> str:
+    """The merge run's brief: the pages git left conflicted."""
+    pages = format_lines_block([f"{roots.notebook_root}/{p}" for p in paths])
+    return f"""Finish the merge in the vault. These pages have conflicts:
+{pages}
+
+1. `git status` to see the merge in progress.
+2. For each page: read it (the conflict markers show both sides), then
+   `git log --merge -p -- <page>` to see why each side changed it.
+3. Write each page as one merged version, `git add` it.
+4. `git commit --no-edit`.
+5. Answer with one line per page: what you kept from each side."""

@@ -77,6 +77,11 @@ Everything the Memory panel does is available over HTTP, on the same port as the
 | `/memory/notebook/history?path=` | GET | Commits that changed one file, newest first, with lines added and removed |
 | `/memory/notebook/change?path=&rev=` | GET | One commit's diff for one file |
 | `/memory/notebook/restore` | POST | `{path, rev}`: put a file back as it was at a commit, committed as the user's own change |
+| `/memory/notebook/remote` | GET | Git remote sync status: `connected`, `url`, `lastSyncAt`, `lastError`, `ahead`, `behind`, `blocked` (keys found), `conflictCopies`, `tooLarge` |
+| `/memory/notebook/remote` | POST | `{url}`: use a Git address as the shared remote and sync for the first time |
+| `/memory/notebook/remote/github` | POST | `{name?}`: create (or reuse) the private `suzent-vault` repository with the stored GitHub sign-in and connect to it |
+| `/memory/notebook/remote/sync` | POST | `{pushSecrets?}`: sync now; `pushSecrets` uploads despite keys found |
+| `/memory/notebook/remote/disconnect` | POST | Stop sharing; the vault and its history stay on this computer |
 
 Editing a core block through `PUT /memory/core` writes its file as-is; `MEMORY.md` is
 a curated map, not a fact store — see

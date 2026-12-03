@@ -40,6 +40,10 @@ _GIT_ALLOW_RULES = [
     for sub in ("log", "show", "diff", "status", "add", "commit", "restore")
 ]
 DREAM_LINT_CHAT_ID = "system-dream-lint"
+DREAM_MERGE_CHAT_ID = "system-dream-merge"
+# A merge settles a few pages; it should not hold sync up for a whole tidy-up's time.
+MERGE_TIMEOUT_S = 600
+_MERGE_TOOLS = ["ReadFileTool", "WriteFileTool", "EditFileTool", "GlobTool", "GrepTool"]
 _REASONING_DETAILS_RE = re.compile(
     r"<details\s+data-reasoning=[\"']true[\"'][^>]*>.*?</details>\s*",
     re.IGNORECASE | re.DOTALL,
@@ -456,6 +460,46 @@ class DreamRunner(BaseBrain):
 
         task.add_done_callback(_done)
         return {"ran": True, "started": True, "phase": "lint"}
+
+    def is_busy(self) -> bool:
+        """Whether a tidy-up, lint or merge run holds the vault right now."""
+        return self._lock.locked()
+
+    async def resolve_merge(self, paths: List[str]) -> bool:
+        """Let the agent finish a sync merge whose *paths* git left conflicted.
+
+        Needs git in the agent's shell (host mode) and a model. Returns whether
+        the run happened; the caller checks the merge itself and keeps both
+        versions of anything left unsettled.
+        """
+        mgr = get_memory_manager()
+        git_env = self._git_shell_env()
+        if not paths or not git_env or not mgr or not mgr.llm_client:
+            return False
+        if self._lock.locked():
+            return False
+        async with self._lock:
+            self._phase = "merging"
+            try:
+                await self._reset_dream_chat(
+                    DREAM_MERGE_CHAT_ID, title="Memory: merge from other computers"
+                )
+                roots = self._dream_roots()
+                summary = await self._run_forked_agent(
+                    DREAM_MERGE_CHAT_ID,
+                    memory_context.build_merge_system_prompt(roots),
+                    memory_context.build_merge_instructions(roots, paths),
+                    git_env=git_env,
+                    timeout=MERGE_TIMEOUT_S,
+                    tools=_MERGE_TOOLS,
+                )
+                logger.info(f"[dream] merge run: {summary}")
+                return True
+            except Exception as e:
+                logger.warning(f"[dream] merge run failed: {e}")
+                return False
+            finally:
+                self._phase = "idle"
 
     async def _run_dream(
         self, mgr, watermark: Optional[str], pending: List[str]
@@ -1178,9 +1222,9 @@ class DreamRunner(BaseBrain):
             return None
 
     @staticmethod
-    def _dream_tools(git_shell: bool) -> list[str]:
+    def _dream_tools(git_shell: bool, base: Optional[list[str]] = None) -> list[str]:
         """The configured tools, plus a way to use the vault history."""
-        tools = list(CONFIG.memory_dream_tools)
+        tools = list(CONFIG.memory_dream_tools if base is None else base)
         extra = (
             ["RunCommandTool", "CheckCommandTool", "StopCommandTool"]
             if git_shell
@@ -1194,6 +1238,8 @@ class DreamRunner(BaseBrain):
         system_prompt: str,
         message: str,
         git_env: Optional[dict[str, str]] = None,
+        timeout: Optional[float] = None,
+        tools: Optional[list[str]] = None,
     ) -> str:
         """Run the tool-restricted dream agent; return its FINAL summary text.
 
@@ -1214,7 +1260,7 @@ class DreamRunner(BaseBrain):
             "permission_mode": "auto",
             "interaction_profile": "headless",
             "suppress_environment_context": True,
-            "tools": self._dream_tools(bool(git_env)),
+            "tools": self._dream_tools(bool(git_env), tools),
             "static_instructions": system_prompt,
         }
         if vault := self._vault_dir():
@@ -1253,7 +1299,7 @@ class DreamRunner(BaseBrain):
                 config_override=cfg,
                 on_event=_on_event,
             ),
-            timeout=CONFIG.memory_consolidation_timeout_seconds,
+            timeout=timeout or CONFIG.memory_consolidation_timeout_seconds,
         )
         # Prefer the last block; fall back to the full text if no boundaries were seen.
         text = self._clean_summary("".join(last_block).strip() or (full or "").strip())
