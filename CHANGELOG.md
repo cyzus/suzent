@@ -34,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Replace bare thinking status text on the desktop composer model trigger with progressive monochrome lightbulb icons (M3 sparkle for xhigh) and prevent narrow-width toolbar overflow behind the send button.
 - The Tools panel now lists the tools inside each MCP server and connected service, and picks up new tools after the backend restarts without a reload.
 - Stop bare GFM autolinks before trailing CJK punctuation or directly attached CJK prose so links like URLs followed by Chinese parentheses stay clickable and clean.
+- Share the memory vault and its history between your computers through a private GitHub repository or your own Git server: Suzent syncs on its own, the memory organizer merges pages both computers changed, and keys are held back before upload.
 - Windows can now save large sign-in tokens for connected services such as Google Calendar.
 
 ## [v0.29.2] - 2026-12-01
