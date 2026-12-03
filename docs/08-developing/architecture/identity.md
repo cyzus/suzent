@@ -95,10 +95,13 @@ separately; the roster signs its SHA-256 and media type.
 Store operations (`suzent.identity.store`) sign each change with this
 device's key: `create`, `accept` (adopt a newer roster from another device),
 `link`, `set_preset`, `set_profile`, and `revoke`. Linking a device that is
-still listed replaces its entry, so a device that left can join again.
+still listed replaces its entry.
 `leave` takes this device out of the identity locally (it deletes
 `identity.json` and signs nothing); the other devices list it until they
-remove it.
+remove it. Removals are permanent per key, so a computer outside any identity
+takes a new device key each time it starts joining (`renew_device_key`), and
+a device that left and was then removed can join again as a new entry. An
+adding device refuses an offered key that the roster has revoked.
 
 ## Compatibility with enoxian
 

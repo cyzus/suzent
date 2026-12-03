@@ -25,7 +25,7 @@ import httpx
 
 from suzent.identity import keys
 from suzent.identity.chain import verify_chain
-from suzent.identity.device import default_device_name
+from suzent.identity.device import default_device_name, renew_device_identity
 from suzent.identity.mailbox import MailboxStore, Slot, get_mailbox_store
 from suzent.identity.nearby import JoinAnnouncer, Joiner
 from suzent.identity.pairing import (
@@ -223,6 +223,11 @@ class AddDevice(_Run):
         device_key = keys.decode_public_key_hex(offer.device_pubkey_hex)
         if device_key == self._store.device.public_hex:
             raise PairingError("That is this device")
+        if device_key in signed_revoked(self._store):
+            raise PairingError(
+                "That device was removed before. Update Suzent on it and start "
+                "joining again."
+            )
         self._agreed = agreed
         self.offer = offer.model_copy(update={"device_pubkey_hex": device_key})
         self.status = "confirm"
@@ -444,6 +449,11 @@ class JoinIdentity(_Run):
         }
 
 
+def signed_revoked(store: IdentityStore) -> set[str]:
+    signed = store.roster()
+    return set(signed.body.revoked) if signed else set()
+
+
 class LinkManager:
     """At most one running add and one running join on this device."""
 
@@ -485,7 +495,11 @@ class LinkManager:
         code = Code.parse(words) if words.strip() else None
         if self.joining:
             self.joining.cancel()
-        self.joining = JoinIdentity(get_identity_store(), code, bases, label=label)
+        store = get_identity_store()
+        if store.roster() is None:
+            # A key that was removed from the roster can never come back.
+            store.renew_device_key(renew_device_identity)
+        self.joining = JoinIdentity(store, code, bases, label=label)
         return self.joining
 
 
