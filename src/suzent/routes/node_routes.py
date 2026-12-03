@@ -1117,7 +1117,7 @@ async def serve_peer_file(request: Request):
         else:
             node_manager = _get_node_manager(request)
             device_store = getattr(node_manager, "device_store", None)
-            if token_scope(token, device_store) in ("agent", "full"):
+            if token_scope(token, device_store) in ("chat", "agent", "full"):
                 artifact = registry.get(file_id)
             else:
                 artifact = registry.authorize_transfer(file_id, token)
