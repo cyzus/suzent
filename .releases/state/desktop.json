@@ -381,6 +381,7 @@
     ".releases/changes/scheduled-task-failures.json",
     ".releases/changes/send-file-tool.json",
     ".releases/changes/sent-files-under-reply.json",
+    ".releases/changes/sequential-desktop-approvals.json",
     ".releases/changes/serialize-parallel-file-edits.json",
     ".releases/changes/serialize-sqlite-writers.json",
     ".releases/changes/settings-button-borders.json",
