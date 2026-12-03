@@ -134,6 +134,22 @@ See [A2A](./protocols/a2a.md) for what exists today.
   there is one lifecycle rather than two.
 - **Agent Card signatures** (`AgentCardSignature`) are not produced or verified.
 
+## Unified identity
+
+One user-owned identity for all of a user's devices, shared with enoxian. See
+[Identity](./architecture/identity.md) for what exists: the device key, the
+user key and recovery phrase, attestation chains, and the signed roster.
+
+- [ ] Offer creating the identity as an optional step of the setup wizard.
+- [ ] Joining with a four-word code and a six-digit confirmation, through a
+      pairing mailbox on the user's relay.
+- [ ] Peer requests authenticated by a signed challenge instead of bearer tokens;
+      `node_identity` becomes the device key fingerprint.
+- [ ] Phones join the identity (Ed25519 device key wrapped by the Secure Enclave
+      or held in Android Keystore).
+- [ ] The relay and the memory hub accept roster members instead of shared keys.
+- [ ] Move `relay_identity.pem` into the OS keyring.
+
 ## Device mesh security
 
 See [Node security](./protocols/node-security.md) for how device identity and

@@ -1,0 +1,153 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { ComputerDesktopIcon } from '@heroicons/react/24/outline';
+
+import { useI18n } from '../../i18n';
+import {
+  fetchIdentity,
+  revokeIdentityDevice,
+  setIdentityDevicePreset,
+  type IdentityDevice,
+  type IdentityPreset,
+  type UserIdentity,
+} from '../../lib/api';
+import { isDesktop, verifyUser } from '../../lib/desktop';
+import { BrutalSelect } from '../BrutalSelect';
+import {
+  confirmSensitive,
+  notifyIdentityChanged,
+  onIdentityChanged,
+} from '../identity/identityEvents';
+import {
+  Badge,
+  SectionCardHeader,
+  SettingsCard,
+  SettingsListAction,
+  SettingsListItem,
+} from './SettingsCard';
+
+const PRESETS: IdentityPreset[] = ['full', 'chat', 'read'];
+
+function DeviceRow({
+  device,
+  busy,
+  onPreset,
+  onRevoke,
+}: {
+  device: IdentityDevice;
+  busy: boolean;
+  onPreset: (preset: IdentityPreset) => void;
+  onRevoke: () => void;
+}): React.ReactElement {
+  const { t } = useI18n();
+  return (
+    <SettingsListItem>
+      <div className="flex flex-wrap items-center gap-3 px-3 py-2.5">
+        <ComputerDesktopIcon className="h-5 w-5 shrink-0 stroke-2" />
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="truncate text-sm font-bold">{device.name}</span>
+            {device.this_device && <Badge tone="blue">{t('identity.thisDevice')}</Badge>}
+          </div>
+          <div className="font-mono text-[11px] text-neutral-500">{device.fingerprint}</div>
+        </div>
+        {device.this_device ? (
+          <span className="text-xs font-bold uppercase">
+            {t(`identity.preset_${device.preset}`)}
+          </span>
+        ) : (
+          <>
+            <BrutalSelect
+              value={device.preset}
+              ariaLabel={t('identity.presetLabel')}
+              disabled={busy || !isDesktop()}
+              onChange={(value) => onPreset(value as IdentityPreset)}
+              options={PRESETS.map((preset) => ({
+                value: preset,
+                label: t(`identity.preset_${preset}`),
+                hint: t(`identity.presetHint_${preset}`),
+              }))}
+              menuAlign="end"
+              className="w-40"
+            />
+            <SettingsListAction tone="red" disabled={busy || !isDesktop()} onClick={onRevoke}>
+              {t('identity.revoke')}
+            </SettingsListAction>
+          </>
+        )}
+      </div>
+    </SettingsListItem>
+  );
+}
+
+/** Settings → Devices: the devices that belong to the user's identity. */
+export function MyDevicesCard(): React.ReactElement | null {
+  const { t } = useI18n();
+  const [identity, setIdentity] = useState<UserIdentity | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(() => {
+    fetchIdentity()
+      .then((state) => setIdentity(state.identity))
+      .catch(() => setIdentity(null));
+  }, []);
+
+  useEffect(() => {
+    load();
+    return onIdentityChanged(load);
+  }, [load]);
+
+  const act = async (action: () => Promise<{ identity: UserIdentity | null } | void>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const next = await action();
+      if (next) {
+        setIdentity(next.identity);
+        notifyIdentityChanged();
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!identity) return null;
+
+  return (
+    <SettingsCard>
+      <SectionCardHeader
+        icon={<ComputerDesktopIcon className="h-5 w-5 stroke-2" />}
+        title={t('identity.devicesTitle')}
+        description={t('identity.devicesDescription')}
+      />
+      <div className="space-y-2">
+        {identity.devices.map((device) => (
+          <DeviceRow
+            key={device.device_key}
+            device={device}
+            busy={busy}
+            onPreset={(preset) =>
+              void act(() => setIdentityDevicePreset(device.device_key, preset))
+            }
+            onRevoke={() =>
+              void act(async () => {
+                const ok = await confirmSensitive(
+                  verifyUser,
+                  t('identity.revokeReason', { name: device.name }),
+                  t('identity.revokeConfirm', { name: device.name })
+                );
+                if (ok) return revokeIdentityDevice(device.device_key);
+              })
+            }
+          />
+        ))}
+      </div>
+      <p className="mt-3 text-xs text-neutral-600 dark:text-neutral-300">
+        {t('identity.addDeviceSoon')}
+      </p>
+      {error && <p className="mt-2 text-xs font-bold text-brutal-red">{error}</p>}
+    </SettingsCard>
+  );
+}

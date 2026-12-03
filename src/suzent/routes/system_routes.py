@@ -34,6 +34,16 @@ def _installation_id() -> str:
     return get_node_identity()
 
 
+def _device_key() -> str | None:
+    from suzent.identity.device import get_device_identity
+
+    try:
+        return get_device_identity().public_hex
+    except Exception as exc:
+        logger.warning("Device key unavailable: {}", exc)
+        return None
+
+
 def get_system_identity() -> dict[str, str | int | bool | None]:
     from suzent.config import get_data_dir
 
@@ -46,6 +56,7 @@ def get_system_identity() -> dict[str, str | int | bool | None]:
         "build_source": get_build_source(),
         "runtime": get_runtime_kind(),
         "installation_id": _installation_id(),
+        "device_key": _device_key(),
         "data_dir": str(get_data_dir()),
         "source_root": str(source_root) if source_root else None,
     }

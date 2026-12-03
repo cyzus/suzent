@@ -2920,3 +2920,76 @@ export async function invokePeerCapability(
   }
   return res.json();
 }
+
+export type IdentityPreset = 'full' | 'chat' | 'read';
+
+export interface IdentityDevice {
+  device_key: string;
+  fingerprint: string;
+  name: string;
+  preset: IdentityPreset;
+  can_link: boolean;
+  added_at: number;
+  hops: number;
+  this_device: boolean;
+}
+
+export interface IdentityProfile {
+  name: string;
+  avatar: { kind: 'generated' | 'image'; style: string; version: number };
+}
+
+export interface UserIdentity {
+  user_key: string;
+  fingerprint: string;
+  version: number;
+  profile: IdentityProfile;
+  devices: IdentityDevice[];
+}
+
+export interface IdentityState {
+  device: { key: string; fingerprint: string };
+  identity: UserIdentity | null;
+}
+
+async function identityRequest<T>(path: string, method: string, body?: unknown): Promise<T> {
+  const res = await fetch(`${getApiBase()}/identity${path}`, {
+    method,
+    headers: { 'Content-Type': 'application/json', 'x-suzent-identity': '1' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Identity request failed (${res.status})`);
+  return data as T;
+}
+
+export function fetchIdentity(): Promise<IdentityState> {
+  return identityRequest<IdentityState>('', 'GET');
+}
+
+export function createIdentity(
+  name: string,
+  deviceName?: string,
+  phrase?: string
+): Promise<IdentityState & { phrase: string | null }> {
+  return identityRequest('', 'POST', {
+    name,
+    device_name: deviceName || null,
+    phrase: phrase || null,
+  });
+}
+
+export function renameIdentity(name: string): Promise<IdentityState> {
+  return identityRequest('/profile', 'POST', { name });
+}
+
+export function setIdentityDevicePreset(
+  deviceKey: string,
+  preset: IdentityPreset
+): Promise<IdentityState> {
+  return identityRequest(`/devices/${deviceKey}/preset`, 'POST', { preset });
+}
+
+export function revokeIdentityDevice(deviceKey: string): Promise<IdentityState> {
+  return identityRequest(`/devices/${deviceKey}`, 'DELETE');
+}

@@ -34,6 +34,7 @@ import {
 import { BrutalSelect } from '../BrutalSelect';
 import { BrutalButton } from '../BrutalButton';
 import { SettingsHeader } from './SettingsHeader';
+import { MyDevicesCard } from './MyDevicesCard';
 import { NodeInvokePanel, PeerInvokePanel } from './NodeInvokePanel';
 import { CopyButton } from './CopyButton';
 import { MobileAccessCard } from './MobileAccessCard';
@@ -426,7 +427,7 @@ export function DevicesTab(): React.ReactElement {
 
   return (
     <SettingsPage>
-      <SettingsHeader title="Devices" />
+      <SettingsHeader title={t('settings.categories.devices')} />
 
       {error && (
         <div className="border-2 border-brutal-red bg-red-50 dark:bg-red-900/20 text-brutal-red px-3 py-2 text-xs font-mono">
@@ -436,6 +437,7 @@ export function DevicesTab(): React.ReactElement {
 
       {/* Network status — the toggle lives in Mesh; this is read-only. */}
       <NetworkAccessStrip />
+      <MyDevicesCard />
       <MobileAccessCard config={config} />
       <RelayCard />
 
