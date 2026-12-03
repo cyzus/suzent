@@ -758,6 +758,12 @@ def record_inbound(
     )
 
 
+def notify_user(envelope: InboundEnvelope, *, reason: str) -> MailboxItemModel:
+    """Store an event and tell the user about it, without waking an agent."""
+    item = record_inbound(envelope, target_chat_id=None, reason=reason)
+    return _notify(get_database(), item)
+
+
 async def route_inbound(envelope: InboundEnvelope) -> MailboxItemModel:
     """Store an event, let the rules (or the router) choose where it goes, and deliver it."""
     db = get_database()

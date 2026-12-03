@@ -156,6 +156,12 @@ class ConfigModel(BaseModel):
     # ordinary ingest.
     memory_consolidation_min_confirmations: int = 25
     memory_map_max_lines: int = 30
+    # What other agents on this computer (Claude Code, Codex, ...) may do through
+    # `suzent mcp serve`. Only reading memory is on until the user allows more.
+    external_agent_memory_read: bool = True
+    external_agent_memory_write: bool = False
+    external_agent_chats_read: bool = False
+    external_agent_notify: bool = False
     memory_consolidation_model: Optional[str] = None
     memory_dream_tools: List[str] = [
         "ReadFileTool",
