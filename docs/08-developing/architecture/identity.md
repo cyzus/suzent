@@ -267,6 +267,20 @@ listed in our own roster. `POST /identity/roster` takes a signed roster
 own roster, so one exchange updates both sides. The auth boundary exempts both
 routes, because the roster is signed and the challenge proves membership.
 
+Devices that never share a network use a box on the user's relay
+(`RelayBox`, suzent-relay 1.5 or later, `GET/PUT /roster/<id>` with the relay
+key). Each roster carries `sync_key`, 32 random bytes made with the identity
+(and added by the next change to a roster that lacks it). The box id is
+HKDF-SHA256 of it with info `suzent-roster-box-v1/id`, and the box holds the
+signed roster sealed with ChaCha20-Poly1305 under info
+`suzent-roster-box-v1/seal`, with the id as associated data. On every sync a
+device reads the box, runs `store.receive` on it, and writes its own roster
+back unless the box already says the same. `sync_key` is never shown by
+`GET /identity`; it travels only inside rosters, so a removed device still
+knows it and could read the list, but cannot change it. A roster without
+`sync_key` leaves the field out of what it signs, so rosters signed before it
+existed still verify. Devices meet only if they use the same relay.
+
 `store.receive` checks the roster on its own and refuses another user's
 roster. It uses a roster only when the signer may change the roster according
 to our own copy (the user key or a device with `can_link`), so a restricted
