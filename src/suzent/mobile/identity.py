@@ -153,12 +153,16 @@ class JoinRequests:
 
     def __init__(self) -> None:
         self._requests: dict[str, JoinRequest] = {}
+        # Phones the user turned down, so they stop asking until a restart.
+        self.declined: set[str] = set()
 
     def _prune(self) -> None:
         now = time.time()
         self._requests = {k: r for k, r in self._requests.items() if r.expires_at > now}
 
     def add(self, grant: ClientGrant, device_key: str) -> JoinRequest:
+        if grant.device_id in self.declined:
+            raise PairingError("The user turned this request down")
         preset = preset_for(grant.permissions)
         if preset is None:
             raise PairingError("A phone with access to some chats only cannot join")

@@ -109,8 +109,16 @@ class PhoneIdentityStore(context: Context) {
 
     fun roster(): JSONObject? = preferences.getString("roster", null)?.let { JSONObject(String(open(it), Charsets.UTF_8)) }
 
-    /** Asks each computer to add this phone once; the user's answer there stands. */
-    fun askedToJoin(desktopId: String): Boolean = preferences.getBoolean("asked:$desktopId", false)
+    /**
+     * A computer forgets an unanswered request after a while, so the phone asks again a day later;
+     * a computer where the user said no answers "declined" and is not asked again.
+     */
+    fun shouldAskToJoin(desktopId: String, now: Long = System.currentTimeMillis()): Boolean =
+        now - preferences.getLong("asked-at:$desktopId", 0L) > ASK_AGAIN_MS
 
-    fun markAskedToJoin(desktopId: String) { preferences.edit().putBoolean("asked:$desktopId", true).apply() }
+    fun markAskedToJoin(desktopId: String, now: Long = System.currentTimeMillis()) {
+        preferences.edit().putLong("asked-at:$desktopId", now).apply()
+    }
+
+    private companion object { const val ASK_AGAIN_MS = 24 * 60 * 60 * 1000L }
 }

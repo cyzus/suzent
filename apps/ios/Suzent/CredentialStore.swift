@@ -154,12 +154,13 @@ enum PhoneIdentityStore {
         try write("roster", roster)
     }
 
-    /// Asks each computer to add this phone once; the user's answer there stands.
-    static func askedToJoin(_ desktopID: String) -> Bool {
-        UserDefaults.standard.bool(forKey: "identity.asked.\(desktopID)")
+    /// A computer forgets an unanswered request after a while, so the phone asks again a day later;
+    /// a computer where the user said no answers "declined" and is not asked again.
+    static func shouldAskToJoin(_ desktopID: String, now: Date = Date()) -> Bool {
+        now.timeIntervalSince1970 - UserDefaults.standard.double(forKey: "identity.askedAt.\(desktopID)") > 24 * 60 * 60
     }
 
-    static func markAskedToJoin(_ desktopID: String) {
-        UserDefaults.standard.set(true, forKey: "identity.asked.\(desktopID)")
+    static func markAskedToJoin(_ desktopID: String, now: Date = Date()) {
+        UserDefaults.standard.set(now.timeIntervalSince1970, forKey: "identity.askedAt.\(desktopID)")
     }
 }

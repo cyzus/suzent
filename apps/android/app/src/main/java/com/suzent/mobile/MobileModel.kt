@@ -637,7 +637,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
 
     /**
      * Keeps this phone's copy of the user's device list, and asks a computer it paired with before
-     * it had a device key to add it, once per computer.
+     * it had a device key to add it, at most once a day and never after the user said no there.
      */
     private fun syncIdentity(client: BackendClient, desktopId: String, deviceId: String) {
         if (!client.supportsIdentity) return
@@ -646,7 +646,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                 val status = client.identity()
                 when (status.status) {
                     "joined" -> status.roster?.let(identityStore::saveRoster)
-                    "none" -> if (!identityStore.askedToJoin(desktopId)) {
+                    "none" -> if (identityStore.shouldAskToJoin(desktopId)) {
                         client.joinIdentity(identityStore.key(), deviceId)
                         identityStore.markAskedToJoin(desktopId)
                     }

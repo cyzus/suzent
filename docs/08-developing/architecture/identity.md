@@ -277,8 +277,10 @@ and join the roster on the way (`suzent.mobile.identity`):
   waits in memory for 10 minutes; the computer lists it at
   `GET /mobile/identity/requests` and approves with
   `POST /mobile/identity/requests/{device_id}/decide` after `verify_user`.
+  A declined phone is refused until the computer restarts; an unanswered
+  request expires, and the phone asks again at most once a day.
 - `GET /mobile/client/identity` gives the phone `joined` with its roster and
-  chain, `pending`, `none`, or `unavailable` (no identity here).
+  chain, `pending`, `declined`, `none`, or `unavailable` (no identity here).
 - `/mobile/capabilities` lists `identity: 1`.
 
 ## Keeping the roster in sync

@@ -54,7 +54,13 @@ def setup(tmp_path, monkeypatch):
         yield identity, phones, client
 
 
-def _pair(client, phones, phone: Phone | None, permissions: ClientPermissions):
+def _pair(
+    client,
+    phones,
+    phone: Phone | None,
+    permissions: ClientPermissions,
+    installation: str | None = None,
+):
     invitation = phones.invite(permissions, "Laptop")
     body = {
         "pairing_id": invitation["pairing_id"],
@@ -63,6 +69,8 @@ def _pair(client, phones, phone: Phone | None, permissions: ClientPermissions):
         "platform": "ios",
         "confirm_permissions": True,
     }
+    if installation:
+        body["installation_id"] = installation
     if phone:
         body["device_key"] = phone.key
         body["key_proof"] = phone.proof("claim", invitation["pairing_id"])
@@ -226,3 +234,32 @@ def test_presets_match_the_phone_permission_presets() -> None:
     assert preset_for(PRESET_PERMISSIONS["chat"]) == "chat"
     assert preset_for(ClientPermissions(all_chats=True, send=True)) is None
     assert preset_for(ClientPermissions(chat_ids=["a"])) is None
+
+
+def test_pairing_again_with_other_permissions_changes_the_preset(setup) -> None:
+    identity, phones, client = setup
+    phone = Phone()
+    _pair(client, phones, phone, PRESET_PERMISSIONS["full"], installation="a" * 32)
+    again = _pair(
+        client, phones, phone, PRESET_PERMISSIONS["read"], installation="a" * 32
+    )
+    assert identity.roster().body.device(phone.key).preset == "read"
+    assert phones.confirm(again["token"])
+    identity.set_profile(name="Suzy C")
+    assert phones.verify(again["token"]).permissions == PRESET_PERMISSIONS["read"]
+
+
+def test_a_declined_phone_stops_asking(setup) -> None:
+    _, phones, client = setup
+    token = _pair(client, phones, None, PRESET_PERMISSIONS["full"])["token"]
+    device_id = phones.verify(token).device_id
+    phone = Phone()
+    body = {"device_key": phone.key, "key_proof": phone.proof("join", device_id)}
+    client.post("/mobile/client/identity/join", headers=_auth(token), json=body)
+    client.post(
+        f"/mobile/identity/requests/{device_id}/decide", json={"approve": False}
+    )
+    status = client.get("/mobile/client/identity", headers=_auth(token)).json()
+    assert status == {"status": "declined"}
+    again = client.post("/mobile/client/identity/join", headers=_auth(token), json=body)
+    assert again.status_code == 400

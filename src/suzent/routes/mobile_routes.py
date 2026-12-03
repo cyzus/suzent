@@ -21,7 +21,12 @@ from suzent.mobile.identity import (
     link_phone,
     preset_for,
 )
-from suzent.mobile.pairing import ClientPermissions, PairingError, PairingStore
+from suzent.mobile.pairing import (
+    ClientGrant,
+    ClientPermissions,
+    PairingError,
+    PairingStore,
+)
 from suzent.relay.service import RelayService
 
 logger = get_logger(__name__)
@@ -215,8 +220,10 @@ async def collect(request: Request) -> JSONResponse:
         result = store.collect(**body.model_dump())
         device_key = result.pop("device_key", None)
         if device_key and (identity := identity_store()):
-            grant = store.grant(result["device"]["device_id"])
-            if grant and (signed := link_phone(identity, store, grant, device_key)):
+            # The grant just approved, which may still be provisional while it
+            # replaces an older one with other permissions.
+            grant = ClientGrant.model_validate(result["device"])
+            if signed := link_phone(identity, store, grant, device_key):
                 result["identity"] = identity_payload(signed, device_key)
                 result["device"]["device_key"] = signed.body.device(
                     device_key
@@ -373,6 +380,7 @@ async def decide_join(request: Request) -> JSONResponse:
     if join is None:
         return reply({"error": "Request unavailable"}, 404)
     if not body.approve:
+        get_join_requests(request).declined.add(join.device_id)
         return reply({"ok": True})
     store = get_mobile_store(request)
     grant = store.grant(join.device_id)
@@ -395,8 +403,11 @@ async def client_identity(request: Request) -> JSONResponse:
     signed = identity.roster() if identity else None
     if grant.device_key and signed and signed.body.device(grant.device_key):
         return reply({"status": "joined", **identity_payload(signed, grant.device_key)})
-    if get_join_requests(request).get(grant.device_id):
+    requests = get_join_requests(request)
+    if requests.get(grant.device_id):
         return reply({"status": "pending"})
+    if grant.device_id in requests.declined:
+        return reply({"status": "declined"})
     return reply({"status": "none" if signed else "unavailable"})
 
 

@@ -649,7 +649,7 @@ import SuzentCore
     }
 
     /// Keeps this phone's copy of the user's device list, and asks a computer it paired with before
-    /// it had a device key to add it, once per computer.
+    /// it had a device key to add it, at most once a day and never after the user said no there.
     private func syncIdentity(_ client: SuzentClient, desktopID: String, deviceID: String, supported: Bool) {
         guard supported else { return }
         Task {
@@ -658,7 +658,7 @@ import SuzentCore
             switch status.status {
             case "joined":
                 if let roster = status.roster { try? PhoneIdentityStore.saveRoster(roster) }
-            case "none" where !PhoneIdentityStore.askedToJoin(desktopID):
+            case "none" where PhoneIdentityStore.shouldAskToJoin(desktopID):
                 guard let key = try? PhoneIdentityStore.key(),
                       (try? await client.joinIdentity(key: key, deviceID: deviceID)) != nil else { return }
                 PhoneIdentityStore.markAskedToJoin(desktopID)
