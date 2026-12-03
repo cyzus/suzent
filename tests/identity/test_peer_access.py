@@ -91,6 +91,21 @@ def test_the_roster_decides_scope_and_removal(pair) -> None:
     assert peers.list_peers() == []
 
 
+def test_leaving_the_identity_ends_access_at_once(pair) -> None:
+    laptop, desktop, tokens, peers = pair
+    token, _ = _ask(laptop, desktop, tokens)
+    peers.add(
+        "Desktop",
+        "http://desktop",
+        "t",
+        node_identity=holder(desktop.device.public_hex),
+    )
+    laptop.on_change(lambda: follow_roster(laptop, tokens, peers))
+    laptop.leave()
+    assert token_scope(token, tokens) is None
+    assert peers.list_peers() == []
+
+
 async def test_after_a_swap_the_computer_can_reach_the_other(pair, monkeypatch) -> None:
     laptop, desktop, tokens, peers = pair
     old_reverse = tokens.mint("old", "peer", scope="agent")[0]

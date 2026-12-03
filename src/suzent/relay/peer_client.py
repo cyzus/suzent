@@ -25,7 +25,7 @@ from typing import Any
 
 import httpx
 from websockets.asyncio.client import ClientConnection, connect
-from websockets.exceptions import ConnectionClosed
+from websockets.exceptions import ConnectionClosed, InvalidHandshake
 
 from suzent.logger import get_logger
 from suzent.relay.agent import (
@@ -144,7 +144,7 @@ class RelayTransport(httpx.AsyncBaseTransport):
             ws = await asyncio.wait_for(
                 connect(self.contact.socket_url, max_size=None), CONNECT_TIMEOUT_S
             )
-        except (OSError, TimeoutError, ConnectionClosed) as exc:
+        except (OSError, TimeoutError, ConnectionClosed, InvalidHandshake) as exc:
             raise httpx.ConnectError(f"Could not reach the relay: {exc}") from exc
         try:
             ephemeral, first = initiate()

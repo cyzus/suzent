@@ -94,6 +94,7 @@ class IdentityStore:
                 self._path.unlink()
                 logger.info("This device left the identity")
             self.dismiss_removed()
+        self._changed()
 
     def renew_device_key(self, renew: Callable[[], DeviceIdentity]) -> None:
         """Take a new device key before joining, while outside any identity."""

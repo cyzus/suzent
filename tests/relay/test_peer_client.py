@@ -151,3 +151,15 @@ async def test_the_direct_address_falls_back_to_the_relay(
         async with peer_client(peer, timeout=10) as client:
             response = await client.get(f"{peer_base(peer)}/channels/suzent/whoami")
         assert response.status_code == 200
+
+
+async def test_a_refused_upgrade_counts_as_unreachable(identity: RelayIdentity) -> None:
+    async def refuse(connection: ServerConnection, request: object) -> object:
+        return connection.respond(503, "relay down")
+
+    async with serve(lambda ws: None, "127.0.0.1", 0, process_request=refuse) as server:
+        url = f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+        contact = RelayContact(url, CHANNEL, identity.public)
+        async with peer_client({"relay": contact.describe()}, timeout=10) as client:
+            with pytest.raises(httpx.ConnectError):
+                await client.get("http://peer.invalid/channels/suzent/whoami")
