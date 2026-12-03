@@ -514,27 +514,35 @@ class VaultRemote:
     # ----- keys that should not leave this computer -----
 
     def _secrets(self, remote_head: str | None) -> list[SecretHit]:
-        """Keys in the lines the commits to push add."""
+        """Keys in the lines the commits to push add, merge resolutions included.
+
+        A merge is read as a combined diff, so only lines that are in neither
+        parent count: what the merge itself wrote, not what it brought in.
+        """
         span = f"{remote_head}..HEAD" if remote_head else "HEAD"
         done = self._git(
             "log",
             "-p",
             "--no-color",
-            "--format=commit %H",
+            "--format=commit %H %P",
             "--diff-filter=AM",
-            "--no-merges",
+            "--diff-merges=dense-combined",
             "-U0",
             span,
             check=False,
         )
         hits: dict[str, SecretHit] = {}
         commit = path = ""
+        added = "+"
         for line in done.stdout.splitlines():
             if line.startswith("commit "):
-                commit = line[7:14]
+                ids = line.split()
+                commit = ids[1][:7]
+                # A combined diff has one marker column per parent.
+                added = "+" * max(1, len(ids) - 2)
             elif line.startswith("+++ b/"):
                 path = line[6:]
-            elif line.startswith("+") and not line.startswith("+++"):
+            elif line.startswith(added) and not line.startswith("+++"):
                 for kind, pattern in _SECRET_PATTERNS:
                     for found in pattern.findall(line):
                         mark = hashlib.sha256(found.encode()).hexdigest()[:16]

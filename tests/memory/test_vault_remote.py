@@ -305,3 +305,38 @@ async def test_an_abandoned_merge_is_merged_again_with_copies(
     assert report.merged_by == "copies"
     assert len(report.conflict_copies) == 1
     assert desk.status()["ahead"] == 0
+
+
+async def test_keys_written_by_a_merge_are_caught(tmp_path, origin, as_device):
+    desk = await _same_line_conflict(tmp_path, origin, as_device)
+    key = "sk-ant-api03-" + "B" * 40
+
+    async def agent(paths: list[str]) -> bool:
+        _write(desk.history.vault, "Tea.md", f"Likes black tea\nkey {key}\n")
+        desk._git("add", "Tea.md")
+        desk._git("commit", "--no-edit", "--quiet")
+        return True
+
+    report = await desk.sync(merge_agent=agent)
+
+    assert report.outcome == "blocked"
+    assert [h.path for h in report.secrets] == ["Tea.md"]
+
+
+async def test_keys_brought_in_by_a_merge_are_not_flagged_again(
+    tmp_path, origin, as_device
+):
+    as_device("DESK")
+    desk = await _computer(tmp_path, "DESK", {"Tea.md": "x\n"})
+    await desk.connect(origin)
+    as_device("LAPTOP")
+    laptop = await _computer(tmp_path, "LAPTOP", {})
+    await laptop.connect(origin)
+    _write(laptop.history.vault, "Keys.md", "sk-ant-api03-" + "C" * 40 + "\n")
+    assert (await laptop.sync(push_secrets=True)).sent
+
+    as_device("DESK")
+    _write(desk.history.vault, "Other.md", "mine\n")
+    report = await desk.sync()
+
+    assert report.outcome == "synced" and report.sent
