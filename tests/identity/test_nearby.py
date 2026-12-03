@@ -3,7 +3,7 @@ import asyncio
 import pytest
 
 from suzent.identity.link import AddDevice, JoinIdentity, LinkManager
-from suzent.identity.nearby import Joiner, _joiner
+from suzent.identity.nearby import JoinAnnouncer, Joiner, _joiner
 from suzent.identity.pairing import Code, PairingError, Session, commitment
 from suzent.identity.store import IdentityStore
 
@@ -126,3 +126,14 @@ def test_announcements_are_parsed_strictly() -> None:
     assert _joiner({**good, b"code": b"zz" * 8}) is None
     assert _joiner({**good, b"name": b""}) is None
     assert _joiner({**good, b"commit": b"ab"}) is None
+    assert _joiner({**good, b"name": b"\xff"}) is None
+
+
+def test_a_stop_during_start_still_withdraws_the_announcement(monkeypatch) -> None:
+    announcer = JoinAnnouncer("Desktop", Code.generate(), "ab" * 32)
+    calls: list[str] = []
+    monkeypatch.setattr(announcer, "_register", lambda: calls.append("register"))
+    monkeypatch.setattr(announcer, "_unregister", lambda: calls.append("unregister"))
+    announcer.stop()
+    announcer.start()
+    assert calls == ["unregister"]

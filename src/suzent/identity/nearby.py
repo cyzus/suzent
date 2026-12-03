@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import socket
+import threading
 import time
 from dataclasses import dataclass
 
@@ -48,8 +49,17 @@ class JoinAnnouncer:
         self._commit = commit
         self._zc = None
         self._info = None
+        # start and stop run on worker threads; a stop that arrives while
+        # start is still registering must wait for it and then unregister.
+        self._lock = threading.Lock()
+        self._stopped = False
 
     def start(self) -> None:
+        with self._lock:
+            if not self._stopped:
+                self._register()
+
+    def _register(self) -> None:
         try:
             from zeroconf import ServiceInfo, Zeroconf
 
@@ -74,6 +84,11 @@ class JoinAnnouncer:
             self._zc = None
 
     def stop(self) -> None:
+        with self._lock:
+            self._stopped = True
+            self._unregister()
+
+    def _unregister(self) -> None:
         try:
             if self._zc and self._info:
                 self._zc.unregister_service(self._info)
@@ -86,10 +101,13 @@ class JoinAnnouncer:
 
 
 def _joiner(properties: dict[bytes, bytes | None]) -> Joiner | None:
-    props = {
-        k.decode(): v.decode() if isinstance(v, bytes) else ""
-        for k, v in properties.items()
-    }
+    try:
+        props = {
+            k.decode(): v.decode() if isinstance(v, bytes) else ""
+            for k, v in properties.items()
+        }
+    except UnicodeDecodeError:
+        return None
     if props.get("v") != NEARBY_VERSION:
         return None
     name = props.get("name", "").strip()[:100]
@@ -115,9 +133,14 @@ def _browse_blocking(timeout: float) -> list[Joiner]:
 
     class _Listener(ServiceListener):
         def _record(self, zc, type_, name) -> None:
-            info = zc.get_service_info(type_, name, timeout=int(timeout * 1000))
-            if info and (joiner := _joiner(info.properties or {})):
-                found[name] = joiner
+            # zeroconf calls listeners without a handler, so one bad
+            # announcement would otherwise end the whole browse.
+            try:
+                info = zc.get_service_info(type_, name, timeout=int(timeout * 1000))
+                if info and (joiner := _joiner(info.properties or {})):
+                    found[name] = joiner
+            except Exception as exc:
+                logger.debug("Ignored a nearby announcement: {}", exc)
 
         def add_service(self, zc, type_, name) -> None:
             self._record(zc, type_, name)

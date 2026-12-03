@@ -372,8 +372,8 @@ class JoinIdentity(_Run):
     async def _run(self) -> None:
         if self._announcer is None:
             return await self._pair()
-        await asyncio.to_thread(self._announcer.start)
         try:
+            await asyncio.to_thread(self._announcer.start)
             await self._pair()
         finally:
             await asyncio.to_thread(self._announcer.stop)
