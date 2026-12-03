@@ -7,7 +7,11 @@ user key, or another of the user's devices, signs its public key.
 
 from __future__ import annotations
 
+import functools
 import os
+import socket
+import subprocess
+import sys
 import threading
 from pathlib import Path
 
@@ -98,3 +102,26 @@ def get_device_identity() -> DeviceIdentity:
         if _cached is None:
             _cached = DeviceIdentity.load_or_create(get_secret_manager())
         return _cached
+
+
+@functools.cache
+def default_device_name() -> str:
+    """The name the user gave this computer, to suggest for its roster entry.
+
+    On macOS that is the Sharing name ("Suzy's MacBook Pro"), which the
+    hostname only approximates; elsewhere the hostname is that name.
+    """
+    if sys.platform == "darwin":
+        try:
+            name = subprocess.run(
+                ["scutil", "--get", "ComputerName"],
+                capture_output=True,
+                text=True,
+                timeout=2,
+            ).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            name = ""
+        if name:
+            return name[:100]
+    name = socket.gethostname().removesuffix(".local").removesuffix(".lan")
+    return (name or "Computer")[:100]

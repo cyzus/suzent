@@ -170,13 +170,17 @@ function PhraseBackup({
 }
 
 function CreateIdentity({
+  suggestedDeviceName,
   onCreated,
 }: {
+  suggestedDeviceName?: string;
   onCreated: (state: IdentityState, phrase: string | null) => void;
 }): React.ReactElement {
   const { t } = useI18n();
   const [name, setName] = useState('');
-  const [deviceName, setDeviceName] = useState('');
+  // null until edited, so the suggestion fills in once the state loads.
+  const [editedDeviceName, setDeviceName] = useState<string | null>(null);
+  const deviceName = editedDeviceName ?? suggestedDeviceName ?? '';
   const [restoring, setRestoring] = useState(false);
   const [joining, setJoining] = useState(false);
   const [words, setWords] = useState('');
@@ -209,6 +213,7 @@ function CreateIdentity({
       />
       {isDesktop() && joining ? (
         <JoinIdentityFlow
+          suggestedDeviceName={suggestedDeviceName}
           onJoined={(state) => onCreated(state, null)}
           onBack={() => setJoining(false)}
         />
@@ -423,6 +428,7 @@ export function IdentityTab({ onOpenDevices }: { onOpenDevices?: () => void }): 
           </div>
         )}
         <CreateIdentity
+          suggestedDeviceName={state?.device.name}
           onCreated={(next, phrase) => {
             setState(next);
             notifyIdentityChanged();

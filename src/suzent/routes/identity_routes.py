@@ -16,6 +16,7 @@ from starlette.responses import JSONResponse
 
 from suzent.config import CONFIG
 from suzent.identity import keys
+from suzent.identity.device import default_device_name
 from suzent.identity.link import get_link_manager
 from suzent.identity.pairing import PairingError
 from suzent.identity.roster import RosterBody, RosterError, SignedRoster
@@ -75,7 +76,11 @@ def _state() -> dict:
     signed = store.roster()
     device = store.device
     return {
-        "device": {"key": device.public_hex, "fingerprint": device.fingerprint},
+        "device": {
+            "key": device.public_hex,
+            "fingerprint": device.fingerprint,
+            "name": default_device_name(),
+        },
         "identity": _identity_json(signed.body, device.public_hex) if signed else None,
         "removed": signed is None and store.removed() is not None,
     }

@@ -18,15 +18,17 @@ const inputClass =
 
 /** "Join from another device": type the four words another device shows. */
 export function JoinIdentityFlow({
+  suggestedDeviceName,
   onJoined,
   onBack,
 }: {
+  suggestedDeviceName?: string;
   onJoined: (state: IdentityState) => void;
   onBack: () => void;
 }): React.ReactElement {
   const { t } = useI18n();
   const [words, setWords] = useState('');
-  const [deviceName, setDeviceName] = useState('');
+  const [deviceName, setDeviceName] = useState(suggestedDeviceName ?? '');
   const [address, setAddress] = useState('');
   const [showAddress, setShowAddress] = useState(false);
   const [state, setState] = useState<JoinState | null>(null);

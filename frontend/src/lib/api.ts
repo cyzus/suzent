@@ -2974,7 +2974,8 @@ export interface UserIdentity {
 }
 
 export interface IdentityState {
-  device: { key: string; fingerprint: string };
+  /** `name` is this computer's own name, suggested for its roster entry. */
+  device: { key: string; fingerprint: string; name?: string };
   identity: UserIdentity | null;
   /** Another of the user's devices removed this one from the identity. */
   removed?: boolean;

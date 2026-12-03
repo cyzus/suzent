@@ -15,7 +15,6 @@ Each side keeps one session at a time; the UI polls ``state()``.
 from __future__ import annotations
 
 import asyncio
-import socket
 import time
 import traceback
 from collections.abc import Awaitable, Callable, Iterable
@@ -26,6 +25,7 @@ import httpx
 
 from suzent.identity import keys
 from suzent.identity.chain import verify_chain
+from suzent.identity.device import default_device_name
 from suzent.identity.mailbox import MailboxStore, Slot, get_mailbox_store
 from suzent.identity.pairing import (
     SESSION_TIMEOUT_SECS,
@@ -297,7 +297,7 @@ class JoinIdentity(_Run):
         self._bases = bases
         # No ambient credentials: a pairing server never sees a token.
         self._client = client or httpx.AsyncClient(timeout=5, trust_env=False)
-        self._label = (label or socket.gethostname() or "Computer")[:100]
+        self._label = (label or default_device_name())[:100]
         self._agreed: Agreed | None = None
         self._confirmed = asyncio.Event()
         self._accepted = False

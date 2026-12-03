@@ -8,7 +8,6 @@ and the user's written copy is the only one.
 from __future__ import annotations
 
 import os
-import socket
 import threading
 import time
 from collections.abc import Callable
@@ -18,7 +17,11 @@ from typing import Literal
 from suzent.config import USER_CONFIG_DIR
 from suzent.identity import keys
 from suzent.identity.chain import extend_chain, verify_chain
-from suzent.identity.device import DeviceIdentity, get_device_identity
+from suzent.identity.device import (
+    DeviceIdentity,
+    default_device_name,
+    get_device_identity,
+)
 from suzent.identity.roster import (
     Avatar,
     Preset,
@@ -104,7 +107,7 @@ class IdentityStore:
             user = UserKey.from_phrase(phrase) if phrase else UserKey.generate()
             member = RosterDevice(
                 device_key=self.device.public_hex,
-                name=device_name or socket.gethostname() or "This computer",
+                name=device_name or default_device_name(),
                 chain=[user.attest(self.device.public_hex)],
                 added_at=time.time(),
             )
