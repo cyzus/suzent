@@ -77,6 +77,33 @@ def test_full_exchange_and_mismatch() -> None:
         Code.generate().open_offer(code.seal_offer(offer))
 
 
+def test_swapped_device_key_is_caught_though_numbers_match() -> None:
+    code = Code.generate()
+    source, target = Session(code), Session(code)
+    joined = target.agree(source.public, is_source=False)
+    mine = "08011220" + "11" * 32
+    offer = Offer(
+        version=VERSION,
+        session_id=code.session_id,
+        ephemeral_pubkey=target.public.hex(),
+        device_pubkey_hex=mine,
+        device_label="Desktop",
+        device_proof=joined.device_proof(mine),
+    )
+    # Someone who knows the code reseals the offer with their own device key
+    # and leaves the ephemeral key alone, so both screens show the same number.
+    swapped = code.open_offer(code.seal_offer(offer)).model_copy(
+        update={"device_pubkey_hex": "08011220" + "22" * 32}
+    )
+    adding = source.agree(bytes.fromhex(swapped.ephemeral_pubkey), is_source=True)
+    assert adding.confirmation_number == joined.confirmation_number
+    adding.check_device_proof(offer)
+    with pytest.raises(PairingError):
+        adding.check_device_proof(swapped)
+    with pytest.raises(PairingError):
+        adding.check_device_proof(offer.model_copy(update={"device_proof": None}))
+
+
 def test_code_parsing_is_forgiving_but_strict_about_words() -> None:
     code = Code.generate()
     shown = code.display()

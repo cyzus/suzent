@@ -109,13 +109,15 @@ class AddDevice(_Run):
         while (sealed := self._mailbox.get(self.code.mailbox_id, Slot.OFFER)) is None:
             await asyncio.sleep(POLL_INTERVAL)
         offer = self.code.open_offer(sealed)
+        agreed = self._session.agree(
+            bytes.fromhex(offer.ephemeral_pubkey), is_source=True
+        )
+        agreed.check_device_proof(offer)
         device_key = keys.decode_public_key_hex(offer.device_pubkey_hex)
         roster = self._store.roster()
         if roster and roster.body.device(device_key) is not None:
             raise PairingError("That device is already one of yours")
-        self._agreed = self._session.agree(
-            bytes.fromhex(offer.ephemeral_pubkey), is_source=True
-        )
+        self._agreed = agreed
         self.offer = offer.model_copy(update={"device_pubkey_hex": device_key})
         self.status = "confirm"
         await self._decided.wait()
@@ -234,12 +236,14 @@ class JoinIdentity(_Run):
         base, hello = await self._find()
         self.found = base
         self._agreed = self._session.agree(hello, is_source=False)
+        device_key = self._store.device.public_hex
         offer = Offer(
             version=VERSION,
             session_id=self.code.session_id,
             ephemeral_pubkey=self._session.public.hex(),
-            device_pubkey_hex=self._store.device.public_hex,
+            device_pubkey_hex=device_key,
             device_label=self._label,
+            device_proof=self._agreed.device_proof(device_key),
         )
         await self._put(base, Slot.OFFER, self.code.seal_offer(offer))
         self.status = "confirm"

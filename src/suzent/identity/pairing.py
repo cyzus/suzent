@@ -53,6 +53,9 @@ INFO_SESSION_ID = b"enoxian-pair-v1/session-id"
 INFO_SAS = b"enoxian-pair-v1/sas"
 INFO_REPLY_KEY = b"enoxian-pair-v1/reply-key"
 INFO_TRANSCRIPT = b"enoxian-pair-v1/transcript"
+# Suzent's addition: the offer's device key is otherwise sealed only with the
+# code, so whoever learns the code could swap it without changing the number.
+INFO_DEVICE_PROOF = b"suzent-pair-v1/device-proof"
 
 _SEPARATORS = re.compile(r"[\s.,]+")
 
@@ -162,7 +165,7 @@ class Code:
         return _seal(
             self._derive(INFO_OFFER_KEY),
             self.mailbox_id.encode(),
-            offer.model_dump_json().encode(),
+            offer.model_dump_json(exclude_none=True).encode(),
         )
 
     def open_offer(self, sealed: bytes) -> Offer:
@@ -188,6 +191,7 @@ class Offer(BaseModel):
     ephemeral_pubkey: str
     device_pubkey_hex: str
     device_label: str = Field(max_length=100)
+    device_proof: str | None = None
 
 
 class LinkPayload(BaseModel):
@@ -254,6 +258,21 @@ class Agreed:
     def transcript_hash(self) -> str:
         transcript = self.source_public + self.target_public + self._derive(INFO_SAS)
         return _hkdf(self.code.bytes, transcript, INFO_TRANSCRIPT).hex()
+
+    def device_proof(self, device_pubkey_hex: str) -> str:
+        """Binds the joining device's key to this exchange's X25519 secret."""
+        key = self._derive(INFO_DEVICE_PROOF)
+        return hmac.new(key, device_pubkey_hex.encode(), "sha256").hexdigest()
+
+    def check_device_proof(self, offer: Offer) -> None:
+        expected = self.device_proof(offer.device_pubkey_hex)
+        if offer.device_proof is None or not hmac.compare_digest(
+            offer.device_proof, expected
+        ):
+            raise PairingError(
+                "The joining device's key was not vouched for by this pairing; "
+                "start again"
+            )
 
     def seal_payload(self, payload: LinkPayload) -> bytes:
         body = payload.model_dump(mode="json", exclude_none=True)

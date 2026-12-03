@@ -157,6 +157,13 @@ it.
 2. The new device (target) finds `hello` on the addresses it was given or on
    the ones `discover_all` finds on the LAN and Tailscale, then puts an `offer`
    sealed with the offer key: its ephemeral key, its device key and a label.
+   Suzent adds `device_proof`, an HMAC of the device key under a key derived
+   from the X25519 secret (info `suzent-pair-v1/device-proof`). The offer key
+   comes from the code alone, so without this anyone who learned the code could
+   reseal the offer with their own device key while keeping the ephemeral key,
+   and both screens would still show the same number. The source refuses an
+   offer without a valid proof, so a Suzent can add enoxian devices only once
+   enoxian sends it too; enoxian ignores the field when a Suzent joins it.
 3. Both derive the confirmation number (`ddd-ddd`) and a reply key from the
    X25519 secret, salted with the code. The user compares the numbers. An
    attacker who raced to the mailbox holds a different secret and so shows a
