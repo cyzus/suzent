@@ -119,6 +119,19 @@ Not done yet:
   hybrid search until the index uses an n-gram (or CJK-aware) tokenizer. The
   index is created only with the table, so existing stores need a one-time
   rebuild on startup.
+- **Tombstones and `superseded.txt` replaced by history.** The daily logs live in
+  `.state/devices/<computer>/logs/`, outside the vault history, so a fact the dream
+  folds into a page is still hidden from search by a tombstone rather than removed
+  in the same commit. Folding would need the logs (or a draining inbox of them) in
+  the history first, plus a migration that applies the existing tombstones.
+  Deleting a memory from the Memory page uses the same tombstones.
+- **Ship git with the desktop app.** The tidy-up agent uses `git` in its shell
+  when the computer has it and falls back to the `vault_history` tool otherwise.
+  Windows has no git by default and a Mac without the developer tools prompts to
+  install them, so the installers should carry one (MinGit on Windows).
+- **Agent-made commits in chats.** Chat turns are committed automatically at turn
+  end. Giving the chat agent `vault_history` too can follow once the dream's own
+  commits have proven useful.
 
 ## A2A
 

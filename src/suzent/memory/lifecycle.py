@@ -58,7 +58,9 @@ core_watcher_gate.set()
 
 # Files that moved out of the vault's shared .state: hand-off files and pacing go to
 # this computer's own vault folder, diagnostics leave the vault altogether.
-_DEVICE_STATE_FILES = ("superseded.txt", "confirmations.jsonl", "dream_ops.md")
+_DEVICE_STATE_FILES = ("superseded.txt", "confirmations.jsonl")
+# The dream's op log, replaced by its own commits in the vault history.
+_RETIRED_OP_LOG = "dream_ops.md"
 _LOCAL_STATE_FILES = ("recall_log.jsonl", "capture_dropped.jsonl")
 
 
@@ -179,6 +181,22 @@ def migrate_to_vault_layout(markdown_store) -> list[str]:
                 moved.append(f".state/{name} → {label}")
             except OSError as e:
                 logger.warning(f"Memory migration: could not move .state/{name}: {e}")
+
+    for op_log in (
+        store.notebook_state_dir / _RETIRED_OP_LOG,
+        store.device_dir / _RETIRED_OP_LOG,
+    ):
+        try:
+            if not op_log.is_file():
+                continue
+            ops = op_log.read_text(encoding="utf-8").strip()
+            if ops:
+                with open(store.notebook_log_path, "a", encoding="utf-8") as f:
+                    f.write(ops + "\n")
+            op_log.unlink()
+            moved.append(f"{_RETIRED_OP_LOG} → log.md")
+        except OSError as e:
+            logger.warning(f"Memory migration: could not retire {op_log}: {e}")
 
     legacy_state = store.notebook_state_dir / "dream_state.json"
     try:

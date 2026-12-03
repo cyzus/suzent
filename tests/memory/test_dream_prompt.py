@@ -3,8 +3,8 @@
 from suzent.memory import memory_context
 
 
-def test_dream_conflict_instructions_do_not_write_log_md():
-    """An unsettled conflict becomes a question for the user, not a log.md entry."""
+def test_dream_conflict_instructions_go_to_the_review_queue():
+    """An unsettled conflict becomes a question for the user, not a callout."""
     roots = memory_context.resolve_dream_roots(sandbox_enabled=True)
     instructions = (
         memory_context.build_dream_system_prompt(roots)
@@ -19,9 +19,9 @@ def test_dream_conflict_instructions_do_not_write_log_md():
     )
 
     assert "prepend `[!alert]" not in instructions
-    assert "Put conflicts in the review queue, never in log.md" in instructions
+    assert "nothing goes on the page." in instructions
     assert ".state/review_queue.md" in instructions
-    assert "Do NOT write to log.md" in instructions
+    assert "log.md" not in instructions
 
 
 def test_dream_and_lint_keep_pages_in_one_language():

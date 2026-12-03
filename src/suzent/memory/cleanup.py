@@ -178,7 +178,8 @@ _REWRITE_RULES = """\
 - Keep each page under 8 KB; split a page by topic when it is over.
 - Every page you create, retire or rename gets its `MEMORY.md` line fixed in the
   same step.
-- Record each operation in `.state/dream_ops.md` with the text before and after."""
+- The dream agent commits each change to the vault history, saying what changed
+  and why; edits made by hand are recorded there on their own."""
 
 
 def rewrite_brief(

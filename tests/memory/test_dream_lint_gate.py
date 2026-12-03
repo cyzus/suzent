@@ -2,7 +2,7 @@
 
 Lint is an editorial audit that runs in the SAME runner as ingest, but only once
 ingest has caught up (so it never starves new-log consolidation) and only on a
-weekly cadence keyed off the last `## [date] lint` entry in log.md.
+weekly cadence keyed off the last lint date shared in the vault.
 """
 
 import time
@@ -22,8 +22,8 @@ class _Store:
     def read_last_lint_date(self):
         return self._last_lint
 
-    async def write_lint_entry(self, run_date, summary=""):
-        self.written.append((run_date, summary))
+    def write_last_lint_date(self, run_date):
+        self.written.append(run_date)
 
 
 class _Mgr:
@@ -92,7 +92,7 @@ async def test_run_lint_records_entry_on_clean_run(monkeypatch):
 
     assert result["ok"] is True
     assert result["changed"] is False
-    assert len(mgr.markdown_store.written) == 1  # lint entry recorded
+    assert len(mgr.markdown_store.written) == 1  # lint date recorded
 
 
 @pytest.mark.asyncio

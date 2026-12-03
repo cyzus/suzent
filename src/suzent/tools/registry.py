@@ -239,7 +239,7 @@ def _all_tool_classes() -> tuple:
     from suzent.tools.creative.image_edit_tool import ImageEditTool
     from suzent.tools.creative.visual_analysis_tool import VisualAnalysisTool
     from suzent.tools.recall import MemorySearchTool, MemoryUpdateTool
-    from suzent.tools.recall import SessionSearchTool
+    from suzent.tools.recall import SessionSearchTool, VaultHistoryTool
     from suzent.tools.render_ui_tool import RenderUITool
     from suzent.tools.ask_question_tool import AskQuestionTool
     from suzent.tools.send_file_tool import SendFileTool
@@ -286,6 +286,7 @@ def _all_tool_classes() -> tuple:
         MemorySearchTool,
         MemoryUpdateTool,
         SessionSearchTool,
+        VaultHistoryTool,
         AgentTool,
         AgentListTool,
         AgentReadTool,

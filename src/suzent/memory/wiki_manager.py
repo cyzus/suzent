@@ -1,7 +1,8 @@
 """Wiki vault bootstrap.
 
-Seeds the always-on notebook vault: navigation files (schema.md, index.md,
-log.md) and the zone folders defined by the schema. After bootstrap the agent
+Seeds the always-on notebook vault: navigation files (schema.md, index.md)
+and the zone folders defined by the schema. What changed and when is kept in
+the vault history (vault_history.py), not in a log file. After bootstrap the agent
 (and the dream consolidation agent) own the vault via file tools; the indexer
 keeps its pages searchable in LanceDB.
 """
@@ -58,10 +59,6 @@ class WikiManager:
                 "_Populated by memory consolidation (the dream) and the ingest skill._\n",
                 encoding="utf-8",
             )
-
-        log_path = self._root / "log.md"
-        if not log_path.exists():
-            log_path.write_text("# Notebook Log\n\n", encoding="utf-8")
 
         for zone in _ZONES:
             (self._root / zone).mkdir(parents=True, exist_ok=True)
