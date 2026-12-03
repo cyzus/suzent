@@ -69,9 +69,6 @@ class NodesAPI:
     async def peer_capabilities(self, peer_id: str) -> dict:
         return await self.client.get(f"/nodes/peers/{peer_id}/capabilities")
 
-    async def grants(self) -> dict:
-        return await self.client.get("/nodes/grants")
-
     async def remove_peer(self, peer_id: str) -> dict:
         return await self.client.post(f"/nodes/peers/{peer_id}/remove")
 

@@ -167,6 +167,9 @@ class PeerGrantStore:
                     "node_identity": r.get("node_identity", ""),
                     "reverse_enabled": bool(r.get("reverse_device_id")),
                     "via_relay": bool(r.get("relay")),
+                    # The user's own computers, linked through the identity
+                    # roster (see suzent.identity.peer_access).
+                    "device_key": _roster_key(r.get("node_identity", "")),
                     "added_at": r.get("added_at", ""),
                 }
                 for pid, r in self._peers.items()
@@ -179,6 +182,13 @@ class PeerGrantStore:
             del self._peers[peer_id]
             self._save()
             return True
+
+
+def _roster_key(node_identity: str) -> str | None:
+    prefix = "identity:"
+    return (
+        node_identity.removeprefix(prefix) if node_identity.startswith(prefix) else None
+    )
 
 
 def get_peer_grant_store() -> PeerGrantStore:

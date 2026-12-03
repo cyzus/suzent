@@ -375,6 +375,45 @@ move.
 The auth boundary exempts the route like the roster routes: an answer is
 useful only to the device that holds the request's ephemeral key.
 
+## Access between computers
+
+Computers in the same identity control each other without a separate pairing
+(`suzent.identity.peer_access`). After each roster swap, the asking computer
+sends `POST /identity/access` with a fresh X25519 key, the time, and an Ed25519
+signature with its device key over `"suzent-peer-access-request-v1"` followed
+by that key, the target's device key and the time. The target answers only a
+computer (no `platform`) its roster lists, within five minutes of the stated
+time, with an access token sealed to that key (X25519 + HKDF + ChaCha20-Poly1305,
+as for API keys) and signed by its own device key.
+
+The token is an ordinary peer grant in `node_devices.json`, marked with
+`node_identity = "identity:<device key>"`, and its scope follows the asking
+computer's preset: `full` gets `agent` (agent and capabilities), `chat` gets
+`chat` (agent only), `read` gets `read` (capability list). The asking computer
+keeps it as a peer in `node_peers.json` under the same mark, so the peer
+features (trigger, invoke, files, the Agent tools) work unchanged. A roster
+listener revokes tokens of computers no longer listed, rescopes the rest, and
+drops peers that left (`follow_roster`).
+
+### Through the relay
+
+Computers that never share a network meet on the relay. Each computer opens a
+third relay channel, `peers`, served only through the end-to-end tunnel
+(`E2EEndpoint`) and only to the peer paths, and writes how to reach it (relay
+URL, channel token, static P-256 key) into the identity's **contacts box**: one
+relay box (the same `/roster/<id>` store) at an id derived from the roster's
+`sync_key` with `"suzent-contacts-box-v1/id"`, sealed with a key derived with
+`"suzent-contacts-box-v1/seal"`. Each entry is signed by its computer's device
+key; readers keep only entries from computers their roster lists, and writers
+drop entries of computers no longer listed.
+
+A computer that finds another's contact asks it for access through that
+channel and stores the contact on the peer record. `suzent.relay.peer_client`
+plays the phone's part of the tunnel as an httpx transport, so every peer call
+tries the direct address first and falls back to the relay when it cannot
+connect. Sending files to a peer still needs the direct route, because the
+receiving computer downloads them from the sender.
+
 ## Relay key binding
 
 The relay's end-to-end encryption uses a P-256 key (`relay_identity.pem`),

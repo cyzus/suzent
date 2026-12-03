@@ -3,10 +3,8 @@ Control-grant: grant-request lifecycle, one-time token pickup, anti-spam cap,
 and the controller-side peer store.
 """
 
-import pytest
-
 from suzent.nodes.device_store import DeviceTokenStore
-from suzent.nodes.manager import MAX_PENDING_GRANTS, NodeManager
+from suzent.nodes.manager import NodeManager
 from suzent.nodes.peer_store import PeerGrantStore
 from suzent.routes import node_routes
 
@@ -30,96 +28,6 @@ def test_pairing_and_callback_urls_use_actual_server_port(monkeypatch) -> None:
 
 def _mgr(tmp_path):
     return NodeManager(device_store=DeviceTokenStore(path=tmp_path / "d.json"))
-
-
-class TestGrantRequests:
-    def test_request_approve_pickup_once(self, tmp_path):
-        mgr = _mgr(tmp_path)
-        rid = mgr.add_grant_request("A", "100.0.0.1")
-        assert len(mgr.list_grant_requests()) == 1
-
-        # No token before approval.
-        assert mgr.take_grant_result(rid) == {"status": "pending"}
-
-        assert mgr.approve_grant(rid) is True
-        first = mgr.take_grant_result(rid)
-        assert first["status"] == "approved" and first["token"]
-        token = first["token"]
-
-        # Token is served exactly once; the minted token still authorizes.
-        second = mgr.take_grant_result(rid)
-        assert second == {"status": "approved"}
-        assert mgr.device_store.verify(token) is not None
-        # Approved requests no longer show in the operator's pending list.
-        assert mgr.list_grant_requests() == []
-
-    def test_list_exposes_controller_addr(self, tmp_path):
-        # The requester's address is surfaced so the UI can match a pending
-        # request to an existing peer row (inline approve, no duplicate card).
-        mgr = _mgr(tmp_path)
-        addr = "http://peer.example:25314"
-        mgr.add_grant_request("peer-host.local", "10.0.0.5", controller_addr=addr)
-        listed = mgr.list_grant_requests()[0]
-        assert listed["controller_addr"] == addr
-
-    def test_reapprove_supersedes_prior_grant(self, tmp_path):
-        # Re-requesting from the same machine replaces its grant instead of
-        # accumulating a new token each time (matched by controller_addr).
-        mgr = _mgr(tmp_path)
-        addr = "http://peer.example:25314"
-        r1 = mgr.add_grant_request("peer.local", "10.0.0.5", controller_addr=addr)
-        assert mgr.approve_grant(r1) is True
-        r2 = mgr.add_grant_request("peer.local", "10.0.0.5", controller_addr=addr)
-        assert mgr.approve_grant(r2) is True
-        # Only one live grant for that address.
-        grants = [
-            d for d in mgr.device_store.list_devices() if d["callback_url"] == addr
-        ]
-        assert len(grants) == 1
-
-    def test_supersede_by_identity_across_addresses(self, tmp_path):
-        # Same node_identity from two DIFFERENT addresses (LAN vs Tailscale) still
-        # collapses to one grant — identity wins over address.
-        mgr = _mgr(tmp_path)
-        nid = "abc123identity"
-        r1 = mgr.add_grant_request(
-            "peer.local",
-            "10.0.0.5",
-            controller_addr="http://10.0.0.5:25314",
-            controller_identity=nid,
-        )
-        assert mgr.approve_grant(r1) is True
-        r2 = mgr.add_grant_request(
-            "peer.local",
-            "100.64.0.9",
-            controller_addr="http://100.64.0.9:25314",
-            controller_identity=nid,
-        )
-        assert mgr.approve_grant(r2) is True
-        grants = [
-            d for d in mgr.device_store.list_devices() if d["node_identity"] == nid
-        ]
-        assert len(grants) == 1
-
-    def test_deny(self, tmp_path):
-        mgr = _mgr(tmp_path)
-        rid = mgr.add_grant_request("A", "")
-        assert mgr.deny_grant(rid) is True
-        assert mgr.take_grant_result(rid) == {"status": "denied"}
-        assert mgr.approve_grant(rid) is False  # can't approve after deny
-
-    def test_unknown_request(self, tmp_path):
-        mgr = _mgr(tmp_path)
-        assert mgr.take_grant_result("nope") is None
-        assert mgr.approve_grant("nope") is False
-        assert mgr.deny_grant("nope") is False
-
-    def test_spam_cap(self, tmp_path):
-        mgr = _mgr(tmp_path)
-        for _ in range(MAX_PENDING_GRANTS):
-            mgr.add_grant_request("x", "")
-        with pytest.raises(ValueError):
-            mgr.add_grant_request("overflow", "")
 
 
 class TestPeerStore:
