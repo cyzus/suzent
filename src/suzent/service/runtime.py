@@ -9,6 +9,16 @@ from suzent.config import DEFAULT_PORT, SERVICE_LOG_PATH
 from suzent.logger import logger
 from suzent.service.state import ServiceInstanceLock
 
+# The server's own exit path ends with os._exit, which skips the finally below,
+# so a restart releases the lock through this first.
+_active_lock: ServiceInstanceLock | None = None
+
+
+def release_active_lock() -> None:
+    """Release the running service's lock, if this process holds one."""
+    if _active_lock is not None:
+        _active_lock.release()
+
 
 def run_service() -> None:
     """Run the normal Suzent server under a service lifetime lock."""
@@ -22,6 +32,7 @@ def run_service() -> None:
     os.environ.setdefault("LOG_FILE", str(SERVICE_LOG_PATH))
     port = int(os.environ["SUZENT_PORT"])
 
+    global _active_lock
     lock = ServiceInstanceLock(port=port)
     try:
         state = lock.acquire()
@@ -29,6 +40,7 @@ def run_service() -> None:
         logger.error("Suzent service could not acquire its instance lock: {}", exc)
         raise SystemExit(73) from exc
     os.environ["SUZENT_SERVICE_CONTROL_TOKEN"] = state.control_token
+    _active_lock = lock
     logger.info("Suzent service starting with PID {} on port {}", state.pid, port)
     try:
         # alter_sys makes the server the real `__main__`, so it can register

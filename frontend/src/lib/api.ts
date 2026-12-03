@@ -383,6 +383,8 @@ interface McpServersResponse {
   enabled: Record<string, boolean>;
   /** Only servers that are not ready appear here. */
   status?: Record<string, McpServerHealth>;
+  /** The tools each server offered when it last connected; absent if it never has. */
+  tools?: Record<string, McpToolInfo[]>;
 }
 
 interface VerifyProviderResponse {
@@ -689,25 +691,48 @@ export interface PluginIntegration {
   /** Whether its tools reach the agent; a new connection starts off. */
   enabled?: boolean;
   tokenHelpUrl: string | null;
+  /** True when the user must supply their own OAuth client credentials (BYOC). */
+  requiresOAuthClient?: boolean;
+  /** Whether OAuth client credentials are already available (keychain or env). */
+  oauthClientConfigured?: boolean;
+  /** Where the active OAuth client credentials come from. */
+  oauthClientSource?: 'stored' | 'env' | null;
+  /** Setup guide link shown next to the OAuth client fields. */
+  oauthHelpUrl?: string | null;
   /** Why the last connection failed, e.g. the sign-in expired. */
   error?: string;
   signIn?: { state: 'waiting' | 'failed'; error: string | null };
+  /** The tools it offered when the agent last connected; null until it has. */
+  tools?: McpToolInfo[] | null;
   /** Set by connect for OAuth: the page to open so the user can sign in. */
   authorizeUrl?: string | null;
+}
+
+export interface ConnectIntegrationOptions {
+  token?: string;
+  clientId?: string;
+  clientSecret?: string;
+  clientJson?: string;
 }
 
 /** Start a sign-in (OAuth) or save a pasted token for a plugin's service. */
 export async function connectPluginIntegration(
   pluginId: string,
   integrationId: string,
-  token?: string
+  tokenOrOptions?: string | ConnectIntegrationOptions
 ): Promise<PluginIntegration> {
+  const payload =
+    typeof tokenOrOptions === 'string'
+      ? tokenOrOptions
+        ? { token: tokenOrOptions }
+        : {}
+      : (tokenOrOptions ?? {});
   const res = await fetch(
     `${getApiBase()}/plugins/${encodeURIComponent(pluginId)}/integrations/${encodeURIComponent(integrationId)}/connect`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(token ? { token } : {}),
+      body: JSON.stringify(payload),
     }
   );
   const data = await res.json().catch(() => ({}));
@@ -717,11 +742,20 @@ export async function connectPluginIntegration(
 
 export async function disconnectPluginIntegration(
   pluginId: string,
-  integrationId: string
+  integrationId: string,
+  options?: { clearClient?: boolean }
 ): Promise<PluginIntegration> {
   const res = await fetch(
     `${getApiBase()}/plugins/${encodeURIComponent(pluginId)}/integrations/${encodeURIComponent(integrationId)}/disconnect`,
-    { method: 'POST' }
+    {
+      method: 'POST',
+      ...(options?.clearClient
+        ? {
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ clearClient: true }),
+          }
+        : {}),
+    }
   );
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || `Failed to disconnect: ${res.status}`);
@@ -1342,6 +1376,7 @@ export interface RefreshProviderModelsResponse {
   starredModels?: string[];
   defaultModel?: string | null;
   contextWindows?: Record<string, number>;
+  modelThinkingSupport?: Record<string, 'effort' | 'toggle' | 'none'>;
   providers?: Record<string, number>;
   error?: string;
 }
@@ -1503,11 +1538,12 @@ export async function saveRoleModels(roles: Record<string, string[]>): Promise<b
 // Sandbox
 // -----------------------------------------------------------------------------
 
-export async function copyHostFilePath(
+/** Where a workspace path lives on this computer. */
+export async function resolveHostFilePath(
   path: string,
   chatId?: string | null,
   volumes?: string[]
-): Promise<void> {
+): Promise<string> {
   const response = await fetch(getApiBase() + '/system/host_path', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -1516,7 +1552,15 @@ export async function copyHostFilePath(
   if (!response.ok) throw new Error('Could not resolve file location');
   const data = await response.json();
   if (typeof data.path !== 'string' || !data.path) throw new Error('Missing file location');
-  await navigator.clipboard.writeText(data.path);
+  return data.path;
+}
+
+export async function copyHostFilePath(
+  path: string,
+  chatId?: string | null,
+  volumes?: string[]
+): Promise<void> {
+  await navigator.clipboard.writeText(await resolveHostFilePath(path, chatId, volumes));
 }
 
 /**
@@ -2302,6 +2346,15 @@ export async function saveHeartbeatGlobalConfig(cfg: HeartbeatGlobalConfig): Pro
   });
 }
 
+export async function saveResumeAfterRestart(enabled: boolean): Promise<void> {
+  const res = await fetch(`${getApiBase()}/config/resume-after-restart`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ enabled }),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+}
+
 // -----------------------------------------------------------------------------
 // Cost Tracking
 // -----------------------------------------------------------------------------
@@ -2887,4 +2940,77 @@ export async function invokePeerCapability(
     throw new Error(detail || `Invoke failed (HTTP ${res.status})`);
   }
   return res.json();
+}
+
+export type IdentityPreset = 'full' | 'chat' | 'read';
+
+export interface IdentityDevice {
+  device_key: string;
+  fingerprint: string;
+  name: string;
+  preset: IdentityPreset;
+  can_link: boolean;
+  added_at: number;
+  hops: number;
+  this_device: boolean;
+}
+
+export interface IdentityProfile {
+  name: string;
+  avatar: { kind: 'generated' | 'image'; style: string; version: number };
+}
+
+export interface UserIdentity {
+  user_key: string;
+  fingerprint: string;
+  version: number;
+  profile: IdentityProfile;
+  devices: IdentityDevice[];
+}
+
+export interface IdentityState {
+  device: { key: string; fingerprint: string };
+  identity: UserIdentity | null;
+}
+
+async function identityRequest<T>(path: string, method: string, body?: unknown): Promise<T> {
+  const res = await fetch(`${getApiBase()}/identity${path}`, {
+    method,
+    headers: { 'Content-Type': 'application/json', 'x-suzent-identity': '1' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Identity request failed (${res.status})`);
+  return data as T;
+}
+
+export function fetchIdentity(): Promise<IdentityState> {
+  return identityRequest<IdentityState>('', 'GET');
+}
+
+export function createIdentity(
+  name: string,
+  deviceName?: string,
+  phrase?: string
+): Promise<IdentityState & { phrase: string | null }> {
+  return identityRequest('', 'POST', {
+    name,
+    device_name: deviceName || null,
+    phrase: phrase || null,
+  });
+}
+
+export function renameIdentity(name: string): Promise<IdentityState> {
+  return identityRequest('/profile', 'POST', { name });
+}
+
+export function setIdentityDevicePreset(
+  deviceKey: string,
+  preset: IdentityPreset
+): Promise<IdentityState> {
+  return identityRequest(`/devices/${deviceKey}/preset`, 'POST', { preset });
+}
+
+export function revokeIdentityDevice(deviceKey: string): Promise<IdentityState> {
+  return identityRequest(`/devices/${deviceKey}`, 'DELETE');
 }

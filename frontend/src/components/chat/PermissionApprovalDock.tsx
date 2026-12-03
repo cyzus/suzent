@@ -195,8 +195,7 @@ function getActionCommand(action: PermissionAction): ActionCommand | null {
 const ApprovalCard: React.FC<{
   approval: PendingApproval;
   onDecision: PermissionApprovalDockProps['onDecision'];
-  keyboardActive: boolean;
-}> = ({ approval, onDecision, keyboardActive }) => {
+}> = ({ approval, onDecision }) => {
   const { t } = useI18n();
   const [feedback, setFeedback] = React.useState('');
   const editingFeedback = feedback.trim().length > 0;
@@ -280,7 +279,7 @@ const ApprovalCard: React.FC<{
 
   const rejectAction = orderedActions.find((action) => action.behavior === 'deny');
   React.useEffect(() => {
-    if (!keyboardActive || editingFeedback) return;
+    if (editingFeedback) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (isImeComposing(event)) return;
       const target = event.target as HTMLElement | null;
@@ -299,7 +298,7 @@ const ApprovalCard: React.FC<{
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [keyboardActive, selectedAction, selectAction, editingFeedback]);
+  }, [selectedAction, selectAction, editingFeedback]);
 
   const actionLabel = (action: PermissionAction): string => {
     if (action.scope === 'once') return t('permissionDock.once');
@@ -477,19 +476,12 @@ export const PermissionApprovalDock: React.FC<PermissionApprovalDockProps> = ({
   parts,
   onDecision,
 }) => {
-  const approvals = React.useMemo(() => getPendingApprovals(parts), [parts]);
-  if (approvals.length === 0) return null;
+  const [approval] = React.useMemo(() => getPendingApprovals(parts), [parts]);
+  if (!approval) return null;
 
   return (
-    <div className="max-h-[46vh] space-y-2 overflow-y-auto overflow-x-hidden pb-1 pr-1">
-      {approvals.map((approval, index) => (
-        <ApprovalCard
-          key={approval.approvalId}
-          approval={approval}
-          onDecision={onDecision}
-          keyboardActive={index === 0}
-        />
-      ))}
+    <div className="pb-1 pr-1">
+      <ApprovalCard key={approval.approvalId} approval={approval} onDecision={onDecision} />
     </div>
   );
 };

@@ -120,6 +120,36 @@ On a new computer, the last screen of setup asks whether you used Suzent on
 another computer. Choose your notebook folder there and the new computer starts
 with the memory you already have.
 
+### History
+
+Suzent keeps a history of your memory vault on each computer, so you can see
+what changed and when. The organizer records each change it makes as its own
+entry, saying what changed and why, and ends each tidy-up with an entry that
+sums it up. Each chat turn that changed your memory is one entry, naming the
+chat. Edits you make yourself, in Obsidian or any other app, and files synced
+from your other computers get their own entries, marked as made outside Suzent.
+
+The organizer reads this history too, using git when your computer has it.
+Before it rewrites a page you edited, it checks what you changed and keeps your
+edit. If it makes a page worse, it can put the page back the way it was. Entries
+are only ever added, never removed: if a run rewrites the history, Suzent joins
+the old entries back in. If a tidy-up is cut short (it may run for up to 30
+minutes), the changes it had already recorded stay and its unfinished edits are
+undone; it picks the same logs up again next time.
+
+The history lives in Suzent's data folder, not in the vault, so your sync app
+never touches it.
+
+### Browsing the vault
+
+Open **Memory › Vault** to read your vault inside Suzent. The left side lists
+its folders and pages, and the search box finds pages by name or text. Links
+between pages work like in Obsidian. Beside each page you see the pages that
+link to it and its history: who changed it (a chat, a tidy-up, or you), on
+which computer, and what changed. **Restore this version** puts a page back
+the way it was; the version it replaces stays in the history. Pages are read
+here and edited in Obsidian or any editor.
+
 ### MEMORY.md is a map
 
 `MEMORY.md` is loaded into every conversation. It is a short list of links,
@@ -180,7 +210,8 @@ already have. In a new notebook that means `3_Personal/` for facts about you,
 don't have to match: the organizer never edits `schema.md` and never adds numbered
 top-level folders. To steer it, say where each kind goes in `schema.md`.
 The organizer never touches today's log, and an interrupted run is retried rather than
-skipped. Everything it changed is listed in the notebook's `log.md`.
+skipped. Everything it changed, and the facts it chose not to file, are in the
+vault's [history](#history).
 
 **Facts expire, gently.** Each fact about you gets a review date based on its
 kind: never for identity, a year for preferences, six months for technical
@@ -200,7 +231,7 @@ to tell you, and if you agree, it can start a session to act on it.
 
 ## Settings
 
-Turn memory on or off in **Settings → Memory System**. Its models are set in
+Choose where your memory vault lives in **Settings → Memory System**. Its models are set in
 **Settings → Model Roles**: the organizer uses the **Memory organizer** role, picking out facts
 uses **Memory Extraction**, and memory search uses **Embedding** (see
 [Model roles](../../04-models/model-roles.md)).

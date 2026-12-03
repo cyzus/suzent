@@ -12,6 +12,7 @@ import {
   ComputerDesktopIcon,
   Cog6ToothIcon,
   CpuChipIcon,
+  FingerPrintIcon,
   GlobeAltIcon,
   InformationCircleIcon,
   PaintBrushIcon,
@@ -27,6 +28,7 @@ import { useI18n } from '../../i18n';
 import { BrutalIconButton } from '../BrutalButton';
 import { BrutalSelect } from '../BrutalSelect';
 import { isWeb } from '../../lib/runtime';
+import { IdentityNavItem } from './IdentityNavItem';
 
 export type SettingsCategory =
   | 'providers'
@@ -38,6 +40,7 @@ export type SettingsCategory =
   | 'mcp'
   | 'acp-agents'
   | 'plugins'
+  | 'identity'
   | 'devices'
   | 'mesh'
   | 'appearance'
@@ -61,6 +64,7 @@ export const SETTINGS_CATEGORY_IDS: readonly SettingsCategory[] = [
   'mcp',
   'acp-agents',
   'plugins',
+  'identity',
   'devices',
   'mesh',
   'appearance',
@@ -85,12 +89,20 @@ type CategoryDefinition = {
 };
 
 type CategoryGroup = {
-  id: 'agent' | 'connections' | 'application';
+  id: 'account' | 'agent' | 'connections' | 'application';
   labelKey: string;
   categories: CategoryDefinition[];
 };
 
 const ALL_CATEGORY_GROUPS: CategoryGroup[] = [
+  {
+    // Who the user is, shown as their avatar above the other groups.
+    id: 'account',
+    labelKey: 'settings.groups.account',
+    categories: [
+      { id: 'identity', labelKey: 'settings.categories.identity', icon: FingerPrintIcon },
+    ],
+  },
   {
     id: 'agent',
     labelKey: 'settings.groups.agent',
@@ -228,37 +240,45 @@ export function SettingsNavigation({
         aria-label={t('settings.title')}
       >
         <div className="space-y-3">
-          {groups.map((group) => (
-            <section key={group.id} aria-labelledby={`settings-group-${group.id}`}>
-              <h2
-                id={`settings-group-${group.id}`}
-                className="mb-1.5 px-2 font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-neutral-500 dark:text-neutral-400"
-              >
-                {t(group.labelKey)}
-              </h2>
-              <div className="space-y-0.5">
-                {group.categories.map(({ id, labelKey, icon: Icon }) => {
-                  const active = activeCategory === id;
-                  return (
-                    <button
-                      key={id}
-                      type="button"
-                      onClick={() => onCategoryChange(id)}
-                      aria-current={active ? 'page' : undefined}
-                      className={`group flex w-full items-center gap-3 border-l-4 px-3 py-1.5 text-left text-sm font-bold transition-colors ${
-                        active
-                          ? 'border-brutal-black bg-brutal-yellow text-brutal-black dark:border-brutal-yellow dark:bg-brutal-yellow dark:text-brutal-black'
-                          : 'border-transparent text-neutral-700 hover:border-neutral-300 hover:bg-neutral-100 dark:text-neutral-200 dark:hover:border-zinc-500 dark:hover:bg-zinc-700'
-                      }`}
-                    >
-                      <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
-                      <span className="min-w-0 truncate">{t(labelKey)}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-          ))}
+          {groups.map((group) =>
+            group.id === 'account' ? (
+              <IdentityNavItem
+                key={group.id}
+                active={activeCategory === 'identity'}
+                onSelect={() => onCategoryChange('identity')}
+              />
+            ) : (
+              <section key={group.id} aria-labelledby={`settings-group-${group.id}`}>
+                <h2
+                  id={`settings-group-${group.id}`}
+                  className="mb-1.5 px-2 font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-neutral-500 dark:text-neutral-400"
+                >
+                  {t(group.labelKey)}
+                </h2>
+                <div className="space-y-0.5">
+                  {group.categories.map(({ id, labelKey, icon: Icon }) => {
+                    const active = activeCategory === id;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => onCategoryChange(id)}
+                        aria-current={active ? 'page' : undefined}
+                        className={`group flex w-full items-center gap-3 border-l-4 px-3 py-1.5 text-left text-sm font-bold transition-colors ${
+                          active
+                            ? 'border-brutal-black bg-brutal-yellow text-brutal-black dark:border-brutal-yellow dark:bg-brutal-yellow dark:text-brutal-black'
+                            : 'border-transparent text-neutral-700 hover:border-neutral-300 hover:bg-neutral-100 dark:text-neutral-200 dark:hover:border-zinc-500 dark:hover:bg-zinc-700'
+                        }`}
+                      >
+                        <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
+                        <span className="min-w-0 truncate">{t(labelKey)}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            )
+          )}
         </div>
       </nav>
     </aside>

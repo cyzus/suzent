@@ -324,12 +324,13 @@ async def test_video_skips_image_only_active_model_and_falls_back_to_video_role(
             "suzent.tools.creative.visual_analysis_tool.model_request",
             new_callable=AsyncMock,
             return_value=_response("Video summary."),
-        ),
+        ) as request_mock,
     ):
         result = await VisualAnalysisTool().forward(mock_ctx, str(video), "Summarize")
 
     assert result.success
     factory_mock.assert_called_once_with("gemini/gemini-2.5-flash")
+    assert "max_tokens" not in request_mock.await_args.kwargs["model_settings"]
 
 
 @pytest.mark.asyncio

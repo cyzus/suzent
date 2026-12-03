@@ -52,6 +52,7 @@ import {
 } from './storeStartup';
 import { SuzentTray } from './tray';
 import { DesktopUpdater } from './updater';
+import { verifyUser } from './userVerification';
 
 const APP_ID = 'com.suzent.app';
 const SCHEME = 'suzent';
@@ -175,7 +176,12 @@ try { localStorage.setItem('SUZENT_PORT', '${port}'); } catch (e) {}`
 
 let startupAbort: AbortController | null = null;
 
-function startBackend(): Promise<void> {
+/**
+ * Starts (or attaches to) the backend. `restartPort` starts an owned backend
+ * on the port the one that just asked to restart was using, so the window
+ * and its open chats keep talking to the same address.
+ */
+function startBackend(restartPort?: number): Promise<void> {
   if (startup) return startup;
   startup = (async () => {
     if (backend && (await backend.isRunning())) return;
@@ -183,8 +189,17 @@ function startBackend(): Promise<void> {
     startupError = null;
     try {
       startupAbort = new AbortController();
-      const next = await Backend.connect({ layout, appVersion, signal: startupAbort.signal });
+      const options = { layout, appVersion, signal: startupAbort.signal };
+      const next = restartPort
+        ? await Backend.start(restartPort, options)
+        : await Backend.connect(options);
       backend = next;
+      next.onRestartRequested(() => {
+        if (exiting || backend !== next) return;
+        console.log(`Backend asked to restart; starting it again on port ${next.port}`);
+        backend = null;
+        void startBackend(next.port);
+      });
       console.log(`Backend ${next.owned ? 'started' : 'attached'} on port ${next.port}`);
       await publishPort(next.port);
     } catch (error) {
@@ -210,8 +225,7 @@ async function stopBackend(): Promise<void> {
 }
 
 type NotificationTarget =
-  | { chatId: string }
-  | { view: 'mailbox'; mailboxItemId?: number; filter?: 'notifications' };
+  { chatId: string } | { view: 'mailbox'; mailboxItemId?: number; filter?: 'notifications' };
 
 function notificationTarget(value: unknown): NotificationTarget | null {
   if (!value || typeof value !== 'object') return null;
@@ -393,7 +407,7 @@ async function openDialogFor(options: Record<string, unknown>): Promise<string |
 
 function safeExternal(url: string): boolean {
   try {
-    return ['http:', 'https:', 'mailto:', 'file:'].includes(new URL(url).protocol);
+    return ['http:', 'https:', 'mailto:', 'file:', 'obsidian:'].includes(new URL(url).protocol);
   } catch {
     return false;
   }
@@ -404,6 +418,7 @@ type Handler = (args: Record<string, unknown>, event: IpcMainInvokeEvent) => unk
 const commands: Record<string, Handler> = {
   // 0 until the backend passed its health check; the page keeps polling.
   get_backend_port: () => backend?.port ?? 0,
+  verify_user: (args) => verifyUser(String(args.reason ?? '')),
   get_backend_startup_error: () => startupError,
   retry_backend_start: () => {
     startupError = null;

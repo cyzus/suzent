@@ -236,3 +236,54 @@ export interface DreamConsolidateResponse {
   success: boolean;
   result: DreamRunResult;
 }
+
+/** A visible file in the memory vault (hidden folders are never listed). */
+export interface VaultFile {
+  path: string;
+  size: number;
+  modified: number;
+  /** A copy a sync app left when two computers changed the same page. */
+  conflict: boolean;
+  /** Stored only in the cloud drive, not downloaded to this computer. */
+  onlineOnly: boolean;
+}
+
+export interface VaultFilesResponse {
+  files: VaultFile[];
+  truncated: boolean;
+}
+
+export interface VaultPage {
+  path: string;
+  /** null when the file is binary or too large to show. */
+  content: string | null;
+  size: number;
+  modified: number;
+  /** Each link target written in the page, mapped to the vault file it opens. */
+  links: Record<string, string | null>;
+  backlinks: string[];
+}
+
+export interface VaultSearchResult {
+  path: string;
+  snippet: string;
+}
+
+export interface VaultCommit {
+  sha: string;
+  subject: string;
+  author: string;
+  date: string;
+  device: string;
+  chat: string | null;
+}
+
+export interface VaultPageChange extends VaultCommit {
+  added: number;
+  deleted: number;
+}
+
+export interface VaultPageHistory {
+  available: boolean;
+  changes: VaultPageChange[];
+}

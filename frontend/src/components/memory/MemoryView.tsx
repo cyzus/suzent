@@ -1,7 +1,8 @@
 /**
  * Main Memory View Component
- * Memory (core blocks + curated facts), Organize (background tidy-up), and Raw
- * records (daily logs and the early untyped facts).
+ * Memory (core blocks + curated facts), Vault (the memory vault's pages and their
+ * history), Organize (background tidy-up), and Raw records (daily logs and the
+ * early untyped facts).
  */
 
 import { useEffect, useState, useRef } from 'react';
@@ -13,6 +14,7 @@ import { ArchivalMemoryList } from './ArchivalMemoryList';
 import { MemoryStatsComponent } from './MemoryStats';
 import { DailyLogsPanel } from './DailyLogsPanel';
 import { OrganizePanel } from './OrganizePanel';
+import { VaultBrowser } from './VaultBrowser';
 import { BrutalSegmentedTabs } from '../BrutalSegmentedTabs';
 import { BrutalIconButton } from '../BrutalButton';
 import { ChevronDownIcon } from '@heroicons/react/24/outline';
@@ -20,11 +22,12 @@ import type { CoreMemoryLabel } from '../../types/memory';
 
 // MEMORY.md is shown in Memory as the editable 'facts' core-memory block, so it
 // has no standalone tab here.
-export type MemoryTab = 'overview' | 'organize' | 'raw';
+export type MemoryTab = 'overview' | 'vault' | 'organize' | 'raw';
 type RawSection = 'daily-logs' | 'early';
 
 const TABS: { id: MemoryTab; labelKey: string }[] = [
   { id: 'overview', labelKey: 'memoryView.tabs.memory' },
+  { id: 'vault', labelKey: 'memoryView.tabs.vault' },
   { id: 'organize', labelKey: 'memoryView.tabs.organize' },
   { id: 'raw', labelKey: 'memoryView.tabs.raw' },
 ];
@@ -213,6 +216,12 @@ export const MemoryView: React.FC<{ initialTab?: MemoryTab }> = ({ initialTab })
               <ArchivalMemoryList />
             </div>
           </div>
+        </div>
+      )}
+
+      {activeTab === 'vault' && (
+        <div className="animate-view-fade">
+          <VaultBrowser />
         </div>
       )}
 

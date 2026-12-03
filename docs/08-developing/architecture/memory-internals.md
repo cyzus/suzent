@@ -30,8 +30,9 @@ DATA_DIR/
       user.md
     schema.md
     index.md                      # catalogue of pages, for the user
-    log.md                        # run history (also the last lint date)
+    log.md                        # old vaults only: run history before the vault history
     .state/                       # shared between computers
+      lint.json                   # when any computer last linted the vault
       tombstones.jsonl
       rejected.jsonl              # claims the user said are wrong
       review_queue.md             # open questions the dream could not settle
@@ -41,18 +42,17 @@ DATA_DIR/
         dream_state.json          # watermark and retry counters
         confirmations.jsonl       # restatements waiting for the dream
         superseded.txt            # log lines the dream folded, for the runner to retire
-        dream_ops.md              # the dream's op log, flushed to log.md by the runner
     0_Inbox/
     1_Projects/
     2_Wiki/
     3_Personal/
     4_Assets/
     5_Archives/
-  sandbox/shared/memory/          # this computer only, never synced
+  runtime/memory/                 # this computer only, never synced
     .index_state.json
-    .state/
-      recall_log.jsonl
-      capture_dropped.jsonl       # candidates the capture gates dropped, with codes
+    recall_log.jsonl
+    capture_dropped.jsonl         # candidates the capture gates dropped, with codes
+  notebook.git/                   # the vault's local history (git dir, vault is its work tree)
 ```
 
 Everything but diagnostics is in the vault, so the vault alone can be synced or
@@ -63,6 +63,60 @@ another one, and since only it writes there the folder can never produce a sync
 conflict. `migrate_to_vault_layout`
 (`memory/lifecycle.py`) moves files from the older layout on every start; it never
 overwrites a destination.
+
+### History
+
+`memory/vault_history.py` keeps a git history of the vault in
+`~/.suzent/notebook.git`, outside the vault, because a `.git` folder inside a
+OneDrive or iCloud folder gets corrupted by the sync app. The vault is set as the
+work tree each time it is opened (pygit2, a bare repository, so not even a `.git`
+pointer file lands in the vault); `.state/` and other tools' folders are excluded
+in `info/exclude`. Commits follow pieces of work, never single writes:
+
+- The dream and lint agents commit their own work: one commit per page created,
+  merged, corrected or retired, plus one file-less `Skip N candidates` commit for
+  what they chose not to file. In host mode with a git to run they get the
+  shell tools. The desktop installers ship a portable git (dugite-native, pinned
+  with sha256 in `scripts/build_desktop_runtime.py`) at `runtime/git`, beside the
+  bundled Python; `memory/git_command.py` prefers it, then the computer's own git
+  (never the Mac `/usr/bin/git` stub without developer tools), and puts it on
+  the PATH of the tidy-up's shell only, with the `GIT_EXEC_PATH` and friends it
+  needs, so the user's own git elsewhere is untouched. The agents start in the vault with `GIT_DIR`, `GIT_WORK_TREE` and a Suzent
+  author set (`VaultHistory.shell_env`, passed as the run's `extra_shell_env`), so
+  plain `git` works. The run's working folder is the vault, so its file edits there
+  are workspace edits that auto mode allows without the approval model (which
+  took 8–20 s per edit and made runs time out), and runtime allow rules
+  (`_GIT_ALLOW_RULES`) pass `git log/show/diff/status/add/commit/restore` the same
+  way; every other command still goes to the classifier. With the sandbox on (the
+  container cannot see `notebook.git`) or without git they get `vault_history`
+  (`tools/recall/vault_history_tool.py`) instead: `log`, `show`, `diff`, `file`,
+  `restore` and `commit`, with no way to rewrite commits.
+- A shell can rewrite history (`reset`, `rebase`, `--amend`). `_in_history` notes
+  the head before the run and, if it is no longer an ancestor afterwards, adds a
+  "Keep the history a tidy-up rewrote" merge commit with the old head as a second
+  parent (`VaultHistory.keep_history`), so nothing a run dropped is lost.
+- A run that stopped (timeout, model error) keeps the commits it made. Its
+  uncommitted edits to files it wrote with `write_file`/`edit_file` are put back
+  to the last commit and kept under `refs/suzent/set-aside/<time>`
+  (`VaultHistory.set_aside`); edits to other files, such as one made in Obsidian
+  meanwhile, stay. The same batch is redone next run. A run may take
+  `memory_consolidation_timeout_seconds` (30 minutes by default).
+- `DreamRunner._in_history` closes each tidy-up or lint pass with one commit, its
+  summary the message and a `Watermark:` trailer, holding whatever the agent left
+  uncommitted. A finished run is closed even when nothing is left (an empty
+  commit), so each run is marked; a run that stopped half way is committed as
+  "Tidy-up stopped" only if it left changes. The ingest watermark advances when
+  pages changed or the agent made a commit (its skips count as work).
+- `ChatProcessor` commits at the end of a turn if the vault changed, with a
+  `Chat:` trailer naming the chat.
+- Before either, anything changed since Suzent last wrote (an Obsidian edit, a
+  file synced from another computer) is committed by "Outside Suzent".
+- When memory starts on a different folder than the history last saw, one commit
+  records the move.
+
+Each computer keeps its own history and nothing is pushed or pulled. pygit2 is
+used rather than the `git` command, which many computers lack and which on a Mac
+without developer tools opens an install dialog.
 
 ### Moving the vault
 
@@ -91,8 +145,9 @@ In sandbox mode, the agent sees the notebook as `/mnt/notebook/` and its daily l
 - `MEMORY.md` curated long-term summary.
 - `persona.md` and `user.md` core blocks.
 - Project-scoped `context.md` files.
-- Notebook `log.md` helpers for watermark and lint entries.
-- Notebook `.state/recall_log.jsonl` retrieval usage signals.
+- The watermark (`dream_state.json`) and the shared last-lint date (`.state/lint.json`,
+  falling back to the `## [date] lint` entries of an old `log.md`).
+- `runtime/memory/recall_log.jsonl` retrieval usage signals.
 - Notebook `.state/tombstones.jsonl` normalized deletion tombstones.
 
 Reads tolerate invalid UTF-8 bytes with replacement so a single bad paste does not wedge consolidation or indexing.
@@ -136,7 +191,7 @@ The indexer watches and reindexes:
 - this computer's daily logs,
 - notebook content pages under the vault root.
 
-It excludes root notebook navigation files (`schema.md`, `index.md`, `log.md`) and files under `.state/`.
+It excludes root notebook navigation files (`schema.md`, `index.md`, an old `log.md`) and files under `.state/`.
 
 Index granularity differs by source:
 
@@ -146,7 +201,7 @@ Index granularity differs by source:
 | Notebook pages | paragraph chunks | `notebook` |
 | Core files | paragraph chunks | `core_file` |
 
-The indexer persists mtimes in `/shared/memory/.index_state.json`. If a file has the same mtime as the saved state, it is skipped. `clear_and_full_reindex()` deletes user rows and rebuilds from core files, notebook pages, and post-watermark archive logs.
+The indexer persists mtimes in `runtime/memory/.index_state.json`. If a file has the same mtime as the saved state, it is skipped. `clear_and_full_reindex()` deletes user rows and rebuilds from core files, notebook pages, and post-watermark archive logs.
 
 The indexer embeds all new rows before deleting stale rows for a file. This keeps transient embedding failures from erasing working search rows or writing unusable placeholder vectors.
 
@@ -158,7 +213,7 @@ The archival table stores indexed content with metadata such as source type, sou
 
 ## WikiManager
 
-`WikiManager` is an idempotent bootstrapper for the notebook vault. It creates the root, seeds `schema.md` from `skills/notebook/schema_example.md`, creates a starter `index.md` and `log.md`, and ensures the standard zone folders exist. It does not continuously manage wiki content after bootstrap.
+`WikiManager` is an idempotent bootstrapper for the notebook vault. It creates the root, seeds `schema.md` from `skills/notebook/schema_example.md`, creates a starter `index.md`, and ensures the standard zone folders exist. It does not continuously manage wiki content after bootstrap.
 
 ## DreamRunner
 
@@ -166,7 +221,7 @@ The archival table stores indexed content with metadata such as source type, sou
 
 Main responsibilities:
 
-- Determine pending archive dates from the watermark in notebook `log.md`.
+- Determine pending archive dates from this computer's watermark (`dream_state.json`).
 - Skip today’s in-progress daily log.
 - Batch pending dates by `memory_consolidation_max_days`.
 - Start a hidden dream chat for the consolidation agent.
@@ -208,6 +263,18 @@ The memory system is designed to avoid silent loss:
 - Embedding failures abort file replacement before old rows are deleted.
 - Tombstones are applied during every source-type reindex.
 - Invalid bytes in markdown are replaced during reads instead of aborting the whole pass.
+
+## Vault browser
+
+Memory › Vault (`frontend/src/components/memory/VaultBrowser.tsx`) reads the vault
+through `memory/vault_browser.py` and the `/memory/notebook/*` routes in
+`routes/notebook_routes.py`. Links are resolved on the server the way Obsidian does
+(a path when the link names one, else the shallowest file with that name), and the
+page response maps each written link to its file so the client never re-implements
+resolution. Backlinks scan every visible Markdown file per request, which is fine at
+hundreds of pages. Restoring a version first commits what is on disk as an outside
+change, then restores and commits as `You` (`USER_AUTHOR`), which the tidy-up prompt
+treats as the user's own edit and `own_commits_since` does not count.
 
 ## HTTP API
 

@@ -42,3 +42,24 @@ def test_save_global_sandbox_config_rejects_invalid_payload():
 
     assert response.status_code == 400
     assert "sandbox_volumes" in response.json()["error"]
+
+
+def test_save_resume_after_restart_persists_and_updates_runtime(monkeypatch):
+    captured: dict = {}
+    monkeypatch.setattr(config_routes, "_load_local_config_file", lambda: {})
+    monkeypatch.setattr(
+        config_routes, "_save_local_config_file", lambda cfg: captured.update(cfg)
+    )
+    monkeypatch.setattr(config_routes.CONFIG, "resume_after_restart", True)
+
+    response = client.post("/config/resume-after-restart", json={"enabled": False})
+
+    assert response.status_code == 200
+    assert captured == {"resume_after_restart": False}
+    assert config_routes.CONFIG.resume_after_restart is False
+
+
+def test_save_resume_after_restart_rejects_non_boolean():
+    response = client.post("/config/resume-after-restart", json={"enabled": "no"})
+
+    assert response.status_code == 400

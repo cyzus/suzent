@@ -108,6 +108,8 @@ export function useUnifiedFileUpload(initialFiles: File[] = []) {
     e.preventDefault();
     e.stopPropagation();
 
+    // Enter only counts file drags; a file-tree reference drag must not unbalance it.
+    if (!e.dataTransfer.types.includes('Files')) return;
     dragCounterRef.current -= 1;
     if (dragCounterRef.current === 0) {
       setIsDragging(false);

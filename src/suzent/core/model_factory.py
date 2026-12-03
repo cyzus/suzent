@@ -27,7 +27,7 @@ import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import replace
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import urlparse
 
 import httpx
@@ -802,6 +802,32 @@ def normalize_thinking(value: Any) -> str | bool | None:
 
 LOCAL_OPENAI_SERVER_PROVIDERS: frozenset[str] = frozenset({"vllm", "sglang"})
 """Self-hosted OpenAI-compatible servers, which need the chat template switch."""
+
+ThinkingSupport = Literal["effort", "toggle", "none"]
+
+
+def resolve_thinking_support(model_id: str | None) -> ThinkingSupport:
+    """Describe what thinking control makes sense for ``model_id``.
+
+    - ``"toggle"``: self-hosted vLLM/SGLang servers, where ``build_thinking_settings``
+      maps the setting onto ``chat_template_kwargs.enable_thinking``.
+    - ``"none"``: models with verified, non-stub registry metadata whose
+      ``supports_reasoning`` flag is ``False``.
+    - ``"effort"``: verified reasoning models, plus newly discovered / uncataloged
+      models (stubs or missing entries) so fresh releases are never locked out.
+    """
+    if not model_id or not isinstance(model_id, str):
+        return "effort"
+    provider_id = model_id.partition("/")[0].strip().lower()
+    if provider_id in LOCAL_OPENAI_SERVER_PROVIDERS:
+        return "toggle"
+
+    from suzent.core.model_registry import get_model_registry
+
+    caps = get_model_registry().get_capabilities(model_id)
+    if caps is not None and not caps.is_stub and not caps.supports_reasoning:
+        return "none"
+    return "effort"
 
 
 def build_thinking_settings(

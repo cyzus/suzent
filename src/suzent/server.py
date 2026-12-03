@@ -112,6 +112,7 @@ from suzent.routes.config_routes import (
     save_default_permission_mode,
     save_preferences,
     save_global_sandbox_config,
+    save_resume_after_restart,
     verify_provider,
     refresh_all_provider_models,
     toggle_starred_model,
@@ -238,10 +239,23 @@ from suzent.routes.system_routes import (
     open_in_explorer,
     host_path,
 )
+from suzent.routes.identity_routes import (
+    identity_create,
+    identity_rename,
+    identity_revoke_device,
+    identity_set_preset,
+    identity_state,
+)
 from suzent.routes.notebook_routes import (
     get_notebook_status,
+    get_vault_page,
+    get_vault_page_change,
+    get_vault_page_history,
     inspect_notebook_folder,
+    list_vault_files,
     open_notebook_folder,
+    restore_vault_page,
+    search_vault,
     set_notebook_location,
 )
 from suzent.routes.session_routes import (
@@ -1114,6 +1128,12 @@ async def shutdown():
 
     logger.info("Application shutdown - cleaning up services")
 
+    from suzent.core import run_resume
+
+    # Before anything cancels a run: a run stopped from here on is continued
+    # on the next start rather than forgotten.
+    run_resume.mark_exiting()
+
     global \
         social_brain, \
         channel_manager, \
@@ -1128,7 +1148,12 @@ async def shutdown():
     # Cancel any pending ask_question futures so their tasks can exit cleanly
     pending_questions.cancel_all()
 
-    for task_name in ("service_resource_guard", "overflow_sweeper", "auto_updater"):
+    for task_name in (
+        "service_resource_guard",
+        "overflow_sweeper",
+        "auto_updater",
+        "run_resume",
+    ):
         task = getattr(app.state, task_name, None)
         if task is not None and not task.done():
             task.cancel()
@@ -1284,6 +1309,9 @@ async def _warm_artifact_index(chat_log_import: asyncio.Task) -> None:
 @asynccontextmanager
 async def lifespan(app):
     await startup()
+    from suzent.core.run_resume import resume_interrupted_runs
+
+    app.state.run_resume = asyncio.create_task(resume_interrupted_runs())
     from suzent.config import USER_CONFIG_DIR
     from suzent.mobile.tls import MobileTLS
     from suzent.relay.service import RelayService
@@ -1425,6 +1453,11 @@ app = Starlette(
             methods=["PUT"],
         ),
         Route("/config/sandbox-global", save_global_sandbox_config, methods=["POST"]),
+        Route(
+            "/config/resume-after-restart",
+            save_resume_after_restart,
+            methods=["POST"],
+        ),
         Route("/config/api-keys", get_api_keys_status, methods=["GET"]),
         Route("/config/api-keys", save_api_keys, methods=["POST"]),
         Route(
@@ -1516,6 +1549,17 @@ app = Starlette(
         Route("/ops/service/enabled", set_ops_service_enabled, methods=["POST"]),
         Route("/ops/logs", get_ops_logs, methods=["GET"]),
         Route("/system/version", get_system_version, methods=["GET"]),
+        Route("/identity", identity_state, methods=["GET"]),
+        Route("/identity", identity_create, methods=["POST"]),
+        Route("/identity/profile", identity_rename, methods=["POST"]),
+        Route(
+            "/identity/devices/{device_key}/preset",
+            identity_set_preset,
+            methods=["POST"],
+        ),
+        Route(
+            "/identity/devices/{device_key}", identity_revoke_device, methods=["DELETE"]
+        ),
         Route("/system/idle", get_system_idle, methods=["GET"]),
         Route("/system/files", list_host_files, methods=["GET"]),
         Route("/system/open_explorer", open_in_explorer, methods=["POST"]),
@@ -1545,6 +1589,12 @@ app = Starlette(
         Route("/memory/notebook/inspect", inspect_notebook_folder, methods=["POST"]),
         Route("/memory/notebook/location", set_notebook_location, methods=["POST"]),
         Route("/memory/notebook/open", open_notebook_folder, methods=["POST"]),
+        Route("/memory/notebook/files", list_vault_files, methods=["GET"]),
+        Route("/memory/notebook/page", get_vault_page, methods=["GET"]),
+        Route("/memory/notebook/search", search_vault, methods=["GET"]),
+        Route("/memory/notebook/history", get_vault_page_history, methods=["GET"]),
+        Route("/memory/notebook/change", get_vault_page_change, methods=["GET"]),
+        Route("/memory/notebook/restore", restore_vault_page, methods=["POST"]),
         Route("/memory/daily", list_memory_daily_logs, methods=["GET"]),
         Route("/memory/daily/{date}", get_memory_daily_log, methods=["GET"]),
         Route("/memory/file", get_memory_file, methods=["GET"]),
@@ -1807,7 +1857,9 @@ if __name__ == "__main__":
         debug_log = RUNTIME_DIR / "suzent_startup.log"
         from loguru import logger as _debug_logger
 
-        _debug_logger.add(str(debug_log), rotation="10 MB", retention=2, level="DEBUG")
+        _debug_logger.add(
+            str(debug_log), rotation="10 MB", retention=2, level="DEBUG", diagnose=False
+        )
         _debug_logger.info(
             f"--- SERVER PROCESS STARTING AT {datetime.datetime.now()} ---"
         )
@@ -2130,11 +2182,19 @@ if __name__ == "__main__":
     else:
         logger.info(f"Starting Suzent server on http://{host}:{effective_port}")
 
+    from suzent.core import run_resume
+
+    run_resume.enable_relaunch()
     try:
         asyncio.run(main())
     except KeyboardInterrupt:
         # Graceful shutdown timed out or was interrupted a second time — force exit.
         os._exit(0)
+    if (
+        run_resume.restart_requested()
+        or os.environ.get("SUZENT_SERVICE_RECYCLE") == "1"
+    ):
+        run_resume.relaunch_backend(effective_port)
     # Interpreter exit joins worker threads and runs every job still queued on
     # them (git status probes, tool calls), which can keep a stopped server
     # alive until the desktop app kills it and its subprocesses are orphaned.

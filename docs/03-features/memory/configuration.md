@@ -45,7 +45,7 @@ memory_consolidation_min_facts: 20            # New facts needed before a run is
 memory_consolidation_min_confirmations: 25    # Repeated facts that justify a run on their own
 memory_consolidation_max_days: 14             # Days of logs read in one run
 memory_consolidation_max_retries: 3           # Attempts before a stuck batch is skipped
-memory_consolidation_timeout_seconds: 600
+memory_consolidation_timeout_seconds: 1800  # How long one tidy-up may run (30 minutes)
 memory_consolidation_model: null              # Legacy; set the Memory organizer role in Settings → Model Roles instead
 memory_map_max_lines: 30                      # Size cap on the MEMORY.md map
 ```

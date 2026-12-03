@@ -168,6 +168,7 @@ background service that won't start, run `suzent service doctor`.
 
 ### How do I update?
 
-Open **Settings → About** and click **Check now** under **Software updates**, or run
-`suzent update`. If an update was interrupted, run `suzent repair`. See
+Open **Settings → About** and click **Check now** under **Software updates**. The
+desktop app also updates itself in the background. For a source install, run
+`suzent update` instead, and `suzent repair` if an update was interrupted. See
 [Updating Suzent](../01-getting-started/updating.md).

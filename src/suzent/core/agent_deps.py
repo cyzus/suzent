@@ -51,6 +51,8 @@ class AgentDeps:
     sandbox_enabled: bool = False
     workspace_root: str = ""
     cwd: Optional[str] = None  # Optional working directory override for subagents
+    # Variables added to this run's host shell commands (the dream sets the vault's git).
+    extra_shell_env: dict[str, str] = field(default_factory=dict)
     custom_volumes: list = field(default_factory=list)
     custom_volume_metadata: dict[str, dict[str, Any]] = field(default_factory=dict)
     path_resolver: Any = None  # PathResolver instance

@@ -2,8 +2,9 @@
 
 A background BaseBrain service that, on a gate (time + volume) or on demand, runs a
 forked, tool-restricted agent which consolidates the append-only daily memory logs
-into the notebook vault (the "wiki keeper", run autonomously). The runner owns the
-watermark (written to the vault's log.md) and regenerates MEMORY.md afterward.
+into the notebook vault (the "wiki keeper", run autonomously). The agent commits its
+own work to the vault's history; the runner owns the watermark and closes each run
+with one commit that carries its summary.
 
 See docs/08-developing/architecture/memory-architecture.md for the design, and
 docs/03-features/memory/README.md for the user-facing behaviour.
@@ -13,7 +14,7 @@ import asyncio
 import re
 import time
 from datetime import datetime, timezone
-from typing import Any, List, Optional
+from typing import Any, Awaitable, List, Optional
 
 from suzent.config import CONFIG
 from suzent.core.base_brain import BaseBrain, get_active
@@ -25,6 +26,19 @@ from suzent.memory import memory_context
 logger = get_logger(__name__)
 
 DREAM_CHAT_ID = "system-dream"
+# Git commands the tidy-up runs without asking the approval model: each one only
+# reads the vault history or adds to it, and `keep_history` joins back anything
+# a rewrite drops. Anything else in the shell is still reviewed.
+_GIT_ALLOW_RULES = [
+    {
+        "tool": "ShellTool",
+        "behavior": "allow",
+        "matcher": {"type": "command_prefix", "value": f"git {sub}"},
+        "source": "runtime",
+        "description": "Vault history command run by the memory tidy-up",
+    }
+    for sub in ("log", "show", "diff", "status", "add", "commit", "restore")
+]
 DREAM_LINT_CHAT_ID = "system-dream-lint"
 _REASONING_DETAILS_RE = re.compile(
     r"<details\s+data-reasoning=[\"']true[\"'][^>]*>.*?</details>\s*",
@@ -45,7 +59,7 @@ class DreamRunner(BaseBrain):
     def __init__(self):
         super().__init__()
         self._lock = asyncio.Lock()
-        # Ephemeral pacing state (NOT the watermark, which lives in log.md).
+        # Ephemeral pacing state (NOT the watermark, which lives in dream_state.json).
         self._last_attempt_at: float = 0.0
         # batch-end-date -> consecutive no-op count. Mirrors the durable copy in
         # this computer's vault folder (dream_state.json); see _load_failures.
@@ -61,7 +75,9 @@ class DreamRunner(BaseBrain):
         self._phase: str = "idle"
         self._background_task: Optional[asyncio.Task] = None
         self._reindex_task: Optional[asyncio.Task] = None
-        # Lint pacing (ephemeral; the durable "last lint" signal is log.md entries).
+        # Vault files the running agent wrote, to undo if the run stops half way.
+        self._touched_paths: set[str] = set()
+        # Lint pacing (ephemeral; the durable "last lint" date is shared in the vault).
         self._last_lint_attempt_at: float = 0.0
 
     async def _run_loop(self):
@@ -186,13 +202,19 @@ class DreamRunner(BaseBrain):
         return state
 
     @staticmethod
-    def _dream_ops_state(mgr) -> Optional[tuple[float, int]]:
-        """mtime and size of a non-empty dream op log, else None."""
-        try:
-            st = mgr.markdown_store.dream_ops_path.stat()
-        except Exception:
-            return None
-        return (st.st_mtime, st.st_size) if st.st_size else None
+    async def _history_head() -> Optional[str]:
+        from suzent.memory.vault_history import get_history
+
+        history = get_history()
+        return await history.head() if history else None
+
+    @staticmethod
+    async def _made_own_commits(before: Optional[str]) -> bool:
+        """Whether this run committed anything; chats commit to the same history."""
+        from suzent.memory.vault_history import get_history
+
+        history = get_history()
+        return bool(history and await history.own_commits_since(before))
 
     def status(self) -> dict[str, Any]:
         """Return a frontend-safe snapshot of dream consolidation state."""
@@ -438,6 +460,11 @@ class DreamRunner(BaseBrain):
     async def _run_dream(
         self, mgr, watermark: Optional[str], pending: List[str]
     ) -> dict:
+        return await self._in_history(self._run_dream_once(mgr, watermark, pending))
+
+    async def _run_dream_once(
+        self, mgr, watermark: Optional[str], pending: List[str]
+    ) -> dict:
         if self._lock.locked():
             return {"ran": False, "reason": "already running"}
         async with self._lock:
@@ -476,7 +503,7 @@ class DreamRunner(BaseBrain):
 
             start = watermark or "0000-00-00"
             before = self._content_pages_state(mgr)
-            ops_before = self._dream_ops_state(mgr)
+            head_before = await self._history_head()
             # What the agent is about to be shown, in both senses that matter when the
             # sidecar is cleared: how long the file was (conversations keep appending
             # while it runs, and none of that may be dropped) and which claims made it
@@ -515,8 +542,8 @@ class DreamRunner(BaseBrain):
             # eventually retry-skipped if it stays un-consolidatable).
             changed = self._content_pages_state(mgr) != before
             # A batch the dream judged and skipped in full changes no page but is
-            # still worked: its skips are in the op log.
-            recorded = self._dream_ops_state(mgr) not in (ops_before, None)
+            # still worked: it commits its skips to the vault history.
+            recorded = await self._made_own_commits(head_before)
             if not (agent_ok and (changed or recorded)):
                 if not queues_only:
                     self._failures[w_new] = self._failures.get(w_new, 0) + 1
@@ -544,7 +571,6 @@ class DreamRunner(BaseBrain):
                 self._failures.pop(w_new, None)
                 self._save_failures(mgr)
                 await self._advance_watermark(mgr, w_new)
-            await self._flush_dream_ops(mgr)
             # Deletes the conflict copies the agent emptied after merging them.
             self._settle_sync_conflicts(mgr)
             result_summary = summary or (
@@ -581,6 +607,42 @@ class DreamRunner(BaseBrain):
             self._record_result(result)
             self._schedule_reindex(mgr)
             return result
+
+    async def _in_history(self, run: Awaitable[dict]) -> dict:
+        """Close a tidy-up with one commit in the vault's history.
+
+        What changed before it, outside Suzent, is committed first, so the
+        commits that follow hold only the tidy-up's own work. The agent commits
+        as it goes; the closing commit carries the run's summary and watermark,
+        and whatever the agent left uncommitted, including the edits of a run
+        that stopped half way. A finished run is closed even when the agent
+        committed everything, so each run is marked in the history. Commits the
+        agent rewrote with its shell are joined back in first. A run that stopped
+        keeps its commits, and its uncommitted edits to the files it wrote are
+        set aside (`VaultHistory.set_aside`) rather than left half made.
+        """
+        from suzent.memory.vault_history import get_history, tidy_up_message
+
+        history = None if self._lock.locked() else get_history()
+        before = None
+        if history:
+            await history.record_outside_changes()
+            before = await history.head()
+            self._touched_paths = set()
+        result = await run
+        if history:
+            await history.keep_history(before)
+        if history and result.get("ran"):
+            message, trailers = tidy_up_message(result)
+            finished = result.get("advanced") or result.get("ok")
+            if not finished:
+                # The batch is redone from the same logs next time, so a half-made
+                # edit would only leave the vault inconsistent until then.
+                aside = await history.set_aside(message, self._touched_paths)
+                if aside:
+                    logger.info(f"[dream] set unfinished edits aside as {aside}")
+            await history.commit(message, trailers=trailers, allow_empty=True)
+        return result
 
     def _record_result(self, result: dict[str, Any]) -> None:
         self._last_result = result
@@ -653,7 +715,7 @@ class DreamRunner(BaseBrain):
         return {}
 
     async def _advance_watermark(self, mgr, w_new: str):
-        await mgr.markdown_store.write_watermark_entry(self._today_utc(), w_new)
+        mgr.markdown_store.write_watermark(w_new)
 
     # Below this, a "superseded" line is too generic to safely match a log line.
     MIN_SUPERSEDED_CHARS = 24
@@ -802,7 +864,10 @@ class DreamRunner(BaseBrain):
         return days is None or days >= CONFIG.memory_lint_min_days
 
     async def _run_lint(self, mgr) -> dict:
-        """Run the editorial lint pass. Records a log entry on a clean run (no watermark)."""
+        """Run the editorial lint pass. Records the lint date on a clean run (no watermark)."""
+        return await self._in_history(self._run_lint_once(mgr))
+
+    async def _run_lint_once(self, mgr) -> dict:
         if self._lock.locked():
             return {"ran": False, "reason": "already running"}
         async with self._lock:
@@ -844,10 +909,9 @@ class DreamRunner(BaseBrain):
                 return result
 
             try:
-                await mgr.markdown_store.write_lint_entry(self._today_utc())
+                mgr.markdown_store.write_last_lint_date(self._today_utc())
             except Exception as e:
-                logger.error(f"[dream] write_lint_entry failed: {e}")
-            await self._flush_dream_ops(mgr)
+                logger.error(f"[dream] could not record the lint date: {e}")
             logger.info(f"[dream] lint pass complete (changed={changed})")
             result = {
                 "ran": True,
@@ -990,9 +1054,10 @@ class DreamRunner(BaseBrain):
             f"{roots.notebook_root}/{store.notebook_rel(c.original)}"
             for c in self._settle_sync_conflicts(mgr)
         ]
+        git_env = self._git_shell_env()
         return await self._run_forked_agent(
             DREAM_CHAT_ID,
-            memory_context.build_dream_system_prompt(roots),
+            memory_context.build_dream_system_prompt(roots, git_shell=bool(git_env)),
             memory_context.build_dream_instructions(
                 roots,
                 start=start,
@@ -1004,17 +1069,20 @@ class DreamRunner(BaseBrain):
                 findings=await self._lint_findings_block(mgr),
                 conflicts=memory_context.format_lines_block(conflicts),
             ),
+            git_env=git_env,
         )
 
     async def _run_lint_agent(self, mgr) -> str:
         """Lint phase: editorial audit/repair of the existing vault. Returns the summary."""
         roots = self._dream_roots()
+        git_env = self._git_shell_env()
         return await self._run_forked_agent(
             DREAM_LINT_CHAT_ID,
-            memory_context.build_lint_system_prompt(roots),
+            memory_context.build_lint_system_prompt(roots, git_shell=bool(git_env)),
             memory_context.build_lint_instructions(
                 roots, findings=await self._lint_findings_block(mgr)
             ),
+            git_env=git_env,
         )
 
     @staticmethod
@@ -1030,16 +1098,6 @@ class DreamRunner(BaseBrain):
             logger.warning(f"[dream] could not lint memory files: {e}")
             return memory_context.format_lines_block([])
         return memory_context.format_lines_block([f.render() for f in findings])
-
-    @staticmethod
-    async def _flush_dream_ops(mgr) -> None:
-        try:
-            count = await mgr.markdown_store.flush_dream_ops()
-        except Exception as e:
-            logger.warning(f"[dream] could not move the op log into log.md: {e}")
-            return
-        if count:
-            logger.info(f"[dream] recorded {count} memory operation(s) in log.md")
 
     def _dream_roots(self) -> "memory_context.DreamRoots":
         """The vault and log directories in the vocabulary this run's tools use.
@@ -1068,11 +1126,74 @@ class DreamRunner(BaseBrain):
                 logger.warning(f"[dream] could not resolve host roots: {e}")
         return memory_context.resolve_dream_roots(sandbox_enabled, resolver)
 
+    def _note_touched(self, event) -> None:
+        if event.tool_name not in ("write_file", "edit_file"):
+            return
+        from suzent.memory.vault_history import HistoryError, get_history
+
+        history = get_history()
+        path = str((event.arguments or {}).get("file_path") or "")
+        if not history or not path:
+            return
+        try:
+            self._touched_paths.add(history.rel_path(path))
+        except HistoryError:
+            pass
+
+    @staticmethod
+    def _vault_dir() -> Optional[str]:
+        """The vault on this computer, as the run's working folder (host mode only).
+
+        Writes inside the working folder are workspace edits, which auto mode
+        allows without asking the approval model each time; the vault history
+        can undo any of them.
+        """
+        from suzent.memory.vault_history import get_history
+
+        history = get_history()
+        if history is None or CONFIG.sandbox_enabled:
+            return None
+        return str(history.vault)
+
+    @staticmethod
+    def _git_shell_env() -> Optional[dict[str, str]]:
+        """The shell environment for running git on the vault history, if it can.
+
+        A sandboxed shell runs in a container that cannot see the history, and a
+        computer without git cannot run it; both get the vault_history tool.
+        """
+        from suzent.memory.git_command import git_env
+        from suzent.memory.vault_history import get_history
+
+        history = get_history()
+        if history is None or CONFIG.sandbox_enabled:
+            return None
+        git = git_env()
+        if git is None:
+            return None
+        try:
+            return {**git, **history.shell_env()}
+        except Exception as e:
+            logger.warning(f"[dream] could not prepare git for the shell: {e}")
+            return None
+
+    @staticmethod
+    def _dream_tools(git_shell: bool) -> list[str]:
+        """The configured tools, plus a way to use the vault history."""
+        tools = list(CONFIG.memory_dream_tools)
+        extra = (
+            ["RunCommandTool", "CheckCommandTool", "StopCommandTool"]
+            if git_shell
+            else ["VaultHistoryTool"]
+        )
+        return tools + [name for name in extra if name not in tools]
+
     async def _run_forked_agent(
         self,
         chat_id: str,
         system_prompt: str,
         message: str,
+        git_env: Optional[dict[str, str]] = None,
     ) -> str:
         """Run the tool-restricted dream agent; return its FINAL summary text.
 
@@ -1093,9 +1214,14 @@ class DreamRunner(BaseBrain):
             "permission_mode": "auto",
             "interaction_profile": "headless",
             "suppress_environment_context": True,
-            "tools": list(CONFIG.memory_dream_tools),
+            "tools": self._dream_tools(bool(git_env)),
             "static_instructions": system_prompt,
         }
+        if vault := self._vault_dir():
+            base["cwd"] = vault
+        if git_env:
+            base["extra_shell_env"] = git_env
+            base["permission_rules"] = _GIT_ALLOW_RULES
         from suzent.core.role_router import get_role_router
 
         dream_model = get_role_router().get_model_id("dream")
@@ -1117,6 +1243,7 @@ class DreamRunner(BaseBrain):
                 _saw_text = True
             elif isinstance(event, ToolCall):
                 _saw_text = False  # next text starts a fresh (later) block
+                self._note_touched(event)
 
         full = await asyncio.wait_for(
             ChatProcessor().process_turn_text(

@@ -12,42 +12,42 @@ The Microsoft Store updates the Store build automatically, like any other Store 
 
 How Suzent updates depends on how you installed it:
 
-- **Desktop app (Electron installer or default terminal install):** updates itself automatically through the app's built-in updater. `suzent update` is not used.
-- **Source checkout or legacy Tauri installer:** updated from the command line with `suzent update`.
+- **Desktop app (desktop installer or default terminal install):** updates itself automatically through the app's built-in updater. `suzent update` is not used.
+- **Source checkout or an older installer:** updated from the command line with `suzent update`.
 
 Your data stays in `~/.suzent` across all installation types and updates.
 
 ## Desktop app (built-in self-updater)
 
-The standalone desktop packages—Windows (`Suzent-Setup-*.exe`), macOS Apple Silicon (`.dmg`), and Linux (`.AppImage` / `.deb`)—bundle the desktop shell and runtime together and update as a single unit through Electron's built-in updater:
+The standalone desktop packages—Windows (`Suzent-Setup-*.exe`), macOS Apple Silicon (`.dmg`), and Linux (`.AppImage` / `.deb`)—bundle the desktop shell and runtime together and update as a single unit through the app's built-in updater:
 
 1. Shortly after launch and every 6 hours, the app checks GitHub Releases for a newer version (or your configured update mirror).
 2. When an update is available, it downloads in the background while you keep working.
 3. The update installs automatically the next time you quit the app—or click the update icon in the title bar / **Settings → About** to restart into the new version right away.
 
-To turn automatic updates off, uncheck **Update automatically** in **Settings → About**, or set `SUZENT_AUTO_UPDATE=0` in your environment. To point the desktop updater at a custom mirror feed (a directory serving `latest*.yml` and the installers), set `SUZENT_UPDATE_MIRROR` or write the `https://` URL to `~/.suzent/desktop/update-mirror`.
+To turn automatic updates off, uncheck **Update automatically** in **Settings → About**, or set `SUZENT_AUTO_UPDATE=0` in your environment. To point the desktop updater at a mirror of the release downloads, set `SUZENT_UPDATE_MIRROR` or write the `https://` URL to `~/.suzent/desktop/update-mirror`.
 
 - **Why `suzent update` is disabled here:** because the desktop app ships a self-contained runtime, `suzent update`, `suzent upgrade`, and `suzent repair` refuse to run on bundled installs and direct you to **Settings → About** or the latest installer on the [downloads page](/downloads).
 - **Portable or headless Linux installs:** if you installed the portable copy on a Linux server without a desktop UI via `setup.sh`, re-run the terminal install command to update it.
 
-## Source installs and legacy Tauri installs (`suzent update`)
+## Source installs and older installers (`suzent update`)
 
-If you installed Suzent **from source** (`setup.sh --source`, `SUZENT_INSTALL=source`, or on a platform without a desktop package such as an Intel Mac or ARM Linux), or if you are still running an older **legacy Tauri installer** build, update from the terminal:
+If you installed Suzent **from source** (`setup.sh --source`, `SUZENT_INSTALL=source`, or on a platform without a desktop package such as an Intel Mac or ARM Linux), or if you installed with the older Suzent installer (before the current desktop app), update from the terminal:
 
 ```bash
 suzent update
 ```
 
 - **Source checkouts:** `suzent update` updates the checkout and its environment (use `suzent update --dev` to follow `origin/main`).
-- **Legacy Tauri installs:** `suzent update` updates the backend and legacy desktop shell together and rolls back automatically on failure. If an update was interrupted by a crash or power loss, run `suzent repair`. You can control legacy background auto-updates with `suzent auto-update off` (`on` / `status`) or `SUZENT_AUTO_UPDATE=0`.
-- **Switching to the new desktop app:** if you are on a legacy Tauri install on a supported platform, you can switch at any time by downloading the desktop package from the [downloads page](/downloads); your chats, memory, and settings in `~/.suzent` are preserved.
+- **Older installer:** `suzent update` updates Suzent and its desktop app together and rolls back automatically on failure. If an update was interrupted by a crash or power loss, run `suzent repair`. You can control its background auto-updates with `suzent auto-update off` (`on` / `status`) or `SUZENT_AUTO_UPDATE=0`.
+- **Switching to the new desktop app:** if you are on the older installer on a supported platform, you can switch at any time by downloading the desktop package from the [downloads page](/downloads); your chats, memory, and settings in `~/.suzent` are preserved.
 
 For what changed in each release, see the
 [changelog](https://github.com/cyzus/suzent/blob/main/CHANGELOG.md).
 
-## Fix the app shortcut (legacy / source installs)
+## Fix the app shortcut (source installs and the older installer)
 
-For source checkouts and legacy Tauri installs, `suzent shortcuts` creates or repairs menu and desktop entries:
+For source checkouts and the older installer, `suzent shortcuts` creates or repairs menu and desktop entries:
 
 ```bash
 suzent shortcuts                    # repair

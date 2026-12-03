@@ -154,6 +154,7 @@ async def get_config(request: Request) -> JSONResponse:
 
 def _frontend_config() -> dict[str, Any]:
     from suzent.core.context_compressor import resolve_context_limit
+    from suzent.core.model_factory import resolve_thinking_support
 
     db = get_database()
     user_prefs = db.get_user_preferences()
@@ -192,11 +193,16 @@ def _frontend_config() -> dict[str, Any]:
         "globalSandboxVolumes": sandbox_volumes,
         "sandboxEnabled": sandbox_enabled,
         "defaultPermissionMode": CONFIG.default_permission_mode,
+        "resumeAfterRestart": CONFIG.resume_after_restart,
         # The context budget per model, so the panel can follow the model selector
         # immediately instead of waiting for a turn to report one. `default_model`
         # is only the last-resort fallback — it is not the chat's chosen model.
         "contextWindows": {
             model_id: resolve_context_limit(model_id) for model_id in available_models
+        },
+        "modelThinkingSupport": {
+            model_id: resolve_thinking_support(model_id)
+            for model_id in available_models
         },
         "maxContextTokens": resolve_context_limit(default_model),
         "embeddingModel": CONFIG.embedding_model,
@@ -434,6 +440,25 @@ async def save_global_sandbox_config(request: Request) -> JSONResponse:
         return JSONResponse({"error": str(exc)}, status_code=400)
     except Exception as exc:
         return JSONResponse({"error": str(exc)}, status_code=500)
+
+
+async def save_resume_after_restart(request: Request) -> JSONResponse:
+    """Turn continuing interrupted runs after a restart on or off, on this machine."""
+    try:
+        payload = await request.json()
+    except Exception:
+        payload = None
+    enabled = payload.get("enabled") if isinstance(payload, dict) else None
+    if not isinstance(enabled, bool):
+        return JSONResponse({"error": "enabled_must_be_boolean"}, status_code=400)
+    try:
+        config_data = _load_local_config_file()
+        config_data["resume_after_restart"] = enabled
+        _save_local_config_file(config_data)
+    except (OSError, RuntimeError, ValueError) as exc:
+        return JSONResponse({"error": str(exc)}, status_code=500)
+    CONFIG.resume_after_restart = enabled
+    return JSONResponse({"success": True, "resumeAfterRestart": enabled})
 
 
 # Providers that work without a VPN from mainland China, in the order a new
@@ -992,6 +1017,12 @@ async def refresh_all_provider_models(request: Request) -> JSONResponse:
         context_windows = {
             model_id: resolve_context_limit(model_id) for model_id in available_models
         }
+        from suzent.core.model_factory import resolve_thinking_support
+
+        thinking_support = {
+            model_id: resolve_thinking_support(model_id)
+            for model_id in available_models
+        }
         return JSONResponse(
             {
                 "success": True,
@@ -999,6 +1030,7 @@ async def refresh_all_provider_models(request: Request) -> JSONResponse:
                 "starredModels": starred_models,
                 "defaultModel": default_model,
                 "contextWindows": context_windows,
+                "modelThinkingSupport": thinking_support,
                 "providers": provider_counts,
             }
         )

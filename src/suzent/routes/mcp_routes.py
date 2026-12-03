@@ -10,12 +10,14 @@ def _after_probe(name: str, probe: dict) -> None:
     """A good probe clears a stale failure; a failed one keeps installing in the background."""
     if probe.get("ok"):
         mcp_health.forget(name)
+        mcp_health.remember_tools(name, probe.get("tools") or [])
     elif entry := mcp_store.get(name):
         mcp_health.warm_up([entry])
 
 
 async def list_mcp_servers(request: Request) -> JSONResponse:
     cfg = mcp_store.as_agent_config()
+    names = [*cfg["mcp_urls"], *cfg["mcp_stdio_params"]]
     return JSONResponse(
         {
             "urls": cfg["mcp_urls"],
@@ -23,6 +25,11 @@ async def list_mcp_servers(request: Request) -> JSONResponse:
             "headers": cfg["mcp_headers"],
             "enabled": cfg["mcp_enabled"],
             "status": mcp_health.status(),
+            "tools": {
+                name: tools
+                for name in names
+                if (tools := mcp_health.known_tools(name)) is not None
+            },
         }
     )
 
@@ -80,6 +87,7 @@ async def test_mcp_server(request: Request) -> JSONResponse:
     result = await probe_mcp_server(entry)
     if result.get("ok"):
         mcp_health.forget(name)
+        mcp_health.remember_tools(name, result.get("tools") or [])
     return JSONResponse(result)
 
 
@@ -90,6 +98,7 @@ async def remove_mcp_server(request: Request) -> JSONResponse:
         return JSONResponse({"error": "Missing name"}, status_code=400)
     if mcp_store.remove(name):
         mcp_health.forget(name)
+        mcp_health.drop_tools(name)
         return JSONResponse({"success": True})
     return JSONResponse({"error": "Not found"}, status_code=404)
 
