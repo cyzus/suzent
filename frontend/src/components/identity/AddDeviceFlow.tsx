@@ -3,6 +3,7 @@ import { ComputerDesktopIcon, PlusIcon } from '@heroicons/react/24/outline';
 
 import { useI18n } from '../../i18n';
 import {
+  addNearbyComputer,
   decideAddDevice,
   fetchAddDevice,
   fetchNearbyComputers,
@@ -126,20 +127,57 @@ export function AddDeviceFlow(): React.ReactElement {
               {t('identity.addDeviceNearbyEmpty')}
             </p>
           ) : (
-            <div className="flex flex-wrap gap-2">
-              {nearby.map((computer) => (
-                <BrutalButton
-                  key={computer.id}
-                  size="sm"
-                  surface="flat"
-                  disabled={busy}
-                  onClick={() => void run(() => startAddDevice(computer.id))}
-                >
-                  <ComputerDesktopIcon className="mr-1 inline h-4 w-4 stroke-2" />
-                  {computer.name}
-                </BrutalButton>
-              ))}
-            </div>
+            <>
+              <p className="text-xs text-neutral-600 dark:text-neutral-300">
+                {t('identity.addDeviceNearbyPick')}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {nearby.map((computer) => (
+                  <BrutalButton
+                    key={computer.id}
+                    size="sm"
+                    surface="flat"
+                    disabled={busy || !computer.confirmation}
+                    title={
+                      computer.fingerprint
+                        ? t('identity.addDeviceNearbyFingerprint', {
+                            fingerprint: computer.fingerprint,
+                          })
+                        : undefined
+                    }
+                    onClick={() =>
+                      void run(async () => {
+                        const ok = await confirmSensitive(
+                          verifyUser,
+                          t('identity.addDeviceReason', { name: computer.name }),
+                          t('identity.addDeviceConfirm', { name: computer.name })
+                        );
+                        if (ok) return addNearbyComputer(computer.id, preset);
+                      })
+                    }
+                  >
+                    <ComputerDesktopIcon className="mr-1 inline h-4 w-4 stroke-2" />
+                    {computer.name}
+                    <span className="ml-2 font-mono font-black tracking-widest">
+                      {computer.confirmation ?? t('identity.addDeviceNearbyConnectingShort')}
+                    </span>
+                  </BrutalButton>
+                ))}
+              </div>
+              <div className="max-w-xs space-y-1">
+                <span className="text-xs font-bold uppercase">{t('identity.presetLabel')}</span>
+                <BrutalSelect
+                  value={preset}
+                  ariaLabel={t('identity.presetLabel')}
+                  onChange={(value) => setPreset(value as IdentityPreset)}
+                  options={PRESETS.map((value) => ({
+                    value,
+                    label: t(`identity.preset_${value}`),
+                    hint: t(`identity.presetHint_${value}`),
+                  }))}
+                />
+              </div>
+            </>
           )}
         </div>
       )}
@@ -248,7 +286,11 @@ export function AddDeviceFlow(): React.ReactElement {
       {status === 'sending' && <p className="text-sm">{t('identity.addDeviceSending')}</p>}
 
       {status === 'done' && (
-        <p className="text-sm font-bold">{t('identity.addDeviceDone', { name })}</p>
+        <p className="text-sm font-bold">
+          {state?.nearby
+            ? t('identity.addDeviceNearbyDone', { name: state.device_label ?? state.nearby })
+            : t('identity.addDeviceDone', { name })}
+        </p>
       )}
 
       {status === 'failed' && <p className="text-sm font-bold text-brutal-red">{state?.error}</p>}

@@ -263,11 +263,18 @@ async def identity_add_device(request: Request) -> JSONResponse:
         data = await request.json()
     except ValueError:
         data = {}
-    nearby = data.get("nearby") if isinstance(data, dict) else None
+    data = data if isinstance(data, dict) else {}
+    nearby = data.get("nearby")
     try:
         run = get_link_manager().start_add(
             _relay_pairing(request), str(nearby) if nearby else None
         )
+        if nearby:
+            # Picking a computer by its number is the approval.
+            preset = data.get("preset", "full")
+            if preset not in ("full", "chat", "read"):
+                raise PairingError("Unknown preset")
+            run.approve(str(data.get("name") or ""), preset)
     except (PairingError, RosterError) as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
     return JSONResponse(_add_state(request, run))
@@ -292,8 +299,23 @@ async def identity_nearby(request: Request) -> JSONResponse:
     """Computers on this network waiting to join, for the user to pick."""
     if denied := _local_only(request):
         return denied
-    joiners = get_link_manager().seen_nearby(await browse_joiners())
-    return JSONResponse({"nearby": [{"id": j.id, "name": j.name} for j in joiners]})
+    try:
+        shown = get_link_manager().seen_nearby(await browse_joiners())
+    except PairingError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    return JSONResponse(
+        {
+            "nearby": [
+                {
+                    "id": joiner.id,
+                    "name": joiner.name,
+                    "confirmation": run.state().get("confirmation"),
+                    "fingerprint": run.state().get("device_fingerprint"),
+                }
+                for joiner, run in shown
+            ]
+        }
+    )
 
 
 async def identity_add_device_state(request: Request) -> JSONResponse:
@@ -318,6 +340,7 @@ async def identity_add_device_decide(request: Request) -> JSONResponse:
         else:
             run.reject()
             run.cancel()
+            get_link_manager().stop_nearby()
     except PairingError as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
     return JSONResponse(_add_state(request, run))
@@ -331,6 +354,7 @@ async def identity_join(request: Request) -> JSONResponse:
     self_port = request.url.port or 0
 
     own_relay = _relay_pairing(request)
+    names: dict[str, str] = {}
 
     async def bases() -> list[str]:
         if address:
@@ -338,11 +362,12 @@ async def identity_join(request: Request) -> JSONResponse:
         from suzent.nodes.discovery import discover_all
 
         found = await discover_all(self_port, probe=False)
-        nearby = [
-            f"http://{peer['host']}:{peer['port']}/pair"
-            for peer in [*found["lan"], *found["tailscale"]]
-            if peer.get("host") and peer.get("port")
-        ]
+        nearby = []
+        for peer in [*found["lan"], *found["tailscale"]]:
+            if peer.get("host") and peer.get("port"):
+                base = f"http://{peer['host']}:{peer['port']}/pair"
+                names[base] = str(peer.get("name") or peer["host"])
+                nearby.append(base)
         return [*nearby, own_relay[0]] if own_relay else nearby
 
     try:
@@ -353,6 +378,7 @@ async def identity_join(request: Request) -> JSONResponse:
             bases,
             str(data.get("device_name") or "") or None,
         )
+        run.base_names = names
     except (PairingError, RosterError) as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
     return JSONResponse(_link_state(run))

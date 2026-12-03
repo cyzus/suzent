@@ -9,7 +9,9 @@ import {
   type IdentityState,
   type JoinState,
 } from '../../lib/api';
+import { verifyUser } from '../../lib/desktop';
 import { BrutalButton } from '../BrutalButton';
+import { confirmSensitive } from './identityEvents';
 
 const POLL_MS = 1000;
 const ACTIVE = new Set(['waiting', 'confirm', 'sending']);
@@ -52,11 +54,12 @@ export function JoinIdentityFlow({
     return () => window.clearInterval(timer);
   }, [status, onJoined]);
 
-  const run = useCallback(async (action: () => Promise<JoinState>) => {
+  const run = useCallback(async (action: () => Promise<JoinState | void>) => {
     setBusy(true);
     setError(null);
     try {
-      setState(await action());
+      const next = await action();
+      if (next) setState(next);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -91,6 +94,11 @@ export function JoinIdentityFlow({
         )}
         {status === 'confirm' && (
           <>
+            {askHere && state?.adder && (
+              <p className="text-sm font-bold">
+                {t('identity.joinNearbyFrom', { name: state.adder })}
+              </p>
+            )}
             <p className="text-sm">
               {askHere ? t('identity.joinNearbyCompare') : t('identity.joinCompare')}
             </p>
@@ -104,9 +112,19 @@ export function JoinIdentityFlow({
                   size="sm"
                   variant="primary"
                   disabled={busy}
-                  onClick={() => void run(() => confirmJoinIdentity(true))}
+                  onClick={() =>
+                    void run(async () => {
+                      const name = state?.adder ?? '';
+                      const ok = await confirmSensitive(
+                        verifyUser,
+                        t('identity.joinNearbyReason', { name }),
+                        t('identity.joinNearbyAgreeConfirm', { name })
+                      );
+                      if (ok) return confirmJoinIdentity(true);
+                    })
+                  }
                 >
-                  {t('identity.joinMatch')}
+                  {t('identity.joinAgree')}
                 </BrutalButton>
               )}
               <BrutalButton
