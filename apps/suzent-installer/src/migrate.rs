@@ -705,18 +705,33 @@ fn file_sha256(path: &Path) -> Result<String, String> {
 
 fn remove_old_launchers(paths: &UpdatePaths, remove_shims: bool) -> Result<(), String> {
     let python = service_python(&paths.root);
-    if python.exists() {
-        if let Err(error) = run_checked(
+    let old_cli_error = if python.exists() {
+        run_checked(
             background_command(&python)
                 .args(["-m", "suzent.cli", "shortcuts", "--remove"])
                 .current_dir(&paths.root),
             "remove old shortcuts",
-        ) {
+        )
+        .err()
+    } else {
+        None
+    };
+    match remove_windows_shortcuts(&paths.root) {
+        Ok(()) if cfg!(windows) => {
+            // The new app's installer rewrites the same-named Suzent.lnk to point
+            // at itself, so the old CLI refuses it as unrecognized. The folder
+            // scan above already removed every shortcut still opening the old
+            // UI, which leaves nothing for the old manifest to track.
+            let _ = fs::remove_file(old_shortcut_manifest(&paths.root));
+        }
+        Ok(()) => {
+            if let Some(error) = old_cli_error {
+                push_status_warning(paths, format!("Old shortcuts not removed: {error}"))?;
+            }
+        }
+        Err(error) => {
             push_status_warning(paths, format!("Old shortcuts not removed: {error}"))?;
         }
-    }
-    if let Err(error) = remove_windows_shortcuts(&paths.root) {
-        push_status_warning(paths, format!("Old shortcuts not removed: {error}"))?;
     }
     if remove_shims {
         if let Some(home) = dirs::home_dir().or_else(home_dir) {
@@ -910,6 +925,10 @@ fn remove_old_shims_in(bin_dir: &Path, root: &Path) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+fn old_shortcut_manifest(root: &Path) -> PathBuf {
+    root.join(".suzent").join("shortcuts.json")
 }
 
 /// Older CLIs decoded PowerShell's output in the ANSI code page, so on a
