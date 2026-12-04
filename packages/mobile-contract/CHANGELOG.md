@@ -1,5 +1,10 @@
 # Mobile changelog
 
+## [mobile-v0.12.0] - 2026-12-04
+
+### Release notes
+- Phones you pair with a preset become one of your devices in your identity, and an already paired phone asks to join the first time you open the updated app.
+
 ## [mobile-v0.11.0] - 2026-12-01
 
 ### Release notes
