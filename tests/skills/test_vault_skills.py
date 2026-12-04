@@ -7,7 +7,6 @@ import suzent.skills.manager as manager_module
 import suzent.skills.models as models_module
 from suzent.skills.loader import SkillLoader
 from suzent.skills.manager import SkillManager
-from suzent.skills.vault import move_local_skills_to_vault
 
 
 def _write_skill(root: Path, name: str, extra: str = "", body: str = "body") -> Path:
@@ -76,32 +75,24 @@ def test_requirements_met_leave_skill_available(tmp_path: Path, monkeypatch) -> 
     assert skill.unavailable is None
 
 
-def test_local_skills_move_into_the_vault(tmp_path: Path) -> None:
-    local = tmp_path / "local"
-    vault = tmp_path / "vault"
-    _write_skill(local, "new")
-    _write_skill(local, "same", body="shared")
-    _write_skill(vault, "same", body="shared")
-    _write_skill(local, "clash", body="mine")
-    _write_skill(vault, "clash", body="theirs")
-    (local / "external").mkdir()
-    linked = tmp_path / "elsewhere"
-    _write_skill(linked, "linked")
-    (local / "linked").symlink_to(linked / "linked", target_is_directory=True)
-
-    moved = move_local_skills_to_vault(vault, local)
-
-    assert moved == ["new"]
-    assert (vault / "new" / "SKILL.md").is_file()
-    assert not (local / "new").exists()
-    assert not (local / "same").exists()
-    assert "mine" in (local / "clash" / "SKILL.md").read_text(encoding="utf-8")
-    assert "theirs" in (vault / "clash" / "SKILL.md").read_text(encoding="utf-8")
-    assert (local / "linked").is_symlink()
-    assert (local / "external").is_dir()
-
-
 def test_manager_loads_vault_skills_and_keeps_on_off_choices(
+    default_sources: dict[str, Path],
+) -> None:
+    _write_skill(default_sources["vault"], "shared")
+    (default_sources["config"] / "skills.json").write_text(
+        json.dumps({"enabled": ["user:shared"], "disabled": []}), encoding="utf-8"
+    )
+
+    manager = SkillManager()
+
+    skill = manager.loader.get_skill("shared")
+    assert skill.id == "user:shared"
+    assert skill.source == "user"
+    assert manager.is_skill_enabled("shared")
+    assert "/mnt/skills/user/shared/SKILL.md" in manager.get_skills_listing()
+
+
+def test_local_skills_stay_on_this_computer(
     default_sources: dict[str, Path],
 ) -> None:
     _write_skill(default_sources["local"], "mine")
@@ -112,10 +103,13 @@ def test_manager_loads_vault_skills_and_keeps_on_off_choices(
     manager = SkillManager()
 
     skill = manager.loader.get_skill("mine")
-    assert skill.dir == default_sources["vault"] / "mine"
-    assert skill.id == "user:mine"
+    assert skill.dir == default_sources["local"] / "mine"
+    assert not (default_sources["vault"] / "mine").exists()
+    assert skill.id == "user:local:mine"
+    assert skill.source == "local"
     assert manager.is_skill_enabled("mine")
-    assert "/mnt/skills/user/mine/SKILL.md" in manager.get_skills_listing()
+    manager.reload()
+    assert manager.is_skill_enabled("mine")
 
 
 def test_unavailable_skill_is_never_enabled(
