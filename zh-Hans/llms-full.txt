@@ -2656,8 +2656,9 @@ trust each other from then on. There is nothing else to pair or approve: each
 computer gets access to the others on its own, and what it may do follows the
 level you gave it in that list:
 
-- **Full control**: talk to the other computer's agent and use its hardware,
-  such as its speaker or screen.
+- **Full control**: everything, including switching to the other computer
+  from the account menu (see below), talking to its agent and using its
+  hardware, such as its speaker or screen.
 - **Chat**: talk to the other computer's agent.
 - **Read only**: see what the other computer offers.
 
@@ -2676,6 +2677,18 @@ suzent nodes trigger "Desktop" "summarize these" --file ./notes.txt
 ```
 
 Sending files works when both computers are on the same network.
+
+### Switch to another computer
+
+Click your name at the bottom of the sidebar to open the account menu. It lists
+your computers, then **Settings**. Pick another computer and the whole app
+switches to it: its projects, chats, memory and settings, as if you were sitting
+at it. The row under your name shows which computer you are using. Pick **This
+computer** to come back.
+
+Switching works on the same network and through the relay. It needs **Full
+control** for the computer you are on: if this computer has a lower level, the
+other computers are greyed out in the menu.
 
 Changing a computer's level, or removing it from the list, takes effect on
 every computer at the next sync, which happens right away on the same network
@@ -9055,18 +9068,32 @@ as for API keys) and signed by its own device key.
 
 The token is an ordinary peer grant in `node_devices.json`, marked with
 `node_identity = "identity:<device key>"`, and its scope follows the asking
-computer's preset: `full` gets `agent` (agent and capabilities), `chat` gets
-`chat` (agent only), `read` gets `read` (capability list). The asking computer
+computer's preset: `full` gets `full` (host access, the same as a loopback
+caller), `chat` gets `chat` (agent only), `read` gets `read` (capability list). The asking computer
 keeps it as a peer in `node_peers.json` under the same mark, so the peer
 features (trigger, invoke, files, the Agent tools) work unchanged. A roster
 listener revokes tokens of computers no longer listed, rescopes the rest, and
 drops peers that left (`follow_roster`).
 
+### Using another computer
+
+The app switches to another of the user's computers by sending every request
+to `/computers/<peer_id>/<path>` on its own backend (`proxy_own_computer`).
+That route forwards only to peers carrying the `identity:` mark, swaps the
+caller's credentials (`Authorization`, `Cookie`, a `token` query parameter) for
+the peer's access token, goes direct or through the relay with `peer_client`,
+and streams the answer back. The frontend keeps the chosen peer in
+`sessionStorage["suzent-computer"]` and adds the prefix in `getApiBase()`;
+health checks and local hardware websockets keep using `getLocalApiBase()`.
+The other computer only accepts it with a `full` token, so only a computer the
+roster gives Full control can switch.
+
 ### Through the relay
 
 Computers that never share a network meet on the relay. Each computer opens a
 third relay channel, `peers`, served only through the end-to-end tunnel
-(`E2EEndpoint`) and only to the peer paths, and writes how to reach it (relay
+(`E2EEndpoint`), where the auth boundary checks each request's access token as
+it would on the same network, and writes how to reach it (relay
 URL, channel token, static P-256 key) into the identity's **contacts box**: one
 relay box (the same `/roster/<id>` store) at an id derived from the roster's
 `sync_key` with `"suzent-contacts-box-v1/id"`, sealed with a key derived with
