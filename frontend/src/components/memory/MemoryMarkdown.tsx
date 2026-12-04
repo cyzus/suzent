@@ -34,7 +34,8 @@ interface MemoryMarkdownProps {
   /**
    * In the vault browser: each link target the page writes, mapped to the vault
    * file it opens (null when no file matches). With `onOpenPage`, links that
-   * resolve open that page in place instead of rendering as plain names.
+   * resolve open that page in place instead of rendering as plain names. With
+   * `onOpenPage` alone, every wikilink opens its target as written.
    */
   links?: Record<string, string | null>;
   onOpenPage?: (path: string) => void;
@@ -61,14 +62,31 @@ function renderWikiLinks(raw: string): string {
   );
 }
 
-/** `[[Page#Heading|label]]` as a link the `a` renderer opens in the browser. */
-function linkWikiLinks(raw: string, links: Record<string, string | null>): string {
+/**
+ * `[[Page#Heading|label]]` as a link the `a` renderer opens in the browser. Without
+ * a `links` map (a core memory file), the target goes through as written and the
+ * vault browser resolves it against its file list.
+ */
+function linkWikiLinks(raw: string, links?: Record<string, string | null>): string {
   return raw.replace(/(!?)\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_m, embed, target, label) => {
     const text = String(label || target).trim();
-    const resolved = links[String(target).split('#')[0].trim()];
+    const name = String(target).split('#')[0].trim();
+    const resolved = links ? links[name] : name;
     if (embed || !resolved) return text;
     return `[${text.replace(/[[\]]/g, '\\$&')}](${PAGE_HREF}${encodeURIComponent(resolved)})`;
   });
+}
+
+/**
+ * `> [!info] Title` opens an Obsidian callout. Markdown would show the marker as
+ * text, so the title (or the callout's kind) becomes the quote's bold first line.
+ */
+function renderCallouts(raw: string): string {
+  return raw.replace(
+    /^(>\s*)\[!([\w-]+)\][+-]?[ \t]*(.*)$/gm,
+    (_m, quote: string, kind: string, title: string) =>
+      `${quote}**${(title.trim() || kind.charAt(0).toUpperCase() + kind.slice(1)).replace(/\*/g, '\\*')}**\n>`
+  );
 }
 
 function escapeRegExp(value: string): string {
@@ -159,10 +177,10 @@ const HEADINGS: Record<MemoryMarkdownVariant, string[]> = {
     'mb-1 mt-2 font-bold text-[13px] first:mt-0',
   ],
   document: [
-    'mb-3 mt-6 font-brutal text-2xl uppercase tracking-tight first:mt-0',
-    'mb-2 mt-6 border-b-2 border-neutral-200 pb-1 font-brutal text-lg uppercase tracking-tight dark:border-zinc-700 first:mt-0',
-    'mb-2 mt-4 font-bold text-base tracking-tight first:mt-0',
-    'mb-1 mt-4 font-bold text-sm uppercase tracking-wide text-neutral-600 dark:text-neutral-400 first:mt-0',
+    'mb-2 mt-5 font-brutal text-xl uppercase tracking-tight first:mt-0',
+    'mb-2 mt-5 border-b border-neutral-200 pb-1 font-bold text-base tracking-tight dark:border-zinc-700 first:mt-0',
+    'mb-1 mt-4 font-bold text-[15px] tracking-tight first:mt-0',
+    'mb-1 mt-3 font-bold text-xs uppercase tracking-wide text-neutral-600 dark:text-neutral-400 first:mt-0',
   ],
 };
 
@@ -249,8 +267,8 @@ export const MemoryMarkdown: React.FC<MemoryMarkdownProps> = ({
   onOpenPage,
 }) => {
   const prepared = useMemo(() => {
-    const body = stripFrontmatter(content);
-    return onOpenPage && links ? linkWikiLinks(body, links) : renderWikiLinks(body);
+    const body = renderCallouts(stripFrontmatter(content));
+    return onOpenPage ? linkWikiLinks(body, links) : renderWikiLinks(body);
   }, [content, links, onOpenPage]);
   // Order matters: raw -> sanitize -> highlight. The highlighter's `<mark>` is
   // added after sanitizing, or its classNames would be stripped with the rest.
@@ -286,7 +304,9 @@ export const MemoryMarkdown: React.FC<MemoryMarkdownProps> = ({
   }, [variant, links, onOpenPage]);
 
   return (
-    <div className={`memory-md break-words text-[15px] leading-7 ${className}`}>
+    <div
+      className={`memory-md break-words ${variant === 'document' ? 'text-[14px] leading-6' : 'text-[15px] leading-7'} ${className}`}
+    >
       <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={plugins} components={components}>
         {prepared}
       </ReactMarkdown>

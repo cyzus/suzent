@@ -6,7 +6,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useI18n } from '../../i18n';
 import { useMemory } from '../../hooks/useMemory';
-import { MemoryCard } from './MemoryCard';
+import { isNoteMemory, MemoryCard, NoteList } from './MemoryCard';
 import { RecentChanges } from './RecentChanges';
 import { BrutalButton } from '../BrutalButton';
 import { BrutalSelect } from '../BrutalSelect';
@@ -81,9 +81,13 @@ interface MemoryGroup {
 interface ArchivalMemoryListProps {
   /** `curated` is the typed memory page; `raw` lists the early, untyped records. */
   mode?: 'curated' | 'raw';
+  onOpenNote?: (target: string) => void;
 }
 
-export const ArchivalMemoryList: React.FC<ArchivalMemoryListProps> = ({ mode = 'curated' }) => {
+export const ArchivalMemoryList: React.FC<ArchivalMemoryListProps> = ({
+  mode = 'curated',
+  onOpenNote,
+}) => {
   const { t } = useI18n();
   const {
     archivalMemories,
@@ -254,7 +258,7 @@ export const ArchivalMemoryList: React.FC<ArchivalMemoryListProps> = ({ mode = '
     setSelectedTopics([]);
   };
 
-  const renderCard = (memory: ArchivalMemory) => (
+  const renderCard = (memory: ArchivalMemory, asRow = false) => (
     <MemoryCard
       key={memory.id}
       memory={memory}
@@ -263,8 +267,35 @@ export const ArchivalMemoryList: React.FC<ArchivalMemoryListProps> = ({ mode = '
       compact={isCompact}
       onTopicClick={isRaw ? undefined : toggleTopic}
       activeTopics={selectedTopics}
+      onOpenNote={onOpenNote}
+      asRow={asRow}
+      showDate={!isDateOrdered}
     />
   );
+
+  // Notes come from vault pages the user already keeps, so a day's notes share one
+  // box after that day's memories, and in a ranked list each run of notes does.
+  const renderItems = (memories: ArchivalMemory[], notesLast: boolean): React.ReactNode => {
+    if (isCompact) return memories.map((m) => renderCard(m));
+    const ordered = notesLast
+      ? [...memories.filter((m) => !isNoteMemory(m)), ...memories.filter(isNoteMemory)]
+      : memories;
+    const runs: ArchivalMemory[][] = [];
+    for (const memory of ordered) {
+      const last = runs[runs.length - 1];
+      if (last && isNoteMemory(last[0]) && isNoteMemory(memory)) last.push(memory);
+      else runs.push([memory]);
+    }
+    return runs.map((run) =>
+      isNoteMemory(run[0]) ? (
+        <NoteList key={`notes-${run[0].id}`} count={run.length}>
+          {run.map((m) => renderCard(m, true))}
+        </NoteList>
+      ) : (
+        renderCard(run[0])
+      )
+    );
+  };
 
   return (
     <div className="space-y-4">
@@ -544,14 +575,14 @@ export const ArchivalMemoryList: React.FC<ArchivalMemoryListProps> = ({ mode = '
                 </span>
               </div>
               <div className={isCompact ? 'space-y-2' : 'space-y-3'}>
-                {group.memories.map(renderCard)}
+                {renderItems(group.memories, true)}
               </div>
             </section>
           ))}
         </div>
       ) : (
         <div className={isCompact ? 'space-y-2' : 'space-y-3'}>
-          {processedMemories.map(renderCard)}
+          {renderItems(processedMemories, false)}
         </div>
       )}
 
