@@ -52,11 +52,12 @@ github.com/owner/repo" or "create a skill for how I like release notes
 written". The built-in installer and creator skills take it from there.
 
 **Or add a folder yourself.** A skill is a folder containing a `SKILL.md`
-file. Put it in `~/.suzent/skills/`. The next time Suzent loads skills, it
-moves the folder into your memory vault (see below):
+file. Put it in your memory vault's `sovereign-brain/skills/` folder to use it
+on every computer that shares the vault, or in `~/.suzent/skills/` to keep it
+on this computer only (see below):
 
 ```text
-~/.suzent/skills/
+sovereign-brain/skills/
 └── release-notes/
     ├── SKILL.md          # Required
     ├── scripts/          # Optional helper scripts
@@ -117,14 +118,16 @@ folder brings the same skills to every computer. Memory treats each skill
 folder (one with a `SKILL.md`) as a skill, not a note: it isn't searched as
 memory and the agent doesn't tidy it up.
 
-If the vault already has a different skill with the same name, the one in
-`~/.suzent/skills/` stays there and is used on this computer only.
+Skills in `~/.suzent/skills/` stay on this computer only; Suzent never moves
+them. If one has the same name as a skill in the vault, the one on this
+computer is used here. In the Plugins page these show **This computer** as
+their source.
 
 ## Where Suzent finds skills
 
 - **Bundled** skills that ship with Suzent.
-- **User** skills in your memory vault's `sovereign-brain/skills/` folder, plus any
-  kept on this computer in `~/.suzent/skills/`.
+- **User** skills in your memory vault's `sovereign-brain/skills/` folder.
+- **This computer** skills in `~/.suzent/skills/`, used on this computer only.
 - **Repository** skills in the project you are working in: a `skills/` folder,
   or `.claude/skills/`, `.agents/skills/`, `.codex/skills/`, or `.grok/skills/`.
   Skills written for other agents that use the same `SKILL.md` format work as

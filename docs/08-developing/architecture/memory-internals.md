@@ -179,10 +179,10 @@ so they travel with the vault by either sync mode and the user can see them.
 `list_notebook_pages` leaves them out, so indexing, search, cleanup and the
 dream skip them, and the dream prompt says never to edit them. Other notes
 there stay pages. `SkillManager` loads that folder as the
-`user` source (skill ids unchanged, so `skills.json` choices still apply) and
-first moves each skill folder from `~/.suzent/skills/` into it. A name the vault
-already has with different content stays local, loaded as `user:local` after the
-vault so it wins on that computer. `get_instance` rebuilds the manager when the
+`user` source (skill ids unchanged, so `skills.json` choices still apply).
+`~/.suzent/skills/` is never moved: with a vault its skills load as the `local`
+source with `user:local` ids, after the vault so a same-named one wins on that
+computer, and without a vault as `user` as before. `get_instance` rebuilds the manager when the
 vault folder changes. Host shells get `SUZENT_USER_SKILLS_DIR` pointing at the
 vault folder for the creator and installer scripts. `skills.json` (on/off) stays
 in `~/.suzent/config/`, per computer.

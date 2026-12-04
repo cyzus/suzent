@@ -81,7 +81,7 @@ class Skill(BaseModel):
         body: The main instruction content of the skill (markdown).
         path: Absolute path to the SKILL.md file.
         dir: Absolute path to the skill directory containing SKILL.md and resources.
-        source: Source bucket for the skill (official, user, external, or custom).
+        source: Source bucket for the skill (official, user, local, external, or custom).
         virtual_path: Effective sandbox path to SKILL.md.
         unavailable: Set when this computer doesn't meet the skill's requirements.
     """
