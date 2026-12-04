@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Report an unreachable Suzent backend as an internal connection error in `suzent acp` instead of misreporting it as authorization required or a missing session.
 - Resolve cross-turn citations on ACP and social channels, stop emitting Source unavailable footers or rewriting citation syntax inside code blocks, and strip raw citation markers from OS notifications and chat previews.
 - Animate the Identity star chart into an interactive 2.5D engraved orrery with living celestial avatars, hover-revealed fingerprint astrolabe seal, and density-adaptive multi-device orbits.
+- Pairing a reinstalled or new phone replaces the old one in your devices instead of adding another entry.
 - Place a standalone settings icon button at the bottom-right of the left sidebar footer and keep the computer switcher drop-up menu focused on hosts only.
 - While you use another computer, the chat's status shows that computer's name as where it runs, instead of always This computer.
 - Memory › Vault is less crowded: the file list shows notes only, page properties fold into one line, and links, history and Open in Obsidian are icon buttons that open a side panel on demand. On the Memory page, notes show as small page cards and links in core memory files open the note in the vault.
