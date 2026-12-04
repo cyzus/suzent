@@ -169,7 +169,8 @@ So there is no root but yours:
 That last point cuts both ways, and it is worth being plain about it. If you
 lose every one of your devices **and** your written phrase, your identity is
 gone, and nobody can get it back for you, including us. As long as you still
-have one device, you can add new ones from it. As long as you have the phrase,
+have one computer with Full control, you can add new devices from it (a phone
+or a computer with less access cannot). As long as you have the phrase,
 you can restore your identity on a fresh computer with **I already have a
 recovery phrase**. Write it down.
 
