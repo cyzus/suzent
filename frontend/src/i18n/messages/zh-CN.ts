@@ -1025,6 +1025,9 @@ export const zhCN = {
   updates: {
     sectionTitle: '软件更新',
     checkDescription: '检查 GitHub Releases 中是否有更新的 Suzent 版本。',
+    storeManaged: '由 Microsoft Store 更新',
+    storeManagedDescription: 'Microsoft Store 会自动为你安装 Suzent 的新版本。',
+    openStore: '在 Microsoft Store 中打开',
     check: '立即检查',
     checking: '检查中...',
     upToDate: '你正在运行最新版本。',
