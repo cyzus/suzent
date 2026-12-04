@@ -213,6 +213,7 @@
     ".releases/changes/litellm-proxy-discovery.json",
     ".releases/changes/live-trigger-on-wake.json",
     ".releases/changes/live-turn-journal.json",
+    ".releases/changes/local-skills-stay-local.json",
     ".releases/changes/logs-no-traceback-locals.json",
     ".releases/changes/macos-arrow-key-garbage.json",
     ".releases/changes/macos-icon-grid.json",

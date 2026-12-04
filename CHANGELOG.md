@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - You can create one identity for all your devices with `suzent identity create`, backed up by a 24-word recovery phrase.
 - New Settings → Identity page: create one identity for all your devices, back up its recovery phrase, see your generated star-chart avatar, and manage what each device may do.
 - The identity page shows your devices as a star chart and what Suzent remembers about you, and your recovery phrase is shown only once and never stored.
+- Skills in ~/.suzent/skills now stay on that computer instead of moving into the memory vault; put a skill in the vault's skills folder to share it.
 - Error tracebacks in the logs no longer include variable values, which could expose tokens such as a Telegram bot token.
 - The memory organizer now works with the memory vault's history: it uses git to check what you changed before rewriting a page, records each change it makes as its own entry, can put back a page it made worse, no longer waits for approval on each edit to your vault, gets up to 30 minutes per run, and undoes its unfinished edits when a run is cut short.
 - Memory › Vault lets you read your memory vault inside Suzent: browse and search pages, follow links between them, see which pages link to a page, and view or restore earlier versions.
