@@ -499,6 +499,62 @@ async def test_skills_sh_and_well_known_install_and_security(tmp_path: Path) -> 
     assert "lark-doc" not in load_lockfile(config_dir).skills
 
 
+async def test_skill_install_goes_to_vault_and_replaces_stale_local_copy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import suzent.registry.installer as installer
+    import suzent.skills
+    import suzent.skills.vault
+
+    vault = tmp_path / "vault-skills"
+    inbox = tmp_path / "inbox"
+    config_dir = tmp_path / "cfg"
+    monkeypatch.setattr(suzent.skills.vault, "vault_skills_dir", lambda: vault)
+    monkeypatch.setattr(installer, "USER_SKILLS_DIR", inbox)
+
+    class _Manager:
+        def reload(self) -> None:
+            pass
+
+    monkeypatch.setattr(suzent.skills, "get_skill_manager", lambda: _Manager())
+
+    def tarball(version: str) -> bytes:
+        return _make_tarball(
+            {
+                "repo-main/skills/notes/SKILL.md": (
+                    f"---\nname: notes\ndescription: Notes {version}\n---\nBody\n"
+                ).encode()
+            }
+        )
+
+    async def install(version: str) -> None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(200, content=tarball(version))
+
+        await install_skill_from_registry(
+            source="acme/skills",
+            skill_name="notes",
+            source_type="github",
+            config_dir=config_dir,
+            client_factory=_mock_client_factory(handler),
+        )
+
+    await install("v1")
+    assert "Notes v1" in (vault / "notes" / "SKILL.md").read_text()
+    assert not (inbox / "notes").exists()
+
+    # A copy an earlier install left on this computer would hide the update.
+    (inbox / "notes").mkdir(parents=True)
+    (inbox / "notes" / "SKILL.md").write_text("old")
+    await install("v2")
+    assert "Notes v2" in (vault / "notes" / "SKILL.md").read_text()
+    assert not (inbox / "notes").exists()
+
+    assert uninstall_registry_skill("notes", config_dir=config_dir)
+    assert not (vault / "notes").exists()
+    assert "notes" not in load_lockfile(config_dir).skills
+
+
 async def test_github_skill_install_blocks_symlinks(tmp_path: Path) -> None:
     malicious_tarball = _make_tarball(
         {

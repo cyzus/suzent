@@ -84,6 +84,19 @@ def _sanitize_skill_dir_name(name: str) -> str:
     return cleaned
 
 
+def _user_skill_roots() -> list[Path]:
+    """Where user skills live, the place new ones go first.
+
+    With a memory vault, skills belong in its skills folder so every computer
+    sharing the vault gets them; ``~/.suzent/skills/`` is only an inbox that
+    the skill manager empties into the vault.
+    """
+    from suzent.skills.vault import vault_skills_dir
+
+    vault_dir = vault_skills_dir()
+    return [vault_dir, USER_SKILLS_DIR] if vault_dir else [USER_SKILLS_DIR]
+
+
 def _safe_skill_rel_path(rel: str) -> PurePosixPath:
     """Return a skill file path that stays inside its folder on every OS.
 
@@ -287,7 +300,11 @@ async def install_skill_from_registry(
     config_dir: Path | None = None,
     client_factory: Any = None,
 ) -> dict[str, Any]:
-    """Safely download, validate, and install a skill into ``~/.suzent/skills/<name>/``."""
+    """Safely download, validate, and install a skill as a user skill.
+
+    It goes into the memory vault's skills folder when there is a vault, and
+    into ``~/.suzent/skills/<name>/`` otherwise.
+    """
     resolved_type: SkillSourceType = source_type or classify_skill_source(source)  # type: ignore[assignment]
     files = await fetch_skill_files(
         source=source,
@@ -305,9 +322,18 @@ async def install_skill_from_registry(
         )
 
     dir_name = _sanitize_skill_dir_name(meta["name"])
-    target_root = (skills_dir or USER_SKILLS_DIR).resolve()
+    roots = [skills_dir] if skills_dir else _user_skill_roots()
+    target_root = roots[0].resolve()
     target_root.mkdir(parents=True, exist_ok=True)
     target_dir = target_root / dir_name
+    # An earlier install that never reached the vault would hide this one, since
+    # a skill kept on this computer wins over the vault's copy.
+    was_installed = dir_name in load_lockfile(config_dir).skills
+    stale_local = [
+        root.resolve() / dir_name
+        for root in roots[1:]
+        if was_installed and (root.resolve() / dir_name).is_dir()
+    ]
 
     if target_dir.exists() and not overwrite:
         raise FileExistsError(f"Skill '{dir_name}' is already installed")
@@ -347,6 +373,9 @@ async def install_skill_from_registry(
     except Exception:
         shutil.rmtree(staging, ignore_errors=True)
         raise
+
+    for local_copy in stale_local:
+        shutil.rmtree(local_copy, ignore_errors=True)
 
     # Persist lockfile metadata
     lock = load_lockfile(config_dir)
@@ -393,14 +422,18 @@ def uninstall_registry_skill(
     skills_dir: Path | None = None,
     config_dir: Path | None = None,
 ) -> bool:
-    """Uninstall a user skill from ``~/.suzent/skills/<name>/``."""
+    """Uninstall a user skill from the vault's skills folder or ``~/.suzent/skills/``."""
     dir_name = _sanitize_skill_dir_name(name)
-    target_root = (skills_dir or USER_SKILLS_DIR).resolve()
-    target_dir = (target_root / dir_name).resolve()
-    if target_dir.parent != target_root or not target_dir.is_dir():
+    removed = False
+    for root in [skills_dir] if skills_dir else _user_skill_roots():
+        target_root = root.resolve()
+        target_dir = (target_root / dir_name).resolve()
+        if target_dir.parent == target_root and target_dir.is_dir():
+            shutil.rmtree(target_dir)
+            removed = True
+    if not removed:
         return False
 
-    shutil.rmtree(target_dir)
     lock = load_lockfile(config_dir)
     if dir_name in lock.skills:
         del lock.skills[dir_name]
