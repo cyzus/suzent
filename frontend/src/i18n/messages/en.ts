@@ -685,6 +685,10 @@ export const en = {
     expires: 'Expires in {seconds}s',
     copy: 'Copy invitation',
     inIdentity: 'My device',
+    replaceAsk:
+      'Just paired. Does it replace one of your other phones? The old one will be removed.',
+    replaceWith: 'Replaces {name}',
+    replaceNo: 'No, both stay',
     joinRequestTitle: '{name} wants to join your identity',
     joinRequestHelp:
       'It becomes one of your devices with {preset}, and you can remove it from any of your computers. Key',

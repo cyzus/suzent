@@ -15,6 +15,8 @@ export interface MobileDevice {
   /** Set on the desktop; when present it is shown instead of the phone's reported name. */
   custom_name?: string | null;
   platform: 'ios' | 'android';
+  /** Seconds since the epoch when the phone was last paired. */
+  approved_at: number;
   permissions: MobilePermissions;
   /** Set once the phone is one of the user's devices in the identity. */
   device_key?: string | null;

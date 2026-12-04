@@ -366,12 +366,20 @@ class PairingStore:
 
     def confirm(self, token: str) -> bool:
         """Retire predecessors only after the phone has durably saved its token."""
+        return self.confirm_retiring(token) is not None
+
+    def confirm_retiring(self, token: str) -> list[str] | None:
+        """Like ``confirm``, returning the roster keys of the grants it retired.
+
+        None means the token is not valid. A reinstalled phone comes back with
+        a new key, so its old key is left in the roster for the caller to drop.
+        """
         with self._lock:
             grant = self.verify(token)
             if grant is None:
-                return False
+                return None
             if grant.provisional_until is None:
-                return True
+                return []
             digest = _digest(token)
             grants = {
                 key: value
@@ -386,8 +394,15 @@ class PairingStore:
                 )
             }
             grants[digest] = grant.model_copy(update={"provisional_until": None})
+            retired = {
+                value.device_key
+                for key, value in self._grants.items()
+                if key not in grants
+                and value.device_key
+                and value.device_key != grant.device_key
+            }
             self._save(grants)
-            return True
+            return sorted(retired)
 
     def devices(self) -> list[dict]:
         with self._lock:
@@ -495,9 +510,34 @@ class PairingStore:
             )
             return True
 
-    def bind_key(self, device_id: str, device_key: str | None) -> bool:
-        """Tie a phone's grant to its roster entry, or untie it."""
-        return self._update_device(device_id, device_key=device_key)
+    def bind_key(
+        self, device_id: str, device_key: str | None, provisional: bool | None = None
+    ) -> bool:
+        """Tie a phone's grant to its roster entry, or untie it.
+
+        ``provisional`` limits it to the replacing grant (True) or the one it
+        replaces (False), so the old grant keeps its old key until retired.
+        """
+        if provisional is None:
+            return self._update_device(device_id, device_key=device_key)
+        with self._lock:
+            matches = {
+                key
+                for key, grant in self._grants.items()
+                if grant.device_id == device_id
+                and (grant.provisional_until is not None) == provisional
+            }
+            if not matches:
+                return False
+            self._save(
+                {
+                    key: grant.model_copy(update={"device_key": device_key})
+                    if key in matches
+                    else grant
+                    for key, grant in self._grants.items()
+                }
+            )
+            return True
 
     def follow_roster(
         self, keys: dict[str, ClientPermissions], revoked: set[str]

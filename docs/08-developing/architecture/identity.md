@@ -283,6 +283,14 @@ and join the roster on the way (`suzent.mobile.identity`):
   untied but keeps working. Editing a bound phone's permissions under Mobile
   access sets its preset in the roster (custom sets get `409`), and revoking
   it there revokes the key.
+- Re-pairing comes back with a new key (a reinstall or new phone makes one).
+  When the computer recognizes the phone (same installation, or a repair
+  proof), the new grant is provisional and its key is bound to that grant only;
+  `POST /mobile/client/pairing/confirm` retires the predecessor grants
+  (`PairingStore.confirm_retiring`) and revokes their phone keys in the roster
+  (`retire_phone_keys`). When it can't, Mobile access asks on a phone paired
+  within the last hour whether it replaces an older phone, and revokes the one
+  picked through the usual revoke route.
 - A phone paired before it had a key calls `POST /mobile/client/identity/join`
   with its credential and a proof over `join:<device_id>:<key>`. The request
   waits in memory for 10 minutes; the computer lists it at

@@ -14,6 +14,7 @@ from suzent.mobile.identity import (
     preset_for,
 )
 from suzent.mobile.pairing import ClientPermissions, PairingStore
+from suzent.api import resources
 from suzent.routes import mobile_routes as routes
 
 
@@ -45,6 +46,11 @@ def setup(tmp_path, monkeypatch):
             Route(
                 "/mobile/client/identity/join",
                 routes.client_identity_join,
+                methods=["POST"],
+            ),
+            Route(
+                "/mobile/client/pairing/confirm",
+                resources.confirm_pairing,
                 methods=["POST"],
             ),
         ]
@@ -272,3 +278,23 @@ def test_roster_keys_stay_out_of_the_grants_file(setup, tmp_path) -> None:
     # Builds without roster keys reject unknown fields in this file.
     assert phone.key not in (tmp_path / "clients.json").read_text()
     assert PairingStore(tmp_path / "clients.json").verify(token).device_key == phone.key
+
+
+def test_a_reinstalled_phone_replaces_its_old_key_in_the_roster(setup) -> None:
+    identity, phones, client = setup
+    old, new = Phone(), Phone()
+    _pair(client, phones, old, PRESET_PERMISSIONS["full"], installation="b" * 32)
+    again = _pair(
+        client, phones, new, PRESET_PERMISSIONS["full"], installation="b" * 32
+    )
+    assert identity.roster().body.device(old.key) is not None
+
+    confirmed = client.post(
+        "/mobile/client/pairing/confirm", headers=_auth(again["token"])
+    )
+
+    assert confirmed.status_code == 200, confirmed.text
+    roster = identity.roster().body
+    assert roster.device(old.key) is None
+    assert roster.device(new.key).platform == "ios"
+    assert phones.verify(again["token"]).device_key == new.key

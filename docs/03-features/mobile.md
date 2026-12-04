@@ -294,6 +294,19 @@ reported still shows in small text next to the platform, and your name stays
 when the phone pairs again. Clear the field and save to go back to the phone's
 own name.
 
+### Reinstalling the app or getting a new phone
+
+After you reinstall the app or move to a new phone, pair again. Your phones
+don't pile up in the list:
+
+- If the computer can tell it's the same phone (an iPhone that reinstalled the
+  app, or a phone that still had its old connection), the new pairing replaces
+  the old one, including its place in **My devices**.
+- Otherwise (a reinstalled Android app, or a new phone), the newly paired phone
+  asks under **Paired phones** whether it replaces one of your other phones.
+  Pick the old phone to remove it, or **No, both stay**. The question shows for
+  an hour after pairing.
+
 **Forget this desktop** in the app's **Settings** (or **Forget connection** in
 **Connection help**) removes that computer from the phone and also asks the
 computer to revoke the phone's access; other paired computers stay. If the
