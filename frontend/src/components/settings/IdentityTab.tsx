@@ -10,7 +10,6 @@ import {
   fetchSharedApiKeys,
   leaveIdentity,
   renameIdentity,
-  restoreWithSecurityKey,
   type IdentityState,
 } from '../../lib/api';
 import { isDesktop, verifyUser } from '../../lib/desktop';
@@ -19,7 +18,7 @@ import { BrutalButton } from '../BrutalButton';
 import { IdentityStarChart } from '../identity/IdentityStarChart';
 import { JoinIdentityFlow } from '../identity/JoinIdentityFlow';
 import { SecurityKeyCard } from '../identity/SecurityKeyCard';
-import { securityKeyMessage } from '../identity/securityKeyMessage';
+import { SecurityKeyRestore } from '../identity/SecurityKeyRestore';
 import { CoreMemoryBlock } from '../memory/CoreMemoryBlock';
 import { notifyIdentityChanged } from '../identity/identityEvents';
 import { SettingsHeader } from './SettingsHeader';
@@ -192,7 +191,6 @@ function CreateIdentity({
   const [words, setWords] = useState('');
   const [withKey, setWithKey] = useState(false);
   const [keysAvailable, setKeysAvailable] = useState(false);
-  const [pin, setPin] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -206,17 +204,6 @@ function CreateIdentity({
   const submit = async (): Promise<void> => {
     setBusy(true);
     setError(null);
-    if (withKey) {
-      try {
-        onCreated(await restoreWithSecurityKey(name.trim(), deviceName.trim(), pin), null);
-      } catch (err) {
-        setError(securityKeyMessage(t, err));
-      } finally {
-        setPin('');
-        setBusy(false);
-      }
-      return;
-    }
     try {
       const { phrase, ...state } = await createIdentity(
         name.trim(),
@@ -249,7 +236,7 @@ function CreateIdentity({
           className="space-y-3"
           onSubmit={(event) => {
             event.preventDefault();
-            if (name.trim()) void submit();
+            if (name.trim() && !withKey) void submit();
           }}
         >
           <div className="grid gap-3 sm:grid-cols-2">
@@ -274,21 +261,6 @@ function CreateIdentity({
               />
             </label>
           </div>
-          {withKey && (
-            <label className="block space-y-1">
-              <span className="text-xs font-bold uppercase">{t('identity.securityKeyPin')}</span>
-              <input
-                type="password"
-                value={pin}
-                onChange={(event) => setPin(event.target.value)}
-                autoComplete="off"
-                className={`${inputClass} block sm:max-w-xs`}
-              />
-              <span className="block text-[11px] text-neutral-600 dark:text-neutral-300">
-                {busy ? t('identity.securityKeyTouch') : t('identity.securityKeyRestoreHint')}
-              </span>
-            </label>
-          )}
           {restoring && (
             <label className="block space-y-1">
               <span className="text-xs font-bold uppercase">{t('identity.restorePhrase')}</span>
@@ -307,48 +279,53 @@ function CreateIdentity({
               </span>
             </label>
           )}
-          <div className="flex flex-wrap items-center gap-2">
+          {withKey && (
+            <SecurityKeyRestore
+              name={name}
+              deviceName={deviceName}
+              onRestored={(state) => onCreated(state, null)}
+              onCancel={() => setWithKey(false)}
+            />
+          )}
+          <div className={`flex flex-wrap items-center gap-2 ${withKey ? 'hidden' : ''}`}>
             <BrutalButton
               type="submit"
               variant="primary"
               size="sm"
-              disabled={busy || !name.trim() || (restoring && !words.trim()) || (withKey && !pin)}
+              disabled={busy || !name.trim() || (restoring && !words.trim())}
             >
               {busy
                 ? t('identity.creating')
-                : restoring || withKey
+                : restoring
                   ? t('identity.restore')
                   : t('identity.create')}
             </BrutalButton>
-            {!withKey && (
-              <BrutalButton
-                type="button"
-                size="sm"
-                surface="flat"
-                onClick={() => {
-                  setRestoring((value) => !value);
-                  setWords('');
-                  setError(null);
-                }}
-              >
-                {restoring ? t('identity.restoreCancel') : t('identity.restoreToggle')}
-              </BrutalButton>
-            )}
+            <BrutalButton
+              type="button"
+              size="sm"
+              surface="flat"
+              onClick={() => {
+                setRestoring((value) => !value);
+                setWords('');
+                setError(null);
+              }}
+            >
+              {restoring ? t('identity.restoreCancel') : t('identity.restoreToggle')}
+            </BrutalButton>
             {keysAvailable && !restoring && (
               <BrutalButton
                 type="button"
                 size="sm"
                 surface="flat"
                 onClick={() => {
-                  setWithKey((value) => !value);
-                  setPin('');
+                  setWithKey(true);
                   setError(null);
                 }}
               >
-                {withKey ? t('identity.restoreCancel') : t('identity.securityKeyRestoreToggle')}
+                {t('identity.securityKeyRestoreToggle')}
               </BrutalButton>
             )}
-            {!restoring && !withKey && (
+            {!restoring && (
               <BrutalButton
                 type="button"
                 size="sm"
@@ -362,7 +339,7 @@ function CreateIdentity({
               </BrutalButton>
             )}
           </div>
-          {error && <p className="text-xs font-bold text-brutal-red">{error}</p>}
+          {error && !withKey && <p className="text-xs font-bold text-brutal-red">{error}</p>}
         </form>
       ) : (
         <p className="text-sm text-neutral-600 dark:text-neutral-300">

@@ -528,12 +528,12 @@ export const en = {
       'Keep your identity on a YubiKey 5. A new computer can then restore it with the YubiKey, its PIN and a touch, without the recovery phrase. Your phrase still works too.',
     securityKeyUnavailable:
       'Turn on the Security key plugin in Settings → Plugins to use a YubiKey (Windows and macOS).',
-    securityKeyNone: 'No YubiKey found. Plug one in and check again.',
+    securityKeyNone: 'No YubiKey yet. Plug one in; Suzent finds it by itself.',
     securityKeyRefresh: 'Check again',
     securityKeyLabel: 'YubiKey {serial} · firmware {version}',
     securityKeyHolds_this: 'Holds your identity',
-    securityKeyHolds_other: 'Its signing slot holds another key',
-    securityKeyHolds_empty: 'Empty',
+    securityKeyHolds_other: 'Holds another key',
+    securityKeyHolds_empty: 'Ready to hold your identity',
     securityKeyUnsupported:
       'Cannot hold your identity: it needs a YubiKey 5 with firmware 5.2.3 or later.',
     securityKeyWrite: 'Put my identity on it',
@@ -543,14 +543,24 @@ export const en = {
     securityKeyAdminPinHint:
       'The OpenPGP admin PIN. A new YubiKey uses 12345678; change it in Yubico Authenticator.',
     securityKeyOverwrite:
-      'Replace the key in its signing slot. If you sign git commits or mail with this YubiKey, that key is gone for good.',
+      'Replace it. If it signs your git commits or mail, that key is gone for good.',
     securityKeyWriting: 'Writing…',
     securityKeyWritten: 'This YubiKey now holds your identity. A spare YubiKey can hold it too.',
+    securityKeyStepPhrase: 'Recovery phrase',
+    securityKeyStepPin: 'Admin PIN',
+    securityKeyNext: 'Next',
+    securityKeyBack: 'Back',
+    securityKeyWordCount: '{count} / {total} words',
+    securityKeyOccupiedTitle: 'This YubiKey already holds another signing key.',
+    securityKeySpareHint:
+      'Plug in a spare YubiKey to put your identity on it too, and keep it somewhere safe.',
+    securityKeyRestorePlug: 'Plug in the YubiKey that holds your identity.',
+    securityKeyRestoreFingerprint: 'Holds identity {fingerprint}',
     securityKeyCancel: 'Cancel',
     securityKeyRestoreToggle: 'Restore with a security key',
     securityKeyPin: 'YubiKey PIN',
     securityKeyRestoreHint:
-      'The PIN of the YubiKey that holds your identity (a new YubiKey uses 123456). This device starts a fresh device list.',
+      'A new YubiKey uses 123456. After the PIN, touch the YubiKey when it blinks.',
     securityKeyTouch: 'Touch your YubiKey when it blinks…',
     securityKeyError_unavailable: 'Turn on the Security key plugin in Settings → Plugins first.',
     securityKeyError_no_key:

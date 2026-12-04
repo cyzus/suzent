@@ -498,12 +498,12 @@ export const zhCN = {
       '把身份放到 YubiKey 5 上。以后在新电脑上，插上 YubiKey、输 PIN、摸一下就能恢复身份，不需要恢复短语。恢复短语照样能用。',
     securityKeyUnavailable:
       '在 设置 → 插件 打开「安全密钥」插件后才能使用 YubiKey（支持 Windows 和 macOS）。',
-    securityKeyNone: '没有找到 YubiKey。插上后再检查一次。',
+    securityKeyNone: '还没有 YubiKey。插上就行，Suzent 会自己找到它。',
     securityKeyRefresh: '再检查一次',
     securityKeyLabel: 'YubiKey {serial} · 固件 {version}',
     securityKeyHolds_this: '持有你的身份',
-    securityKeyHolds_other: '签名槽里是别的密钥',
-    securityKeyHolds_empty: '空',
+    securityKeyHolds_other: '存着别的密钥',
+    securityKeyHolds_empty: '可以放入你的身份',
     securityKeyUnsupported: '无法持有你的身份：需要固件 5.2.3 或更新的 YubiKey 5。',
     securityKeyWrite: '把身份放到这把钥匙上',
     securityKeyWriteIntro:
@@ -511,15 +511,22 @@ export const zhCN = {
     securityKeyAdminPin: 'YubiKey 管理 PIN',
     securityKeyAdminPinHint:
       'OpenPGP 的管理 PIN。新 YubiKey 是 12345678，可以在 Yubico Authenticator 里修改。',
-    securityKeyOverwrite:
-      '替换签名槽里的密钥。如果你用这把 YubiKey 签 git 提交或邮件，那个密钥会永久消失。',
+    securityKeyOverwrite: '替换它。如果它在签你的 git 提交或邮件，那个密钥会永久消失。',
     securityKeyWriting: '正在写入…',
     securityKeyWritten: '这把 YubiKey 已持有你的身份。备用的 YubiKey 也可以照样写入。',
+    securityKeyStepPhrase: '恢复短语',
+    securityKeyStepPin: '管理 PIN',
+    securityKeyNext: '下一步',
+    securityKeyBack: '上一步',
+    securityKeyWordCount: '{count} / {total} 个词',
+    securityKeyOccupiedTitle: '这把 YubiKey 已经存着别的签名密钥。',
+    securityKeySpareHint: '再插一把备用 YubiKey 也能写入，放在安全的地方。',
+    securityKeyRestorePlug: '插上持有你身份的 YubiKey。',
+    securityKeyRestoreFingerprint: '持有身份 {fingerprint}',
     securityKeyCancel: '取消',
     securityKeyRestoreToggle: '用安全密钥恢复',
     securityKeyPin: 'YubiKey PIN',
-    securityKeyRestoreHint:
-      '持有你身份的那把 YubiKey 的 PIN（新 YubiKey 是 123456）。这台设备会从一份新的设备列表开始。',
+    securityKeyRestoreHint: '新 YubiKey 是 123456。输完 PIN 后，钥匙闪烁时摸一下。',
     securityKeyTouch: 'YubiKey 闪烁时摸一下…',
     securityKeyError_unavailable: '请先在 设置 → 插件 打开「安全密钥」插件。',
     securityKeyError_no_key:
