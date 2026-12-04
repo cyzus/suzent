@@ -499,6 +499,7 @@
     ".releases/changes/usage-proxy-egress-tunnel.json",
     ".releases/changes/usage-unified-activity-chart.json",
     ".releases/changes/user-config-in-data-dir.json",
+    ".releases/changes/vault-browser-declutter.json",
     ".releases/changes/vault-git-remote.json",
     ".releases/changes/vault-settings-and-keys.json",
     ".releases/changes/vault-skills.json",
