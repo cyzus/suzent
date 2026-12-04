@@ -1,9 +1,10 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
-import { I18nProvider } from '../../i18n';
+import { I18nProvider, useI18n } from '../../i18n';
 import type { Skill } from '../../types/skills';
-import { SkillsView } from './SkillsView';
+import { skillItem } from './catalog';
+import { CatalogRow } from './CatalogRow';
 
 const skills: Skill[] = [
   {
@@ -26,22 +27,29 @@ const skills: Skill[] = [
   },
 ];
 
-vi.mock('../../hooks/useSkills', () => ({
-  useSkills: () => ({
-    skills,
-    loading: false,
-    error: null,
-    loadSkills: async () => {},
-    reload: async () => {},
-    toggle: async () => {},
-  }),
-}));
+function Rows(): React.ReactElement {
+  const { t } = useI18n();
+  return (
+    <>
+      {skills.map((skill) => (
+        <CatalogRow
+          key={skill.id}
+          item={skillItem(skill, t)}
+          busy={false}
+          toggleLabel={skill.name}
+          onOpen={() => {}}
+          onToggle={() => {}}
+        />
+      ))}
+    </>
+  );
+}
 
 describe('skills that need a certain computer', () => {
-  it('greys out the toggle and says why', () => {
+  it('greys out the switch and says why', () => {
     const html = renderToStaticMarkup(
       <I18nProvider>
-        <SkillsView />
+        <Rows />
       </I18nProvider>
     );
 
