@@ -235,6 +235,8 @@ from suzent.routes.identity_routes import (
     identity_join_cancel,
     identity_join_confirm,
     identity_join_state,
+    identity_keys_local,
+    identity_keys_status,
     identity_leave,
     identity_nearby,
     identity_removed_dismiss,
@@ -1311,7 +1313,8 @@ async def _run_roster_sync(app) -> None:
     import httpx
 
     from suzent.core.secrets import get_secret_manager
-    from suzent.identity.key_share import fetch_missing_keys
+    from suzent.identity.key_ledger import get_key_ledger
+    from suzent.identity.key_share import exchange_keys, exchange_through_relay
 
     def relay() -> tuple[str, str | None] | None:
         service = getattr(app.state, "relay", None)
@@ -1324,12 +1327,17 @@ async def _run_roster_sync(app) -> None:
     peer_store = getattr(app.state, "peer_store", None) or get_peer_grant_store()
     app.state.peer_store = peer_store
 
+    async def share_keys(base: str, peer: str) -> None:
+        await exchange_keys(
+            key_client, store, get_key_ledger(), get_secret_manager(), base, peer
+        )
+
     def device_tokens():
         node_manager = getattr(app.state, "node_manager", None)
         return node_manager.device_store if node_manager is not None else None
 
     async def after_swap(base: str, peer: str) -> None:
-        await fetch_missing_keys(key_client, store, get_secret_manager(), base, peer)
+        await share_keys(base, peer)
         if (tokens := device_tokens()) is not None:
             await peer_access.fetch_access(
                 key_client, store, peer_store, tokens, base, peer
@@ -1339,6 +1347,10 @@ async def _run_roster_sync(app) -> None:
         service = getattr(app.state, "relay", None)
         contact = service.peer_contact() if service is not None else None
         await peer_access.sync_contacts(key_client, store, peer_store, relay(), contact)
+        if (endpoint := relay()) is not None:
+            await exchange_through_relay(
+                key_client, store, get_key_ledger(), get_secret_manager(), endpoint
+            )
 
     sync = RosterSync(
         store, peers, relay=relay, after_swap=after_swap, after_sync=through_relay
@@ -1615,6 +1627,8 @@ app = Starlette(
         Route("/identity/device", identity_device, methods=["GET"]),
         Route("/identity/roster", identity_roster_swap, methods=["POST"]),
         Route("/identity/keys", identity_share_keys, methods=["POST"]),
+        Route("/identity/keys/status", identity_keys_status, methods=["GET"]),
+        Route("/identity/keys/local", identity_keys_local, methods=["POST"]),
         Route("/identity/access", identity_peer_access, methods=["POST"]),
         Route("/identity/removed/dismiss", identity_removed_dismiss, methods=["POST"]),
         Route("/identity/leave", identity_leave, methods=["POST"]),

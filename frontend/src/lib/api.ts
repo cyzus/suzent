@@ -2968,8 +2968,28 @@ export function setIdentityDevicePreset(
   return identityRequest(`/devices/${deviceKey}/preset`, 'POST', { preset });
 }
 
-export function revokeIdentityDevice(deviceKey: string): Promise<IdentityState> {
+export function revokeIdentityDevice(
+  deviceKey: string
+): Promise<IdentityState & { api_keys_at_risk?: number }> {
   return identityRequest(`/devices/${deviceKey}`, 'DELETE');
+}
+
+export interface SharedApiKey {
+  name: string;
+  provider: string;
+  stored: boolean;
+  received: boolean;
+  /** The computer that sent it, while nobody changed it here. */
+  from_device: string | null;
+  local_only: boolean;
+}
+
+export function fetchSharedApiKeys(): Promise<{ keys: SharedApiKey[]; received: number }> {
+  return identityRequest('/keys/status', 'GET');
+}
+
+export function setApiKeyLocalOnly(name: string, localOnly: boolean): Promise<{ ok: boolean }> {
+  return identityRequest('/keys/local', 'POST', { name, local_only: localOnly });
 }
 
 export type LinkStatus = 'waiting' | 'confirm' | 'sending' | 'done' | 'failed' | 'cancelled';
@@ -3065,8 +3085,10 @@ export function confirmJoinIdentity(accepted: boolean): Promise<JoinState> {
   return identityRequest('/link/join/confirm', 'POST', { accepted });
 }
 
-export function leaveIdentity(): Promise<IdentityState> {
-  return identityRequest('/leave', 'POST');
+export function leaveIdentity(
+  forgetKeys = false
+): Promise<IdentityState & { forgot_keys?: number }> {
+  return identityRequest('/leave', 'POST', { forget_keys: forgetKeys });
 }
 
 export function dismissIdentityRemoved(): Promise<IdentityState> {
