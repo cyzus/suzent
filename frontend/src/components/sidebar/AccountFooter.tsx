@@ -131,7 +131,7 @@ export function AccountFooter({
         return;
       }
     }
-    showComputer(computer.id);
+    showComputer(computer.id, computer.id ? computer.name : undefined);
   };
 
   const subtitle = shown ? (

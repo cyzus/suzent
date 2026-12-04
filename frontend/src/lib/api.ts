@@ -60,11 +60,22 @@ export function getLocalApiBase(): string {
 }
 
 const COMPUTER_KEY = 'suzent-computer';
+const COMPUTER_NAME_KEY = 'suzent-computer-name';
 
 /** The other computer of the user's the app is showing, or null for this one. */
 export function shownComputer(): string | null {
   try {
     return sessionStorage.getItem(COMPUTER_KEY);
+  } catch {
+    return null;
+  }
+}
+
+/** The shown computer's name, as it was when the user picked it. */
+export function shownComputerName(): string | null {
+  if (!shownComputer()) return null;
+  try {
+    return sessionStorage.getItem(COMPUTER_NAME_KEY);
   } catch {
     return null;
   }
@@ -78,10 +89,12 @@ export function shownComputer(): string | null {
  * previous computer lingers. It lasts for the session, so a restart always
  * comes back to this computer.
  */
-export function showComputer(peerId: string | null): void {
+export function showComputer(peerId: string | null, name?: string): void {
   try {
     if (peerId) sessionStorage.setItem(COMPUTER_KEY, peerId);
     else sessionStorage.removeItem(COMPUTER_KEY);
+    if (peerId && name) sessionStorage.setItem(COMPUTER_NAME_KEY, name);
+    else sessionStorage.removeItem(COMPUTER_NAME_KEY);
   } catch {
     return;
   }

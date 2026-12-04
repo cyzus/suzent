@@ -8,7 +8,7 @@ import {
   PlayIcon,
 } from '@heroicons/react/24/outline';
 import { useI18n } from '../../i18n';
-import { copyHostFilePath, getApiBase } from '../../lib/api';
+import { copyHostFilePath, getApiBase, shownComputer } from '../../lib/api';
 import type { ChatArtifactKind } from '../../lib/chatArtifacts';
 import { BrutalIconButton } from '../BrutalButton';
 import presentation from '../../../../packages/presentation/tokens.json';
@@ -130,6 +130,7 @@ export const ArtifactCover: React.FC<CoverProps> = ({ kind, name, src }) => {
 };
 
 export function revealArtifact(path: string, chatId?: string | null): void {
+  if (shownComputer()) return;
   void fetch(`${getApiBase()}/system/open_explorer`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -163,12 +164,14 @@ export const ArtifactActions: React.FC<{
 
   return (
     <>
-      <BrutalIconButton
-        onClick={() => revealArtifact(path, chatId)}
-        label={t('fileViewer.revealInExplorer')}
-      >
-        <FolderOpenIcon className="h-3.5 w-3.5 stroke-2" />
-      </BrutalIconButton>
+      {!shownComputer() && (
+        <BrutalIconButton
+          onClick={() => revealArtifact(path, chatId)}
+          label={t('fileViewer.revealInExplorer')}
+        >
+          <FolderOpenIcon className="h-3.5 w-3.5 stroke-2" />
+        </BrutalIconButton>
+      )}
       {copyFailed && (
         <span role="alert" className="text-xs">
           {t('sandbox.contextMenu.copyFailed')}

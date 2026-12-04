@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import { useI18n } from '../../i18n';
-import { getApiBase } from '../../lib/api';
+import { getApiBase, shownComputer } from '../../lib/api';
 import { isDesktop, openExternal, openUrl } from '../../lib/desktop';
 import { pickHostDirectory } from '../../lib/hostPathPicker';
 import { isImeComposing } from '../../lib/ime';
@@ -303,11 +303,12 @@ export function NotebookSection(): React.ReactElement {
               size="sm"
               surface="flat"
               onClick={() => void openFolder()}
-              disabled={!status.exists}
+              disabled={!status.exists || !!shownComputer()}
+              title={shownComputer() ? t('account.revealElsewhere') : undefined}
             >
               {t('settings.data.notebook.openFolder')}
             </BrutalButton>
-            {status.exists && status.obsidian && (
+            {status.exists && status.obsidian && !shownComputer() && (
               <BrutalButton
                 type="button"
                 size="sm"

@@ -15,7 +15,7 @@ import {
 } from '@heroicons/react/24/outline';
 import { useI18n } from '../../i18n';
 import { memoryApi } from '../../lib/memoryApi';
-import { getApiBase } from '../../lib/api';
+import { getApiBase, shownComputer } from '../../lib/api';
 import { isDesktop, openExternal, openUrl } from '../../lib/desktop';
 import { formatRelativeTime } from '../../lib/chatUtils';
 import type { VaultFile, VaultPage, VaultPageChange, VaultPageHistory } from '../../types/memory';
@@ -520,7 +520,7 @@ export const VaultBrowser: React.FC = () => {
               <span className="min-w-0 flex-1 truncate font-mono text-xs text-neutral-500">
                 {selected}
               </span>
-              {vaultPath?.obsidian && (
+              {vaultPath?.obsidian && !shownComputer() && (
                 <BrutalButton size="xs" surface="flat" onClick={() => void openInObsidian()}>
                   {t('settings.data.notebook.openObsidian')}
                 </BrutalButton>

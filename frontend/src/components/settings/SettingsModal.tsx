@@ -23,6 +23,8 @@ import {
   SocialConfig,
   UserConfig,
   verifyProvider,
+  shownComputer,
+  shownComputerName,
 } from '../../lib/api';
 import { AcpAgentsTab } from './AcpAgentsTab';
 import { AppearanceTab } from './AppearanceTab';
@@ -666,6 +668,16 @@ export function SettingsModal({
         )}
         <div className="settings-content flex-1 overflow-y-auto p-4 scrollbar-thin sm:p-6 lg:px-8 lg:py-6">
           <div className={`${activeCategory === 'usage' ? 'max-w-5xl' : 'max-w-3xl'} mx-auto`}>
+            {shownComputer() && (
+              <p
+                role="status"
+                className="mb-4 border-2 border-brutal-black bg-brutal-yellow px-3 py-2 text-sm font-bold text-brutal-black"
+              >
+                {t('account.settingsFor', {
+                  name: shownComputerName() ?? t('account.otherComputer'),
+                })}
+              </p>
+            )}
             {panel}
           </div>
         </div>
