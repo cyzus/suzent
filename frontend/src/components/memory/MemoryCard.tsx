@@ -413,11 +413,7 @@ export const MemoryCard: React.FC<MemoryCardProps> = ({
         ? 'bg-brutal-blue'
         : 'bg-neutral-400 dark:bg-zinc-500';
   return (
-    <article
-      className={`group relative border-2 border-brutal-black bg-white transition-colors dark:bg-zinc-800 ${
-        memory.importance >= 0.8 ? 'border-l-[6px]' : ''
-      }`}
-    >
+    <article className="group relative border-2 border-brutal-black bg-white transition-colors dark:bg-zinc-800">
       {showConfirm && (
         <BrutalDeleteOverlay
           onConfirm={handleDelete}
