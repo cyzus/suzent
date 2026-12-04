@@ -269,6 +269,7 @@ export const ArchivalMemoryList: React.FC<ArchivalMemoryListProps> = ({
       activeTopics={selectedTopics}
       onOpenNote={onOpenNote}
       asRow={asRow}
+      showDate={!isDateOrdered}
     />
   );
 

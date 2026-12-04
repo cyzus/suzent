@@ -32,6 +32,8 @@ interface MemoryCardProps {
   onOpenNote?: (target: string) => void;
   /** A note drawn as a row of a `NoteList` rather than as a card of its own. */
   asRow?: boolean;
+  /** Off under a day header, which already says when. */
+  showDate?: boolean;
 }
 
 /** Whether a memory is an excerpt of a vault page rather than a memory of its own. */
@@ -185,6 +187,7 @@ export const MemoryCard: React.FC<MemoryCardProps> = ({
   activeTopics = [],
   onOpenNote,
   asRow = false,
+  showDate = true,
 }) => {
   const { t } = useI18n();
   const [isDeleting, setIsDeleting] = useState(false);
@@ -443,6 +446,7 @@ export const MemoryCard: React.FC<MemoryCardProps> = ({
           {memory.importance < 0.5 && (
             <span className="text-neutral-400">· {getImportanceLabel(memory.importance)}</span>
           )}
+          {showDate && <span className="text-neutral-500">· {formatDate(memory.created_at)}</span>}
           {memory.similarity !== undefined && memory.similarity > 0 && (
             <span className="ml-auto font-mono text-neutral-500">
               {(memory.similarity * 100).toFixed(0)}%
