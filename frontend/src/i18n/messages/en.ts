@@ -2896,6 +2896,7 @@ export const en = {
     viaRelay: 'Through the relay',
     connecting: 'Connecting...',
     unreachable: "Couldn't use {name}. Check that it's on and runs the same Suzent version.",
+    revealElsewhere: "This would open on the other computer's screen. Do it at that computer.",
     needsFull:
       'To use your other computers from here, give this computer Full control in Settings, Devices.',
   },

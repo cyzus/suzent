@@ -2,7 +2,7 @@ import { useSidebarExpansion } from './SidebarExpansionContext';
 import { FullscreenButton } from '../FullscreenButton';
 import { isImeComposing } from '../../lib/ime';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { copyHostFilePath, getApiBase, getSandboxParams } from '../../lib/api';
+import { copyHostFilePath, getApiBase, getSandboxParams, shownComputer } from '../../lib/api';
 import { isWeb } from '../../lib/runtime';
 import { fileContextExtras } from '../../lib/fileContextActions';
 import { freshPointerPoint } from '../../lib/menuPlacement';
@@ -443,6 +443,7 @@ export const SandboxFiles: React.FC<SandboxFilesProps> = ({
   const revealPath = useCallback(
     async (path: string): Promise<string | null> => {
       if (!currentChatId) return t('sandbox.contextMenu.revealFailed');
+      if (shownComputer()) return t('account.revealElsewhere');
       try {
         const response = await fetch(`${getApiBase()}/system/open_explorer`, {
           method: 'POST',
