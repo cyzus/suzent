@@ -3,7 +3,7 @@ import React, { useRef, useState } from 'react';
 import { PlayIcon } from '@heroicons/react/24/outline';
 import { BrutalButton, BrutalIconButton } from '../BrutalButton';
 import { VideoContextMenu } from './VideoContextMenu';
-import { getApiBase } from '../../lib/api';
+import { getApiBase, shownComputer } from '../../lib/api';
 import { useChatStore } from '../../hooks/useChatStore';
 import { useI18n } from '../../i18n';
 import { freshPointerPoint } from '../../lib/menuPlacement';
@@ -108,7 +108,7 @@ export function VideoResultPlayer({
           onClose={() => setMenu(null)}
           onError={() => setPlayBlocked(true)}
           onReveal={
-            currentChatId
+            currentChatId && !shownComputer()
               ? async () => {
                   setRevealError(false);
                   try {

@@ -12,7 +12,7 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { createPortal } from 'react-dom';
-import { getApiBase } from './api';
+import { getApiBase, shownComputer } from './api';
 import { isWeb } from './runtime';
 import { getInitialLocale, tForLocale } from '../i18n';
 
@@ -186,7 +186,8 @@ function HostDirectoryPicker(props: {
 export async function pickHostDirectory(options: {
   multiple: boolean;
 }): Promise<string | string[] | null> {
-  if (!isWeb()) {
+  // Another computer's folders can only be browsed through its backend.
+  if (!isWeb() && !shownComputer()) {
     const { openDialog } = await import('./desktop');
     return openDialog({ directory: true, multiple: options.multiple });
   }

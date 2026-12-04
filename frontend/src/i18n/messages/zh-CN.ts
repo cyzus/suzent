@@ -2749,6 +2749,10 @@ export const zhCN = {
     viaRelay: '经由中继',
     connecting: '正在连接…',
     unreachable: '用不了 {name}，请确认它已开机，并且 Suzent 版本一致。',
+    revealElsewhere: '这会在那台电脑的屏幕上打开，请到那台电脑上操作。',
+    localOnly: '仅这台电脑',
+    otherComputer: '另一台电脑',
+    settingsFor: '正在设置 {name}。标着「仅这台电脑」的部分，改的是你面前这台电脑。',
     needsFull: '要在这里使用你的其他电脑，请在 设置 → 设备 里给这台电脑「完全控制」权限。',
   },
   newChat: {
