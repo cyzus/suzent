@@ -506,6 +506,7 @@ export const en = {
     phraseOffline: 'Only in your written copy',
     devicesLabel: 'devices',
     manageDevices: 'Manage in Devices',
+    moreDevices: '+{count} more',
     knownTitle: 'What Suzent knows about you',
     knownDescription:
       'From user.md in your memory vault, which Suzent reads in every chat. Editing here edits that file.',
