@@ -152,8 +152,5 @@ export function stripCitationMarkers(text: string): string {
 
   if (!changed) return text;
 
-  return cleaned
-    .replace(SPACE_BEFORE_PUNCT_RE, '$1')
-    .replace(MULTI_HSPACE_RE, ' ')
-    .trim();
+  return cleaned.replace(SPACE_BEFORE_PUNCT_RE, '$1').replace(MULTI_HSPACE_RE, ' ').trim();
 }
