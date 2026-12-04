@@ -2341,6 +2341,25 @@ async def stream_agent_responses(
                     await draft_accumulator.maybe_persist()
                 await out_queue.put(("chunk", _encoder.encode(event)))
 
+        async def _flush_citation_sources() -> None:
+            nonlocal citation_sources_last_sent
+            _all_sources = citation_mgr.get_all()
+            if len(_all_sources) > citation_sources_last_sent:
+                logger.debug(
+                    f"[citation] emitting citation_sources event with "
+                    f"{len(_all_sources)} sources"
+                )
+                await out_queue.put(
+                    (
+                        "chunk",
+                        _encode_custom(
+                            "citation_sources",
+                            {"sources": citation_mgr.to_event_payload()},
+                        ),
+                    )
+                )
+                citation_sources_last_sent = len(_all_sources)
+
         while True:
             # Drain canvas/a2ui updates before waiting for stream events.
             await _drain_a2ui_events()
@@ -2465,6 +2484,12 @@ async def stream_agent_responses(
                                 f"[Streaming] Failed to extract usage data: {e}"
                             )
 
+                    # Re-emit citation sources before yielding the event so
+                    # downstream streaming renderers (ACP, social channels)
+                    # already know every registered or imported source before
+                    # any TEXT_MESSAGE_CONTENT chunk can reference it.
+                    await _flush_citation_sources()
+
                     try:
                         yield payload
                     except Exception as e:
@@ -2474,26 +2499,7 @@ async def stream_agent_responses(
                         )
                         # Continue to next event instead of crashing
 
-                    # Re-emit citation sources whenever new ones were registered
-                    # (each tool call can add more). The frontend merges by id, so
-                    # sending the full list each time keeps every cited id
-                    # resolvable.
-                    _all_sources = citation_mgr.get_all()
-                    if len(_all_sources) > citation_sources_last_sent:
-                        logger.debug(
-                            f"[citation] emitting citation_sources event with "
-                            f"{len(_all_sources)} sources"
-                        )
-                        await out_queue.put(
-                            (
-                                "chunk",
-                                _encode_custom(
-                                    "citation_sources",
-                                    {"sources": citation_mgr.to_event_payload()},
-                                ),
-                            )
-                        )
-                        citation_sources_last_sent = len(_all_sources)
+                    await _flush_citation_sources()
 
                 elif msg_type == "approval":
                     # HITL: emit as AG-UI CustomEvent with all approval info
@@ -2601,9 +2607,11 @@ async def stream_agent_responses(
                     await _queue_custom_event(out_queue, "heartbeat_ok", {})
 
                 elif msg_type == "done":
-                    # Final flush to avoid dropping last-moment canvas/a2ui updates.
+                    # Final flush to avoid dropping last-moment canvas/a2ui or
+                    # citation source updates.
                     await _drain_a2ui_events()
                     await _drain_ui_events()
+                    await _flush_citation_sources()
                     break
 
                 elif msg_type == "error":

@@ -652,7 +652,6 @@ async def test_citations_survive_approval_resume(tmp_path):
         ),
     )
     turns[1] = [
-        sse({"type": "TEXT_MESSAGE_CONTENT", "delta": " Second [[cite:t0_src_2]]."}),
         sse(
             {
                 "type": "CUSTOM",
@@ -660,6 +659,7 @@ async def test_citations_survive_approval_resume(tmp_path):
                 "value": {"sources": [{"id": "t0_src_2", "title": "Second source"}]},
             }
         ),
+        sse({"type": "TEXT_MESSAGE_CONTENT", "delta": " Second [[cite:t0_src_2]]."}),
     ]
     wire = Wire()
     server = ACPAgentServer(FakeBackend(turns), wire)
@@ -683,6 +683,180 @@ async def test_citations_survive_approval_resume(tmp_path):
     assert text == (
         "First [1]. Second [2].\n\nSources:\n[1] First source\n[2] Second source"
     )
+
+
+@pytest.mark.asyncio
+async def test_acp_resolves_cross_turn_citations(tmp_path):
+    turns = [
+        [
+            sse(
+                {
+                    "type": "CUSTOM",
+                    "name": "citation_sources",
+                    "value": {
+                        "sources": [
+                            {
+                                "id": "t10_src_70",
+                                "title": "Turn 10 Doc",
+                                "url": "https://example.com/10",
+                            }
+                        ]
+                    },
+                }
+            ),
+            sse(
+                {
+                    "type": "TEXT_MESSAGE_CONTENT",
+                    "delta": "Initial\ue200cite\ue202t10_src_70\ue201.",
+                }
+            ),
+        ],
+        [
+            sse(
+                {
+                    "type": "TEXT_MESSAGE_CONTENT",
+                    "delta": "Follow-up\ue200cite\ue202t10_src_70\ue201.",
+                }
+            ),
+        ],
+    ]
+    wire = Wire()
+    server = ACPAgentServer(FakeBackend(turns), wire)
+
+    await server.dispatch(request(1, "initialize", {}))
+    await server.dispatch(request(2, "session/new", {"cwd": str(tmp_path)}))
+    await server.dispatch(
+        request(
+            3,
+            "session/prompt",
+            {"sessionId": "chat-1", "prompt": [{"type": "text", "text": "turn 1"}]},
+        )
+    )
+    await server.drain()
+    turn1_count = len(wire.updates())
+
+    await server.dispatch(
+        request(
+            4,
+            "session/prompt",
+            {"sessionId": "chat-1", "prompt": [{"type": "text", "text": "turn 2"}]},
+        )
+    )
+    await server.drain()
+    turn2_text = "".join(
+        update["content"]["text"]
+        for update in wire.updates()[turn1_count:]
+        if update["sessionUpdate"] == "agent_message_chunk"
+    )
+    assert turn2_text == (
+        "Follow-up [1].\n\nSources:\n[1] Turn 10 Doc — https://example.com/10"
+    )
+
+
+@pytest.mark.asyncio
+async def test_acp_session_load_restores_historical_citation_sources(tmp_path):
+    backend = FakeBackend(
+        [
+            [
+                sse(
+                    {
+                        "type": "TEXT_MESSAGE_CONTENT",
+                        "delta": "Still valid\ue200cite\ue202t10_src_70\ue201.",
+                    }
+                )
+            ]
+        ]
+    )
+    backend.chats["chat-loaded"] = {
+        "id": "chat-loaded",
+        "config": {SESSION_MARKER: {"cwd": str(tmp_path)}},
+        "messages": [
+            {"role": "user", "content": "search"},
+            {
+                "role": "assistant",
+                "content": "Found\ue200cite\ue202t10_src_70\ue201.",
+                "parts": [
+                    {
+                        "type": "citation-sources",
+                        "citationSources": [
+                            {
+                                "id": "t10_src_70",
+                                "title": "Loaded Doc",
+                                "url": "https://example.com/loaded",
+                            }
+                        ],
+                    }
+                ],
+            },
+        ],
+    }
+    wire = Wire()
+    server = ACPAgentServer(backend, wire)
+
+    await server.dispatch(request(1, "initialize", {}))
+    await server.dispatch(
+        request(2, "session/load", {"sessionId": "chat-loaded", "cwd": str(tmp_path)})
+    )
+    replayed = [
+        update["content"]["text"]
+        for update in wire.updates()
+        if update["sessionUpdate"] == "agent_message_chunk"
+    ]
+    assert replayed == [
+        "Found [1].\n\nSources:\n[1] Loaded Doc — https://example.com/loaded"
+    ]
+
+    before_prompt = len(wire.updates())
+    await server.dispatch(
+        request(
+            3,
+            "session/prompt",
+            {
+                "sessionId": "chat-loaded",
+                "prompt": [{"type": "text", "text": "remind me"}],
+            },
+        )
+    )
+    await server.drain()
+    text = "".join(
+        update["content"]["text"]
+        for update in wire.updates()[before_prompt:]
+        if update["sessionUpdate"] == "agent_message_chunk"
+    )
+    assert text == (
+        "Still valid [1].\n\nSources:\n[1] Loaded Doc — https://example.com/loaded"
+    )
+
+
+@pytest.mark.asyncio
+async def test_acp_code_examples_never_emit_source_unavailable(tmp_path):
+    raw = (
+        "Inline syntax: `\ue200cite\ue202t10_src_70\ue201` / "
+        "`[[cite:t10_src_70]]` / `cite:t10_src_70`."
+    )
+    frames = [sse({"type": "TEXT_MESSAGE_CONTENT", "delta": ch}) for ch in raw]
+    wire = Wire()
+    server = ACPAgentServer(FakeBackend([frames]), wire)
+
+    await server.dispatch(request(1, "initialize", {}))
+    await server.dispatch(request(2, "session/new", {"cwd": str(tmp_path)}))
+    await server.dispatch(
+        request(
+            3,
+            "session/prompt",
+            {"sessionId": "chat-1", "prompt": [{"type": "text", "text": "explain"}]},
+        )
+    )
+    await server.drain()
+    text = "".join(
+        update["content"]["text"]
+        for update in wire.updates()
+        if update["sessionUpdate"] == "agent_message_chunk"
+    )
+    assert "`[[cite:t10_src_70]]`" in text
+    assert "`cite:t10_src_70`" in text
+    assert "Source unavailable" not in text
+    assert "\ue200" not in text
 
 
 # ── the desktop sees the prompt ──────────────────────────────────────────────

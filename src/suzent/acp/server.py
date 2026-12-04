@@ -36,7 +36,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from suzent.core.citation_codec import CitationStreamRenderer
+from suzent.core.citation_codec import (
+    CitationStreamRenderer,
+    collect_citation_sources_by_id,
+    render_citations_plain_text,
+)
 from suzent.core.prompt_row import display_name
 from suzent.logger import get_logger
 
@@ -440,6 +444,10 @@ class Session:
     running: bool = False
     cancelled: bool = False
     seen_tool_calls: set[str] = field(default_factory=set)
+    # Chat-wide citation sources accumulated across turns (and restored on
+    # session/load) so later turns citing an earlier turn's t{turn}_src_n id
+    # resolve to its real title/URL instead of being dropped.
+    citation_sources: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
 class ACPAgentServer:
@@ -681,9 +689,15 @@ class ACPAgentServer:
         stored = (chat.get("config") or {}).get(SESSION_MARKER) or {}
         cwd = cwd or str(stored.get("cwd") or "")
         config = await self._session_config(cwd) if cwd else dict(chat["config"])
-        self._sessions[session_id] = Session(chat_id=session_id, cwd=cwd, config=config)
+        messages = chat.get("messages") or []
+        self._sessions[session_id] = Session(
+            chat_id=session_id,
+            cwd=cwd,
+            config=config,
+            citation_sources=collect_citation_sources_by_id(messages),
+        )
 
-        for update in _history_updates(chat.get("messages") or []):
+        for update in _history_updates(messages):
             await self._update(session_id, update)
         logger.info(f"[acp-server] session {session_id} loaded (cwd={cwd})")
         return None
@@ -769,67 +783,74 @@ class ACPAgentServer:
         resume_approvals: list[dict[str, Any]] = []
         failure: str | None = None
         citations = CitationStreamRenderer()
+        citations.add_sources(session.citation_sources.values())
 
-        while True:
-            await self._authorize(session)
-            # The recoverable protocol registers the turn as the chat's live
-            # stream, which is what lets the desktop follow it, and the origin
-            # has the prompt written to the transcript before the turn starts,
-            # labelled with the client that sent it.
-            payload: dict[str, Any] = {
-                "message": message,
-                "chat_id": session.chat_id,
-                "stream": True,
-                "config": {
-                    **session.config,
-                    "permission_mode": self._permission_mode,
-                    "interaction_profile": "headless",
-                },
-                "protocol": 1,
-                "client_run_token": uuid.uuid4().hex,
-                "origin": {"kind": "acp", "client": self._client_name, **author},
-            }
-            if resume_approvals:
-                payload["resume_approvals"] = resume_approvals
-            elif prompt.context:
-                payload["prompt_context"] = prompt.context
-
-            translator = TurnTranslator(citations)
-            pending: list[dict[str, Any]] = []
-            async for chunk in self._backend.stream_turn(payload):
-                if session.cancelled:
-                    break
-                for item in translator.feed(chunk):
-                    match item:
-                        case Update(payload=update):
-                            await self._update(session.chat_id, update)
-                        case Approval(info=info):
-                            pending.append(info)
-                        case TurnError(message=error):
-                            failure = error
-
-            if session.cancelled:
-                return "cancelled"
-            if failure:
-                raise ACPServerError(failure)
-            if not pending:
-                for item in translator.finish():
-                    await self._update(session.chat_id, item.payload)
-                return "end_turn"
-
-            resume_approvals = [
-                {
-                    "request_id": request.get("approvalId")
-                    or request.get("toolCallId"),
-                    "tool_call_id": request.get("toolCallId")
-                    or request.get("approvalId"),
-                    "approved": False,
-                    "feedback": "The ACP turn runs without human approval.",
+        try:
+            while True:
+                await self._authorize(session)
+                # The recoverable protocol registers the turn as the chat's live
+                # stream, which is what lets the desktop follow it, and the origin
+                # has the prompt written to the transcript before the turn starts,
+                # labelled with the client that sent it.
+                payload: dict[str, Any] = {
+                    "message": message,
+                    "chat_id": session.chat_id,
+                    "stream": True,
+                    "config": {
+                        **session.config,
+                        "permission_mode": self._permission_mode,
+                        "interaction_profile": "headless",
+                    },
+                    "protocol": 1,
+                    "client_run_token": uuid.uuid4().hex,
+                    "origin": {"kind": "acp", "client": self._client_name, **author},
                 }
-                for request in pending
-            ]
-            # Resuming carries decisions, not a new user message.
-            message = ""
+                if resume_approvals:
+                    payload["resume_approvals"] = resume_approvals
+                elif prompt.context:
+                    payload["prompt_context"] = prompt.context
+
+                translator = TurnTranslator(citations)
+                pending: list[dict[str, Any]] = []
+                async for chunk in self._backend.stream_turn(payload):
+                    if session.cancelled:
+                        break
+                    for item in translator.feed(chunk):
+                        match item:
+                            case Update(payload=update):
+                                await self._update(session.chat_id, update)
+                            case Approval(info=info):
+                                pending.append(info)
+                            case TurnError(message=error):
+                                failure = error
+
+                if session.cancelled:
+                    return "cancelled"
+                if failure:
+                    raise ACPServerError(failure)
+                if not pending:
+                    for item in translator.finish():
+                        await self._update(session.chat_id, item.payload)
+                    return "end_turn"
+
+                resume_approvals = [
+                    {
+                        "request_id": request.get("approvalId")
+                        or request.get("toolCallId"),
+                        "tool_call_id": request.get("toolCallId")
+                        or request.get("approvalId"),
+                        "approved": False,
+                        "feedback": "The ACP turn runs without human approval.",
+                    }
+                    for request in pending
+                ]
+                # Resuming carries decisions, not a new user message.
+                message = ""
+        finally:
+            for source in citations.sources:
+                source_id = str(source.get("id") or "")
+                if source_id:
+                    session.citation_sources[source_id] = source
 
     # ── config ───────────────────────────────────────────────────────────────
 
@@ -992,6 +1013,7 @@ def _prompt_author(meta: Any) -> dict[str, str]:
 
 def _history_updates(messages: list[Any]) -> Iterator[dict[str, Any]]:
     """Replay a chat transcript as ACP message-chunk updates."""
+    sources = list(collect_citation_sources_by_id(messages).values())
     for message in messages:
         if not isinstance(message, dict):
             continue
@@ -1005,10 +1027,12 @@ def _history_updates(messages: list[Any]) -> Iterator[dict[str, Any]]:
                 "content": _text_block(content),
             }
         elif role == "assistant":
-            yield {
-                "sessionUpdate": "agent_message_chunk",
-                "content": _text_block(content),
-            }
+            rendered = render_citations_plain_text(content, sources)
+            if rendered:
+                yield {
+                    "sessionUpdate": "agent_message_chunk",
+                    "content": _text_block(rendered),
+                }
 
 
 def _version() -> str:
