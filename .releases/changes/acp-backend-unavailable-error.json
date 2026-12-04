@@ -1,0 +1,6 @@
+{
+  "products": {
+    "desktop": "patch"
+  },
+  "summary": "Report an unreachable Suzent backend as an internal connection error in `suzent acp` instead of misreporting it as authorization required or a missing session."
+}
