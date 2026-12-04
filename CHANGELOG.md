@@ -5,10 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [v0.30.0] - 2026-12-03
+## [v0.30.0] - 2026-12-04
 
 ### Release notes
 - Claude Code, Codex and other MCP apps on your computer can now use Suzent through `suzent mcp serve`: search your memory, and, once you allow each in Settings → External Agents, save memories, search your past chats and send you notifications.
+- API keys now stay in step across your computers: changes and deletions follow the latest edit, keys also travel through your relay, a key can be kept on one computer only, and leaving an identity can delete the keys other computers sent.
 - The desktop app now ships its own git, so the memory organizer can use the vault's history on Windows and on Macs without developer tools.
 - Increase bottom spacing under the desktop chat composer so the bordered input box and shadow float cleanly above the window edge.
 - Unify the desktop chat composer into a single-row toolbar with upward-opening permission/mode controls and icons, add a monochrome provider icon rail to the model picker, and embed capability-aware per-model thinking and ACP configuration controls directly inside the engine menu.
