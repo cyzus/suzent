@@ -326,14 +326,6 @@ async def install_skill_from_registry(
     target_root = roots[0].resolve()
     target_root.mkdir(parents=True, exist_ok=True)
     target_dir = target_root / dir_name
-    # An earlier install that never reached the vault would hide this one, since
-    # a skill kept on this computer wins over the vault's copy.
-    was_installed = dir_name in load_lockfile(config_dir).skills
-    stale_local = [
-        root.resolve() / dir_name
-        for root in roots[1:]
-        if was_installed and (root.resolve() / dir_name).is_dir()
-    ]
 
     if target_dir.exists() and not overwrite:
         raise FileExistsError(f"Skill '{dir_name}' is already installed")
@@ -373,9 +365,6 @@ async def install_skill_from_registry(
     except Exception:
         shutil.rmtree(staging, ignore_errors=True)
         raise
-
-    for local_copy in stale_local:
-        shutil.rmtree(local_copy, ignore_errors=True)
 
     # Persist lockfile metadata
     lock = load_lockfile(config_dir)

@@ -499,7 +499,7 @@ async def test_skills_sh_and_well_known_install_and_security(tmp_path: Path) -> 
     assert "lark-doc" not in load_lockfile(config_dir).skills
 
 
-async def test_skill_install_goes_to_vault_and_replaces_stale_local_copy(
+async def test_skill_install_update_and_removal_happen_in_the_vault(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     import suzent.registry.installer as installer
@@ -543,12 +543,8 @@ async def test_skill_install_goes_to_vault_and_replaces_stale_local_copy(
     assert "Notes v1" in (vault / "notes" / "SKILL.md").read_text()
     assert not (inbox / "notes").exists()
 
-    # A copy an earlier install left on this computer would hide the update.
-    (inbox / "notes").mkdir(parents=True)
-    (inbox / "notes" / "SKILL.md").write_text("old")
     await install("v2")
     assert "Notes v2" in (vault / "notes" / "SKILL.md").read_text()
-    assert not (inbox / "notes").exists()
 
     assert uninstall_registry_skill("notes", config_dir=config_dir)
     assert not (vault / "notes").exists()

@@ -35,6 +35,7 @@ type Translate = (key: string, params?: Record<string, unknown>) => string;
 const SKILL_SOURCES = new Set([
   'official',
   'user',
+  'local',
   'external',
   'plugin',
   'repository',
