@@ -140,12 +140,22 @@ class SuzentBackend:
 
     async def verify_token(self, token: str) -> str | None:
         import httpx
-        from suzent.client.base import ClientError
+        from suzent.client.base import ClientError, ServerUnavailableError
 
         try:
             data = await self._client.post(
                 "/acp/auth/verify", headers={"Authorization": f"Bearer {token}"}
             )
+        except ServerUnavailableError as exc:
+            raise ACPServerError(
+                "Cannot connect to Suzent server. Start Suzent (or run `suzent serve`) and try again.",
+                INTERNAL_ERROR,
+            ) from exc
+        except httpx.TimeoutException as exc:
+            raise ACPServerError(
+                "Timed out connecting to Suzent server. Start Suzent (or run `suzent serve`) and try again.",
+                INTERNAL_ERROR,
+            ) from exc
         except (ClientError, httpx.HTTPError):
             return None
         if (
@@ -169,10 +179,21 @@ class SuzentBackend:
         return chat_id
 
     async def get_chat(self, chat_id: str) -> dict[str, Any] | None:
-        from suzent.client.base import ClientError
+        import httpx
+        from suzent.client.base import ClientError, ServerUnavailableError
 
         try:
             return await self._client.chat.get_chat(chat_id)
+        except ServerUnavailableError as exc:
+            raise ACPServerError(
+                "Cannot connect to Suzent server. Start Suzent (or run `suzent serve`) and try again.",
+                INTERNAL_ERROR,
+            ) from exc
+        except httpx.TimeoutException as exc:
+            raise ACPServerError(
+                "Timed out connecting to Suzent server. Start Suzent (or run `suzent serve`) and try again.",
+                INTERNAL_ERROR,
+            ) from exc
         except ClientError as exc:
             logger.debug(f"[acp-server] chat {chat_id} unavailable: {exc}")
             return None
