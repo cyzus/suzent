@@ -1,0 +1,1 @@
+{"products": {"desktop": "patch"}, "summary": "After moving from a Git install to the desktop app, the welcome notice explains anything left to do in plain words, with the technical details folded away, and only offers Background Service settings when the service needs a look."}

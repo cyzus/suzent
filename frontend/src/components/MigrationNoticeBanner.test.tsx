@@ -143,6 +143,8 @@ describe('MigrationNoticeCard', () => {
     );
 
     expect(html).toContain('Action needed');
+    expect(html).toContain('Your old background service was not switched to the new app');
+    expect(html).toContain('Technical details');
     expect(html).toContain('Turn the background service on again in Settings');
     expect(html).toContain('keep it until the warnings below are resolved');
     expect(html).not.toContain('remove the old source folder');
@@ -153,7 +155,7 @@ describe('MigrationNoticeCard', () => {
   it('renders Chinese copy under zh-CN locale', () => {
     const notice: MigrationNotice = {
       ...BASE_NOTICE,
-      warnings: ['请重新在设置中开启后台服务'],
+      warnings: ['Turn the background service on again in Settings: exit 1'],
     };
     const html = renderCard(
       {
@@ -172,6 +174,20 @@ describe('MigrationNoticeCard', () => {
     expect(html).toContain('需要注意');
     expect(html).toContain('前往后台服务设置');
     expect(html).toContain('知道了');
+  });
+
+  it('explains a shortcut warning in plain words without the service button', () => {
+    const notice: MigrationNotice = {
+      ...BASE_NOTICE,
+      warnings: [
+        'Old shortcuts not removed: failed to remove old shortcuts (exit 1): leaving unrecognized launcher intact',
+      ],
+    };
+    const html = renderCard({ notice, onDismiss: vi.fn(), onOpenSettings: vi.fn() }, 'zh-CN');
+
+    expect(html).toContain('有旧的开始菜单或桌面快捷方式没能自动删除');
+    expect(html).toContain('技术详情');
+    expect(html).not.toContain('open-service-settings');
   });
 
   it('invokes onOpenSettings("service") and onDismiss from action buttons', () => {

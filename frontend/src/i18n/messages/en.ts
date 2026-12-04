@@ -1072,6 +1072,18 @@ export const en = {
       'Previous source folder (keep it until the warnings below are resolved):',
     copyOldPath: 'Copy old folder path',
     warningsTitle: 'Action needed',
+    warningDetails: 'Technical details',
+    warning: {
+      service:
+        'Your old background service was not switched to the new app. Check Background Service settings and turn it on again if needed.',
+      shortcuts:
+        'Some old Start menu or desktop shortcuts were not removed. Delete any shortcut that still opens the old version.',
+      command:
+        'The suzent command in your terminal was not switched over. Open a new terminal and run suzent --version to check it.',
+      launchers:
+        'An old startup entry was not removed, so the old version may still start when you sign in.',
+      other: 'One migration step did not finish. See the details below.',
+    },
     openServiceSettings: 'Open Background Service settings',
     dismiss: 'Got it',
     close: 'Dismiss migration notice',
