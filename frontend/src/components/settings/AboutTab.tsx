@@ -42,6 +42,7 @@ function formatVersion(value: string | null | undefined, unavailable: string): s
 }
 
 const openExternal = openUrl;
+const STORE_PAGE_URL = 'https://apps.microsoft.com/detail/9MZQ1HHXHVZT';
 
 export function AboutTab(): React.ReactElement {
   const { t, locale } = useI18n();
@@ -162,9 +163,13 @@ export function AboutTab(): React.ReactElement {
     };
   }, []);
 
+  // The Store replaces the package itself, so the app has no updater to ask.
+  const storeManaged = desktop?.distribution === 'microsoft_store';
+
   useEffect(() => {
+    if (storeManaged) return;
     void refreshUpdateStatus();
-  }, [refreshUpdateStatus]);
+  }, [refreshUpdateStatus, storeManaged]);
 
   async function handleUpdate(): Promise<void> {
     const latest = updateStatus?.latest_version || t('updates.latestVersion');
@@ -238,27 +243,31 @@ export function AboutTab(): React.ReactElement {
       })
     : null;
 
-  const updateTitle = checkingUpdate
-    ? t('updates.checking')
-    : updateError
-      ? t('updates.checkFailedShort')
-      : updateStatus?.update_available
-        ? t('updates.availableTitle', {
-            version: updateStatus.latest_version || t('updates.latestVersion'),
-          })
-        : updateStatus
-          ? t('updates.upToDate')
-          : t('updates.checkDescription');
+  const updateTitle = storeManaged
+    ? t('updates.storeManaged')
+    : checkingUpdate
+      ? t('updates.checking')
+      : updateError
+        ? t('updates.checkFailedShort')
+        : updateStatus?.update_available
+          ? t('updates.availableTitle', {
+              version: updateStatus.latest_version || t('updates.latestVersion'),
+            })
+          : updateStatus
+            ? t('updates.upToDate')
+            : t('updates.checkDescription');
 
-  const updateTone: 'green' | 'blue' | 'red' | 'neutral' = checkingUpdate
-    ? 'neutral'
-    : updateError
-      ? 'red'
-      : updateStatus?.update_available
-        ? 'blue'
-        : updateStatus
-          ? 'green'
-          : 'neutral';
+  const updateTone: 'green' | 'blue' | 'red' | 'neutral' = storeManaged
+    ? 'green'
+    : checkingUpdate
+      ? 'neutral'
+      : updateError
+        ? 'red'
+        : updateStatus?.update_available
+          ? 'blue'
+          : updateStatus
+            ? 'green'
+            : 'neutral';
 
   return (
     <SettingsPage>
@@ -300,7 +309,11 @@ export function AboutTab(): React.ReactElement {
               <UpdateStatusIcon tone={updateTone} />
               <div className="min-w-0">
                 <h3 className="font-black uppercase leading-tight">{updateTitle}</h3>
-                {updateError ? (
+                {storeManaged ? (
+                  <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
+                    {t('updates.storeManagedDescription')}
+                  </p>
+                ) : updateError ? (
                   <p className="mt-1 text-sm text-brutal-red">{updateError}</p>
                 ) : (
                   lastCheckedLabel && (
@@ -313,16 +326,26 @@ export function AboutTab(): React.ReactElement {
             </div>
 
             <div className="flex flex-wrap gap-3">
-              <button
-                type="button"
-                onClick={() => void refreshUpdateStatus(true)}
-                disabled={checkingUpdate || startingUpdate}
-                className={`border-2 border-brutal-black bg-white px-4 py-2 text-sm font-black uppercase text-brutal-black hover:bg-neutral-100 transition-colors disabled:cursor-wait disabled:opacity-50 ${
-                  updateStatus?.update_available ? '' : 'shadow-brutal-sm brutal-btn'
-                }`}
-              >
-                {checkingUpdate ? t('updates.checking') : t('updates.check')}
-              </button>
+              {storeManaged ? (
+                <button
+                  type="button"
+                  onClick={() => void openExternal(STORE_PAGE_URL)}
+                  className="border-2 border-brutal-black bg-white px-4 py-2 text-sm font-black uppercase text-brutal-black hover:bg-neutral-100 transition-colors shadow-brutal-sm brutal-btn"
+                >
+                  {t('updates.openStore')}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void refreshUpdateStatus(true)}
+                  disabled={checkingUpdate || startingUpdate}
+                  className={`border-2 border-brutal-black bg-white px-4 py-2 text-sm font-black uppercase text-brutal-black hover:bg-neutral-100 transition-colors disabled:cursor-wait disabled:opacity-50 ${
+                    updateStatus?.update_available ? '' : 'shadow-brutal-sm brutal-btn'
+                  }`}
+                >
+                  {checkingUpdate ? t('updates.checking') : t('updates.check')}
+                </button>
+              )}
 
               <button
                 type="button"
@@ -332,7 +355,7 @@ export function AboutTab(): React.ReactElement {
                 {t('settings.about.releaseNotes')}
               </button>
 
-              {updateStatus?.update_available && (
+              {!storeManaged && updateStatus?.update_available && (
                 <button
                   type="button"
                   onClick={() => void handleUpdate()}
@@ -345,7 +368,7 @@ export function AboutTab(): React.ReactElement {
             </div>
           </div>
 
-          {autoUpdate !== null && (
+          {!storeManaged && autoUpdate !== null && (
             <label className="mt-5 flex cursor-pointer items-start gap-3">
               <input
                 type="checkbox"
