@@ -221,14 +221,14 @@ def test_a_limited_device_gets_nothing(pair) -> None:
 
 def test_a_forged_request_or_reply_is_refused(pair) -> None:
     laptop, desktop = pair
-    laptop.secrets.set_backend_only("OPENAI_API_KEY", "sk")
+    laptop.secrets.set_backend_only("OPENAI_API_KEY", "sk-plaintext-marker")
     request, ephemeral = build_request(desktop.store, desktop.ledger, desktop.secrets)
     forged = {**request, "manifest": {"OPENAI_API_KEY": [9, "x", False, False]}}
     with pytest.raises(KeyShareError):
         answer(laptop.store, laptop.ledger, laptop.secrets, forged)
 
     reply = answer(laptop.store, laptop.ledger, laptop.secrets, request)
-    assert "sk" not in str(reply.get("ciphertext"))
+    assert "sk-plaintext-marker" not in str(reply.get("ciphertext"))
     tampered = {**reply, "nonce": "00" * 12}
     with pytest.raises(KeyShareError):
         open_reply(desktop.store, ephemeral, laptop.key, tampered)
