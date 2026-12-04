@@ -11,6 +11,7 @@ from contextlib import AbstractAsyncContextManager
 from datetime import datetime, timezone
 from typing import Any
 
+import anyio
 from pydantic_ai import Agent
 from pydantic_ai.exceptions import UserError
 from pydantic_ai.messages import PartEndEvent, SpeechPart
@@ -574,7 +575,10 @@ class VoiceBridge:
             self._session = None
             for task in tasks:
                 task.cancel()
-            await asyncio.gather(*tasks, return_exceptions=True)
+            # Shielded: a cancel scope re-cancels a task still waiting on
+            # gather, and that extra cancel outlives the scope that sent it.
+            with anyio.CancelScope(shield=True):
+                await asyncio.gather(*tasks, return_exceptions=True)
             try:
                 await self._send_json({"type": "closed"})
             except Exception:
