@@ -125,11 +125,6 @@ Not done yet:
   in the same commit. Folding would need the logs (or a draining inbox of them) in
   the history first, plus a migration that applies the existing tombstones.
   Deleting a memory from the Memory page uses the same tombstones.
-- **API keys over the relay.** Computers pass API keys to each other only when
-  they reach each other on the LAN or Tailscale (`identity/key_share.py`).
-  Sending them through the relay's mailbox would cover computers that are never
-  on the same network. Keys also only fill gaps: a changed or removed key does
-  not reach the other computers.
 - **The user's own Suzent as the vault remote.** An always-on computer or NAS
   running Suzent keeps a bare copy of the vault history that the other
   computers push to and pull from over the relay, authenticated by device
