@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Scaffold a new Suzent AgentSkill in the user bucket.
 
-Creates ~/.suzent/skills/<name>/ with a starter SKILL.md and empty
+Creates $SUZENT_USER_SKILLS_DIR/<name>/ (the memory vault's skills folder),
+falling back to ~/.suzent/skills/<name>/, with a starter SKILL.md and empty
 scripts/, references/, and assets/ directories.
 
 Usage:
