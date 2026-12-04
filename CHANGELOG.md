@@ -5,6 +5,65 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.30.0] - 2026-12-04
+
+### Release notes
+- Claude Code, Codex and other MCP apps on your computer can now use Suzent through `suzent mcp serve`: search your memory, and, once you allow each in Settings → External Agents, save memories, search your past chats and send you notifications.
+- API keys now stay in step across your computers: changes and deletions follow the latest edit, keys also travel through your relay, a key can be kept on one computer only, and leaving an identity can delete the keys other computers sent.
+- The desktop app now ships its own git, so the memory organizer can use the vault's history on Windows and on Macs without developer tools.
+- Increase bottom spacing under the desktop chat composer so the bordered input box and shadow float cleanly above the window edge.
+- Unify the desktop chat composer into a single-row toolbar with upward-opening permission/mode controls and icons, add a monochrome provider icon rail to the model picker, and embed capability-aware per-model thinking and ACP configuration controls directly inside the engine menu.
+- Computers in your identity can now control each other without separate pairing, on the same network or through your relay, and Settings → Devices shows them in one list with screens and accessories in their own section.
+- Each computer now has its own device identity key, kept in the system keychain, as the first step toward one identity across all your devices (see it with `suzent identity show`).
+- Gemini visual analysis can now describe complex images and videos that previously returned an empty response after reaching Suzent's token limit.
+- Add Google Calendar built-in service with in-app OAuth client setup, JSON import, and quick personal-mode onboarding.
+- Add a computer to your identity from another network: with a relay set up, the new computer types the relay address shown next to the four words.
+- Add another computer to your identity from Settings → Devices: type its four words on the new computer, compare the number on both screens, and confirm.
+- When you create or join your identity, the device name now starts as this computer's own name.
+- Adding a computer to your identity now needs approval only on the computer that is already in it; the new one just shows the number to compare.
+- You can take a computer out of your identity from the identity page, and join again later.
+- Add a computer on the same network by picking its name from a list, then checking the same number on both screens.
+- You can use an identity you already have, from another Suzent or from enoxian, by entering its 24-word recovery phrase.
+- Your devices keep their shared device list in sync through your relay when they are not on the same network.
+- Your devices now keep their shared device list in sync on the same network, merge changes made on two devices at once, and tell a removed device that it was removed.
+- You can create one identity for all your devices with `suzent identity create`, backed up by a 24-word recovery phrase.
+- New Settings → Identity page: create one identity for all your devices, back up its recovery phrase, see your generated star-chart avatar, and manage what each device may do.
+- The identity page shows your devices as a star chart and what Suzent remembers about you, and your recovery phrase is shown only once and never stored.
+- Skills in ~/.suzent/skills now stay on that computer instead of moving into the memory vault; put a skill in the vault's skills folder to share it.
+- Error tracebacks in the logs no longer include variable values, which could expose tokens such as a Telegram bot token.
+- The memory organizer now works with the memory vault's history: it uses git to check what you changed before rewriting a page, records each change it makes as its own entry, can put back a page it made worse, no longer waits for approval on each edit to your vault, gets up to 30 minutes per run, and undoes its unfinished edits when a run is cut short.
+- Memory › Vault lets you read your memory vault inside Suzent: browse and search pages, follow links between them, see which pages link to a page, and view or restore earlier versions.
+- Suzent keeps a local history of your memory vault: each tidy-up and each chat that changed your memory is one entry, and edits made outside Suzent are recorded separately.
+- Moving from a Git install to the desktop app on Windows no longer shows a false warning about the Start menu shortcut, which already points at the new app.
+- Adding a nearby computer takes one step on each side: pick it by its number on your computer, then agree on the new one, each with Touch ID or Windows Hello.
+- Keep plugin listing and the all-projects board from blocking the server event loop.
+- Choose where your notebook lives in Settings › Memory System: move it to a OneDrive, iCloud or Dropbox folder, merge in a notebook from another computer, or use an Obsidian vault; the card shows which sync app keeps it in step and which computers share it, and setup on a new computer can join your existing notebook.
+- Discover and install MCP servers from GitHub and Official MCP Registries and AgentSkills from curated repos and skills.sh, with disk caching, circuit-breaker failover, and safe preview.
+- Phones you pair with a preset become one of your devices in your identity, and an already paired phone asks to join the first time you open the updated app.
+- Drag queued messages above the chat input into a new order, or move them with the arrow keys.
+- Quote selected text from a conversation into your next message, and reference files by dragging them from the Files panel into the chat or choosing Reference in chat from their right-click menu.
+- Quotes now wait as a card above the message box and show as a quote block once sent, and file references show as a named chip with a file or folder icon.
+- Quoting a reply that contains math keeps each formula intact and shows it typeset in the quote, instead of a jumble of symbols.
+- Installing skills and MCP servers from Browse is safer: downloads stop at their size limit, an existing skill is not replaced by one from another source, and removing a skill only touches ones Browse installed.
+- A computer that left your identity and was removed from it can now be added again.
+- Long recalled memories, background command output and Mailbox events no longer get cut off without notice when they are handed to the agent.
+- A task interrupted by quitting, an update or a crash now continues the next time Suzent starts, and the agent can restart Suzent to load changes to its own code and keep working in the same turn (with your approval).
+- Chat shows pending approvals one at a time in the order they arrive, without a scrolling approval list.
+- The background service no longer restarts every few minutes on computers with a large notebook: its memory limit now follows how much it normally uses, and it never restarts in the middle of a running task.
+- Stopping a chat now also stops its background shell commands, so a command that finishes afterwards no longer wakes the agent again.
+- In the Microsoft Store version, Settings → About now says the Store keeps Suzent up to date and links to its Store page, instead of an update check that always said up to date and an automatic-update switch that only showed an error.
+- While you use another computer, choosing a folder browses that computer's folders, Settings says which computer you are changing and marks what stays on this one, and actions that would open a window on the other computer's screen are hidden.
+- While you use another computer, the Settings sidebar shows which computer you are setting up and hides Appearance, Notifications and Background service, which belong to the computer in front of you.
+- Your name now sits at the bottom of the sidebar: open it to switch the whole app to another of your computers (with Full control), or to open Settings; the web app shows its address there too.
+- Replace bare thinking status text on the desktop composer model trigger with progressive monochrome lightbulb icons (M3 sparkle for xhigh) and prevent narrow-width toolbar overflow behind the send button.
+- The Tools panel now lists the tools inside each MCP server and connected service, and picks up new tools after the backend restarts without a reload.
+- Stop bare GFM autolinks before trailing CJK punctuation or directly attached CJK prose so links like URLs followed by Chinese parentheses stay clickable and clean.
+- Skills, connections and plugins now live together on one Plugins page, with Browse to find and install new ones.
+- Share the memory vault and its history between your computers through a private GitHub repository or your own Git server: Suzent syncs on its own, the memory organizer merges pages both computers changed, and keys are held back before upload.
+- Settings now travel inside the memory vault and your computers pass API keys to each other directly, end-to-end encrypted; the old GitHub sync under Data & Sync is retired.
+- Your own skills now live in the memory vault and sync with it to your other computers; a skill can say which systems or programs it needs, and computers that lack them show why it is greyed out.
+- Windows can now save large sign-in tokens for connected services such as Google Calendar.
+
 ## [v0.29.2] - 2026-12-01
 
 <!-- highlights -->
