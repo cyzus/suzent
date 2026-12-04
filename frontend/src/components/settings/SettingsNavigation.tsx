@@ -340,7 +340,8 @@ export function SettingsMobileNavigation({
       className={`shrink-0 border-b-3 border-brutal-black bg-white dark:bg-zinc-800 ${embedded ? '' : 'md:hidden'}`}
     >
       <SettingsTitle onClose={onClose} />
-      <div className="p-3">
+      <div className="space-y-2 p-3">
+        <ShownComputerNote />
         <BrutalSelect
           value={activeCategory}
           onChange={(value) => onCategoryChange(value as SettingsCategory)}

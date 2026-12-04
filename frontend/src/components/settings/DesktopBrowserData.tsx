@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 
 import { useI18n } from '../../i18n';
 import { desktopShell, invoke } from '../../lib/desktop';
+import { shownComputer } from '../../lib/api';
 import { BrutalButton } from '../BrutalButton';
 
 interface DesktopBrowserDataProps {
@@ -50,7 +51,8 @@ export function DesktopBrowserData({
           {t('settings.browser.desktopPersistentHelp')}
         </p>
       </div>
-      {desktopShell() === 'electron' && (
+      {/* Clearing acts on this app's own browser, not the shown computer's. */}
+      {desktopShell() === 'electron' && !shownComputer() && (
         <div>
           <BrutalButton size="sm" disabled={clearing} onClick={() => void clear()}>
             {t('settings.browser.clearData')}
