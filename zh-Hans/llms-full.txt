@@ -15199,10 +15199,11 @@ fixed footprint on every machine:
 - host command output is capped at 16 MiB per background process;
 - streaming queues and pending approval records have fixed limits;
 - the service samples RSS once per minute and gracefully recycles after five
-  consecutive samples above 1,024 MiB.
+  consecutive samples above twice its first sample (at least 2,048 MiB), and
+  never while a chat turn is running.
 
-Set `SUZENT_SERVICE_MAX_RSS_MB` to change the watchdog threshold. Values below
-256 MiB are clamped because the full agent runtime may legitimately need more.
+Set `SUZENT_SERVICE_MAX_RSS_MB` to use a fixed watchdog threshold instead. Values
+below 256 MiB are clamped because the full agent runtime may legitimately need more.
 `SUZENT_SERVICE_RSS_INTERVAL` changes the sampling interval, with a five-second
 minimum. Platform supervision starts a fresh process after watchdog recycling.
 
