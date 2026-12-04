@@ -355,6 +355,7 @@ export function IdentityTab({ onOpenDevices }: { onOpenDevices?: () => void }): 
   const [state, setState] = useState<IdentityState | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [newPhrase, setNewPhrase] = useState<string | null>(null);
+  const [justCreated, setJustCreated] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -434,6 +435,7 @@ export function IdentityTab({ onOpenDevices }: { onOpenDevices?: () => void }): 
           onCreated={(next, phrase) => {
             setState(next);
             notifyIdentityChanged();
+            setJustCreated(true);
             setNewPhrase(phrase);
           }}
         />
@@ -451,6 +453,7 @@ export function IdentityTab({ onOpenDevices }: { onOpenDevices?: () => void }): 
           canEdit={isDesktop()}
           onRename={(name) => void act(() => renameIdentity(name))}
           onOpenDevices={onOpenDevices}
+          justCreated={justCreated}
         />
         {error && <p className="text-xs font-bold text-brutal-red">{error}</p>}
       </div>

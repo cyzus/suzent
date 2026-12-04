@@ -479,6 +479,7 @@ export const zhCN = {
     phraseOffline: '只在你抄下的那份里',
     devicesLabel: '台设备',
     manageDevices: '在“设备”里管理',
+    moreDevices: '+{count} 台设备',
     knownTitle: 'Suzent 记得的你',
     knownDescription: '来自记忆库里的 user.md，Suzent 每次对话都会读。改这里就是改它。',
     knownLoading: '正在读取…',
