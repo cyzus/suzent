@@ -460,6 +460,7 @@
     ".releases/changes/suzent-acp-launcher.json",
     ".releases/changes/suzent-bot-physics-engine.json",
     ".releases/changes/suzent-bot-stage-pools.json",
+    ".releases/changes/switch-computer.json",
     ".releases/changes/task-panel-styling.json",
     ".releases/changes/task-progress-panel.json",
     ".releases/changes/thinking-effort-icons.json",
