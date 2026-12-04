@@ -1,5 +1,5 @@
 import React from 'react';
-import { ComputerSwitcher, machineListVariant } from '../machines';
+import { AccountFooter, ComputerSwitcher, machineListVariant } from '../machines';
 import { desktopWindow, isDesktop as isDesktopShell } from '../../lib/desktop';
 import { useI18n } from '../../i18n';
 import { detectDesktopPlatform } from '../../lib/titleBarPlatform';
@@ -122,8 +122,14 @@ export function Sidebar({
           <div className="h-full min-h-0 flex flex-col">{chatsContent}</div>
 
           {machineListVariant() === 'footer' && <ComputerSwitcher placement="footer" />}
+          {showSettingsButton && machineListVariant().startsWith('avatar') && (
+            <AccountFooter
+              layout={machineListVariant() === 'avatarMenu' ? 'menu' : 'split'}
+              onOpenSettings={onOpenSettings}
+            />
+          )}
           {/* User / Global Settings - Bottom Stick */}
-          {showSettingsButton && (
+          {showSettingsButton && !machineListVariant().startsWith('avatar') && (
             <button
               onClick={onOpenSettings}
               className="w-full flex items-center h-[52px] px-4 bg-white dark:bg-zinc-800 border-t border-neutral-200 dark:border-zinc-700 hover:bg-neutral-50 dark:hover:bg-zinc-700/80 transition-colors group shrink-0 relative z-20"

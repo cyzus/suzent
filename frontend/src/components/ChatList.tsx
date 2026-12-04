@@ -214,7 +214,7 @@ export const ChatList: React.FC<ChatListProps> = ({
   // and switching between projects never shuffle folder positions under the cursor.
   const [menuMachineFilter, setMachineFilter] = useState<string | null>(null);
   const machineVariant = machineListVariant();
-  const switchesMachine = machineVariant === 'footer' || machineVariant === 'header';
+  const switchesMachine = machineVariant !== 'tags' && machineVariant !== 'sections';
   const [switchedMachine] = useCurrentMachine();
   const machineFilter = switchesMachine ? switchedMachine : menuMachineFilter;
   const projectMachines = useMemo(() => machinesIn(projects), [projects]);

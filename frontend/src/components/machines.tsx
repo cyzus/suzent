@@ -1,8 +1,14 @@
 import React from 'react';
-import { CheckIcon, ComputerDesktopIcon } from '@heroicons/react/24/outline';
+import {
+  CheckIcon,
+  ChevronUpDownIcon,
+  Cog6ToothIcon,
+  ComputerDesktopIcon,
+} from '@heroicons/react/24/outline';
 
 import { useI18n } from '../i18n';
-import { fetchPeers } from '../lib/api';
+import { fetchIdentity, fetchPeers, type UserIdentity } from '../lib/api';
+import { IdentityAvatar } from './identity/IdentityAvatar';
 
 export const LOCAL_MACHINE = 'local';
 
@@ -140,12 +146,19 @@ export function MachineMenuSection({
 }
 
 /** Which of the prototype layouts to show; only for comparing them. */
-export type MachineListVariant = 'tags' | 'sections' | 'footer' | 'header';
+export type MachineListVariant =
+  'tags' | 'sections' | 'footer' | 'header' | 'avatarSplit' | 'avatarMenu';
 
 export function machineListVariant(): MachineListVariant {
   try {
     const saved = localStorage.getItem('suzent-machine-list-variant');
-    return saved === 'sections' || saved === 'footer' || saved === 'header' ? saved : 'tags';
+    return saved === 'sections' ||
+      saved === 'footer' ||
+      saved === 'header' ||
+      saved === 'avatarSplit' ||
+      saved === 'avatarMenu'
+      ? saved
+      : 'tags';
   } catch {
     return 'tags';
   }
@@ -309,6 +322,163 @@ export function ComputerSwitcher({
             </button>
           ))}
         </div>
+      )}
+    </div>
+  );
+}
+
+/** The sidebar's last row: who you are, which computer you are on, and settings. */
+export function AccountFooter({
+  layout,
+  onOpenSettings,
+}: {
+  layout: 'split' | 'menu';
+  onOpenSettings: () => void;
+}): React.ReactElement {
+  const { t } = useI18n();
+  const machines = useOwnMachines();
+  const [current, setCurrent] = useCurrentMachine();
+  const [identity, setIdentity] = React.useState<UserIdentity | null>(null);
+  const [open, setOpen] = React.useState(false);
+  const ref = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => {
+    void fetchIdentity()
+      .then((state) => setIdentity(state.identity))
+      .catch(() => setIdentity(null));
+  }, []);
+  React.useEffect(() => {
+    if (!open) return;
+    const close = (event: MouseEvent) => {
+      if (!ref.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', close);
+    return () => document.removeEventListener('mousedown', close);
+  }, [open]);
+  const all: Machine[] = [
+    { id: LOCAL_MACHINE, name: t('machines.thisComputer'), online: true },
+    ...machines,
+  ];
+  const selected = all.find((machine) => machine.id === current) ?? all[0];
+  const dot = (machine: Machine): string =>
+    !machine.online
+      ? 'bg-neutral-300'
+      : machine.route === 'relay'
+        ? 'bg-brutal-blue'
+        : 'bg-green-600';
+  const avatar = identity ? (
+    <IdentityAvatar userKey={identity.user_key} size={28} />
+  ) : (
+    <span className="h-7 w-7 shrink-0 rounded-full border-2 border-dashed border-neutral-400" />
+  );
+  const name = identity?.profile.name ?? t('sidebar.settings');
+  const machineList = all.map((machine) => (
+    <button
+      key={machine.id}
+      type="button"
+      role="menuitemradio"
+      aria-checked={machine.id === selected.id}
+      disabled={!machine.online}
+      onClick={() => {
+        setCurrent(machine.id);
+        setOpen(false);
+      }}
+      className={`flex w-full items-center gap-2 px-3 py-2 text-left disabled:cursor-not-allowed disabled:opacity-40 ${
+        machine.id === selected.id
+          ? 'bg-brutal-yellow text-brutal-black'
+          : 'hover:bg-neutral-100 dark:text-white dark:hover:bg-zinc-700'
+      }`}
+    >
+      <span className={`h-1.5 w-1.5 shrink-0 ${dot(machine)}`} aria-hidden="true" />
+      <span className="min-w-0 flex-1 truncate text-xs font-bold">{machine.name}</span>
+      {!machine.online && <span className="text-[10px] opacity-60">{t('machines.offline')}</span>}
+      {machine.id === selected.id && <CheckIcon className="h-4 w-4 stroke-[2.5]" />}
+    </button>
+  ));
+  const menu = open && (
+    <div
+      role="menu"
+      className="absolute bottom-full left-2 right-2 z-40 mb-1 border-2 border-brutal-black bg-white text-brutal-black shadow-brutal-overlay dark:bg-zinc-800 dark:text-white"
+    >
+      {machines.length > 0 && (
+        <>
+          <div className="px-3 py-1.5 text-[9px] font-extrabold uppercase tracking-[0.14em] text-neutral-400">
+            {t('machines.switchTitle')}
+          </div>
+          {machineList}
+        </>
+      )}
+      {layout === 'menu' && (
+        <>
+          <div role="separator" className="my-1 h-px bg-neutral-200 dark:bg-zinc-700" />
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setOpen(false);
+              onOpenSettings();
+            }}
+            className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-bold hover:bg-brutal-yellow hover:text-brutal-black"
+          >
+            <Cog6ToothIcon className="h-4 w-4 stroke-2" aria-hidden="true" />
+            {t('sidebar.settings')}
+          </button>
+        </>
+      )}
+    </div>
+  );
+  if (layout === 'menu') {
+    return (
+      <div ref={ref} className="relative shrink-0 border-t border-neutral-200 dark:border-zinc-700">
+        {menu}
+        <button
+          type="button"
+          aria-haspopup="menu"
+          aria-expanded={open}
+          onClick={() => setOpen((value) => !value)}
+          className="flex h-[52px] w-full items-center gap-2.5 bg-white px-3 text-left hover:bg-neutral-50 dark:bg-zinc-800 dark:hover:bg-zinc-700/80"
+        >
+          {avatar}
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-xs font-bold dark:text-white">{name}</span>
+            {machines.length > 0 && (
+              <span className="flex items-center gap-1 text-[10px] text-neutral-500">
+                <span className={`h-1.5 w-1.5 shrink-0 ${dot(selected)}`} aria-hidden="true" />
+                <span className="truncate">{selected.name}</span>
+              </span>
+            )}
+          </span>
+          <ChevronUpDownIcon className="h-4 w-4 shrink-0 text-neutral-400" aria-hidden="true" />
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div
+      ref={ref}
+      className="relative flex h-[52px] shrink-0 items-center gap-1 border-t border-neutral-200 bg-white px-2 dark:border-zinc-700 dark:bg-zinc-800"
+    >
+      {menu}
+      <button
+        type="button"
+        onClick={onOpenSettings}
+        title={t('sidebar.settings')}
+        className="flex min-w-0 flex-1 items-center gap-2.5 px-1 py-1.5 text-left hover:bg-neutral-100 dark:hover:bg-zinc-700"
+      >
+        {avatar}
+        <span className="min-w-0 truncate text-xs font-bold dark:text-white">{name}</span>
+      </button>
+      {machines.length > 0 && (
+        <button
+          type="button"
+          aria-haspopup="menu"
+          aria-expanded={open}
+          onClick={() => setOpen((value) => !value)}
+          className="flex max-w-[50%] shrink-0 items-center gap-1.5 border border-neutral-300 px-2 py-1 text-[11px] font-bold text-neutral-600 hover:border-brutal-black hover:text-brutal-black dark:border-zinc-600 dark:text-neutral-300"
+        >
+          <span className={`h-1.5 w-1.5 shrink-0 ${dot(selected)}`} aria-hidden="true" />
+          <span className="truncate">{selected.name}</span>
+          <ChevronUpDownIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        </button>
       )}
     </div>
   );
