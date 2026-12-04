@@ -450,6 +450,7 @@
     ".releases/changes/stable-running-chat-order.json",
     ".releases/changes/startup-retry-in-place.json",
     ".releases/changes/stop-ends-background-commands.json",
+    ".releases/changes/store-about-updates.json",
     ".releases/changes/store-electron.json",
     ".releases/changes/streaming-peek-format.json",
     ".releases/changes/streaming-peek-scroll-button.json",

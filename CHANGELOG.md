@@ -51,6 +51,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Chat shows pending approvals one at a time in the order they arrive, without a scrolling approval list.
 - The background service no longer restarts every few minutes on computers with a large notebook: its memory limit now follows how much it normally uses, and it never restarts in the middle of a running task.
 - Stopping a chat now also stops its background shell commands, so a command that finishes afterwards no longer wakes the agent again.
+- In the Microsoft Store version, Settings → About now says the Store keeps Suzent up to date and links to its Store page, instead of an update check that always said up to date and an automatic-update switch that only showed an error.
 - While you use another computer, choosing a folder browses that computer's folders, Settings says which computer you are changing and marks what stays on this one, and actions that would open a window on the other computer's screen are hidden.
 - While you use another computer, the Settings sidebar shows which computer you are setting up and hides Appearance, Notifications and Background service, which belong to the computer in front of you.
 - Your name now sits at the bottom of the sidebar: open it to switch the whole app to another of your computers (with Full control), or to open Settings; the web app shows its address there too.
