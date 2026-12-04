@@ -33,6 +33,12 @@ _LOOSE_CITE_MARKER = (
 CITATION_MARKER_RE = re.compile(
     "|".join((_ASCII_MARKER, _PUA_MARKER, _OBJECT_MARKER, _LOOSE_CITE_MARKER))
 )
+_PREVIEW_EXTRA_MARKER_RE = re.compile(
+    r"\bcite(?:[a-zA-Z0-9_]+_src_\d+(?:\s*,\s*[a-zA-Z0-9_]+_src_\d+)*)\b"
+    r"|\[(?:[a-zA-Z0-9_]+_src_\d+(?:\s*,\s*[a-zA-Z0-9_]+_src_\d+)*)\]"
+)
+_SPACE_BEFORE_PUNCT_RE = re.compile(r"[ \t]+([.,;:!?，。；：！？)\]】])")
+_MULTI_HSPACE_RE = re.compile(r"[ \t]{2,}")
 _PARTIAL_MARKER_RE = re.compile(
     r"(?:\[$|(?:\[\[|\ue200|\ufffc)[a-zA-Z]*"
     r"(?:[:\ue202\ufffc][^\]\ue201\ufffc]*\]?)?$)"
@@ -169,6 +175,63 @@ def _in_spans(pos: int, spans: list[tuple[int, int]]) -> bool:
 def strip_trailing_partial_marker(text: str) -> str:
     """Hide a marker that was truncated or is incomplete while streaming."""
     return _PARTIAL_MARKER_RE.sub("", text)
+
+
+def strip_citation_markers(text: str) -> str:
+    """Remove inline citation markers for short plain-text surfaces (notifications, previews).
+
+    Unlike :func:`render_citations_plain_text`, this does not emit numbered
+    footnotes or a ``Sources:`` footer. ASCII/loose/bracket examples inside
+    Markdown code spans or fenced blocks are preserved, while protocol glyphs
+    (PUA/OBJ) are always stripped so they never leak to OS banners or list rows.
+    """
+    if not text:
+        return text
+
+    code_spans = _markdown_code_spans(text)
+    changed = False
+
+    if _in_spans(len(text) - 1, code_spans):
+        cleaned = _PROTOCOL_PARTIAL_MARKER_RE.sub("", text)
+    else:
+        cleaned = strip_trailing_partial_marker(text)
+    if cleaned != text:
+        changed = True
+        code_spans = _markdown_code_spans(cleaned)
+
+    def _strip_primary(match: re.Match[str]) -> str:
+        nonlocal changed
+        marker = _parse_match(match)
+        if _in_spans(match.start(), code_spans) and marker.form in ("ascii", "loose"):
+            return match.group(0)
+        changed = True
+        return ""
+
+    cleaned = CITATION_MARKER_RE.sub(_strip_primary, cleaned)
+
+    if _PREVIEW_EXTRA_MARKER_RE.search(cleaned):
+        code_spans = _markdown_code_spans(cleaned)
+
+        def _strip_extra(match: re.Match[str]) -> str:
+            nonlocal changed
+            if _in_spans(match.start(), code_spans):
+                return match.group(0)
+            changed = True
+            return ""
+
+        cleaned = _PREVIEW_EXTRA_MARKER_RE.sub(_strip_extra, cleaned)
+
+    stripped_delims = _RESERVED_DELIMITER_RE.sub("", cleaned)
+    if stripped_delims != cleaned:
+        changed = True
+        cleaned = stripped_delims
+
+    if not changed:
+        return text
+
+    cleaned = _SPACE_BEFORE_PUNCT_RE.sub(r"\1", cleaned)
+    cleaned = _MULTI_HSPACE_RE.sub(" ", cleaned)
+    return "\n".join(line.rstrip(" \t") for line in cleaned.splitlines()).strip()
 
 
 def rewrite_citation_ids(

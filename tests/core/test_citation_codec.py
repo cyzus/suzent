@@ -3,6 +3,7 @@ from suzent.core.citation_codec import (
     namespace_sources,
     render_citations_plain_text,
     rewrite_citation_ids,
+    strip_citation_markers,
     truncate_citation_text,
 )
 
@@ -184,3 +185,25 @@ def test_stream_renderer_keeps_tail_if_source_arrives_after_marker_passed() -> N
     out += renderer.finish()
     assert out == "Fact. More text."
     assert "Source unavailable" not in out
+
+
+def test_strip_citation_markers_for_notifications_and_previews() -> None:
+    text = (
+        "The record is 40.3C \ue200cite\ue202t10_src_70\ue201, "
+        "confirmed [[cite:t10_src_71]], see [t10_src_72] and cite:t10_src_73 "
+        "plus citet10_src_74\ufffccite\ufffct10_src_75\ufffc."
+    )
+    cleaned = strip_citation_markers(text)
+    assert cleaned == "The record is 40.3C, confirmed, see and plus."
+    assert "src_" not in cleaned
+    assert "\ue200" not in cleaned
+    assert "\ufffc" not in cleaned
+
+    # Truncated partial marker at end is removed cleanly.
+    assert strip_citation_markers("Finished report \ue200cite\ue202t10_src_") == (
+        "Finished report"
+    )
+    # Code examples stay intact while protocol glyphs are still stripped.
+    assert strip_citation_markers("Syntax `[[cite:t10_src_70]]` ok") == (
+        "Syntax `[[cite:t10_src_70]]` ok"
+    )
