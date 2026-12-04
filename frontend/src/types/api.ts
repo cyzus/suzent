@@ -169,8 +169,6 @@ export interface ChatSummary {
   acpAgentId?: string | null;
   acpAgentName?: string | null;
   acpSessionId?: string | null;
-  /** Set when the chat runs on another of the user's computers. */
-  machine?: { id: string; name: string; online?: boolean } | null;
 }
 
 export interface ChatKindCounts {
@@ -192,6 +190,8 @@ export interface Project {
   workingDirectory?: string | null;
   /** More folders mounted for every chat in the project. */
   extraFolders?: string[];
+  /** Set when the project lives on another of the user's computers. */
+  machine?: { id: string; name: string; online?: boolean } | null;
 }
 
 export type GoalStatus = 'active' | 'paused' | 'completed' | 'cancelled';

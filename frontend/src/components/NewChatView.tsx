@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { MachinePicker } from './machines';
+import { MachineHeading, projectsByMachine } from './machines';
 import { createPortal } from 'react-dom';
 import { ChatInputPanel, type FileMentionSelection } from './ChatInputPanel';
 import { ConfigOptions, ChatConfig, type DiscoveredExternalSession } from '../types/api';
@@ -184,22 +184,28 @@ const ProjectPicker: React.FC = () => {
         }}
       >
         <div className="min-h-0 flex-1 overflow-y-auto scrollbar-thin">
-          {projects.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              onClick={() => {
-                setCurrentProjectId(p.id);
-                setOpen(false);
-              }}
-              data-current={p.id === currentProjectId || undefined}
-              className={`w-full text-left px-3 py-2 text-xs font-bold hover:bg-neutral-100 dark:hover:bg-zinc-700 flex items-center justify-between gap-2 ${p.id === currentProjectId ? 'bg-brutal-yellow text-brutal-black' : 'dark:text-white'}`}
-            >
-              <span className="truncate">{p.name}</span>
-              {p.id === currentProjectId && (
-                <span className="text-[9px] uppercase opacity-70">●</span>
-              )}
-            </button>
+          {projectsByMachine(projects).map((section) => (
+            <div key={section.machine?.id ?? 'local'}>
+              {projects.some((p) => p.machine) && <MachineHeading machine={section.machine} />}
+              {section.projects.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => {
+                    setCurrentProjectId(p.id);
+                    setOpen(false);
+                  }}
+                  data-current={p.id === currentProjectId || undefined}
+                  disabled={p.machine?.online === false}
+                  className={`w-full text-left px-3 py-2 text-xs font-bold hover:bg-neutral-100 dark:hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-40 flex items-center justify-between gap-2 ${p.id === currentProjectId ? 'bg-brutal-yellow text-brutal-black' : 'dark:text-white'}`}
+                >
+                  <span className="truncate">{p.name}</span>
+                  {p.id === currentProjectId && (
+                    <span className="text-[9px] uppercase opacity-70">●</span>
+                  )}
+                </button>
+              ))}
+            </div>
           ))}
         </div>
         <div className="shrink-0 border-t-2 border-brutal-black">
@@ -261,6 +267,11 @@ const ProjectPicker: React.FC = () => {
         <span className="min-w-0 truncate" title={current.name}>
           {current.name}
         </span>
+        {current.machine && (
+          <span className="shrink-0 normal-case tracking-normal opacity-60">
+            · {current.machine.name}
+          </span>
+        )}
         <svg
           className={`w-3 h-3 transition-transform ${open ? 'rotate-180' : ''}`}
           fill="none"
@@ -530,14 +541,7 @@ export const NewChatView: React.FC<NewChatViewProps> = ({
       {briefing ?? <GreetingPresence engaged={isInputEngaged} hideCube={voice.status !== 'idle'} />}
 
       <div className="w-full max-w-2xl">
-        {!briefing && (
-          <div className="flex flex-wrap items-start justify-center gap-2">
-            <ProjectPicker />
-            <div className="mb-3">
-              <MachinePicker />
-            </div>
-          </div>
-        )}
+        {!briefing && <ProjectPicker />}
         <div
           onPointerEnter={() => setIsInputHovered(true)}
           onPointerLeave={() => setIsInputHovered(false)}
