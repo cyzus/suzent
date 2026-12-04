@@ -109,6 +109,7 @@ export const SkillsView: React.FC<SkillsViewProps> = ({ chatId }) => {
     const knownSources: Record<string, string> = {
       official: t('skills.sources.official'),
       user: t('skills.sources.user'),
+      local: t('skills.sources.local'),
       external: t('skills.sources.external'),
       plugin: t('skills.sources.plugin'),
       repository: t('skills.sources.repository'),

@@ -27,8 +27,9 @@ keys travel only between your own computers, never through a third party. See
 1. **Share the vault.** Follow
    "Syncing with a Git repository" in [Memory](memory/README.md),
    or keep the vault in a synced folder such as OneDrive or iCloud Drive. Your
-   skills and settings move into the vault the next time Suzent starts, and
-   travel with it from then on.
+   settings move into the vault the next time Suzent starts, and travel with
+   it from then on. Skills in the vault's `sovereign-brain/skills/` folder
+   travel too; skills in `~/.suzent/skills/` stay on that computer.
 2. **Add the computers to your identity.** In **Settings → Devices**, choose
    **Add device** on a computer you already use and follow the steps on the new
    one. See [Devices](nodes.md).

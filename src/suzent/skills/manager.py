@@ -12,17 +12,9 @@ from suzent.config.paths import LEGACY_USER_SKILLS_DIR
 from suzent.logger import get_logger
 from suzent.tools.filesystem.path_resolver import PathResolver
 from .loader import SkillLoader
-from .vault import move_local_skills_to_vault, vault_skills_dir
+from .vault import vault_skills_dir
 
 logger = get_logger(__name__)
-
-
-def _shared_skills_dir() -> Path | None:
-    """The vault's skills folder, after moving this computer's skills into it."""
-    vault_dir = vault_skills_dir()
-    if vault_dir is not None:
-        move_local_skills_to_vault(vault_dir, USER_SKILLS_DIR)
-    return vault_dir
 
 
 def _mount_segment(value: str) -> str:
@@ -77,7 +69,7 @@ class SkillManager:
             sync_managed_skills_dirs()
             external_sources = get_external_skill_sources()
             external_dirs = [source for source, _ in external_sources]
-            vault_dir = self.vault_dir = _shared_skills_dir()
+            vault_dir = self.vault_dir = vault_skills_dir()
             self.skills_dirs = [OFFICIAL_SKILLS_DIR]
             if LEGACY_USER_SKILLS_DIR.is_dir():
                 self.skills_dirs.append(LEGACY_USER_SKILLS_DIR)
@@ -87,18 +79,18 @@ class SkillManager:
             source_ids = {OFFICIAL_SKILLS_DIR: "official"}
             if vault_dir is not None:
                 # Shared skills keep the "user" id, so on/off choices made before
-                # they moved into the vault still apply.
+                # the vault existed still apply.
                 self.skills_dirs.append(vault_dir)
                 virtual_roots[vault_dir] = "/mnt/skills/user"
                 source_roots[vault_dir] = "user"
                 source_ids[vault_dir] = "user"
-            # Last, so a skill kept on this computer wins over the vault's
-            # different copy of the same name.
+            # ~/.suzent/skills holds skills for this computer only. Last, so
+            # one of them wins over a vault skill with the same name.
             self.skills_dirs.append(USER_SKILLS_DIR)
             virtual_roots[USER_SKILLS_DIR] = (
                 "/mnt/skills/local" if vault_dir else "/mnt/skills/user"
             )
-            source_roots[USER_SKILLS_DIR] = "user"
+            source_roots[USER_SKILLS_DIR] = "local" if vault_dir else "user"
             source_ids[USER_SKILLS_DIR] = "user:local" if vault_dir else "user"
             if LEGACY_USER_SKILLS_DIR.is_dir():
                 source_roots[LEGACY_USER_SKILLS_DIR] = "user"
@@ -247,8 +239,8 @@ class SkillManager:
             return False
         if skill.id in self.disabled_skills:
             return False
-        # A skill left in ~/.suzent/skills had the "user" id before shared
-        # skills moved into the vault; its earlier choice still applies.
+        # A skill in ~/.suzent/skills had the "user" id before there was a
+        # vault; its earlier choice still applies.
         earlier_id = (
             f"user:{skill.metadata.name}" if skill.source_id == "user:local" else None
         )
@@ -286,7 +278,6 @@ class SkillManager:
         """Reload all skills from disk."""
         if self.uses_default_sources:
             sync_managed_skills_dirs()
-            _shared_skills_dir()
         self.loader.load_skills()
         # Re-verify enabled skills exist?
         available_ids = {s.id for s in self.loader.list_skills()}

@@ -3775,6 +3775,7 @@ export const en = {
     sources: {
       official: 'Bundled',
       user: 'User',
+      local: 'This computer',
       external: 'External',
       plugin: 'Plugin',
       repository: 'Repository',

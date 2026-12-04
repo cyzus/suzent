@@ -3622,6 +3622,7 @@ export const zhCN = {
     sources: {
       official: '内置',
       user: '用户',
+      local: '本机',
       external: '外部',
       plugin: '插件',
       repository: '代码仓库',
