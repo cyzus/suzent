@@ -653,6 +653,20 @@ def test_frontmatter_keeps_single_line_values_verbatim() -> None:
     assert fields["enabled"] == "yes"
 
 
+def test_frontmatter_joins_indented_continuation_lines() -> None:
+    from suzent.skills.loader import parse_frontmatter_fields
+
+    fields = parse_frontmatter_fields(
+        "name: triage\n"
+        "description: Sort tickets\n"
+        "  and escalate security incidents.\n"
+        "requires:\n"
+        "  bins: [gh]\n"
+    )
+    assert fields["description"] == "Sort tickets and escalate security incidents."
+    assert fields["requires"] == ""
+
+
 def test_resolve_mcp_install_spec_maps_runtime_hints_to_launchers() -> None:
     def spec(**pkg):
         return {"name": "x/y", "packages": [{"identifier": "demo", **pkg}]}

@@ -18,11 +18,18 @@ def parse_frontmatter_fields(frontmatter: str) -> dict[str, str]:
     used only for keys whose value is a block (``>``, ``|``) or continues on
     indented lines.
     """
-    fields: dict[str, str] = {}
+    raw: dict[str, str] = {}
+    current: str | None = None
     for line in frontmatter.strip().split("\n"):
-        if ":" in line and not line.startswith((" ", "\t")):
-            key, value = line.split(":", 1)
-            fields[key.strip()] = value.strip().strip("\"'")
+        if not line.startswith((" ", "\t")):
+            current = None
+            if ":" in line:
+                key, value = line.split(":", 1)
+                current = key.strip()
+                raw[current] = value.strip()
+        elif current and raw[current] and raw[current][0] not in ">|" and line.strip():
+            raw[current] = f"{raw[current]} {line.strip()}"
+    fields = {key: value.strip("\"'") for key, value in raw.items()}
 
     multiline = [key for key, value in fields.items() if not value or value[0] in ">|"]
     if not multiline:
