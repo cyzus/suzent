@@ -7,6 +7,7 @@ import { rehypeCode } from "fumadocs-core/mdx-plugins";
 import defaultComponents from "fumadocs-ui/mdx";
 import { Tabs, Tab } from "fumadocs-ui/components/tabs";
 import { Callout } from "fumadocs-ui/components/callout";
+import { IdentityStarChartDemo } from "./blog/IdentityStarChartDemo";
 function ContentTabs({
   children,
   groupId,
@@ -31,7 +32,13 @@ export async function Markdown({ content }: { content: string }) {
   return (
     <MDXRemote
       source={content}
-      components={{ ...defaultComponents, Tabs: ContentTabs, TabItem, Callout }}
+      components={{
+        ...defaultComponents,
+        Tabs: ContentTabs,
+        TabItem,
+        Callout,
+        IdentityStarChartDemo,
+      }}
       options={{
         mdxOptions: {
           remarkPlugins: [remarkGfm],

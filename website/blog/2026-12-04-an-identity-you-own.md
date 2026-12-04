@@ -67,6 +67,8 @@ Your identity also has a face: a small celestial drawing, a ringed planet or a
 comet or an eclipse, generated from your user key. Nobody picks it, and no two
 identities share one. On the identity page your devices orbit it as moons.
 
+<IdentityStarChartDemo />
+
 ## Adding a device
 
 Adding a device is where an account usually earns its keep, because the new
