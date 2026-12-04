@@ -312,6 +312,35 @@ def test_resolve_mcp_install_spec_pypi_and_remote_template() -> None:
     )
 
 
+def test_resolve_mcp_install_spec_fills_templated_argument() -> None:
+    server = {
+        "name": "io.github.example/files",
+        "packages": [
+            {
+                "registryType": "npm",
+                "identifier": "files-mcp",
+                "version": "1.0.0",
+                "runtimeHint": "npx",
+                "packageArguments": [
+                    {
+                        "type": "named",
+                        "name": "--directory",
+                        "value": "{path}",
+                        "variables": {"path": {"isRequired": True}},
+                    }
+                ],
+            }
+        ],
+    }
+    cfg = resolve_mcp_install_spec(
+        server, kind="package", index=0, args={"path": "/data"}
+    )
+    assert cfg["args"][-2:] == ["--directory", "/data"]
+
+    with pytest.raises(ValueError, match="Missing required argument: path"):
+        resolve_mcp_install_spec(server, kind="package", index=0)
+
+
 # --- Skills Providers & Safe Installer ---------------------------------------
 
 
@@ -492,6 +521,34 @@ async def test_github_skill_install_blocks_symlinks(tmp_path: Path) -> None:
             config_dir=tmp_path / "cfg",
             client_factory=_mock_client_factory(handler),
         )
+
+
+@pytest.mark.parametrize("name", ["..\\..\\outside.txt", "C:/outside.txt"])
+async def test_github_skill_install_blocks_windows_paths(
+    tmp_path: Path, name: str
+) -> None:
+    tarball = _make_tarball(
+        {
+            "repo-main/skills/bad-skill/SKILL.md": (
+                b"---\nname: bad-skill\ndescription: Windows path test\n---\nBody\n"
+            ),
+            f"repo-main/skills/bad-skill/{name}": b"escaped",
+        }
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=tarball)
+
+    with pytest.raises(ValueError, match="Unsafe path"):
+        await install_skill_from_registry(
+            source="evil/repo",
+            skill_name="bad-skill",
+            source_type="github",
+            skills_dir=tmp_path / "skills",
+            config_dir=tmp_path / "cfg",
+            client_factory=_mock_client_factory(handler),
+        )
+    assert not (tmp_path / "outside.txt").exists()
 
 
 async def test_multiline_yaml_frontmatter_and_body_stripping(tmp_path: Path) -> None:

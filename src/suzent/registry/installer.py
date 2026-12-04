@@ -84,6 +84,20 @@ def _sanitize_skill_dir_name(name: str) -> str:
     return cleaned
 
 
+def _safe_skill_rel_path(rel: str) -> PurePosixPath:
+    """Return a skill file path that stays inside its folder on every OS.
+
+    Archive names use ``/``, but Windows also treats ``\\`` and ``C:`` as path
+    syntax, so a name POSIX sees as harmless could still escape there.
+    """
+    if "\\" in rel or ":" in rel:
+        raise ValueError(f"Unsafe path in skill archive: {rel}")
+    path = PurePosixPath(rel)
+    if path.is_absolute() or ".." in path.parts or not path.parts:
+        raise ValueError(f"Unsafe path in skill archive: {rel}")
+    return path
+
+
 def _extract_skill_files_from_github_tarball(
     tarball_bytes: bytes, *, skill_name: str, subpath: str = ""
 ) -> dict[str, bytes]:
@@ -155,9 +169,7 @@ def _extract_skill_files_from_github_tarball(
             if not member.isfile():
                 continue
 
-            inner_path = PurePosixPath(inner)
-            if inner_path.is_absolute() or ".." in inner_path.parts:
-                raise ValueError(f"Unsafe path in skill archive: {inner}")
+            inner_path = _safe_skill_rel_path(inner)
 
             total_bytes += member.size
             if total_bytes > MAX_EXTRACTED_SKILL_BYTES:
@@ -302,11 +314,12 @@ async def install_skill_from_registry(
 
     staging = Path(tempfile.mkdtemp(prefix=f".install-{dir_name}-", dir=target_root))
     try:
+        staging_root = staging.resolve()
         for rel, content in files.items():
-            rel_path = PurePosixPath(rel)
-            if rel_path.is_absolute() or ".." in rel_path.parts:
-                raise ValueError(f"Unsafe relative file path: {rel}")
+            rel_path = _safe_skill_rel_path(rel)
             dest = staging / Path(*rel_path.parts)
+            if not dest.resolve().is_relative_to(staging_root):
+                raise ValueError(f"Unsafe relative file path: {rel}")
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_bytes(content)
 

@@ -86,6 +86,37 @@ function argSpecKey(spec: RegistryMcpArgSpec, idx: number): string {
   return spec.name || spec.valueHint || `arg_${idx}`;
 }
 
+interface ArgInput {
+  key: string;
+  description?: string;
+  placeholder?: string;
+  isRequired?: boolean;
+}
+
+/**
+ * The fields an argument asks the user for. A templated value such as
+ * `{path}` is filled from its variables, which the installer reads by name.
+ */
+function argInputs(spec: RegistryMcpArgSpec, idx: number): ArgInput[] {
+  if (spec.value !== undefined && spec.variables) {
+    return Object.entries(spec.variables).map(([name, variable]) => ({
+      key: name,
+      description: variable.description,
+      placeholder: variable.default,
+      isRequired: variable.isRequired,
+    }));
+  }
+  if (spec.value !== undefined) return [];
+  return [
+    {
+      key: argSpecKey(spec, idx),
+      description: spec.description,
+      placeholder: spec.default,
+      isRequired: spec.isRequired,
+    },
+  ];
+}
+
 function buildPreviewString(
   option: InstallOption | undefined,
   envValues: Record<string, string>,
@@ -111,9 +142,15 @@ function buildPreviewString(
     (specs || []).forEach((spec, i) => {
       const key = argSpecKey(spec, i);
       const val =
-        spec.value !== undefined && !spec.variables
-          ? spec.value
-          : argValues[key] || spec.default || '';
+        spec.value !== undefined && spec.variables
+          ? Object.entries(spec.variables).reduce(
+              (text, [name, variable]) =>
+                text.split(`{${name}}`).join(argValues[name] || variable.default || ''),
+              spec.value
+            )
+          : spec.value !== undefined
+            ? spec.value
+            : argValues[key] || spec.default || '';
       if (!val) return;
       if (spec.type === 'named' && spec.name) {
         out.push(spec.name, val);
@@ -183,13 +220,19 @@ export const McpRegistryPanel: React.FC<McpRegistryPanelProps> = ({ onInstalled,
   }, [query]);
 
   const load = useCallback(
-    async (opts?: { refresh?: boolean; cursor?: string | null; append?: boolean }) => {
+    async (opts?: {
+      refresh?: boolean;
+      cursor?: string | null;
+      cursorSource?: McpRegistrySource;
+      append?: boolean;
+    }) => {
       setLoading(true);
       setError(null);
       try {
         const res = await fetchMcpRegistry({
           q: debouncedQuery,
-          source,
+          // A cursor belongs to one provider, so page that provider alone.
+          source: opts?.cursor && opts.cursorSource ? opts.cursorSource : source,
           cursor: opts?.cursor ?? null,
           limit: 20,
           refresh: opts?.refresh,
@@ -314,12 +357,15 @@ export const McpRegistryPanel: React.FC<McpRegistryPanelProps> = ({ onInstalled,
     [health]
   );
 
-  const singleSourceCursor =
-    source !== 'all'
-      ? nextCursors[source]
-      : !debouncedQuery
-        ? nextCursors.github || nextCursors.official || null
-        : null;
+  const loadMoreTarget = useMemo<{ source: McpRegistrySource; cursor: string } | null>(() => {
+    const candidates: McpRegistrySource[] =
+      source !== 'all' ? [source] : debouncedQuery ? [] : ['github', 'official'];
+    for (const candidate of candidates) {
+      const cursor = nextCursors[candidate];
+      if (cursor) return { source: candidate, cursor };
+    }
+    return null;
+  }, [source, debouncedQuery, nextCursors]);
 
   const previewCommand = useMemo(
     () => buildPreviewString(activeOption, envValues, argValues, varValues),
@@ -464,13 +510,19 @@ export const McpRegistryPanel: React.FC<McpRegistryPanelProps> = ({ onInstalled,
               </div>
             </div>
           ))}
-          {singleSourceCursor && (
+          {loadMoreTarget && (
             <div className="pt-2 text-center">
               <BrutalButton
                 size="xs"
                 surface="flat"
                 disabled={loading}
-                onClick={() => void load({ cursor: singleSourceCursor, append: true })}
+                onClick={() =>
+                  void load({
+                    cursor: loadMoreTarget.cursor,
+                    cursorSource: loadMoreTarget.source,
+                    append: true,
+                  })
+                }
               >
                 {t('registry.common.loadMore')}
               </BrutalButton>
@@ -689,33 +741,31 @@ export const McpRegistryPanel: React.FC<McpRegistryPanelProps> = ({ onInstalled,
                         <p className="font-mono text-[11px] font-bold uppercase">
                           {t('registry.mcp.argumentsTitle')}
                         </p>
-                        {(activeOption.pkg.packageArguments || []).map((spec, idx) => {
-                          if (spec.value !== undefined && !spec.variables) return null;
-                          const key = argSpecKey(spec, idx);
-                          return (
+                        {(activeOption.pkg.packageArguments || [])
+                          .flatMap((spec, idx) => argInputs(spec, idx))
+                          .map(({ key, description, placeholder, isRequired }) => (
                             <div key={key} className="space-y-0.5">
                               <label className="font-mono text-xs">
                                 {key}
-                                {spec.isRequired && (
+                                {isRequired && (
                                   <span className="ml-1 text-brutal-red">
                                     ({t('registry.mcp.requiredTag')})
                                   </span>
                                 )}
                               </label>
-                              {spec.description && (
-                                <p className="text-[11px] text-neutral-500">{spec.description}</p>
+                              {description && (
+                                <p className="text-[11px] text-neutral-500">{description}</p>
                               )}
                               <input
                                 value={argValues[key] || ''}
-                                placeholder={spec.default || ''}
+                                placeholder={placeholder || ''}
                                 onChange={(e) =>
                                   setArgValues((prev) => ({ ...prev, [key]: e.target.value }))
                                 }
                                 className="w-full border-2 border-brutal-black bg-white dark:bg-zinc-900 px-2.5 py-1.5 font-mono text-xs"
                               />
                             </div>
-                          );
-                        })}
+                          ))}
                       </div>
                     )}
 

@@ -370,6 +370,13 @@ def _resolve_argument_list(
                 )
                 for vname, vspec in variables.items()
             }
+            for vname, vspec in variables.items():
+                if (
+                    isinstance(vspec, dict)
+                    and vspec.get("isRequired")
+                    and not resolved_vars[vname]
+                ):
+                    raise ValueError(f"Missing required argument: {vname}")
             val_items = [_substitute_template(str(fixed_value), resolved_vars)]
         else:
             raw_val = user_values.get(key)
