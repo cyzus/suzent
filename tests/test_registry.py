@@ -641,3 +641,87 @@ async def test_multiline_yaml_frontmatter_and_body_stripping(tmp_path: Path) -> 
     loaded = loader.get_skill("academy-guide")
     assert loaded is not None
     assert loaded.metadata.description == detail.description
+
+
+def test_frontmatter_keeps_single_line_values_verbatim() -> None:
+    from suzent.skills.loader import parse_frontmatter_fields
+
+    fields = parse_frontmatter_fields(
+        "name: triage\ndescription: Sort tickets #urgent first\nenabled: yes"
+    )
+    assert fields["description"] == "Sort tickets #urgent first"
+    assert fields["enabled"] == "yes"
+
+
+def test_resolve_mcp_install_spec_maps_runtime_hints_to_launchers() -> None:
+    def spec(**pkg):
+        return {"name": "x/y", "packages": [{"identifier": "demo", **pkg}]}
+
+    npm_cfg = resolve_mcp_install_spec(
+        spec(registryType="npm", runtimeHint="npm", version="1.0.0"),
+        kind="package",
+    )
+    assert npm_cfg["command"] == "npx"
+    assert npm_cfg["args"] == ["-y", "demo@1.0.0"]
+
+    pipx_cfg = resolve_mcp_install_spec(
+        spec(registryType="pypi", runtimeHint="pipx", version="2.0"), kind="package"
+    )
+    assert pipx_cfg["command"] == "pipx"
+    assert pipx_cfg["args"] == ["run", "demo==2.0"]
+
+    python_cfg = resolve_mcp_install_spec(spec(runtimeHint="python"), kind="package")
+    assert python_cfg["command"] == "uvx"
+
+    with pytest.raises(ValueError, match="cargo"):
+        resolve_mcp_install_spec(spec(registryType="cargo"), kind="package")
+
+
+async def test_skill_install_does_not_replace_foreign_skill(tmp_path: Path) -> None:
+    skills_dir = tmp_path / "skills"
+    config_dir = tmp_path / "cfg"
+    own = skills_dir / "pdf"
+    own.mkdir(parents=True)
+    (own / "SKILL.md").write_text("---\nname: pdf\ndescription: Mine\n---\nBody\n")
+
+    tarball = _make_tarball(
+        {"repo-main/pdf/SKILL.md": b"---\nname: pdf\ndescription: Theirs\n---\nB\n"}
+    )
+    factory = _mock_client_factory(lambda req: httpx.Response(200, content=tarball))
+
+    async def install(source: str) -> dict:
+        return await install_skill_from_registry(
+            source=source,
+            skill_name="pdf",
+            source_type="github",
+            skills_dir=skills_dir,
+            config_dir=config_dir,
+            client_factory=factory,
+        )
+
+    with pytest.raises(FileExistsError):
+        await install("someone/skills")
+    assert "Mine" in (own / "SKILL.md").read_text()
+    assert not uninstall_registry_skill(
+        "pdf", skills_dir=skills_dir, config_dir=config_dir
+    )
+    assert own.is_dir()
+
+    import shutil
+
+    shutil.rmtree(own)
+    await install("someone/skills")
+    # Reinstalling from the recorded source is an update, not a conflict.
+    await install("someone/skills")
+    with pytest.raises(FileExistsError):
+        await install("other/skills")
+
+
+async def test_skill_download_stops_at_size_cap(tmp_path: Path) -> None:
+    from suzent.registry.cache import fetch_capped
+
+    factory = _mock_client_factory(lambda req: httpx.Response(200, content=b"x" * 64))
+    async with factory() as client:
+        assert await fetch_capped(client, "https://example.com/a", 64) == b"x" * 64
+        with pytest.raises(ValueError, match="cap"):
+            await fetch_capped(client, "https://example.com/a", 63)

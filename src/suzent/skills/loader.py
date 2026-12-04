@@ -10,6 +10,35 @@ from .models import Skill, SkillMetadata, SkillRequirements
 logger = get_logger(__name__)
 
 
+def parse_frontmatter_fields(frontmatter: str) -> dict[str, str]:
+    """Parse SKILL.md frontmatter into flat ``key -> str`` fields.
+
+    Single-line values are read verbatim as before, because a full YAML parse
+    would cut ``#tags`` as comments and turn ``yes`` into ``True``. YAML is
+    used only for keys whose value is a block (``>``, ``|``) or continues on
+    indented lines.
+    """
+    fields: dict[str, str] = {}
+    for line in frontmatter.strip().split("\n"):
+        if ":" in line and not line.startswith((" ", "\t")):
+            key, value = line.split(":", 1)
+            fields[key.strip()] = value.strip().strip("\"'")
+
+    multiline = [key for key, value in fields.items() if not value or value[0] in ">|"]
+    if not multiline:
+        return fields
+    try:
+        loaded = yaml.safe_load(frontmatter)
+    except yaml.YAMLError:
+        return fields
+    if isinstance(loaded, dict):
+        for key in multiline:
+            value = loaded.get(key)
+            if isinstance(value, str):
+                fields[key] = " ".join(value.split())
+    return fields
+
+
 class SkillLoader:
     def __init__(
         self,
@@ -63,28 +92,7 @@ class SkillLoader:
 
             frontmatter, body = match.groups()
 
-            # Parse YAML frontmatter (supports multiline scalars like `description: >`),
-            # falling back to simple flat key: value parsing for unquoted colons.
-            metadata_dict: dict[str, str] = {}
-            try:
-                loaded = yaml.safe_load(frontmatter)
-                if isinstance(loaded, dict):
-                    for key, value in loaded.items():
-                        if isinstance(key, str) and value is not None:
-                            if isinstance(value, str):
-                                metadata_dict[key.strip()] = " ".join(value.split())
-                            elif isinstance(value, (int, float, bool)):
-                                metadata_dict[key.strip()] = str(value)
-            except yaml.YAMLError:
-                pass
-            if "name" not in metadata_dict or "description" not in metadata_dict:
-                for line in frontmatter.strip().split("\n"):
-                    if ":" in line and not line.startswith((" ", "\t")):
-                        key, value = line.split(":", 1)
-                        k = key.strip()
-                        v = value.strip().strip("\"'")
-                        if k and v and k not in metadata_dict:
-                            metadata_dict[k] = v
+            metadata_dict = parse_frontmatter_fields(frontmatter)
 
             if "name" not in metadata_dict or "description" not in metadata_dict:
                 logger.warning(

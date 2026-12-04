@@ -167,13 +167,14 @@ function buildPreviewString(
   let cmd = hint;
   let tokens: string[] = [];
   if (reg === 'npm' || (!reg && ['npx', 'npm', 'pnpx', 'bunx'].includes(hint))) {
-    cmd = hint || 'npx';
+    cmd = ['npx', 'pnpx', 'bunx'].includes(hint) ? hint : 'npx';
     const base = [...rArgs];
     if (cmd === 'npx' && !base.includes('-y') && !base.includes('--yes')) base.unshift('-y');
     tokens = [...base, ver ? `${id}@${ver}` : id, ...pArgs];
-  } else if (reg === 'pypi' || (!reg && ['uvx', 'pipx'].includes(hint))) {
-    cmd = hint || 'uvx';
-    tokens = [...rArgs, ver ? `${id}==${ver}` : id, ...pArgs];
+  } else if (reg === 'pypi' || (!reg && ['uvx', 'pipx', 'python'].includes(hint))) {
+    const pinned = ver ? `${id}==${ver}` : id;
+    cmd = hint === 'pipx' ? 'pipx' : 'uvx';
+    tokens = hint === 'pipx' ? ['run', ...rArgs, pinned, ...pArgs] : [...rArgs, pinned, ...pArgs];
   } else if (reg === 'oci' || hint === 'docker') {
     cmd = hint || 'docker';
     const envFlags = Object.keys(envValues)
