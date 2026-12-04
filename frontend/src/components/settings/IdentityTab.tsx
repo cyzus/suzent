@@ -6,9 +6,11 @@ import {
   createIdentity,
   dismissIdentityRemoved,
   fetchIdentity,
+  fetchSecurityKeys,
   fetchSharedApiKeys,
   leaveIdentity,
   renameIdentity,
+  restoreWithSecurityKey,
   type IdentityState,
 } from '../../lib/api';
 import { isDesktop, verifyUser } from '../../lib/desktop';
@@ -16,6 +18,8 @@ import { useMemory } from '../../hooks/useMemory';
 import { BrutalButton } from '../BrutalButton';
 import { IdentityStarChart } from '../identity/IdentityStarChart';
 import { JoinIdentityFlow } from '../identity/JoinIdentityFlow';
+import { SecurityKeyCard } from '../identity/SecurityKeyCard';
+import { securityKeyMessage } from '../identity/securityKeyMessage';
 import { CoreMemoryBlock } from '../memory/CoreMemoryBlock';
 import { notifyIdentityChanged } from '../identity/identityEvents';
 import { SettingsHeader } from './SettingsHeader';
@@ -186,12 +190,33 @@ function CreateIdentity({
   const [restoring, setRestoring] = useState(false);
   const [joining, setJoining] = useState(false);
   const [words, setWords] = useState('');
+  const [withKey, setWithKey] = useState(false);
+  const [keysAvailable, setKeysAvailable] = useState(false);
+  const [pin, setPin] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isDesktop()) return;
+    fetchSecurityKeys()
+      .then((result) => setKeysAvailable(result.available))
+      .catch(() => setKeysAvailable(false));
+  }, []);
 
   const submit = async (): Promise<void> => {
     setBusy(true);
     setError(null);
+    if (withKey) {
+      try {
+        onCreated(await restoreWithSecurityKey(name.trim(), deviceName.trim(), pin), null);
+      } catch (err) {
+        setError(securityKeyMessage(t, err));
+      } finally {
+        setPin('');
+        setBusy(false);
+      }
+      return;
+    }
     try {
       const { phrase, ...state } = await createIdentity(
         name.trim(),
@@ -249,6 +274,21 @@ function CreateIdentity({
               />
             </label>
           </div>
+          {withKey && (
+            <label className="block space-y-1">
+              <span className="text-xs font-bold uppercase">{t('identity.securityKeyPin')}</span>
+              <input
+                type="password"
+                value={pin}
+                onChange={(event) => setPin(event.target.value)}
+                autoComplete="off"
+                className={`${inputClass} block sm:max-w-xs`}
+              />
+              <span className="block text-[11px] text-neutral-600 dark:text-neutral-300">
+                {busy ? t('identity.securityKeyTouch') : t('identity.securityKeyRestoreHint')}
+              </span>
+            </label>
+          )}
           {restoring && (
             <label className="block space-y-1">
               <span className="text-xs font-bold uppercase">{t('identity.restorePhrase')}</span>
@@ -272,27 +312,43 @@ function CreateIdentity({
               type="submit"
               variant="primary"
               size="sm"
-              disabled={busy || !name.trim() || (restoring && !words.trim())}
+              disabled={busy || !name.trim() || (restoring && !words.trim()) || (withKey && !pin)}
             >
               {busy
                 ? t('identity.creating')
-                : restoring
+                : restoring || withKey
                   ? t('identity.restore')
                   : t('identity.create')}
             </BrutalButton>
-            <BrutalButton
-              type="button"
-              size="sm"
-              surface="flat"
-              onClick={() => {
-                setRestoring((value) => !value);
-                setWords('');
-                setError(null);
-              }}
-            >
-              {restoring ? t('identity.restoreCancel') : t('identity.restoreToggle')}
-            </BrutalButton>
-            {!restoring && (
+            {!withKey && (
+              <BrutalButton
+                type="button"
+                size="sm"
+                surface="flat"
+                onClick={() => {
+                  setRestoring((value) => !value);
+                  setWords('');
+                  setError(null);
+                }}
+              >
+                {restoring ? t('identity.restoreCancel') : t('identity.restoreToggle')}
+              </BrutalButton>
+            )}
+            {keysAvailable && !restoring && (
+              <BrutalButton
+                type="button"
+                size="sm"
+                surface="flat"
+                onClick={() => {
+                  setWithKey((value) => !value);
+                  setPin('');
+                  setError(null);
+                }}
+              >
+                {withKey ? t('identity.restoreCancel') : t('identity.securityKeyRestoreToggle')}
+              </BrutalButton>
+            )}
+            {!restoring && !withKey && (
               <BrutalButton
                 type="button"
                 size="sm"
@@ -459,6 +515,8 @@ export function IdentityTab({ onOpenDevices }: { onOpenDevices?: () => void }): 
       </div>
 
       <KnownAboutYou />
+
+      {isDesktop() && <SecurityKeyCard />}
 
       {isDesktop() && (
         <SettingsCard>

@@ -493,6 +493,46 @@ export const zhCN = {
     removedNotice:
       '你的另一台设备把这台电脑从身份中移除了。你可以重新创建身份，或者从其他设备再加入一次。',
     removedDismiss: '知道了',
+    securityKeyTitle: '安全密钥',
+    securityKeyDescription:
+      '把身份放到 YubiKey 5 上。以后在新电脑上，插上 YubiKey、输 PIN、摸一下就能恢复身份，不需要恢复短语。恢复短语照样能用。',
+    securityKeyUnavailable: '在 设置 → 插件 打开「安全密钥」插件后才能使用 YubiKey。',
+    securityKeyNone: '没有找到 YubiKey。插上后再检查一次。',
+    securityKeyRefresh: '再检查一次',
+    securityKeyLabel: 'YubiKey {serial} · 固件 {version}',
+    securityKeyHolds_this: '持有你的身份',
+    securityKeyHolds_other: '签名槽里是别的密钥',
+    securityKeyHolds_empty: '空',
+    securityKeyUnsupported: '无法持有你的身份：需要固件 5.2.3 或更新的 YubiKey 5。',
+    securityKeyWrite: '把身份放到这把钥匙上',
+    securityKeyWriteIntro:
+      '照着你抄下的副本输入恢复短语。Suzent 把它对应的密钥写进 YubiKey，然后忘掉这些词。',
+    securityKeyAdminPin: 'YubiKey 管理 PIN',
+    securityKeyAdminPinHint:
+      'OpenPGP 的管理 PIN。新 YubiKey 是 12345678，可以在 Yubico Authenticator 里修改。',
+    securityKeyOverwrite:
+      '替换签名槽里的密钥。如果你用这把 YubiKey 签 git 提交或邮件，那个密钥会永久消失。',
+    securityKeyWriting: '正在写入…',
+    securityKeyWritten: '这把 YubiKey 已持有你的身份。备用的 YubiKey 也可以照样写入。',
+    securityKeyCancel: '取消',
+    securityKeyRestoreToggle: '用安全密钥恢复',
+    securityKeyPin: 'YubiKey PIN',
+    securityKeyRestoreHint:
+      '持有你身份的那把 YubiKey 的 PIN（新 YubiKey 是 123456）。这台设备会从一份新的设备列表开始。',
+    securityKeyTouch: 'YubiKey 闪烁时摸一下…',
+    securityKeyError_unavailable: '请先在 设置 → 插件 打开「安全密钥」插件。',
+    securityKeyError_no_key:
+      '请插上 YubiKey。如果已经插着，关掉正在使用它的应用（比如 GnuPG）再试。',
+    securityKeyError_several_keys: '一次只插一把 YubiKey。',
+    securityKeyError_unsupported:
+      '这把 YubiKey 无法持有你的身份：需要固件 5.2.3 或更新的 YubiKey 5。',
+    securityKeyError_wrong_pin: 'PIN 不对，再错 {attempts} 次就会锁定。',
+    securityKeyError_pin_blocked: 'PIN 已锁定。请在 Yubico Authenticator 里用管理 PIN 解锁。',
+    securityKeyError_slot_in_use: '签名槽里已经有别的密钥。勾选替换，或者换一把 YubiKey。',
+    securityKeyError_not_this_identity: '这些词属于另一个身份，不是这台电脑的身份。',
+    securityKeyError_empty: '这把 YubiKey 没有持有身份。',
+    securityKeyError_mismatch: 'YubiKey 没有正确写入密钥。这台电脑上什么都没改。',
+    securityKeyError_card_error: 'YubiKey 拒绝了，或者没有及时触摸。请再试一次。',
     leaveTitle: '离开此身份',
     leaveDescription: '这台电脑退出身份，回到创建或加入的界面。设备密钥会保留。',
     leaveButton: '离开此身份',

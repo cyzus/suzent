@@ -108,6 +108,10 @@ camera = ["opencv-python-headless>=4.8.0"]
 # Local wake-word spotting (voice/wake.py), installed by the wake-word plugin
 # (plugins/wake-word/plugin.yaml). Pinned exactly: it reads microphone audio.
 wake = ["sherpa-onnx==2.0.1", "pypinyin==0.55.0"]
+# YubiKey OpenPGP access for holding the identity's user key
+# (identity/security_key.py), installed by the security-key plugin. Pinned
+# exactly: it handles the identity's root key. pyscard needs pcscd on Linux.
+security-key = ["yubikey-manager==5.9.2", "pyscard==2.3.2"]
 social = [
     "suzent[telegram,slack,discord,feishu]",
     "zstandard>=0.23.0",

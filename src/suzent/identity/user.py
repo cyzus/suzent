@@ -46,6 +46,11 @@ class UserKey:
     def phrase(self) -> str:
         return seed_to_phrase(self.seed)
 
+    @property
+    def private_key(self) -> Ed25519PrivateKey:
+        """The key itself, to hand to a security key that will hold it."""
+        return self._key
+
     def sign(self, message: bytes) -> str:
         return keys.sign(self._key, message)
 

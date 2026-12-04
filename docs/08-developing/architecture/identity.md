@@ -59,6 +59,33 @@ their own keys.
 Settings) takes an existing phrase instead, including one created by
 `enox`. It starts a new roster with this device as its only member.
 
+## Security key
+
+A YubiKey 5 can hold the user key (`suzent.identity.security_key`, behind the
+optional `security-key` extra that the Security key plugin installs). The key
+the phrase derives is imported into the OpenPGP signature slot (Ed25519,
+firmware 5.2.3 or later) with touch required, so a signature from the YubiKey
+is a signature from the phrase and enoxian accepts it. Importing rather than
+generating on the YubiKey lets one phrase fill a spare.
+
+- Writing (`POST /identity/security-key/write`, `suzent identity key write`)
+  takes the phrase and the admin PIN. It refuses a phrase for another identity
+  than this computer's, and a signature slot that already holds a different
+  key unless the caller asks to overwrite it, since that key may sign the
+  user's git commits or mail. It reads the public key back to confirm.
+- Restoring (`POST /identity/security-key/restore`, `suzent identity key
+  restore`) has the YubiKey sign only the attestation for this device, a
+  short domain-framed message; this device then signs roster version 1 as its
+  first `can_link` member. The result is the same as restoring from the
+  phrase.
+- `GET /identity/security-key` lists plugged-in YubiKeys and whether each
+  holds this identity; reading the public key needs no PIN.
+
+All three routes are local-only. Errors carry a `code` (`wrong_pin` with
+`attempts`, `pin_blocked`, `slot_in_use`, `not_this_identity`, `unsupported`,
+`no_key`, `several_keys`, `empty`, `mismatch`, `card_error`, `unavailable`)
+for the UI to translate. Day-to-day roster changes never need the YubiKey.
+
 ## Attestation chains
 
 A device belongs to the user when a chain of links leads from the user key to
