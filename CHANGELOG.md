@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [v0.30.1] - 2026-12-04
 
 ### Release notes
+- Resolve cross-turn citations on ACP and social channels, stop emitting Source unavailable footers or rewriting citation syntax inside code blocks, and strip raw citation markers from OS notifications and chat previews.
 - Animate the Identity star chart into an interactive 2.5D engraved orrery with living celestial avatars, hover-revealed fingerprint astrolabe seal, and density-adaptive multi-device orbits.
 - Place a standalone settings icon button at the bottom-right of the left sidebar footer and keep the computer switcher drop-up menu focused on hosts only.
 - While you use another computer, the chat's status shows that computer's name as where it runs, instead of always This computer.
