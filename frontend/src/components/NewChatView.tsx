@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { MachinePicker } from './machines';
 import { createPortal } from 'react-dom';
 import { ChatInputPanel, type FileMentionSelection } from './ChatInputPanel';
 import { ConfigOptions, ChatConfig, type DiscoveredExternalSession } from '../types/api';
@@ -529,7 +530,14 @@ export const NewChatView: React.FC<NewChatViewProps> = ({
       {briefing ?? <GreetingPresence engaged={isInputEngaged} hideCube={voice.status !== 'idle'} />}
 
       <div className="w-full max-w-2xl">
-        {!briefing && <ProjectPicker />}
+        {!briefing && (
+          <div className="flex flex-wrap items-start justify-center gap-2">
+            <ProjectPicker />
+            <div className="mb-3">
+              <MachinePicker />
+            </div>
+          </div>
+        )}
         <div
           onPointerEnter={() => setIsInputHovered(true)}
           onPointerLeave={() => setIsInputHovered(false)}

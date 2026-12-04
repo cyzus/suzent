@@ -2740,6 +2740,22 @@ export const zhCN = {
     retryFailed: '重试失败（{status}）',
     editFailed: '编辑失败（{status}）',
   },
+  machines: {
+    all: '全部',
+    allComputers: '所有电脑',
+    thisComputer: '这台电脑',
+    filterLabel: '按电脑筛选',
+    sectionTitle: '电脑',
+    runOn: '运行在',
+    here: '本机',
+    offline: '离线',
+    viaRelay: '经由中继',
+    sameNetwork: '同一网络',
+    offlineTitle: '{name}（离线）',
+    filteredBy: '只看 {name}',
+    clearFilter: '显示所有电脑',
+    byMachine: '按电脑',
+  },
   newChat: {
     creatingIn: '将创建于',
     acp: {

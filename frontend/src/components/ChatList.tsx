@@ -64,6 +64,15 @@ import { BrutalDialog } from './BrutalDialog';
 import { isImeComposing } from '../lib/ime';
 import { pollWhileVisible } from '../lib/visiblePolling';
 import { SidebarRenameInput } from './sidebar/SidebarRenameInput';
+import {
+  LOCAL_MACHINE,
+  MachineFilterChips,
+  MachineMenuSection,
+  MachineTag,
+  chatOnMachine,
+  machineListVariant,
+  machinesInChats,
+} from './machines';
 
 const ALL_PROJECTS_FILTER = '__all__';
 // Long enough for the backend to finish its start-up work first.
@@ -225,6 +234,8 @@ export const ChatList: React.FC<ChatListProps> = ({
   const [renamingProjectId, setRenamingProjectId] = useState<string | null>(null);
   const [settingsProjectId, setSettingsProjectId] = useState<string | null>(null);
   const [organizationMenuOpen, setOrganizationMenuOpen] = useState(false);
+  const [machineFilter, setMachineFilter] = useState<string | null>(null);
+  const machineVariant = machineListVariant();
   const platform = useMemo(
     () => detectDesktopPlatform(navigator.userAgent, navigator.platform),
     []
@@ -951,11 +962,19 @@ export const ChatList: React.FC<ChatListProps> = ({
   // The render that opens a project comes before the effect that fetches it, so
   // it shows the cached list, or a skeleton, rather than the previous project's.
   const projectListPending = filterId !== ALL_PROJECTS_FILTER && projectChatsFor !== filterId;
-  const filteredChats = useMemo(() => {
+  const projectFilteredChats = useMemo(() => {
     if (filterId === ALL_PROJECTS_FILTER) return chats;
     if (projectChatsFor !== filterId) return projectChatCacheRef.current.get(filterId)?.chats ?? [];
     return projectChats;
   }, [chats, filterId, projectChats, projectChatsFor]);
+  const listedMachines = useMemo(
+    () => machinesInChats([...chats, ...projectFilteredChats]),
+    [chats, projectFilteredChats]
+  );
+  const filteredChats = useMemo(
+    () => projectFilteredChats.filter((chat) => chatOnMachine(chat, machineFilter)),
+    [machineFilter, projectFilteredChats]
+  );
 
   const getChatKind = (chat: ChatSummary): ChatKind => {
     const platform = (chat.platform || '').toLowerCase();
@@ -1509,6 +1528,37 @@ export const ChatList: React.FC<ChatListProps> = ({
     setOpenMenu({ chatId, anchor });
   };
 
+  const renderByMachine = (groups: typeof chatDisplayGroups): React.ReactNode => {
+    const buckets = [
+      { id: LOCAL_MACHINE, name: t('machines.thisComputer'), online: true },
+      ...listedMachines,
+    ]
+      .map((machine) => ({
+        machine,
+        groups: groups.filter((group) =>
+          chatOnMachine(group.rows[0], machine.id === LOCAL_MACHINE ? LOCAL_MACHINE : machine.id)
+        ),
+      }))
+      .filter((bucket) => bucket.groups.length > 0);
+    return buckets.map(({ machine, groups: machineGroups }) => (
+      <div key={machine.id}>
+        <div className="flex items-center gap-1.5 px-4 pb-0.5 pt-2 text-[9px] font-extrabold uppercase tracking-[0.14em] text-neutral-400 dark:text-neutral-500">
+          <span
+            className={`h-1.5 w-1.5 shrink-0 ${machine.online ? 'bg-green-600' : 'bg-neutral-300'}`}
+            aria-hidden="true"
+          />
+          <span className="truncate">{machine.name}</span>
+          {!machine.online && <span>· {t('machines.offline')}</span>}
+        </div>
+        {machineGroups.flatMap((group) =>
+          group.rows.map((chat, idx) =>
+            renderChatRow(chat, false, true, false, idx > 0, idx === group.rows.length - 1)
+          )
+        )}
+      </div>
+    ));
+  };
+
   const renderChatRow = (
     chat: ChatSummary,
     showProject = false,
@@ -1756,6 +1806,7 @@ export const ChatList: React.FC<ChatListProps> = ({
               {chat.title || t('chatList.untitled')}
             </h3>
           )}
+          {!isRenaming && machineVariant !== 'C' && <MachineTag chat={chat} />}
           {!isRenaming && subagentToggle}
           {!isRenaming && trailing}
         </div>
@@ -2327,10 +2378,45 @@ export const ChatList: React.FC<ChatListProps> = ({
                           {archivedCount}
                         </span>
                       </button>
+                      {machineVariant === 'B' && (
+                        <MachineMenuSection
+                          machines={listedMachines}
+                          value={machineFilter}
+                          onChange={(id) => {
+                            setMachineFilter(id);
+                            setOrganizationMenuOpen(false);
+                          }}
+                        />
+                      )}
                     </div>
                   )}
                 </div>
 
+                {machineVariant === 'A' && (
+                  <MachineFilterChips
+                    machines={listedMachines}
+                    value={machineFilter}
+                    onChange={setMachineFilter}
+                  />
+                )}
+                {machineVariant === 'B' && machineFilter && (
+                  <div className="px-3 pb-2">
+                    <button
+                      type="button"
+                      onClick={() => setMachineFilter(null)}
+                      title={t('machines.clearFilter')}
+                      className="inline-flex items-center gap-1 border border-brutal-black bg-brutal-yellow px-1.5 py-0.5 text-[10px] font-bold text-brutal-black"
+                    >
+                      {t('machines.filteredBy', {
+                        name:
+                          machineFilter === LOCAL_MACHINE
+                            ? t('machines.thisComputer')
+                            : (listedMachines.find((m) => m.id === machineFilter)?.name ?? ''),
+                      })}
+                      <span aria-hidden="true">×</span>
+                    </button>
+                  </div>
+                )}
                 {organization === 'projects' ? (
                   <>
                     {creatingProjectInline && (
@@ -2514,30 +2600,34 @@ export const ChatList: React.FC<ChatListProps> = ({
                                   </div>
                                 ) : (
                                   <>
-                                    {[
-                                      ...chatDisplayGroups.map((group) => ({
-                                        time: group.time,
-                                        nodes: group.rows.map((chat, idx) =>
-                                          renderChatRow(
-                                            chat,
-                                            false,
-                                            true,
-                                            false,
-                                            idx > 0,
-                                            idx === group.rows.length - 1
-                                          )
-                                        ),
-                                      })),
-                                      ...(externalByProject.get(project.id) ?? []).map((ext) => ({
-                                        time:
-                                          (ext.mtime ? ext.mtime * 1000 : 0) ||
-                                          Date.parse(ext.updated_at || '') ||
-                                          0,
-                                        nodes: [renderExternalSessionRow(ext, project.id, true)],
-                                      })),
-                                    ]
-                                      .sort((a, b) => b.time - a.time)
-                                      .flatMap((entry) => entry.nodes)}
+                                    {machineVariant === 'C' && listedMachines.length > 0
+                                      ? renderByMachine(chatDisplayGroups)
+                                      : null}
+                                    {(machineVariant !== 'C' || listedMachines.length === 0) &&
+                                      [
+                                        ...chatDisplayGroups.map((group) => ({
+                                          time: group.time,
+                                          nodes: group.rows.map((chat, idx) =>
+                                            renderChatRow(
+                                              chat,
+                                              false,
+                                              true,
+                                              false,
+                                              idx > 0,
+                                              idx === group.rows.length - 1
+                                            )
+                                          ),
+                                        })),
+                                        ...(externalByProject.get(project.id) ?? []).map((ext) => ({
+                                          time:
+                                            (ext.mtime ? ext.mtime * 1000 : 0) ||
+                                            Date.parse(ext.updated_at || '') ||
+                                            0,
+                                          nodes: [renderExternalSessionRow(ext, project.id, true)],
+                                        })),
+                                      ]
+                                        .sort((a, b) => b.time - a.time)
+                                        .flatMap((entry) => entry.nodes)}
                                     {remaining > 0 && (
                                       <button
                                         type="button"

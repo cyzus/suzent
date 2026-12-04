@@ -169,6 +169,8 @@ export interface ChatSummary {
   acpAgentId?: string | null;
   acpAgentName?: string | null;
   acpSessionId?: string | null;
+  /** Set when the chat runs on another of the user's computers. */
+  machine?: { id: string; name: string; online?: boolean } | null;
 }
 
 export interface ChatKindCounts {

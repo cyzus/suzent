@@ -2887,6 +2887,22 @@ export const en = {
     retryFailed: 'Retry failed ({status})',
     editFailed: 'Edit failed ({status})',
   },
+  machines: {
+    all: 'All',
+    allComputers: 'All computers',
+    thisComputer: 'This computer',
+    filterLabel: 'Filter by computer',
+    sectionTitle: 'Computers',
+    runOn: 'Run on',
+    here: 'This computer',
+    offline: 'Offline',
+    viaRelay: 'Through the relay',
+    sameNetwork: 'Same network',
+    offlineTitle: '{name} (offline)',
+    filteredBy: 'Only {name}',
+    clearFilter: 'Show all computers',
+    byMachine: 'By computer',
+  },
   newChat: {
     creatingIn: 'Creating in',
     acp: {
