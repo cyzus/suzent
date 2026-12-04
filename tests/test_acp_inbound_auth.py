@@ -9,7 +9,13 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from suzent.acp.server import ACPAgentServer, AUTH_REQUIRED, SESSION_MARKER
+from suzent.acp.server import (
+    ACPAgentServer,
+    AUTH_REQUIRED,
+    INTERNAL_ERROR,
+    SESSION_MARKER,
+    SuzentBackend,
+)
 from test_acp_server import FakeBackend, Wire, request
 from test_acp_server import numbered_sessions  # noqa: F401 (autouse fixture)
 
@@ -230,3 +236,80 @@ async def test_revocation_stops_a_silent_running_turn(tmp_path):
     assert wire.error(3)["code"] == AUTH_REQUIRED
     assert backend.stopped == ["chat-1"]
     assert finished.is_set()
+
+
+@pytest.mark.asyncio
+async def test_unreachable_backend_reports_internal_error_not_auth_required(tmp_path):
+    from suzent.client.base import ServerUnavailableError
+
+    backend = SuzentBackend("http://127.0.0.1:1")
+    backend._client.post = AsyncMock(
+        side_effect=ServerUnavailableError(
+            "Cannot connect to Suzent server. Is it running?"
+        )
+    )
+    wire = Wire()
+    server = ACPAgentServer(
+        backend, wire, require_auth=True, token_loader=lambda _: "saved-token"
+    )
+    try:
+        await server.dispatch(request(1, "initialize", {}))
+        await server.dispatch(request(2, "session/new", {"cwd": str(tmp_path)}))
+        error = wire.error(2)
+        assert error is not None
+        assert error["code"] == INTERNAL_ERROR
+        assert "Cannot connect to Suzent server" in error["message"]
+        assert error["code"] != AUTH_REQUIRED
+
+        await server.dispatch(request(3, "session/load", {"sessionId": "chat-1"}))
+        load_error = wire.error(3)
+        assert load_error is not None
+        assert load_error["code"] == INTERNAL_ERROR
+        assert "Cannot connect to Suzent server" in load_error["message"]
+    finally:
+        await backend.aclose()
+
+
+@pytest.mark.asyncio
+async def test_get_chat_unreachable_does_not_masquerade_as_missing_session():
+    from suzent.client.base import ServerUnavailableError
+
+    backend = SuzentBackend("http://127.0.0.1:1")
+    backend._client.chat.get_chat = AsyncMock(
+        side_effect=ServerUnavailableError(
+            "Cannot connect to Suzent server. Is it running?"
+        )
+    )
+    wire = Wire()
+    server = ACPAgentServer(backend, wire, require_auth=False)
+    try:
+        await server.dispatch(request(1, "session/load", {"sessionId": "chat-1"}))
+        error = wire.error(1)
+        assert error is not None
+        assert error["code"] == INTERNAL_ERROR
+        assert "Cannot connect to Suzent server" in error["message"]
+        assert "no such session" not in error["message"].lower()
+    finally:
+        await backend.aclose()
+
+
+@pytest.mark.asyncio
+async def test_rejected_token_still_reports_auth_required(tmp_path):
+    from suzent.client.base import ClientError
+
+    backend = SuzentBackend("http://127.0.0.1:1")
+    backend._client.post = AsyncMock(
+        side_effect=ClientError("Server error (401): ACP authorization required")
+    )
+    wire = Wire()
+    server = ACPAgentServer(
+        backend, wire, require_auth=True, token_loader=lambda _: "revoked-token"
+    )
+    try:
+        await server.dispatch(request(1, "initialize", {}))
+        await server.dispatch(request(2, "session/new", {"cwd": str(tmp_path)}))
+        error = wire.error(2)
+        assert error is not None
+        assert error["code"] == AUTH_REQUIRED
+    finally:
+        await backend.aclose()
