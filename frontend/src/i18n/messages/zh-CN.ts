@@ -496,7 +496,8 @@ export const zhCN = {
     securityKeyTitle: '安全密钥',
     securityKeyDescription:
       '把身份放到 YubiKey 5 上。以后在新电脑上，插上 YubiKey、输 PIN、摸一下就能恢复身份，不需要恢复短语。恢复短语照样能用。',
-    securityKeyUnavailable: '在 设置 → 插件 打开「安全密钥」插件后才能使用 YubiKey。',
+    securityKeyUnavailable:
+      '在 设置 → 插件 打开「安全密钥」插件后才能使用 YubiKey（支持 Windows 和 macOS）。',
     securityKeyNone: '没有找到 YubiKey。插上后再检查一次。',
     securityKeyRefresh: '再检查一次',
     securityKeyLabel: 'YubiKey {serial} · 固件 {version}',

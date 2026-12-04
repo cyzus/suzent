@@ -4125,8 +4125,8 @@ feishu = [
     { name = "lark-oapi" },
 ]
 security-key = [
-    { name = "pyscard" },
-    { name = "yubikey-manager" },
+    { name = "pyscard", marker = "sys_platform != 'linux'" },
+    { name = "yubikey-manager", marker = "sys_platform != 'linux'" },
 ]
 slack = [
     { name = "slack-sdk" },
@@ -4183,7 +4183,7 @@ requires-dist = [
     { name = "pydub", specifier = ">=0.25.1" },
     { name = "pygit2", specifier = "==1.21.0" },
     { name = "pypinyin", marker = "extra == 'wake'", specifier = "==0.55.0" },
-    { name = "pyscard", marker = "extra == 'security-key'", specifier = "==2.3.2" },
+    { name = "pyscard", marker = "sys_platform != 'linux' and extra == 'security-key'", specifier = "==2.3.2" },
     { name = "pytest", specifier = ">=9.0.0" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=7.4.0" },
     { name = "pytest-asyncio", marker = "extra == 'dev'", specifier = ">=0.21.0" },
@@ -4204,7 +4204,7 @@ requires-dist = [
     { name = "websockets", specifier = ">=15" },
     { name = "wsproto", specifier = ">=1.3.2" },
     { name = "xlrd", specifier = ">=2.0.1" },
-    { name = "yubikey-manager", marker = "extra == 'security-key'", specifier = "==5.9.2" },
+    { name = "yubikey-manager", marker = "sys_platform != 'linux' and extra == 'security-key'", specifier = "==5.9.2" },
     { name = "zeroconf", specifier = ">=0.131.0" },
     { name = "zstandard", marker = "extra == 'dev'" },
     { name = "zstandard", marker = "extra == 'social'", specifier = ">=0.23.0" },

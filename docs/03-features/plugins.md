@@ -131,8 +131,8 @@ touch, without the phrase. You can put the same identity on a spare YubiKey,
 and your phrase keeps working.
 
 It uses the YubiKey's OpenPGP signing slot. If you already sign git commits or
-mail with that YubiKey, Suzent asks before replacing that key. On Linux the
-smart card service (`pcscd`) must be running.
+mail with that YubiKey, Suzent asks before replacing that key. It works on
+Windows and macOS; Linux is not supported yet.
 
 ## Plugins from other people
 

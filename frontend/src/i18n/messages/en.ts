@@ -527,7 +527,7 @@ export const en = {
     securityKeyDescription:
       'Keep your identity on a YubiKey 5. A new computer can then restore it with the YubiKey, its PIN and a touch, without the recovery phrase. Your phrase still works too.',
     securityKeyUnavailable:
-      'Turn on the Security key plugin in Settings → Plugins to use a YubiKey.',
+      'Turn on the Security key plugin in Settings → Plugins to use a YubiKey (Windows and macOS).',
     securityKeyNone: 'No YubiKey found. Plug one in and check again.',
     securityKeyRefresh: 'Check again',
     securityKeyLabel: 'YubiKey {serial} · firmware {version}',
