@@ -36,7 +36,7 @@ import { MemoryView, type MemoryTab } from './components/memory/MemoryView';
 import { SettingsModal } from './components/settings/SettingsModal';
 import type { SettingsCategory } from './components/settings/SettingsNavigation';
 import { Sidebar } from './components/sidebar/Sidebar';
-import { SkillsView } from './components/skills/SkillsView';
+import { PluginsView } from './components/plugins/PluginsView';
 import { ArtifactsPage } from './components/artifacts/ArtifactsPage';
 import { MailboxView, type MailboxFocusRequest } from './components/mailbox/MailboxView';
 import { ConversationIdentity, StatusBar } from './components/StatusBar';
@@ -992,7 +992,7 @@ function AppInner(): React.ReactElement {
                 key="skills"
                 className="workspace-base-view flex-1 flex flex-col min-h-0 animate-view-fade"
               >
-                <SkillsView chatId={currentChatId} />
+                <PluginsView chatId={currentChatId} onOpenSettings={openSettings} />
               </div>
             )}
             {mainView === 'artifacts' && (
