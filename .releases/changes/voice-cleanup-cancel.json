@@ -1,0 +1,1 @@
+{"products": {"desktop": "none"}, "summary": "Voice calls clean up correctly when they are cancelled mid-cleanup.", "reason": "Fixes a cancellation leak seen only in tests; no user-visible change."}
