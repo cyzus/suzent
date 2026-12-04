@@ -6,6 +6,7 @@ import {
   createIdentity,
   dismissIdentityRemoved,
   fetchIdentity,
+  fetchSharedApiKeys,
   leaveIdentity,
   renameIdentity,
   type IdentityState,
@@ -479,7 +480,13 @@ export function IdentityTab({ onOpenDevices }: { onOpenDevices?: () => void }): 
                 // The warning matters even when the OS can verify the user.
                 if (!window.confirm(warning)) return;
                 if ((await verifyUser(t('identity.leaveReason'))) === 'denied') return;
-                return leaveIdentity();
+                const received = await fetchSharedApiKeys()
+                  .then((status) => status.received)
+                  .catch(() => 0);
+                const forget =
+                  received > 0 &&
+                  window.confirm(t('identity.leaveForgetKeys', { count: received }));
+                return leaveIdentity(forget);
               })
             }
           >

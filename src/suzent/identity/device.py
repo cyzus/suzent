@@ -84,6 +84,16 @@ class DeviceIdentity:
     def sign(self, message: bytes) -> str:
         return keys.sign(self._key, message)
 
+    def derive_secret(self, info: bytes) -> bytes:
+        """A 32-byte secret tied to this device key, one per ``info``."""
+        from cryptography.hazmat.primitives import hashes
+        from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+
+        seed = self._key.private_bytes(Encoding.Raw, PrivateFormat.Raw, NoEncryption())
+        return HKDF(algorithm=hashes.SHA256(), length=32, salt=None, info=info).derive(
+            seed
+        )
+
     def bind_comms_key(self, comms_public_point: bytes) -> str:
         """Sign the P-256 key this device uses for relay encryption."""
         return self.sign(keys.comms_binding_message(comms_public_point))
