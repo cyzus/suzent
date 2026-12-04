@@ -2,6 +2,7 @@ import React from 'react';
 import { CheckIcon, ComputerDesktopIcon } from '@heroicons/react/24/outline';
 
 import { useI18n } from '../i18n';
+import { fetchPeers } from '../lib/api';
 
 export const LOCAL_MACHINE = 'local';
 
@@ -139,10 +140,176 @@ export function MachineMenuSection({
 }
 
 /** Which of the prototype layouts to show; only for comparing them. */
-export function machineListVariant(): 'tags' | 'sections' {
+export type MachineListVariant = 'tags' | 'sections' | 'footer' | 'header';
+
+export function machineListVariant(): MachineListVariant {
   try {
-    return localStorage.getItem('suzent-machine-list-variant') === 'sections' ? 'sections' : 'tags';
+    const saved = localStorage.getItem('suzent-machine-list-variant');
+    return saved === 'sections' || saved === 'footer' || saved === 'header' ? saved : 'tags';
   } catch {
     return 'tags';
   }
+}
+
+let currentMachine: string = LOCAL_MACHINE;
+const machineListeners = new Set<() => void>();
+
+/** The computer whose projects the sidebar shows, shared by the switcher and the list. */
+export function useCurrentMachine(): [string, (id: string) => void] {
+  const value = React.useSyncExternalStore(
+    (listener) => {
+      machineListeners.add(listener);
+      return () => machineListeners.delete(listener);
+    },
+    () => currentMachine
+  );
+  const set = React.useCallback((id: string) => {
+    currentMachine = id;
+    machineListeners.forEach((listener) => listener());
+  }, []);
+  return [value, set];
+}
+
+/** The user's other computers, as the roster made them peers. */
+export function useOwnMachines(): Machine[] {
+  const [machines, setMachines] = React.useState<Machine[]>([]);
+  React.useEffect(() => {
+    let alive = true;
+    void fetchPeers().then((peers) => {
+      if (!alive) return;
+      setMachines(
+        peers
+          .filter((peer) => peer.device_key)
+          .map((peer) => ({
+            id: peer.peer_id,
+            name: peer.name,
+            online: !!peer.online,
+            route: peer.route,
+          }))
+      );
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  return machines;
+}
+
+/** Switches the whole sidebar between the user's computers, like a workspace. */
+export function ComputerSwitcher({
+  placement,
+}: {
+  placement: 'footer' | 'header';
+}): React.ReactElement | null {
+  const { t } = useI18n();
+  const machines = useOwnMachines();
+  const [current, setCurrent] = useCurrentMachine();
+  const [open, setOpen] = React.useState(false);
+  const ref = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => {
+    if (!open) return;
+    const close = (event: MouseEvent) => {
+      if (!ref.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', close);
+    return () => document.removeEventListener('mousedown', close);
+  }, [open]);
+  if (machines.length === 0) return null;
+  const all: Machine[] = [
+    { id: LOCAL_MACHINE, name: t('machines.thisComputer'), online: true },
+    ...machines,
+  ];
+  const selected = all.find((machine) => machine.id === current) ?? all[0];
+  const status = (machine: Machine): string =>
+    machine.id === LOCAL_MACHINE
+      ? t('machines.here')
+      : !machine.online
+        ? t('machines.offline')
+        : machine.route === 'relay'
+          ? t('machines.viaRelay')
+          : t('machines.sameNetwork');
+  const dot = (machine: Machine): string =>
+    !machine.online
+      ? 'bg-neutral-300'
+      : machine.route === 'relay'
+        ? 'bg-brutal-blue'
+        : 'bg-green-600';
+  const footer = placement === 'footer';
+  return (
+    <div
+      ref={ref}
+      className={`relative ${footer ? 'shrink-0 border-t border-neutral-200 dark:border-zinc-700' : ''}`}
+    >
+      <button
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+        className={
+          footer
+            ? 'flex h-[44px] w-full items-center gap-2.5 bg-white px-4 text-left hover:bg-neutral-50 dark:bg-zinc-800 dark:hover:bg-zinc-700/80'
+            : 'inline-flex items-center gap-1 text-[10px] font-extrabold tracking-[0.08em] text-neutral-500 hover:text-brutal-black dark:text-neutral-400 dark:hover:text-white'
+        }
+      >
+        {footer && (
+          <ComputerDesktopIcon
+            className="h-[18px] w-[18px] shrink-0 text-neutral-500"
+            aria-hidden="true"
+          />
+        )}
+        <span className={`h-1.5 w-1.5 shrink-0 ${dot(selected)}`} aria-hidden="true" />
+        <span className={footer ? 'min-w-0 flex-1 truncate text-xs font-bold' : 'truncate'}>
+          {selected.name}
+        </span>
+        {footer && <span className="text-[10px] text-neutral-400">{status(selected)}</span>}
+        <svg
+          className={`h-3 w-3 shrink-0 transition-transform ${open ? '' : 'rotate-180'}`}
+          fill="none"
+          stroke="currentColor"
+          viewBox="0 0 24 24"
+          strokeWidth={3}
+          aria-hidden="true"
+        >
+          <path strokeLinecap="round" strokeLinejoin="round" d="M5 15l7-7 7 7" />
+        </svg>
+      </button>
+      {open && (
+        <div
+          role="menu"
+          className={`absolute z-40 w-64 border-2 border-brutal-black bg-white text-brutal-black normal-case tracking-normal shadow-brutal-overlay dark:bg-zinc-800 dark:text-white ${
+            footer ? 'bottom-full left-2 mb-1' : 'left-0 top-full mt-1'
+          }`}
+        >
+          <div className="px-3 py-1.5 text-[9px] font-extrabold uppercase tracking-[0.14em] text-neutral-400">
+            {t('machines.switchTitle')}
+          </div>
+          {all.map((machine) => (
+            <button
+              key={machine.id}
+              type="button"
+              role="menuitemradio"
+              aria-checked={machine.id === selected.id}
+              disabled={!machine.online}
+              onClick={() => {
+                setCurrent(machine.id);
+                setOpen(false);
+              }}
+              className={`flex w-full items-center gap-2 px-3 py-2 text-left disabled:cursor-not-allowed disabled:opacity-40 ${
+                machine.id === selected.id
+                  ? 'bg-brutal-yellow text-brutal-black'
+                  : 'hover:bg-neutral-100 dark:text-white dark:hover:bg-zinc-700'
+              }`}
+            >
+              <span className={`h-1.5 w-1.5 shrink-0 ${dot(machine)}`} aria-hidden="true" />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-xs font-bold">{machine.name}</span>
+                <span className="block text-[10px] opacity-60">{status(machine)}</span>
+              </span>
+              {machine.id === selected.id && <CheckIcon className="h-4 w-4 stroke-[2.5]" />}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }

@@ -2754,6 +2754,7 @@ export const zhCN = {
     offlineTitle: '{name}（离线）',
     filteredBy: '只看 {name}',
     clearFilter: '显示所有电脑',
+    switchTitle: '切换电脑',
     byMachine: '按电脑',
   },
   newChat: {

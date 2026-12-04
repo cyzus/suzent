@@ -65,6 +65,7 @@ import { isImeComposing } from '../lib/ime';
 import { pollWhileVisible } from '../lib/visiblePolling';
 import { SidebarRenameInput } from './sidebar/SidebarRenameInput';
 import {
+  ComputerSwitcher,
   LOCAL_MACHINE,
   MachineHeading,
   MachineMenuSection,
@@ -73,6 +74,7 @@ import {
   machinesIn,
   onMachine,
   projectsByMachine,
+  useCurrentMachine,
 } from './machines';
 
 const ALL_PROJECTS_FILTER = '__all__';
@@ -210,8 +212,11 @@ export const ChatList: React.FC<ChatListProps> = ({
   } = useProjects();
   // Keep project folders in a stable alphabetical order so concurrent streams
   // and switching between projects never shuffle folder positions under the cursor.
-  const [machineFilter, setMachineFilter] = useState<string | null>(null);
+  const [menuMachineFilter, setMachineFilter] = useState<string | null>(null);
   const machineVariant = machineListVariant();
+  const switchesMachine = machineVariant === 'footer' || machineVariant === 'header';
+  const [switchedMachine] = useCurrentMachine();
+  const machineFilter = switchesMachine ? switchedMachine : menuMachineFilter;
   const projectMachines = useMemo(() => machinesIn(projects), [projects]);
   // This computer's projects come first, then each other computer's.
   const sortedProjects = useMemo(
@@ -2237,7 +2242,7 @@ export const ChatList: React.FC<ChatListProps> = ({
                   ref={organizationMenuRef}
                   className="group/hdr relative flex items-center justify-between px-3 py-2"
                 >
-                  <h2 className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-neutral-400 dark:text-neutral-500">
+                  <h2 className="flex items-center gap-2 text-[10px] font-extrabold uppercase tracking-[0.16em] text-neutral-400 dark:text-neutral-500">
                     {regentConsole ? (
                       <button
                         type="button"
@@ -2258,6 +2263,12 @@ export const ChatList: React.FC<ChatListProps> = ({
                       t('chatList.sections.agents')
                     ) : (
                       t('chatList.sections.chats')
+                    )}
+                    {machineVariant === 'header' && (
+                      <span className="flex items-center gap-2 normal-case">
+                        <span aria-hidden="true">·</span>
+                        <ComputerSwitcher placement="header" />
+                      </span>
                     )}
                   </h2>
                   <div
@@ -2348,7 +2359,7 @@ export const ChatList: React.FC<ChatListProps> = ({
                         </span>
                       </button>
                       <MachineMenuSection
-                        machines={projectMachines}
+                        machines={switchesMachine ? [] : projectMachines}
                         value={machineFilter}
                         onChange={(id) => {
                           setMachineFilter(id);
@@ -2359,7 +2370,7 @@ export const ChatList: React.FC<ChatListProps> = ({
                   )}
                 </div>
 
-                {machineFilter && (
+                {menuMachineFilter && !switchesMachine && (
                   <div className="px-3 pb-2">
                     <button
                       type="button"

@@ -2901,6 +2901,7 @@ export const en = {
     offlineTitle: '{name} (offline)',
     filteredBy: 'Only {name}',
     clearFilter: 'Show all computers',
+    switchTitle: 'Switch computer',
     byMachine: 'By computer',
   },
   newChat: {

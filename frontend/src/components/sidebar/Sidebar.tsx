@@ -1,4 +1,5 @@
 import React from 'react';
+import { ComputerSwitcher, machineListVariant } from '../machines';
 import { desktopWindow, isDesktop as isDesktopShell } from '../../lib/desktop';
 import { useI18n } from '../../i18n';
 import { detectDesktopPlatform } from '../../lib/titleBarPlatform';
@@ -120,6 +121,7 @@ export function Sidebar({
           )}
           <div className="h-full min-h-0 flex flex-col">{chatsContent}</div>
 
+          {machineListVariant() === 'footer' && <ComputerSwitcher placement="footer" />}
           {/* User / Global Settings - Bottom Stick */}
           {showSettingsButton && (
             <button
