@@ -34,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The memory organizer now works with the memory vault's history: it uses git to check what you changed before rewriting a page, records each change it makes as its own entry, can put back a page it made worse, no longer waits for approval on each edit to your vault, gets up to 30 minutes per run, and undoes its unfinished edits when a run is cut short.
 - Memory › Vault lets you read your memory vault inside Suzent: browse and search pages, follow links between them, see which pages link to a page, and view or restore earlier versions.
 - Suzent keeps a local history of your memory vault: each tidy-up and each chat that changed your memory is one entry, and edits made outside Suzent are recorded separately.
+- Moving from a Git install to the desktop app on Windows no longer shows a false warning about the Start menu shortcut, which already points at the new app.
 - Adding a nearby computer takes one step on each side: pick it by its number on your computer, then agree on the new one, each with Touch ID or Windows Hello.
 - Keep plugin listing and the all-projects board from blocking the server event loop.
 - Choose where your notebook lives in Settings › Memory System: move it to a OneDrive, iCloud or Dropbox folder, merge in a notebook from another computer, or use an Obsidian vault; the card shows which sync app keeps it in step and which computers share it, and setup on a new computer can join your existing notebook.
@@ -48,6 +49,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Long recalled memories, background command output and Mailbox events no longer get cut off without notice when they are handed to the agent.
 - A task interrupted by quitting, an update or a crash now continues the next time Suzent starts, and the agent can restart Suzent to load changes to its own code and keep working in the same turn (with your approval).
 - Chat shows pending approvals one at a time in the order they arrive, without a scrolling approval list.
+- The background service no longer restarts every few minutes on computers with a large notebook: its memory limit now follows how much it normally uses, and it never restarts in the middle of a running task.
 - Stopping a chat now also stops its background shell commands, so a command that finishes afterwards no longer wakes the agent again.
 - While you use another computer, choosing a folder browses that computer's folders, Settings says which computer you are changing and marks what stays on this one, and actions that would open a window on the other computer's screen are hidden.
 - While you use another computer, the Settings sidebar shows which computer you are setting up and hides Appearance, Notifications and Background service, which belong to the computer in front of you.
