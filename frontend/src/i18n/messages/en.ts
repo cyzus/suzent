@@ -2321,6 +2321,10 @@ export const en = {
       editHint:
         'Read here; edit in Obsidian or any editor. Suzent sees your change the next time it reads the page.',
       modified: 'changed {when}',
+      showOtherFiles: 'Show other files · {count}',
+      hideOtherFiles: 'Show notes only',
+      properties: 'Properties',
+      links: 'Links',
       backlinks: 'Linked from',
       noBacklinks: 'No page links here yet.',
       history: 'History',

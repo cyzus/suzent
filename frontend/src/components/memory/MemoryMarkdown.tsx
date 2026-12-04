@@ -71,6 +71,18 @@ function linkWikiLinks(raw: string, links: Record<string, string | null>): strin
   });
 }
 
+/**
+ * `> [!info] Title` opens an Obsidian callout. Markdown would show the marker as
+ * text, so the title (or the callout's kind) becomes the quote's bold first line.
+ */
+function renderCallouts(raw: string): string {
+  return raw.replace(
+    /^(>\s*)\[!([\w-]+)\][+-]?[ \t]*(.*)$/gm,
+    (_m, quote: string, kind: string, title: string) =>
+      `${quote}**${(title.trim() || kind.charAt(0).toUpperCase() + kind.slice(1)).replace(/\*/g, '\\*')}**\n>`
+  );
+}
+
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -159,10 +171,10 @@ const HEADINGS: Record<MemoryMarkdownVariant, string[]> = {
     'mb-1 mt-2 font-bold text-[13px] first:mt-0',
   ],
   document: [
-    'mb-3 mt-6 font-brutal text-2xl uppercase tracking-tight first:mt-0',
-    'mb-2 mt-6 border-b-2 border-neutral-200 pb-1 font-brutal text-lg uppercase tracking-tight dark:border-zinc-700 first:mt-0',
-    'mb-2 mt-4 font-bold text-base tracking-tight first:mt-0',
-    'mb-1 mt-4 font-bold text-sm uppercase tracking-wide text-neutral-600 dark:text-neutral-400 first:mt-0',
+    'mb-2 mt-5 font-brutal text-xl uppercase tracking-tight first:mt-0',
+    'mb-2 mt-5 border-b border-neutral-200 pb-1 font-bold text-base tracking-tight dark:border-zinc-700 first:mt-0',
+    'mb-1 mt-4 font-bold text-[15px] tracking-tight first:mt-0',
+    'mb-1 mt-3 font-bold text-xs uppercase tracking-wide text-neutral-600 dark:text-neutral-400 first:mt-0',
   ],
 };
 
@@ -249,7 +261,7 @@ export const MemoryMarkdown: React.FC<MemoryMarkdownProps> = ({
   onOpenPage,
 }) => {
   const prepared = useMemo(() => {
-    const body = stripFrontmatter(content);
+    const body = renderCallouts(stripFrontmatter(content));
     return onOpenPage && links ? linkWikiLinks(body, links) : renderWikiLinks(body);
   }, [content, links, onOpenPage]);
   // Order matters: raw -> sanitize -> highlight. The highlighter's `<mark>` is
@@ -286,7 +298,9 @@ export const MemoryMarkdown: React.FC<MemoryMarkdownProps> = ({
   }, [variant, links, onOpenPage]);
 
   return (
-    <div className={`memory-md break-words text-[15px] leading-7 ${className}`}>
+    <div
+      className={`memory-md break-words ${variant === 'document' ? 'text-[14px] leading-6' : 'text-[15px] leading-7'} ${className}`}
+    >
       <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={plugins} components={components}>
         {prepared}
       </ReactMarkdown>

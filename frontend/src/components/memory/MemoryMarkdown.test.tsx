@@ -37,6 +37,18 @@ describe('MemoryMarkdown', () => {
     expect(stripFrontmatter('Intro\n\n---\n\nMore')).toBe('Intro\n\n---\n\nMore');
   });
 
+  it('shows an Obsidian callout title instead of its marker', () => {
+    const html = render('> [!info] Superseded snapshot\n> Read index instead.');
+
+    expect(html).not.toContain('[!info]');
+    expect(html).toContain('<strong>Superseded snapshot</strong>');
+    expect(html).toMatch(/<p[^>]*>Read index instead\.<\/p>/);
+  });
+
+  it('names an untitled callout by its kind', () => {
+    expect(render('> [!warning]\n> Careful.')).toContain('<strong>Warning</strong>');
+  });
+
   it('shows a wikilink as the page it names, not as brackets', () => {
     const html = render('See [[2_Wiki/Attention|attention]] and [[Transformers]].');
 

@@ -9,8 +9,10 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowPathIcon,
   ChevronRightIcon,
+  ClockIcon,
   DocumentTextIcon,
   FolderIcon,
+  LinkIcon,
   MagnifyingGlassIcon,
 } from '@heroicons/react/24/outline';
 import { useI18n } from '../../i18n';
@@ -19,7 +21,7 @@ import { getApiBase, shownComputer } from '../../lib/api';
 import { isDesktop, openExternal, openUrl } from '../../lib/desktop';
 import { formatRelativeTime } from '../../lib/chatUtils';
 import type { VaultFile, VaultPage, VaultPageChange, VaultPageHistory } from '../../types/memory';
-import { BrutalButton, BrutalIconButton } from '../BrutalButton';
+import { BrutalIconButton } from '../BrutalButton';
 import { BrutalDialog } from '../BrutalDialog';
 import { MemoryMarkdown } from './MemoryMarkdown';
 
@@ -67,15 +69,16 @@ function pageTitle(path: string): string {
   return fileName(path).replace(/\.md$/i, '');
 }
 
-/** `key: value` lines of a page's frontmatter, shown as small labels. */
-function frontmatterPairs(content: string): string[] {
+/** `key: value` lines of a page's frontmatter, as [key, value]. */
+function frontmatterPairs(content: string): [string, string][] {
   const match = content.match(/^\uFEFF?---\s*\n([\s\S]*?)\n---\s*(\n|$)/);
   if (!match) return [];
   return match[1]
     .split('\n')
-    .map((line) => line.trim())
-    .filter((line) => /^[\w-]+:\s*\S/.test(line))
-    .slice(0, 6);
+    .map((line) => line.trim().match(/^([\w-]+):\s*(\S.*)$/))
+    .filter((m): m is RegExpMatchArray => m !== null)
+    .map((m): [string, string] => [m[1], m[2].replace(/^["']|["']$/g, '')])
+    .slice(0, 8);
 }
 
 /** Whether the page opens with its own `# Title`, so the file name is not shown twice. */
@@ -88,6 +91,29 @@ function startsWithTitle(content: string, title: string): boolean {
 function isMarkdown(path: string): boolean {
   return /\.md$/i.test(path);
 }
+
+/**
+ * Notes are what the vault is for. Scripts, logs and attachments an agent or a
+ * plugin left beside them stay one click away instead of crowding the tree.
+ */
+function isNote(path: string): boolean {
+  return /\.(md|canvas)$/i.test(path);
+}
+
+const ObsidianIcon: React.FC<{ className?: string }> = ({ className }) => (
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={1.8}
+    strokeLinejoin="round"
+    className={className}
+    aria-hidden="true"
+  >
+    <path d="M9 2.5 17 6l2 8.5-5.5 7.5-7-3.5L5 11z" />
+    <path d="M9 2.5 10.5 12 6.5 18.5M10.5 12 19 14.5M10.5 12l3 10" />
+  </svg>
+);
 
 const FolderNode: React.FC<{
   folder: TreeFolder;
@@ -338,6 +364,9 @@ export const VaultBrowser: React.FC = () => {
   const [results, setResults] = useState<{ path: string; snippet: string }[] | null>(null);
   const [vaultPath, setVaultPath] = useState<{ path: string; obsidian: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [showAll, setShowAll] = useState(false);
+  const [panel, setPanel] = useState<'links' | 'history' | null>(null);
+  const [showProps, setShowProps] = useState(false);
 
   const loadFiles = useCallback(async (): Promise<VaultFile[]> => {
     try {
@@ -413,7 +442,11 @@ export const VaultBrowser: React.FC = () => {
     return () => window.clearTimeout(timer);
   }, [query]);
 
-  const tree = useMemo(() => buildTree(files ?? []), [files]);
+  const otherCount = useMemo(() => (files ?? []).filter((f) => !isNote(f.path)).length, [files]);
+  const tree = useMemo(
+    () => buildTree((files ?? []).filter((f) => showAll || isNote(f.path) || f.path === selected)),
+    [files, showAll, selected]
+  );
   const selectedFile = files?.find((f) => f.path === selected);
 
   const refresh = async (): Promise<void> => {
@@ -450,10 +483,36 @@ export const VaultBrowser: React.FC = () => {
   }
 
   const meta = page?.content ? frontmatterPairs(page.content) : [];
+  const backlinks = page?.backlinks ?? [];
+  const togglePanel = (next: 'links' | 'history'): void =>
+    setPanel((prev) => (prev === next ? null : next));
+
+  const backlinkList =
+    page && backlinks.length === 0 ? (
+      <p className="text-xs text-neutral-500">{t('memoryView.vault.noBacklinks')}</p>
+    ) : (
+      <ul className="space-y-0.5">
+        {backlinks.map((path) => (
+          <li key={path}>
+            <button
+              type="button"
+              onClick={() => select(path)}
+              title={path}
+              className="flex w-full items-baseline gap-2 px-1 py-1 text-left hover:bg-neutral-100 dark:hover:bg-zinc-700"
+            >
+              <span className="shrink-0 text-[13px] font-bold">{pageTitle(path)}</span>
+              <span className="min-w-0 truncate font-mono text-[10px] text-neutral-500">
+                {path}
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    );
 
   return (
     <div className="flex flex-col border-2 border-brutal-black bg-white text-brutal-black dark:bg-zinc-800 dark:text-white lg:h-[calc(100vh-13rem)] lg:min-h-[520px] lg:flex-row">
-      <aside className="flex max-h-80 flex-col border-b-2 border-brutal-black lg:max-h-none lg:w-64 lg:shrink-0 lg:border-b-0 lg:border-r-2">
+      <aside className="flex max-h-80 flex-col border-b-2 border-brutal-black lg:max-h-none lg:w-60 lg:shrink-0 lg:border-b-0 lg:border-r-2">
         <div className="flex items-center gap-1 border-b-2 border-brutal-black p-2">
           <label className="flex min-w-0 flex-1 items-center gap-1.5 border-2 border-brutal-black bg-white px-2 py-1 dark:bg-zinc-900">
             <MagnifyingGlassIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -510,98 +569,148 @@ export const VaultBrowser: React.FC = () => {
             </p>
           )}
         </div>
+        {results === null && otherCount > 0 && (
+          <button
+            type="button"
+            onClick={() => setShowAll((v) => !v)}
+            className="border-t border-brutal-black px-3 py-1.5 text-left text-[11px] text-neutral-500 hover:bg-neutral-100 hover:text-brutal-black dark:border-zinc-600 dark:hover:bg-zinc-700 dark:hover:text-white"
+          >
+            {showAll
+              ? t('memoryView.vault.hideOtherFiles')
+              : t('memoryView.vault.showOtherFiles', { count: otherCount })}
+          </button>
+        )}
       </aside>
 
-      <main className="min-w-0 flex-1 overflow-y-auto px-4 py-5 md:px-8 scrollbar-thin">
+      <main className="min-w-0 flex-1 overflow-y-auto px-4 py-4 md:px-8 scrollbar-thin">
         {error && <p className="mb-3 text-sm text-brutal-red">{error}</p>}
         {selected && (
-          <div className="mb-4 space-y-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="min-w-0 flex-1 truncate font-mono text-xs text-neutral-500">
+          <div className="mx-auto mb-4 max-w-3xl">
+            <div className="flex items-center gap-2">
+              <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-neutral-500">
                 {selected}
+                {page && (
+                  <>
+                    {' · '}
+                    {t('memoryView.vault.modified', {
+                      when: formatRelativeTime(
+                        new Date(page.modified * 1000).toISOString(),
+                        locale
+                      ),
+                    })}
+                  </>
+                )}
               </span>
-              {vaultPath?.obsidian && !shownComputer() && (
-                <BrutalButton size="xs" surface="flat" onClick={() => void openInObsidian()}>
-                  {t('settings.data.notebook.openObsidian')}
-                </BrutalButton>
-              )}
+              <div className="flex shrink-0 items-center">
+                <BrutalIconButton
+                  onClick={() => togglePanel('links')}
+                  label={`${t('memoryView.vault.backlinks')} · ${backlinks.length}`}
+                  aria-pressed={panel === 'links'}
+                  className={`!w-auto !px-1.5 ${panel === 'links' ? '!bg-neutral-200 dark:!bg-zinc-600' : ''}`}
+                >
+                  <LinkIcon className="h-4 w-4 stroke-2" />
+                  {backlinks.length > 0 && (
+                    <span className="ml-1 font-mono text-xs">{backlinks.length}</span>
+                  )}
+                </BrutalIconButton>
+                <BrutalIconButton
+                  onClick={() => togglePanel('history')}
+                  label={t('memoryView.vault.history')}
+                  aria-pressed={panel === 'history'}
+                  className={panel === 'history' ? '!bg-neutral-200 dark:!bg-zinc-600' : ''}
+                >
+                  <ClockIcon className="h-4 w-4 stroke-2" />
+                </BrutalIconButton>
+                {vaultPath?.obsidian && !shownComputer() && (
+                  <BrutalIconButton
+                    onClick={() => void openInObsidian()}
+                    label={t('settings.data.notebook.openObsidian')}
+                  >
+                    <ObsidianIcon className="h-4 w-4" />
+                  </BrutalIconButton>
+                )}
+              </div>
             </div>
             {!(page?.content && startsWithTitle(page.content, pageTitle(selected))) && (
-              <h2 className="font-brutal text-2xl uppercase tracking-tight">
+              <h2 className="mt-2 font-brutal text-xl uppercase tracking-tight">
                 {pageTitle(selected)}
               </h2>
             )}
-            <div className="flex flex-wrap gap-1.5">
-              {page && (
-                <span className="border border-brutal-black px-1.5 font-mono text-[11px]">
-                  {t('memoryView.vault.modified', {
-                    when: formatRelativeTime(new Date(page.modified * 1000).toISOString(), locale),
-                  })}
-                </span>
-              )}
-              {meta.map((m) => (
-                <span key={m} className="border border-brutal-black px-1.5 font-mono text-[11px]">
-                  {m}
-                </span>
-              ))}
-            </div>
+            {meta.length > 0 && (
+              <div className="mt-1">
+                <button
+                  type="button"
+                  onClick={() => setShowProps((v) => !v)}
+                  aria-expanded={showProps}
+                  className="flex max-w-full items-center gap-1 text-left font-mono text-[11px] text-neutral-500 hover:text-brutal-black dark:hover:text-white"
+                >
+                  <ChevronRightIcon
+                    className={`h-3 w-3 shrink-0 stroke-2 transition-transform ${showProps ? 'rotate-90' : ''}`}
+                  />
+                  <span className="truncate">
+                    {showProps
+                      ? t('memoryView.vault.properties')
+                      : meta
+                          .filter(([key]) => key !== 'title')
+                          .map(([, value]) => value)
+                          .join(' · ')}
+                  </span>
+                </button>
+                {showProps && (
+                  <dl className="mt-1 grid grid-cols-[max-content_1fr] gap-x-3 gap-y-0.5 border-l-2 border-neutral-200 pl-3 font-mono text-[11px] dark:border-zinc-600">
+                    {meta.map(([key, value]) => (
+                      <React.Fragment key={key}>
+                        <dt className="text-neutral-500">{key}</dt>
+                        <dd className="break-words">{value}</dd>
+                      </React.Fragment>
+                    ))}
+                  </dl>
+                )}
+              </div>
+            )}
           </div>
         )}
-        {selectedFile?.conflict && (
-          <p className="mb-4 border-2 border-brutal-black bg-brutal-yellow/40 p-2 text-sm">
-            {t('memoryView.vault.conflictNote')}
-          </p>
-        )}
-        {pageError && <p className="text-sm text-brutal-red">{pageError}</p>}
-        {page &&
-          (page.content === null ? (
-            <p className="text-sm text-neutral-500">{t('memoryView.vault.cannotShow')}</p>
-          ) : isMarkdown(page.path) ? (
-            <MemoryMarkdown
-              content={page.content}
-              variant="document"
-              links={page.links}
-              onOpenPage={select}
-              className="max-w-3xl"
-            />
-          ) : (
-            <pre className="max-w-3xl overflow-x-auto whitespace-pre-wrap font-mono text-xs">
-              {page.content}
-            </pre>
-          ))}
-        {page && (
-          <p className="mt-8 max-w-3xl text-xs text-neutral-500">
-            {t('memoryView.vault.editHint')}
-          </p>
-        )}
+        <div className="mx-auto max-w-3xl">
+          {selectedFile?.conflict && (
+            <p className="mb-4 border-2 border-brutal-black bg-brutal-yellow/40 p-2 text-sm">
+              {t('memoryView.vault.conflictNote')}
+            </p>
+          )}
+          {pageError && <p className="text-sm text-brutal-red">{pageError}</p>}
+          {page &&
+            (page.content === null ? (
+              <p className="text-sm text-neutral-500">{t('memoryView.vault.cannotShow')}</p>
+            ) : isMarkdown(page.path) ? (
+              <MemoryMarkdown
+                content={page.content}
+                variant="document"
+                links={page.links}
+                onOpenPage={select}
+              />
+            ) : (
+              <pre className="overflow-x-auto whitespace-pre-wrap font-mono text-xs">
+                {page.content}
+              </pre>
+            ))}
+          {page && (
+            <p className="mt-6 text-xs text-neutral-500">{t('memoryView.vault.editHint')}</p>
+          )}
+        </div>
       </main>
 
-      {selected && (
+      {selected && panel && (
         <aside className="border-t-2 border-brutal-black lg:w-72 lg:shrink-0 lg:overflow-y-auto lg:border-l-2 lg:border-t-0 scrollbar-thin">
           <section className="space-y-2 p-4">
             <h3 className="text-sm font-bold">
-              {t('memoryView.vault.backlinks')} · {page?.backlinks.length ?? 0}
+              {panel === 'links'
+                ? `${t('memoryView.vault.backlinks')} · ${backlinks.length}`
+                : t('memoryView.vault.history')}
             </h3>
-            {page && page.backlinks.length === 0 && (
-              <p className="text-xs text-neutral-500">{t('memoryView.vault.noBacklinks')}</p>
+            {panel === 'links' ? (
+              backlinkList
+            ) : (
+              <HistoryList path={selected} history={history} onRestored={() => void refresh()} />
             )}
-            {page?.backlinks.map((path) => (
-              <button
-                key={path}
-                type="button"
-                onClick={() => select(path)}
-                className="block w-full border-2 border-brutal-black px-2 py-1.5 text-left hover:bg-neutral-100 dark:hover:bg-zinc-700"
-              >
-                <span className="block text-[13px] font-bold">{pageTitle(path)}</span>
-                <span className="block truncate font-mono text-[10px] text-neutral-500">
-                  {path}
-                </span>
-              </button>
-            ))}
-          </section>
-          <section className="space-y-2 border-t border-brutal-black p-4">
-            <h3 className="text-sm font-bold">{t('memoryView.vault.history')}</h3>
-            <HistoryList path={selected} history={history} onRestored={() => void refresh()} />
           </section>
         </aside>
       )}

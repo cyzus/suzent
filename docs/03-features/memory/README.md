@@ -191,12 +191,14 @@ never touches it.
 ### Browsing the vault
 
 Open **Memory › Vault** to read your vault inside Suzent. The left side lists
-its folders and pages, and the search box finds pages by name or text. Links
-between pages work like in Obsidian. Beside each page you see the pages that
-link to it and its history: who changed it (a chat, a tidy-up, or you), on
-which computer, and what changed. **Restore this version** puts a page back
-the way it was; the version it replaces stays in the history. Pages are read
-here and edited in Obsidian or any editor.
+its folders and notes, and the search box finds pages by name or text. Other
+files, such as scripts or attachments, are hidden until you click **Show other
+files** at the bottom of the list. Links between pages work like in Obsidian.
+The buttons at the top right of a page open the pages that link to it, its
+history, and the page in Obsidian. The history shows who changed the page (a
+chat, a tidy-up, or you), on which computer, and what changed. **Restore this
+version** puts a page back the way it was; the version it replaces stays in the
+history. Pages are read here and edited in Obsidian or any editor.
 
 ### MEMORY.md is a map
 
