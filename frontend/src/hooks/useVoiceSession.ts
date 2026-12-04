@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef } from 'react';
+import { shownComputer } from '../lib/api';
 import { EchoGate, frameDb } from '../lib/voice/echoGate';
 import { float32ToInt16, StreamingLinearResampler } from '../lib/voice/pcm';
 import { PcmPlayer } from '../lib/voice/pcmPlayer';
@@ -325,6 +326,11 @@ export function useVoiceSession(onChatBound: (chatId: string) => void) {
         dispatch({ type: 'error', key: 'voice.errors.micUnavailable' });
         return;
       }
+      // Voice runs on this computer's backend; it can't follow the app to another.
+      if (shownComputer()) {
+        dispatch({ type: 'error', key: 'voice.errors.otherComputer' });
+        return;
+      }
       // cleanup() detaches the old call synchronously; its audio teardown can
       // finish in the background. Starting at once (not after it) means two
       // quick starts can never leave two live clients.
@@ -374,7 +380,7 @@ export function useVoiceSession(onChatBound: (chatId: string) => void) {
     status: shownStatus(state),
     micLevel: micLevelRef as { readonly current: number },
     active: state.status !== 'idle' && state.status !== 'error',
-    supported: voiceSupported(),
+    supported: voiceSupported() && !shownComputer(),
     /** How voice mode can start without a click; the owner of the session sets it. */
     handsFree: null as HandsFreeState | null,
     start,

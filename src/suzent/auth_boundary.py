@@ -210,9 +210,24 @@ QUERY_TOKEN_PATHS = {
 }
 
 
+def _own_computer_stream(path: str) -> bool:
+    """The same event streams, shown from another computer through this one."""
+    parts = path.split("/", 3)
+    return (
+        len(parts) == 4
+        and parts[1] == "computers"
+        and bool(parts[2])
+        and "/" + parts[3] in QUERY_TOKEN_PATHS - {"/ws/voice"}
+    )
+
+
 def extract_query_token(path: str, query_string: bytes | str) -> str:
     """Pull a token from the query string, for the few paths that allow it."""
-    if path not in QUERY_TOKEN_PATHS and not is_plugin_websocket(path):
+    if (
+        path not in QUERY_TOKEN_PATHS
+        and not is_plugin_websocket(path)
+        and not _own_computer_stream(path)
+    ):
         return ""
     from urllib.parse import parse_qs
 

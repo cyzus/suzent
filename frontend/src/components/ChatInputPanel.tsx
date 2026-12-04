@@ -44,6 +44,7 @@ import {
   setAcpSessionConfigOption,
   setChatPermissionMode,
   setDefaultPermissionMode,
+  shownComputer,
   toggleStarredModel,
 } from '../lib/api';
 import {
@@ -243,7 +244,7 @@ export const ChatInputPanel: React.FC<ChatInputPanelProps> = ({
   const wakeListening = handsFree?.wake === 'listening';
   const wakeProblem = handsFree?.wake === 'error' ? handsFree.wakeProblem : null;
   const micTitle = !voice.supported
-    ? t('voice.errors.micUnavailable')
+    ? t(shownComputer() ? 'voice.errors.otherComputer' : 'voice.errors.micUnavailable')
     : [
         t('voice.micButton'),
         wakeListening &&

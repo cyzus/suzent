@@ -11,6 +11,7 @@ import mimetypes
 import time
 import uuid
 from pathlib import Path
+from urllib.parse import quote, urlencode
 
 from pydantic import ValidationError
 from starlette.requests import Request
@@ -1292,4 +1293,83 @@ async def browser_node_page(request):
         # The page derives its gateway from the URL that served it, so a stale
         # cached copy on a wall display would still work; keep it short anyway.
         headers={"Cache-Control": "no-cache"},
+    )
+
+
+# Hop-by-hop headers and the ones the local hop sets itself.
+_REMOTE_DROP_HEADERS = {
+    "host",
+    "connection",
+    "keep-alive",
+    "transfer-encoding",
+    "content-length",
+    "authorization",
+    "cookie",
+    "origin",
+    "referer",
+    "x-suzent-identity",
+}
+
+
+async def proxy_own_computer(request: Request):
+    """/computers/{peer_id}/{path} — use another of the user's computers.
+
+    The app switches to that computer by sending every request here; this
+    computer forwards it with the access the roster gave it, directly or
+    through the relay, and streams the answer back.
+    """
+    import httpx
+
+    from suzent.identity.peer_access import holder_key
+
+    store = _get_peer_store(request)
+    peer_id = request.path_params.get("peer_id", "")
+    peer = store.get(peer_id) if store else None
+    if not peer or holder_key(peer.get("node_identity", "")) is None:
+        return JSONResponse({"error": "Not one of your computers"}, status_code=404)
+
+    # The captured path is decoded; encode it again so "#", "?" and "%" in a
+    # file name stay part of the path.
+    path = "/" + quote(request.path_params.get("path", ""), safe="/~")
+    url = f"{peer_base(peer)}{path}"
+    query = [(k, v) for k, v in request.query_params.multi_items() if k != "token"]
+    if query:
+        url = f"{url}?{urlencode(query)}"
+    headers = {
+        name: value
+        for name, value in request.headers.items()
+        if name.lower() not in _REMOTE_DROP_HEADERS
+    }
+    headers["Authorization"] = f"Bearer {peer['token']}"
+    body = await request.body()
+
+    client = peer_client(peer, timeout=httpx.Timeout(30.0, read=None))
+    try:
+        upstream = await client.send(
+            client.build_request(request.method, url, headers=headers, content=body),
+            stream=True,
+        )
+    except httpx.HTTPError as exc:
+        await client.aclose()
+        logger.warning("Could not reach {}: {}", peer.get("name"), exc)
+        return JSONResponse(
+            {"error": f"Couldn't reach {peer.get('name')}"}, status_code=502
+        )
+
+    async def stream():
+        try:
+            async for chunk in upstream.aiter_bytes():
+                yield chunk
+        finally:
+            await upstream.aclose()
+            await client.aclose()
+
+    response_headers = {
+        name: value
+        for name, value in upstream.headers.items()
+        if name.lower() not in _REMOTE_DROP_HEADERS
+        and name.lower() != "content-encoding"
+    }
+    return StreamingResponse(
+        stream(), status_code=upstream.status_code, headers=response_headers
     )

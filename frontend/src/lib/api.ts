@@ -18,7 +18,8 @@ import socialExampleConfig from '../../../config/social.example.json';
 // Get backend port injected by Tauri (available in both dev and prod modes)
 // IMPORTANT: This is a function, not a constant, because the port may not be
 // set in sessionStorage when the module first loads.
-export function getApiBase(): string {
+/** This computer's own backend, whichever computer the app is showing. */
+export function getLocalApiBase(): string {
   // The backend port is injected by the main process into sessionStorage
   if (isDesktop()) {
     const injectedPort = (window as any).__SUZENT_BACKEND_PORT__;
@@ -58,13 +59,78 @@ export function getApiBase(): string {
   return import.meta.env.VITE_SUZENT_BACKEND || 'http://127.0.0.1:8000';
 }
 
+const COMPUTER_KEY = 'suzent-computer';
+
+/** The other computer of the user's the app is showing, or null for this one. */
+export function shownComputer(): string | null {
+  try {
+    return sessionStorage.getItem(COMPUTER_KEY);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Show another of the user's computers, or this one again with null.
+ *
+ * Every request then goes through this computer's backend, which forwards it
+ * with the access the roster gave it. The app reloads so nothing from the
+ * previous computer lingers. It lasts for the session, so a restart always
+ * comes back to this computer.
+ */
+export function showComputer(peerId: string | null): void {
+  try {
+    if (peerId) sessionStorage.setItem(COMPUTER_KEY, peerId);
+    else sessionStorage.removeItem(COMPUTER_KEY);
+  } catch {
+    return;
+  }
+  window.location.reload();
+}
+
+/**
+ * Whether the app can work against another computer: it answers through this
+ * one and speaks the same API. Checked before switching and again at startup,
+ * so a computer that went away never keeps the app from opening.
+ */
+export async function computerUsable(peerId: string): Promise<boolean> {
+  try {
+    const backend = await fetchSystemVersion({
+      attempts: 1,
+      base: `${getLocalApiBase()}/computers/${encodeURIComponent(peerId)}`,
+    });
+    return getBackendCompatibilityIssue(backend) === null;
+  } catch {
+    return false;
+  }
+}
+
+/** At startup, fall back to this computer when the shown one is not usable. */
+export async function confirmShownComputer(): Promise<void> {
+  const peerId = shownComputer();
+  if (!peerId || (await computerUsable(peerId))) return;
+  try {
+    sessionStorage.removeItem(COMPUTER_KEY);
+  } catch {
+    return;
+  }
+}
+
+/** The backend the app talks to: this computer's, or another one's through it. */
+export function getApiBase(): string {
+  const local = getLocalApiBase();
+  if (isDesktop() && !local) return '';
+  const computer = shownComputer();
+  return computer ? `${local}/computers/${encodeURIComponent(computer)}` : local;
+}
+
 /**
  * A `ws:`/`wss:` URL for a backend socket path. Built from the origin, not the
  * page address: the console routes with `#/...`, and a WebSocket URL that keeps
  * the fragment makes the constructor throw.
  */
 export function getWebSocketUrl(path: string): URL {
-  const url = new URL(getApiBase() || window.location.origin);
+  const url = new URL(getLocalApiBase() || window.location.origin);
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
   url.pathname = path;
   url.search = '';
@@ -137,6 +203,8 @@ interface FetchSystemVersionOptions {
   attempts?: number;
   timeoutMs?: number;
   retryDelayMs?: number;
+  /** Ask this backend instead of the one the app talks to. */
+  base?: string;
 }
 
 function isAbortError(error: unknown): boolean {
@@ -155,7 +223,7 @@ export async function fetchSystemVersion(
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), timeoutMs);
     try {
-      response = await fetch(`${getApiBase()}/system/version`, {
+      response = await fetch(`${options.base ?? getApiBase()}/system/version`, {
         signal: controller.signal,
       });
       break;
