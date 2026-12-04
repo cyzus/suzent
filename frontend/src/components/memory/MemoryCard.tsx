@@ -11,7 +11,7 @@
  */
 
 import React, { useState } from 'react';
-import { ArrowUpRightIcon, DocumentTextIcon } from '@heroicons/react/24/outline';
+import { DocumentTextIcon } from '@heroicons/react/24/outline';
 import type { ArchivalMemory } from '../../types/memory';
 import { BrutalDeleteButton } from '../BrutalDeleteButton';
 import { BrutalDeleteOverlay } from '../BrutalDeleteOverlay';
@@ -30,7 +30,31 @@ interface MemoryCardProps {
   activeTopics?: string[];
   /** Opens a vault page (a path, or a wikilink target as written) in the vault browser. */
   onOpenNote?: (target: string) => void;
+  /** A note drawn as a row of a `NoteList` rather than as a card of its own. */
+  asRow?: boolean;
 }
+
+/** Whether a memory is an excerpt of a vault page rather than a memory of its own. */
+export function isNoteMemory(memory: ArchivalMemory): boolean {
+  return memory.metadata?.source_type === 'notebook' && !!memory.metadata?.source_file;
+}
+
+/** Notes of one stretch of the list, as rows of one box instead of a card each. */
+export const NoteList: React.FC<{ count: number; children: React.ReactNode }> = ({
+  count,
+  children,
+}) => {
+  const { t } = useI18n();
+  return (
+    <section className="border-2 border-brutal-black bg-white dark:bg-zinc-800">
+      <h5 className="flex items-center gap-1.5 border-b border-neutral-200 px-3 py-1.5 text-[11px] font-bold text-neutral-500 dark:border-zinc-700 dark:text-neutral-400">
+        <DocumentTextIcon className="h-3.5 w-3.5 stroke-2" aria-hidden="true" />
+        {t('memoryCard.notesHeading', { count })}
+      </h5>
+      <div className="divide-y divide-neutral-200 dark:divide-zinc-700">{children}</div>
+    </section>
+  );
+};
 
 /**
  * Per-category card treatment. Only the accent varies — shape and spacing stay
@@ -160,6 +184,7 @@ export const MemoryCard: React.FC<MemoryCardProps> = ({
   onTopicClick,
   activeTopics = [],
   onOpenNote,
+  asRow = false,
 }) => {
   const { t } = useI18n();
   const [isDeleting, setIsDeleting] = useState(false);
@@ -245,7 +270,7 @@ export const MemoryCard: React.FC<MemoryCardProps> = ({
     : (category && CATEGORY_ACCENTS[category]) || DEFAULT_ACCENT;
   const isLogged = memory.metadata?.source_type === 'archive_log';
   const sourceFile = memory.metadata?.source_file as string | undefined;
-  const isNote = memory.metadata?.source_type === 'notebook' && !!sourceFile;
+  const isNote = isNoteMemory(memory);
   const pageName = isNote && sourceFile ? noteTitle(sourceFile) : '';
   const folder = isNote && sourceFile ? sourceFile.split('/').slice(0, -1).join('/') : '';
   const body = isNote ? withoutTitle(memory.content, pageName) : memory.content;
@@ -336,18 +361,21 @@ export const MemoryCard: React.FC<MemoryCardProps> = ({
   }
 
   // A note chunk is an excerpt of a page the user can open, not a memory to read
-  // in full: a quiet reference card that names the page and opens it.
-  if (isNote) {
+  // in full: a quiet reference that names the page and opens it.
+  if (isNote && !compact) {
     return (
-      <article className="group relative border-2 border-brutal-black bg-neutral-50 transition-colors hover:bg-white dark:bg-zinc-900 dark:hover:bg-zinc-800">
+      <article
+        className={`group relative transition-colors hover:bg-neutral-50 dark:hover:bg-zinc-700/50 ${
+          asRow ? '' : 'border-2 border-brutal-black bg-white dark:bg-zinc-800'
+        }`}
+      >
         {showConfirm && (
           <BrutalDeleteOverlay
             onConfirm={handleDelete}
             onCancel={() => setShowConfirm(false)}
             isDeleting={isDeleting}
-            title={t('memoryCard.delete.confirmTitle')}
-            confirmText={t('memoryCard.delete.confirmDelete')}
-            cancelText={t('memoryCard.delete.cancel')}
+            title={t('memoryCard.delete.confirmTitleCompact')}
+            confirmText={t('memoryCard.delete.confirmYes')}
             layout="vertical"
           />
         )}
@@ -358,24 +386,21 @@ export const MemoryCard: React.FC<MemoryCardProps> = ({
           title={sourceFile ? t('memoryCard.openNote', { path: sourceFile }) : undefined}
           className="block w-full px-3 py-2.5 pr-10 text-left disabled:cursor-default"
         >
-          <span className="flex min-w-0 items-center gap-1.5 text-[13px]">
-            <DocumentTextIcon className="h-4 w-4 shrink-0 stroke-2" aria-hidden="true" />
-            <span className="truncate font-bold text-brutal-black dark:text-white">{pageName}</span>
-            {folder && (
-              <span className="truncate font-mono text-[11px] text-neutral-500">{folder}</span>
-            )}
-            {onOpenNote && (
-              <ArrowUpRightIcon
-                className="h-3.5 w-3.5 shrink-0 stroke-2 text-neutral-400 opacity-0 transition-opacity group-hover:opacity-100"
-                aria-hidden="true"
-              />
-            )}
-            <span className="ml-auto shrink-0 pl-2 text-[11px] text-neutral-500">
-              {formatDate(memory.created_at)}
+          <span className="flex min-w-0 items-baseline gap-2">
+            <span className="truncate text-[13px] font-bold text-brutal-black group-hover:underline dark:text-white">
+              {pageName}
             </span>
+            {folder && (
+              <span className="truncate font-mono text-[10px] text-neutral-400">{folder}</span>
+            )}
+            {!asRow && (
+              <span className="ml-auto shrink-0 pl-2 text-[11px] text-neutral-500">
+                {formatDate(memory.created_at)}
+              </span>
+            )}
           </span>
           {content && (
-            <span className="mt-1 line-clamp-2 block text-[13px] leading-5 text-neutral-700 dark:text-neutral-300">
+            <span className="mt-0.5 line-clamp-2 block text-[13px] leading-5 text-neutral-600 dark:text-neutral-400">
               {highlightText(content, searchQuery)}
             </span>
           )}
@@ -390,7 +415,7 @@ export const MemoryCard: React.FC<MemoryCardProps> = ({
   }
 
   return (
-    <article className="border-3 border-brutal-black bg-white dark:bg-zinc-800 transition-all relative group">
+    <article className="border-2 border-brutal-black bg-white dark:bg-zinc-800 transition-all relative group">
       {/* Delete confirmation overlay */}
       {showConfirm && (
         <BrutalDeleteOverlay
@@ -411,7 +436,7 @@ export const MemoryCard: React.FC<MemoryCardProps> = ({
           title={t('memoryCard.importance.tooltip', { value: memory.importance.toFixed(2) })}
         />
 
-        <div className="min-w-0 flex-1 p-4">
+        <div className="min-w-0 flex-1 px-4 py-3">
           {/* Content leads. Collapsed cards clamp by height rather than by line
               count: markdown emits headings, lists and code blocks of differing
               heights, so `line-clamp` would cut a long card and a short one to
