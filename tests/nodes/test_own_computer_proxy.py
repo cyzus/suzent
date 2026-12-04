@@ -114,3 +114,20 @@ def test_unreachable_computer_is_502(tmp_path, monkeypatch):
 
     assert response.status_code == 502
     assert "Desk" in response.json()["error"]
+
+
+def test_keeps_escapes_in_the_forwarded_path(tmp_path, monkeypatch):
+    store = PeerGrantStore(path=tmp_path / "peers.json")
+    peer_id = store.add(
+        "Desk", "http://desk.example", "desk-token", node_identity="identity:abc"
+    )
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.url.raw_path.decode())
+        return httpx.Response(200)
+
+    _mock_peer(monkeypatch, handler)
+    _app(store).get(f"/computers/{peer_id}/sandbox/serve/report%23final%20v2.html")
+
+    assert seen == ["/sandbox/serve/report%23final%20v2.html"]

@@ -312,6 +312,15 @@ def test_query_token_only_for_stream_paths():
     assert extract_query_token("/config", b"token=abc") == ""
     assert extract_query_token("/chat", b"token=abc") == ""
     assert extract_query_token("/events/stream", b"") == ""
+    # The same streams shown from another computer through this one.
+    assert extract_query_token("/computers/desk/events/stream", b"token=abc") == "abc"
+    assert (
+        extract_query_token("/computers/desk/background-tasks/stream", b"token=abc")
+        == "abc"
+    )
+    assert extract_query_token("/computers/desk/config", b"token=abc") == ""
+    assert extract_query_token("/computers/desk/ws/voice", b"token=abc") == ""
+    assert extract_query_token("/computers//events/stream", b"token=abc") == ""
 
 
 def test_host_header_allowed():

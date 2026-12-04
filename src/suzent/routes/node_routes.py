@@ -11,7 +11,7 @@ import mimetypes
 import time
 import uuid
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 from pydantic import ValidationError
 from starlette.requests import Request
@@ -1328,7 +1328,9 @@ async def proxy_own_computer(request: Request):
     if not peer or holder_key(peer.get("node_identity", "")) is None:
         return JSONResponse({"error": "Not one of your computers"}, status_code=404)
 
-    path = "/" + request.path_params.get("path", "")
+    # The captured path is decoded; encode it again so "#", "?" and "%" in a
+    # file name stay part of the path.
+    path = "/" + quote(request.path_params.get("path", ""), safe="/~")
     url = f"{peer_base(peer)}{path}"
     query = [(k, v) for k, v in request.query_params.multi_items() if k != "token"]
     if query:

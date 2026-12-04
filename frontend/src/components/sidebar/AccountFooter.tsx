@@ -9,6 +9,7 @@ import {
 import { useBackendHealth } from '../../hooks/useBackendHealth';
 import { useI18n } from '../../i18n';
 import {
+  computerUsable,
   getLocalApiBase,
   shownComputer,
   showComputer,
@@ -124,12 +125,7 @@ export function AccountFooter({
     setError(null);
     if (computer.id) {
       setSwitching(computer.id);
-      try {
-        const res = await fetch(
-          `${getLocalApiBase()}/computers/${encodeURIComponent(computer.id)}/health`
-        );
-        if (!res.ok) throw new Error(String(res.status));
-      } catch {
+      if (!(await computerUsable(computer.id))) {
         setSwitching(null);
         setError(t('account.unreachable', { name: computer.name }));
         return;

@@ -21,6 +21,7 @@ export const en = {
     errors: {
       micDenied: 'Microphone permission was denied.',
       micUnavailable: 'Realtime voice is not supported in this browser.',
+      otherComputer: 'Voice works on this computer only. Switch back to use it.',
       no_model: 'No realtime voice model is available.',
       no_api_key: 'Add an API key for a realtime voice provider.',
       unsupported_provider: 'This provider does not support realtime voice.',
@@ -2894,7 +2895,7 @@ export const en = {
     offline: 'Offline',
     viaRelay: 'Through the relay',
     connecting: 'Connecting...',
-    unreachable: "Couldn't reach {name}. Check that it's on and try again.",
+    unreachable: "Couldn't use {name}. Check that it's on and runs the same Suzent version.",
     needsFull:
       'To use your other computers from here, give this computer Full control in Settings, Devices.',
   },

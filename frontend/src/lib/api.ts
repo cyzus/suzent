@@ -88,6 +88,34 @@ export function showComputer(peerId: string | null): void {
   window.location.reload();
 }
 
+/**
+ * Whether the app can work against another computer: it answers through this
+ * one and speaks the same API. Checked before switching and again at startup,
+ * so a computer that went away never keeps the app from opening.
+ */
+export async function computerUsable(peerId: string): Promise<boolean> {
+  try {
+    const backend = await fetchSystemVersion({
+      attempts: 1,
+      base: `${getLocalApiBase()}/computers/${encodeURIComponent(peerId)}`,
+    });
+    return getBackendCompatibilityIssue(backend) === null;
+  } catch {
+    return false;
+  }
+}
+
+/** At startup, fall back to this computer when the shown one is not usable. */
+export async function confirmShownComputer(): Promise<void> {
+  const peerId = shownComputer();
+  if (!peerId || (await computerUsable(peerId))) return;
+  try {
+    sessionStorage.removeItem(COMPUTER_KEY);
+  } catch {
+    return;
+  }
+}
+
 /** The backend the app talks to: this computer's, or another one's through it. */
 export function getApiBase(): string {
   const local = getLocalApiBase();
@@ -175,6 +203,8 @@ interface FetchSystemVersionOptions {
   attempts?: number;
   timeoutMs?: number;
   retryDelayMs?: number;
+  /** Ask this backend instead of the one the app talks to. */
+  base?: string;
 }
 
 function isAbortError(error: unknown): boolean {
@@ -193,7 +223,7 @@ export async function fetchSystemVersion(
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), timeoutMs);
     try {
-      response = await fetch(`${getApiBase()}/system/version`, {
+      response = await fetch(`${options.base ?? getApiBase()}/system/version`, {
         signal: controller.signal,
       });
       break;
