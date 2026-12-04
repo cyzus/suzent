@@ -1,0 +1,1 @@
+{"products": {"desktop": "patch"}, "summary": "Moving from a Git install to the desktop app on Windows no longer shows a false warning about the Start menu shortcut, which already points at the new app."}
