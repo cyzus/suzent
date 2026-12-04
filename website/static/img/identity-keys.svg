@@ -1,0 +1,113 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 400" width="880" height="400" role="img" aria-label="Your identity. A 24-word recovery phrase, kept only on paper, derives your user key. The user key vouches for your first device, and each device can vouch for the next. A signed device list names every device, its access level, whether it may add devices, and the devices that were removed.">
+  <defs>
+    <marker id="ik-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5" fill="none" stroke="#1a1a1a" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="ik-arrow-g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5" fill="none" stroke="#8f8f8f" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+  <style>
+    .ui { font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif; }
+    .mono { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .card-em { fill: #ffffff; stroke: #1a1a1a; stroke-width: 1.25; }
+    .card { fill: #ffffff; stroke: #dcdcdc; stroke-width: 1; }
+    .label { fill: #8a8a8a; letter-spacing: 0.08em; }
+  </style>
+
+  <rect x="0" y="0" width="880" height="400" rx="14" fill="#fafafa"/>
+
+  <!-- recovery phrase -->
+  <g transform="translate(30, 40)">
+    <rect x="0" y="0" width="144" height="116" rx="10" fill="#f1f1f1" stroke="#dcdcdc" stroke-dasharray="4 3"/>
+    <text x="14" y="24" class="mono label" font-size="9" font-weight="600">ON PAPER ONLY</text>
+    <text x="14" y="46" class="ui" font-size="13.5" font-weight="600" fill="#1a1a1a">Recovery phrase</text>
+    <rect x="14" y="58" width="34" height="10" rx="3" fill="#d6d6d6"/>
+    <rect x="52" y="58" width="26" height="10" rx="3" fill="#d6d6d6"/>
+    <rect x="82" y="58" width="40" height="10" rx="3" fill="#d6d6d6"/>
+    <rect x="14" y="72" width="28" height="10" rx="3" fill="#d6d6d6"/>
+    <rect x="46" y="72" width="38" height="10" rx="3" fill="#d6d6d6"/>
+    <rect x="88" y="72" width="30" height="10" rx="3" fill="#d6d6d6"/>
+    <text x="14" y="102" class="ui" font-size="10.5" fill="#6b6b6b">24 words, shown once</text>
+  </g>
+
+  <line x1="176" y1="98" x2="200" y2="98" stroke="#1a1a1a" stroke-width="1.5" marker-end="url(#ik-arrow)"/>
+
+  <!-- user key -->
+  <g transform="translate(206, 52)">
+    <rect x="0" y="0" width="140" height="92" rx="10" class="card-em"/>
+    <circle cx="24" cy="28" r="10" fill="none" stroke="#1a1a1a" stroke-width="1.4"/>
+    <ellipse cx="24" cy="28" rx="17" ry="5" fill="none" stroke="#1a1a1a" stroke-width="1.1" transform="rotate(-18 24 28)"/>
+    <text x="44" y="32" class="ui" font-size="13.5" font-weight="600" fill="#1a1a1a">User key</text>
+    <text x="14" y="62" class="ui" font-size="10.5" fill="#6b6b6b">derived from the phrase,</text>
+    <text x="14" y="77" class="ui" font-size="10.5" fill="#6b6b6b">never stored</text>
+  </g>
+
+  <!-- chain arrows -->
+  <line x1="348" y1="98" x2="380" y2="98" stroke="#1a1a1a" stroke-width="1.5" marker-end="url(#ik-arrow)"/>
+  <text x="367" y="88" class="mono" font-size="7.5" fill="#6b6b6b" text-anchor="middle">vouches</text>
+  <line x1="530" y1="98" x2="562" y2="98" stroke="#1a1a1a" stroke-width="1.5" marker-end="url(#ik-arrow)"/>
+  <text x="548" y="88" class="mono" font-size="7.5" fill="#6b6b6b" text-anchor="middle">vouches</text>
+  <line x1="712" y1="98" x2="726" y2="98" stroke="#1a1a1a" stroke-width="1.5" marker-end="url(#ik-arrow)"/>
+
+  <!-- devices -->
+  <g transform="translate(386, 52)">
+    <rect x="0" y="0" width="142" height="92" rx="10" class="card-em"/>
+    <text x="14" y="28" class="ui" font-size="13.5" font-weight="600" fill="#1a1a1a">Desktop</text>
+    <text x="14" y="48" class="ui" font-size="10.5" fill="#6b6b6b">own device key,</text>
+    <text x="14" y="63" class="ui" font-size="10.5" fill="#6b6b6b">in the OS keychain</text>
+    <rect x="14" y="70" width="40" height="14" rx="7" fill="#1a1a1a"/>
+    <text x="34" y="80" class="mono" font-size="8" fill="#ffffff" text-anchor="middle">FULL</text>
+  </g>
+  <g transform="translate(568, 52)">
+    <rect x="0" y="0" width="142" height="92" rx="10" class="card-em"/>
+    <text x="14" y="28" class="ui" font-size="13.5" font-weight="600" fill="#1a1a1a">Laptop</text>
+    <text x="14" y="48" class="ui" font-size="10.5" fill="#6b6b6b">own device key,</text>
+    <text x="14" y="63" class="ui" font-size="10.5" fill="#6b6b6b">in the OS keychain</text>
+    <rect x="14" y="70" width="40" height="14" rx="7" fill="#1a1a1a"/>
+    <text x="34" y="80" class="mono" font-size="8" fill="#ffffff" text-anchor="middle">FULL</text>
+  </g>
+  <g transform="translate(732, 52)">
+    <rect x="0" y="0" width="118" height="92" rx="10" class="card"/>
+    <text x="14" y="28" class="ui" font-size="13.5" font-weight="600" fill="#1a1a1a">Phone</text>
+    <text x="14" y="48" class="ui" font-size="10.5" fill="#6b6b6b">key in secure</text>
+    <text x="14" y="63" class="ui" font-size="10.5" fill="#6b6b6b">storage</text>
+    <rect x="14" y="70" width="40" height="14" rx="7" fill="none" stroke="#1a1a1a"/>
+    <text x="34" y="80" class="mono" font-size="8" fill="#1a1a1a" text-anchor="middle">CHAT</text>
+  </g>
+
+  <!-- signed device list -->
+  <line x1="457" y1="146" x2="457" y2="196" stroke="#8f8f8f" stroke-width="1.25" stroke-dasharray="4 3" marker-end="url(#ik-arrow-g)"/>
+  <text x="466" y="176" class="mono" font-size="8.5" fill="#6b6b6b">signs changes</text>
+
+  <g transform="translate(30, 202)">
+    <rect x="0" y="0" width="820" height="170" rx="12" class="card-em"/>
+    <text x="20" y="28" class="mono label" font-size="9.5" font-weight="600">SIGNED DEVICE LIST · VERSION 7</text>
+    <rect x="642" y="14" width="160" height="22" rx="11" fill="#1a1a1a"/>
+    <text x="722" y="29" class="mono" font-size="9" fill="#ffffff" text-anchor="middle">SIGNED BY DESKTOP</text>
+
+    <text x="20" y="58" class="mono" font-size="9" fill="#8a8a8a">DEVICE</text>
+    <text x="250" y="58" class="mono" font-size="9" fill="#8a8a8a">ACCESS</text>
+    <text x="470" y="58" class="mono" font-size="9" fill="#8a8a8a">MAY ADD DEVICES</text>
+    <line x1="20" y1="66" x2="800" y2="66" stroke="#ececec"/>
+
+    <text x="20" y="86" class="ui" font-size="12" fill="#1a1a1a">Desktop</text>
+    <text x="250" y="86" class="ui" font-size="12" fill="#1a1a1a">Full control</text>
+    <text x="470" y="86" class="ui" font-size="12" fill="#1a1a1a">yes</text>
+
+    <text x="20" y="108" class="ui" font-size="12" fill="#1a1a1a">Laptop</text>
+    <text x="250" y="108" class="ui" font-size="12" fill="#1a1a1a">Full control</text>
+    <text x="470" y="108" class="ui" font-size="12" fill="#1a1a1a">yes</text>
+
+    <text x="20" y="130" class="ui" font-size="12" fill="#1a1a1a">Phone</text>
+    <text x="250" y="130" class="ui" font-size="12" fill="#1a1a1a">Chat</text>
+    <text x="470" y="130" class="ui" font-size="12" fill="#1a1a1a">no</text>
+
+    <text x="20" y="152" class="ui" font-size="12" fill="#a0a0a0">Old laptop</text>
+    <line x1="20" y1="148" x2="82" y2="148" stroke="#a0a0a0"/>
+    <text x="250" y="152" class="ui" font-size="12" fill="#a0a0a0">removed, for good</text>
+
+    <text x="800" y="130" class="ui" font-size="10.5" fill="#6b6b6b" text-anchor="end">Every device checks the signatures</text>
+    <text x="800" y="148" class="ui" font-size="10.5" fill="#6b6b6b" text-anchor="end">before it accepts a new version.</text>
+  </g>
+</svg>
