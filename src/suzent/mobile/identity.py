@@ -116,9 +116,30 @@ def link_phone(
     except RosterError as exc:
         logger.warning("Could not add the phone to the identity: {}", exc)
         return None
-    phones.bind_key(grant.device_id, signed.body.device(device_key).device_key)
+    phones.bind_key(
+        grant.device_id,
+        signed.body.device(device_key).device_key,
+        provisional=grant.provisional_until is not None,
+    )
     logger.info("Added phone {} to the identity", keys.fingerprint(device_key))
     return signed
+
+
+def retire_phone_keys(identity: IdentityStore | None, device_keys: list[str]) -> None:
+    """Drop the roster entries of phone keys a re-paired phone left behind."""
+    signed = identity.roster() if identity else None
+    if identity is None or signed is None:
+        return
+    for device_key in device_keys:
+        member = signed.body.device(device_key)
+        if member is None or member.platform is None:
+            continue
+        try:
+            signed = identity.revoke(device_key)
+        except RosterError as exc:
+            logger.warning("Could not drop a replaced phone key: {}", exc)
+            return
+        logger.info("Dropped replaced phone key {}", keys.fingerprint(device_key))
 
 
 def follow_roster(identity: IdentityStore, phones: PairingStore) -> None:

@@ -204,6 +204,20 @@ function ApprovePhone({
   );
 }
 
+const SETTLED_KEY = 'suzent-mobile-replace-settled';
+const SETTLED_LIMIT = 50;
+/** A phone paired this recently may have replaced another one the computer could not recognize. */
+const REPLACE_WINDOW_SECONDS = 60 * 60;
+
+function readSettled(): string[] {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(SETTLED_KEY) ?? '[]');
+    return Array.isArray(value) ? value.filter((item) => typeof item === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
 export function MobileAccessCard({
   config,
 }: {
@@ -243,6 +257,16 @@ export function MobileAccessCard({
     permissions: MobilePermissions;
   } | null>(null);
   const [renaming, setRenaming] = useState<{ deviceId: string; name: string } | null>(null);
+  const [settled, setSettled] = useState<string[]>(readSettled);
+  const settle = (deviceId: string) => {
+    const next = [...settled, deviceId].slice(-SETTLED_LIMIT);
+    setSettled(next);
+    try {
+      localStorage.setItem(SETTLED_KEY, JSON.stringify(next));
+    } catch {
+      // The question comes back after a reload; nothing is lost.
+    }
+  };
   useEffect(() => {
     if (config?.lan_host)
       setOrigin((current) => current || `http://${config.lan_host}:${config.port}`);
@@ -691,6 +715,43 @@ export function MobileAccessCard({
                 )}
                 {device.device_key && <Badge tone="blue">{t('mobileAccess.inIdentity')}</Badge>}
               </div>
+              {now / 1000 - device.approved_at < REPLACE_WINDOW_SECONDS &&
+                !settled.includes(device.device_id) &&
+                devices.some((other) => other.approved_at < device.approved_at) && (
+                  <div className="space-y-2 border-t-2 border-brutal-black bg-brutal-yellow/20 p-3 dark:border-white/15">
+                    <p className="text-xs font-bold">{t('mobileAccess.replaceAsk')}</p>
+                    <div className="flex flex-wrap gap-2">
+                      {devices
+                        .filter((other) => other.approved_at < device.approved_at)
+                        .map((other) => (
+                          <BrutalButton
+                            key={other.device_id}
+                            size="xs"
+                            surface="flat"
+                            disabled={busy}
+                            onClick={() =>
+                              void act(async () => {
+                                await mobileRequest(`devices/${other.device_id}/revoke`, {});
+                                settle(device.device_id);
+                              })
+                            }
+                          >
+                            {t('mobileAccess.replaceWith', {
+                              name: other.custom_name ?? other.display_name,
+                            })}
+                          </BrutalButton>
+                        ))}
+                      <BrutalButton
+                        size="xs"
+                        surface="flat"
+                        disabled={busy}
+                        onClick={() => settle(device.device_id)}
+                      >
+                        {t('mobileAccess.replaceNo')}
+                      </BrutalButton>
+                    </div>
+                  </div>
+                )}
               <div className="flex flex-wrap items-start gap-x-3 gap-y-2 border-t-2 border-brutal-black bg-white p-3 dark:bg-zinc-800">
                 <SettingsListAction
                   disabled={busy || editing !== null}

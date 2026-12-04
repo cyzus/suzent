@@ -1213,9 +1213,15 @@ async def surface_answer(request: Request) -> JSONResponse:
 
 
 async def confirm_pairing(request: Request) -> JSONResponse:
+    from suzent.mobile.identity import retire_phone_keys
+    from suzent.routes.mobile_routes import identity_store
+
     token = extract_token(request.scope.get("headers", []))
-    if not get_mobile_store(request).confirm(token):
+    retired = get_mobile_store(request).confirm_retiring(token)
+    if retired is None:
         raise HTTPException(401, "Mobile credential revoked or invalid")
+    if retired:
+        retire_phone_keys(identity_store(), retired)
     return reply({"ok": True})
 
 
