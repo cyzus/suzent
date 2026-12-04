@@ -228,17 +228,6 @@ export const MemoryCard: React.FC<MemoryCardProps> = ({
     return t('memoryCard.importance.lowShort');
   };
 
-  const isRecent = () => {
-    try {
-      const date = new Date(memory.created_at);
-      const now = new Date();
-      const diffDays = Math.floor((now.getTime() - date.getTime()) / (1000 * 60 * 60 * 24));
-      return diffDays < 7;
-    } catch {
-      return false;
-    }
-  };
-
   const isFrequentlyAccessed = memory.access_count >= 5;
 
   const highlightText = (text: string, query?: string) => {
@@ -291,8 +280,6 @@ export const MemoryCard: React.FC<MemoryCardProps> = ({
     ) : (
       <span className="truncate font-mono">{sourceFile}</span>
     );
-  // Importance is a constant for indexed memories; only surface it when it deviates.
-  const showImportance = memory.importance >= 0.8 || memory.importance < 0.5;
   // Roughly four lines of prose — past that the card needs a "show more".
   const shouldTruncate = content.length > 320;
 
@@ -414,9 +401,20 @@ export const MemoryCard: React.FC<MemoryCardProps> = ({
     );
   }
 
+  // The kind leads as a small stamp, the text carries the card, and everything
+  // else is one quiet line: a day header already says when, so no "new" badge.
+  const kindDot =
+    typedKind === 'user'
+      ? 'bg-brutal-yellow'
+      : typedKind === 'experience'
+        ? 'bg-brutal-blue'
+        : 'bg-neutral-400 dark:bg-zinc-500';
   return (
-    <article className="border-2 border-brutal-black bg-white dark:bg-zinc-800 transition-all relative group">
-      {/* Delete confirmation overlay */}
+    <article
+      className={`group relative border-2 border-brutal-black bg-white transition-colors dark:bg-zinc-800 ${
+        memory.importance >= 0.8 ? 'border-l-[6px]' : ''
+      }`}
+    >
       {showConfirm && (
         <BrutalDeleteOverlay
           onConfirm={handleDelete}
@@ -429,54 +427,71 @@ export const MemoryCard: React.FC<MemoryCardProps> = ({
         />
       )}
 
-      <div className="flex">
-        {/* Importance spine — a glance-level cue that costs no vertical space */}
-        <div
-          className={`w-1.5 shrink-0 ${spineClass}`}
-          title={t('memoryCard.importance.tooltip', { value: memory.importance.toFixed(2) })}
-        />
-
-        <div className="min-w-0 flex-1 px-4 py-3">
-          {/* Content leads. Collapsed cards clamp by height rather than by line
-              count: markdown emits headings, lists and code blocks of differing
-              heights, so `line-clamp` would cut a long card and a short one to
-              visibly different sizes. The clamp is deep enough to show a table's
-              header plus a few rows — cutting one after its header alone reads
-              as a rendering bug rather than as an excerpt. */}
-          <div
-            className={`relative max-w-[68ch] text-brutal-black dark:text-neutral-100 ${
-              !isExpanded && shouldTruncate ? 'max-h-56 overflow-hidden' : ''
-            }`}
-          >
-            <MemoryMarkdown content={memory.content} searchQuery={searchQuery} />
-            {!isExpanded && shouldTruncate && (
-              <div className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-white to-transparent dark:from-zinc-800" />
-            )}
-          </div>
-          {shouldTruncate && (
-            <button
-              onClick={() => setIsExpanded(!isExpanded)}
-              className="mt-2 inline-block border-b-2 border-transparent text-[11px] font-bold uppercase text-neutral-600 hover:border-brutal-black hover:text-brutal-black dark:text-neutral-400 dark:hover:border-white dark:hover:text-white"
-            >
-              {isExpanded ? t('memoryCard.showLess') : t('memoryCard.showMore')}
-            </button>
-          )}
-
-          {/* Quiet footer: only what actually varies between memories */}
-          <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-neutral-500 dark:text-neutral-400">
-            {badgeLabel && (
-              <span
-                className={`border border-brutal-black px-1 font-bold uppercase tracking-wide ${categoryAccent}`}
-              >
-                {badgeLabel}
-              </span>
-            )}
-
-            <span className="font-bold uppercase tracking-wide">
-              {formatDate(memory.created_at)}
+      <div className="px-4 pb-3 pt-3">
+        <header className="mb-1.5 flex items-center gap-2 pr-7 text-[11px]">
+          {badgeLabel && (
+            <span className="inline-flex items-center gap-1.5 font-bold uppercase tracking-wide text-brutal-black dark:text-white">
+              <span className={`h-2.5 w-2.5 border border-brutal-black ${kindDot}`} />
+              {badgeLabel}
             </span>
+          )}
+          {memory.importance >= 0.8 && (
+            <span className="font-bold text-brutal-black dark:text-white">
+              · {t('memoryCard.important')}
+            </span>
+          )}
+          {memory.importance < 0.5 && (
+            <span className="text-neutral-400">· {getImportanceLabel(memory.importance)}</span>
+          )}
+          {memory.similarity !== undefined && memory.similarity > 0 && (
+            <span className="ml-auto font-mono text-neutral-500">
+              {(memory.similarity * 100).toFixed(0)}%
+            </span>
+          )}
+        </header>
 
-            {/* A daily-log file name says nothing; the conversation behind it does. */}
+        <div
+          className={`relative text-brutal-black dark:text-neutral-100 ${
+            !isExpanded && shouldTruncate ? 'max-h-56 overflow-hidden' : ''
+          }`}
+        >
+          <MemoryMarkdown content={memory.content} searchQuery={searchQuery} />
+          {!isExpanded && shouldTruncate && (
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-white to-transparent dark:from-zinc-800" />
+          )}
+        </div>
+        {shouldTruncate && (
+          <button
+            onClick={() => setIsExpanded(!isExpanded)}
+            className="mt-1 text-[11px] font-bold text-neutral-500 hover:text-brutal-black dark:hover:text-white"
+          >
+            {isExpanded ? t('memoryCard.showLess') : t('memoryCard.showMore')}
+          </button>
+        )}
+
+        <footer className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-neutral-500 dark:text-neutral-400">
+          {topics.slice(0, 3).map((topic: string) =>
+            onTopicClick ? (
+              <button
+                key={topic}
+                onClick={() => onTopicClick(topic)}
+                className={`transition-colors hover:text-brutal-black dark:hover:text-white ${
+                  activeTopics.includes(topic) ? 'font-bold text-brutal-black dark:text-white' : ''
+                }`}
+                title={t('memoryCard.meta.filterByTopic', { topic })}
+              >
+                #{topic}
+              </button>
+            ) : (
+              <span key={topic}>#{topic}</span>
+            )
+          )}
+          {isFrequentlyAccessed && (
+            <span title={`${t('memoryCard.meta.views')} ${memory.access_count}`}>
+              {t('memoryCard.badges.hot')} · {memory.access_count}
+            </span>
+          )}
+          <span className="ml-auto flex items-center gap-3">
             {isLogged ? (
               <OriginLink memoryId={memory.id} />
             ) : (
@@ -486,67 +501,15 @@ export const MemoryCard: React.FC<MemoryCardProps> = ({
                 </span>
               )
             )}
-
-            {topics.slice(0, 3).map((topic: string) =>
-              onTopicClick ? (
-                <button
-                  key={topic}
-                  onClick={() => onTopicClick(topic)}
-                  className={`font-mono transition-colors hover:text-brutal-black dark:hover:text-white ${
-                    activeTopics.includes(topic)
-                      ? 'font-bold text-brutal-black dark:text-white'
-                      : 'text-neutral-400 dark:text-neutral-500'
-                  }`}
-                  title={t('memoryCard.meta.filterByTopic', { topic })}
-                >
-                  {topic}
-                </button>
-              ) : (
-                <span key={topic} className="font-mono text-neutral-400 dark:text-neutral-500">
-                  {topic}
-                </span>
-              )
-            )}
-
-            {memory.access_count > 0 && (
-              <span>
-                {t('memoryCard.meta.views')} {memory.access_count}
-              </span>
-            )}
-
-            {showImportance && (
-              <span className="font-bold uppercase text-brutal-black dark:text-white">
-                {getImportanceLabel(memory.importance)}
-              </span>
-            )}
-
-            {isRecent() && (
-              <span className="border border-brutal-black bg-brutal-yellow px-1 font-bold uppercase text-brutal-black">
-                {t('memoryCard.badges.new')}
-              </span>
-            )}
-
-            {isFrequentlyAccessed && (
-              <span className="bg-brutal-black px-1 font-bold uppercase text-white dark:bg-white dark:text-brutal-black">
-                {t('memoryCard.badges.hot')}
-              </span>
-            )}
-
-            {memory.similarity !== undefined && memory.similarity > 0 && (
-              <span className="font-bold text-brutal-black dark:text-white">
-                {t('memoryCard.meta.match')} {(memory.similarity * 100).toFixed(0)}%
-              </span>
-            )}
-          </div>
-        </div>
-
-        {/* Delete button - only visible on hover */}
-        <BrutalDeleteButton
-          onClick={() => setShowConfirm(true)}
-          className="absolute right-2 top-2 h-7 w-7 opacity-0 transition-opacity group-hover:opacity-100"
-          title={t('memoryCard.delete.buttonTitle')}
-        />
+          </span>
+        </footer>
       </div>
+
+      <BrutalDeleteButton
+        onClick={() => setShowConfirm(true)}
+        className="absolute right-2 top-2 h-6 w-6 border opacity-0 transition-opacity group-hover:opacity-100"
+        title={t('memoryCard.delete.buttonTitle')}
+      />
     </article>
   );
 };

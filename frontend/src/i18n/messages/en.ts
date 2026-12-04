@@ -3306,6 +3306,7 @@ export const en = {
     loadMore: 'Load more',
   },
   memoryCard: {
+    important: 'Important',
     notesHeading: 'From your vault · {count}',
     openNote: 'Open {path} in the vault',
     today: 'Today',

@@ -3151,6 +3151,7 @@ export const zhCN = {
     loadMore: '加载更多',
   },
   memoryCard: {
+    important: '重要',
     notesHeading: '记忆库笔记 · {count}',
     openNote: '在记忆库中打开 {path}',
     today: '今天',
