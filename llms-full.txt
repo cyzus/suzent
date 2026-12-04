@@ -1690,27 +1690,46 @@ keys travel only between your own computers, never through a third party. See
    **Add device** on a computer you already use and follow the steps on the new
    one. See [Devices](https://suzent.com/docs/features/nodes).
 
-That's all. When two of your computers can reach each other, on the same
-network or over Tailscale, the one that is missing an API key gets it from the
-other.
+That's all. Your computers pass API keys to each other directly when they are
+on the same network or Tailscale, and through your [relay](https://suzent.com/docs/features/relay) when they
+are not.
 
 ## How API keys travel
 
 API keys never go into the vault or any Git history, so a repository that
 leaks, or GitHub itself, never sees them. Instead:
 
-- Your computers check in with each other every few minutes when they can
-  reach each other.
-- A computer that lacks a provider's key asks the other for it. The answer is
-  encrypted for that one request and signed with the sending computer's device
-  key, so only your own computers can read it.
-- Only computers in your identity with **Full control** receive keys.
-- A computer only fills in keys it doesn't have. A key you set on it yourself
-  is never replaced, and removing a key on one computer doesn't remove it on
-  the others.
+- Your computers check in with each other every few minutes, directly when
+  they can reach each other and otherwise through your relay.
+- Each computer knows which version of every key it holds. When you add,
+  change or delete a key on one computer, the others follow. If you changed it
+  on two computers, the latest change wins.
+- Keys travel encrypted so that only the receiving computer can read them, and
+  signed by the sending computer, so only your own computers take part. Your
+  relay only passes along sealed data.
+- Only computers in your identity with **Full control** send or receive keys.
+  Phones never do.
+- Keys you already had on two computers before this feature stay as they are
+  until you change one of them.
+- When another computer changes or deletes one of your keys, you get a note in
+  the Mailbox.
 
-Until the key arrives, a computer whose synced settings name a model it can't
+**Settings → Devices → API keys shared between your computers** lists the
+keys on this computer and where each came from. Switch on **Only here** for a
+key this computer should keep to itself, such as a work account's key: it is
+neither sent nor replaced.
+
+Until a key arrives, a computer whose synced settings name a model it can't
 use starts new chats with a model it can, and says which key is missing.
+
+### Leaving or removing a computer
+
+- **Leave this identity** asks whether to also delete the keys your other
+  computers sent to this one. Keys you set on it yourself stay.
+- When you remove a computer from **Settings → Devices**, it keeps any keys it
+  already received. If it was lost or stolen, cancel those keys on each
+  provider's site and create new ones; the new keys reach your other computers
+  by themselves.
 
 ## Moving from the old GitHub sync
 
@@ -3439,10 +3458,11 @@ service. See [Webhooks through a relay](https://suzent.com/docs/features/automat
 ## Use it for your other computers
 
 When your computers share an identity but not a network, the relay carries
-what they need: adding a new computer with the four words, and keeping your
-device list the same on all of them. Set up the same relay on each computer.
-The list is locked with a key only your devices have, so the relay can't read
-it. This needs relay version 1.5 or later.
+what they need: adding a new computer with the four words, keeping your
+device list the same on all of them, and passing your API keys between them
+(see [Sync between computers](https://suzent.com/docs/features/github-sync)). Set up the same relay on each
+computer. The list and the keys are locked with keys only your devices have,
+so the relay can't read them. This needs relay version 1.5 or later.
 
 ## Reset relay addresses
 
@@ -9255,28 +9275,92 @@ identity page then shows a notice until the user dismisses it
 
 ## Passing API keys between computers
 
-After each successful roster swap, `RosterSync` calls its `after_swap` hook,
-which the server wires to `identity.key_share.fetch_missing_keys`. API keys
-never go into the memory vault or any Git history; this is the only way they
-move.
+API keys never go into the memory vault or any Git history; this is the only
+way they move. Only `full` devices in the roster send or receive them.
 
-1. The asking device generates an X25519 key and sends `POST /identity/keys`
-   with its device key, that ephemeral public key, `have` (the provider secret
-   names it already holds, from `shareable_key_names()`: every provider's
-   `env_keys` and `secret` fields) and an Ed25519 signature over
-   `"suzent-key-share-request-v1"`, the ephemeral key and `have`.
-2. The answering device checks the signature and that the asker is a `full`
-   device in its roster, makes its own X25519 key, derives a ChaCha20-Poly1305
-   key with HKDF-SHA256 (info binds both ephemeral keys), and seals the values
-   of the keys the asker lacks with both device keys as associated data. It
-   signs `"suzent-key-share-reply-v1"`, both ephemeral keys and the hash of the
-   nonce and ciphertext.
-3. The asker checks the reply came from the device it swapped with and is a
-   full member, decrypts, keeps only known provider secret names, and stores
-   those it still lacks (`store_missing`). It never overwrites a key.
+### The ledger
+
+`identity/key_ledger.py` keeps `config/identity-keys.json`, per computer: for
+every provider secret name (`shareable_key_names()`: each provider's `env_keys`
+and `secret` fields) a version `v`, the device key `by` that made it, whether
+it is a deletion, an HMAC digest of the value under a local salt (never the
+value), whether it was `received` from another computer, and `local_only`.
+
+- `refresh` notices edits made here by comparing digests, so nothing that
+  saves a key needs to report it. A changed or new value gets
+  `v = max(v + 1, now in ms)` (a hybrid clock: later edits win across
+  computers, and a slow clock still moves forward); a removed one becomes a
+  tombstone, kept 90 days. Keys found the first time get `v = 0`.
+- `wins(v, by, entry)`: higher `v` wins; on a tie, the larger `by`, except
+  that `v = 0` never replaces anything. So two computers that held different
+  keys before the ledger keep their own until the user edits one.
+- `manifest()` is `{name: [v, by, deleted, local_only]}`; `newer_than(manifest)`
+  are the records `{name: {v, by, value}}` (value `None` for a deletion, sent
+  only to a computer that still lists the key) that beat it; `apply(records)`
+  takes in those that beat the local entry and returns the changes.
+- A `local_only` key is never sent or replaced. Turning it off resets the entry
+  to version 0, so it rejoins without overriding anything.
+- `forget_received` deletes, here only, the keys that came from another
+  computer and were not changed here since.
+
+### Directly, after a roster swap
+
+`RosterSync`'s `after_swap` hook runs `exchange_keys`:
+
+1. The asker refreshes its ledger and sends `POST /identity/keys` with its
+   device key, a fresh X25519 public key, its `manifest` and an Ed25519
+   signature over `"suzent-key-share-request-v2"`, the ephemeral key and the
+   canonical JSON of the manifest.
+2. The answerer checks the signature and that both sides are `full`, makes its
+   own X25519 key, derives a ChaCha20-Poly1305 key with HKDF-SHA256 (info binds
+   both ephemeral keys), and seals `newer_than(manifest)` with both device keys
+   as associated data. It signs `"suzent-key-share-reply-v2"`, both ephemeral
+   keys and the hash of the nonce and ciphertext.
+3. The asker checks the reply came from the device it swapped with, decrypts
+   and `apply`s.
 
 The auth boundary exempts the route like the roster routes: an answer is
 useful only to the device that holds the request's ephemeral key.
+
+### Through the relay
+
+After the roster box, `RosterSync`'s `after_sync` hook runs
+`exchange_through_relay`. It uses a second box on the relay's `/roster/<id>`
+store (no relay change), at an id derived from the roster's `sync_key` with
+`"suzent-key-box-v1/id"` and sealed with a key derived with
+`"suzent-key-box-v1/seal"`. The box holds:
+
+- `devices`: per device, an X25519 public key derived from its device key
+  (`DeviceIdentity.derive_secret("suzent-key-box-v1/enc")`), its manifest and
+  a device-key signature over `"suzent-key-box-device-v1"`, the device key,
+  the X25519 key and the manifest. Entries of devices that are not `full` in
+  the reader's roster, or with a bad signature, are dropped.
+- `offers[recipient][sender]`: `newer_than(recipient's manifest)`, sealed with
+  an ephemeral X25519 key against the recipient's box key (HKDF info binds
+  both device keys and both X25519 keys, associated data both device keys),
+  plus `covers` (`[name, v, by, deleted]` of each record, in the clear) and a
+  sender signature over `"suzent-key-box-offer-v1"`, both device keys, the
+  ephemeral key, nonce, ciphertext hash and `covers`.
+
+Each round a device opens the offers addressed to it (checking signature and
+that the plaintext matches `covers`), applies them and removes them, writes its
+own entry, and leaves an offer for every device whose manifest is behind,
+keeping an existing one when its `covers` are unchanged. It writes the box only
+when something changed. Concurrent writers can drop each other's changes; the
+next round puts them back. Versions make a replayed offer harmless, and phones
+in the roster, which can open the box, find manifests and offers they cannot
+decrypt. Recipient keys are long-lived here, so unlike the direct path a later
+leak of a device key exposes the offers still in the box.
+
+### Telling the user
+
+Changes and deletions from another computer go to the Mailbox
+(`source_kind="identity"`); filling in a missing key is logged only.
+`GET /identity/keys/status` lists the keys stored here, where each came from
+and `local_only`; `POST /identity/keys/local` sets it. `POST /identity/leave`
+with `forget_keys` also runs `forget_received`. `DELETE /identity/devices/{key}`
+reports `api_keys_at_risk`, the shared keys a removed `full` device may hold,
+so the page can tell the user to replace them at the provider.
 
 ## Access between computers
 
@@ -10027,7 +10111,8 @@ already has the file, the vault's values win and the local copy fills gaps
 read from the vault ignores `LOCAL_KEYS`. Without a vault folder the files stay
 in `~/.suzent/config/`. `local.yaml`, `skills.json`, identity, devices and
 secrets always stay local. API keys move between computers through
-`identity/key_share.py` (see the identity architecture page).
+`identity/key_share.py` and `identity/key_ledger.py` (see the identity
+architecture page).
 
 When synced settings name a model whose provider has no key here,
 `/config` returns `modelFallback` and the default model in its place, and the
@@ -16161,11 +16246,6 @@ Not done yet:
   in the same commit. Folding would need the logs (or a draining inbox of them) in
   the history first, plus a migration that applies the existing tombstones.
   Deleting a memory from the Memory page uses the same tombstones.
-- **API keys over the relay.** Computers pass API keys to each other only when
-  they reach each other on the LAN or Tailscale (`identity/key_share.py`).
-  Sending them through the relay's mailbox would cover computers that are never
-  on the same network. Keys also only fill gaps: a changed or removed key does
-  not reach the other computers.
 - **The user's own Suzent as the vault remote.** An always-on computer or NAS
   running Suzent keeps a bare copy of the vault history that the other
   computers push to and pull from over the relay, authenticated by device
