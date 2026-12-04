@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 
 import { useI18n } from '../../i18n';
+import { shownComputer } from '../../lib/api';
 import {
   fetchBrowserSettings,
   browserChannelOptions,
@@ -147,7 +148,7 @@ export function BrowserTab(): React.ReactElement {
                     </p>
                   )}
                 </div>
-                {data.settings.connection_mode === 'desktop' && (
+                {data.settings.connection_mode === 'desktop' && !shownComputer() && (
                   <DesktopBrowserData
                     keep={data.settings.desktop_persistent}
                     disabled={busy || data.environment_overrides.includes('desktop_persistent')}

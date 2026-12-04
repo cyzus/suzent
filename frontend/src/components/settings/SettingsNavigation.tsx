@@ -28,6 +28,7 @@ import { BrutalIconButton } from '../BrutalButton';
 import { BrutalSelect } from '../BrutalSelect';
 import { isWeb } from '../../lib/runtime';
 import { IdentityNavItem } from './IdentityNavItem';
+import { shownComputer, shownComputerName } from '../../lib/api';
 
 export type SettingsCategory =
   | 'providers'
@@ -83,6 +84,8 @@ type CategoryDefinition = {
   desktopOnly?: boolean;
   /** The browser's answer to a desktop-only category, read over HTTP instead. */
   webOnly?: boolean;
+  /** Settings of this app, not of a backend, so hidden while another computer is shown. */
+  localOnly?: boolean;
 };
 
 type CategoryGroup = {
@@ -136,13 +139,24 @@ const ALL_CATEGORY_GROUPS: CategoryGroup[] = [
     id: 'application',
     labelKey: 'settings.groups.application',
     categories: [
-      { id: 'appearance', labelKey: 'settings.categories.appearance', icon: PaintBrushIcon },
-      { id: 'notifications', labelKey: 'settings.categories.notifications', icon: BellIcon },
+      {
+        id: 'appearance',
+        labelKey: 'settings.categories.appearance',
+        icon: PaintBrushIcon,
+        localOnly: true,
+      },
+      {
+        id: 'notifications',
+        labelKey: 'settings.categories.notifications',
+        icon: BellIcon,
+        localOnly: true,
+      },
       {
         id: 'service',
         labelKey: 'settings.categories.service',
         icon: CpuChipIcon,
         desktopOnly: true,
+        localOnly: true,
       },
       // The background service tab drives Tauri commands; a browser asks the
       // same questions of the host over /ops/*.
@@ -154,7 +168,30 @@ const ALL_CATEGORY_GROUPS: CategoryGroup[] = [
   },
 ];
 
+/** Which computer these settings belong to, while another one is shown. */
+function ShownComputerNote(): React.ReactElement | null {
+  const { t } = useI18n();
+  if (!shownComputer()) return null;
+  return (
+    <div
+      role="status"
+      className="flex items-center gap-2 border-2 border-brutal-black bg-brutal-yellow px-2 py-1.5 text-brutal-black"
+    >
+      <ComputerDesktopIcon className="h-4 w-4 shrink-0 stroke-2" aria-hidden="true" />
+      <span className="min-w-0">
+        <span className="block text-[10px] font-bold uppercase tracking-[0.12em] opacity-70">
+          {t('account.settingsOf')}
+        </span>
+        <span className="block truncate text-xs font-bold">
+          {shownComputerName() ?? t('account.otherComputer')}
+        </span>
+      </span>
+    </div>
+  );
+}
+
 function isAvailable(category: CategoryDefinition, web: boolean): boolean {
+  if (category.localOnly && shownComputer()) return false;
   return web ? !category.desktopOnly : !category.webOnly;
 }
 
@@ -238,11 +275,13 @@ export function SettingsNavigation({
         <div className="space-y-3">
           {groups.map((group) =>
             group.id === 'account' ? (
-              <IdentityNavItem
-                key={group.id}
-                active={activeCategory === 'identity'}
-                onSelect={() => onCategoryChange('identity')}
-              />
+              <div key={group.id} className="space-y-2">
+                <IdentityNavItem
+                  active={activeCategory === 'identity'}
+                  onSelect={() => onCategoryChange('identity')}
+                />
+                <ShownComputerNote />
+              </div>
             ) : (
               <section key={group.id} aria-labelledby={`settings-group-${group.id}`}>
                 <h2

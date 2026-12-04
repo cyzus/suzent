@@ -3,7 +3,6 @@ import React, { useState } from 'react';
 import { useI18n } from '../../i18n';
 import { desktopShell, invoke } from '../../lib/desktop';
 import { BrutalButton } from '../BrutalButton';
-import { LocalOnlyBadge } from './SettingsHeader';
 
 interface DesktopBrowserDataProps {
   keep: boolean;
@@ -53,12 +52,9 @@ export function DesktopBrowserData({
       </div>
       {desktopShell() === 'electron' && (
         <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <BrutalButton size="sm" disabled={clearing} onClick={() => void clear()}>
-              {t('settings.browser.clearData')}
-            </BrutalButton>
-            <LocalOnlyBadge />
-          </div>
+          <BrutalButton size="sm" disabled={clearing} onClick={() => void clear()}>
+            {t('settings.browser.clearData')}
+          </BrutalButton>
           <p className="mt-2 text-sm text-neutral-500 dark:text-neutral-400">
             {t('settings.browser.clearDataHelp')}
           </p>
