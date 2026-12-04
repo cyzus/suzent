@@ -24,6 +24,7 @@ import {
   InboxStackIcon,
   PencilSquareIcon,
   PlusIcon,
+  PuzzlePieceIcon,
   RectangleStackIcon,
   SparklesIcon,
 } from '@heroicons/react/24/outline';
@@ -2041,8 +2042,8 @@ export const ChatList: React.FC<ChatListProps> = ({
                 onClick={() => onOpenView?.('skills')}
                 className={sidebarNavRowClass(activeView === 'skills')}
               >
-                <SparklesIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span className="flex-1 truncate">{t('nav.skills')}</span>
+                <PuzzlePieceIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span className="flex-1 truncate">{t('nav.plugins')}</span>
               </button>
               <button
                 type="button"
@@ -2842,8 +2843,8 @@ export const ChatList: React.FC<ChatListProps> = ({
                 selected: activeView === 'memory',
               },
               {
-                label: t('nav.skills'),
-                Icon: SparklesIcon,
+                label: t('nav.plugins'),
+                Icon: PuzzlePieceIcon,
                 onClick: () => onOpenView?.('skills'),
                 selected: activeView === 'skills',
               },
