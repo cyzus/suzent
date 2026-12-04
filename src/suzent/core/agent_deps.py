@@ -120,6 +120,11 @@ class AgentDeps:
     # and streaming.py injects its prompt context + emits citation events.
     citation_manager: Any = None
     incoming_citation_sources: list[dict[str, Any]] = field(default_factory=list)
+    # Persisted citation sources from earlier turns of this chat. Kept separate
+    # from incoming_citation_sources so older turns' sources do not repopulate
+    # this turn's desktop SourcesPanel, while plain-text tools (e.g. social_message)
+    # can still resolve cross-turn citations.
+    historical_citation_sources: list[dict[str, Any]] = field(default_factory=list)
 
     # --- Prompt Context Cache ---
     section_cache: dict[str, str] = field(default_factory=dict)

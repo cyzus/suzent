@@ -3,10 +3,14 @@
  * elsewhere, or needs feedback on an action. Desktop only: in web mode
  * every call is a no-op.
  */
+import { stripCitationMarkers } from './citationText';
 import { readRegentDelivery } from './regentConversation';
 import { isDesktop } from './runtime';
 
 const MAX_BODY_LENGTH = 200;
+// Keep a wider raw buffer while streaming so dense citation markers in the
+// opening sentences do not starve the 200-character plain-text preview.
+const MAX_RAW_PREVIEW_LENGTH = MAX_BODY_LENGTH * 4;
 
 // Asked once per session. The OS remembers the answer, and re-asking after a
 // denial would only show the prompt again on platforms that allow it.
@@ -43,7 +47,7 @@ function ensurePermission(): Promise<boolean> {
 }
 
 export function truncateNotificationBody(body: string): string {
-  const flat = body.replace(/\s+/g, ' ').trim();
+  const flat = stripCitationMarkers(body).replace(/\s+/g, ' ').trim();
   return flat.length > MAX_BODY_LENGTH ? `${flat.slice(0, MAX_BODY_LENGTH - 1)}…` : flat;
 }
 
@@ -60,7 +64,7 @@ export async function notifyDesktop(
     // the shell hands `target` back as a `notification-clicked` event.
     const { invoke } = await import('./desktop');
     await invoke('show_notification', {
-      title,
+      title: stripCitationMarkers(title),
       body: truncateNotificationBody(body),
       ...(target ? { target } : {}),
     });
@@ -216,14 +220,13 @@ export function recordReplyChunk(chatId: string, rawData: string, runId?: string
         output: typeof raw === 'string' ? raw : JSON.stringify(raw),
       });
       if (delivery && 'messages' in delivery)
-        watched.sentPreview = delivery.messages.join(' ').slice(0, MAX_BODY_LENGTH + 1);
+        watched.sentPreview = delivery.messages.join(' ').slice(0, MAX_RAW_PREVIEW_LENGTH);
     } else if (frame.type === 'TEXT_MESSAGE_START') {
       watched.preview = '';
     } else if (frame.type === 'TEXT_MESSAGE_CONTENT' && typeof frame.delta === 'string') {
-      watched.preview = (watched.preview + frame.delta)
-        .replace(/\s+/g, ' ')
-        .trimStart()
-        .slice(0, MAX_BODY_LENGTH + 1);
+      if (watched.preview.length < MAX_RAW_PREVIEW_LENGTH) {
+        watched.preview = (watched.preview + frame.delta).slice(0, MAX_RAW_PREVIEW_LENGTH);
+      }
     } else if (frame.type === 'RUN_ERROR') {
       if (frame.code === 'stream_stopped') watched.stopped = true;
       else watched.failed = true;

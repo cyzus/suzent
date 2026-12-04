@@ -24,6 +24,7 @@ class PendingApprovalSession:
     platform: str = ""
     target_id: str = ""
     sender_id: str = ""  # original requester -- only they may approve in groups
+    citation_sources: List[Dict] = field(default_factory=list)
 
     @property
     def current_index(self) -> int:

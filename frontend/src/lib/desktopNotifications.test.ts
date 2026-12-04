@@ -155,6 +155,36 @@ describe('desktop notifications', () => {
     expect(body).toHaveLength(200);
     expect(body.endsWith('…')).toBe(true);
   });
+
+  it('strips inline citation markers from OS notification bodies and streamed previews', async () => {
+    setFocus(false);
+    await notifyDesktop(
+      'Daily report \ue200cite\ue202t1_src_1\ue201',
+      'Record is 40.3C \ue200cite\ue202t10_src_70\ue201, confirmed [[cite:t10_src_71]] and [t10_src_72].'
+    );
+    expect(core.invoke).toHaveBeenCalledWith('show_notification', {
+      title: 'Daily report',
+      body: 'Record is 40.3C, confirmed and.',
+    });
+
+    watchForReply('cite-chat');
+    recordReplyChunk(
+      'cite-chat',
+      frame({ type: 'TEXT_MESSAGE_START' }) +
+        frame({
+          type: 'TEXT_MESSAGE_CONTENT',
+          delta: 'Found the answer \ue200cite\ue202t10_src_70\ue201',
+        }) +
+        frame({
+          type: 'TEXT_MESSAGE_CONTENT',
+          delta: ' and verified cite:t10_src_71.\nNext \ue200cite\ue202t10_src_',
+        })
+    );
+    expect(takeReplyOutcome('cite-chat')).toEqual({
+      outcome: 'ready',
+      preview: 'Found the answer and verified. Next',
+    });
+  });
 });
 
 it('uses Regent deliveries as a fallback preview and announces the turn only once', () => {

@@ -219,9 +219,11 @@ class SocialMessageTool(Tool):
         from suzent.core.citation_codec import render_citations_plain_text
 
         citation_manager = getattr(deps, "citation_manager", None)
-        citation_sources = (
+        historical_sources = getattr(deps, "historical_citation_sources", None) or []
+        current_sources = (
             citation_manager.to_event_payload() if citation_manager else []
         )
+        citation_sources = [*historical_sources, *current_sources]
         message = render_citations_plain_text(message, citation_sources)
 
         # Enforce platform character limit

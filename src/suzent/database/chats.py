@@ -244,11 +244,14 @@ def _message_content_text(content: Any) -> str:
 
 
 def _clean_message_preview(content: Any) -> str:
+    from suzent.core.citation_codec import strip_citation_markers
+
     text_content = _message_content_text(content)
     clean_content = re.sub(
         r"<details\b[^>]*>.*?</details>", "", text_content, flags=re.DOTALL
     )
-    return re.sub(r"<[^>]+>", "", clean_content).strip()
+    clean_content = re.sub(r"<[^>]+>", "", clean_content)
+    return strip_citation_markers(clean_content).strip()
 
 
 def _summarize_messages(
