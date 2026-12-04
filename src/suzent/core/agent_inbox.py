@@ -593,6 +593,11 @@ class AgentInboxDispatcher:
                     control.completed_event.wait(),
                     timeout=_BUSY_TARGET_WAIT_SECONDS,
                 )
+                # The turn may have ended because the user stopped it, which
+                # silences its commands' results: starting a turn for one now
+                # would undo the stop.
+                if self._wakeup_suppressed(message):
+                    return None
 
             if runtime == "acp" or subagent_runtime == "acp":
                 from suzent.acp.runtime import run_acp_turn_text

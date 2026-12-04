@@ -938,27 +938,39 @@ async def stop_chat(request: Request) -> JSONResponse:
 
     # Stop reached a chat's blocking sub-agents only as collateral damage and
     # never its background ones. Make it mean the same thing for both, and name
-    # what went with it rather than killing long-running work silently.
+    # what went with it rather than killing long-running work silently. The
+    # same goes for background shell commands: left running, one that finishes
+    # later wakes the agent with its result right after the user stopped it.
+    from suzent.core.background_commands import get_background_commands
     from suzent.core.subagent_runner import get_task, stop_subagents_for_parent
 
     stopped_subagents = await stop_subagents_for_parent(chat_id)
+    stopped_commands = await get_background_commands().stop_for_chat(chat_id)
+    notices = []
     if stopped_subagents:
         named = []
         for task_id in stopped_subagents:
             task = get_task(task_id)
             description = (task.description or "").strip() if task else ""
             named.append(f"- {description or task_id}")
-        notice = (
+        notices.append(
             f"\u23f9 Also stopped {len(named)} sub-agent(s) this chat had running:\n"
             + "\n".join(named)
         )
+    if stopped_commands:
+        notices.append(
+            f"\u23f9 Also stopped {len(stopped_commands)} background command(s)"
+            " this chat had running:\n"
+            + "\n".join(f"- {description}" for description in stopped_commands)
+        )
+    if notices:
         # Deliberately not written here. The turn being stopped is still tearing
         # down, and its post-processing rebuilds chat.messages wholesale from the
         # agent history -- a notice written now is missing from that rebuild's
         # snapshot and gets dropped, which is what happened in testing.
-        asyncio.create_task(_append_notice_after_turn(chat_id, notice))
+        asyncio.create_task(_append_notice_after_turn(chat_id, "\n\n".join(notices)))
 
-    if not success and not stopped_subagents:
+    if not success and not stopped_subagents and not stopped_commands:
         return JSONResponse({"status": "no_active_stream"}, status_code=404)
 
     return JSONResponse(
@@ -966,10 +978,11 @@ async def stop_chat(request: Request) -> JSONResponse:
             "status": "stopping",
             "reason": reason,
             # Whether the turn's own stream took the cancellation, as opposed to
-            # this being a 200 about sub-agents alone. Only the former ends in a
-            # STREAM_END the client can wait for.
+            # this being a 200 about sub-agents or commands alone. Only the
+            # former ends in a STREAM_END the client can wait for.
             "stream_stopped": bool(success),
             "stopped_subagents": stopped_subagents,
+            "stopped_commands": stopped_commands,
         }
     )
 

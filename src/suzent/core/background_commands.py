@@ -291,6 +291,29 @@ class BackgroundCommands:
             )
         return stopped
 
+    async def stop_for_chat(self, chat_id: str) -> list[str]:
+        """Stop a chat's running commands and silence any result not yet seen.
+
+        Returns the descriptions of the commands that were stopped.
+        """
+        # Silence first: the stopped turn can finish while a kill is still
+        # waiting, and a result in the inbox would then start a new turn. A
+        # stop that fails or finds the command already exited keeps this mark.
+        with self._lock:
+            running = []
+            for task in self._commands.values():
+                if task.parent_chat_id != chat_id:
+                    continue
+                task.consumed = True
+                if task.status == "running":
+                    running.append(task.task_id)
+        stopped: list[str] = []
+        for task_id in running:
+            if await self.stop_command(task_id):
+                task = self.get(task_id)
+                stopped.append(task["description"] if task else task_id)
+        return stopped
+
 
 _commands = BackgroundCommands()
 

@@ -1,0 +1,1 @@
+{"products": {"desktop": "patch"}, "summary": "Stopping a chat now also stops its background shell commands, so a command that finishes afterwards no longer wakes the agent again."}
