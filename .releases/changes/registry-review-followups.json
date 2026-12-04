@@ -1,0 +1,1 @@
+{"products": {"desktop": "patch"}, "summary": "Installing skills and MCP servers from Browse is safer: downloads stop at their size limit, an existing skill is not replaced by one from another source, and removing a skill only touches ones Browse installed."}

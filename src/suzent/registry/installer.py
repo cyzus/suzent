@@ -18,7 +18,11 @@ from typing import Any
 
 from suzent.config.paths import USER_CONFIG_DIR, USER_SKILLS_DIR
 from suzent.logger import get_logger
-from suzent.registry.cache import DOWNLOAD_READ_TIMEOUT, make_http_client
+from suzent.registry.cache import (
+    DOWNLOAD_READ_TIMEOUT,
+    fetch_capped,
+    make_http_client,
+)
 from suzent.registry.mcp_providers import (
     resolve_mcp_install_spec,
     suggest_local_mcp_name,
@@ -227,11 +231,7 @@ async def fetch_skill_files(
         )
         url = f"https://codeload.github.com/{clean_repo}/tar.gz/HEAD"
         async with factory() as client:
-            resp = await client.get(url)
-            resp.raise_for_status()
-            data = resp.content
-        if len(data) > MAX_TARBALL_BYTES:
-            raise ValueError("Repository archive exceeds 50 MB size cap")
+            data = await fetch_capped(client, url, MAX_TARBALL_BYTES)
         return _extract_skill_files_from_github_tarball(
             data, skill_name=skill_name, subpath=subpath
         )
@@ -295,7 +295,7 @@ async def install_skill_from_registry(
     source_type: SkillSourceType | None = None,
     subpath: str = "",
     activate: bool = False,
-    overwrite: bool = True,
+    overwrite: bool = False,
     skills_dir: Path | None = None,
     config_dir: Path | None = None,
     client_factory: Any = None,
@@ -328,7 +328,14 @@ async def install_skill_from_registry(
     target_dir = target_root / dir_name
 
     if target_dir.exists() and not overwrite:
-        raise FileExistsError(f"Skill '{dir_name}' is already installed")
+        # Reinstalling from the same source is an update; any other folder with
+        # this name may be the user's own skill and must not be replaced silently.
+        record = load_lockfile(config_dir).skills.get(dir_name)
+        if record is None or record.source.lower() != source.strip().lower():
+            raise FileExistsError(
+                f"A skill named '{dir_name}' already exists and was not installed "
+                "from this source"
+            )
 
     staging = Path(tempfile.mkdtemp(prefix=f".install-{dir_name}-", dir=target_root))
     try:
@@ -411,22 +418,25 @@ def uninstall_registry_skill(
     skills_dir: Path | None = None,
     config_dir: Path | None = None,
 ) -> bool:
-    """Uninstall a user skill from the vault's skills folder or ``~/.suzent/skills/``."""
-    dir_name = _sanitize_skill_dir_name(name)
-    removed = False
+    """Uninstall a registry-installed skill.
+
+    Only folders recorded in the registry lockfile are removed, so skills the
+    user wrote by hand are never deleted through this path. The vault copy is
+    removed when there is one, otherwise the copy on this computer, never both:
+    a same-named skill in ``~/.suzent/skills/`` may be the user's own.
+    """
+    lock = load_lockfile(config_dir)
+    dir_name = name.strip()
+    if dir_name not in lock.skills:
+        return False
     for root in [skills_dir] if skills_dir else _user_skill_roots():
         target_root = root.resolve()
         target_dir = (target_root / dir_name).resolve()
         if target_dir.parent == target_root and target_dir.is_dir():
             shutil.rmtree(target_dir)
-            removed = True
-    if not removed:
-        return False
-
-    lock = load_lockfile(config_dir)
-    if dir_name in lock.skills:
-        del lock.skills[dir_name]
-        save_lockfile(lock, config_dir)
+            break
+    del lock.skills[dir_name]
+    save_lockfile(lock, config_dir)
 
     if skills_dir is None:
         from suzent.skills import get_skill_manager
@@ -471,20 +481,6 @@ async def install_mcp_from_registry(
     if not mcp_store.add(chosen_name, config, enabled=enable):
         raise FileExistsError(f"MCP server '{chosen_name}' already exists")
 
-    probe_result: dict[str, Any] | None = None
-    if probe:
-        from suzent.agent_manager import probe_mcp_server
-
-        stored = mcp_store.get(chosen_name) or config
-        probe_result = await probe_mcp_server(stored, timeout=15.0)
-        if probe_result.get("ok"):
-            mcp_health.forget(chosen_name)
-        elif enable:
-            mcp_health.warm_up([stored])
-    elif enable:
-        if stored := mcp_store.get(chosen_name):
-            mcp_health.warm_up([stored])
-
     lock = load_lockfile(config_dir)
     lock.mcp[chosen_name] = InstalledMcpRecord(
         local_name=chosen_name,
@@ -494,6 +490,25 @@ async def install_mcp_from_registry(
         installed_at=_now_iso(),
     )
     save_lockfile(lock, config_dir)
+
+    # Probing launches the third-party package, so only do it once the user
+    # has chosen to enable the server.
+    probe_result: dict[str, Any] | None = None
+    stored = mcp_store.get(chosen_name) or config
+    if probe and enable:
+        from suzent.agent_manager import probe_mcp_server
+
+        try:
+            probe_result = await probe_mcp_server(stored, timeout=15.0)
+        except Exception as exc:
+            logger.warning("Probe of MCP server '{}' failed: {}", chosen_name, exc)
+            probe_result = {"ok": False, "error": str(exc)}
+        if probe_result.get("ok"):
+            mcp_health.forget(chosen_name)
+        else:
+            mcp_health.warm_up([stored])
+    elif enable:
+        mcp_health.warm_up([stored])
 
     logger.info(
         "Installed MCP server '{}' from {}:{}", chosen_name, provider, registry_name
