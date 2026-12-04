@@ -1,0 +1,487 @@
+---
+sidebar_position: 13
+title: Identity
+---
+
+# Identity
+
+Suzent is moving every device-to-device check (phone pairing, device
+pairing, Suzent controlling Suzent, the relay, and the memory hub) onto one
+user-owned identity that it shares with [enoxian](https://github.com/suzent/enoxian).
+This page describes what exists today. Planned steps are listed in the
+[roadmap](../roadmap.md#unified-identity).
+
+## Device key
+
+Each install has one Ed25519 device key (`suzent.identity.device`).
+
+- The 32-byte private seed is stored through the secret manager under
+  `SUZENT_IDENTITY::device_key`, so it lives in the OS keyring (or the
+  encrypted SQLite fallback), never in a file under `~/.suzent`. The
+  `SUZENT_IDENTITY::` prefix is private: it is never exported to the
+  environment that agent commands inherit.
+- The public key is also written to `config/device_key.pub`. The secret
+  backends report a failed read (locked keychain, wrong encryption key) as a
+  missing value, so this record is what tells "never created" apart from
+  "could not be read". An unreadable or missing seed with a record present
+  raises instead of being replaced, because a new key would silently make this
+  a different device.
+- `/system/version` reports the public key as `device_key`;
+  `suzent identity show` prints it with a 16-hex-digit fingerprint.
+
+`node_identity` is unchanged for now. Existing peer links match on it, so it
+stays until links authenticate with device keys.
+
+## Encodings shared with enoxian
+
+`suzent.identity.keys` writes keys and signed messages in enoxian's byte
+format, so one attestation chain verifies in both:
+
+| Item | Bytes |
+| --- | --- |
+| Public key | hex of `08 01 12 20` followed by the 32 raw Ed25519 bytes (libp2p protobuf) |
+| Attestation (a signer vouches for a device) | `"enoxian-device-attestation-v1"`, then the encoded device key prefixed by its length as a big-endian u32 |
+| User key | Ed25519 key from HKDF-SHA256 over the 32-byte seed, salt `"enoxian-user-v1"`, info `"user-root-key"` |
+| Recovery phrase | The seed as 24 standard BIP-39 English words (`suzent.identity.phrase`, wordlist vendored) |
+| Chain link | `signer_pubkey_hex`, `subject_pubkey_hex`, `sig` (enoxian's field names) |
+
+## User key and recovery phrase
+
+`suzent identity create` makes a random 32-byte seed, shows it once as the
+recovery phrase, and derives the user key from it (`suzent.identity.user`).
+Like enoxian, Suzent never stores the seed or the phrase: the answer that
+creates the identity carries the phrase once, and the user's written copy is
+the only one. The user key signs the first roster and the founding device's
+attestation; after that, devices with `can_link` sign roster changes with
+their own keys.
+
+`suzent identity restore` (or "I already have a recovery phrase" in
+Settings) takes an existing phrase instead, including one created by
+`enox`. It starts a new roster with this device as its only member.
+
+## Attestation chains
+
+A device belongs to the user when a chain of links leads from the user key to
+its device key (`suzent.identity.chain`). The user key signs the first link
+and any linked device can sign the next, up to four links. A chain that passes
+through a revoked key is invalid, so revoking a device also disowns every
+device it linked, unless the roster re-links them from another device. As in
+enoxian, a key may be vouched for only once in a chain and never by itself.
+
+## Roster
+
+The roster (`suzent.identity.roster`) is the signed list of the user's
+devices, kept in `config/identity.json`. Its body holds the user key, a
+version, the user's profile, each device with its name, permission preset
+(`full`, `chat`, `read`), whether it may link others, and its chain, plus the
+revoked keys. The signature covers `"suzent-roster-v1"` followed by the
+length-prefixed canonical JSON of the body (sorted keys, no spaces).
+
+A device accepts a new roster only when:
+
+- it is signed by the user key or by a device the current roster lets link
+  others (a first roster is checked against itself, which is sound because
+  every member needs a chain from the user key);
+- its version is higher and the user key is the same;
+- every listed device has a valid chain that avoids revoked keys;
+- no revocation is dropped;
+- only `full` devices may link, because linking can add a `full` device.
+
+The profile holds the display name and the avatar. A generated avatar is
+drawn from the user key, and `style` plus `version` pin the drawing rules, so
+new designs never change an existing avatar. An uploaded image travels
+separately; the roster signs its SHA-256 and media type.
+
+Store operations (`suzent.identity.store`) sign each change with this
+device's key: `create`, `accept` (adopt a newer roster from another device),
+`link`, `set_preset`, `set_profile`, and `revoke`. Linking a device that is
+still listed replaces its entry.
+`leave` takes this device out of the identity locally (it deletes
+`identity.json` and signs nothing); the other devices list it until they
+remove it. Removals are permanent per key, so a computer outside any identity
+takes a new device key each time it starts joining (`renew_device_key`), and
+a device that left and was then removed can join again as a new entry. An
+adding device refuses an offered key that the roster has revoked.
+
+## Compatibility with enoxian
+
+`tests/identity/fixtures/enoxian_vectors.json` was produced by enoxian's own
+code (`UserIdentity`, `DeviceIdentity::attest`, `verify_chain`), and
+`test_enoxian_compat.py` checks that Suzent derives the same user keys from the
+same phrases, makes byte-identical attestations, and accepts enoxian's chains.
+In the other direction, enoxian's `verify_chain` accepted chains made by
+Suzent and rejected the wrong-user and cycle cases.
+
+Differences that remain:
+
+- Each program keeps its own device key. enoxian derives its device key with
+  HKDF (salt `enoxian-device-v1`, info `circle/__device__`) from a seed in
+  `~/.enoxian/identity.toml`; Suzent's lives in the OS keyring. On one computer
+  they are two devices of the same user.
+- The roster, presets, revocations and profile are Suzent's; enoxian checks
+  only the chain.
+- Neither stores the phrase.
+
+## Settings page and API
+
+The identity is the first row of the settings sidebar (`IdentityNavItem`,
+the avatar and name). Its page (`IdentityTab.tsx`) creates or restores the
+identity and walks the user through writing the phrase down (it shows the
+phrase once and asks for three of the words back). Its top is a star chart
+(`IdentityStarChart.tsx`): the avatar as a planet, the user's devices as
+moons, and the name and fingerprint beside it. Below it, "What Suzent knows about you" shows and edits the
+memory vault's `user.md` through `/memory/core`. The user's
+devices and their presets are the first card of Settings → Devices
+(`MyDevicesCard.tsx`); Mesh keeps agents that belong to other people. The avatar is drawn in the browser by
+`components/identity/celestialAvatar.ts` from `sha256("sky" + user key bytes)`;
+those drawing rules are style `celestial`, version 1, so any change to their
+output needs a new version.
+
+`GET /identity` returns the device key and the roster summary to any
+authorized client. Every change (`POST /identity`, `/identity/profile`,
+`/identity/devices/{key}/preset`, `DELETE /identity/devices/{key}`,
+`POST /identity/leave`) answers
+only the local desktop app (`local_setup_request` plus an `x-suzent-identity: 1`
+header), so the web UI and paired phones can read the identity but not change
+it. Before removing a device the desktop app asks the OS
+to confirm the user (`verify_user`: Touch ID on macOS, Windows Hello on
+Windows) and falls back to an in-app confirmation where neither is available.
+Leaving the identity always shows its warning first (the only device, the
+last device that can add others, or still listed elsewhere) and then asks
+`verify_user`.
+
+## Adding a device
+
+A device joins the identity by pairing with one that is already in it and may
+link (`can_link`, which only Full control devices get). The protocol is
+enoxian's `enox link` version 1, ported byte for byte in
+`suzent.identity.pairing`; `tests/identity/fixtures/enoxian_pairing_vectors.json`
+was produced by enoxian's `pairing.rs` and `test_pairing.py` checks the code
+words, mailbox id, session id, confirmation number and transcript hash against
+it.
+
+1. The existing device (source) draws a code of four words from the EFF short
+   wordlist (1296 words, vendored as `eff_short_wordlist.txt`), so about 41
+   bits. HKDF-SHA256 over the code's 8-byte big-endian value gives the mailbox
+   id, the session id and the offer key. The source puts its X25519 ephemeral
+   key in the mailbox's `hello` slot.
+2. The new device (target) finds `hello` on the addresses it was given or on
+   the ones `discover_all` finds on the LAN and Tailscale, then puts an `offer`
+   sealed with the offer key: its ephemeral key, its device key and a label.
+   Suzent adds `device_proof`, an HMAC of the device key under a key derived
+   from the X25519 secret (info `suzent-pair-v1/device-proof`). The offer key
+   comes from the code alone, so without this anyone who learned the code could
+   reseal the offer with their own device key while keeping the ephemeral key,
+   and both screens would still show the same number. The source refuses an
+   offer without a valid proof, so a Suzent can add enoxian devices only once
+   enoxian sends it too; enoxian ignores the field when a Suzent joins it.
+3. Both derive the confirmation number (`ddd-ddd`) and a reply key from the
+   X25519 secret, salted with the code. The user compares the numbers. An
+   attacker who raced to the mailbox holds a different secret and so shows a
+   different number. Only the source asks for approval, since it decides who
+   joins; the target shows the number with a button that cancels if it
+   differs, and otherwise finishes when the reply arrives.
+4. On the source the user picks the name and preset and confirms with
+   `verify_user`. The source signs the key into the roster (`store.link`) and
+   puts a sealed `reply` holding the transcript hash, the user key, the chain
+   and the signed roster (`roster`, a field enoxian ignores).
+5. The target checks the transcript hash, that the roster's user key matches,
+   that it is a member, and its chain, then adopts the roster (`store.accept`).
+
+Nothing secret is sent: no phrase and no private key. All sealing is
+ChaCha20-Poly1305 with the mailbox id as associated data.
+
+The mailbox (`suzent.identity.mailbox`) lives in the source's server at
+`/pair/{mailbox_id}/{hello|offer|reply}`. It needs no token, since a new device
+has none; the auth boundary exempts the prefix. Each slot is written once,
+a mailbox lasts 120 seconds, a slot holds at most 64 KiB, the server keeps at
+most 1024 mailboxes, and a source address (an IPv6 /64) gets 60 requests per
+10 seconds. For another computer to reach it, the source must accept LAN
+connections (Settings → Mesh), or the user must have a relay.
+
+With a relay set up (Settings → Devices → Relay), the source also opens the
+same mailbox on the relay (`RelayService.pairing_endpoint`, suzent-relay 1.4 or
+later): it writes `hello` there with the registration key as a bearer token,
+polls `offer` in both places, and writes `reply` wherever the offer came from.
+The relay needs the key for `hello` and `reply` but not for `offer`, so the new
+device needs only the relay's address. The panel shows that address; the new
+device searches its own relay automatically, and its address field also takes
+a relay URL. The relay only sees the mailbox id and sealed bytes, and a relay
+that answers in the new device's place shows a different number. If the relay
+refuses or is too old, pairing nearby still works and the panel says why.
+
+### Nearby pairing
+
+On the same LAN the user picks the new computer by name instead of typing the
+code (`suzent.identity.nearby`). Opening "Join from another device" starts a
+`JoinIdentity` with no code: it draws one, makes its X25519 key, and announces
+`_suzent-join._tcp` over mDNS with TXT `v=1`, `name`, `code` (16 hex digits)
+and `commit` = SHA-256 of `"suzent-nearby-v1/commit"` followed by its X25519
+public key. It then looks for the mailbox as usual and waits up to ten
+minutes. Add device lists these announcements (`GET /identity/link/nearby`)
+and starts a key exchange with each one right away (`LinkManager.seen_nearby`,
+at most eight), so the list shows every computer's confirmation number before
+the user picks. `POST /identity/link/add` with `{nearby: id, preset}` is the
+approval: the user picks the entry whose number matches the new computer's
+screen and verifies with Touch ID or Windows Hello, and the source signs it in
+with no further step.
+
+The code is public here, so two things replace its secrecy:
+
+- The source refuses an offer whose X25519 key does not match the announced
+  commitment. The joining computer commits before it sees the source's key,
+  and the source's key is fixed before it sees the joining computer's, so a
+  man in the middle cannot try keys until both numbers match; it gets one
+  chance in a million.
+- Anyone on the network could pick a computer that is waiting, so the joining
+  computer also asks the user to confirm the number, and verify with Touch ID
+  or Windows Hello, before it adopts the roster: once it joins, the other
+  devices can control it. It shows the name of the computer that reached it
+  (from discovery, so only the number proves it). With the four words only the
+  source asks, since only someone who saw the code can start a pairing.
+
+mDNS stays on one link, so computers that only share a Tailscale network, or
+reach each other through the relay, use the four words.
+
+`suzent.identity.link` runs each side as a background task the UI polls
+(`AddDevice`, `JoinIdentity`, one of each at a time in `LinkManager`). The
+desktop app drives them through local-only routes:
+
+| Route | Side | Purpose |
+|---|---|---|
+| `POST/GET /identity/link/add` | source | Start, or add the nearby computer picked (`{nearby: id, preset}`), or read the code, number and status |
+| `GET /identity/link/nearby` | source | Computers on the LAN waiting to join, with their numbers |
+| `POST /identity/link/add/decide` | source | `{approve, name, preset}` |
+| `POST/GET /identity/link/join` | target | Start with `{words, device_name, address?}` (no words: wait nearby), or read status |
+| `POST /identity/link/join/confirm` | target | `{accepted: false}` cancels when the numbers differ |
+| `POST /identity/link/join/cancel` | target | Stop looking |
+
+In the UI the source is Settings → Devices → Add device (`AddDeviceFlow.tsx`);
+the target is the identity page's "Join from another device"
+(`JoinIdentityFlow.tsx`). Raising a device to Full control also asks
+`verify_user`.
+
+## Phones
+
+Phones pair with the QR code as before (`docs/08-developing/architecture/mobile.md`)
+and join the roster on the way (`suzent.mobile.identity`):
+
+- The phone keeps an Ed25519 device key and sends `device_key` and
+  `key_proof` with `POST /mobile/pairing/claim`. The proof signs
+  `"suzent-phone-key-v1"` followed by the length-prefixed
+  `claim:<pairing_id>:<device_key hex>`.
+- When the approved permissions match a preset (all chats, no per-chat list),
+  `collect` links the key with that preset, `can_link: false` and `platform`
+  (`ios` or `android`; computers leave it out, and the signing message drops
+  it when empty so older rosters still verify), binds the phone's grant to the
+  key (kept in `mobile_clients.keys.json`, so older builds can still read
+  `mobile_clients.json` after a downgrade), and returns
+  `identity: {user_key, device_key, chain, roster}`.
+- The grant then follows the roster (`follow_roster`, a roster change
+  listener): a new preset becomes the grant's permissions, a revoked key loses
+  its grant, and a key no longer listed (this computer left the identity) is
+  untied but keeps working. Editing a bound phone's permissions under Mobile
+  access sets its preset in the roster (custom sets get `409`), and revoking
+  it there revokes the key.
+- A phone paired before it had a key calls `POST /mobile/client/identity/join`
+  with its credential and a proof over `join:<device_id>:<key>`. The request
+  waits in memory for 10 minutes; the computer lists it at
+  `GET /mobile/identity/requests` and approves with
+  `POST /mobile/identity/requests/{device_id}/decide` after `verify_user`.
+  A declined phone is refused until the computer restarts; an unanswered
+  request expires, and the phone asks again at most once a day.
+- `GET /mobile/client/identity` gives the phone `joined` with its roster and
+  chain, `pending`, `declined`, `none`, or `unavailable` (no identity here).
+- `/mobile/capabilities` lists `identity: 1`.
+
+## Keeping the roster in sync
+
+`suzent.identity.sync.RosterSync` keeps every device's roster current. It
+pushes as soon as the local roster changes (`store.on_change`), and pulls at
+start and every 300 seconds. Peers are the Suzents `discover_all` finds on the
+LAN and Tailscale.
+
+Before sending anything, a device asks the peer to prove who it is:
+`GET /identity/device?nonce=…` returns the peer's device key and a signature
+over `"suzent-roster-hello-v1"` and the nonce. The roster goes only to devices
+listed in our own roster. `POST /identity/roster` takes a signed roster
+(at most 256 KiB), runs `store.receive` on it, and answers with the server's
+own roster, so one exchange updates both sides. The auth boundary exempts both
+routes, because the roster is signed and the challenge proves membership.
+
+Devices that never share a network use a box on the user's relay
+(`RelayBox`, suzent-relay 1.5 or later, `GET/PUT /roster/<id>` with the relay
+key). Each roster carries `sync_key`, 32 random bytes made with the identity
+(and added by the next change to a roster that lacks it). The box id is
+HKDF-SHA256 of it with info `suzent-roster-box-v1/id`, and the box holds the
+signed roster sealed with ChaCha20-Poly1305 under info
+`suzent-roster-box-v1/seal`, with the id as associated data. On every sync a
+device reads the box, runs `store.receive` on it, and writes its own roster
+back unless the box already says the same. `sync_key` is never shown by
+`GET /identity`; it travels only inside rosters, so a removed device still
+knows it and could read the list, but cannot change it. A roster without
+`sync_key` leaves the field out of what it signs, so rosters signed before it
+existed still verify. Devices meet only if they use the same relay.
+
+`store.receive` checks the roster on its own and refuses another user's
+roster. It uses a roster only when the signer may change the roster according
+to our own copy (the user key or a device with `can_link`), so a restricted
+device cannot raise its own preset by signing a roster that says so. A
+roster that removes this device is adopted whatever else changed. When a
+device that may link adopts a roster signed by someone else, it signs the
+same body again itself, so devices that have not yet heard of the original
+signer still accept it. Otherwise:
+
+- `same`: the content matches ours.
+- `adopted`: theirs already includes everything we have and passes the usual
+  checks against ours, so we take it as is.
+- `merged`: both sides changed. The merge (`roster.merge_bodies`) takes the
+  union of devices and of revocations, drops revoked devices and any device
+  whose chain now passes through a revoked key, keeps the later-issued entry
+  where both list a device (and the later profile), and gets version
+  max + 1. This device signs it if it may link.
+- `kept`: ours already includes theirs, the signer is not one we trust, or
+  this device may not link and so waits for a device that can. The route
+  still answers with our roster, which is how a removed device learns it was
+  removed.
+
+When a received roster no longer lists this device, `identity.json` moves to
+`identity.removed.json` and `GET /identity` reports `"removed": true`. The
+identity page then shows a notice until the user dismisses it
+(`POST /identity/removed/dismiss`, local only) or joins again.
+
+## Passing API keys between computers
+
+API keys never go into the memory vault or any Git history; this is the only
+way they move. Only `full` devices in the roster send or receive them.
+
+### The ledger
+
+`identity/key_ledger.py` keeps `config/identity-keys.json`, per computer: for
+every provider secret name (`shareable_key_names()`: each provider's `env_keys`
+and `secret` fields) a version `v`, the device key `by` that made it, whether
+it is a deletion, an HMAC digest of the value under a local salt (never the
+value), whether it was `received` from another computer, and `local_only`.
+
+- `refresh` notices edits made here by comparing digests, so nothing that
+  saves a key needs to report it. A changed or new value gets
+  `v = max(v + 1, now in ms)` (a hybrid clock: later edits win across
+  computers, and a slow clock still moves forward); a removed one becomes a
+  tombstone, kept 90 days. Keys found the first time get `v = 0`.
+- `wins(v, by, entry)`: higher `v` wins; on a tie, the larger `by`, except
+  that `v = 0` never replaces anything. So two computers that held different
+  keys before the ledger keep their own until the user edits one.
+- `manifest()` is `{name: [v, by, deleted, local_only]}`; `newer_than(manifest)`
+  are the records `{name: {v, by, value}}` (value `None` for a deletion, sent
+  only to a computer that still lists the key) that beat it; `apply(records)`
+  takes in those that beat the local entry and returns the changes.
+- A `local_only` key is never sent or replaced. Turning it off resets the entry
+  to version 0, so it rejoins without overriding anything.
+- `forget_received` deletes, here only, the keys that came from another
+  computer and were not changed here since.
+
+### Directly, after a roster swap
+
+`RosterSync`'s `after_swap` hook runs `exchange_keys`:
+
+1. The asker refreshes its ledger and sends `POST /identity/keys` with its
+   device key, a fresh X25519 public key, its `manifest` and an Ed25519
+   signature over `"suzent-key-share-request-v2"`, the ephemeral key and the
+   canonical JSON of the manifest.
+2. The answerer checks the signature and that both sides are `full`, makes its
+   own X25519 key, derives a ChaCha20-Poly1305 key with HKDF-SHA256 (info binds
+   both ephemeral keys), and seals `newer_than(manifest)` with both device keys
+   as associated data. It signs `"suzent-key-share-reply-v2"`, both ephemeral
+   keys and the hash of the nonce and ciphertext.
+3. The asker checks the reply came from the device it swapped with, decrypts
+   and `apply`s.
+
+The auth boundary exempts the route like the roster routes: an answer is
+useful only to the device that holds the request's ephemeral key.
+
+### Through the relay
+
+After the roster box, `RosterSync`'s `after_sync` hook runs
+`exchange_through_relay`. It uses a second box on the relay's `/roster/<id>`
+store (no relay change), at an id derived from the roster's `sync_key` with
+`"suzent-key-box-v1/id"` and sealed with a key derived with
+`"suzent-key-box-v1/seal"`. The box holds:
+
+- `devices`: per device, an X25519 public key derived from its device key
+  (`DeviceIdentity.derive_secret("suzent-key-box-v1/enc")`), its manifest and
+  a device-key signature over `"suzent-key-box-device-v1"`, the device key,
+  the X25519 key and the manifest. Entries of devices that are not `full` in
+  the reader's roster, or with a bad signature, are dropped.
+- `offers[recipient][sender]`: `newer_than(recipient's manifest)`, sealed with
+  an ephemeral X25519 key against the recipient's box key (HKDF info binds
+  both device keys and both X25519 keys, associated data both device keys),
+  plus `covers` (`[name, v, by, deleted]` of each record, in the clear) and a
+  sender signature over `"suzent-key-box-offer-v1"`, both device keys, the
+  ephemeral key, nonce, ciphertext hash and `covers`.
+
+Each round a device opens the offers addressed to it (checking signature and
+that the plaintext matches `covers`), applies them and removes them, writes its
+own entry, and leaves an offer for every device whose manifest is behind,
+keeping an existing one when its `covers` are unchanged. It writes the box only
+when something changed. Concurrent writers can drop each other's changes; the
+next round puts them back. Versions make a replayed offer harmless, and phones
+in the roster, which can open the box, find manifests and offers they cannot
+decrypt. Recipient keys are long-lived here, so unlike the direct path a later
+leak of a device key exposes the offers still in the box.
+
+### Telling the user
+
+Changes and deletions from another computer go to the Mailbox
+(`source_kind="identity"`); filling in a missing key is logged only.
+`GET /identity/keys/status` lists the keys stored here, where each came from
+and `local_only`; `POST /identity/keys/local` sets it. `POST /identity/leave`
+with `forget_keys` also runs `forget_received`. `DELETE /identity/devices/{key}`
+reports `api_keys_at_risk`, the shared keys a removed `full` device may hold,
+so the page can tell the user to replace them at the provider.
+
+## Access between computers
+
+Computers in the same identity control each other without a separate pairing
+(`suzent.identity.peer_access`). After each roster swap, the asking computer
+sends `POST /identity/access` with a fresh X25519 key, the time, and an Ed25519
+signature with its device key over `"suzent-peer-access-request-v1"` followed
+by that key, the target's device key and the time. The target answers only a
+computer (no `platform`) its roster lists, within five minutes of the stated
+time, with an access token sealed to that key (X25519 + HKDF + ChaCha20-Poly1305,
+as for API keys) and signed by its own device key.
+
+The token is an ordinary peer grant in `node_devices.json`, marked with
+`node_identity = "identity:<device key>"`, and its scope follows the asking
+computer's preset: `full` gets `agent` (agent and capabilities), `chat` gets
+`chat` (agent only), `read` gets `read` (capability list). The asking computer
+keeps it as a peer in `node_peers.json` under the same mark, so the peer
+features (trigger, invoke, files, the Agent tools) work unchanged. A roster
+listener revokes tokens of computers no longer listed, rescopes the rest, and
+drops peers that left (`follow_roster`).
+
+### Through the relay
+
+Computers that never share a network meet on the relay. Each computer opens a
+third relay channel, `peers`, served only through the end-to-end tunnel
+(`E2EEndpoint`) and only to the peer paths, and writes how to reach it (relay
+URL, channel token, static P-256 key) into the identity's **contacts box**: one
+relay box (the same `/roster/<id>` store) at an id derived from the roster's
+`sync_key` with `"suzent-contacts-box-v1/id"`, sealed with a key derived with
+`"suzent-contacts-box-v1/seal"`. Each entry is signed by its computer's device
+key; readers keep only entries from computers their roster lists, and writers
+drop entries of computers no longer listed.
+
+A computer that finds another's contact asks it for access through that
+channel and stores the contact on the peer record. `suzent.relay.peer_client`
+plays the phone's part of the tunnel as an httpx transport, so every peer call
+tries the direct address first and falls back to the relay when it cannot
+connect. Sending files to a peer still needs the direct route, because the
+receiving computer downloads them from the sender.
+
+## Relay key binding
+
+The relay's end-to-end encryption uses a P-256 key (`relay_identity.pem`),
+because phone secure hardware supports P-256 and not Ed25519. The device key
+adopts it by signing `"suzent-comms-key-binding-v1"`, then the 65-byte
+uncompressed point prefixed by its length as a big-endian u32. A peer that trusts
+the device key can therefore trust the relay key without a separate pairing.

@@ -119,6 +119,22 @@ Not done yet:
   hybrid search until the index uses an n-gram (or CJK-aware) tokenizer. The
   index is created only with the table, so existing stores need a one-time
   rebuild on startup.
+- **Tombstones and `superseded.txt` replaced by history.** The daily logs live in
+  `.state/devices/<computer>/logs/`, outside the vault history, so a fact the dream
+  folds into a page is still hidden from search by a tombstone rather than removed
+  in the same commit. Folding would need the logs (or a draining inbox of them) in
+  the history first, plus a migration that applies the existing tombstones.
+  Deleting a memory from the Memory page uses the same tombstones.
+- **The user's own Suzent as the vault remote.** An always-on computer or NAS
+  running Suzent keeps a bare copy of the vault history that the other
+  computers push to and pull from over the relay, authenticated by device
+  certificates, with no GitHub. Needs the unified identity.
+- **Optional end-to-end encryption of a shared vault.** A GitHub remote can read
+  the vault. Encrypting it means no web view or search on GitHub and merging
+  only on the computers.
+- **Agent-made commits in chats.** Chat turns are committed automatically at turn
+  end. Giving the chat agent `vault_history` too can follow once the dream's own
+  commits have proven useful.
 
 ## A2A
 
@@ -133,6 +149,22 @@ See [A2A](./protocols/a2a.md) for what exists today.
   rebuilt on this task engine, with attachments and grants as A2A extensions, so
   there is one lifecycle rather than two.
 - **Agent Card signatures** (`AgentCardSignature`) are not produced or verified.
+
+## Unified identity
+
+One user-owned identity for all of a user's devices, shared with enoxian. See
+[Identity](./architecture/identity.md) for what exists: the device key, the
+user key and recovery phrase, attestation chains, and the signed roster.
+
+- [ ] Offer creating the identity as an optional step of the setup wizard.
+- [ ] Joining with a four-word code and a six-digit confirmation, through a
+      pairing mailbox on the user's relay.
+- [ ] Peer requests authenticated by a signed challenge instead of bearer tokens;
+      `node_identity` becomes the device key fingerprint.
+- [ ] Phones join the identity (Ed25519 device key wrapped by the Secure Enclave
+      or held in Android Keystore).
+- [ ] The relay and the memory hub accept roster members instead of shared keys.
+- [ ] Move `relay_identity.pem` into the OS keyring.
 
 ## Device mesh security
 

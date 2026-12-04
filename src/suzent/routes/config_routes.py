@@ -152,8 +152,23 @@ async def get_config(request: Request) -> JSONResponse:
     return JSONResponse(await asyncio.to_thread(_frontend_config))
 
 
+def _model_without_key(model: str | None, default_model: str | None) -> dict | None:
+    """The saved model and its provider, when this computer has no key for it."""
+    if not model or not default_model or "/" not in model or model == default_model:
+        return None
+    from suzent.core.providers.catalog import PROVIDER_REGISTRY
+    from suzent.core.providers.helpers import get_configured_provider_ids
+
+    prefix = model.split("/", 1)[0]
+    spec = next((p for p in PROVIDER_REGISTRY if prefix in (p.id, *p.aliases)), None)
+    if spec is None or prefix in get_configured_provider_ids():
+        return None
+    return {"wanted": model, "provider": spec.label, "using": default_model}
+
+
 def _frontend_config() -> dict[str, Any]:
     from suzent.core.context_compressor import resolve_context_limit
+    from suzent.core.model_factory import resolve_thinking_support
 
     db = get_database()
     user_prefs = db.get_user_preferences()
@@ -192,11 +207,16 @@ def _frontend_config() -> dict[str, Any]:
         "globalSandboxVolumes": sandbox_volumes,
         "sandboxEnabled": sandbox_enabled,
         "defaultPermissionMode": CONFIG.default_permission_mode,
+        "resumeAfterRestart": CONFIG.resume_after_restart,
         # The context budget per model, so the panel can follow the model selector
         # immediately instead of waiting for a turn to report one. `default_model`
         # is only the last-resort fallback — it is not the chat's chosen model.
         "contextWindows": {
             model_id: resolve_context_limit(model_id) for model_id in available_models
+        },
+        "modelThinkingSupport": {
+            model_id: resolve_thinking_support(model_id)
+            for model_id in available_models
         },
         "maxContextTokens": resolve_context_limit(default_model),
         "embeddingModel": CONFIG.embedding_model,
@@ -225,6 +245,12 @@ def _frontend_config() -> dict[str, Any]:
             data["userPreferences"]["volume_metadata"] = db.get_volume_metadata(
                 user_prefs.sandbox_volumes
             )
+        fallback = _model_without_key(user_prefs.model, default_model)
+        if fallback:
+            # Settings synced from another computer can name a model whose key
+            # this computer doesn't have yet: start chats on one it can run.
+            data["modelFallback"] = fallback
+            data["userPreferences"]["model"] = default_model
     else:
         # Even if no user_prefs, provide memory config defaults
         data["userPreferences"] = {
@@ -308,9 +334,9 @@ async def save_default_permission_mode(request: Request) -> JSONResponse:
 
 
 def _get_default_config_path() -> Path:
-    from suzent.config.paths import user_config_file
+    from suzent.config.shared import shared_config_file
 
-    return user_config_file("default.yaml")
+    return shared_config_file("default.yaml")
 
 
 def _load_default_config_file() -> dict[str, Any]:
@@ -434,6 +460,25 @@ async def save_global_sandbox_config(request: Request) -> JSONResponse:
         return JSONResponse({"error": str(exc)}, status_code=400)
     except Exception as exc:
         return JSONResponse({"error": str(exc)}, status_code=500)
+
+
+async def save_resume_after_restart(request: Request) -> JSONResponse:
+    """Turn continuing interrupted runs after a restart on or off, on this machine."""
+    try:
+        payload = await request.json()
+    except Exception:
+        payload = None
+    enabled = payload.get("enabled") if isinstance(payload, dict) else None
+    if not isinstance(enabled, bool):
+        return JSONResponse({"error": "enabled_must_be_boolean"}, status_code=400)
+    try:
+        config_data = _load_local_config_file()
+        config_data["resume_after_restart"] = enabled
+        _save_local_config_file(config_data)
+    except (OSError, RuntimeError, ValueError) as exc:
+        return JSONResponse({"error": str(exc)}, status_code=500)
+    CONFIG.resume_after_restart = enabled
+    return JSONResponse({"success": True, "resumeAfterRestart": enabled})
 
 
 # Providers that work without a VPN from mainland China, in the order a new
@@ -992,6 +1037,12 @@ async def refresh_all_provider_models(request: Request) -> JSONResponse:
         context_windows = {
             model_id: resolve_context_limit(model_id) for model_id in available_models
         }
+        from suzent.core.model_factory import resolve_thinking_support
+
+        thinking_support = {
+            model_id: resolve_thinking_support(model_id)
+            for model_id in available_models
+        }
         return JSONResponse(
             {
                 "success": True,
@@ -999,6 +1050,7 @@ async def refresh_all_provider_models(request: Request) -> JSONResponse:
                 "starredModels": starred_models,
                 "defaultModel": default_model,
                 "contextWindows": context_windows,
+                "modelThinkingSupport": thinking_support,
                 "providers": provider_counts,
             }
         )

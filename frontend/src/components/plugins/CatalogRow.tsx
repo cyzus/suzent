@@ -72,7 +72,7 @@ export function CatalogRow({
         <BrutalOnOff
           size="sm"
           checked={item.enabled}
-          disabled={busy}
+          disabled={busy || !item.toggleable}
           onChange={onToggle}
           aria-label={toggleLabel}
         />

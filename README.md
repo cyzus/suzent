@@ -216,7 +216,7 @@ Any chat can also run on a timetable ("every weekday at 9, summarize my inbox", 
 
 ## <img src="docs/assets/robot-reader.svg" width="28" style="vertical-align: middle;" /> **KEEP ITS CONTINUITY**
 
-GitHub Sync carries portable configuration, user skills, and Markdown memory through a private repository while credentials remain device-local. A provider can disappear, a model can change, and a machine can be replaced without taking the agent's continuity with it.
+Your memory vault carries Markdown memory, your own skills, and portable settings through a private Git repository you own, while API keys pass only between your own computers, end-to-end encrypted. A provider can disappear, a model can change, and a machine can be replaced without taking the agent's continuity with it.
 
 ---
 
@@ -263,7 +263,7 @@ Each conversation becomes a persistent session, so history, working memory, and 
 | [Chat apps](docs/05-chat-apps/README.md) | Telegram, Slack, Discord, Feishu, WeChat |
 | [Your own relay](docs/03-features/relay.md) | Reach your agent from your phone anywhere, and receive webhooks, through a relay you self-host |
 | [Devices & other agents](docs/03-features/nodes.md) | Your phone, other computers, A2A agents, and your editor |
-| [GitHub Sync](docs/03-features/github-sync.md) | Carry your agent to another computer through a private repo |
+| [Sync between computers](docs/03-features/github-sync.md) | Carry your agent to your other computers through a repo you own |
 | [Development Guide](docs/08-developing/contributing/development-guide.md) | Setup, workflow, builds, architecture |
 | [Native Mobile](docs/08-developing/architecture/mobile.md) | SwiftUI/Compose developer preview, monorepo layout, and roadmap |
 

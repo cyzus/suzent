@@ -90,15 +90,22 @@ def test_the_watermark_moves_from_log_md_to_local_state(store):
     assert store.read_watermark() == "2026-11-29"
 
 
-@pytest.mark.asyncio
-async def test_advancing_the_watermark_keeps_the_retry_counters(store):
+def test_advancing_the_watermark_keeps_the_retry_counters(store):
     store.write_dream_failures({"2026-11-01": 2})
 
-    await store.write_watermark_entry("2026-12-01", "2026-11-30")
+    store.write_watermark("2026-11-30")
 
     assert store.read_watermark() == "2026-11-30"
     assert store.read_dream_failures() == {"2026-11-01": 2}
-    assert "watermark=2026-11-30" in store.read_notebook_log()
+
+
+def test_a_leftover_op_log_is_kept_in_log_md_and_removed(store):
+    (store.device_dir / "dream_ops.md").write_text("- create 2_Wiki/Rust.md\n")
+
+    migrate_to_vault_layout(store)
+
+    assert not (store.device_dir / "dream_ops.md").exists()
+    assert "- create 2_Wiki/Rust.md" in store.read_notebook_log()
 
 
 def test_running_twice_changes_nothing(store):
@@ -156,3 +163,22 @@ def test_an_old_device_marker_file_becomes_its_folder(tmp_path, monkeypatch):
     sync_conflicts.register_device(tmp_path / "vault")
 
     assert marker.is_dir()
+
+
+def test_diagnostics_and_index_state_move_to_runtime(tmp_path):
+    old = tmp_path / "shared" / "memory"
+    (old / ".state").mkdir(parents=True)
+    (old / ".state" / "recall_log.jsonl").write_text('{"q": 1}\n', encoding="utf-8")
+    (old / ".index_state.json").write_text("{}", encoding="utf-8")
+    store = MarkdownMemoryStore(
+        base_dir=str(old),
+        notebook_dir=str(tmp_path / "vault"),
+        runtime_dir=str(tmp_path / "runtime"),
+    )
+
+    migrate_to_vault_layout(store)
+
+    runtime = tmp_path / "runtime"
+    assert (runtime / "recall_log.jsonl").read_text(encoding="utf-8") == '{"q": 1}\n'
+    assert (runtime / ".index_state.json").is_file()
+    assert not old.exists()

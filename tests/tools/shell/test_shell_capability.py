@@ -54,6 +54,7 @@ def test_shell_tools_share_a_capability_but_remain_individually_selectable() -> 
         "StartCommandTool",
         "CheckCommandTool",
         "StopCommandTool",
+        "RestartSuzentTool",
     ]
 
 
@@ -159,6 +160,17 @@ def test_host_env_can_strip_inherited_secrets(monkeypatch, tmp_path) -> None:
 
     assert "OPENAI_API_KEY" not in env
     assert env["SAFE_VALUE"] == "visible"
+
+
+def test_a_run_can_add_its_own_shell_variables(monkeypatch, tmp_path) -> None:
+    monkeypatch.setattr("suzent.config.CONFIG.shell_env", None)
+
+    tool = RunCommandTool()
+    tool.workspace_root = str(tmp_path)
+    tool.extra_env = {"GIT_DIR": "/data/notebook.git"}
+    env = tool._get_host_env()
+
+    assert env["GIT_DIR"] == "/data/notebook.git"
 
 
 def test_wrong_chat_cannot_evict_host_process_entry(tmp_path) -> None:

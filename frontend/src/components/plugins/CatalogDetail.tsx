@@ -286,7 +286,7 @@ export function CatalogDetail({
           <BrutalOnOff
             size="sm"
             checked={item.enabled}
-            disabled={busy}
+            disabled={busy || !item.toggleable}
             onChange={onToggle}
             aria-label={item.enabled ? t('pluginsView.turnOff') : t('pluginsView.turnOn')}
           />

@@ -5,6 +5,8 @@ Produces, for the platform this runs on:
     apps/desktop/resources/runtime/python/   relocatable CPython 3.12 (python-build-standalone,
                                              what uv installs) with Suzent and its locked
                                              dependencies installed, bytecode precompiled
+    apps/desktop/resources/runtime/git/      portable git (dugite-native) for the memory
+                                             tidy-up's shell; see suzent/memory/git_command.py
     apps/desktop/resources/suzent/           tracked config/, skills/, plugins/ and
                                              extensions/browser/, plus bundle.json
 
@@ -17,16 +19,22 @@ Usage:
     python scripts/build_desktop_runtime.py              # full build
     python scripts/build_desktop_runtime.py --resources-only
     python scripts/build_desktop_runtime.py --extras social,camera
+    python scripts/build_desktop_runtime.py --git-only
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
+import platform
 import shutil
 import subprocess
 import sys
+import tarfile
+import tempfile
+import urllib.request
 import zipfile
 from pathlib import Path
 
@@ -63,6 +71,39 @@ STRIP = (
     f"lib/python{PYTHON_VERSION}/lib-dynload/_tkinter.cpython-312-x86_64-linux-gnu.so",
     f"lib/python{PYTHON_VERSION}/lib-dynload/_tkinter.cpython-312-aarch64-linux-gnu.so",
 )
+
+
+# Portable git from dugite-native, the build GitHub Desktop ships. URLs and
+# sha256 sums are copied from the dugite npm package's script/embedded-git.json
+# (dugite 3.3.3); bump them together.
+GIT_VERSION = "v2.56.1"
+GIT_BUILD = "238326e"
+GIT_ARCHIVES = {
+    ("win32", "x64"): (
+        "windows-x64",
+        "e9fa2c78952aa2c2154c26dbd4999f93269896e9fc902fa9fe840412d4ffdb04",
+    ),
+    ("win32", "arm64"): (
+        "windows-arm64",
+        "c30eef9fc273f4f56f795b4be713726f8a2fd35832633f4e4b9f51a6f0cf8198",
+    ),
+    ("darwin", "x64"): (
+        "macOS-x64",
+        "3fdb0c2f102fe0273d64b5d5fb77315c19f2b4648a154593723cb9ed98f2bc7d",
+    ),
+    ("darwin", "arm64"): (
+        "macOS-arm64",
+        "a882ec6882416b57d212a22bac845ae27944f96cf73453a864f6a12c17863a79",
+    ),
+    ("linux", "x64"): (
+        "ubuntu-x64",
+        "e5bc3e8e80b57a5bcd8da18d59b23f5b39533d19019ac1d50b0bd34f051d111d",
+    ),
+    ("linux", "arm64"): (
+        "ubuntu-arm64",
+        "8626f036e1235f5b209d8331c368d85a9790988fb21a443e5f61662a178abcb6",
+    ),
+}
 
 
 # Every installed file costs a Windows Defender scan at install and first start,
@@ -242,6 +283,52 @@ def pack_pure_packages(site: Path) -> None:
     )
 
 
+def git_archive() -> tuple[str, str]:
+    system = "win32" if sys.platform == "win32" else sys.platform
+    if system.startswith("linux"):
+        system = "linux"
+    machine = platform.machine().lower()
+    arch = "arm64" if machine in ("arm64", "aarch64") else "x64"
+    try:
+        name, checksum = GIT_ARCHIVES[(system, arch)]
+    except KeyError:
+        raise SystemExit(f"No bundled git for {system}/{arch}") from None
+    filename = f"dugite-native-{GIT_VERSION}-{GIT_BUILD}-{name}.tar.gz"
+    url = f"https://github.com/desktop/dugite-native/releases/download/{GIT_VERSION}/{filename}"
+    return url, checksum
+
+
+def fetch_git(target: Path) -> None:
+    """Download the pinned dugite-native build, check its sha256, unpack it."""
+    url, checksum = git_archive()
+    if target.exists():
+        shutil.rmtree(target)
+    target.mkdir(parents=True)
+    with tempfile.TemporaryDirectory() as folder:
+        archive = Path(folder) / "git.tar.gz"
+        print(f"Downloading {url}", flush=True)
+        with urllib.request.urlopen(url, timeout=120) as response:
+            archive.write_bytes(response.read())
+        digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+        if digest != checksum:
+            raise SystemExit(f"git archive sha256 {digest} != pinned {checksum}")
+        with tarfile.open(archive) as tar:
+            # The archive's own symlinks (bin/git -> ../libexec) point inside it.
+            tar.extractall(target, filter="tar")
+    print(f"Git {GIT_VERSION}: {size_of(target) / 1_048_576:.0f} MB at {target}")
+
+
+def verify_git(python: Path) -> None:
+    """The bundled Python finds the bundled git and can commit with it."""
+    env = {**os.environ, "PYTHONNOUSERSITE": "1", "PYTHONDONTWRITEBYTECODE": "1"}
+    subprocess.run(
+        [str(python), "-m", "suzent.memory.git_command", "--require-bundled"],
+        cwd=OUT,
+        env=env,
+        check=True,
+    )
+
+
 def verify(python: Path) -> None:
     env = {**os.environ, "PYTHONNOUSERSITE": "1", "PYTHONDONTWRITEBYTECODE": "1"}
     code = (
@@ -291,6 +378,11 @@ def main() -> None:
         help="comma-separated pyproject extras to bundle",
     )
     parser.add_argument(
+        "--git-only",
+        action="store_true",
+        help="only fetch the bundled git into an existing runtime",
+    )
+    parser.add_argument(
         "--resources-only",
         action="store_true",
         help="only copy the resource files (no Python runtime)",
@@ -298,6 +390,10 @@ def main() -> None:
     args = parser.parse_args()
     version = project_version()
     extras = tuple(e for e in (x.strip() for x in args.extras.split(",")) if e)
+
+    if args.git_only:
+        fetch_git(OUT / "runtime" / "git")
+        return
 
     resources = OUT / "suzent"
     if resources.exists():
@@ -320,6 +416,8 @@ def main() -> None:
     precompile(python, runtime)
     pack_pure_packages(site_packages(python))
     verify(python)
+    fetch_git(runtime.parent / "git")
+    verify_git(python)
     print(f"Runtime: {size_of(runtime) / 1_048_576:.0f} MB at {runtime}")
 
 

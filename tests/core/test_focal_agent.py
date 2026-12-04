@@ -272,6 +272,48 @@ def test_kanban_counts_a_foreground_run_as_running(
     assert tasks[0]["chatRunning"] is True
 
 
+def test_kanban_reads_chat_titles_without_loading_chat_logs(
+    db, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import asyncio
+    import threading
+    from suzent.routes import goal_task_routes
+
+    monkeypatch.setattr(goal_task_routes, "get_database", lambda: db)
+    project = db.create_project("Alpha", "alpha")
+    chat_id = db.create_chat("Alpha work", {}, project_id=project)
+    db.create_task(project, "Alpha task", "", chat_id=chat_id)
+
+    def fail_get_chat(*_args, **_kwargs):
+        raise AssertionError("kanban must not load full chat logs")
+
+    monkeypatch.setattr(db, "get_chat", fail_get_chat)
+
+    kanban_threads: list[int] = []
+    real_all = goal_task_routes._all_projects_kanban
+
+    def tracked_all():
+        kanban_threads.append(threading.get_ident())
+        return real_all()
+
+    monkeypatch.setattr(goal_task_routes, "_all_projects_kanban", tracked_all)
+
+    async def call_route():
+        loop_thread = threading.get_ident()
+        req = SimpleNamespace(query_params={"project_id": "__all__"})
+        response = await goal_task_routes.get_project_kanban(req)
+        return loop_thread, response
+
+    loop_thread, response = asyncio.run(call_route())
+
+    assert response.status_code == 200
+    assert kanban_threads and kanban_threads[0] != loop_thread
+    import json
+
+    tasks = json.loads(response.body)["tasks"]
+    assert tasks[0]["chatTitle"] == "Alpha work"
+
+
 def test_a_finished_check_in_on_another_chat_leaves_focal_alone(db, sandbox) -> None:
     get_or_create_focal_chat()
 

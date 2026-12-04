@@ -63,9 +63,11 @@ The notebook is an Obsidian-compatible vault. See [Notebook](./llm-wiki.md).
 /mnt/notebook/           # Your notebook folder
   index.md               # Catalogue of every page, for you to browse
   2_Wiki/, 3_Personal/…  # Pages the agent files your memory into
-  sovereign-brain/                # What the agent carries into every conversation
+  sovereign-brain/       # What the agent carries into every conversation
     MEMORY.md            # The map of your memory the agent always sees
     persona.md, user.md  # Editable profile notes
+    config/              # Your settings, shared by your computers
+    skills/              # Your own skills
   .state/devices/
     DESKTOP-1234/        # One hidden folder per computer, named after it
       logs/
@@ -95,7 +97,7 @@ tidy-up and removes the extra copy. For OneDrive, set the folder to **Always kee
 on this device**: Suzent skips files that are only stored online.
 
 Use one way of syncing a notebook at a time. If the folder is already synced by
-one of these apps, leave GitHub sync off for it.
+one of these apps, do not also sync it with a Git repository (see below).
 
 **Choosing the folder.** Open **Settings › Memory System** and use **Change
 location…** under **Memory vault**. The card shows which sync app keeps the folder in
@@ -119,6 +121,82 @@ it is, because other computers may still use it.
 On a new computer, the last screen of setup asks whether you used Suzent on
 another computer. Choose your notebook folder there and the new computer starts
 with the memory you already have.
+
+### Syncing with a Git repository
+
+Instead of a synced folder, your computers can share the vault through a
+private Git repository. Each computer keeps the vault in a local folder, and
+they share one history: you see every computer's changes in the vault's
+history, with the computer that made them.
+
+Open **Settings › Memory System** and, under **Sync with a Git repository**,
+choose **Use a private GitHub repository** (Suzent signs you in to GitHub and
+creates a private `suzent-vault` repository) or **Use another Git address** for
+your own server, such as a NAS or a Gitea or GitLab instance, using this
+computer's SSH key. Do the same on your other computers: each one merges its
+memory into the shared vault. A page that both had with different text is kept
+as two copies and merged at the next tidy-up; nothing is overwritten.
+
+Suzent then syncs on its own: when it starts, about half a minute after memory
+changes, and every ten minutes to pick up your other computers' changes. It
+waits while a tidy-up runs. When two computers changed different parts of a
+page, the changes are combined. When they changed the same lines, the memory
+organizer merges the page, reading what each computer changed and why; if it
+cannot, both versions are kept and merged at the next tidy-up. Sync never stops
+because of a conflict.
+
+Your own [skills](../skills.md) and settings live in the vault too, so they
+travel the same way. Each computer keeps its own choice of which skills are
+switched on. API keys never go into the vault; your computers pass them to each
+other directly. See [Sync between computers](../github-sync.md).
+
+A few things to know:
+
+- **Only one way of syncing.** A vault in OneDrive, iCloud Drive or another
+  synced folder cannot also use a Git repository; move it to a local folder
+  first. A folder that already has its own Git repository (for example from the
+  Obsidian Git plugin) cannot be used either.
+- **Keys are held back.** Before uploading, Suzent looks for API keys and other
+  secrets in the changes. If it finds one, nothing is uploaded and the settings
+  card shows where. The history is never rewritten, so deleting the key from the
+  page does not keep it from being uploaded: change the key with its provider,
+  then choose **Upload anyway**.
+- **Large files stay local.** Files over 20 MB, such as videos, are not added to
+  the history, so they do not reach your other computers this way.
+- **GitHub can read a GitHub repository.** A private repository is hidden from
+  other people, but not from GitHub. If that matters to you, use your own server.
+- **Stop syncing** keeps the vault and its history on this computer; it just
+  stops sharing them.
+
+### History
+
+Suzent keeps a history of your memory vault on each computer, so you can see
+what changed and when. The organizer records each change it makes as its own
+entry, saying what changed and why, and ends each tidy-up with an entry that
+sums it up. Each chat turn that changed your memory is one entry, naming the
+chat. Edits you make yourself, in Obsidian or any other app, and files synced
+from your other computers get their own entries, marked as made outside Suzent.
+
+The organizer reads this history too, using git when your computer has it.
+Before it rewrites a page you edited, it checks what you changed and keeps your
+edit. If it makes a page worse, it can put the page back the way it was. Entries
+are only ever added, never removed: if a run rewrites the history, Suzent joins
+the old entries back in. If a tidy-up is cut short (it may run for up to 30
+minutes), the changes it had already recorded stay and its unfinished edits are
+undone; it picks the same logs up again next time.
+
+The history lives in Suzent's data folder, not in the vault, so your sync app
+never touches it.
+
+### Browsing the vault
+
+Open **Memory › Vault** to read your vault inside Suzent. The left side lists
+its folders and pages, and the search box finds pages by name or text. Links
+between pages work like in Obsidian. Beside each page you see the pages that
+link to it and its history: who changed it (a chat, a tidy-up, or you), on
+which computer, and what changed. **Restore this version** puts a page back
+the way it was; the version it replaces stays in the history. Pages are read
+here and edited in Obsidian or any editor.
 
 ### MEMORY.md is a map
 
@@ -180,7 +258,8 @@ already have. In a new notebook that means `3_Personal/` for facts about you,
 don't have to match: the organizer never edits `schema.md` and never adds numbered
 top-level folders. To steer it, say where each kind goes in `schema.md`.
 The organizer never touches today's log, and an interrupted run is retried rather than
-skipped. Everything it changed is listed in the notebook's `log.md`.
+skipped. Everything it changed, and the facts it chose not to file, are in the
+vault's [history](#history).
 
 **Facts expire, gently.** Each fact about you gets a review date based on its
 kind: never for identity, a year for preferences, six months for technical
@@ -200,13 +279,16 @@ to tell you, and if you agree, it can start a session to act on it.
 
 ## Settings
 
-Turn memory on or off in **Settings → Memory System**. Its models are set in
+Choose where your memory vault lives in **Settings → Memory System**. Its models are set in
 **Settings → Model Roles**: the organizer uses the **Memory organizer** role, picking out facts
 uses **Memory Extraction**, and memory search uses **Embedding** (see
 [Model roles](../../04-models/model-roles.md)).
 
 How often the organizer runs, where the notebook lives, and other tuning are in
 [Advanced memory settings](./configuration.md).
+
+Claude Code, Codex and other agents on your computer can search this memory too, and
+save to it if you allow it. See [Use Suzent from other agents](../other-agents.md).
 
 ## Checking and tidying your memory files
 

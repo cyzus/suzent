@@ -1,5 +1,5 @@
 import type { McpServerHealth, PluginInfo } from '../../lib/api';
-import type { Skill } from '../../types/skills';
+import type { Skill, SkillUnavailable } from '../../types/skills';
 
 export type CatalogKind = 'skill' | 'connection' | 'plugin';
 
@@ -21,6 +21,8 @@ interface CatalogItemBase {
   meta: string[];
   /** Something the user has to fix before this works, already translated. */
   warning: string | null;
+  /** False when the switch cannot change anything, e.g. a skill for another OS. */
+  toggleable: boolean;
 }
 
 export type CatalogItem =
@@ -57,19 +59,34 @@ function hostOf(url: string): string {
   }
 }
 
+export function unavailableReason(unavailable: SkillUnavailable, t: Translate): string {
+  if (unavailable.os.length > 0) {
+    const names = unavailable.os.map((os) => {
+      const key = `skills.osNames.${os}`;
+      const label = t(key);
+      return label === key ? os : label;
+    });
+    return t('skills.unavailableOs', { systems: names.join(' / ') });
+  }
+  return t('skills.unavailableBins', { bins: unavailable.bins.join(', ') });
+}
+
 export function skillItem(skill: Skill, t: Translate): CatalogItem {
   const source = skill.source || 'custom';
+  const meta = [
+    t('pluginsView.kinds.skill'),
+    SKILL_SOURCES.has(source) ? t(`skills.sources.${source}`) : source,
+  ];
+  if (skill.unavailable) meta.push(unavailableReason(skill.unavailable, t));
   return {
     kind: 'skill',
     key: `skill:${skill.id}`,
     name: skill.name,
     description: plainDescription(skill.description),
     enabled: skill.enabled,
-    meta: [
-      t('pluginsView.kinds.skill'),
-      SKILL_SOURCES.has(source) ? t(`skills.sources.${source}`) : source,
-    ],
+    meta,
     warning: null,
+    toggleable: !skill.unavailable,
     skill,
   };
 }
@@ -93,6 +110,7 @@ export function connectionItem(connection: McpConnection, t: Translate): Catalog
     enabled: connection.enabled,
     meta,
     warning,
+    toggleable: true,
     connection,
   };
 }
@@ -128,6 +146,7 @@ export function pluginItem(plugin: PluginInfo, t: Translate): CatalogItem {
     enabled: plugin.enabled,
     meta,
     warning: pluginWarning(plugin, t),
+    toggleable: true,
     plugin,
   };
 }

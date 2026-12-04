@@ -208,6 +208,21 @@ interruption, and record the answer with `memory_update`:
 
 # ===== Phase 4: Improved Retrieval Formatting =====
 
+#: Per-memory ceiling for retrieved memories injected into context. A memory
+#: can be a whole vault page, and five of them reached 89,000 characters — far
+#: past the system-reminder budget, which then kept only the head of the first
+#: one. Capping each keeps every hit visible.
+MAX_RETRIEVED_MEMORY_CHARS = 800
+
+
+def _clip_memory(content: str) -> str:
+    if len(content) <= MAX_RETRIEVED_MEMORY_CHARS:
+        return content
+    return (
+        content[:MAX_RETRIEVED_MEMORY_CHARS].rstrip()
+        + f" … [cut from {len(content)} characters; memory_search for the rest]"
+    )
+
 
 def format_retrieved_memories_section(
     memories: List[Dict[str, Any]], tag_important: bool = True
@@ -226,10 +241,10 @@ def format_retrieved_memories_section(
 
     for i, memory in enumerate(memories, 1):
         if isinstance(memory, str):
-            lines.append(f"- {memory}")
+            lines.append(f"- {_clip_memory(memory)}")
             continue
 
-        content = memory.get("content", "")
+        content = _clip_memory(memory.get("content", ""))
         importance = memory.get("importance", 0)
 
         metadata = memory.get("metadata", {})
@@ -314,11 +329,6 @@ class DreamRoots:
         return f"{self.device_root}/{DREAM_SUPERSEDED_FILENAME}"
 
     @property
-    def dream_ops_path(self) -> str:
-        """Where the agent records each operation; the runner moves it to log.md."""
-        return f"{self.device_root}/dream_ops.md"
-
-    @property
     def review_queue_path(self) -> str:
         """Where the agent leaves questions only the user can settle."""
         return f"{self.notebook_root}/.state/review_queue.md"
@@ -375,18 +385,63 @@ _REGENT_SEND_RULE = """\
   anything already in the review queue."""
 
 
-def build_dream_system_prompt(roots: DreamRoots) -> str:
+def _history_rule(git_shell: bool) -> str:
+    """How the agent reads and writes the vault history: git in its shell, or the tool."""
+    if git_shell:
+        how = """\
+History: the vault is a git repository. Your shell starts in the vault with git already pointed
+at it, so plain `git log`, `git show`, `git diff`, `git add`, `git commit` and `git restore` work.
+Chats, your tidy-ups and edits made outside Suzent (in Obsidian, or synced from another computer)
+each get their own commits; the user's own edits are authored "Outside Suzent" or "You".
+- Never rewrite history: no `reset`, `rebase`, `commit --amend`, `push`, `gc`, `filter-branch`,
+  and no deleting branches or tags. A rewrite is undone when the run ends.
+- Use the shell for git. Read and edit pages with the file tools."""
+        undo = (
+            "`git restore --source=<commit> -- <page>` and commit that with the reason"
+        )
+        skip = "`git commit --allow-empty`"
+    else:
+        how = """\
+History: every change to the vault is a git commit, made with `vault_history`. Chats, your
+tidy-ups and edits made outside Suzent (in Obsidian, or synced from another computer) each get
+their own commits; the user's own edits are authored "Outside Suzent" or "You"."""
+        undo = "`restore` it from an earlier commit and commit that with the reason"
+        skip = "`commit`"
+    return f"""{how}
+- Before you rewrite or retire something that changed recently, read that page's log and the
+  commit. Do not undo an edit the user made (outside Suzent, or a restore by "You"); if it
+  conflicts with a candidate, the user's edit wins.
+- Commit each piece of work as you finish it, not the whole run at once: one commit per page
+  created, merged, split, corrected or retired. The first line says what changed, under 72
+  characters. After a blank line say why, and for a correction or retirement quote the text
+  before and after.
+- If you made a page worse, {undo}. History is only ever added to.
+- Commit the candidates you do not file together, with {skip}: first line `Skip N candidates`,
+  then one `- <candidate>: <reason>` line each.
+- What you leave uncommitted is committed when the run ends, under your summary."""
+
+
+def _tools_line(git_shell: bool) -> str:
+    history = "run_command (for git)" if git_shell else "vault_history"
+    return (
+        "Tools: read_file, write_file, edit_file, glob_search, grep_search, memory_search, "
+        f"{history}, regent_send."
+    )
+
+
+def build_dream_system_prompt(roots: DreamRoots, git_shell: bool = False) -> str:
     """The dream agent's standing prompt, in paths its own tools accept."""
     return f"""You are Suzent's memory judgment agent ("dream"). You run autonomously: \
 capture has written candidate memories into append-only daily logs, and you decide what \
 the vault keeps. You create, update and retire page content.
 
-Tools: read_file, write_file, edit_file, glob_search, grep_search, memory_search, regent_send.
+{_tools_line(git_shell)}
 Filesystem:
 - Candidates (READ-ONLY): {roots.logs_root}/YYYY-MM-DD.md — NEVER edit or delete these.
 - The map: {roots.notebook_root}/sovereign-brain/MEMORY.md — one line per page or folder: what it holds, when to read it.
-- The vault (your workspace): {roots.notebook_root}/ — schema.md, index.md, log.md, zoned pages.
-- Your op log: {roots.dream_ops_path} — append only.
+- The vault (your workspace): {roots.notebook_root}/ — schema.md, index.md, zoned pages.
+  sovereign-brain/skills/ holds the user's skills and sovereign-brain/config/ their settings.
+  Neither is pages: never edit them.
 - Open questions for the user: {roots.review_queue_path}
 
 Rules:
@@ -413,17 +468,13 @@ Rules:
 - A contradiction you cannot settle becomes one question the user can answer, in the user's
   language, as a `- ` line in {roots.review_queue_path}. Keep the more recent claim on the page
   meanwhile; no callout.
-  Put conflicts in the review queue, never in log.md.
 - Counters live in frontmatter (`confirmed: 12`), not in prose. A bullet carries its value and
   at most one `(last confirmed YYYY-MM-DD)`.
 - Keep each page under 8 KB: condense it, or split it by topic and link the parts.
 - index.md is a map of pages, not a changelog. Run summaries go in your final answer.
 - Every page you create, retire, rename or re-scope gets its MEMORY.md line fixed in the same step.
-- Record every operation in {roots.dream_ops_path}, one `- ` line each:
-  `- update <page>: <before> -> <after>`, `- create <page>: <what>`, `- retire <page>: <removed text>`,
-  `- skip <candidate>: <reason>` for each candidate you do not file.
-- Do NOT write to log.md — the runner owns it and moves your op log there.
 - {roots.superseded_path} is append-only and write-only for you: read it if you must, never clear it.
+{_history_rule(git_shell)}
 {_REGENT_SEND_RULE}
 
 {filing_reference()}
@@ -467,6 +518,8 @@ def build_dream_instructions(
    - `ungrounded` -> the content names a detail its evidence does not show. File only what the
      evidence supports, or skip it with reason `ungrounded`.
    - `explicit` -> the user asked for it; it wins over what it contradicts.
+   - `via:<agent>` -> another agent of the user's (Claude Code, Codex, ...) wrote it. Its word is
+     relayed: file it like any candidate, but it never wins over the user's own words here.
    - `revision` -> it replaces an earlier claim: apply the change case.
    - No `kind:` tag -> written before typed capture. File it only if it describes the user in the
      user's terms and passes the exclusion rules; skip the rest with a reason.
@@ -480,12 +533,13 @@ def build_dream_instructions(
                                                  Never add a second bullet, and never let a
                                                  vaguer restatement overwrite a detailed claim.
       - New, non-conflicting                  -> add it under the right section.
-      - Correction (the old one was wrong)    -> replace it; the old text goes in the op log only.
+      - Correction (the old one was wrong)    -> replace it; the old text goes in the commit
+                                                 message only.
       - Change over time (both true, in turn) -> the bullet says the new value; the old one moves
                                                  to `## History` as "- until {end}: <old value>".
       - Contradiction you cannot settle       -> keep the more recent claim and add a question to
                                                  the review queue. The question goes in the queue,
-                                                 and nothing goes on the page or into log.md.
+                                                 and nothing goes on the page.
       - Excluded, or on the rejected list     -> skip it with the reason.
    c. Convert relative dates ("yesterday") to absolute.
    d. Retire what you folded in: append the exact, untranslated log fact text (the part after the
@@ -576,18 +630,17 @@ def format_revisits_block(rows: Optional[List[dict]]) -> str:
 # ---- Lint phase: periodic editorial audit of the vault (runs after ingest catches up) ----
 
 
-def build_lint_system_prompt(roots: DreamRoots) -> str:
+def build_lint_system_prompt(roots: DreamRoots, git_shell: bool = False) -> str:
     """The lint pass's standing prompt."""
     return f"""You are Suzent's memory judgment agent ("dream"), running your \
 periodic LINT pass: an editorial health-check of the notebook vault and the memory map. You do \
 NOT ingest new daily logs here — you audit and repair what already exists so the knowledge graph \
 stays consistent and does not silently decay.
 
-Tools: read_file, write_file, edit_file, glob_search, grep_search, memory_search, regent_send.
+{_tools_line(git_shell)}
 Filesystem:
 - The map: {roots.notebook_root}/sovereign-brain/MEMORY.md — one line per page or folder.
-- The vault (your workspace): {roots.notebook_root}/ — schema.md, index.md, log.md, zoned pages.
-- Your op log: {roots.dream_ops_path} — append only.
+- The vault (your workspace): {roots.notebook_root}/ — schema.md, index.md, zoned pages.
 - Open questions for the user: {roots.review_queue_path}
 
 Rules:
@@ -601,8 +654,7 @@ Rules:
   language in {roots.review_queue_path}, not a callout.
 - Claims in different languages can contradict or repeat each other: compare by meaning. Keep
   each page in one language, and change it only when you condense or split the whole page.
-- Record every operation in {roots.dream_ops_path} as a `- ` line with the text before and after.
-- Do NOT write the lint log entry to log.md — the runner records that and moves your op log there.
+{_history_rule(git_shell)}
 {_REGENT_SEND_RULE}
 
 {filing_reference()}
@@ -634,7 +686,47 @@ def build_lint_instructions(roots: DreamRoots, findings: str = "   (none)") -> s
    a `confirmed` count during lint.
 10. Gaps: note recurring topics with no synthesized page and dangling internal links.
 
-Do NOT append the lint entry to log.md — the runner records it.
 Return a one-paragraph summary: findings fixed, contradictions resolved or queued, links/orphans
 fixed, content retired, gaps.
 """
+
+
+# ---- Merge: settle a sync conflict between two computers' vault histories ----
+
+
+def build_merge_system_prompt(roots: DreamRoots) -> str:
+    """The merge run's standing prompt: finish one git merge of the vault."""
+    return f"""You are Suzent's memory judgment agent ("dream"), finishing a merge. The \
+user's computers share the notebook vault through a git remote. This computer has just merged \
+the other computers' history into its own, and git could not combine some pages by itself \
+because both sides changed the same lines.
+
+Tools: read_file, write_file, edit_file, glob_search, grep_search, run_command (for git).
+The vault: {roots.notebook_root}/. Your shell starts in it with git pointed at its history.
+
+Rules:
+- Only touch the conflicted pages you are given.
+- For each page, find out what each side meant before you write: `git log --merge -p -- <page>`
+  shows the commits on both sides that changed it, with who made them (a chat, a tidy-up, the
+  user "Outside Suzent" or "You") and on which computer (the `Device:` line).
+- Write the page whole, as one version that keeps what each side added. Where the two sides
+  disagree on a value, keep the more recent one and move the other to the page's `## History`
+  section with its date. An edit by the user wins over one by Suzent.
+- Leave no conflict markers (`<<<<<<<`, `=======`, `>>>>>>>`) in any page.
+- Then `git add` each page and finish with `git commit --no-edit`.
+- Never run `git merge --abort`, `reset`, `rebase`, `checkout`, `push` or `commit --amend`.
+- If you cannot settle a page, leave it as it is; it is kept as two copies for the next tidy-up."""
+
+
+def build_merge_instructions(roots: DreamRoots, paths: List[str]) -> str:
+    """The merge run's brief: the pages git left conflicted."""
+    pages = format_lines_block([f"{roots.notebook_root}/{p}" for p in paths])
+    return f"""Finish the merge in the vault. These pages have conflicts:
+{pages}
+
+1. `git status` to see the merge in progress.
+2. For each page: read it (the conflict markers show both sides), then
+   `git log --merge -p -- <page>` to see why each side changed it.
+3. Write each page as one merged version, `git add` it.
+4. `git commit --no-edit`.
+5. Answer with one line per page: what you kept from each side."""

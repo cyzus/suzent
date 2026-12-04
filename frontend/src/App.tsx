@@ -27,6 +27,7 @@ import { BackendLoadingScreen } from './components/BackendLoadingScreen';
 import { ClosePrompt } from './components/ClosePrompt';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { MigrationNoticeBanner } from './components/MigrationNoticeBanner';
+import { ModelKeyNotice } from './components/ModelKeyNotice';
 import { RobotAvatar } from './components/chat/RobotAvatar';
 import { SidebarToggleIcon } from './components/SidebarToggleIcon';
 import { SuzentLogo } from './components/SuzentLogo';
@@ -425,6 +426,7 @@ function AppInner(): React.ReactElement {
     currentChatProjectId,
     loadChat,
     beginNewChat,
+    backendConfig,
   } = useChatCoreStore();
   const setHeartbeatStatus = useHeartbeatRunning((s) => s.setStatus);
   const setChatHeartbeatStatus = useHeartbeatRunning((s) => s.setChatStatus);
@@ -939,6 +941,10 @@ function AppInner(): React.ReactElement {
               </div>
             </header>
             <MigrationNoticeBanner onOpenSettings={(category) => openSettings(category)} />
+            <ModelKeyNotice
+              fallback={backendConfig?.modelFallback}
+              onOpenSettings={(category) => openSettings(category)}
+            />
             <WorkspacePanelHost />
             {mainView === 'chat' && (
               <div

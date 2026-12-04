@@ -30,7 +30,6 @@ Git all work on it directly.
 notebook/
   schema.md          # The rules of your vault — edit this to change how pages are filed
   index.md           # Catalog of pages the agent has written
-  log.md             # What the agent did, and when
   0_Inbox/           # Raw material you dropped in, waiting to be processed
   1_Projects/        # Active work: roadmaps, meeting notes, TODOs
   2_Wiki/            # The knowledge layer

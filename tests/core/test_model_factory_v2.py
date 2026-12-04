@@ -231,6 +231,44 @@ def test_local_server_thinking_left_on_auto_sends_nothing() -> None:
     assert model_factory.build_thinking_settings("auto", "sglang") == {}
 
 
+def test_resolve_thinking_support_classifies_toggle_none_and_effort(
+    monkeypatch,
+) -> None:
+    from suzent.core.model_registry import ModelCapabilities
+
+    class _FakeRegistry:
+        def __init__(self, entries: dict[str, ModelCapabilities]) -> None:
+            self._entries = entries
+
+        def get_capabilities(self, model_id: str) -> ModelCapabilities | None:
+            return self._entries.get(model_id)
+
+    fake = _FakeRegistry(
+        {
+            "openai/gpt-4.1": ModelCapabilities(
+                max_input_tokens=1_000_000, supports_reasoning=False
+            ),
+            "anthropic/claude-opus-4-6": ModelCapabilities(
+                max_input_tokens=200_000, supports_reasoning=True
+            ),
+            "gemini/gemini-future-stub": ModelCapabilities(),  # stub -> optimistic effort
+        }
+    )
+    monkeypatch.setattr("suzent.core.model_registry.get_model_registry", lambda: fake)
+
+    assert model_factory.resolve_thinking_support("vllm/qwen3-32b") == "toggle"
+    assert model_factory.resolve_thinking_support("sglang/qwen3-8b") == "toggle"
+    assert model_factory.resolve_thinking_support("openai/gpt-4.1") == "none"
+    assert (
+        model_factory.resolve_thinking_support("anthropic/claude-opus-4-6") == "effort"
+    )
+    assert (
+        model_factory.resolve_thinking_support("gemini/gemini-future-stub") == "effort"
+    )
+    assert model_factory.resolve_thinking_support("gemini/brand-new-model") == "effort"
+    assert model_factory.resolve_thinking_support("") == "effort"
+
+
 def _history_with_chat_completions_thinking():
     from pydantic_ai.messages import (
         ModelRequest,

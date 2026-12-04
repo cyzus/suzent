@@ -135,11 +135,12 @@ def _load_json_file(path: Path) -> list[dict[str, Any]]:
 
 
 def user_providers_path() -> Path:
-    """Where user-defined providers are kept: the data dir, beside the user's
-    other config, so an app update that replaces the install keeps them."""
-    from suzent.config.paths import USER_CONFIG_DIR
+    """Where user-defined providers are kept: the memory vault when there is
+    one, so the user's other computers know them too, else the data dir. Either
+    way an app update that replaces the install keeps them."""
+    from suzent.config.shared import shared_config_file
 
-    return USER_CONFIG_DIR / "providers.user.json"
+    return shared_config_file("providers.user.json")
 
 
 def load_user_provider_entries() -> list[dict[str, Any]]:

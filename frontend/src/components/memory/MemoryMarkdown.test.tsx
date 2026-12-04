@@ -79,4 +79,20 @@ describe('MemoryMarkdown', () => {
     expect(html).not.toContain('<script');
     expect(html).not.toContain('onclick');
   });
+
+  it('opens vault pages from links that resolve, in the vault browser', () => {
+    const html = renderToStaticMarkup(
+      <MemoryMarkdown
+        content={'See [[Tea#Brewing|tea]], [[Nowhere]] and [Kai](../People/Kai.md).'}
+        links={{ Tea: '2_Wiki/Tea.md', Nowhere: null, '../People/Kai.md': 'People/Kai.md' }}
+        onOpenPage={() => undefined}
+      />
+    );
+
+    expect(html).toContain('<button type="button" title="2_Wiki/Tea.md"');
+    expect(html).toContain('>tea</button>');
+    expect(html).toContain('title="People/Kai.md"');
+    expect(html).toContain('Nowhere');
+    expect(html).not.toContain('[[');
+  });
 });

@@ -491,7 +491,9 @@ import SuzentCore
                                                       confirmPermissions: invitation.phoneConfirmation && pairingPreview != nil,
                                                       repairProof: previous.map { pairingRepairProof(token: $0, invitation: invitation, side: "phone") },
                                                       rotate: existing?.origin != backend.url.absoluteString,
-                                                      installationID: capabilities.installationId == 1 ? try? CredentialStore.installationID() : nil)
+                                                      installationID: capabilities.installationId == 1 ? try? CredentialStore.installationID() : nil,
+                                                      // Pairing never waits on the identity: without a key the phone pairs as before.
+                                                      identityKey: capabilities.identity == 1 ? try? PhoneIdentityStore.key() : nil)
                 let recognized = previous.map { claim.serverProof == pairingRepairProof(token: $0, invitation: invitation, side: "desktop") } ?? false
                 if claim.serverProof != nil && !recognized { throw ClientError.invalidResponse }
                 guard generation == current else { return }
@@ -507,6 +509,7 @@ import SuzentCore
                         guard let token = result.reused == true ? previous : result.token, !token.isEmpty, result.device != nil else {
                             throw ClientError.invalidResponse
                         }
+                        if let roster = result.identityRoster { try? PhoneIdentityStore.saveRoster(roster) }
                         let saved = Connection(origins: invitation.origins, tls: invitation.tls, previousOrigins: existing?.origins, previousTLS: existing?.tls, origin: backend.url.absoluteString, hostToken: token, nodeToken: recognized ? existing?.nodeToken ?? "" : "", clientProtocol: 1,
                                                previousToken: recognized && result.reused != true ? previous : nil,
                                                previousOrigin: recognized && result.reused != true ? existing?.origin : nil,
@@ -601,7 +604,7 @@ import SuzentCore
                 // must not succeed without it. Confirming a finalized grant is a no-op.
                 try await candidate.confirmPairing()
             }
-            _ = try await candidate.capabilities()
+            let identitySupported = try await candidate.capabilities().identity == 1
             let session = try await candidate.clientSession()
             reconnectStage = 3
             reconnectStatus = String(localized: "Syncing desktop")
@@ -640,8 +643,29 @@ import SuzentCore
             selected = initialChat
             restoreModel(initialChat)
             connected = true
+            syncIdentity(candidate, desktopID: id, deviceID: session.device.deviceId, supported: identitySupported)
             if throughRelay != nil { startDirectUpgrade(id, saved, candidate) }
         } catch { candidate.close(); throw error }
+    }
+
+    /// Keeps this phone's copy of the user's device list, and asks a computer it paired with before
+    /// it had a device key to add it, at most once a day and never after the user said no there.
+    private func syncIdentity(_ client: SuzentClient, desktopID: String, deviceID: String, supported: Bool) {
+        guard supported else { return }
+        Task {
+            // The identity is optional; a computer that refuses (a phone with some chats only) is fine.
+            guard let status = try? await client.identity() else { return }
+            switch status.status {
+            case "joined":
+                if let roster = status.roster { try? PhoneIdentityStore.saveRoster(roster) }
+            case "none" where PhoneIdentityStore.shouldAskToJoin(desktopID):
+                guard let key = try? PhoneIdentityStore.key(),
+                      (try? await client.joinIdentity(key: key, deviceID: deviceID)) != nil else { return }
+                PhoneIdentityStore.markAskedToJoin(desktopID)
+            default:
+                break
+            }
+        }
     }
 
     private func startDirectUpgrade(_ id: String, _ saved: Connection, _ relayed: SuzentClient) {

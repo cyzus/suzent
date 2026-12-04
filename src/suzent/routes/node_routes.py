@@ -17,6 +17,7 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, StreamingResponse
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
+from suzent.relay.peer_client import peer_base, peer_client
 from suzent.config import CONFIG
 from suzent.logger import get_logger
 from suzent.nodes.base import NodeCapability
@@ -787,94 +788,6 @@ async def disconnect_node(request: Request) -> JSONResponse:
 # -- Target side: bootstrap (AUTH-EXEMPT) + operator approval ---------
 
 
-async def grant_request(request: Request) -> JSONResponse:
-    """POST /nodes/grant-request — a remote peer asks to control this device.
-
-    Auth-exempt bootstrap. Issues no token; only queues a request an operator
-    must approve. Body: {"controller_name": str, "controller_addr"?: str}
-    """
-    node_manager = _get_node_manager(request)
-    if not node_manager:
-        return JSONResponse({"error": "Node system not initialized"}, status_code=503)
-    try:
-        body = await request.json()
-    except Exception:
-        body = {}
-    name = str(body.get("controller_name") or "").strip() or "unknown"
-    host = request.client.host if request.client else ""
-    addr = (
-        _http_base(str(body.get("controller_addr") or ""))
-        if body.get("controller_addr")
-        else ""
-    )
-    identity = str(body.get("controller_identity") or "").strip()
-    try:
-        rid = node_manager.add_grant_request(
-            name, host, controller_addr=addr, controller_identity=identity
-        )
-    except ValueError as e:
-        return JSONResponse({"error": str(e)}, status_code=429)
-    return JSONResponse({"request_id": rid, "status": "pending"})
-
-
-async def grant_status(request: Request) -> JSONResponse:
-    """GET /nodes/grant-status/{request_id} — requester polls for the token.
-
-    Auth-exempt; request_id is an unguessable capability. Token served once.
-    """
-    node_manager = _get_node_manager(request)
-    if not node_manager:
-        return JSONResponse({"error": "Node system not initialized"}, status_code=503)
-    rid = request.path_params.get("request_id", "")
-    result = node_manager.take_grant_result(rid)
-    if result is None:
-        return JSONResponse({"error": "Unknown or expired request"}, status_code=404)
-    if result.get("token"):
-        from suzent.nodes.node_identity import get_node_identity
-
-        result["node_identity"] = get_node_identity()
-    return JSONResponse(result)
-
-
-async def list_grants(request: Request) -> JSONResponse:
-    """GET /nodes/grants — pending control requests (operator UI)."""
-    node_manager = _get_node_manager(request)
-    if not node_manager:
-        return JSONResponse({"grants": [], "count": 0})
-    grants = node_manager.list_grant_requests()
-    return JSONResponse({"grants": grants, "count": len(grants)})
-
-
-async def approve_grant(request: Request) -> JSONResponse:
-    """POST /nodes/grants/{request_id}/approve — allow the peer to control us."""
-    node_manager = _get_node_manager(request)
-    rid = request.path_params.get("request_id", "")
-    if not node_manager:
-        return JSONResponse({"error": "Node system not initialized"}, status_code=503)
-    ok = node_manager.approve_grant(rid)
-    if not ok:
-        return JSONResponse(
-            {"success": False, "message": "Unknown or already-resolved request"},
-            status_code=404,
-        )
-    return JSONResponse({"success": True, "message": "Approved"})
-
-
-async def deny_grant(request: Request) -> JSONResponse:
-    """POST /nodes/grants/{request_id}/deny."""
-    node_manager = _get_node_manager(request)
-    rid = request.path_params.get("request_id", "")
-    if not node_manager:
-        return JSONResponse({"error": "Node system not initialized"}, status_code=503)
-    ok = node_manager.deny_grant(rid)
-    if not ok:
-        return JSONResponse(
-            {"success": False, "message": "Unknown or already-resolved request"},
-            status_code=404,
-        )
-    return JSONResponse({"success": True, "message": "Denied"})
-
-
 # -- Controller side: initiate control, list peers, trigger -----------
 
 
@@ -913,87 +826,6 @@ def _my_base_for_peer(peer_base_url: str, port: int) -> str:
     return f"http://{_best_effort_lan_host()}:{port}"
 
 
-async def request_control(request: Request) -> JSONResponse:
-    """POST /nodes/control — start controlling a peer (loopback/operator).
-
-    Body: {"base_url": "http://host:port" | "ws://...", "name"?: str}
-    Sends the peer a grant-request and returns its request_id to poll.
-    """
-    import httpx
-
-    try:
-        body = await request.json()
-    except Exception:
-        return JSONResponse({"error": "Invalid JSON body"}, status_code=400)
-    base = _http_base(body.get("base_url") or "")
-    if not base:
-        return JSONResponse({"error": "base_url is required"}, status_code=400)
-
-    import socket
-
-    from suzent.nodes.node_identity import get_node_identity
-
-    my_name = socket.gethostname()
-    # Tell the grantor where to reach us (for revoke notifications), on the same
-    # network we're reaching them.
-    my_addr = _my_base_for_peer(base, _server_port(request))
-    try:
-        async with httpx.AsyncClient(timeout=10) as client:
-            r = await client.post(
-                f"{base}/nodes/grant-request",
-                json={
-                    "controller_name": my_name,
-                    "controller_addr": my_addr,
-                    "controller_identity": get_node_identity(),
-                },
-            )
-            r.raise_for_status()
-            data = r.json()
-    except httpx.HTTPError as e:
-        return JSONResponse({"error": f"Couldn't reach {base}: {e}"}, status_code=502)
-    return JSONResponse(
-        {"request_id": data.get("request_id"), "base_url": base, "status": "pending"}
-    )
-
-
-async def control_status(request: Request) -> JSONResponse:
-    """GET /nodes/control-status?base_url=..&request_id=.. — poll + finalize.
-
-    On approval, stores the peer locally and returns peer_id.
-    """
-    import httpx
-
-    base = _http_base(request.query_params.get("base_url") or "")
-    rid = request.query_params.get("request_id") or ""
-    if not base or not rid:
-        return JSONResponse(
-            {"error": "base_url and request_id are required"}, status_code=400
-        )
-    try:
-        async with httpx.AsyncClient(timeout=10) as client:
-            r = await client.get(f"{base}/nodes/grant-status/{rid}")
-            if r.status_code == 404:
-                return JSONResponse({"status": "expired"})
-            r.raise_for_status()
-            data = r.json()
-    except httpx.HTTPError as e:
-        return JSONResponse({"error": f"Couldn't reach {base}: {e}"}, status_code=502)
-
-    status = data.get("status")
-    if status == "approved" and data.get("token"):
-        store = _get_peer_store(request)
-        # Prefer a human name (from discovery) over the bare URL.
-        name = (request.query_params.get("name") or "").strip() or _host_of(base)
-        peer_id = store.add(
-            name=name,
-            base_url=base,
-            token=data["token"],
-            node_identity=str(data.get("node_identity") or ""),
-        )
-        return JSONResponse({"status": "approved", "peer_id": peer_id})
-    return JSONResponse({"status": status or "pending"})
-
-
 async def list_peers(request: Request) -> JSONResponse:
     """GET /nodes/peers — peers this device can control, with live reachability.
 
@@ -1014,41 +846,50 @@ async def list_peers(request: Request) -> JSONResponse:
         import httpx
         from urllib.parse import urlparse
 
-        host = _host_of(p["base_url"])
-        port = urlparse(p["base_url"]).port or DEFAULT_PORT
-        online = await discovery.probe_reachable(host, port, timeout=1.5)
+        rec = (store.get(p["peer_id"]) if store else None) or {}
+        # How we reach it: "direct" (LAN/Tailscale), "relay", or None.
+        route = None
+        if p["base_url"]:
+            host = _host_of(p["base_url"])
+            port = urlparse(p["base_url"]).port or DEFAULT_PORT
+            if await discovery.probe_reachable(host, port, timeout=1.5):
+                route = "direct"
+        if route is None and rec.get("relay"):
+            route = "relay"
         # Outbound status: is our grant token still accepted by the peer?
         #   offline → unreachable; revoked → reachable but token rejected;
         #   ready   → reachable and token valid.
+        online = route is not None
         if not online:
             status = "offline"
+        elif not rec.get("token"):
+            status = "revoked"
         else:
-            rec = store.get(p["peer_id"]) if store else None
-            token = (rec or {}).get("token")
-            if not token:
-                status = "revoked"
-            else:
-                try:
-                    async with httpx.AsyncClient(timeout=4) as client:
-                        r = await client.get(
-                            f"{p['base_url']}/channels/suzent/whoami",
-                            headers={"Authorization": f"Bearer {token}"},
-                        )
-                    # whoami returns peer_id when the token maps to a live grant;
-                    # a revoked/paused token yields null (or 401/403).
-                    ok = r.status_code == 200 and bool((r.json() or {}).get("peer_id"))
-                    status = "ready" if ok else "revoked"
-                except httpx.HTTPError:
-                    # Reachable a moment ago but whoami failed — call it offline
-                    # rather than falsely claiming revoked.
-                    online, status = False, "offline"
+            try:
+                async with peer_client(
+                    rec, timeout=4 if route == "direct" else 15
+                ) as client:
+                    r = await client.get(
+                        f"{peer_base(rec)}/channels/suzent/whoami",
+                        headers={"Authorization": f"Bearer {rec['token']}"},
+                    )
+                # whoami returns peer_id when the token maps to a live grant;
+                # a revoked/paused token yields null (or 401/403).
+                ok = r.status_code == 200 and bool((r.json() or {}).get("peer_id"))
+                status = "ready" if ok else "revoked"
+            except httpx.HTTPError:
+                # Reachable a moment ago but whoami failed — call it offline
+                # rather than falsely claiming revoked.
+                online, status, route = False, "offline", None
         _peer_status_cache[p["peer_id"]] = {
             "online": online,
             "outbound_status": status,
+            "route": route,
             "at": now,
         }
         p["online"] = online
         p["outbound_status"] = status
+        p["route"] = route
 
     stale = []
     for p in peers:
@@ -1056,6 +897,7 @@ async def list_peers(request: Request) -> JSONResponse:
         if not force and cached and now - cached["at"] < _PEER_STATUS_TTL_SECONDS:
             p["online"] = cached["online"]
             p["outbound_status"] = cached["outbound_status"]
+            p["route"] = cached.get("route")
         else:
             stale.append(p)
 
@@ -1117,7 +959,7 @@ async def serve_peer_file(request: Request):
         else:
             node_manager = _get_node_manager(request)
             device_store = getattr(node_manager, "device_store", None)
-            if token_scope(token, device_store) in ("agent", "full"):
+            if token_scope(token, device_store) in ("chat", "agent", "full"):
                 artifact = registry.get(file_id)
             else:
                 artifact = registry.authorize_transfer(file_id, token)
@@ -1147,12 +989,12 @@ async def proxy_peer_file(request: Request):
     if peer.get("mode") == "paused":
         return JSONResponse({"error": "Peer is paused"}, status_code=409)
 
-    url = f"{peer['base_url']}/nodes/peer-files/{file_id}"
+    url = f"{peer_base(peer)}/nodes/peer-files/{file_id}"
     headers = {"Authorization": f"Bearer {peer['token']}"}
 
     upstream_client = None
     try:
-        upstream_client = httpx.AsyncClient(timeout=None)
+        upstream_client = peer_client(peer, timeout=None)
         request_upstream = upstream_client.build_request("GET", url, headers=headers)
         upstream = await upstream_client.send(request_upstream, stream=True)
         if upstream.status_code == 404:
@@ -1225,9 +1067,9 @@ async def invoke_peer(request: Request) -> JSONResponse:
     if body.get("timeout") is not None:
         payload["timeout"] = body["timeout"]
     try:
-        async with httpx.AsyncClient(timeout=body.get("timeout") or 60) as client:
+        async with peer_client(peer, timeout=body.get("timeout") or 60) as client:
             r = await client.post(
-                f"{peer['base_url']}/nodes/peer-invoke",
+                f"{peer_base(peer)}/nodes/peer-invoke",
                 json=payload,
                 headers={"Authorization": f"Bearer {peer['token']}"},
             )
@@ -1253,9 +1095,9 @@ async def peer_capabilities(request: Request) -> JSONResponse:
     if not peer:
         return JSONResponse({"error": "Unknown peer"}, status_code=404)
     try:
-        async with httpx.AsyncClient(timeout=8) as client:
+        async with peer_client(peer, timeout=8) as client:
             r = await client.get(
-                f"{peer['base_url']}/nodes",
+                f"{peer_base(peer)}/nodes",
                 headers={"Authorization": f"Bearer {peer['token']}"},
             )
         if r.status_code != 200:
@@ -1271,30 +1113,6 @@ async def peer_capabilities(request: Request) -> JSONResponse:
         for c in n.get("capabilities", []):
             caps.append({**c, "node": n.get("display_name", "")})
     return JSONResponse({"capabilities": caps, "count": len(caps)})
-
-
-async def peer_offer(request: Request) -> JSONResponse:
-    """POST /nodes/peer-offer — a controller we drive offers US a reverse grant.
-
-    Authenticated (the offerer holds our token, so the auth boundary let it
-    through). Body: {"name", "base_url", "token"}. We store it as a peer we can
-    now drive too — the 'mutual' direction, from our side.
-    """
-    store = _get_peer_store(request)
-    if not store:
-        return JSONResponse({"error": "Node system not initialized"}, status_code=503)
-    try:
-        body = await request.json()
-    except Exception:
-        return JSONResponse({"error": "Invalid JSON body"}, status_code=400)
-    base = _http_base(body.get("base_url") or "")
-    token = (body.get("token") or "").strip()
-    if not base or not token:
-        return JSONResponse(
-            {"error": "base_url and token are required"}, status_code=400
-        )
-    store.add(name=body.get("name") or base, base_url=base, token=token)
-    return JSONResponse({"success": True})
 
 
 async def set_peer_mode(request: Request) -> JSONResponse:
@@ -1320,64 +1138,6 @@ async def set_peer_mode(request: Request) -> JSONResponse:
 
     store.set_mode(peer_id, mode)
     return JSONResponse({"success": True, "mode": mode})
-
-
-async def set_peer_reverse(request: Request) -> JSONResponse:
-    """POST /nodes/peers/{peer_id}/reverse — let this peer drive us (inbound).
-
-    Body: {"enabled": bool}. Enabling mints an agent-scope reverse token and
-    offers it to the peer via /nodes/peer-offer so it can trigger our agent;
-    disabling revokes that reverse token. This is the inbound half of a link
-    (the old 'mutual' side-effect, now independently controllable).
-    """
-    import socket
-
-    import httpx
-
-    store = _get_peer_store(request)
-    node_manager = _get_node_manager(request)
-    peer_id = request.path_params.get("peer_id", "")
-    try:
-        body = await request.json()
-    except Exception:
-        body = {}
-    enabled = bool(body.get("enabled"))
-    peer = store.get(peer_id) if store else None
-    if not peer:
-        return JSONResponse({"error": "Unknown peer"}, status_code=404)
-    if not node_manager:
-        return JSONResponse({"error": "Node system not initialized"}, status_code=503)
-
-    if enabled and not peer.get("reverse_device_id"):
-        device_id, token = node_manager.device_store.mint(
-            peer.get("name") or "peer", "peer", scope="agent"
-        )
-        # Offer an address reachable on the peer's network (Tailscale vs LAN).
-        my_base = _my_base_for_peer(peer["base_url"], _server_port(request))
-        try:
-            async with httpx.AsyncClient(timeout=10) as client:
-                resp = await client.post(
-                    f"{peer['base_url']}/nodes/peer-offer",
-                    json={
-                        "name": socket.gethostname(),
-                        "base_url": my_base,
-                        "token": token,
-                    },
-                    headers={"Authorization": f"Bearer {peer['token']}"},
-                )
-                resp.raise_for_status()
-            store.set_reverse_device_id(peer_id, device_id)
-        except httpx.HTTPError as e:
-            node_manager.device_store.revoke(device_id)
-            return JSONResponse(
-                {"error": f"Couldn't offer reverse grant to peer: {e}"},
-                status_code=502,
-            )
-    elif not enabled and peer.get("reverse_device_id"):
-        node_manager.device_store.revoke(peer["reverse_device_id"])
-        store.set_reverse_device_id(peer_id, None)
-
-    return JSONResponse({"success": True, "enabled": enabled})
 
 
 async def remove_peer(request: Request) -> JSONResponse:
@@ -1442,6 +1202,11 @@ async def trigger_peer(request: Request):
             status_code=400,
         )
 
+    if raw_attachments and not peer.get("base_url"):
+        return JSONResponse(
+            {"error": "Files can only be sent on the same network for now"},
+            status_code=409,
+        )
     registry = _get_peer_file_registry(request)
     registered: list[str] = []
     attachment_refs: list[dict] = []
@@ -1484,13 +1249,13 @@ async def trigger_peer(request: Request):
     if attachment_refs:
         payload["attachments"] = attachment_refs
     headers = {"Authorization": f"Bearer {peer['token']}"}
-    url = f"{peer['base_url']}/channels/suzent/inbound"
+    url = f"{peer_base(peer)}/channels/suzent/inbound"
 
     async def _stream():
         import httpx
 
         try:
-            async with httpx.AsyncClient(timeout=None) as client:
+            async with peer_client(peer, timeout=None) as client:
                 async with client.stream(
                     "POST", url, json=payload, headers=headers
                 ) as resp:

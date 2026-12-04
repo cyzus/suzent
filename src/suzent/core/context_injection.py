@@ -54,6 +54,7 @@ def build_agent_deps(
     )
     workspace_root = _get_config_value(config, "workspace_root", CONFIG.workspace_root)
     cwd = _get_config_value(config, "cwd", None)
+    extra_shell_env = dict(_get_config_value(config, "extra_shell_env", None) or {})
     # Layer 1 (lowest): global config from CONFIG / permissions.yaml
     # Layer 2 (middle): per-chat session rules persisted in DB
     # Layer 3 (highest): runtime config sent by client this request
@@ -270,6 +271,7 @@ def build_agent_deps(
         sandbox_enabled=sandbox_enabled,
         workspace_root=workspace_root,
         cwd=cwd,
+        extra_shell_env=extra_shell_env,
         custom_volumes=custom_volumes,
         custom_volume_metadata=custom_volume_metadata,
         path_resolver=path_resolver,

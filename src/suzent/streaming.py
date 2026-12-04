@@ -1670,6 +1670,16 @@ async def stream_agent_responses(
         except Exception as _ckpt_err:
             logger.debug(f"[Streaming] Mid-run checkpoint failed: {_ckpt_err}")
 
+    # Save the turn's prompt before any work: a backend killed before the first
+    # tool batch finished would otherwise leave nothing to continue from.
+    if (
+        not is_heartbeat
+        and message is None
+        and message_history
+        and getattr(message_history[-1], "kind", None) == "request"
+    ):
+        schedule_checkpoint(list(message_history))
+
     # --- Background agent runner (stateless resume) ---
     async def _agent_runner() -> None:
         """Run the agent in a background task.

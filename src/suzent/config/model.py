@@ -20,7 +20,6 @@ from suzent.config.paths import (
     PROJECT_DIR,
     USER_CONFIG_DIR,
     legacy_config_layer,
-    user_config_file,
 )
 
 
@@ -135,6 +134,9 @@ class ConfigModel(BaseModel):
 
     memory_enabled: bool = False
     markdown_memory_enabled: bool = True
+    # Continue chat runs a backend restart interrupted (quit, update, crash).
+    # A restart the agent asked for always continues its own turn.
+    resume_after_restart: bool = True
     extraction_model: Optional[str] = None
 
     # --- Notebook vault + dream consolidation ---
@@ -143,7 +145,7 @@ class ConfigModel(BaseModel):
     memory_consolidation_min_hours: float = 24.0
     memory_consolidation_min_facts: int = 20
     memory_consolidation_interval_seconds: int = 1800
-    memory_consolidation_timeout_seconds: int = 600
+    memory_consolidation_timeout_seconds: int = 1800
     memory_consolidation_max_days: int = 14
     memory_consolidation_max_retries: int = 3
     # Confirmations and expiring claims are queued by the write path, not by a daily
@@ -153,6 +155,12 @@ class ConfigModel(BaseModel):
     # ordinary ingest.
     memory_consolidation_min_confirmations: int = 25
     memory_map_max_lines: int = 30
+    # What other agents on this computer (Claude Code, Codex, ...) may do through
+    # `suzent mcp serve`. Only reading memory is on until the user allows more.
+    external_agent_memory_read: bool = True
+    external_agent_memory_write: bool = False
+    external_agent_chats_read: bool = False
+    external_agent_notify: bool = False
     memory_consolidation_model: Optional[str] = None
     memory_dream_tools: List[str] = [
         "ReadFileTool",
@@ -270,9 +278,11 @@ class ConfigModel(BaseModel):
         # checkout that predates this kept it in config/; it is copied over
         # once. When both already existed, the checkout copy stays a lower
         # layer so nothing the user had set there is lost.
-        user_default_path = user_config_file(
-            "default.yaml", user_config_dir=user_cfg_dir, project_dir=PROJECT_DIR
-        )
+        # default.yaml lives in the memory vault once there is one, shared with
+        # the user's other computers.
+        from suzent.config.shared import shared_config_file, shared_values
+
+        user_default_path = shared_config_file("default.yaml", user_cfg_dir)
         default_path = legacy_config_layer(
             "default.yaml", user_config_dir=user_cfg_dir, project_dir=PROJECT_DIR
         )
@@ -317,6 +327,8 @@ class ConfigModel(BaseModel):
         if user_default_path.exists():
             raw_user = _read_file(user_default_path)
             if isinstance(raw_user, dict):
+                if user_default_path.parent != user_cfg_dir:
+                    raw_user = shared_values(raw_user)
                 user_data = _normalize_keys(raw_user)
                 loaded_files.append(user_default_path)
 

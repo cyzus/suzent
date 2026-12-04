@@ -113,6 +113,8 @@ export function normalizePermissionMode(value: unknown): PermissionMode {
  */
 export type ThinkingEffort = 'auto' | 'off' | 'low' | 'medium' | 'high' | 'xhigh';
 
+export type ThinkingSupport = 'effort' | 'toggle' | 'none';
+
 /** Ordered low-to-high; 'auto' leads as the "no opinion" end of the ramp. */
 export const THINKING_EFFORTS: ThinkingEffort[] = ['auto', 'off', 'low', 'medium', 'high', 'xhigh'];
 
@@ -234,12 +236,20 @@ export interface Task {
   chatRunning?: boolean;
 }
 
+/** The saved model needs a key this computer doesn't have; chats use `using`. */
+export interface ModelFallback {
+  wanted: string;
+  provider: string;
+  using: string;
+}
+
 // Added: configuration options exposed by backend (derived from suzent.config.Config)
 export interface ConfigOptions {
   title: string;
   models: string[];
   starredModels?: string[];
   defaultModel?: string | null; // first model from a provider with credentials; null if none configured
+  modelFallback?: ModelFallback | null;
   agents: string[];
   tools: string[]; // full list of tool options
   defaultTools: string[]; // default enabled tools
@@ -250,7 +260,9 @@ export interface ConfigOptions {
   globalSandboxVolumes?: string[]; // global volumes from config file
   sandboxEnabled?: boolean; // global sandbox enable setting
   defaultPermissionMode?: PermissionMode; // default permission mode for new chats
+  resumeAfterRestart?: boolean; // continue runs a backend restart interrupted
   contextWindows?: Record<string, number>; // context budget per enabled model id
+  modelThinkingSupport?: Record<string, ThinkingSupport>; // thinking control shape per model id
   maxContextTokens?: number; // last-resort fallback when the selected model is unknown
   userPreferences?: {
     // saved user preferences from database

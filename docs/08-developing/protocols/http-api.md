@@ -71,6 +71,17 @@ Everything the Memory panel does is available over HTTP, on the same port as the
 | `/memory/dream/status` | GET | Consolidation progress and pending work |
 | `/memory/consolidate` | POST | Run consolidation now |
 | `/memory/lint` | POST | Run the notebook audit now |
+| `/memory/notebook/files` | GET | The vault's visible files (hidden folders such as `.state` left out), with conflict-copy and online-only flags |
+| `/memory/notebook/page?path=` | GET | One vault file: its text, each link it writes mapped to the file it opens, and the pages linking to it |
+| `/memory/notebook/search?q=` | GET | Vault files whose name, then whose text, holds the query |
+| `/memory/notebook/history?path=` | GET | Commits that changed one file, newest first, with lines added and removed |
+| `/memory/notebook/change?path=&rev=` | GET | One commit's diff for one file |
+| `/memory/notebook/restore` | POST | `{path, rev}`: put a file back as it was at a commit, committed as the user's own change |
+| `/memory/notebook/remote` | GET | Git remote sync status: `connected`, `url`, `lastSyncAt`, `lastError`, `ahead`, `behind`, `blocked` (keys found), `conflictCopies`, `tooLarge` |
+| `/memory/notebook/remote` | POST | `{url}`: use a Git address as the shared remote and sync for the first time |
+| `/memory/notebook/remote/github` | POST | `{name?}`: create (or reuse) the private `suzent-vault` repository with the stored GitHub sign-in and connect to it |
+| `/memory/notebook/remote/sync` | POST | `{pushSecrets?}`: sync now; `pushSecrets` uploads despite keys found |
+| `/memory/notebook/remote/disconnect` | POST | Stop sharing; the vault and its history stay on this computer |
 
 Editing a core block through `PUT /memory/core` writes its file as-is; `MEMORY.md` is
 a curated map, not a fact store — see
@@ -219,46 +230,22 @@ Both systems resolve which LLM model to use in this order:
 Memory is **disabled** for both cron and heartbeat executions to avoid polluting the knowledge base with routine automated output.
 
 
-## GitHub Sync
+## GitHub sign-in
 
-All routes are served by the local Suzent HTTP API.
+GitHub's device flow, used to create the memory vault's private GitHub
+repository and to authenticate its sync (see the `/memory/notebook/remote*`
+routes).
 
 | Endpoint | Method | Description |
 |---|---|---|
-| `/sync/status` | GET | Profile and repository status |
-| `/sync/quickstart/info` | GET | Default paths and GitHub authentication state |
-| `/sync/quickstart` | POST | Create or connect the sync repository |
-| `/sync/profiles` | GET, POST | List or save profiles |
-| `/sync/plan` | POST | Preview file changes without retaining worktree mutations |
-| `/sync/diff` | POST | Load one selected file's textual diff |
-| `/sync/pull` | POST | Pull and apply portable files |
-| `/sync/push` | POST | Build, commit, and push portable files |
-| `/sync/discard-outgoing` | POST | Restore all outgoing changes, or selected `paths` |
-| `/sync/auto` | POST | Save automation settings |
-| `/sync/auto/run` | POST | Run one automatic sync cycle |
 | `/sync/auth/start` | POST | Start GitHub Device Flow |
 | `/sync/auth/poll` | POST | Poll Device Flow completion |
 | `/sync/auth/status` | GET | Read GitHub authentication state |
 | `/sync/auth/logout` | POST | Clear the stored GitHub token |
 
-
-### Sync repository layout
-
-
-```text
-github-sync/
-  suzent-sync/
-    config/
-      config.yaml
-      default.yaml
-      skills.json
-    skills/
-    memory/
-```
-
-The default repository path is `~/.suzent/github-sync`. Sync profiles live in
-`~/.suzent/config/sync_profiles.json` and are not portable because repository
-paths and automation settings are device-specific.
+The old GitHub sync (`/sync/status`, `/sync/quickstart`, `/sync/profiles`,
+`/sync/plan`, `/sync/pull`, `/sync/push` and the rest) is gone: memory, skills
+and settings travel with the vault, API keys through `/identity/keys`.
 
 
 ## Social channels

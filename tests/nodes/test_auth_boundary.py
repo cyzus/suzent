@@ -53,7 +53,7 @@ def test_scope_allows():
     assert scope_allows("full", "/chat")
     assert scope_allows("agent", "/chat")
     assert scope_allows("agent", "/chat/stop")
-    assert scope_allows("agent", "/nodes/peer-offer")  # mutual handshake
+    assert not scope_allows("agent", "/nodes/peer-offer")  # old pairing is gone
     assert scope_allows("agent", "/channels/suzent/inbox")
     assert scope_allows("agent", "/channels/suzent/session")
     assert scope_allows("agent", "/channels/suzent/stop")
@@ -68,6 +68,19 @@ def test_agent_path_allowed_peer_files_prefix_only():
     assert agent_path_allowed("/nodes/peer-files/pf_abc123")
     assert not agent_path_allowed("/nodes/peer-files")
     assert not agent_path_allowed("/sandbox/serve/chat/file.png")
+
+
+def test_pairing_mailbox_is_reachable_without_a_token():
+    assert is_http_exempt("/pair/" + "ab" * 32 + "/offer")
+    assert not is_http_exempt("/identity/link/add")
+
+
+def test_roster_swap_is_reachable_without_a_token():
+    assert is_http_exempt("/identity/device")
+    assert is_http_exempt("/identity/roster")
+    assert is_http_exempt("/identity/keys")
+    assert not is_http_exempt("/identity/removed/dismiss")
+    assert not is_http_exempt("/identity/roster/extra")
 
 
 def test_peer_file_route_accepts_self_authenticating_transfer_grants():

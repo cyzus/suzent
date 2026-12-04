@@ -383,6 +383,8 @@ interface McpServersResponse {
   enabled: Record<string, boolean>;
   /** Only servers that are not ready appear here. */
   status?: Record<string, McpServerHealth>;
+  /** The tools each server offered when it last connected; absent if it never has. */
+  tools?: Record<string, McpToolInfo[]>;
 }
 
 interface VerifyProviderResponse {
@@ -689,25 +691,48 @@ export interface PluginIntegration {
   /** Whether its tools reach the agent; a new connection starts off. */
   enabled?: boolean;
   tokenHelpUrl: string | null;
+  /** True when the user must supply their own OAuth client credentials (BYOC). */
+  requiresOAuthClient?: boolean;
+  /** Whether OAuth client credentials are already available (keychain or env). */
+  oauthClientConfigured?: boolean;
+  /** Where the active OAuth client credentials come from. */
+  oauthClientSource?: 'stored' | 'env' | null;
+  /** Setup guide link shown next to the OAuth client fields. */
+  oauthHelpUrl?: string | null;
   /** Why the last connection failed, e.g. the sign-in expired. */
   error?: string;
   signIn?: { state: 'waiting' | 'failed'; error: string | null };
+  /** The tools it offered when the agent last connected; null until it has. */
+  tools?: McpToolInfo[] | null;
   /** Set by connect for OAuth: the page to open so the user can sign in. */
   authorizeUrl?: string | null;
+}
+
+export interface ConnectIntegrationOptions {
+  token?: string;
+  clientId?: string;
+  clientSecret?: string;
+  clientJson?: string;
 }
 
 /** Start a sign-in (OAuth) or save a pasted token for a plugin's service. */
 export async function connectPluginIntegration(
   pluginId: string,
   integrationId: string,
-  token?: string
+  tokenOrOptions?: string | ConnectIntegrationOptions
 ): Promise<PluginIntegration> {
+  const payload =
+    typeof tokenOrOptions === 'string'
+      ? tokenOrOptions
+        ? { token: tokenOrOptions }
+        : {}
+      : (tokenOrOptions ?? {});
   const res = await fetch(
     `${getApiBase()}/plugins/${encodeURIComponent(pluginId)}/integrations/${encodeURIComponent(integrationId)}/connect`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(token ? { token } : {}),
+      body: JSON.stringify(payload),
     }
   );
   const data = await res.json().catch(() => ({}));
@@ -717,11 +742,20 @@ export async function connectPluginIntegration(
 
 export async function disconnectPluginIntegration(
   pluginId: string,
-  integrationId: string
+  integrationId: string,
+  options?: { clearClient?: boolean }
 ): Promise<PluginIntegration> {
   const res = await fetch(
     `${getApiBase()}/plugins/${encodeURIComponent(pluginId)}/integrations/${encodeURIComponent(integrationId)}/disconnect`,
-    { method: 'POST' }
+    {
+      method: 'POST',
+      ...(options?.clearClient
+        ? {
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ clearClient: true }),
+          }
+        : {}),
+    }
   );
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || `Failed to disconnect: ${res.status}`);
@@ -1023,7 +1057,7 @@ export interface ApprovedDevice {
   device_id: string;
   display_name: string;
   platform: string;
-  scope?: 'node' | 'agent' | 'full';
+  scope?: 'node' | 'read' | 'chat' | 'agent' | 'full';
   status?: 'active' | 'paused';
   token_hint?: string;
   callback_url?: string;
@@ -1152,16 +1186,7 @@ export async function discoverNodes(
   return await res.json();
 }
 
-// ─── Control-grant (peer agent control) ──────────────────────────────
-
-export interface ControlRequest {
-  request_id: string;
-  controller_name: string;
-  controller_host: string;
-  controller_addr?: string;
-  controller_identity?: string;
-  requested_at: string;
-}
+// ─── Peers (computers this one can drive) ────────────────────────────
 
 export interface ControlledPeer {
   peer_id: string;
@@ -1175,22 +1200,10 @@ export interface ControlledPeer {
   added_at: string;
   online?: boolean;
   outbound_status?: 'ready' | 'revoked' | 'offline';
-}
-
-export async function fetchGrants(): Promise<ControlRequest[]> {
-  const res = await fetch(`${getApiBase()}/nodes/grants`);
-  if (!res.ok) return [];
-  return (await res.json()).grants || [];
-}
-
-export async function approveGrant(requestId: string): Promise<void> {
-  const res = await fetch(`${getApiBase()}/nodes/grants/${requestId}/approve`, { method: 'POST' });
-  if (!res.ok) throw new Error((await res.text()) || 'Failed to approve');
-}
-
-export async function denyGrant(requestId: string): Promise<void> {
-  const res = await fetch(`${getApiBase()}/nodes/grants/${requestId}/deny`, { method: 'POST' });
-  if (!res.ok) throw new Error((await res.text()) || 'Failed to deny');
+  /** How it was reached on the last check: directly or through the relay. */
+  route?: 'direct' | 'relay' | null;
+  /** Set for the user's own computers, linked through the identity roster. */
+  device_key?: string;
 }
 
 export async function fetchPeers(): Promise<ControlledPeer[]> {
@@ -1200,44 +1213,12 @@ export async function fetchPeers(): Promise<ControlledPeer[]> {
 }
 
 /** Enable/disable the inbound direction: let this peer trigger our agent. */
-export async function setPeerReverse(peerId: string, enabled: boolean): Promise<void> {
-  const res = await fetch(`${getApiBase()}/nodes/peers/${peerId}/reverse`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ enabled }),
-  });
-  if (!res.ok) throw new Error((await res.text()) || 'Failed to update inbound access');
-}
-
 export async function removePeer(peerId: string): Promise<void> {
   const res = await fetch(`${getApiBase()}/nodes/peers/${peerId}/remove`, { method: 'POST' });
   if (!res.ok) throw new Error((await res.text()) || 'Failed to remove peer');
 }
 
 /** Start controlling a peer: request a grant, then poll until approved. */
-export async function requestControl(
-  baseUrl: string
-): Promise<{ request_id: string; base_url: string }> {
-  const res = await fetch(`${getApiBase()}/nodes/control`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ base_url: baseUrl }),
-  });
-  if (!res.ok) throw new Error((await res.text()) || 'Failed to request control');
-  return await res.json();
-}
-
-export async function controlStatus(
-  baseUrl: string,
-  requestId: string,
-  name = ''
-): Promise<{ status: string; peer_id?: string }> {
-  const url = `${getApiBase()}/nodes/control-status?base_url=${encodeURIComponent(baseUrl)}&request_id=${encodeURIComponent(requestId)}&name=${encodeURIComponent(name)}`;
-  const res = await fetch(url);
-  if (!res.ok) throw new Error((await res.text()) || 'Failed to poll control status');
-  return await res.json();
-}
-
 export async function fetchNodeConfig(): Promise<NodeAuthConfig> {
   const res = await fetch(`${getApiBase()}/nodes/config`);
   if (!res.ok) throw new Error('Failed to load node config');
@@ -1342,6 +1323,7 @@ export interface RefreshProviderModelsResponse {
   starredModels?: string[];
   defaultModel?: string | null;
   contextWindows?: Record<string, number>;
+  modelThinkingSupport?: Record<string, 'effort' | 'toggle' | 'none'>;
   providers?: Record<string, number>;
   error?: string;
 }
@@ -1503,11 +1485,12 @@ export async function saveRoleModels(roles: Record<string, string[]>): Promise<b
 // Sandbox
 // -----------------------------------------------------------------------------
 
-export async function copyHostFilePath(
+/** Where a workspace path lives on this computer. */
+export async function resolveHostFilePath(
   path: string,
   chatId?: string | null,
   volumes?: string[]
-): Promise<void> {
+): Promise<string> {
   const response = await fetch(getApiBase() + '/system/host_path', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -1516,7 +1499,15 @@ export async function copyHostFilePath(
   if (!response.ok) throw new Error('Could not resolve file location');
   const data = await response.json();
   if (typeof data.path !== 'string' || !data.path) throw new Error('Missing file location');
-  await navigator.clipboard.writeText(data.path);
+  return data.path;
+}
+
+export async function copyHostFilePath(
+  path: string,
+  chatId?: string | null,
+  volumes?: string[]
+): Promise<void> {
+  await navigator.clipboard.writeText(await resolveHostFilePath(path, chatId, volumes));
 }
 
 /**
@@ -2302,6 +2293,15 @@ export async function saveHeartbeatGlobalConfig(cfg: HeartbeatGlobalConfig): Pro
   });
 }
 
+export async function saveResumeAfterRestart(enabled: boolean): Promise<void> {
+  const res = await fetch(`${getApiBase()}/config/resume-after-restart`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ enabled }),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+}
+
 // -----------------------------------------------------------------------------
 // Cost Tracking
 // -----------------------------------------------------------------------------
@@ -2621,6 +2621,30 @@ async function a2aJson<T>(res: Response, fallback: string): Promise<T> {
     throw new Error(detail || fallback);
   }
   return (await res.json()) as T;
+}
+
+export interface ExternalAgentAccess {
+  memory_read: boolean;
+  memory_write: boolean;
+  chats_read: boolean;
+  notify: boolean;
+}
+
+export async function fetchExternalAgentAccess(): Promise<ExternalAgentAccess | null> {
+  const res = await fetch(`${getApiBase()}/external-agents/access`);
+  if (!res.ok) return null;
+  return (await res.json()) as ExternalAgentAccess;
+}
+
+export async function saveExternalAgentAccess(
+  changes: Partial<ExternalAgentAccess>
+): Promise<ExternalAgentAccess> {
+  const res = await fetch(`${getApiBase()}/external-agents/access`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(changes),
+  });
+  return a2aJson<ExternalAgentAccess>(res, 'Failed to update external agent access');
 }
 
 export async function fetchA2AStatus(): Promise<A2AStatus | null> {
@@ -3086,4 +3110,211 @@ export async function installRegistrySkill(payload: {
     throw new Error((body as { error?: string }).error || `Install failed (HTTP ${res.status})`);
   }
   return body;
+}
+
+export type IdentityPreset = 'full' | 'chat' | 'read';
+
+export interface IdentityDevice {
+  device_key: string;
+  fingerprint: string;
+  name: string;
+  preset: IdentityPreset;
+  can_link: boolean;
+  added_at: number;
+  hops: number;
+  added_by: string | null;
+  first: boolean;
+  this_device: boolean;
+  /** Set for phones. */
+  platform: 'ios' | 'android' | null;
+}
+
+export interface IdentityProfile {
+  name: string;
+  avatar: { kind: 'generated' | 'image'; style: string; version: number };
+}
+
+export interface UserIdentity {
+  user_key: string;
+  fingerprint: string;
+  version: number;
+  profile: IdentityProfile;
+  devices: IdentityDevice[];
+}
+
+export interface IdentityState {
+  /** `name` is this computer's own name, suggested for its roster entry. */
+  device: { key: string; fingerprint: string; name?: string };
+  identity: UserIdentity | null;
+  /** Another of the user's devices removed this one from the identity. */
+  removed?: boolean;
+}
+
+async function identityRequest<T>(path: string, method: string, body?: unknown): Promise<T> {
+  const res = await fetch(`${getApiBase()}/identity${path}`, {
+    method,
+    headers: { 'Content-Type': 'application/json', 'x-suzent-identity': '1' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Identity request failed (${res.status})`);
+  return data as T;
+}
+
+export function fetchIdentity(): Promise<IdentityState> {
+  return identityRequest<IdentityState>('', 'GET');
+}
+
+export function createIdentity(
+  name: string,
+  deviceName?: string,
+  phrase?: string
+): Promise<IdentityState & { phrase: string | null }> {
+  return identityRequest('', 'POST', {
+    name,
+    device_name: deviceName || null,
+    phrase: phrase || null,
+  });
+}
+
+export function renameIdentity(name: string): Promise<IdentityState> {
+  return identityRequest('/profile', 'POST', { name });
+}
+
+export function setIdentityDevicePreset(
+  deviceKey: string,
+  preset: IdentityPreset
+): Promise<IdentityState> {
+  return identityRequest(`/devices/${deviceKey}/preset`, 'POST', { preset });
+}
+
+export function revokeIdentityDevice(
+  deviceKey: string
+): Promise<IdentityState & { api_keys_at_risk?: number }> {
+  return identityRequest(`/devices/${deviceKey}`, 'DELETE');
+}
+
+export interface SharedApiKey {
+  name: string;
+  provider: string;
+  stored: boolean;
+  received: boolean;
+  /** The computer that sent it, while nobody changed it here. */
+  from_device: string | null;
+  local_only: boolean;
+}
+
+export function fetchSharedApiKeys(): Promise<{ keys: SharedApiKey[]; received: number }> {
+  return identityRequest('/keys/status', 'GET');
+}
+
+export function setApiKeyLocalOnly(name: string, localOnly: boolean): Promise<{ ok: boolean }> {
+  return identityRequest('/keys/local', 'POST', { name, local_only: localOnly });
+}
+
+export type LinkStatus = 'waiting' | 'confirm' | 'sending' | 'done' | 'failed' | 'cancelled';
+
+export interface AddDeviceState {
+  status: LinkStatus | null;
+  expires_at?: number;
+  error?: string | null;
+  /** The four words, while waiting for the new device. */
+  code?: string | null;
+  /** The nearby computer the user picked, by name. */
+  nearby?: string | null;
+  confirmation?: string;
+  device_label?: string;
+  device_fingerprint?: string;
+  /** Whether other devices on the network can reach this one. */
+  reachable: boolean;
+  addresses: string[];
+  /** The relay address, once the mailbox is open there too. */
+  relay?: string | null;
+  relay_status?: 'off' | 'opening' | 'ready' | 'failed';
+  relay_error?: 'unreachable' | 'key' | 'old' | 'refused' | null;
+}
+
+export interface JoinState extends Partial<IdentityState> {
+  status: LinkStatus | null;
+  expires_at?: number;
+  error?: string | null;
+  confirmation?: string | null;
+  /** The name this computer joins under. */
+  device_label?: string;
+  /** The name of the computer asking to add this one, as it calls itself. */
+  adder?: string | null;
+  /** Waiting to be picked from another computer's nearby list. */
+  nearby?: boolean;
+  /** Whether the user has answered the number on this computer. */
+  confirmed?: boolean;
+}
+
+export interface NearbyComputer {
+  id: string;
+  name: string;
+  /** The number both computers show once their keys are exchanged. */
+  confirmation: string | null;
+  fingerprint: string | null;
+}
+
+/** Computers on this network waiting to join, as they announce themselves. */
+export async function fetchNearbyComputers(): Promise<NearbyComputer[]> {
+  const result = await identityRequest<{ nearby: NearbyComputer[] }>('/link/nearby', 'GET');
+  return result.nearby;
+}
+
+/** Start adding a device by the four words. */
+export function startAddDevice(): Promise<AddDeviceState> {
+  return identityRequest('/link/add', 'POST');
+}
+
+/** Add the nearby computer picked by its number; picking it is the approval. */
+export function addNearbyComputer(nearby: string, preset: IdentityPreset): Promise<AddDeviceState> {
+  return identityRequest('/link/add', 'POST', { nearby, preset });
+}
+
+export function fetchAddDevice(): Promise<AddDeviceState> {
+  return identityRequest('/link/add', 'GET');
+}
+
+export function decideAddDevice(
+  approve: boolean,
+  name?: string,
+  preset?: IdentityPreset
+): Promise<AddDeviceState> {
+  return identityRequest('/link/add/decide', 'POST', { approve, name, preset });
+}
+
+export function startJoinIdentity(
+  words: string,
+  deviceName?: string,
+  address?: string
+): Promise<JoinState> {
+  return identityRequest('/link/join', 'POST', {
+    words,
+    device_name: deviceName || null,
+    address: address || null,
+  });
+}
+
+export function fetchJoinIdentity(): Promise<JoinState> {
+  return identityRequest('/link/join', 'GET');
+}
+
+export function confirmJoinIdentity(accepted: boolean): Promise<JoinState> {
+  return identityRequest('/link/join/confirm', 'POST', { accepted });
+}
+
+export function leaveIdentity(
+  forgetKeys = false
+): Promise<IdentityState & { forgot_keys?: number }> {
+  return identityRequest('/leave', 'POST', { forget_keys: forgetKeys });
+}
+
+export function dismissIdentityRemoved(): Promise<IdentityState> {
+  return identityRequest('/removed/dismiss', 'POST');
+}
+
+export function cancelJoinIdentity(): Promise<JoinState> {
+  return identityRequest('/link/join/cancel', 'POST');
 }

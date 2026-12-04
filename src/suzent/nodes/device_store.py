@@ -155,6 +155,24 @@ class DeviceTokenStore:
                 for rec in self._devices.values()
             ]
 
+    def for_identity(self, node_identity: str) -> tuple[str, dict[str, Any]] | None:
+        """The token and record held by ``node_identity``, if any."""
+        with self._lock:
+            for token, rec in self._devices.items():
+                if rec.get("node_identity") == node_identity:
+                    return token, dict(rec)
+        return None
+
+    def set_scope(self, device_id: str, scope: str) -> bool:
+        with self._lock:
+            found = self._find_locked(device_id)
+            if not found or found[1].get("scope") == scope:
+                return False
+            found[1]["scope"] = scope
+            self._save()
+        logger.info(f"Device store: device {device_id} scope → {scope}")
+        return True
+
     def set_status(self, device_id: str, status: str) -> bool:
         """Set a device's grant status (``active`` | ``paused``).
 

@@ -6,6 +6,7 @@ import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import { remarkCurrency } from '../../lib/remarkCurrency';
 import { remarkLatexMath } from '../../lib/remarkLatexMath';
+import { remarkTrimCjkAutolinks } from '../../lib/remarkTrimCjkAutolinks';
 import rehypeKatex from 'rehype-katex';
 import 'katex/dist/katex.min.css';
 import { CodeBlockComponent } from './CodeBlockComponent';
@@ -165,7 +166,13 @@ const MarkdownCodeBlock: React.FC<{ lang: string; content: string }> = (props) =
   return <CodeBlockComponent {...props} isStreaming={isStreaming} showCursor={false} />;
 };
 
-const REMARK_PLUGINS = [remarkGfm, remarkMath, remarkCurrency, remarkLatexMath];
+const REMARK_PLUGINS = [
+  remarkGfm,
+  remarkTrimCjkAutolinks,
+  remarkMath,
+  remarkCurrency,
+  remarkLatexMath,
+];
 const REHYPE_PLUGINS = [rehypeKatex];
 
 /**

@@ -690,11 +690,14 @@ def _send(
         get_or_create_focal_chat()
 
     msg_id = f"mailbox_{mailbox_item_id}_{uuid.uuid4().hex[:10]}"
+    # Not clipped here: the reminder budget cuts oversized content, marks the
+    # cut, and spills the whole text to a file the agent can open. Clipping
+    # first lost the tail silently and made that spill a partial copy.
     enqueue_agent_message(
         message_id=msg_id,
         sender_chat_id=None,
         target_chat_id=chat_id,
-        content=content[:19500],
+        content=content,
         kind="remote_agent_message",
         payload={
             "mailbox_item_id": mailbox_item_id,
@@ -753,6 +756,12 @@ def record_inbound(
         inbox_message_id=inbox_message_id,
         spooled_at=envelope.spooled_at,
     )
+
+
+def notify_user(envelope: InboundEnvelope, *, reason: str) -> MailboxItemModel:
+    """Store an event and tell the user about it, without waking an agent."""
+    item = record_inbound(envelope, target_chat_id=None, reason=reason)
+    return _notify(get_database(), item)
 
 
 async def route_inbound(envelope: InboundEnvelope) -> MailboxItemModel:

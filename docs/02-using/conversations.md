@@ -27,6 +27,10 @@ reports into a one-page brief in `brief.md`" gets better results than
   **Archived** at the bottom of the sidebar, where **Unarchive chat** brings one
   back.
   The mobile app doesn't list archived chats.
+- **Find an earlier chat.** Click the search button at the end of the
+  **New chat** row in the sidebar, or press Ctrl+K (⌘K on a Mac). Search covers
+  chats, artifacts, memory, projects, scheduled tasks and sessions from other
+  coding agents; the tabs at the top narrow it to one kind.
 - **Tell it what you know.** Mention constraints, preferences, and where things
   are. What it learns about you is kept in [memory](../03-features/memory/README.md),
   so you don't have to repeat yourself next time.
@@ -47,7 +51,8 @@ The agent only sees what you give it.
 | You want it to use | Do this |
 |---|---|
 | A document or image you have | Attach it with **+ → Attach files**, or paste the image into the message. It's kept in the project's folder. |
-| A file it can already reach | Type `@` and part of the file name to point at it exactly. |
+| A file it can already reach | Type `@` and part of the file name to point at it exactly. You can also drag a file or folder from the **Files** panel into the chat, or right-click it and choose **Reference in chat**. |
+| Part of an earlier reply | Select the text in the conversation and click **Quote** (or right-click and choose **Quote in chat** in the desktop app). It sits above the message box until you send, and you can remove it with its **×**. |
 | Another conversation | Type `@`, choose **Chats**, and select a conversation. Suzent receives its title and reference, then reads its messages only when needed. |
 | A folder on your computer | Open it with **+ → Working Dir** for this chat. |
 | Something on the web | Just ask. It searches and reads pages on its own, and can use [a browser](../03-features/tools/browser.md). |
@@ -170,8 +175,12 @@ files have changed; click it to see which. See
 ## Bring in another coding agent
 
 A chat can be answered by Claude Code, Codex, or another installed coding agent
-instead of one of your models: choose it under **ACP agents** in the model
-picker of a new chat. That agent picks its own model and stays fixed for the
-chat. See [Devices & other agents](../03-features/nodes.md#use-suzent-from-your-editor-acp).
+instead of one of your models: choose it under **External agents** in the model
+picker. In a new chat it simply takes over. In a chat that has already
+started, switching between your models and another agent (or between two
+agents) asks to **Create branch**: the original chat stays as it is, and a new
+branch carries the whole conversation over to the new one. The other agent
+picks its own model; where it offers settings of its own, such as its model or
+mode, they appear next to the message box. See [Devices & other agents](../03-features/nodes.md#use-suzent-from-your-editor-acp).
 
 All typed commands are listed in [Slash commands](../07-reference/slash-commands.md).

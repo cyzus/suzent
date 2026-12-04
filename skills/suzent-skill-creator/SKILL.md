@@ -10,13 +10,24 @@ scaffold the directory, write a focused `SKILL.md`, and reload it so it becomes
 available immediately.
 
 A Suzent skill is a directory containing a `SKILL.md` (required) plus optional
-`scripts/`, `references/`, and `assets/`. User-authored skills live at
-`~/.suzent/skills/<name>/`.
+`scripts/`, `references/`, and `assets/`. User-authored skills live in the
+memory vault's `sovereign-brain/skills/<name>/` (`$SUZENT_USER_SKILLS_DIR`), so they
+sync with the vault to the user's other computers. A skill written to
+`~/.suzent/skills/<name>/` is moved there on the next load.
 
-> **Frontmatter constraint (important).** Suzent parses frontmatter with a
-> simple line-by-line `key: value` reader — it only understands flat
-> `name:` and `description:` fields and does **not** parse nested YAML
-> (no `metadata:` blocks, no lists). Keep frontmatter to exactly these two keys.
+> **Frontmatter constraint (important).** Suzent reads `name:` and
+> `description:` with a simple line-by-line `key: value` reader, so keep them
+> flat, single-line fields. The only nested field it understands is
+> `requires:`, for skills that need a certain computer:
+>
+> ```yaml
+> requires:
+>   os: [mac, linux]      # mac, windows, linux
+>   bins: [himalaya]      # programs that must be on PATH
+> ```
+>
+> On a computer that doesn't meet it, the skill is greyed out and hidden from
+> the agent. Add no other keys.
 
 ## Workflow
 
@@ -40,7 +51,8 @@ Run the bundled helper to create the skeleton in the user skills directory:
 python scripts/scaffold.py "<skill-name>" --description "<one-line trigger description>"
 ```
 
-This creates `~/.suzent/skills/<skill-name>/` with a starter `SKILL.md` and
+This creates `$SUZENT_USER_SKILLS_DIR/<skill-name>/` (falling back to
+`~/.suzent/skills/<skill-name>/`) with a starter `SKILL.md` and
 empty `scripts/`, `references/`, `assets/` directories. It refuses to overwrite
 an existing skill unless `--force` is passed.
 

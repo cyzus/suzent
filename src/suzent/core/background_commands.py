@@ -17,6 +17,9 @@ from suzent.utils import format_elapsed
 
 logger = get_logger(__name__)
 _OUTPUT_LIMIT = 8000
+# The completion notice is delivered as a system reminder, whose budget is
+# 6,000 characters in all; the full output stays reachable through check_command.
+_NOTICE_OUTPUT_LIMIT = 4000
 _HISTORY_LIMIT = 256
 
 
@@ -206,8 +209,8 @@ class BackgroundCommands:
                             f"Background shell command {task.command_id} {task.status}.\n"
                             f"Task: {task.description}\nExit code: {task.exit_code}\n"
                             f"Elapsed: {_elapsed(task)}\n"
-                            f"{task.error or ''}\nOutput (last {_OUTPUT_LIMIT} characters):\n"
-                            f"{task.result_summary}\n"
+                            f"{task.error or ''}\nOutput (last {_NOTICE_OUTPUT_LIMIT} characters):\n"
+                            f"{task.result_summary[-_NOTICE_OUTPUT_LIMIT:]}\n"
                             "Use check_command for the retained full output if needed."
                         ),
                         payload={"task_id": task.task_id, "kind": "shell"},
@@ -286,6 +289,29 @@ class BackgroundCommands:
             self.finish_stop(
                 task["parent_chat_id"], task["command_id"], stopped, previous
             )
+        return stopped
+
+    async def stop_for_chat(self, chat_id: str) -> list[str]:
+        """Stop a chat's running commands and silence any result not yet seen.
+
+        Returns the descriptions of the commands that were stopped.
+        """
+        # Silence first: the stopped turn can finish while a kill is still
+        # waiting, and a result in the inbox would then start a new turn. A
+        # stop that fails or finds the command already exited keeps this mark.
+        with self._lock:
+            running = []
+            for task in self._commands.values():
+                if task.parent_chat_id != chat_id:
+                    continue
+                task.consumed = True
+                if task.status == "running":
+                    running.append(task.task_id)
+        stopped: list[str] = []
+        for task_id in running:
+            if await self.stop_command(task_id):
+                task = self.get(task_id)
+                stopped.append(task["description"] if task else task_id)
         return stopped
 
 

@@ -112,6 +112,7 @@ from suzent.routes.config_routes import (
     save_default_permission_mode,
     save_preferences,
     save_global_sandbox_config,
+    save_resume_after_restart,
     verify_provider,
     refresh_all_provider_models,
     toggle_starred_model,
@@ -133,24 +134,11 @@ from suzent.routes.config_routes import (
     delete_custom_provider,
     sync_capabilities,
 )
-from suzent.routes.sync_routes import (
-    create_sync_profile,
-    discard_outgoing_sync,
+from suzent.routes.github_auth_routes import (
     get_github_auth_status,
-    get_sync_file_diff,
-    get_sync_plan,
-    get_sync_profiles,
-    get_sync_quickstart_info,
-    get_sync_status,
     logout_github_auth,
     poll_github_auth,
-    pull_sync,
-    push_sync,
-    quickstart_sync,
-    run_auto_sync,
-    save_auto_config,
     start_github_auth,
-    validate_sync_profile,
 )
 from suzent.routes.goal_task_routes import (
     get_project_goal,
@@ -169,6 +157,7 @@ from suzent.routes.mcp_routes import (
     set_mcp_server_enabled,
     test_mcp_server,
 )
+from suzent.routes.external_agent_routes import external_agent_routes
 from suzent.routes.memory_routes import (
     get_core_memory,
     update_core_memory_block,
@@ -243,10 +232,45 @@ from suzent.routes.system_routes import (
     open_in_explorer,
     host_path,
 )
+from suzent.identity.mailbox import pair_slot
+from suzent.routes.identity_routes import (
+    identity_add_device,
+    identity_add_device_decide,
+    identity_add_device_state,
+    identity_create,
+    identity_device,
+    identity_join,
+    identity_join_cancel,
+    identity_join_confirm,
+    identity_join_state,
+    identity_keys_local,
+    identity_keys_status,
+    identity_leave,
+    identity_nearby,
+    identity_removed_dismiss,
+    identity_rename,
+    identity_revoke_device,
+    identity_roster_swap,
+    identity_peer_access,
+    identity_share_keys,
+    identity_set_preset,
+    identity_state,
+)
 from suzent.routes.notebook_routes import (
     get_notebook_status,
+    get_vault_page,
+    get_vault_page_change,
+    get_vault_page_history,
     inspect_notebook_folder,
+    list_vault_files,
     open_notebook_folder,
+    restore_vault_page,
+    get_vault_remote,
+    connect_vault_remote,
+    connect_vault_github,
+    disconnect_vault_remote,
+    sync_vault_remote,
+    search_vault,
     set_notebook_location,
 )
 from suzent.routes.session_routes import (
@@ -286,19 +310,10 @@ from suzent.routes.node_routes import (
     connect_node,
     list_connections,
     disconnect_node,
-    grant_request,
-    grant_status,
-    list_grants,
-    approve_grant,
-    deny_grant,
-    request_control,
-    control_status,
     list_peers,
     set_peer_mode,
-    set_peer_reverse,
     remove_peer,
     trigger_peer,
-    peer_offer,
     peer_invoke,
     serve_peer_file,
     invoke_peer,
@@ -391,8 +406,6 @@ from suzent.nodes.manager import NodeManager
 from suzent.core.social_brain import SocialBrain
 from suzent.core.scheduler import SchedulerBrain
 from suzent.core.heartbeat import HeartbeatRunner
-from suzent.sync.automation import SyncAutomationRunner
-from suzent.sync.service import GitHubSyncService
 from suzent.config import PROJECT_DIR as _project_dir
 
 load_dotenv(_project_dir / ".env")
@@ -423,7 +436,6 @@ node_advertiser = None
 outbound_manager = None
 scheduler_brain: SchedulerBrain = None
 heartbeat_runner: HeartbeatRunner = None
-sync_automation_runner: SyncAutomationRunner = None
 agent_inbox_dispatcher = None
 
 
@@ -923,15 +935,6 @@ async def startup():
         except Exception as e:
             logger.error(f"Failed to start HeartbeatRunner: {e}")
 
-        global sync_automation_runner
-        try:
-            app.state.github_sync_service = GitHubSyncService()
-            sync_automation_runner = SyncAutomationRunner(app.state.github_sync_service)
-            app.state.sync_automation_runner = sync_automation_runner
-            await sync_automation_runner.start()
-        except Exception as e:
-            logger.error(f"Failed to start SyncAutomationRunner: {e}")
-
         app.state.background_services_ready = True
         logger.info("Application background services are ready")
 
@@ -1119,6 +1122,12 @@ async def shutdown():
 
     logger.info("Application shutdown - cleaning up services")
 
+    from suzent.core import run_resume
+
+    # Before anything cancels a run: a run stopped from here on is continued
+    # on the next start rather than forgotten.
+    run_resume.mark_exiting()
+
     global \
         social_brain, \
         channel_manager, \
@@ -1127,13 +1136,17 @@ async def shutdown():
         outbound_manager, \
         scheduler_brain, \
         heartbeat_runner, \
-        sync_automation_runner, \
         agent_inbox_dispatcher
 
     # Cancel any pending ask_question futures so their tasks can exit cleanly
     pending_questions.cancel_all()
 
-    for task_name in ("service_resource_guard", "overflow_sweeper", "auto_updater"):
+    for task_name in (
+        "service_resource_guard",
+        "overflow_sweeper",
+        "auto_updater",
+        "run_resume",
+    ):
         task = getattr(app.state, task_name, None)
         if task is not None and not task.done():
             task.cancel()
@@ -1165,9 +1178,6 @@ async def shutdown():
 
     if heartbeat_runner:
         await _stop(heartbeat_runner.stop(), "HeartbeatRunner")
-
-    if sync_automation_runner:
-        await _stop(sync_automation_runner.stop(), "SyncAutomationRunner")
 
     if scheduler_brain:
         await _stop(scheduler_brain.stop(), "SchedulerBrain")
@@ -1286,13 +1296,99 @@ async def _warm_artifact_index(chat_log_import: asyncio.Task) -> None:
         logger.warning("Artifact index warm-up failed: {}", exc)
 
 
+async def _run_roster_sync(app) -> None:
+    from suzent.config import DEFAULT_PORT
+    from suzent.identity.store import get_identity_store
+    from suzent.identity.sync import RosterSync
+    from suzent.mobile.identity import follow_roster
+    from suzent.nodes.discovery import discover_all
+    from suzent.routes.mobile_routes import mobile_store_for
+
+    async def peers() -> list[str]:
+        port = int(getattr(app.state, "server_port", DEFAULT_PORT))
+        found = await discover_all(port, probe=False)
+        return [
+            f"http://{peer['host']}:{peer['port']}"
+            for peer in [*found["lan"], *found["tailscale"]]
+            if peer.get("host") and peer.get("port")
+        ]
+
+    try:
+        store = get_identity_store()
+    except Exception as exc:
+        logger.warning("Roster sync is off: {}", exc)
+        return
+    import httpx
+
+    from suzent.core.secrets import get_secret_manager
+    from suzent.identity.key_ledger import get_key_ledger
+    from suzent.identity.key_share import exchange_keys, exchange_through_relay
+
+    def relay() -> tuple[str, str | None] | None:
+        service = getattr(app.state, "relay", None)
+        return service.roster_endpoint() if service is not None else None
+
+    from suzent.identity import peer_access
+    from suzent.nodes.peer_store import get_peer_grant_store
+
+    key_client = httpx.AsyncClient(timeout=5, trust_env=False)
+    peer_store = getattr(app.state, "peer_store", None) or get_peer_grant_store()
+    app.state.peer_store = peer_store
+
+    async def share_keys(base: str, peer: str) -> None:
+        await exchange_keys(
+            key_client, store, get_key_ledger(), get_secret_manager(), base, peer
+        )
+
+    def device_tokens():
+        node_manager = getattr(app.state, "node_manager", None)
+        return node_manager.device_store if node_manager is not None else None
+
+    async def after_swap(base: str, peer: str) -> None:
+        await share_keys(base, peer)
+        if (tokens := device_tokens()) is not None:
+            await peer_access.fetch_access(
+                key_client, store, peer_store, tokens, base, peer
+            )
+
+    async def through_relay() -> None:
+        service = getattr(app.state, "relay", None)
+        contact = service.peer_contact() if service is not None else None
+        await peer_access.sync_contacts(key_client, store, peer_store, relay(), contact)
+        if (endpoint := relay()) is not None:
+            await exchange_through_relay(
+                key_client, store, get_key_ledger(), get_secret_manager(), endpoint
+            )
+
+    sync = RosterSync(
+        store, peers, relay=relay, after_swap=after_swap, after_sync=through_relay
+    )
+    store.on_change(sync.poke)
+
+    def follow() -> None:
+        follow_roster(store, mobile_store_for(app))
+        if (tokens := device_tokens()) is not None:
+            peer_access.follow_roster(store, tokens, peer_store)
+
+    store.on_change(follow)
+    try:
+        await asyncio.to_thread(follow)
+    except Exception as exc:
+        logger.warning("Could not apply the roster to paired phones: {}", exc)
+    await sync.run()
+
+
 @asynccontextmanager
 async def lifespan(app):
     await startup()
+    from suzent.core.run_resume import resume_interrupted_runs
+
+    app.state.run_resume = asyncio.create_task(resume_interrupted_runs())
     from suzent.config import USER_CONFIG_DIR
     from suzent.mobile.tls import MobileTLS
     from suzent.relay.service import RelayService
 
+    app.state.roster_sync = asyncio.create_task(_run_roster_sync(app))
     app.state.mobile_tls = MobileTLS(app, USER_CONFIG_DIR / "mobile_tls")
     app.state.relay = RelayService(app, USER_CONFIG_DIR / "relay.json")
     try:
@@ -1306,6 +1402,7 @@ async def lifespan(app):
                 )
         yield
     finally:
+        app.state.roster_sync.cancel()
         await app.state.relay.stop()
         await app.state.mobile_tls.stop()
         await shutdown()
@@ -1430,6 +1527,11 @@ app = Starlette(
             methods=["PUT"],
         ),
         Route("/config/sandbox-global", save_global_sandbox_config, methods=["POST"]),
+        Route(
+            "/config/resume-after-restart",
+            save_resume_after_restart,
+            methods=["POST"],
+        ),
         Route("/config/api-keys", get_api_keys_status, methods=["GET"]),
         Route("/config/api-keys", save_api_keys, methods=["POST"]),
         Route(
@@ -1472,19 +1574,6 @@ app = Starlette(
         Route("/config/capabilities/sync", sync_capabilities, methods=["POST"]),
         Route("/config/social", get_social_config, methods=["GET"]),
         Route("/config/social", save_social_config, methods=["POST"]),
-        Route("/sync/status", get_sync_status, methods=["GET"]),
-        Route("/sync/quickstart/info", get_sync_quickstart_info, methods=["GET"]),
-        Route("/sync/quickstart", quickstart_sync, methods=["POST"]),
-        Route("/sync/profiles", get_sync_profiles, methods=["GET"]),
-        Route("/sync/profiles", create_sync_profile, methods=["POST"]),
-        Route("/sync/validate", validate_sync_profile, methods=["POST"]),
-        Route("/sync/plan", get_sync_plan, methods=["POST"]),
-        Route("/sync/diff", get_sync_file_diff, methods=["POST"]),
-        Route("/sync/discard-outgoing", discard_outgoing_sync, methods=["POST"]),
-        Route("/sync/pull", pull_sync, methods=["POST"]),
-        Route("/sync/push", push_sync, methods=["POST"]),
-        Route("/sync/auto", save_auto_config, methods=["POST"]),
-        Route("/sync/auto/run", run_auto_sync, methods=["POST"]),
         Route("/sync/auth/start", start_github_auth, methods=["POST"]),
         Route("/sync/auth/poll", poll_github_auth, methods=["POST"]),
         Route("/sync/auth/status", get_github_auth_status, methods=["GET"]),
@@ -1521,6 +1610,36 @@ app = Starlette(
         Route("/ops/service/enabled", set_ops_service_enabled, methods=["POST"]),
         Route("/ops/logs", get_ops_logs, methods=["GET"]),
         Route("/system/version", get_system_version, methods=["GET"]),
+        Route("/identity", identity_state, methods=["GET"]),
+        Route("/identity", identity_create, methods=["POST"]),
+        Route("/identity/profile", identity_rename, methods=["POST"]),
+        Route(
+            "/identity/devices/{device_key}/preset",
+            identity_set_preset,
+            methods=["POST"],
+        ),
+        Route(
+            "/identity/devices/{device_key}", identity_revoke_device, methods=["DELETE"]
+        ),
+        Route("/identity/link/add", identity_add_device, methods=["POST"]),
+        Route("/identity/link/add", identity_add_device_state, methods=["GET"]),
+        Route("/identity/link/nearby", identity_nearby, methods=["GET"]),
+        Route(
+            "/identity/link/add/decide", identity_add_device_decide, methods=["POST"]
+        ),
+        Route("/identity/link/join", identity_join, methods=["POST"]),
+        Route("/identity/link/join", identity_join_state, methods=["GET"]),
+        Route("/identity/link/join/confirm", identity_join_confirm, methods=["POST"]),
+        Route("/identity/link/join/cancel", identity_join_cancel, methods=["POST"]),
+        Route("/pair/{mailbox_id}/{slot}", pair_slot, methods=["GET", "POST"]),
+        Route("/identity/device", identity_device, methods=["GET"]),
+        Route("/identity/roster", identity_roster_swap, methods=["POST"]),
+        Route("/identity/keys", identity_share_keys, methods=["POST"]),
+        Route("/identity/keys/status", identity_keys_status, methods=["GET"]),
+        Route("/identity/keys/local", identity_keys_local, methods=["POST"]),
+        Route("/identity/access", identity_peer_access, methods=["POST"]),
+        Route("/identity/removed/dismiss", identity_removed_dismiss, methods=["POST"]),
+        Route("/identity/leave", identity_leave, methods=["POST"]),
         Route("/system/idle", get_system_idle, methods=["GET"]),
         Route("/system/files", list_host_files, methods=["GET"]),
         Route("/system/open_explorer", open_in_explorer, methods=["POST"]),
@@ -1550,6 +1669,21 @@ app = Starlette(
         Route("/memory/notebook/inspect", inspect_notebook_folder, methods=["POST"]),
         Route("/memory/notebook/location", set_notebook_location, methods=["POST"]),
         Route("/memory/notebook/open", open_notebook_folder, methods=["POST"]),
+        Route("/memory/notebook/files", list_vault_files, methods=["GET"]),
+        Route("/memory/notebook/page", get_vault_page, methods=["GET"]),
+        Route("/memory/notebook/search", search_vault, methods=["GET"]),
+        Route("/memory/notebook/history", get_vault_page_history, methods=["GET"]),
+        Route("/memory/notebook/change", get_vault_page_change, methods=["GET"]),
+        Route("/memory/notebook/restore", restore_vault_page, methods=["POST"]),
+        Route("/memory/notebook/remote", get_vault_remote, methods=["GET"]),
+        Route("/memory/notebook/remote", connect_vault_remote, methods=["POST"]),
+        Route("/memory/notebook/remote/github", connect_vault_github, methods=["POST"]),
+        Route(
+            "/memory/notebook/remote/disconnect",
+            disconnect_vault_remote,
+            methods=["POST"],
+        ),
+        Route("/memory/notebook/remote/sync", sync_vault_remote, methods=["POST"]),
         Route("/memory/daily", list_memory_daily_logs, methods=["GET"]),
         Route("/memory/daily/{date}", get_memory_daily_log, methods=["GET"]),
         Route("/memory/file", get_memory_file, methods=["GET"]),
@@ -1557,6 +1691,7 @@ app = Starlette(
         Route("/memory/dream/status", get_dream_status, methods=["GET"]),
         Route("/memory/consolidate", consolidate_memory, methods=["POST"]),
         Route("/memory/lint", lint_memory, methods=["POST"]),
+        *external_agent_routes(),
         Route(
             "/session/{session_id}/state",
             get_session_state,
@@ -1628,15 +1763,7 @@ app = Starlette(
         Route("/nodes/connect/stop", disconnect_node, methods=["POST"]),
         Route("/nodes/connections", list_connections, methods=["GET"]),
         # Control-grant: target-side bootstrap (auth-exempt) + operator approval
-        Route("/nodes/grant-request", grant_request, methods=["POST"]),
-        Route("/nodes/grant-status/{request_id}", grant_status, methods=["GET"]),
-        Route("/nodes/grants", list_grants, methods=["GET"]),
-        Route("/nodes/grants/{request_id}/approve", approve_grant, methods=["POST"]),
-        Route("/nodes/grants/{request_id}/deny", deny_grant, methods=["POST"]),
         # Control-grant: controller side
-        Route("/nodes/control", request_control, methods=["POST"]),
-        Route("/nodes/control-status", control_status, methods=["GET"]),
-        Route("/nodes/peer-offer", peer_offer, methods=["POST"]),
         Route("/nodes/peer-invoke", peer_invoke, methods=["POST"]),
         Route("/nodes/peer-files/{file_id}", serve_peer_file, methods=["GET"]),
         Route("/channels/suzent/inbound", suzent_channel_inbound, methods=["POST"]),
@@ -1685,7 +1812,6 @@ app = Starlette(
             methods=["GET"],
         ),
         Route("/nodes/peers/{peer_id}/mode", set_peer_mode, methods=["POST"]),
-        Route("/nodes/peers/{peer_id}/reverse", set_peer_reverse, methods=["POST"]),
         Route("/nodes/peers/{peer_id}/remove", remove_peer, methods=["POST"]),
         Route("/nodes/peers/{peer_id}/trigger", trigger_peer, methods=["POST"]),
         # Zero-install browser node: open this URL on a phone or TV.
@@ -1819,7 +1945,9 @@ if __name__ == "__main__":
         debug_log = RUNTIME_DIR / "suzent_startup.log"
         from loguru import logger as _debug_logger
 
-        _debug_logger.add(str(debug_log), rotation="10 MB", retention=2, level="DEBUG")
+        _debug_logger.add(
+            str(debug_log), rotation="10 MB", retention=2, level="DEBUG", diagnose=False
+        )
         _debug_logger.info(
             f"--- SERVER PROCESS STARTING AT {datetime.datetime.now()} ---"
         )
@@ -2142,11 +2270,19 @@ if __name__ == "__main__":
     else:
         logger.info(f"Starting Suzent server on http://{host}:{effective_port}")
 
+    from suzent.core import run_resume
+
+    run_resume.enable_relaunch()
     try:
         asyncio.run(main())
     except KeyboardInterrupt:
         # Graceful shutdown timed out or was interrupted a second time — force exit.
         os._exit(0)
+    if (
+        run_resume.restart_requested()
+        or os.environ.get("SUZENT_SERVICE_RECYCLE") == "1"
+    ):
+        run_resume.relaunch_backend(effective_port)
     # Interpreter exit joins worker threads and runs every job still queued on
     # them (git status probes, tool calls), which can keep a stopped server
     # alive until the desktop app kills it and its subprocesses are orphaned.

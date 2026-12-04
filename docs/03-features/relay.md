@@ -70,6 +70,15 @@ Once the relay is connected, every webhook task shows two URLs: one for this
 machine and one through the relay. Give the relay URL to GitHub or any other
 service. See [Webhooks through a relay](./automation.md#webhooks-through-a-relay).
 
+## Use it for your other computers
+
+When your computers share an identity but not a network, the relay carries
+what they need: adding a new computer with the four words, keeping your
+device list the same on all of them, and passing your API keys between them
+(see [Sync between computers](github-sync.md)). Set up the same relay on each
+computer. The list and the keys are locked with keys only your devices have,
+so the relay can't read them. This needs relay version 1.5 or later.
+
 ## Reset relay addresses
 
 **Reset relay addresses** in the Relay settings issues new addresses. Use it if

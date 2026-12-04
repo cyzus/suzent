@@ -48,12 +48,8 @@ def websocket_needs_full_access(path: str) -> bool:
     return path in _WS_FULL_ONLY_PATHS or is_plugin_websocket(path)
 
 
-# HTTP bootstrap paths reachable from remote without a token. These issue no
-# secret — they only queue a control request an operator must approve, and the
-# requester polls with an unguessable request_id. See node_routes.grant_request.
+# HTTP paths reachable from remote without a token, each for its own reason.
 _HTTP_EXEMPT_PREFIXES = (
-    "/nodes/grant-request",
-    "/nodes/grant-status/",
     "/channels/suzent/grant-changed",  # untrusted revoke hint; receiver re-verifies
     # The route validates either a durable device grant or its own short-lived,
     # artifact-specific bearer. This exception lets a one-way peer present the
@@ -66,6 +62,9 @@ _HTTP_EXEMPT_PREFIXES = (
     # Inbound webhooks. External services can't hold a device grant; the
     # unguessable token in the URL is the credential, checked by the route.
     "/hooks/",
+    # The pairing mailbox. A device being added has no credential yet; slots
+    # hold only sealed bytes and the route rate-limits each source.
+    "/pair/",
 )
 
 
@@ -81,6 +80,19 @@ _HTTP_EXEMPT_PATHS = {
     # page must be fetchable without one. It is static markup carrying no
     # secrets; the /ws/node handshake it then performs still requires approval.
     "/node",
+    # Swapping the device roster between the user's own devices. A roster is
+    # taken only if it is validly signed for this user, and the device key is
+    # public; see suzent.identity.sync.
+    "/identity/device",
+    "/identity/roster",
+    # API keys for another of the user's computers: answered only to a full
+    # device in the roster that signed the request, and sealed to that request;
+    # see suzent.identity.key_share.
+    "/identity/keys",
+    # An access token for another of the user's computers: answered only to a
+    # computer in the roster that signed the request, sealed to that request;
+    # see suzent.identity.peer_access.
+    "/identity/access",
 }
 
 
@@ -214,17 +226,14 @@ def extract_query_token(path: str, query_string: bytes | str) -> str:
 
 
 # Routes a remote "agent"-scope token (a control grant) may reach — just enough
-# to trigger this device's agent and complete the mutual handshake. Everything
+# to trigger this device's agent and run what its grant allows. Everything
 # else (config, sandbox, devices, …) requires a "full"-scope (host) token or
 # loopback.
 #   /chat, /chat/stop  → trigger / stop the agent
-#   /nodes/peer-offer  → the peer offers us a reverse grant (mutual setup);
-#                        it only adds a peer record, can't read or change ours.
 AGENT_ALLOWED_PATHS = {
     "/chat",
     "/chat/stop",
     "/nodes",  # read-only: a controller may list our nodes' capabilities
-    "/nodes/peer-offer",
     "/nodes/peer-invoke",  # run a local capability on behalf of a controller
     "/channels/suzent/inbound",  # peer agent-to-agent messages
     "/channels/suzent/inbox",  # durable peer agent-to-agent messages
@@ -243,8 +252,15 @@ def agent_path_allowed(path: str) -> bool:
     )
 
 
+# Narrower scopes for the user's own computers, from their roster preset:
+# "chat" talks to the agent but runs no capability on this computer, and
+# "read" only sees what this computer offers.
+CHAT_DENIED_PATHS = {"/nodes/peer-invoke"}
+READ_ALLOWED_PATHS = {"/nodes", "/channels/suzent/whoami"}
+
+
 def token_scope(token: str, device_store) -> str | None:
-    """Return the scope of a token (node | agent | full), or None if invalid.
+    """Return the scope of a token (node | read | chat | agent | full), or None.
 
     A grant whose status is ``paused`` is treated as invalid (returns None), so
     the holder is denied without the durable token being revoked.
@@ -268,6 +284,10 @@ def scope_allows(scope: str | None, path: str) -> bool:
         return True
     if scope == "agent":
         return agent_path_allowed(path)
+    if scope == "chat":
+        return agent_path_allowed(path) and path not in CHAT_DENIED_PATHS
+    if scope == "read":
+        return path in READ_ALLOWED_PATHS
     # "node" tokens are for the WS handshake only; no HTTP surface.
     return False
 

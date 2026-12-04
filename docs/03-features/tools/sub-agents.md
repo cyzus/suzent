@@ -93,8 +93,9 @@ the **Background tasks** tab of the side panel, alongside background commands.
 Each helper also has its own chat. In the chat list, a chat that started
 helpers shows a button such as **2 subagents**; click it to show their chats.
 
-Open a helper in **Background tasks** to see its task, tools, model, each tool
-call as it happens, and its **Result**. While it runs you can:
+Click a helper, in the chat or in **Background tasks**, to open its chat beside
+yours, where you can follow each step as it happens. Below it, while the helper
+runs, you can:
 
 - **Redirect it.** Type in **Redirect this sub-agent…** and click
   **Redirect**. The message is **Queued** and applies after its current step,

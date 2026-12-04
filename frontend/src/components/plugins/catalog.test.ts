@@ -50,6 +50,23 @@ describe('pluginItem', () => {
   });
 });
 
+describe('skillItem', () => {
+  it('locks the switch and says why for a skill this computer cannot run', () => {
+    const item = skillItem(
+      {
+        id: 's',
+        name: 'imessage',
+        enabled: false,
+        path: '/s',
+        unavailable: { os: ['mac'], bins: [] },
+      },
+      t
+    );
+    expect(item.toggleable).toBe(false);
+    expect(item.meta).toContain('skills.unavailableOs:{"systems":"mac"}');
+  });
+});
+
 describe('connectionItem', () => {
   it('shows the host of a URL server and its connection error', () => {
     const item = connectionItem(

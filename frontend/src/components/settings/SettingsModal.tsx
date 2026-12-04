@@ -28,7 +28,6 @@ import { AcpAgentsTab } from './AcpAgentsTab';
 import { AppearanceTab } from './AppearanceTab';
 import { AboutTab } from './AboutTab';
 import { AutomationTab } from './AutomationTab';
-import { DataTab } from './DataTab';
 import { PluginsTab } from './PluginsTab';
 import { MemoryTab } from './MemoryTab';
 import { ModelRolesTab } from './ModelRolesTab';
@@ -37,6 +36,7 @@ import { ProvidersTab } from './ProvidersTab';
 import { ServicesTab } from './ServicesTab';
 import { SocialTab } from './SocialTab';
 import { DevicesTab } from './DevicesTab';
+import { IdentityTab } from './IdentityTab';
 import { MeshTab } from './MeshTab';
 import { UsageTab } from './UsageTab';
 import { OpsTab } from '../../shells/OpsTab';
@@ -151,25 +151,6 @@ export function SettingsModal({
 
   // MCP Server Management State
   const [mcpServerList, setMcpServerList] = useState<MCPServer[]>([]);
-
-  function refreshProviders(): void {
-    fetchApiKeys().then((data) => {
-      if (!data?.providers) return;
-      setProviders(data.providers);
-      const keys: Record<string, string> = {};
-      const configs: Record<string, UserConfig> = {};
-      for (const provider of data.providers) {
-        for (const field of provider.fields) {
-          if (field.value) keys[field.key] = field.value;
-        }
-        configs[provider.id] = provider.user_config || { enabled_models: [], custom_models: [] };
-      }
-      setApiKeys(keys);
-      setOriginalDisplayValues({ ...keys });
-      setUserConfigs(configs);
-      savedProviderSnapshot.current = JSON.stringify({ apiKeys: keys, userConfigs: configs });
-    });
-  }
 
   useEffect(() => {
     if (!isOpen) return;
@@ -616,6 +597,10 @@ export function SettingsModal({
         />
       )}
 
+      {activeCategory === 'identity' && (
+        <IdentityTab onOpenDevices={() => selectCategory('devices')} />
+      )}
+
       {activeCategory === 'devices' && <DevicesTab />}
 
       {activeCategory === 'mesh' && <MeshTab />}
@@ -633,13 +618,16 @@ export function SettingsModal({
       {activeCategory === 'plugins' && <PluginsTab onPluginsChanged={refreshBackendConfig} />}
 
       {activeCategory === 'automation' && (
-        <AutomationTab models={backendConfig?.models || []} tools={backendConfig?.tools || []} />
+        <AutomationTab
+          models={backendConfig?.models || []}
+          tools={backendConfig?.tools || []}
+          resumeAfterRestart={backendConfig?.resumeAfterRestart ?? true}
+          onResumeAfterRestartSaved={refreshBackendConfig}
+        />
       )}
 
       {activeCategory === 'service' && <BackgroundServiceTab />}
       {activeCategory === 'browser' && <BrowserTab />}
-
-      {activeCategory === 'data' && <DataTab onSyncComplete={refreshProviders} />}
 
       {activeCategory === 'usage' && <UsageTab />}
 

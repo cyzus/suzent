@@ -16,6 +16,17 @@ export interface MobileDevice {
   custom_name?: string | null;
   platform: 'ios' | 'android';
   permissions: MobilePermissions;
+  /** Set once the phone is one of the user's devices in the identity. */
+  device_key?: string | null;
+}
+/** An already paired phone asking to join the user's identity. */
+export interface MobileJoinRequest {
+  device_id: string;
+  name: string;
+  platform: 'ios' | 'android';
+  preset: 'full' | 'chat' | 'read';
+  fingerprint: string;
+  expires_at: number;
 }
 export interface MobilePending {
   pairing_id: string;

@@ -46,8 +46,8 @@ See [The data folder](./configuration.md#the-data-folder) for the full layout.
 Suzent runs on your computer and doesn't send usage analytics. Your messages
 go to the model provider you choose, and with Ollama nothing leaves your
 machine. Web searches go to DuckDuckGo, or to your own SearXNG. Suzent also
-checks GitHub for new releases. GitHub Sync and chat apps only send data once
-you set them up.
+checks GitHub for new releases. Syncing your memory vault and chat apps only
+send data once you set them up.
 
 ### Can I use the phone app away from home without Tailscale?
 
@@ -58,10 +58,10 @@ hosted relay, and phone traffic through yours is end-to-end encrypted. See
 
 ### How do I back up Suzent, or move to a new computer?
 
-Turn on [GitHub Sync](../03-features/github-sync.md). It keeps your settings,
-skills, and memory in a private GitHub repository you own, and brings them to
-another computer. API keys are never synced, so add them again in
-**Settings → Providers** on the new computer.
+Sync your memory vault with a private Git repository you own. Your settings and
+skills travel inside the vault, and once the new computer is added to your
+identity, your old computer sends it your API keys directly. See
+[Sync between computers](../03-features/github-sync.md).
 
 Your conversations are not synced. Each one is a plain-text file in
 `~/.suzent/chats/`, so copying that folder keeps all of them. Quit Suzent first
@@ -168,6 +168,7 @@ background service that won't start, run `suzent service doctor`.
 
 ### How do I update?
 
-Open **Settings → About** and click **Check now** under **Software updates**, or run
-`suzent update`. If an update was interrupted, run `suzent repair`. See
+Open **Settings → About** and click **Check now** under **Software updates**. The
+desktop app also updates itself in the background. For a source install, run
+`suzent update` instead, and `suzent repair` if an update was interrupted. See
 [Updating Suzent](../01-getting-started/updating.md).

@@ -37,13 +37,11 @@ If the schema enables the OKF-inspired profile, read `okf.md` before writing pag
 
 ## Step 2 — Identify unprocessed sources
 
-Read `log.md` at the notebook root.
+**Daily logs:** Suzent's tidy-up consolidates them on its own and tracks how far it got.
+Process them here only when the user asks, and only the dates they name.
 
-**Daily logs:** find the latest entry with prefix `## [...] ingest | daily logs`.
-Extract the end date. Unprocessed = all `YYYY-MM-DD.md` files in the memory root newer than that date.
-
-**Inbox files:** collect all filenames already listed under "Sources:" in any log entry.
-Unprocessed = all files in `inbox/` under notebook root not already listed and not in `processed/`.
+**Inbox files:** unprocessed = all files in `inbox/` under the notebook root. Step 9 moves
+each one out once it is processed.
 
 If nothing is unprocessed, report and stop.
 
@@ -131,18 +129,10 @@ Write meaningful one-line summaries — not just the page title.
 
 ---
 
-## Step 8 — Append to log.md
+## Step 8 — Report what changed
 
-When you process daily logs, the header MUST carry a `watermark=YYYY-MM-DD` token set to the
-**latest daily-log date you processed** — this is the shared consolidation watermark (the
-autonomous dream reads and writes the same token).
-
-```
-## [YYYY-MM-DD] ingest | daily logs  watermark=YYYY-MM-DD
-Pages created: {schema-compliant page links}
-Pages updated: {schema-compliant page links} (what changed)
-Sources: {filenames or date range}
-```
+Tell the user which pages you created and updated, and from which sources. Do not write a
+log file: Suzent records the change in the vault's history.
 
 ---
 

@@ -6,6 +6,7 @@ import json
 import os
 import sqlite3
 import sys
+from contextlib import closing
 from pathlib import Path
 from typing import Optional, Protocol
 
@@ -19,12 +20,14 @@ _SERVICE_NAME = "suzent"
 #: commands the agent runs would inherit them: MCP OAuth tokens and the
 #: tokens plugin integrations are connected with, and the relay's
 #: registration key and channel tokens, and secrets plugins keep through
-#: ``ctx.secrets``, such as mailbox passwords.
+#: ``ctx.secrets``, such as mailbox passwords, and this device's identity key.
 PRIVATE_KEY_PREFIXES = (
     "SUZENT_MCP_OAUTH::",
+    "SUZENT_MCP_OAUTH_CLIENT::",
     "SUZENT_MCP_TOKEN::",
     "SUZENT_RELAY::",
     "SUZENT_PLUGIN::",
+    "SUZENT_IDENTITY::",
 )
 
 
@@ -105,18 +108,21 @@ class KeyringBackend:
         self._untrack_key(key)
 
     def list_keys(self) -> list[str]:
+        return self._keyring_keys()
+
+    def _keyring_keys(self) -> list[str]:
         raw = self.get(self._meta_key)
         if not raw:
             return []
         return [key for key in raw.split("\x00") if key]
 
     def _track_key(self, key: str) -> None:
-        keys = set(self.list_keys())
+        keys = set(self._keyring_keys())
         keys.add(key)
         self._write_keys(keys)
 
     def _untrack_key(self, key: str) -> None:
-        keys = set(self.list_keys())
+        keys = set(self._keyring_keys())
         keys.discard(key)
         self._write_keys(keys)
 
@@ -132,6 +138,70 @@ class KeyringBackend:
         except Exception:
             pass
         self._cache[self._meta_key] = None
+
+
+class WindowsKeyringBackend(KeyringBackend):
+    """Keep MCP OAuth records, which can exceed CredWrite's limit, under user DPAPI."""
+
+    def __init__(self, path: Path | None = None) -> None:
+        super().__init__()
+        from suzent.config import DATA_DIR
+
+        self.path = path or DATA_DIR / "mcp-oauth-windows.db"
+
+    def _connect(self) -> sqlite3.Connection:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(self.path, isolation_level=None)
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS records (key TEXT PRIMARY KEY, blob BLOB NOT NULL)"
+        )
+        return conn
+
+    def get(self, key: str) -> str | None:
+        if key.startswith("SUZENT_MCP_OAUTH::") and self.path.exists():
+            import win32crypt
+
+            with closing(self._connect()) as conn:
+                row = conn.execute(
+                    "SELECT blob FROM records WHERE key=?", (key,)
+                ).fetchone()
+            if row is not None:
+                try:
+                    return win32crypt.CryptUnprotectData(
+                        row[0], key.encode(), None, None, 1
+                    )[1].decode()
+                except Exception:
+                    logger.warning("Failed to decrypt Windows OAuth record '{}'", key)
+                    return None
+        return super().get(key)
+
+    def set(self, key: str, value: str) -> None:
+        if not key.startswith("SUZENT_MCP_OAUTH::"):
+            return super().set(key, value)
+        import win32crypt
+
+        blob = win32crypt.CryptProtectData(
+            value.encode(), None, key.encode(), None, None, 1
+        )
+        with closing(self._connect()) as conn:
+            conn.execute("INSERT OR REPLACE INTO records VALUES (?, ?)", (key, blob))
+
+    def list_keys(self) -> list[str]:
+        keys = set(super().list_keys())
+        if self.path.exists():
+            with closing(self._connect()) as conn:
+                keys.update(row[0] for row in conn.execute("SELECT key FROM records"))
+        return sorted(keys)
+
+    def delete(self, key: str) -> None:
+        if not key.startswith("SUZENT_MCP_OAUTH::"):
+            return super().delete(key)
+        # Remove the legacy copy first so signing out cannot expose an older token.
+        if super().get(key) is not None or key in super().list_keys():
+            super().delete(key)
+        if self.path.exists():
+            with closing(self._connect()) as conn:
+                conn.execute("DELETE FROM records WHERE key=?", (key,))
 
 
 class KeychainVaultBackend(KeyringBackend):
@@ -387,9 +457,12 @@ def get_secret_manager() -> SecretManager:
         backend = EncryptedSQLiteBackend()
     else:
         try:
-            backend = (
-                KeychainVaultBackend() if sys.platform == "darwin" else KeyringBackend()
-            )
+            if sys.platform == "darwin":
+                backend = KeychainVaultBackend()
+            elif sys.platform == "win32":
+                backend = WindowsKeyringBackend()
+            else:
+                backend = KeyringBackend()
         except RuntimeError:
             logger.warning(
                 "OS keyring unavailable, falling back to encrypted SQLite secret backend"

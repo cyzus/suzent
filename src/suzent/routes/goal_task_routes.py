@@ -1,5 +1,7 @@
 """Goal and Task API routes for frontend polling and human-operated board."""
 
+import asyncio
+
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
@@ -158,8 +160,7 @@ def _all_projects_kanban() -> dict:
 
     db = get_database()
     goals: list[dict] = []
-    tasks: list[dict] = []
-    chat_titles: dict[str, str | None] = {}
+    project_tasks: list[tuple[dict, object]] = []
     # Foreground runs count too, or a session the user is driving shows as stalled.
     running = running_chat_ids()
     for project in db.list_projects(include_archived=False):
@@ -171,19 +172,35 @@ def _all_projects_kanban() -> dict:
         for task in db.list_tasks(
             project_id=project.id, include_completed=True, include_cancelled=True
         ):
-            chat_id = task.chat_id
-            if chat_id and chat_id not in chat_titles:
-                chat = db.get_chat(chat_id)
-                chat_titles[chat_id] = chat.title if chat else None
-            tasks.append(
-                {
-                    **_task_to_dict(task),
-                    **project_meta,
-                    "chatTitle": chat_titles.get(chat_id) if chat_id else None,
-                    "chatRunning": bool(chat_id and chat_id in running),
-                }
-            )
+            project_tasks.append((project_meta, task))
+
+    chat_titles = db.get_chat_titles(
+        task.chat_id for _, task in project_tasks if task.chat_id
+    )
+    tasks = [
+        {
+            **_task_to_dict(task),
+            **project_meta,
+            "chatTitle": chat_titles.get(task.chat_id) if task.chat_id else None,
+            "chatRunning": bool(task.chat_id and task.chat_id in running),
+        }
+        for project_meta, task in project_tasks
+    ]
     return {"goals": goals, "tasks": tasks}
+
+
+def _project_kanban(project_id: str) -> dict:
+    db = get_database()
+    goals = db.list_goals_for_project(project_id)
+    tasks = db.list_tasks(
+        project_id=project_id,
+        include_completed=True,
+        include_cancelled=True,
+    )
+    return {
+        "goals": [_goal_to_dict(g) for g in goals],
+        "tasks": [_task_to_dict(t) for t in tasks],
+    }
 
 
 async def get_project_kanban(request: Request) -> JSONResponse:
@@ -198,20 +215,8 @@ async def get_project_kanban(request: Request) -> JSONResponse:
         if not project_id:
             return JSONResponse({"error": "project_id is required"}, status_code=400)
         if project_id == ALL_PROJECTS_ID:
-            return JSONResponse(_all_projects_kanban())
-        db = get_database()
-        goals = db.list_goals_for_project(project_id)
-        tasks = db.list_tasks(
-            project_id=project_id,
-            include_completed=True,
-            include_cancelled=True,
-        )
-        return JSONResponse(
-            {
-                "goals": [_goal_to_dict(g) for g in goals],
-                "tasks": [_task_to_dict(t) for t in tasks],
-            }
-        )
+            return JSONResponse(await asyncio.to_thread(_all_projects_kanban))
+        return JSONResponse(await asyncio.to_thread(_project_kanban, project_id))
     except Exception as e:
         return JSONResponse({"error": str(e)}, status_code=500)
 
