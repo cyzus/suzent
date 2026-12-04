@@ -11,6 +11,7 @@
  */
 
 import React, { useState } from 'react';
+import { DocumentTextIcon } from '@heroicons/react/24/outline';
 import type { ArchivalMemory } from '../../types/memory';
 import { BrutalDeleteButton } from '../BrutalDeleteButton';
 import { BrutalDeleteOverlay } from '../BrutalDeleteOverlay';
@@ -27,6 +28,8 @@ interface MemoryCardProps {
   /** Clicking a topic on a card filters the list by it. */
   onTopicClick?: (topic: string) => void;
   activeTopics?: string[];
+  /** Opens a vault page (a path, or a wikilink target as written) in the vault browser. */
+  onOpenNote?: (target: string) => void;
 }
 
 /**
@@ -109,6 +112,23 @@ function escapeRegExp(value: string): string {
  * is one truncated line: a heading or a code fence has nowhere to go there, so the
  * markers are dropped rather than rendered.
  */
+function noteTitle(path: string): string {
+  return (path.split('/').pop() ?? path).replace(/\.md$/i, '');
+}
+
+/**
+ * A note chunk names its page above the text, so a chunk that opens with the
+ * page's own `# Title` would show the title twice.
+ */
+function withoutTitle(raw: string, title: string): string {
+  const body = stripFrontmatter(raw);
+  const heading = body.match(/^#\s+(.+)\n*/);
+  if (heading && heading[1].trim().toLowerCase() === title.toLowerCase()) {
+    return body.slice(heading[0].length);
+  }
+  return body;
+}
+
 function readableContent(raw: string): string {
   return stripFrontmatter(raw)
     .replace(/^#{1,6}\s+/gm, '')
@@ -126,6 +146,7 @@ export const MemoryCard: React.FC<MemoryCardProps> = ({
   compact = false,
   onTopicClick,
   activeTopics = [],
+  onOpenNote,
 }) => {
   const { t } = useI18n();
   const [isDeleting, setIsDeleting] = useState(false);
@@ -211,7 +232,27 @@ export const MemoryCard: React.FC<MemoryCardProps> = ({
     : (category && CATEGORY_ACCENTS[category]) || DEFAULT_ACCENT;
   const isLogged = memory.metadata?.source_type === 'archive_log';
   const sourceFile = memory.metadata?.source_file as string | undefined;
-  const content = readableContent(memory.content);
+  const isNote = memory.metadata?.source_type === 'notebook' && !!sourceFile;
+  const pageName = isNote && sourceFile ? noteTitle(sourceFile) : '';
+  const folder = isNote && sourceFile ? sourceFile.split('/').slice(0, -1).join('/') : '';
+  const body = isNote ? withoutTitle(memory.content, pageName) : memory.content;
+  const content = readableContent(body);
+  const noteLink = (compactLink: boolean): React.ReactNode =>
+    onOpenNote && sourceFile ? (
+      <button
+        type="button"
+        onClick={() => onOpenNote(sourceFile)}
+        title={t('memoryCard.openNote', { path: sourceFile })}
+        className={`inline-flex min-w-0 items-center gap-1 text-left text-brutal-black hover:underline dark:text-white ${
+          compactLink ? 'font-mono' : 'font-bold'
+        }`}
+      >
+        <DocumentTextIcon className="h-3.5 w-3.5 shrink-0 stroke-2" aria-hidden="true" />
+        <span className="truncate">{pageName}</span>
+      </button>
+    ) : (
+      <span className="truncate font-mono">{sourceFile}</span>
+    );
   // Importance is a constant for indexed memories; only surface it when it deviates.
   const showImportance = memory.importance >= 0.8 || memory.importance < 0.5;
   // Roughly four lines of prose — past that the card needs a "show more".
@@ -260,7 +301,10 @@ export const MemoryCard: React.FC<MemoryCardProps> = ({
                 </span>
               )}
               <span className="font-bold uppercase">{formatDate(memory.created_at)}</span>
-              {!isLogged && sourceFile && <span className="truncate font-mono">{sourceFile}</span>}
+              {isNote
+                ? noteLink(true)
+                : !isLogged &&
+                  sourceFile && <span className="truncate font-mono">{sourceFile}</span>}
               {topics.length > 0 && <span className="font-mono">{topics[0]}</span>}
             </div>
           </div>
@@ -312,7 +356,19 @@ export const MemoryCard: React.FC<MemoryCardProps> = ({
               !isExpanded && shouldTruncate ? 'max-h-56 overflow-hidden' : ''
             }`}
           >
-            <MemoryMarkdown content={memory.content} searchQuery={searchQuery} />
+            {isNote && (
+              <div className="mb-1.5 flex min-w-0 items-baseline gap-2 text-[13px]">
+                {noteLink(false)}
+                {folder && (
+                  <span className="truncate font-mono text-[11px] text-neutral-500">{folder}</span>
+                )}
+              </div>
+            )}
+            <MemoryMarkdown
+              content={body}
+              searchQuery={searchQuery}
+              onOpenPage={isNote ? onOpenNote : undefined}
+            />
             {!isExpanded && shouldTruncate && (
               <div className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-white to-transparent dark:from-zinc-800" />
             )}
@@ -344,7 +400,8 @@ export const MemoryCard: React.FC<MemoryCardProps> = ({
             {isLogged ? (
               <OriginLink memoryId={memory.id} />
             ) : (
-              sourceFile && (
+              sourceFile &&
+              !isNote && (
                 <span className="font-mono" title={String(category || '')}>
                   {sourceFile}
                 </span>

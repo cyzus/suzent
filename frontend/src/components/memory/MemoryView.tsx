@@ -57,6 +57,11 @@ export const MemoryView: React.FC<{ initialTab?: MemoryTab }> = ({ initialTab })
   const prevStreamingRef = useRef(isStreaming);
 
   const [activeTab, setActiveTab] = useState<MemoryTab>(initialTab ?? 'overview');
+  const [vaultTarget, setVaultTarget] = useState<{ target: string } | null>(null);
+  const openNote = (target: string): void => {
+    setVaultTarget({ target });
+    setActiveTab('vault');
+  };
   const [rawSection, setRawSection] = useState<RawSection>('daily-logs');
   const [showCoreMemory, setShowCoreMemory] = useState(true);
   const visibleProjectContexts = projectContexts.filter(
@@ -213,7 +218,7 @@ export const MemoryView: React.FC<{ initialTab?: MemoryTab }> = ({ initialTab })
 
             {/* Archival Memory Section — its own header lives inside the list. */}
             <div className="xl:col-span-7">
-              <ArchivalMemoryList />
+              <ArchivalMemoryList onOpenNote={openNote} />
             </div>
           </div>
         </div>
@@ -221,7 +226,7 @@ export const MemoryView: React.FC<{ initialTab?: MemoryTab }> = ({ initialTab })
 
       {activeTab === 'vault' && (
         <div className="animate-view-fade">
-          <VaultBrowser />
+          <VaultBrowser openTarget={vaultTarget} />
         </div>
       )}
 
@@ -240,7 +245,11 @@ export const MemoryView: React.FC<{ initialTab?: MemoryTab }> = ({ initialTab })
             containerClassName="inline-flex border-2 border-brutal-black bg-white dark:bg-zinc-800"
             tabClassName="px-3 py-1.5 font-bold text-xs"
           />
-          {rawSection === 'daily-logs' ? <DailyLogsPanel /> : <ArchivalMemoryList mode="raw" />}
+          {rawSection === 'daily-logs' ? (
+            <DailyLogsPanel />
+          ) : (
+            <ArchivalMemoryList mode="raw" onOpenNote={openNote} />
+          )}
         </div>
       )}
     </div>

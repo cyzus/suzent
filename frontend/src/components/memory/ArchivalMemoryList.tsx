@@ -81,9 +81,13 @@ interface MemoryGroup {
 interface ArchivalMemoryListProps {
   /** `curated` is the typed memory page; `raw` lists the early, untyped records. */
   mode?: 'curated' | 'raw';
+  onOpenNote?: (target: string) => void;
 }
 
-export const ArchivalMemoryList: React.FC<ArchivalMemoryListProps> = ({ mode = 'curated' }) => {
+export const ArchivalMemoryList: React.FC<ArchivalMemoryListProps> = ({
+  mode = 'curated',
+  onOpenNote,
+}) => {
   const { t } = useI18n();
   const {
     archivalMemories,
@@ -263,6 +267,7 @@ export const ArchivalMemoryList: React.FC<ArchivalMemoryListProps> = ({ mode = '
       compact={isCompact}
       onTopicClick={isRaw ? undefined : toggleTopic}
       activeTopics={selectedTopics}
+      onOpenNote={onOpenNote}
     />
   );
 

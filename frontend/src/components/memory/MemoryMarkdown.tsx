@@ -34,7 +34,8 @@ interface MemoryMarkdownProps {
   /**
    * In the vault browser: each link target the page writes, mapped to the vault
    * file it opens (null when no file matches). With `onOpenPage`, links that
-   * resolve open that page in place instead of rendering as plain names.
+   * resolve open that page in place instead of rendering as plain names. With
+   * `onOpenPage` alone, every wikilink opens its target as written.
    */
   links?: Record<string, string | null>;
   onOpenPage?: (path: string) => void;
@@ -61,11 +62,16 @@ function renderWikiLinks(raw: string): string {
   );
 }
 
-/** `[[Page#Heading|label]]` as a link the `a` renderer opens in the browser. */
-function linkWikiLinks(raw: string, links: Record<string, string | null>): string {
+/**
+ * `[[Page#Heading|label]]` as a link the `a` renderer opens in the browser. Without
+ * a `links` map (a memory card), the target goes through as written and the vault
+ * browser resolves it against its file list.
+ */
+function linkWikiLinks(raw: string, links?: Record<string, string | null>): string {
   return raw.replace(/(!?)\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_m, embed, target, label) => {
     const text = String(label || target).trim();
-    const resolved = links[String(target).split('#')[0].trim()];
+    const name = String(target).split('#')[0].trim();
+    const resolved = links ? links[name] : name;
     if (embed || !resolved) return text;
     return `[${text.replace(/[[\]]/g, '\\$&')}](${PAGE_HREF}${encodeURIComponent(resolved)})`;
   });
@@ -262,7 +268,7 @@ export const MemoryMarkdown: React.FC<MemoryMarkdownProps> = ({
 }) => {
   const prepared = useMemo(() => {
     const body = renderCallouts(stripFrontmatter(content));
-    return onOpenPage && links ? linkWikiLinks(body, links) : renderWikiLinks(body);
+    return onOpenPage ? linkWikiLinks(body, links) : renderWikiLinks(body);
   }, [content, links, onOpenPage]);
   // Order matters: raw -> sanitize -> highlight. The highlighter's `<mark>` is
   // added after sanitizing, or its classNames would be stripped with the rest.

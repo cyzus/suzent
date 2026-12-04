@@ -3306,6 +3306,7 @@ export const en = {
     loadMore: 'Load more',
   },
   memoryCard: {
+    openNote: 'Open {path} in the vault',
     today: 'Today',
     yesterday: 'Yesterday',
     daysAgo: '{count} days ago',

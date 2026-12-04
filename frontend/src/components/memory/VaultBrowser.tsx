@@ -88,6 +88,24 @@ function startsWithTitle(content: string, title: string): boolean {
   return !!heading && heading[1].trim().toLowerCase() === title.toLowerCase();
 }
 
+/** A vault path, or a wikilink target as written, to the file Obsidian would open. */
+function resolveTarget(files: VaultFile[], target: string): string | undefined {
+  const clean = target.replace(/\\/g, '/').replace(/^\/+/, '').trim().toLowerCase();
+  const paths = files.map((f) => f.path);
+  const exact = paths.find((p) => {
+    const lower = p.toLowerCase();
+    return lower === clean || lower === `${clean}.md`;
+  });
+  if (exact) return exact;
+  const name = clean.split('/').pop() ?? clean;
+  return paths
+    .filter((p) => {
+      const base = (p.split('/').pop() ?? p).toLowerCase();
+      return base === name || base === `${name}.md`;
+    })
+    .sort((a, b) => a.split('/').length - b.split('/').length)[0];
+}
+
 function isMarkdown(path: string): boolean {
   return /\.md$/i.test(path);
 }
@@ -163,6 +181,7 @@ const FolderNode: React.FC<{
         return (
           <button
             key={file.path}
+            ref={active ? (el) => el?.scrollIntoView({ block: 'nearest' }) : undefined}
             type="button"
             onClick={() => onSelect(file.path)}
             disabled={file.onlineOnly}
@@ -351,7 +370,12 @@ const HistoryList: React.FC<{
   );
 };
 
-export const VaultBrowser: React.FC = () => {
+interface VaultBrowserProps {
+  /** A page to open, from a memory card; a new object reopens the same page. */
+  openTarget?: { target: string } | null;
+}
+
+export const VaultBrowser: React.FC<VaultBrowserProps> = ({ openTarget }) => {
   const { t, locale } = useI18n();
   const [files, setFiles] = useState<VaultFile[] | null>(null);
   const [truncated, setTruncated] = useState(false);
@@ -382,6 +406,9 @@ export const VaultBrowser: React.FC = () => {
     }
   }, []);
 
+  // The tab mounts afresh each time a card opens a page, so only the first target counts.
+  const firstTarget = useRef(openTarget);
+
   const select = useCallback((path: string) => {
     setSelected(path);
     setOpen((prev) => new Set([...prev, ...parentFolders(path)]));
@@ -390,6 +417,7 @@ export const VaultBrowser: React.FC = () => {
   useEffect(() => {
     void loadFiles().then((list) => {
       const start =
+        (firstTarget.current && resolveTarget(list, firstTarget.current.target)) ??
         START_PAGES.find((p) => list.some((f) => f.path === p)) ??
         list.find((f) => isMarkdown(f.path) && !f.onlineOnly)?.path;
       if (start) select(start);
