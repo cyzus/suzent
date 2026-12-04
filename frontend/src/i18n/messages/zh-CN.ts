@@ -850,6 +850,7 @@ export const zhCN = {
     },
     environment: {
       sandbox: '沙盒',
+      sandboxOn: '{name} 的沙盒',
       host: '本机',
       project: '项目',
       mounted: '挂载目录',

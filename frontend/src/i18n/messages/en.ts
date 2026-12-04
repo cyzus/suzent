@@ -902,6 +902,7 @@ export const en = {
     },
     environment: {
       sandbox: 'Sandbox',
+      sandboxOn: 'Sandbox on {name}',
       host: 'Host',
       project: 'Project',
       mounted: 'Mounted',

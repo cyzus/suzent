@@ -5,7 +5,12 @@ import { useHeartbeatPulse } from '../../hooks/useHeartbeatPulse';
 import { useHeartbeatToggle } from '../../hooks/useHeartbeatToggle';
 import { useProjects } from '../../hooks/useProjects';
 import { useI18n } from '../../i18n';
-import { fetchChatGitStatus, type GitRepositoryStatus } from '../../lib/api';
+import {
+  fetchChatGitStatus,
+  shownComputer,
+  shownComputerName,
+  type GitRepositoryStatus,
+} from '../../lib/api';
 import { FOCAL_CHAT_ID } from '../../lib/focalAgent';
 import { pollWhileVisible } from '../../lib/visiblePolling';
 import { BrutalOnOff } from '../BrutalOnOff';
@@ -72,6 +77,15 @@ function useChatGitRepositories(): GitRepositoryStatus[] {
   return repositories;
 }
 
+/** Where the chat's tools run: this computer, or the one the app is showing. */
+function runsIn(t: ReturnType<typeof useI18n>['t'], sandbox: boolean): string {
+  if (!shownComputer()) {
+    return t(sandbox ? 'sidebar.environment.sandbox' : 'sidebar.environment.host');
+  }
+  const name = shownComputerName() ?? t('account.otherComputer');
+  return sandbox ? t('sidebar.environment.sandboxOn', { name }) : name;
+}
+
 /** One collapsed line: where and how this chat runs, plus active Git status. */
 export function EnvironmentPreview(): JSX.Element {
   const { t } = useI18n();
@@ -79,7 +93,7 @@ export function EnvironmentPreview(): JSX.Element {
   const repositories = useChatGitRepositories();
   const parts = [
     env.model?.split('/').pop(),
-    t(env.sandbox ? 'sidebar.environment.sandbox' : 'sidebar.environment.host'),
+    runsIn(t, env.sandbox),
     t(`chatWindow.permissionModeInputLabels.${env.permissionMode}`),
   ].filter(Boolean);
 
@@ -311,9 +325,7 @@ export function EnvironmentSummary(): JSX.Element {
           ))}
         </div>
       )}
-      <Row label={t('sidebar.environment.runsIn')}>
-        {t(env.sandbox ? 'sidebar.environment.sandbox' : 'sidebar.environment.host')}
-      </Row>
+      <Row label={t('sidebar.environment.runsIn')}>{runsIn(t, env.sandbox)}</Row>
       {env.model && (
         <Row label={t('sidebar.environment.model')} title={env.model}>
           <span className="font-mono text-[11px]">{env.model.split('/').pop()}</span>
