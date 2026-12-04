@@ -36,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Adding a nearby computer takes one step on each side: pick it by its number on your computer, then agree on the new one, each with Touch ID or Windows Hello.
 - Keep plugin listing and the all-projects board from blocking the server event loop.
 - Choose where your notebook lives in Settings › Memory System: move it to a OneDrive, iCloud or Dropbox folder, merge in a notebook from another computer, or use an Obsidian vault; the card shows which sync app keeps it in step and which computers share it, and setup on a new computer can join your existing notebook.
+- Discover and install MCP servers from GitHub and Official MCP Registries and AgentSkills from curated repos and skills.sh, with disk caching, circuit-breaker failover, and safe preview.
 - Phones you pair with a preset become one of your devices in your identity, and an already paired phone asks to join the first time you open the updated app.
 - Drag queued messages above the chat input into a new order, or move them with the arrow keys.
 - Quote selected text from a conversation into your next message, and reference files by dragging them from the Files panel into the chat or choosing Reference in chat from their right-click menu.
@@ -52,6 +53,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Replace bare thinking status text on the desktop composer model trigger with progressive monochrome lightbulb icons (M3 sparkle for xhigh) and prevent narrow-width toolbar overflow behind the send button.
 - The Tools panel now lists the tools inside each MCP server and connected service, and picks up new tools after the backend restarts without a reload.
 - Stop bare GFM autolinks before trailing CJK punctuation or directly attached CJK prose so links like URLs followed by Chinese parentheses stay clickable and clean.
+- Skills, connections and plugins now live together on one Plugins page, with Browse to find and install new ones.
 - Share the memory vault and its history between your computers through a private GitHub repository or your own Git server: Suzent syncs on its own, the memory organizer merges pages both computers changed, and keys are held back before upload.
 - Settings now travel inside the memory vault and your computers pass API keys to each other directly, end-to-end encrypted; the old GitHub sync under Data & Sync is retired.
 - Your own skills now live in the memory vault and sync with it to your other computers; a skill can say which systems or programs it needs, and computers that lack them show why it is greyed out.
