@@ -1079,6 +1079,9 @@ export const en = {
   updates: {
     sectionTitle: 'Software updates',
     checkDescription: 'Check GitHub Releases for a newer Suzent version.',
+    storeManaged: 'Updated by the Microsoft Store',
+    storeManagedDescription: 'The Microsoft Store installs new versions of Suzent for you.',
+    openStore: 'Open in Microsoft Store',
     check: 'Check now',
     checking: 'Checking...',
     upToDate: 'You are running the latest version.',
