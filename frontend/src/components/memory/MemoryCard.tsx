@@ -11,7 +11,7 @@
  */
 
 import React, { useState } from 'react';
-import { DocumentTextIcon } from '@heroicons/react/24/outline';
+import { ArrowUpRightIcon, DocumentTextIcon } from '@heroicons/react/24/outline';
 import type { ArchivalMemory } from '../../types/memory';
 import { BrutalDeleteButton } from '../BrutalDeleteButton';
 import { BrutalDeleteOverlay } from '../BrutalDeleteOverlay';
@@ -131,6 +131,19 @@ function withoutTitle(raw: string, title: string): string {
 
 function readableContent(raw: string): string {
   return stripFrontmatter(raw)
+    .replace(/!?\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_m, target: string, label?: string) =>
+      (label || target.split('#')[0].split('/').pop() || target).replace(/\.md$/i, '').trim()
+    )
+    .replace(/^[ \t]*\|?[ \t:|-]+\|[ \t:|-]*$/gm, '')
+    .replace(/^[ \t]*\|(.*)\|[ \t]*$/gm, (_m, cells: string) =>
+      cells
+        .split('|')
+        .map((c) => c.trim())
+        .filter(Boolean)
+        .join(' · ')
+    )
+    .replace(/^>\s*\[![\w-]+\][+-]?\s*/gm, '')
+    .replace(/^>\s?/gm, '')
     .replace(/^#{1,6}\s+/gm, '')
     .replace(/\*\*([^*]+)\*\*/g, '$1')
     .replace(/(^|[\s(])\*([^*\n]+)\*/g, '$1$2')
@@ -322,6 +335,60 @@ export const MemoryCard: React.FC<MemoryCardProps> = ({
     );
   }
 
+  // A note chunk is an excerpt of a page the user can open, not a memory to read
+  // in full: a quiet reference card that names the page and opens it.
+  if (isNote) {
+    return (
+      <article className="group relative border-2 border-brutal-black bg-neutral-50 transition-colors hover:bg-white dark:bg-zinc-900 dark:hover:bg-zinc-800">
+        {showConfirm && (
+          <BrutalDeleteOverlay
+            onConfirm={handleDelete}
+            onCancel={() => setShowConfirm(false)}
+            isDeleting={isDeleting}
+            title={t('memoryCard.delete.confirmTitle')}
+            confirmText={t('memoryCard.delete.confirmDelete')}
+            cancelText={t('memoryCard.delete.cancel')}
+            layout="vertical"
+          />
+        )}
+        <button
+          type="button"
+          onClick={() => sourceFile && onOpenNote?.(sourceFile)}
+          disabled={!onOpenNote}
+          title={sourceFile ? t('memoryCard.openNote', { path: sourceFile }) : undefined}
+          className="block w-full px-3 py-2.5 pr-10 text-left disabled:cursor-default"
+        >
+          <span className="flex min-w-0 items-center gap-1.5 text-[13px]">
+            <DocumentTextIcon className="h-4 w-4 shrink-0 stroke-2" aria-hidden="true" />
+            <span className="truncate font-bold text-brutal-black dark:text-white">{pageName}</span>
+            {folder && (
+              <span className="truncate font-mono text-[11px] text-neutral-500">{folder}</span>
+            )}
+            {onOpenNote && (
+              <ArrowUpRightIcon
+                className="h-3.5 w-3.5 shrink-0 stroke-2 text-neutral-400 opacity-0 transition-opacity group-hover:opacity-100"
+                aria-hidden="true"
+              />
+            )}
+            <span className="ml-auto shrink-0 pl-2 text-[11px] text-neutral-500">
+              {formatDate(memory.created_at)}
+            </span>
+          </span>
+          {content && (
+            <span className="mt-1 line-clamp-2 block text-[13px] leading-5 text-neutral-700 dark:text-neutral-300">
+              {highlightText(content, searchQuery)}
+            </span>
+          )}
+        </button>
+        <BrutalDeleteButton
+          onClick={() => setShowConfirm(true)}
+          className="absolute right-2 top-2 h-6 w-6 border opacity-0 transition-opacity group-hover:opacity-100"
+          title={t('memoryCard.delete.buttonTitle')}
+        />
+      </article>
+    );
+  }
+
   return (
     <article className="border-3 border-brutal-black bg-white dark:bg-zinc-800 transition-all relative group">
       {/* Delete confirmation overlay */}
@@ -356,19 +423,7 @@ export const MemoryCard: React.FC<MemoryCardProps> = ({
               !isExpanded && shouldTruncate ? 'max-h-56 overflow-hidden' : ''
             }`}
           >
-            {isNote && (
-              <div className="mb-1.5 flex min-w-0 items-baseline gap-2 text-[13px]">
-                {noteLink(false)}
-                {folder && (
-                  <span className="truncate font-mono text-[11px] text-neutral-500">{folder}</span>
-                )}
-              </div>
-            )}
-            <MemoryMarkdown
-              content={body}
-              searchQuery={searchQuery}
-              onOpenPage={isNote ? onOpenNote : undefined}
-            />
+            <MemoryMarkdown content={memory.content} searchQuery={searchQuery} />
             {!isExpanded && shouldTruncate && (
               <div className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-white to-transparent dark:from-zinc-800" />
             )}
@@ -400,8 +455,7 @@ export const MemoryCard: React.FC<MemoryCardProps> = ({
             {isLogged ? (
               <OriginLink memoryId={memory.id} />
             ) : (
-              sourceFile &&
-              !isNote && (
+              sourceFile && (
                 <span className="font-mono" title={String(category || '')}>
                   {sourceFile}
                 </span>

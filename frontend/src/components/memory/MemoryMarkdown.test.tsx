@@ -49,6 +49,16 @@ describe('MemoryMarkdown', () => {
     expect(render('> [!warning]\n> Careful.')).toContain('<strong>Warning</strong>');
   });
 
+  it('makes every wikilink a page link when it can open pages but has no link map', () => {
+    const html = renderToStaticMarkup(
+      <MemoryMarkdown content="See [[3_Personal/Profile.md|Profile]]." onOpenPage={() => {}} />
+    );
+
+    expect(html).not.toContain('[[');
+    expect(html).toContain('title="3_Personal/Profile.md"');
+    expect(html).toContain('>Profile</button>');
+  });
+
   it('shows a wikilink as the page it names, not as brackets', () => {
     const html = render('See [[2_Wiki/Attention|attention]] and [[Transformers]].');
 

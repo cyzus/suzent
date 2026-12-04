@@ -176,6 +176,7 @@ export const MemoryView: React.FC<{ initialTab?: MemoryTab }> = ({ initialTab })
                               label={label}
                               content={coreMemory[label]}
                               onUpdate={updateCoreMemoryBlock}
+                              onOpenNote={openNote}
                             />
                           </div>
                         ))}

@@ -64,8 +64,8 @@ function renderWikiLinks(raw: string): string {
 
 /**
  * `[[Page#Heading|label]]` as a link the `a` renderer opens in the browser. Without
- * a `links` map (a memory card), the target goes through as written and the vault
- * browser resolves it against its file list.
+ * a `links` map (a core memory file), the target goes through as written and the
+ * vault browser resolves it against its file list.
  */
 function linkWikiLinks(raw: string, links?: Record<string, string | null>): string {
   return raw.replace(/(!?)\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_m, embed, target, label) => {
