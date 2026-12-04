@@ -62,6 +62,9 @@ def test_scope_allows():
     assert not scope_allows("agent", "/sandbox/files")
     assert not scope_allows("node", "/chat")
     assert not scope_allows(None, "/chat")
+    assert scope_allows("full", "/computers/desk/chats")
+    for scope in ("agent", "chat", "read"):
+        assert not scope_allows(scope, "/computers/desk/chats")
 
 
 def test_agent_path_allowed_peer_files_prefix_only():
@@ -163,6 +166,25 @@ class TestMiddleware:
         called, sent = await _run(scope)
         assert not called
         assert sent and sent[0]["status"] == 403
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("scope_name", "reaches"), [("full", True), ("chat", False), ("read", False)]
+    )
+    async def test_relay_computer_needs_full_for_other_routes(
+        self, tmp_path, scope_name, reaches
+    ):
+        store = DeviceTokenStore(path=tmp_path / "d.json")
+        _id, token = store.mint("Desk", "peer", scope=scope_name)
+        scope = _scope(
+            "http",
+            "suzent-relay",
+            headers=[(b"authorization", f"Bearer {token}".encode())],
+            path="/config",
+            store=store,
+        )
+        called, _ = await _run(scope)
+        assert called is reaches
 
     @pytest.mark.asyncio
     async def test_remote_full_token_reaches_anything(self, tmp_path):
@@ -290,6 +312,15 @@ def test_query_token_only_for_stream_paths():
     assert extract_query_token("/config", b"token=abc") == ""
     assert extract_query_token("/chat", b"token=abc") == ""
     assert extract_query_token("/events/stream", b"") == ""
+    # The same streams shown from another computer through this one.
+    assert extract_query_token("/computers/desk/events/stream", b"token=abc") == "abc"
+    assert (
+        extract_query_token("/computers/desk/background-tasks/stream", b"token=abc")
+        == "abc"
+    )
+    assert extract_query_token("/computers/desk/config", b"token=abc") == ""
+    assert extract_query_token("/computers/desk/ws/voice", b"token=abc") == ""
+    assert extract_query_token("/computers//events/stream", b"token=abc") == ""
 
 
 def test_host_header_allowed():

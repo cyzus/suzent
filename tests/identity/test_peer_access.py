@@ -83,7 +83,7 @@ def test_the_roster_decides_scope_and_removal(pair) -> None:
 
     laptop.set_preset(desktop.device.public_hex, "full")
     follow_roster(laptop, tokens, peers)
-    assert token_scope(token, tokens) == "agent"
+    assert token_scope(token, tokens) == "full"
 
     laptop.revoke(desktop.device.public_hex)
     follow_roster(laptop, tokens, peers)

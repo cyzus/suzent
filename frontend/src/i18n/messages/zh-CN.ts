@@ -21,6 +21,7 @@ export const zhCN = {
     errors: {
       micDenied: '麦克风权限被拒绝。',
       micUnavailable: '此浏览器不支持实时语音。',
+      otherComputer: '语音只能在这台电脑上用，切回这台电脑再试。',
       no_model: '没有可用的实时语音模型。',
       no_api_key: '请为实时语音提供商添加 API 密钥。',
       unsupported_provider: '此提供商不支持实时语音。',
@@ -2739,6 +2740,16 @@ export const zhCN = {
     steerFailed: '重定向失败（{status}）',
     retryFailed: '重试失败（{status}）',
     editFailed: '编辑失败（{status}）',
+  },
+  account: {
+    computers: '电脑',
+    thisComputer: '这台电脑',
+    showing: '正在使用 {name}',
+    offline: '离线',
+    viaRelay: '经由中继',
+    connecting: '正在连接…',
+    unreachable: '用不了 {name}，请确认它已开机，并且 Suzent 版本一致。',
+    needsFull: '要在这里使用你的其他电脑，请在 设置 → 设备 里给这台电脑「完全控制」权限。',
   },
   newChat: {
     creatingIn: '将创建于',

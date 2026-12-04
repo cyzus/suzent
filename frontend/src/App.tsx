@@ -51,7 +51,8 @@ import {
   type CronNotification,
   fetchHeartbeatStatus,
   fetchSystemVersion,
-  getApiBase,
+  confirmShownComputer,
+  getLocalApiBase,
   getBackendCompatibilityIssue,
   MAILBOX_UNREAD_EVENT,
 } from './lib/api';
@@ -1389,7 +1390,7 @@ async function waitForBackendHealth(options?: { attempts?: number }): Promise<bo
   const attempts = options?.attempts ?? 12;
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     try {
-      const response = await fetch(`${getApiBase()}/health`);
+      const response = await fetch(`${getLocalApiBase()}/health`);
       if (response.ok) return true;
     } catch {
       // Backend not listening yet.
@@ -1594,7 +1595,8 @@ export default function App(): React.ReactElement {
       return;
     }
     let cancelled = false;
-    fetchSystemVersion()
+    confirmShownComputer()
+      .then(() => fetchSystemVersion())
       .then((identity) => {
         if (cancelled) return;
         const compatibilityIssue = getBackendCompatibilityIssue(identity);
