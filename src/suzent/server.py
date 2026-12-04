@@ -713,24 +713,26 @@ async def _monitor_service_resources() -> None:
     """Gracefully recycle an unattended service after sustained memory growth."""
     import psutil
 
-    from suzent.service.resource_guard import ResourceGuard
+    from suzent.core.stream_registry import running_chat_ids
+    from suzent.service.resource_guard import MIB, ResourceGuard
 
     try:
-        max_rss_mb = max(256, int(os.getenv("SUZENT_SERVICE_MAX_RSS_MB", "1024")))
+        configured = os.getenv("SUZENT_SERVICE_MAX_RSS_MB")
+        max_rss_bytes = max(256, int(configured)) * MIB if configured else None
         interval = max(5, int(os.getenv("SUZENT_SERVICE_RSS_INTERVAL", "60")))
     except ValueError:
-        max_rss_mb = 1024
+        max_rss_bytes = None
         interval = 60
-    guard = ResourceGuard(max_rss_bytes=max_rss_mb * 1024 * 1024)
+    guard = ResourceGuard(max_rss_bytes=max_rss_bytes)
     process = psutil.Process(os.getpid())
     while True:
         await asyncio.sleep(interval)
         rss_bytes = process.memory_info().rss
-        if not guard.observe(rss_bytes):
+        if not guard.observe(rss_bytes, busy=bool(running_chat_ids())):
             continue
         logger.error(
             "Service memory stayed above {} MiB for {} samples; restarting",
-            max_rss_mb,
+            (guard.max_rss_bytes or 0) // MIB,
             guard.consecutive_limit,
         )
         server = getattr(app.state, "uvicorn_server", None)

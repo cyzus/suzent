@@ -1,0 +1,1 @@
+{"products": {"desktop": "patch"}, "summary": "The background service no longer restarts every few minutes on computers with a large notebook: its memory limit now follows how much it normally uses, and it never restarts in the middle of a running task."}
