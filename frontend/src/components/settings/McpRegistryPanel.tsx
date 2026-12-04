@@ -21,10 +21,23 @@ import { BrutalButton, BrutalIconButton } from '../BrutalButton';
 import { RefreshButton } from '../RefreshButton';
 import { CollapsibleSettingsCard } from './SettingsCard';
 import { useI18n } from '../../i18n';
+import { AddButton } from '../plugins/AddButton';
 import { isImeComposing } from '../../lib/ime';
+
+export type McpRegistrySource = 'all' | 'github' | 'official';
 
 interface McpRegistryPanelProps {
   onInstalled: (name: string, probe?: McpProbeResult) => Promise<void>;
+  /**
+   * Show the list straight away, without the collapsible card or its own
+   * search row; the page around it supplies the search instead.
+   */
+  embedded?: {
+    query: string;
+    source: McpRegistrySource;
+    refreshNonce: number;
+    onLoadingChange?: (loading: boolean) => void;
+  };
 }
 
 type InstallOption =
@@ -137,12 +150,16 @@ function buildPreviewString(
   return [cmd, ...tokens].join(' ');
 }
 
-export const McpRegistryPanel: React.FC<McpRegistryPanelProps> = ({ onInstalled }) => {
+export const McpRegistryPanel: React.FC<McpRegistryPanelProps> = ({ onInstalled, embedded }) => {
   const { t } = useI18n();
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState('');
+  const [open, setOpen] = useState(!!embedded);
+  const [ownQuery, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
-  const [source, setSource] = useState<'all' | 'github' | 'official'>('all');
+  const [ownSource, setSource] = useState<McpRegistrySource>('all');
+  const query = embedded ? embedded.query : ownQuery;
+  const source = embedded ? embedded.source : ownSource;
+  const refreshNonce = embedded?.refreshNonce ?? 0;
+  const onLoadingChange = embedded?.onLoadingChange;
   const [items, setItems] = useState<RegistryMcpServer[]>([]);
   const [health, setHealth] = useState<RegistryProviderHealth[]>([]);
   const [nextCursors, setNextCursors] = useState<Record<string, string | null>>({});
@@ -197,6 +214,16 @@ export const McpRegistryPanel: React.FC<McpRegistryPanelProps> = ({ onInstalled 
     if (!open) return;
     void load();
   }, [open, load]);
+
+  useEffect(() => {
+    if (refreshNonce > 0) void load({ refresh: true });
+    // Only an explicit refresh from the page reloads past the cache.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refreshNonce]);
+
+  useEffect(() => {
+    onLoadingChange?.(loading);
+  }, [loading, onLoadingChange]);
 
   useEffect(() => {
     if (!selected) return;
@@ -299,18 +326,10 @@ export const McpRegistryPanel: React.FC<McpRegistryPanelProps> = ({ onInstalled 
     [activeOption, envValues, argValues, varValues]
   );
 
-  return (
-    <>
-      <CollapsibleSettingsCard
-        open={open}
-        onOpenChange={setOpen}
-        openLabel={t('registry.mcp.browseButton')}
-        closeLabel={t('registry.common.close')}
-        iconTone="green"
-        icon={<GlobeAltIcon className="w-6 h-6" />}
-        title={t('registry.mcp.discoverTitle')}
-      >
-        <div className="space-y-3">
+  const list = (
+    <div className="space-y-3">
+      {!embedded && (
+        <>
           <p className="text-xs text-neutral-600 dark:text-neutral-400">
             {t('registry.mcp.discoverSubtitle')}
           </p>
@@ -354,114 +373,131 @@ export const McpRegistryPanel: React.FC<McpRegistryPanelProps> = ({ onInstalled 
               spinning={loading}
             />
           </div>
+        </>
+      )}
 
-          {degradedSources.length > 0 && (
-            <div className="flex items-center gap-2 border-2 border-brutal-black bg-amber-50 dark:bg-amber-950/40 px-3 py-2 font-mono text-xs text-amber-900 dark:text-amber-200">
-              <ExclamationTriangleIcon className="h-4 w-4 shrink-0" />
-              <span>
-                {t('registry.common.degradedNotice', {
-                  sources: degradedSources.map((s) => s.provider).join(', '),
-                })}
-              </span>
-            </div>
-          )}
+      {degradedSources.length > 0 && (
+        <div className="flex items-center gap-2 border-2 border-brutal-black bg-amber-50 dark:bg-amber-950/40 px-3 py-2 font-mono text-xs text-amber-900 dark:text-amber-200">
+          <ExclamationTriangleIcon className="h-4 w-4 shrink-0" />
+          <span>
+            {t('registry.common.degradedNotice', {
+              sources: degradedSources.map((s) => s.provider).join(', '),
+            })}
+          </span>
+        </div>
+      )}
 
-          {error && (
-            <div className="border-2 border-brutal-red p-3 font-mono text-xs text-brutal-red">
-              {error}
-            </div>
-          )}
+      {error && (
+        <div className="border-2 border-brutal-red p-3 font-mono text-xs text-brutal-red">
+          {error}
+        </div>
+      )}
 
-          {loading && items.length === 0 ? (
-            <p className="py-6 text-center font-mono text-xs text-neutral-500">
-              {t('registry.common.loading')}
-            </p>
-          ) : items.length === 0 ? (
-            <p className="py-6 text-center font-mono text-xs text-neutral-500">
-              {t('registry.common.empty')}
-            </p>
-          ) : (
-            <div className="space-y-2 max-h-[420px] overflow-y-auto pr-1 scrollbar-thin">
-              {items.map((srv) => (
-                <div
-                  key={srv.uid}
-                  className="border-2 border-brutal-black bg-white dark:bg-zinc-900 p-3 flex items-start justify-between gap-3"
-                >
-                  <McpServerIcon server={srv} size="sm" />
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="font-mono text-xs font-black truncate">{srv.title}</span>
-                      {srv.version && (
-                        <span className="font-mono text-[10px] text-neutral-500">
-                          v{srv.version}
-                        </span>
-                      )}
-                      <span className="px-1.5 py-0.5 font-mono text-[10px] uppercase border border-brutal-black bg-neutral-100 dark:bg-zinc-800">
-                        {srv.provider}
-                      </span>
-                      {srv.transports.map((tr) => (
-                        <span
-                          key={tr}
-                          className="px-1.5 py-0.5 font-mono text-[10px] bg-neutral-100 dark:bg-zinc-800 text-neutral-600 dark:text-neutral-300"
-                        >
-                          {tr}
-                        </span>
-                      ))}
-                      {typeof srv.stars === 'number' && (
-                        <span className="font-mono text-[10px] text-neutral-500">
-                          ★ {srv.stars.toLocaleString()}
-                        </span>
-                      )}
-                    </div>
-                    <p className="font-mono text-[10px] text-neutral-500 truncate">{srv.name}</p>
-                    {srv.description && (
-                      <p className="text-xs text-neutral-600 dark:text-neutral-300 line-clamp-2">
-                        {srv.description}
-                      </p>
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {(srv.repository_url || srv.website_url) && (
-                      <a
-                        href={srv.repository_url || srv.website_url || '#'}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="p-1.5 text-neutral-500 hover:text-brutal-black dark:hover:text-white"
-                        title={t('registry.mcp.openHomepage')}
-                      >
-                        <ArrowTopRightOnSquareIcon className="h-4 w-4" />
-                      </a>
-                    )}
-                    <BrutalButton
-                      size="xs"
-                      surface="flat"
-                      variant={srv.installed ? 'default' : 'primary'}
-                      onClick={() => openInstallModal(srv)}
+      {loading && items.length === 0 ? (
+        <p className="py-6 text-center font-mono text-xs text-neutral-500">
+          {t('registry.common.loading')}
+        </p>
+      ) : items.length === 0 ? (
+        <p className="py-6 text-center font-mono text-xs text-neutral-500">
+          {t('registry.common.empty')}
+        </p>
+      ) : (
+        <div
+          className={
+            embedded ? 'space-y-2' : 'space-y-2 max-h-[420px] overflow-y-auto pr-1 scrollbar-thin'
+          }
+        >
+          {items.map((srv) => (
+            <div
+              key={srv.uid}
+              className="border-2 border-brutal-black bg-white dark:bg-zinc-900 p-3 flex items-start justify-between gap-3"
+            >
+              <McpServerIcon server={srv} size="sm" />
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-mono text-xs font-black truncate">{srv.title}</span>
+                  {srv.version && (
+                    <span className="font-mono text-[10px] text-neutral-500">v{srv.version}</span>
+                  )}
+                  <span className="px-1.5 py-0.5 font-mono text-[10px] uppercase border border-brutal-black bg-neutral-100 dark:bg-zinc-800">
+                    {srv.provider}
+                  </span>
+                  {srv.transports.map((tr) => (
+                    <span
+                      key={tr}
+                      className="px-1.5 py-0.5 font-mono text-[10px] bg-neutral-100 dark:bg-zinc-800 text-neutral-600 dark:text-neutral-300"
                     >
-                      {srv.installed
-                        ? t('registry.common.installed')
-                        : t('registry.common.configure')}
-                    </BrutalButton>
-                  </div>
+                      {tr}
+                    </span>
+                  ))}
+                  {typeof srv.stars === 'number' && (
+                    <span className="font-mono text-[10px] text-neutral-500">
+                      ★ {srv.stars.toLocaleString()}
+                    </span>
+                  )}
                 </div>
-              ))}
-              {singleSourceCursor && (
-                <div className="pt-2 text-center">
-                  <BrutalButton
-                    size="xs"
-                    surface="flat"
-                    disabled={loading}
-                    onClick={() => void load({ cursor: singleSourceCursor, append: true })}
+                <p className="font-mono text-[10px] text-neutral-500 truncate">{srv.name}</p>
+                {srv.description && (
+                  <p className="text-xs text-neutral-600 dark:text-neutral-300 line-clamp-2">
+                    {srv.description}
+                  </p>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                {(srv.repository_url || srv.website_url) && (
+                  <a
+                    href={srv.repository_url || srv.website_url || '#'}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="p-1.5 text-neutral-500 hover:text-brutal-black dark:hover:text-white"
+                    title={t('registry.mcp.openHomepage')}
                   >
-                    {t('registry.common.loadMore')}
-                  </BrutalButton>
-                </div>
-              )}
+                    <ArrowTopRightOnSquareIcon className="h-4 w-4" />
+                  </a>
+                )}
+                <AddButton
+                  name={srv.title}
+                  added={!!srv.installed}
+                  onClick={() => openInstallModal(srv)}
+                />
+              </div>
+            </div>
+          ))}
+          {singleSourceCursor && (
+            <div className="pt-2 text-center">
+              <BrutalButton
+                size="xs"
+                surface="flat"
+                disabled={loading}
+                onClick={() => void load({ cursor: singleSourceCursor, append: true })}
+              >
+                {t('registry.common.loadMore')}
+              </BrutalButton>
             </div>
           )}
         </div>
-      </CollapsibleSettingsCard>
+      )}
+    </div>
+  );
+
+  return (
+    <>
+      {embedded ? (
+        list
+      ) : (
+        <CollapsibleSettingsCard
+          open={open}
+          onOpenChange={setOpen}
+          openLabel={t('registry.mcp.browseButton')}
+          closeLabel={t('registry.common.close')}
+          iconTone="green"
+          icon={<GlobeAltIcon className="w-6 h-6" />}
+          title={t('registry.mcp.discoverTitle')}
+        >
+          {list}
+        </CollapsibleSettingsCard>
+      )}
 
       {selected && (
         <div

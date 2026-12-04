@@ -19,6 +19,7 @@ import {
 import { BrutalButton, BrutalIconButton } from '../BrutalButton';
 import { MarkdownRenderer } from '../chat/MarkdownRenderer';
 import { useI18n } from '../../i18n';
+import { AddButton } from '../plugins/AddButton';
 import { isImeComposing } from '../../lib/ime';
 
 export type SkillRegistrySource = 'all' | 'curated' | 'skills_sh';
@@ -414,19 +415,12 @@ export const SkillsDiscoverPanel: React.FC<SkillsDiscoverPanelProps> = ({
                             {formatCompactCount(item.installs)}
                           </span>
                         )}
-                        <BrutalButton
-                          size="xs"
-                          surface="flat"
-                          variant={item.installed ? 'default' : 'primary'}
-                          disabled={busy}
+                        <AddButton
+                          name={item.name}
+                          added={!!item.installed}
+                          busy={busy}
                           onClick={() => void handleInstall(item, false)}
-                        >
-                          {busy
-                            ? t('registry.common.installing')
-                            : item.installed
-                              ? t('registry.common.installed')
-                              : t('registry.common.install')}
-                        </BrutalButton>
+                        />
                       </div>
                     </div>
                   );
