@@ -158,7 +158,7 @@ export function BackgroundServiceTab(): React.ReactElement {
 
   return (
     <SettingsPage>
-      <SettingsHeader title={t('settings.service.title')} localOnly />
+      <SettingsHeader title={t('settings.service.title')} />
 
       <SettingsCard>
         <SectionCardHeader

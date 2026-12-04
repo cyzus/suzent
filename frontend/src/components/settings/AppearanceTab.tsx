@@ -200,7 +200,7 @@ export function AppearanceTab(): React.ReactElement {
 
   return (
     <SettingsPage>
-      <SettingsHeader title={t('settings.appearance.title')} localOnly />
+      <SettingsHeader title={t('settings.appearance.title')} />
 
       <SettingsCard>
         <SectionCardHeader title={t('settings.language')} />
