@@ -64,18 +64,6 @@ import { BrutalDialog } from './BrutalDialog';
 import { isImeComposing } from '../lib/ime';
 import { pollWhileVisible } from '../lib/visiblePolling';
 import { SidebarRenameInput } from './sidebar/SidebarRenameInput';
-import {
-  ComputerSwitcher,
-  LOCAL_MACHINE,
-  MachineHeading,
-  MachineMenuSection,
-  MachineTag,
-  machineListVariant,
-  machinesIn,
-  onMachine,
-  projectsByMachine,
-  useCurrentMachine,
-} from './machines';
 
 const ALL_PROJECTS_FILTER = '__all__';
 // Long enough for the backend to finish its start-up work first.
@@ -212,20 +200,7 @@ export const ChatList: React.FC<ChatListProps> = ({
   } = useProjects();
   // Keep project folders in a stable alphabetical order so concurrent streams
   // and switching between projects never shuffle folder positions under the cursor.
-  const [menuMachineFilter, setMachineFilter] = useState<string | null>(null);
-  const machineVariant = machineListVariant();
-  const switchesMachine = machineVariant !== 'tags' && machineVariant !== 'sections';
-  const [switchedMachine] = useCurrentMachine();
-  const machineFilter = switchesMachine ? switchedMachine : menuMachineFilter;
-  const projectMachines = useMemo(() => machinesIn(projects), [projects]);
-  // This computer's projects come first, then each other computer's.
-  const sortedProjects = useMemo(
-    () =>
-      projectsByMachine(
-        sortProjectsByName(projects).filter((p) => onMachine(p, machineFilter))
-      ).flatMap((section) => section.projects),
-    [machineFilter, projects]
-  );
+  const sortedProjects = useMemo(() => sortProjectsByName(projects), [projects]);
 
   const unreadSummaryKey = JSON.stringify(chats.map((chat) => [chat.id, chat.unreadCount ?? 0]));
   useEffect(() => {
@@ -2242,7 +2217,7 @@ export const ChatList: React.FC<ChatListProps> = ({
                   ref={organizationMenuRef}
                   className="group/hdr relative flex items-center justify-between px-3 py-2"
                 >
-                  <h2 className="flex items-center gap-2 text-[10px] font-extrabold uppercase tracking-[0.16em] text-neutral-400 dark:text-neutral-500">
+                  <h2 className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-neutral-400 dark:text-neutral-500">
                     {regentConsole ? (
                       <button
                         type="button"
@@ -2263,12 +2238,6 @@ export const ChatList: React.FC<ChatListProps> = ({
                       t('chatList.sections.agents')
                     ) : (
                       t('chatList.sections.chats')
-                    )}
-                    {machineVariant === 'header' && (
-                      <span className="flex items-center gap-2 normal-case">
-                        <span aria-hidden="true">·</span>
-                        <ComputerSwitcher placement="header" />
-                      </span>
                     )}
                   </h2>
                   <div
@@ -2358,36 +2327,10 @@ export const ChatList: React.FC<ChatListProps> = ({
                           {archivedCount}
                         </span>
                       </button>
-                      <MachineMenuSection
-                        machines={switchesMachine ? [] : projectMachines}
-                        value={machineFilter}
-                        onChange={(id) => {
-                          setMachineFilter(id);
-                          setOrganizationMenuOpen(false);
-                        }}
-                      />
                     </div>
                   )}
                 </div>
 
-                {menuMachineFilter && !switchesMachine && (
-                  <div className="px-3 pb-2">
-                    <button
-                      type="button"
-                      onClick={() => setMachineFilter(null)}
-                      title={t('machines.clearFilter')}
-                      className="inline-flex items-center gap-1 border border-brutal-black bg-brutal-yellow px-1.5 py-0.5 text-[10px] font-bold text-brutal-black"
-                    >
-                      {t('machines.filteredBy', {
-                        name:
-                          machineFilter === LOCAL_MACHINE
-                            ? t('machines.thisComputer')
-                            : (projectMachines.find((m) => m.id === machineFilter)?.name ?? ''),
-                      })}
-                      <span aria-hidden="true">×</span>
-                    </button>
-                  </div>
-                )}
                 {organization === 'projects' ? (
                   <>
                     {creatingProjectInline && (
@@ -2406,12 +2349,7 @@ export const ChatList: React.FC<ChatListProps> = ({
                     )}
 
                     <div className="space-y-0.5 px-2 pb-2">
-                      {sortedProjects.map((project, projectIndex) => {
-                        const previousMachine = sortedProjects[projectIndex - 1]?.machine?.id;
-                        const startsSection =
-                          machineVariant === 'sections' &&
-                          projectMachines.length > 0 &&
-                          (projectIndex === 0 || previousMachine !== project.machine?.id);
+                      {sortedProjects.map((project) => {
                         const isOpen = filterId === project.id;
                         const unread = projectUnread(project);
                         const projectStatus = !isOpen
@@ -2420,7 +2358,6 @@ export const ChatList: React.FC<ChatListProps> = ({
                         const isRenaming = renamingProjectId === project.id;
                         return (
                           <div key={project.id}>
-                            {startsSection && <MachineHeading machine={project.machine ?? null} />}
                             <div
                               onContextMenu={(event) => {
                                 if (isRenaming) return;
@@ -2482,9 +2419,6 @@ export const ChatList: React.FC<ChatListProps> = ({
                                     >
                                       {project.name}
                                     </span>
-                                    {machineVariant === 'tags' && (
-                                      <MachineTag machine={project.machine} />
-                                    )}
                                     {!isOpen && unread > 0 && (
                                       <span
                                         aria-label={t('chatList.labels.unreadCount', {

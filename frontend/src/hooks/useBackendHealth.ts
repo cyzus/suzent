@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { getApiBase } from '../lib/api';
+import { getLocalApiBase } from '../lib/api';
 import { pollWhileVisible } from '../lib/visiblePolling';
 
 export type BackendHealth = 'checking' | 'online' | 'offline';
@@ -23,7 +23,7 @@ export function useBackendHealth(): BackendHealth {
 
     const probe = async () => {
       try {
-        const response = await fetch(`${getApiBase()}/health`);
+        const response = await fetch(`${getLocalApiBase()}/health`);
         if (!cancelled) setHealth(response.ok ? 'online' : 'offline');
       } catch {
         if (!cancelled) setHealth('offline');

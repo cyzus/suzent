@@ -190,8 +190,6 @@ export interface Project {
   workingDirectory?: string | null;
   /** More folders mounted for every chat in the project. */
   extraFolders?: string[];
-  /** Set when the project lives on another of the user's computers. */
-  machine?: { id: string; name: string; online?: boolean } | null;
 }
 
 export type GoalStatus = 'active' | 'paused' | 'completed' | 'cancelled';
