@@ -2,8 +2,8 @@ import React, { useState } from 'react';
 
 import { useI18n } from '../../i18n';
 import { desktopShell, invoke } from '../../lib/desktop';
+import { shownComputer } from '../../lib/api';
 import { BrutalButton } from '../BrutalButton';
-import { LocalOnlyBadge } from './SettingsHeader';
 
 interface DesktopBrowserDataProps {
   keep: boolean;
@@ -51,14 +51,12 @@ export function DesktopBrowserData({
           {t('settings.browser.desktopPersistentHelp')}
         </p>
       </div>
-      {desktopShell() === 'electron' && (
+      {/* Clearing acts on this app's own browser, not the shown computer's. */}
+      {desktopShell() === 'electron' && !shownComputer() && (
         <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <BrutalButton size="sm" disabled={clearing} onClick={() => void clear()}>
-              {t('settings.browser.clearData')}
-            </BrutalButton>
-            <LocalOnlyBadge />
-          </div>
+          <BrutalButton size="sm" disabled={clearing} onClick={() => void clear()}>
+            {t('settings.browser.clearData')}
+          </BrutalButton>
           <p className="mt-2 text-sm text-neutral-500 dark:text-neutral-400">
             {t('settings.browser.clearDataHelp')}
           </p>
