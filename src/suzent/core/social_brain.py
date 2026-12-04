@@ -19,7 +19,10 @@ from suzent.core.base_brain import BaseBrain, get_active
 from suzent.core.approval_manager import PendingApprovalSession
 from suzent.core.prompt_row import display_name, prewrite_prompt
 from suzent.channels.session_binding import SHARED_DIRECT_KEY, sender_key
-from suzent.core.citation_codec import CitationStreamRenderer
+from suzent.core.citation_codec import (
+    CitationStreamRenderer,
+    collect_citation_sources,
+)
 from suzent.core.focal_agent import FOCAL_CHAT_ID, get_or_create_focal_chat
 from suzent.core.stream_parser import (
     ApprovalRequest,
@@ -40,9 +43,21 @@ logger = get_logger(__name__)
 _TOKEN_CHARS = string.ascii_uppercase + string.digits
 
 
+def _load_chat_citation_sources(chat_id: str) -> list[dict]:
+    """Load persisted citation sources from earlier turns of ``chat_id``."""
+    try:
+        chat = get_database().get_chat(chat_id)
+    except Exception:
+        return []
+    if chat is None or not chat.messages:
+        return []
+    return collect_citation_sources(chat.messages)
+
+
 async def channel_text_stream(
     stream_queue: asyncio.Queue,
     on_reaction: Optional[Callable[[str], Awaitable[None]]] = None,
+    initial_sources: Optional[list[dict]] = None,
 ) -> AsyncIterator[str | object]:
     """Yield the reply a social channel should show, from a turn's SSE queue.
 
@@ -52,8 +67,10 @@ async def channel_text_stream(
     ``on_reaction``.
     """
     parser = StreamParser()
-    sources: list[dict] = []
+    sources: list[dict] = list(initial_sources or [])
     renderer = CitationStreamRenderer()
+    if sources:
+        renderer.add_sources(sources)
     while True:
         chunk = await stream_queue.get()
         if chunk is None:
@@ -851,7 +868,10 @@ class SocialBrain(BaseBrain):
 
             # 4. Process and Reply — collect all approval requests from the stream
             collected_approvals: list[ApprovalRequest] = []
-            social_citation_sources: list[dict] = []
+            prior_citation_sources = await asyncio.to_thread(
+                _load_chat_citation_sources, social_chat_id
+            )
+            social_citation_sources: list[dict] = list(prior_citation_sources)
 
             async def on_event(event):
                 if isinstance(event, ApprovalRequest):
@@ -921,6 +941,7 @@ class SocialBrain(BaseBrain):
                                 target_id,
                                 message.id,
                             ),
+                            initial_sources=prior_citation_sources,
                         ),
                     )
                     full_response = await process_task
@@ -958,6 +979,7 @@ class SocialBrain(BaseBrain):
                     platform=message.platform,
                     target_id=target_id,
                     sender_id=message.sender_id,
+                    citation_sources=list(social_citation_sources),
                 )
                 self._sessions[social_chat_id] = session
                 try:
@@ -1172,7 +1194,10 @@ class SocialBrain(BaseBrain):
 
             # Collect any new approval requests that arise during resume
             new_approvals: list[_AR] = []
-            resumed_citation_sources: list[dict] = []
+            resumed_citation_sources: list[dict] = [
+                *(await asyncio.to_thread(_load_chat_citation_sources, social_chat_id)),
+                *session.citation_sources,
+            ]
 
             async def on_event(event):
                 if isinstance(event, _AR):
@@ -1201,6 +1226,7 @@ class SocialBrain(BaseBrain):
                     platform=session.platform,
                     target_id=session.target_id,
                     sender_id=session.sender_id,
+                    citation_sources=list(resumed_citation_sources),
                 )
                 self._sessions[social_chat_id] = new_session
                 try:

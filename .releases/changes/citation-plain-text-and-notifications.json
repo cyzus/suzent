@@ -1,0 +1,6 @@
+{
+  "products": {
+    "desktop": "patch"
+  },
+  "summary": "Resolve cross-turn citations on ACP and social channels, stop emitting Source unavailable footers or rewriting citation syntax inside code blocks, and strip raw citation markers from OS notifications and chat previews."
+}

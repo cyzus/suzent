@@ -105,3 +105,27 @@ def test_older_notification_table_gains_chat_id(tmp_path):
     )
 
     assert db.drain_background_notifications()[0].chat_id == "focal-suzent"
+
+
+def test_background_notifications_and_chat_preview_strip_citation_markers(temp_db):
+    from suzent.database.chats import _summarize_messages
+
+    temp_db.create_background_notification(
+        source="cron",
+        title="Digest \ue200cite\ue202t2_src_1\ue201",
+        result="UK record is 40.3C \ue200cite\ue202t10_src_70\ue201, per [t10_src_71].",
+    )
+    drained = temp_db.drain_background_notifications()
+    assert drained[0].title == "Digest"
+    assert drained[0].result == "UK record is 40.3C, per."
+
+    visible_count, last_message = _summarize_messages(
+        [
+            {
+                "role": "assistant",
+                "content": "Summary ready \ue200cite\ue202t10_src_70\ue201. Check [[cite:t10_src_71]].",
+            }
+        ]
+    )
+    assert visible_count == 1
+    assert last_message == "Summary ready. Check."

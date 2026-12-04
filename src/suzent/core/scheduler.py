@@ -538,7 +538,10 @@ class SchedulerBrain(BaseBrain):
         mailbox_item_id: Optional[int] = None,
     ) -> None:
         """Persist a notification, keeping it in memory if the database fails."""
-        title = title or source
+        from suzent.core.citation_codec import strip_citation_markers
+
+        title = strip_citation_markers(title or source)
+        result = strip_citation_markers(result)
         try:
             get_database().create_background_notification(
                 source=source,

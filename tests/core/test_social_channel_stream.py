@@ -163,3 +163,29 @@ async def test_regent_message_citations_use_the_turns_sources():
     assert _messages(parts) == [
         "Fact [1].\n\nSources:\n[1] Evidence — https://example.com/evidence"
     ]
+
+
+async def test_channel_text_stream_resolves_initial_cross_turn_sources():
+    source = {
+        "id": "t10_src_70",
+        "type": "webpage",
+        "title": "Earlier Turn Source",
+        "url": "https://example.com/turn10",
+    }
+    queue: asyncio.Queue = asyncio.Queue()
+    queue.put_nowait(
+        _sse(
+            {
+                "type": "TEXT_MESSAGE_CONTENT",
+                "delta": "Recall\ue200cite\ue202t10_src_70\ue201.",
+            }
+        )
+    )
+    queue.put_nowait(None)
+
+    parts = [
+        part async for part in channel_text_stream(queue, initial_sources=[source])
+    ]
+    assert _messages(parts) == [
+        "Recall [1].\n\nSources:\n[1] Earlier Turn Source — https://example.com/turn10"
+    ]

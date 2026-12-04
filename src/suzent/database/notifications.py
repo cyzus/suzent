@@ -6,6 +6,8 @@ from datetime import datetime, timedelta
 
 from sqlmodel import col, delete, select
 
+from suzent.core.citation_codec import strip_citation_markers
+
 from .models import BackgroundNotificationModel
 
 MAX_PENDING_NOTIFICATIONS = 1000
@@ -23,10 +25,12 @@ class BackgroundNotificationOperationsMixin:
         mailbox_item_id: int | None = None,
     ) -> int:
         """Persist a bounded notification and return its database ID."""
+        clean_title = strip_citation_markers(title)
+        clean_result = strip_citation_markers(result)
         notification = BackgroundNotificationModel(
             source=source[:50],
-            title=title[:200],
-            result=result[:2000],
+            title=clean_title[:200],
+            result=clean_result[:2000],
             job_id=job_id,
             chat_id=chat_id,
             mailbox_item_id=mailbox_item_id,
