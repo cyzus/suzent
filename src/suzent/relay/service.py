@@ -30,9 +30,10 @@ KEY_SECRET = "SUZENT_RELAY::registration_key"
 WEBHOOK_CHANNEL_SECRET = "SUZENT_RELAY::webhook_channel"
 PHONE_CHANNEL_SECRET = "SUZENT_RELAY::phone_channel"
 PEER_CHANNEL_SECRET = "SUZENT_RELAY::peer_channel"
-# What the user's other computers may reach through the peers channel; their
-# access token is still checked inside.
-PEER_PATHS = ("/identity/access", "/nodes", "/channels/suzent/", "/chat", "/a2a/")
+# The user's other computers reach every HTTP path through the peers channel,
+# as they would on the same network: the auth boundary inside still checks
+# their access token, and only a Full control token gets past the agent paths.
+PEER_PATHS = ("/",)
 _SEVERITY = {
     RelayState.CONNECTED: 0,
     RelayState.STOPPED: 1,

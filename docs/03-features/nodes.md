@@ -52,8 +52,9 @@ trust each other from then on. There is nothing else to pair or approve: each
 computer gets access to the others on its own, and what it may do follows the
 level you gave it in that list:
 
-- **Full control**: talk to the other computer's agent and use its hardware,
-  such as its speaker or screen.
+- **Full control**: everything, including switching to the other computer
+  from the account menu (see below), talking to its agent and using its
+  hardware, such as its speaker or screen.
 - **Chat**: talk to the other computer's agent.
 - **Read only**: see what the other computer offers.
 
@@ -72,6 +73,18 @@ suzent nodes trigger "Desktop" "summarize these" --file ./notes.txt
 ```
 
 Sending files works when both computers are on the same network.
+
+### Switch to another computer
+
+Click your name at the bottom of the sidebar to open the account menu. It lists
+your computers, then **Settings**. Pick another computer and the whole app
+switches to it: its projects, chats, memory and settings, as if you were sitting
+at it. The row under your name shows which computer you are using. Pick **This
+computer** to come back.
+
+Switching works on the same network and through the relay. It needs **Full
+control** for the computer you are on: if this computer has a lower level, the
+other computers are greyed out in the menu.
 
 Changing a computer's level, or removing it from the list, takes effect on
 every computer at the next sync, which happens right away on the same network

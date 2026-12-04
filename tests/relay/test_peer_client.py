@@ -132,8 +132,8 @@ async def test_a_request_crosses_the_tunnel(identity: RelayIdentity) -> None:
                 lines = [line async for line in streamed.aiter_lines() if line]
             assert lines == ["data: 0", "data: 1", "data: 2"]
 
-            # Only the peer paths are open on this channel.
-            assert (await client.get(f"{peer_base(peer)}/config")).status_code == 404
+            # The whole app is open on this channel; its token is checked inside.
+            assert (await client.get(f"{peer_base(peer)}/config")).status_code == 200
 
 
 async def test_an_impostor_without_the_key_is_refused(

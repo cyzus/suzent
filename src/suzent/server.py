@@ -309,6 +309,7 @@ from suzent.routes.node_routes import (
     peer_invoke,
     serve_peer_file,
     invoke_peer,
+    proxy_own_computer,
     proxy_peer_file,
     peer_capabilities,
 )
@@ -1787,6 +1788,11 @@ app = Starlette(
             "/nodes/peers/{peer_id}/files/{file_id}",
             proxy_peer_file,
             methods=["GET"],
+        ),
+        Route(
+            "/computers/{peer_id}/{path:path}",
+            proxy_own_computer,
+            methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
         ),
         Route(
             "/nodes/peers/{peer_id}/capabilities",
