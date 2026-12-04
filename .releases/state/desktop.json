@@ -469,6 +469,7 @@
     ".releases/changes/suzent-bot-physics-engine.json",
     ".releases/changes/suzent-bot-stage-pools.json",
     ".releases/changes/switch-computer-local-actions.json",
+    ".releases/changes/switch-computer-runs-in.json",
     ".releases/changes/switch-computer-settings-sidebar.json",
     ".releases/changes/switch-computer.json",
     ".releases/changes/task-panel-styling.json",
