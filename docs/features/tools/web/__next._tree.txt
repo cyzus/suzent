@@ -1,7 +1,7 @@
-:HL["/_next/static/chunks/2pwm7tnsa3mjp.css","style"]
+:HL["/_next/static/chunks/3v99gmu8iazg8.css","style"]
 :HL["/_next/static/chunks/09qnuvldp1v-_.css","style"]
 :HL["/img/logo.svg","image"]
 3:[["children",{"s":"__PAGE__","h":160}]]
 2:[["children",{"s":{"n":"path","t":"oc","k":"docs/features/tools/web","s":["zh-Hans"]},"h":65632,"c":"$Q3"}]]
 1:[["children",{"s":"(en)","h":131184,"c":"$Q2"}]]
-0:{"b":"_Js57DjVNsv5vJFykckco","t":{"t":{"s":"","h":131152,"c":"$Q1"}}}
+0:{"b":"R4oUsCUzPDpyDkJWXdiAv","t":{"t":{"s":"","h":131152,"c":"$Q1"}}}
