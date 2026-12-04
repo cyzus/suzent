@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import traceback
+
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
@@ -57,7 +59,10 @@ async def install_mcp_registry_server(request: Request) -> JSONResponse:
 
     kind = str(data.get("kind") or "")
     provider = str(data.get("provider") or "official")
-    index = int(data.get("index", 0))
+    try:
+        index = int(data.get("index", 0))
+    except (TypeError, ValueError):
+        return JSONResponse({"error": "'index' must be an integer"}, status_code=400)
     local_name = data.get("local_name")
     env = data.get("env") if isinstance(data.get("env"), dict) else None
     headers = data.get("headers") if isinstance(data.get("headers"), dict) else None
@@ -86,7 +91,11 @@ async def install_mcp_registry_server(request: Request) -> JSONResponse:
     except ValueError as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
     except Exception as exc:
-        logger.error("Failed to install MCP server from registry: {}", exc)
+        logger.error(
+            "Failed to install MCP server from registry: {}\n{}",
+            exc,
+            traceback.format_exc(),
+        )
         return JSONResponse({"error": str(exc)}, status_code=500)
 
 
@@ -155,7 +164,7 @@ async def install_registry_skill(request: Request) -> JSONResponse:
             source_type=data.get("source_type") or None,
             subpath=str(data.get("subpath") or ""),
             activate=bool(data.get("activate", False)),
-            overwrite=bool(data.get("overwrite", True)),
+            overwrite=bool(data.get("overwrite", False)),
         )
         return JSONResponse({"success": True, **result})
     except FileExistsError as exc:
@@ -163,7 +172,13 @@ async def install_registry_skill(request: Request) -> JSONResponse:
     except ValueError as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
     except Exception as exc:
-        logger.error("Failed to install skill {}/{}: {}", source, skill_name, exc)
+        logger.error(
+            "Failed to install skill {}/{}: {}\n{}",
+            source,
+            skill_name,
+            exc,
+            traceback.format_exc(),
+        )
         return JSONResponse({"error": str(exc)}, status_code=502)
 
 

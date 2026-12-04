@@ -10,7 +10,6 @@ from typing import Any
 from urllib.parse import quote
 
 import httpx
-import yaml
 
 from suzent.logger import get_logger
 from suzent.registry.cache import (
@@ -18,9 +17,11 @@ from suzent.registry.cache import (
     CircuitBreaker,
     DiskCache,
     Singleflight,
+    fetch_capped,
     make_http_client,
 )
 from suzent.registry.models import ProviderHealth, RegistrySkillItem
+from suzent.skills.loader import parse_frontmatter_fields
 
 logger = get_logger(__name__)
 
@@ -129,35 +130,15 @@ def github_owner_icon(source: str) -> str | None:
 def split_skill_md(content: str) -> tuple[dict[str, str], str]:
     """Split a SKILL.md into ``(frontmatter_dict, markdown_body)``.
 
-    Uses ``yaml.safe_load`` so folded/multiline scalars (``description: >``)
-    parse accurately, falling back to flat ``key: value`` lines for unquoted
-    colons.
+    Shares the frontmatter rules of ``SkillLoader`` so a preview shows exactly
+    what the installed skill will load as.
     """
     m = _FRONTMATTER_RE.match(content)
     if not m:
         return {}, content.strip()
     raw_fm = m.group(1)
     body = content[m.end() :].strip()
-    meta: dict[str, str] = {}
-    try:
-        loaded = yaml.safe_load(raw_fm)
-        if isinstance(loaded, dict):
-            for key, value in loaded.items():
-                if isinstance(key, str) and value is not None:
-                    if isinstance(value, str):
-                        meta[key.strip()] = " ".join(value.split())
-                    elif isinstance(value, (int, float, bool)):
-                        meta[key.strip()] = str(value)
-    except yaml.YAMLError:
-        pass
-    if "name" not in meta or "description" not in meta:
-        for line in raw_fm.strip().splitlines():
-            if ":" in line and not line.startswith((" ", "\t")):
-                key, value = line.split(":", 1)
-                k = key.strip()
-                v = value.strip().strip("\"'")
-                if k and v and k not in meta:
-                    meta[k] = v
+    meta = parse_frontmatter_fields(raw_fm)
     return meta, body
 
 
@@ -321,11 +302,7 @@ class CuratedGitHubSkillsProvider:
                 repo = spec["repo"]
                 url = f"https://codeload.github.com/{repo}/tar.gz/HEAD"
                 try:
-                    resp = await client.get(url)
-                    resp.raise_for_status()
-                    data = resp.content
-                    if len(data) > MAX_TARBALL_BYTES:
-                        raise ValueError(f"{repo} archive exceeds size cap")
+                    data = await fetch_capped(client, url, MAX_TARBALL_BYTES)
                     collected.extend(
                         _parse_skills_from_tarball(
                             data,
@@ -599,11 +576,7 @@ class WellKnownSkillClient:
                 url = (
                     f"https://{clean}/.well-known/skills/{encoded_skill}/{encoded_rel}"
                 )
-                resp = await client.get(url)
-                resp.raise_for_status()
-                content = resp.content
-                if len(content) > MAX_WELL_KNOWN_FILE_BYTES:
-                    raise ValueError(f"Skill file exceeds size limit: {rel}")
+                content = await fetch_capped(client, url, MAX_WELL_KNOWN_FILE_BYTES)
                 total_bytes += len(content)
                 if total_bytes > MAX_WELL_KNOWN_TOTAL_BYTES:
                     raise ValueError("Skill download exceeds total size cap")

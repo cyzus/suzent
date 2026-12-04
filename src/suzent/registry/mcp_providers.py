@@ -520,16 +520,21 @@ def resolve_mcp_install_spec(
                 reg_type = "oci"
 
         if reg_type == "npm":
-            command = runtime_hint or "npx"
+            # `npm` itself cannot run a package; only these launchers can.
+            command = runtime_hint if runtime_hint in ("npx", "pnpx", "bunx") else "npx"
             pinned = f"{identifier}@{version}" if version else identifier
             base_args = list(runtime_args)
             if command == "npx" and "-y" not in base_args and "--yes" not in base_args:
                 base_args.insert(0, "-y")
             cmd_args = [*base_args, pinned, *package_args]
         elif reg_type == "pypi":
-            command = runtime_hint or "uvx"
             pinned = f"{identifier}=={version}" if version else identifier
-            cmd_args = [*runtime_args, pinned, *package_args]
+            if runtime_hint == "pipx":
+                command = "pipx"
+                cmd_args = ["run", *runtime_args, pinned, *package_args]
+            else:
+                command = "uvx"
+                cmd_args = [*runtime_args, pinned, *package_args]
         elif reg_type == "oci":
             command = runtime_hint or "docker"
             image = identifier
@@ -553,9 +558,6 @@ def resolve_mcp_install_spec(
             cmd_args = [*runtime_args, pinned]
             if package_args:
                 cmd_args.extend(["--", *package_args])
-        elif reg_type == "cargo":
-            command = runtime_hint or identifier
-            cmd_args = [*runtime_args, *package_args]
         else:
             raise ValueError(
                 f"Unsupported MCP package registryType: {reg_type or 'unknown'}"

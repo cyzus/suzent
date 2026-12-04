@@ -250,9 +250,6 @@ class RegistryService:
             }
             for item in items:
                 local = by_registry_name.get(item.name.lower())
-                if local is None:
-                    tail = item.name.rsplit("/", 1)[-1].lower()
-                    local = installed_local.get(tail)
                 if local is not None:
                     item.installed = True
                     item.installed_name = local
