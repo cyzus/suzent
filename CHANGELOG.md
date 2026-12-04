@@ -46,6 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A task interrupted by quitting, an update or a crash now continues the next time Suzent starts, and the agent can restart Suzent to load changes to its own code and keep working in the same turn (with your approval).
 - Chat shows pending approvals one at a time in the order they arrive, without a scrolling approval list.
 - Stopping a chat now also stops its background shell commands, so a command that finishes afterwards no longer wakes the agent again.
+- While you use another computer, choosing a folder browses that computer's folders, Settings says which computer you are changing and marks what stays on this one, and actions that would open a window on the other computer's screen are hidden.
 - Your name now sits at the bottom of the sidebar: open it to switch the whole app to another of your computers (with Full control), or to open Settings; the web app shows its address there too.
 - Replace bare thinking status text on the desktop composer model trigger with progressive monochrome lightbulb icons (M3 sparkle for xhigh) and prevent narrow-width toolbar overflow behind the send button.
 - The Tools panel now lists the tools inside each MCP server and connected service, and picks up new tools after the backend restarts without a reload.
