@@ -43,6 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Quote selected text from a conversation into your next message, and reference files by dragging them from the Files panel into the chat or choosing Reference in chat from their right-click menu.
 - Quotes now wait as a card above the message box and show as a quote block once sent, and file references show as a named chip with a file or folder icon.
 - Quoting a reply that contains math keeps each formula intact and shows it typeset in the quote, instead of a jumble of symbols.
+- Installing skills and MCP servers from Browse is safer: downloads stop at their size limit, an existing skill is not replaced by one from another source, and removing a skill only touches ones Browse installed.
 - A computer that left your identity and was removed from it can now be added again.
 - Long recalled memories, background command output and Mailbox events no longer get cut off without notice when they are handed to the agent.
 - A task interrupted by quitting, an update or a crash now continues the next time Suzent starts, and the agent can restart Suzent to load changes to its own code and keep working in the same turn (with your approval).
