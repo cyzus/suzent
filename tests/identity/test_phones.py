@@ -298,3 +298,27 @@ def test_a_reinstalled_phone_replaces_its_old_key_in_the_roster(setup) -> None:
     assert roster.device(old.key) is None
     assert roster.device(new.key).platform == "ios"
     assert phones.verify(again["token"]).device_key == new.key
+
+
+def test_re_pairing_with_custom_permissions_keeps_the_key_listed(setup) -> None:
+    identity, phones, client = setup
+    phone = Phone()
+    _pair(client, phones, phone, PRESET_PERMISSIONS["full"], installation="c" * 32)
+    custom = _pair(
+        client,
+        phones,
+        phone,
+        ClientPermissions(chat_ids=["a"]),
+        installation="c" * 32,
+    )
+
+    confirmed = client.post(
+        "/mobile/client/pairing/confirm", headers=_auth(custom["token"])
+    )
+
+    assert confirmed.status_code == 200, confirmed.text
+    assert phone.key not in identity.roster().body.revoked
+    again = _pair(
+        client, phones, phone, PRESET_PERMISSIONS["full"], installation="c" * 32
+    )
+    assert again["identity"]["device_key"] == phone.key

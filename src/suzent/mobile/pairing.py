@@ -373,6 +373,7 @@ class PairingStore:
 
         None means the token is not valid. A reinstalled phone comes back with
         a new key, so its old key is left in the roster for the caller to drop.
+        Only keys that differ from the new grant's bound key are returned.
         """
         with self._lock:
             grant = self.verify(token)
@@ -398,6 +399,9 @@ class PairingStore:
                 value.device_key
                 for key, value in self._grants.items()
                 if key not in grants
+                # An unbound replacement (custom permissions) may still hold
+                # the same key, so only a bound new key proves the old one stale.
+                and grant.device_key
                 and value.device_key
                 and value.device_key != grant.device_key
             }
