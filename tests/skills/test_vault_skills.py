@@ -108,6 +108,8 @@ def test_local_skills_stay_on_this_computer(
     assert skill.id == "user:local:mine"
     assert skill.source == "local"
     assert manager.is_skill_enabled("mine")
+    manager.reload()
+    assert manager.is_skill_enabled("mine")
 
 
 def test_unavailable_skill_is_never_enabled(

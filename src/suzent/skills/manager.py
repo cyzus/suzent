@@ -178,6 +178,7 @@ class SkillManager:
         self.enabled_skills = set()
         self.disabled_skills = set()
         self._load_enabled_state()
+        self._adopt_earlier_local_choices()
 
         logger.info(f"SkillManager initialized with directories: {self.skills_dirs}")
 
@@ -233,20 +234,27 @@ class SkillManager:
         except Exception as e:
             logger.error(f"Failed to save skills state: {e}")
 
+    def _adopt_earlier_local_choices(self) -> None:
+        """A skill in ~/.suzent/skills had the "user" id before there was a
+        vault. Give its saved choice to the id it loads under now, so a reload
+        that prunes unknown ids doesn't drop it."""
+        for skill in self.loader.list_skills():
+            if skill.source_id != "user:local":
+                continue
+            earlier_id = f"user:{skill.metadata.name}"
+            if earlier_id in self.enabled_skills:
+                self.enabled_skills.add(skill.id)
+            if earlier_id in self.disabled_skills:
+                self.disabled_skills.add(skill.id)
+
     def is_skill_enabled(self, identifier: str) -> bool:
         skill = self.loader.get_skill(identifier)
         if skill is None or skill.unavailable is not None:
             return False
         if skill.id in self.disabled_skills:
             return False
-        # A skill in ~/.suzent/skills had the "user" id before there was a
-        # vault; its earlier choice still applies.
-        earlier_id = (
-            f"user:{skill.metadata.name}" if skill.source_id == "user:local" else None
-        )
         return (
             skill.id in self.enabled_skills
-            or earlier_id in self.enabled_skills
             or skill.metadata.name in self.enabled_skills
             or skill.default_enabled
         )
@@ -279,6 +287,7 @@ class SkillManager:
         if self.uses_default_sources:
             sync_managed_skills_dirs()
         self.loader.load_skills()
+        self._adopt_earlier_local_choices()
         # Re-verify enabled skills exist?
         available_ids = {s.id for s in self.loader.list_skills()}
         available_names = {s.metadata.name for s in self.loader.list_skills()}
