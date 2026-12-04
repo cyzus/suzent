@@ -77,9 +77,9 @@ function useAccount(): {
 }
 
 /**
- * The sidebar's last row: the user's avatar and name, which computer the app
- * is showing, and the way into settings. With more than one computer it opens
- * a menu to switch between them; otherwise it opens settings directly.
+ * The sidebar's last row: the user's avatar, name, and active computer switcher
+ * on the left, paired with a standalone settings icon button on the bottom-right.
+ * The drop-up menu lists computers/hosts only.
  */
 export function AccountFooter({
   onOpenSettings,
@@ -212,59 +212,63 @@ export function AccountFooter({
               {error}
             </p>
           )}
-          <div role="separator" className="my-1 h-px bg-neutral-200 dark:bg-zinc-700" />
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => {
-              setOpen(false);
-              onOpenSettings();
-            }}
-            className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-bold hover:bg-brutal-yellow hover:text-brutal-black"
-          >
-            <Cog6ToothIcon className="h-4 w-4 stroke-2" aria-hidden="true" />
-            {t('sidebar.settings')}
-          </button>
         </div>
       )}
-      <button
-        type="button"
-        aria-haspopup={hasMenu ? 'menu' : undefined}
-        aria-expanded={hasMenu ? open : undefined}
-        onClick={() => (hasMenu ? setOpen((value) => !value) : onOpenSettings())}
-        title={hasMenu ? undefined : t('sidebar.settings')}
-        className={`group flex h-[52px] w-full items-center gap-2.5 px-3 text-left transition-colors ${
-          shown
-            ? 'bg-yellow-50 hover:bg-yellow-100 dark:bg-zinc-700 dark:hover:bg-zinc-600'
-            : 'bg-white hover:bg-neutral-50 dark:bg-zinc-800 dark:hover:bg-zinc-700/80'
+      <div
+        className={`flex h-[52px] w-full items-center gap-1 pr-2 transition-colors ${
+          shown ? 'bg-yellow-50 dark:bg-zinc-700' : 'bg-white dark:bg-zinc-800'
         }`}
       >
-        {identity ? (
-          <IdentityAvatar userKey={identity.user_key} size={28} />
-        ) : (
-          <span className="flex h-7 w-7 shrink-0 items-center justify-center text-neutral-500 dark:text-neutral-400">
-            {hasMenu ? (
+        <button
+          type="button"
+          aria-haspopup={hasMenu ? 'menu' : undefined}
+          aria-expanded={hasMenu ? open : undefined}
+          onClick={() => (hasMenu ? setOpen((value) => !value) : onOpenSettings())}
+          title={hasMenu ? t('account.computers') : t('sidebar.settings')}
+          className={`group flex h-full min-w-0 flex-1 items-center gap-2.5 pl-3 pr-2 text-left transition-colors ${
+            shown
+              ? 'hover:bg-yellow-100 dark:hover:bg-zinc-600'
+              : 'hover:bg-neutral-50 dark:hover:bg-zinc-700/80'
+          }`}
+        >
+          {identity ? (
+            <IdentityAvatar userKey={identity.user_key} size={28} />
+          ) : (
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center text-neutral-500 dark:text-neutral-400">
               <FingerPrintIcon className="h-5 w-5" aria-hidden="true" />
-            ) : (
-              <Cog6ToothIcon className="h-5 w-5" aria-hidden="true" />
-            )}
+            </span>
+          )}
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-xs font-bold text-neutral-700 group-hover:text-brutal-black dark:text-neutral-200 dark:group-hover:text-white">
+              {identity ? identity.profile.name : t('account.thisComputer')}
+            </span>
+            {subtitle}
           </span>
-        )}
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-xs font-bold text-neutral-700 group-hover:text-brutal-black dark:text-neutral-200 dark:group-hover:text-white">
-            {identity ? identity.profile.name : t('sidebar.settings')}
-          </span>
-          {subtitle}
-        </span>
-        {hasMenu ? (
-          <ChevronUpDownIcon className="h-4 w-4 shrink-0 text-neutral-400" aria-hidden="true" />
-        ) : (
-          <Cog6ToothIcon
-            className="h-4 w-4 shrink-0 text-neutral-400 opacity-0 transition-opacity group-hover:opacity-100"
-            aria-hidden="true"
-          />
-        )}
-      </button>
+          {hasMenu && (
+            <ChevronUpDownIcon
+              className="h-3.5 w-3.5 shrink-0 text-neutral-400 transition-colors group-hover:text-neutral-600 dark:group-hover:text-neutral-200"
+              aria-hidden="true"
+            />
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setOpen(false);
+            onOpenSettings();
+          }}
+          aria-label={t('sidebar.settings')}
+          title={t('sidebar.settings')}
+          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-neutral-500 transition-colors dark:text-neutral-400 ${
+            shown
+              ? 'hover:bg-yellow-200/70 hover:text-brutal-black dark:hover:bg-zinc-600 dark:hover:text-white'
+              : 'hover:bg-neutral-200/75 hover:text-brutal-black dark:hover:bg-zinc-700 dark:hover:text-white'
+          }`}
+        >
+          <Cog6ToothIcon className="h-[18px] w-[18px] stroke-[1.9]" aria-hidden="true" />
+        </button>
+      </div>
     </div>
   );
 }
