@@ -1,0 +1,10 @@
+:HL["/_next/static/chunks/2pwm7tnsa3mjp.css","style"]
+:HL["/_next/static/chunks/09qnuvldp1v-_.css","style"]
+:HL["/img/identity-keys.svg","image"]
+:HL["/img/identity-pairing.svg","image"]
+:HL["/img/identity-sync.svg","image"]
+4:[["children",{"s":"__PAGE__","h":160}]]
+3:[["children",{"s":{"n":"path","t":"oc","k":"blog/an-identity-you-own","s":[]},"h":65632,"c":"$Q4"}]]
+2:[["children",{"s":"zh-Hans","h":131168,"c":"$Q3"}]]
+1:[["children",{"s":"(zh)","h":131184,"c":"$Q2"}]]
+0:{"b":"_Js57DjVNsv5vJFykckco","t":{"t":{"s":"","h":131152,"c":"$Q1"}}}
