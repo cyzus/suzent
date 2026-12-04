@@ -1,5 +1,5 @@
 {
-  "version": "0.30.0",
+  "version": "0.30.1",
   "consumed": [
     ".releases/changes/3d-loading-redesign.json",
     ".releases/changes/about-install-identity.json",
@@ -188,6 +188,7 @@
     ".releases/changes/identity-roster-sync.json",
     ".releases/changes/identity-roster.json",
     ".releases/changes/identity-settings-page.json",
+    ".releases/changes/identity-star-chart-motion.json",
     ".releases/changes/identity-star-chart.json",
     ".releases/changes/image-context-menu.json",
     ".releases/changes/image-edit-support.json",

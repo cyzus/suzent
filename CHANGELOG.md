@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.30.1] - 2026-12-04
+
+### Release notes
+- Animate the Identity star chart into an interactive 2.5D engraved orrery with living celestial avatars, hover-revealed fingerprint astrolabe seal, and density-adaptive multi-device orbits.
+
 ## [v0.30.0] - 2026-12-04
 
 ### Release notes
