@@ -8711,6 +8711,14 @@ with work waiting on the user sort first, then running ones, and ACP sessions
 are marked with their agent. Any other chat with no tasks that is not running
 is not listed.
 
+Sessions from `list_chat_states()` show too, so chats the user works in
+directly appear even without tasks; only resolved ones are left out. Each
+session line carries its board state (a wait is spelled `WAITING ON USER` with
+its kind and reason) and the Decision model's one-line summary. Under it,
+`User said (…ago): …` gives the last thing the user typed in that chat
+themselves (`chat_status.user_words`, clipped to 300 characters). Waiting
+sessions sort first, then running ones, then the most recently active.
+
 Each project line ends with one line from that project's `context.md`, read
 live by `_project_overview()`: the first line of its Overview section, else its
 first line of prose, cut at 160 characters. That gives Regent what each project
@@ -8721,12 +8729,17 @@ is about without a copy that could drift.
 Regent's notes are the `context.md` of `suzent-focal`, which core memory already
 loads as the Context block for any chat in that project. Other chats keep their
 project's `context.md` with the file tools; Regent has none, so
-`FocalNotesTool` (`update_notes`) edits that one file and nothing else: an exact
+`FocalNotesTool` (`update_notes`) edits that file: an exact
 `old_text` replacement, an entry added at the end of a `section` (created if
 missing), or a plain append, capped at
 `MAX_NOTES_CHARS` (8,000, where core memory starts truncating the block). An
 edit reaches later turns as a core-memory diff reminder, like any other
 context.md change.
+
+With `project` (an id or slug), the same edit goes to that project's own
+`context.md` instead, for lasting facts the user tells Regent about one
+project; that project's sessions load it as their Context block. Hidden and
+archived projects are refused.
 
 `get_or_create_focal_chat()` seeds the file with `DEFAULT_FOCAL_NOTES`, a title
 and empty sections, whenever it is missing. An existing file, even an empty
@@ -8745,7 +8758,18 @@ since `build_focal_global_context()` supplies it fresh each turn. The tool's
 ## Dispatch
 
 Both paths go through `FocalDispatchTool` and the
-[agent inbox](https://suzent.com/docs/developing/architecture/agent-inbox). It has no `wait` parameter and refuses
+[agent inbox](https://suzent.com/docs/developing/architecture/agent-inbox).
+
+By default (`include_user_message=True`) the message carries what the user
+typed to Regent in this turn, word for word, followed by Regent's own message
+as a note: `[The user's own words to Regent]`, the words, then `[Regent's
+note]` and the note (`handoff_text()`). The words come from this turn's user
+prompts (`deps.turn_start_index` on), with system reminders stripped, so a
+turn started by a wake-up or report quotes nothing. Regent turns it off for
+work of its own, such as a nudge. The desktop's `parseFocalRequest()`
+(`lib/focalAgent.ts`) shows the words as the user's, labelled as passed on by
+Regent, and the note under them; the permission reviewer reads the whole brief
+as the delegated task. It has no `wait` parameter and refuses
 external A2A agents: Regent never holds a turn open on another agent, which
 would also hold back the wake-ups and reports queued behind it.
 
@@ -8787,6 +8811,16 @@ Three events enqueue an inbox message to `focal-suzent`:
 | A session answers a message Focal sent it | `route_focal_reply()` from the inbox worker; replies over 4,000 characters are truncated | `agent_message` |
 | A task becomes blocked on `user` or `error`, or its reason changes | `notify_focal_of_blocked_task()` from `TaskUpdateTool` | `task_blocked_notification` |
 | A followed session closes its last open task | `notify_focal_of_finished_session()` from `TaskUpdateTool`, skipped while a Focal request to it is still in flight | `session_finished_notification` |
+| A followed session's background turn ends waiting on the user, by the Decision model's judgement | `notify_focal_of_waiting_session()` from `judge_turn()`; skipped when a task of that session already blocks on the user or the session reached Regent in the last 5 minutes | `session_waiting_notification` |
+| A followed session's background turn fails | `notify_focal_of_failed_turn()` from `ChatProcessor.process_turn()` with the `RUN_ERROR` message | `session_failed_notification` |
+| The user writes something in any tracked chat that concerns other work | `notify_focal_of_user_words()` from `judge_turn()`, when the judgement's `for_regent` is non-empty; the notice quotes the user's words | `user_words_notification` |
+
+Waiting and failure notices are told once per wait or failure:
+`chat_status.regent_told` keeps the last one's signature. Only background
+turns (no user message) raise them, since the user is in the chat when they
+drove the turn. The `for_regent` field rides on the judgement the board
+already runs after each turn, so passing the user's words costs no extra model
+call; ordinary messages only show in the global context.
 
 Any session may also message Regent itself with `agent_send`
 (`_sendable_agent()`), but `agent_read` and `agent_stop` don't reach it: its
@@ -8806,9 +8840,9 @@ session's reply or finish needs nothing from the user. A quiet reply is not
 rolled back: the event and the reply stay in Regent's history, so it can still
 answer what happened. It only reaches nobody: `announce_focal_reply()` skips
 the notification, and `_persist_state` finalizes with `count_unread=False`, so
-the unread badge stays put. The one exception is `task_blocked_notification`:
-if Regent goes quiet on a blocker anyway, the notification carries the blocker
-text itself. The desktop renders a quiet reply as "Nothing needed from you"
+the unread badge stays put. The exceptions are `task_blocked_notification` and
+`session_waiting_notification`: if Regent goes quiet on one anyway, the
+notification carries the notice text itself. The desktop renders a quiet reply as "Nothing needed from you"
 (`lib/quietReply.ts`, mirroring `is_quiet_reply()`).
 
 ## Heartbeat
