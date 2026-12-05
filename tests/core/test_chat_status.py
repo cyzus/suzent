@@ -420,3 +420,63 @@ def test_pending_approval_chat_ids_excludes_archived_focal_and_cron(
     assert db.pending_approval_chat_ids() == [active]
     assert [row["chatId"] for row in list_chat_states()] == [active]
     assert [row["chatId"] for row in list_chat_states(chat_id=archived)] == [archived]
+
+
+def test_judging_keeps_the_users_words_and_passes_cross_chat_asks_to_regent(
+    db, project, monkeypatch
+) -> None:
+    told: list[tuple] = []
+    monkeypatch.setattr(
+        focal_agent,
+        "notify_focal_of_user_words",
+        lambda *args: told.append(("words", *args)),
+    )
+    monkeypatch.setattr(
+        focal_agent,
+        "notify_focal_of_waiting_session",
+        lambda *args: told.append(("waiting", *args)),
+    )
+    chat_id = db.create_chat("Plan", {}, project_id=project)
+
+    async def answer(**kwargs):
+        return (
+            '{"waiting_on_user": false, "reason": "", "summary": "Paused", '
+            '"for_regent": "Stop the deploy chat"}'
+        )
+
+    _patch_judge(monkeypatch, "cheap/model", answer)
+    asyncio.run(judge_turn(chat_id, "这边先停，部署那个也停一下", "OK"))
+
+    assert told == [
+        ("words", chat_id, "这边先停，部署那个也停一下", "Stop the deploy chat")
+    ]
+
+
+def test_a_background_turn_left_waiting_tells_regent(db, project, monkeypatch) -> None:
+    told: list[tuple] = []
+    monkeypatch.setattr(
+        focal_agent,
+        "notify_focal_of_waiting_session",
+        lambda *args: told.append(args),
+    )
+    chat_id = db.create_chat("Plan", {}, project_id=project)
+
+    async def answer(**kwargs):
+        return (
+            '{"waiting_on_user": true, "reason": "Pick a region", "summary": "Ready"}'
+        )
+
+    _patch_judge(monkeypatch, "cheap/model", answer)
+    asyncio.run(judge_turn(chat_id, "", "Which region?"))
+
+    assert told == [(chat_id, "Pick a region", "Ready")]
+
+
+def test_scheduling_a_judgement_keeps_the_users_words_first(db, project) -> None:
+    chat_id = db.create_chat("Plan", {}, project_id=project)
+
+    asyncio.run(chat_status.schedule_judgement(chat_id, "  ship it  now ", "", 1))
+
+    row = db.get_chat_status(chat_id)
+    assert row.user_words == "ship it now"
+    assert row.user_words_at is not None

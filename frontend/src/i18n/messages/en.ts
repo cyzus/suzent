@@ -2979,6 +2979,8 @@ export const en = {
     regentReaction: 'Regent reacted {emoji}',
     quietReply: 'Nothing needed from you',
     sentByRegent: 'Sent by Regent',
+    forwardedByRegent: 'Your message, passed on by Regent',
+    regentNote: 'Regent: {note}',
     dispatch: {
       sentTo: 'Sent to {target}',
       sentToMany: 'Sent to {count} chats',

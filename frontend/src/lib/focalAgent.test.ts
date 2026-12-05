@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { focalRequestText, readFocalBoardOpen, writeFocalBoardOpen } from './focalAgent';
+import {
+  focalRequestText,
+  parseFocalRequest,
+  readFocalBoardOpen,
+  writeFocalBoardOpen,
+} from './focalAgent';
 
 describe('focalRequestText', () => {
   it('reads what Regent asked a session for', () => {
@@ -42,5 +47,25 @@ describe('Regent board default', () => {
     expect(readFocalBoardOpen()).toBe(true);
     writeFocalBoardOpen(false);
     expect(readFocalBoardOpen()).toBe(false);
+  });
+});
+
+describe('parseFocalRequest', () => {
+  const header = '[Agent message from Regent (focal-suzent)]\n';
+
+  it("splits the user's words from Regent's note", () => {
+    expect(
+      parseFocalRequest(
+        `${header}[The user's own words to Regent]\nstop the deploy\n\n[Regent's note]\nIt is the staging one.`
+      )
+    ).toEqual({ text: 'stop the deploy', quoted: true, note: 'It is the staging one.' });
+  });
+
+  it("keeps Regent's own message as Regent's", () => {
+    expect(parseFocalRequest(`${header}Please retry the build.`)).toEqual({
+      text: 'Please retry the build.',
+      quoted: false,
+      note: null,
+    });
   });
 });

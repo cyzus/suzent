@@ -55,7 +55,8 @@ import {
 } from '../hooks/chat/useApprovalRestore';
 import { NewChatView } from './NewChatView';
 import { FocalBriefing } from './chat/FocalBriefing';
-import { FOCAL_CHAT_ID, focalRequestText } from '../lib/focalAgent';
+import { FOCAL_CHAT_ID, parseFocalRequest } from '../lib/focalAgent';
+import { FocalRequestMessage } from './chat/FocalRequestMessage';
 import { ChatInputPanel, type FileMentionSelection } from './ChatInputPanel';
 import { COMPOSER_EDITOR_MIN_HEIGHT_PX, composerEditorMaxHeightPx } from '../lib/composerHeight';
 import { ChatImageGallery } from './ChatImageGallery';
@@ -749,7 +750,7 @@ const MessageList: React.FC<{
         }
 
         // Regent relays the user's requests as agent messages; they read as the user's.
-        const focalRequest = m.role === 'system_triggered' ? focalRequestText(m.content) : null;
+        const focalRequest = m.role === 'system_triggered' ? parseFocalRequest(m.content) : null;
         if (focalRequest) {
           return withDate(
             <div
@@ -757,12 +758,12 @@ const MessageList: React.FC<{
               data-message-index={globalIdx}
               className="chat-msg-row chat-msg-row-user w-full flex flex-col items-end group/message"
             >
-              <UserMessage
-                message={{ ...m, role: 'user', content: focalRequest }}
+              <FocalRequestMessage
+                request={focalRequest}
+                message={m}
                 chatId={chatId}
                 onImageClick={onImageClick}
                 onFileClick={onFileClick}
-                senderLabel={t('chatMessage.sentByRegent')}
               />
             </div>
           );

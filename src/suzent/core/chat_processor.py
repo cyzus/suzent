@@ -1582,6 +1582,7 @@ class ChatProcessor:
         # 8. Stream Response
         full_response = ""
         stream_failed = False
+        run_error = ""
 
         # Lets the next start continue this run if the backend stops mid-turn.
         # Stateless and heartbeat turns restart from scratch anyway, and a chat
@@ -1619,6 +1620,7 @@ class ChatProcessor:
                             full_response += event_data.get("delta", "")
                         elif msg_type == "RUN_ERROR":
                             stream_failed = True
+                            run_error = str(event_data.get("message") or "")
                 except Exception:
                     pass
 
@@ -1803,6 +1805,19 @@ class ChatProcessor:
             was_cancelled = bool(
                 getattr(deps, "cancel_event", None) and deps.cancel_event.is_set()
             )
+            # A background run has nobody watching it fail but Regent.
+            if (
+                status_turn is not None
+                and stream_failed
+                and not was_cancelled
+                and not message_content.strip()
+            ):
+                try:
+                    from suzent.core.focal_agent import notify_focal_of_failed_turn
+
+                    notify_focal_of_failed_turn(chat_id, status_turn, run_error)
+                except Exception as e:
+                    logger.debug(f"[focal] failure notice skipped for {chat_id}: {e}")
             if status_turn is not None and not stream_failed and not was_cancelled:
                 try:
                     from suzent.core.chat_status import schedule_judgement

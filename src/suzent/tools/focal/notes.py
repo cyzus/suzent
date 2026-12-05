@@ -5,6 +5,7 @@ They hold what stays true about how the user wants Regent to work, never
 project or task status, which Regent reads fresh each turn.
 """
 
+from pathlib import Path
 from typing import Annotated
 
 from pydantic import Field
@@ -40,7 +41,9 @@ class FocalNotesTool(Tool):
         "the section it belongs to when the user tells you one, or when you "
         "notice one they keep repeating; replace or remove it when it changes. "
         "Never record project or task status there: it goes stale, and you read "
-        "it fresh every turn."
+        "it fresh every turn. A lasting fact about one project (what it is for, "
+        "who it is for, a decision the user made about it) goes in that "
+        "project's own notes instead: pass project, and its sessions read it too."
     )
 
     async def forward(
@@ -73,6 +76,15 @@ class FocalNotesTool(Tool):
                 )
             ),
         ] = "",
+        project: Annotated[
+            str,
+            Field(
+                description=(
+                    "Project id or slug: edit that project's notes (its "
+                    "context.md, which its sessions load) instead of yours."
+                )
+            ),
+        ] = "",
     ) -> ToolResult:
         from suzent.core.focal_agent import FOCAL_CHAT_ID, notes_path
 
@@ -88,7 +100,14 @@ class FocalNotesTool(Tool):
                 ToolErrorCode.INVALID_ARGUMENT, "Give new_text, old_text, or both."
             )
 
-        path = notes_path()
+        if project.strip():
+            path = _project_notes_path(project.strip())
+            if path is None:
+                return ToolResult.error_result(
+                    ToolErrorCode.NOT_FOUND, f"Project '{project}' not found."
+                )
+        else:
+            path = notes_path()
         notes = path.read_text(encoding="utf-8") if path.exists() else ""
         if old_text:
             matches = notes.count(old_text)
@@ -111,8 +130,20 @@ class FocalNotesTool(Tool):
             )
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(updated, encoding="utf-8")
-        logger.info("Regent updated its notes ({} chars)", len(updated))
+        logger.info("Regent updated notes at {} ({} chars)", path, len(updated))
         return ToolResult.success_result(f"Notes updated. They now read:\n\n{updated}")
+
+
+def _project_notes_path(ref: str) -> Path | None:
+    """A visible project's context.md; never Regent's own or another hidden one."""
+    from suzent.config import CONFIG
+    from suzent.database import get_database
+
+    db = get_database()
+    found = db.get_project(ref) or db.get_project_by_slug(ref)
+    if found is None or found.archived or found.slug in db.HIDDEN_PROJECT_SLUGS:
+        return None
+    return Path(CONFIG.sandbox_data_path) / "projects" / found.slug / "context.md"
 
 
 def _add_to_section(notes: str, section: str, entry: str) -> str:

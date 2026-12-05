@@ -41,8 +41,17 @@ JUDGE_SYSTEM_PROMPT = (
     "user; otherwise an empty string.\n"
     "summary: one plain sentence, at most 120 characters, on where the work "
     "stands now, written in the language the conversation uses.\n"
-    'Respond with JSON only: {"waiting_on_user": bool, "reason": str, "summary": str}'
+    "for_regent: Regent is the user's coordinator across all their chats and "
+    "projects. When the USER'S LAST MESSAGE asks for something beyond this "
+    "conversation (stop, change or check on other work, hand something to "
+    "another chat or project, a standing rule for all their work), a short "
+    "phrase saying what; otherwise an empty string. Work inside this "
+    "conversation is never for Regent.\n"
+    'Respond with JSON only: {"waiting_on_user": bool, "reason": str, '
+    '"summary": str, "for_regent": str}'
 )
+# The user's own words kept per chat for Regent's view.
+USER_WORDS_MAX_CHARS = 300
 
 
 def is_tracked(chat_id: str, project_id: Optional[str], config: dict) -> bool:
@@ -130,6 +139,7 @@ class TurnJudgement(BaseModel):
     waiting_on_user: StrictBool
     reason: str = ""
     summary: str = ""
+    for_regent: str = ""
 
 
 def _parse_judgement(raw: str) -> Optional[TurnJudgement]:
@@ -145,8 +155,18 @@ def _parse_judgement(raw: str) -> Optional[TurnJudgement]:
 async def schedule_judgement(
     chat_id: str, user_message: str, reply: str, turn: int
 ) -> None:
-    """Judge a finished turn in the background, for chats the board tracks."""
-    if not reply.strip() or not is_tracked_chat(get_database().get_chat(chat_id)):
+    """Judge a finished turn in the background, for chats the board tracks.
+
+    The user's own words are kept first, whatever the reply: Regent shows the
+    last thing the user said in every chat.
+    """
+    if not is_tracked_chat(get_database().get_chat(chat_id)):
+        return
+    if words := _clip(user_message, USER_WORDS_MAX_CHARS):
+        get_database().update_chat_status(
+            chat_id, user_words=words, user_words_at=datetime.now(timezone.utc)
+        )
+    if not reply.strip():
         return
     from suzent.core.task_registry import register_background_task
 
@@ -207,8 +227,32 @@ async def judge_turn(
     }
     if waiting:
         fields["resolved_at"] = None
-    if get_database().update_chat_status(chat_id, **fields) is not None:
-        notify_chat_status_changed(chat_id)
+    if get_database().update_chat_status(chat_id, **fields) is None:
+        return
+    notify_chat_status_changed(chat_id)
+    _tell_regent(chat_id, user_message, judgement, fields)
+
+
+def _tell_regent(
+    chat_id: str, user_message: str, judgement: TurnJudgement, fields: dict
+) -> None:
+    """Pass Regent what it should hear from this turn, at no extra model call."""
+    from suzent.core.focal_agent import (
+        notify_focal_of_user_words,
+        notify_focal_of_waiting_session,
+    )
+
+    try:
+        if user_message.strip():
+            why = _clip(judgement.for_regent, REASON_MAX_CHARS)
+            if why:
+                notify_focal_of_user_words(chat_id, user_message, why)
+        elif judgement.waiting_on_user:
+            notify_focal_of_waiting_session(
+                chat_id, fields["waiting_reason"], fields["summary"]
+            )
+    except Exception as exc:
+        logger.warning(f"[chat_status] could not tell Regent about {chat_id}: {exc}")
 
 
 # ─── Reading states ──────────────────────────────────────────────────────────

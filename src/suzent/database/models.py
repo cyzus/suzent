@@ -157,6 +157,11 @@ class ChatStatusModel(SQLModel, table=True):
     waiting_reason: Optional[str] = None
     summary: Optional[str] = None
     judged_at: Optional[datetime] = None
+    # The user's own latest words in the chat, for Regent's view of every chat.
+    user_words: Optional[str] = None
+    user_words_at: Optional[datetime] = None
+    # The last wait or failure Regent was told about, so it hears each once.
+    regent_told: Optional[str] = None
     updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 
