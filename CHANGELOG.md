@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Release notes
 - Background model calls (titles, suggestions, context compaction, permission checks, memory extraction, and decision routers) no longer send hardcoded low temperatures, letting models like Gemini 3 use their default sampling behavior.
+- Regent reuses its prompt cache: changes to projects and chats now reach it as short updates instead of rewriting its instructions, so each wake-up costs less.
 - Smart approval no longer blocks work Regent hands to a chat just because you asked that chat for something else earlier.
 - Regent now hears when a chat it handed work to is waiting on you or fails, sees what you said in each chat, passes your own words on when it hands work over, and can keep notes for a project.
 - No notification pops up for the chat or Mailbox you are already looking at, and when unread Mailbox notifications pile up Regent sums them up in one message.
