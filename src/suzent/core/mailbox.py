@@ -48,7 +48,7 @@ async def _ask_router(prompt: str) -> str:
         raise RuntimeError("no decision model configured")
     with llm_usage_context(role="decision"):
         return await LLMClient(model=model).complete(
-            prompt=prompt, temperature=0.0, max_tokens=120, reasoning_effort="none"
+            prompt=prompt, max_tokens=120, reasoning_effort="none"
         )
 
 

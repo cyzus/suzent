@@ -574,7 +574,7 @@ class LLMClient:
         self,
         prompt: str,
         system: Optional[str] = None,
-        temperature: float = 0.7,
+        temperature: Optional[float] = None,
         max_tokens: int = 1000,
         response_format: Optional[Any] = None,
         reasoning_effort: Optional[str] = None,
@@ -584,7 +584,10 @@ class LLMClient:
         Args:
             prompt: User prompt
             system: Optional system message
-            temperature: Sampling temperature (0-1)
+            temperature: Optional sampling temperature. Omitted by default so
+                providers apply their model default (reasoning and newer
+                frontier models such as Gemini 3 and OpenAI o/GPT-5 reject or
+                degrade under custom low temperatures).
             max_tokens: Maximum tokens to generate
             response_format: Optional response format - can be:
                 - Dict like {"type": "json_object"}
@@ -607,11 +610,12 @@ class LLMClient:
             completion_kwargs = {
                 "model": model,
                 "messages": messages,
-                "temperature": temperature,
                 "max_tokens": max_tokens,
                 **auth_kwargs,
                 **_chat_template_kwargs(self.model),
             }
+            if temperature is not None:
+                completion_kwargs["temperature"] = temperature
             if response_format is not None:
                 completion_kwargs["response_format"] = response_format
             if reasoning_effort is not None and _model_supports_reasoning(self.model):
@@ -704,7 +708,7 @@ class LLMClient:
         prompt: str,
         response_model: Type[T],
         system: Optional[str] = None,
-        temperature: float = 0.3,
+        temperature: Optional[float] = None,
     ) -> T:
         """Extract structured data using a Pydantic model schema.
 
@@ -715,8 +719,8 @@ class LLMClient:
             prompt: User prompt
             response_model: Pydantic model class defining the expected output schema
             system: Optional system message
-            temperature: Sampling temperature (lower for more deterministic)
-            max_tokens: Maximum tokens to generate
+            temperature: Optional sampling temperature. Omitted by default so
+                providers apply their model default.
 
         Returns:
             Validated Pydantic model instance
@@ -734,14 +738,16 @@ class LLMClient:
                 model, auth_kwargs = _litellm_model_and_kwargs(self.model)
                 # Use Pydantic model directly as response_format
                 # LiteLLM converts this to json_schema format automatically
-                response = await _litellm().acompletion(
-                    model=model,
-                    messages=messages,
-                    temperature=temperature,
-                    response_format=response_model,
+                extract_kwargs: Dict[str, Any] = {
+                    "model": model,
+                    "messages": messages,
+                    "response_format": response_model,
                     **auth_kwargs,
                     **_chat_template_kwargs(self.model),
-                )
+                }
+                if temperature is not None:
+                    extract_kwargs["temperature"] = temperature
+                response = await _litellm().acompletion(**extract_kwargs)
                 await _record_litellm_usage(
                     response, model=self.model, role=self.role, chat_id=self.chat_id
                 )
@@ -784,7 +790,7 @@ class LLMClient:
         prompt: str,
         response_model: Type[T],
         system: Optional[str],
-        temperature: float,
+        temperature: Optional[float] = None,
     ) -> T:
         schema = json.dumps(response_model.model_json_schema(), ensure_ascii=False)
         json_prompt = (

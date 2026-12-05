@@ -188,7 +188,9 @@ class _Client:
         self.lessons = lessons
         self.calls = 0
 
-    async def extract_with_schema(self, *, prompt, response_model, system, temperature):
+    async def extract_with_schema(
+        self, *, prompt, response_model, system, temperature=None
+    ):
         self.calls += 1
         assert response_model is LessonResponse
         return LessonResponse(lessons=self.lessons)

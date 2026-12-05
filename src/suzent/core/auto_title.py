@@ -56,7 +56,6 @@ async def _generate_title_with_model(model: str, user_content: str) -> str | Non
             "Output only a concise chat title of 3 to 6 words. "
             "No punctuation, no quotes."
         ),
-        temperature=0.3,
         max_tokens=512,
         reasoning_effort="none",
     )
