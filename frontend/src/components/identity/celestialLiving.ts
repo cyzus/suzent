@@ -18,14 +18,7 @@ const BG = 'var(--identity-chart-bg)';
 const ACCENTS = ['#FFE666', '#0066FF', '#A8E6A3', '#FF6B6B', '#C9B8FF'] as const;
 
 export type CelestialKindName =
-  | 'planet'
-  | 'moon'
-  | 'sun'
-  | 'galaxy'
-  | 'comet'
-  | 'constellation'
-  | 'eclipse'
-  | 'binary';
+  'planet' | 'moon' | 'sun' | 'galaxy' | 'comet' | 'constellation' | 'eclipse' | 'binary';
 
 export const CELESTIAL_KIND_NAMES: readonly CelestialKindName[] = [
   'planet',
@@ -96,13 +89,7 @@ function createIds(scope: string): IdFactory {
   };
 }
 
-function hatch(
-  ids: IdFactory,
-  angle: number,
-  color = K,
-  gap = 3.2,
-  width = 1.2
-): [string, string] {
+function hatch(ids: IdFactory, angle: number, color = K, gap = 3.2, width = 1.2): [string, string] {
   const id = ids.next('ht');
   return [
     id,
@@ -530,7 +517,10 @@ export function animateCelestialBody(
           `translate(${x} ${y}) scale(${(1 + open * wave * 0.14).toFixed(3)}) translate(${-x} ${-y})`
         );
       } else {
-        el.setAttribute('transform', `translate(${x} ${y}) scale(${(1 + open * wave * 0.26).toFixed(3)})`);
+        el.setAttribute(
+          'transform',
+          `translate(${x} ${y}) scale(${(1 + open * wave * 0.26).toFixed(3)})`
+        );
       }
     });
   } else if (kindName === 'sun') {

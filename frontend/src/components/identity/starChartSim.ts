@@ -7,11 +7,7 @@
  * permission grammar (bright yellow = this device, solid = full, dashed = chat/read).
  */
 
-import {
-  sparkPathD,
-  type CelestialKindName,
-  type CelestialMeta,
-} from './celestialLiving';
+import { sparkPathD, type CelestialKindName, type CelestialMeta } from './celestialLiving';
 
 export const CHART_W = 520;
 export const CHART_H = 300;
@@ -415,8 +411,7 @@ export function stepStarChartSim(
   state.pointerX += (input.pointerTargetX - state.pointerX) * ptrEase;
   state.pointerY += (input.pointerTargetY - state.pointerY) * ptrEase;
 
-  const targetTimeScale =
-    input.hoveredMoonIndex !== null ? 0.08 : input.sealEngaged ? 0.3 : 1.0;
+  const targetTimeScale = input.hoveredMoonIndex !== null ? 0.08 : input.sealEngaged ? 0.3 : 1.0;
   const scaleEase = 1 - Math.exp(-safeDt * 6.8);
   state.timeScale += (targetTimeScale - state.timeScale) * scaleEase;
 
@@ -475,9 +470,7 @@ export function buildStarChartFrame(
       };
     }
     const ry = ryBase * tiltYScale;
-    const sweep = reducedMotion
-      ? 1
-      : easeOutCubic((state.genesisTime - (0.24 + i * 0.13)) / 0.68);
+    const sweep = reducedMotion ? 1 : easeOutCubic((state.genesisTime - (0.24 + i * 0.13)) / 0.68);
     const backEnd = Math.PI + Math.PI * Math.min(1, sweep * 1.15);
     const frontEnd = Math.PI * Math.min(1, Math.max(0, (sweep - 0.1) / 0.9));
     return {
@@ -514,15 +507,25 @@ export function buildStarChartFrame(
       const ny = hx;
       const glide = reducedMotion ? 0 : Math.sin(angle + i * 1.1) * 11 + sealOpacity * 5;
       const sway = reducedMotion ? 0 : Math.cos(angle * 0.7 + i) * 3.5;
-      const rawX = CHART_CX + hx * (su + glide) + nx * (sv + sway) + (reducedMotion ? 0 : state.pointerX * 2.5);
-      const rawY = CHART_CY + hy * (su + glide) + ny * (sv + sway) + (reducedMotion ? 0 : state.pointerY * 2.0);
+      const rawX =
+        CHART_CX +
+        hx * (su + glide) +
+        nx * (sv + sway) +
+        (reducedMotion ? 0 : state.pointerX * 2.5);
+      const rawY =
+        CHART_CY +
+        hy * (su + glide) +
+        ny * (sv + sway) +
+        (reducedMotion ? 0 : state.pointerY * 2.0);
       // Strict safe-box clamp so escort meteor head + up-left tail NEVER overflow 520x300!
       x = clamp(rawX, COMET_SAFE_BOUNDS.minX, COMET_SAFE_BOUNDS.maxX);
       y = clamp(rawY, COMET_SAFE_BOUNDS.minY, COMET_SAFE_BOUNDS.maxY);
     } else if ((cfg.mode === 'lunar-stars' || cfg.mode === 'starmap') && cfg.slots) {
       const [sx, sy] = cfg.slots[i % cfg.slots.length];
       const driftX = reducedMotion ? 0 : Math.cos(angle + i * 1.7) * 7.5 + state.pointerX * 3.0;
-      const driftY = reducedMotion ? 0 : Math.sin(angle * 0.85 + i * 2.1) * 6.5 + state.pointerY * 2.4;
+      const driftY = reducedMotion
+        ? 0
+        : Math.sin(angle * 0.85 + i * 2.1) * 6.5 + state.pointerY * 2.4;
       x = clamp(CHART_CX + sx + driftX, SKY_SAFE_BOUNDS.minX, SKY_SAFE_BOUNDS.maxX);
       y = clamp(CHART_CY + sy + driftY, SKY_SAFE_BOUNDS.minY, SKY_SAFE_BOUNDS.maxY);
     } else {
@@ -664,7 +667,10 @@ function quadPoint(
   u: number
 ): [number, number] {
   const inv = 1 - u;
-  return [inv * inv * x0 + 2 * inv * u * cx + u * u * x1, inv * inv * y0 + 2 * inv * u * cy + u * u * y1];
+  return [
+    inv * inv * x0 + 2 * inv * u * cx + u * u * x1,
+    inv * inv * y0 + 2 * inv * u * cy + u * u * y1,
+  ];
 }
 
 /**
@@ -732,7 +738,15 @@ export function buildCompanionNodeMarkup(
   const K = '#111111';
   const INK = 'currentColor';
   const BG = 'var(--identity-chart-bg)';
-  const { thisDevice, isFull, dense, ultraDense = false, index, runningTime, reducedMotion } = options;
+  const {
+    thisDevice,
+    isFull,
+    dense,
+    ultraDense = false,
+    index,
+    runningTime,
+    reducedMotion,
+  } = options;
   const dash = isFull ? '' : ' stroke-dasharray="3 2"';
 
   if (species === 'comet') {
@@ -779,7 +793,8 @@ export function buildCompanionNodeMarkup(
 
   if (species === 'galaxy') {
     const r = thisDevice ? 9.5 : isFull ? (dense ? 7.2 : 7.8) : dense ? 6.2 : 6.8;
-    const cSpin = ((reducedMotion ? 0 : runningTime * (thisDevice ? 22 : 14)) + index * 70) * (Math.PI / 180);
+    const cSpin =
+      ((reducedMotion ? 0 : runningTime * (thisDevice ? 22 : 14)) + index * 70) * (Math.PI / 180);
     const sats = [0, 1, 2]
       .map((k) => {
         const ca = cSpin + k * 2.094;
@@ -841,17 +856,7 @@ export function buildCompanionNodeMarkup(
   }
 
   // Planet & Binary: classic engraved moons
-  const r = isFull
-    ? ultraDense
-      ? 7.8
-      : dense
-        ? 8.6
-        : 10
-    : ultraDense
-      ? 6.8
-      : dense
-        ? 7.4
-        : 8.5;
+  const r = isFull ? (ultraDense ? 7.8 : dense ? 8.6 : 10) : ultraDense ? 6.8 : dense ? 7.4 : 8.5;
   if (thisDevice) {
     const rot = reducedMotion ? 0 : runningTime * 14;
     return (

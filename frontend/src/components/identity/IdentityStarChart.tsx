@@ -296,7 +296,9 @@ export function IdentityStarChart({
         celestial.kindName === 'galaxy' ||
         celestial.kindName === 'binary' ||
         celestial.kindName === 'eclipse';
-      setHudText(isOrbital ? `ORBIT ${orbitNum} · ${device.name} · ${role}` : `${device.name} · ${role}`);
+      setHudText(
+        isOrbital ? `ORBIT ${orbitNum} · ${device.name} · ${role}` : `${device.name} · ${role}`
+      );
     } else if (planetActive || fpActive) {
       const kindTag = celestial ? ` · ${celestial.kindName.toUpperCase()}` : '';
       setHudText(`${formattedFingerprint.toUpperCase()}${kindTag}`);
