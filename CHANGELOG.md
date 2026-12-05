@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [v0.30.2] - 2026-12-05
 
 ### Release notes
+- Background model calls (titles, suggestions, context compaction, permission checks, memory extraction, and decision routers) no longer send hardcoded low temperatures, letting models like Gemini 3 use their default sampling behavior.
 - Identity checks now use the open suzent-identity package, the same code other programs use to verify a Suzent identity. Nothing changes for existing identities.
 
 ## [v0.30.1] - 2026-12-05

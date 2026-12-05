@@ -315,6 +315,7 @@
     ".releases/changes/notification-audio-resume.json",
     ".releases/changes/notifications-skip-stop-steer.json",
     ".releases/changes/npm-release-mirror.json",
+    ".releases/changes/omit-default-temperature.json",
     ".releases/changes/onboarding-model-roles.json",
     ".releases/changes/online-skills-mcp-registry.json",
     ".releases/changes/per-chat-drafts-steer-images.json",
