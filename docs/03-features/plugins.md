@@ -120,6 +120,20 @@ installs it and downloads its model. Removing the plugin stops the listening
 entirely, even if the setting is still on. See
 [Start voice mode without clicking](../02-using/conversations.md#start-voice-mode-without-clicking).
 
+## Security key
+
+The Security key plugin lets a YubiKey 5 (firmware 5.2.3 or later) hold your
+identity. Once it is installed, **Settings → Identity → Security key** shows
+the plugged-in YubiKey: choose **Put my identity on it**, type your recovery
+phrase and the YubiKey's admin PIN. On a new computer, **Restore with a
+security key** brings your identity back with the YubiKey, its PIN and a
+touch, without the phrase. You can put the same identity on a spare YubiKey,
+and your phrase keeps working.
+
+It uses the YubiKey's OpenPGP signing slot. If you already sign git commits or
+mail with that YubiKey, Suzent asks before replacing that key. It works on
+Windows and macOS; Linux is not supported yet.
+
 ## Plugins from other people
 
 Put the plugin's folder (the one holding `plugin.yaml`) in the `plugins` folder

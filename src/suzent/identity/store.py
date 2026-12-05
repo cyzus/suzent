@@ -16,7 +16,7 @@ from typing import Literal
 
 from suzent.config import USER_CONFIG_DIR
 from suzent.identity import keys
-from suzent.identity.chain import extend_chain, verify_chain
+from suzent.identity.chain import ChainLink, extend_chain, verify_chain
 from suzent.identity.device import (
     DeviceIdentity,
     default_device_name,
@@ -127,19 +127,8 @@ class IdentityStore:
             if self._path.exists():
                 raise RosterError("This device already belongs to an identity")
             user = UserKey.from_phrase(phrase) if phrase else UserKey.generate()
-            member = RosterDevice(
-                device_key=self.device.public_hex,
-                name=device_name or default_device_name(),
-                chain=[user.attest(self.device.public_hex)],
-                added_at=time.time(),
-            )
-            body = RosterBody(
-                user_key=user.public_hex,
-                version=1,
-                issued_at=time.time(),
-                profile=Profile(name=name),
-                devices=[member],
-                sync_key=new_sync_key(),
+            body = self._first_body(
+                user.public_hex, user.attest(self.device.public_hex), name, device_name
             )
             signed = SignedRoster(
                 body=body,
@@ -152,6 +141,52 @@ class IdentityStore:
                 "{} identity {}", "Restored" if phrase else "Created", user.fingerprint
             )
             return user
+
+    def restore_from_link(
+        self,
+        user_key: str,
+        link: ChainLink,
+        name: str,
+        device_name: str | None = None,
+    ) -> SignedRoster:
+        """Restore an identity whose user key vouched for this device elsewhere.
+
+        A security key holding the user key signs ``link``; the roster
+        itself is signed here by this device, which the link makes a member.
+        """
+        with self._lock:
+            if self._path.exists():
+                raise RosterError("This device already belongs to an identity")
+            body = self._first_body(user_key, link, name, device_name)
+            signed = SignedRoster(
+                body=body,
+                signer_pubkey_hex=self.device.public_hex,
+                sig=self.device.sign(body.signing_message()),
+            )
+            verify_roster(signed, None)
+            self._save(signed)
+            logger.info(
+                "Restored identity {} with a security key", keys.fingerprint(user_key)
+            )
+            return signed
+
+    def _first_body(
+        self, user_key: str, link: ChainLink, name: str, device_name: str | None
+    ) -> RosterBody:
+        member = RosterDevice(
+            device_key=self.device.public_hex,
+            name=device_name or default_device_name(),
+            chain=[link],
+            added_at=time.time(),
+        )
+        return RosterBody(
+            user_key=keys.decode_public_key_hex(user_key),
+            version=1,
+            issued_at=time.time(),
+            profile=Profile(name=name),
+            devices=[member],
+            sync_key=new_sync_key(),
+        )
 
     def accept(self, signed: SignedRoster) -> RosterBody:
         """Adopt a newer roster from another of the user's devices."""

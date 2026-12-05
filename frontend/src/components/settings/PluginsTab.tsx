@@ -6,6 +6,7 @@ import {
   CameraIcon,
   ChatBubbleLeftRightIcon,
   EnvelopeIcon,
+  KeyIcon,
   MicrophoneIcon,
   PlusIcon,
   PuzzlePieceIcon,
@@ -36,6 +37,7 @@ import { SettingsHeader } from './SettingsHeader';
 const FALLBACK_ICONS: Record<string, React.ComponentType<React.SVGProps<SVGSVGElement>>> = {
   camera: CameraIcon,
   'wake-word': MicrophoneIcon,
+  'security-key': KeyIcon,
   slack: ChatBubbleLeftRightIcon,
   feishu: ChatBubbleLeftRightIcon,
   email: EnvelopeIcon,

@@ -985,6 +985,18 @@ wheels = [
 ]
 
 [[package]]
+name = "fido2"
+version = "2.2.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "cryptography" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/ba/ea/6f08c354b7aeb8019249d46a86c2153f8218499cced4d21bf16b6d49fc16/fido2-2.2.1.tar.gz", hash = "sha256:85787428a94c3f8eaf72f0ff30afba983b559a1b1b795c93318c81b4ad4062c4", size = 327147, upload-time = "2026-06-29T17:41:11.927Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/71/84/198d99c3312557ef6121cf78c38281efe9b3bc88cba0e2c05446f38a024d/fido2-2.2.1-py3-none-any.whl", hash = "sha256:ed397da981b9ab133da6ead7309e41f924b566b749956129efe286fae097749f", size = 238354, upload-time = "2026-06-29T17:41:09.921Z" },
+]
+
+[[package]]
 name = "filelock"
 version = "3.24.2"
 source = { registry = "https://pypi.org/simple" }
@@ -3331,6 +3343,30 @@ wheels = [
 ]
 
 [[package]]
+name = "pyscard"
+version = "2.3.2"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/1c/c6/579b4ee106d66374d57ee403309f55ccf4bb6db2e913723438d1bd232c8d/pyscard-2.3.2.tar.gz", hash = "sha256:5f5435e32aede88e6668fe1348d85fb7bea3d319e798ceb8c1eb0100cab53fb4", size = 162771, upload-time = "2026-10-27T15:38:40.735Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/11/d0/694730dd1519d11ba0c6ca6e5e4255c4ab7dca2dec2b6a183b37d77f7e23/pyscard-2.3.2-cp312-cp312-macosx_10_13_universal2.whl", hash = "sha256:6d496ff39d90224920d40a7f3051a2d3ea1dd2542673e0a47f5d57766f0823e7", size = 170687, upload-time = "2026-10-27T16:00:22.87Z" },
+    { url = "https://files.pythonhosted.org/packages/f7/57/2d16951a404de429be833a524c3b825b380b7ca53dff498c9c7d58bd9f02/pyscard-2.3.2-cp312-cp312-win32.whl", hash = "sha256:dfab10a5cb8bdbcf9c772bfae531c9939463a2f3ffd38ddcd7d8552500c2c8c5", size = 139541, upload-time = "2026-10-27T16:00:24.308Z" },
+    { url = "https://files.pythonhosted.org/packages/c6/a4/280dba20a9870d0b9cde621dbee3cdb090968238f9e5e9f3fa7a8210867b/pyscard-2.3.2-cp312-cp312-win_amd64.whl", hash = "sha256:cfa6ef3f9f51e2e73b272bedb1cdfe14f702889c6aa9e47ba9e08190896a3095", size = 145677, upload-time = "2026-10-27T16:00:25.598Z" },
+    { url = "https://files.pythonhosted.org/packages/8c/0b/603c25b21ed7ae5f809f7a3ed35d56766c53736f99634eab881dc9e22871/pyscard-2.3.2-cp312-cp312-win_arm64.whl", hash = "sha256:d1da7b5f8502b49d1e64a39b07f63dccb2cf706c518cdc554b9d0dbf014d2963", size = 141899, upload-time = "2026-10-27T16:00:27.007Z" },
+    { url = "https://files.pythonhosted.org/packages/e1/b6/66956e4de923ddd9fc84a4cb17d27c530c4af1bcea0e20025a287cf7ca07/pyscard-2.3.2-cp313-cp313-macosx_10_13_universal2.whl", hash = "sha256:31ef19286678d649b822735468c050d29dd34dddb982886dc88055565f292924", size = 170424, upload-time = "2026-10-27T16:00:28.543Z" },
+    { url = "https://files.pythonhosted.org/packages/72/c1/82d8bcae20d1143bf80e60135c877251f5921b5d9ff3cdc93b415b6e4693/pyscard-2.3.2-cp313-cp313-win32.whl", hash = "sha256:c5c613986acfc4951b76725b1fe2cc5cb029c8970fbd45a1fc2a03c5841ba76f", size = 139371, upload-time = "2026-10-27T16:00:29.873Z" },
+    { url = "https://files.pythonhosted.org/packages/e7/e6/0670b127cd69c00bfaa32066fb14d696998a41f0e9053671ec90c1e0e96a/pyscard-2.3.2-cp313-cp313-win_amd64.whl", hash = "sha256:8bd6bf2a8775aeda220d1029745d6823b637f894884e88ed41025ab83371d9ec", size = 145504, upload-time = "2026-10-27T16:00:31.175Z" },
+    { url = "https://files.pythonhosted.org/packages/60/5d/44d80b21098133cae30f50742859c5f1cc4047fe3394b03c07c68a4d029d/pyscard-2.3.2-cp313-cp313-win_arm64.whl", hash = "sha256:217698e1d2a747da1c233d65128e5b712a0da037c89574e88a295d85104ae133", size = 141671, upload-time = "2026-10-27T16:00:32.579Z" },
+    { url = "https://files.pythonhosted.org/packages/19/f4/270525d3d906be5d0b26d69bc45e681e3d2d7c90f8e2addcfa2f1bdab687/pyscard-2.3.2-cp314-cp314-macosx_10_15_universal2.whl", hash = "sha256:cd9c5203f2e554b2255f101caace34d4b2c4bb2af821d4442ebeeb5542acb943", size = 170550, upload-time = "2026-10-27T16:00:33.924Z" },
+    { url = "https://files.pythonhosted.org/packages/7b/2f/e80b55e4bf993b6da41d4675af0b94219dd7800dd75931c16f50187c874c/pyscard-2.3.2-cp314-cp314-win32.whl", hash = "sha256:be5cfdd08e080f90f4a626860ccab12d24f3523720c725f85db817e71e1c23cf", size = 140286, upload-time = "2026-10-27T16:00:35.262Z" },
+    { url = "https://files.pythonhosted.org/packages/52/71/40b42e79af72e37b272e9a0a3eebf40df1d8ba928f5bd3c11433b31228b1/pyscard-2.3.2-cp314-cp314-win_amd64.whl", hash = "sha256:e6a06f3d0ca8bd94329de37e2d6f4b9b9cbb05d13c7f1501313f4ae955cf9f2d", size = 146073, upload-time = "2026-10-27T16:00:36.608Z" },
+    { url = "https://files.pythonhosted.org/packages/fe/4a/c1d43e56fb1354c6959ddeaa8fc9982b6b72af80baa74edc486b9a4b16d3/pyscard-2.3.2-cp314-cp314-win_arm64.whl", hash = "sha256:61828d82e823ab229e720ffdf11c871d37ab87faea64956c6ad80b894f229c02", size = 142554, upload-time = "2026-10-27T16:00:37.916Z" },
+    { url = "https://files.pythonhosted.org/packages/12/27/a4805c408ecdb93ac5cc2c94b643f4abd82e58579646d42272986456d1ca/pyscard-2.3.2-cp315-cp315-macosx_10_15_universal2.whl", hash = "sha256:336c8c10fe58ec0e9dd99dd693ec53d9983ae0f9808937efb808ff46b240d5b5", size = 170595, upload-time = "2026-10-27T16:00:39.195Z" },
+    { url = "https://files.pythonhosted.org/packages/28/55/c667844116f2e18fe742d8063b7782c05681a95e6811ee8ef631e8b69ecb/pyscard-2.3.2-cp315-cp315-win32.whl", hash = "sha256:2d698a4d00ae6ac8d5dd82dc56eb4b9715ad5293e7a2a5e74103eb25c7c87f7f", size = 140291, upload-time = "2026-10-27T16:00:40.654Z" },
+    { url = "https://files.pythonhosted.org/packages/fb/93/9044bd20584a60b7d5f09f690ec250e8f6818deec8d28e0fa81726276e04/pyscard-2.3.2-cp315-cp315-win_amd64.whl", hash = "sha256:6d769ff80b8299b5b874f4934af25e7ff78337d544477b14eb4b442a66d0b790", size = 146067, upload-time = "2026-10-27T16:00:42.249Z" },
+    { url = "https://files.pythonhosted.org/packages/de/5e/f55dd54d3a19784ddad57d0793848c2152d47457b1a689a654561299078a/pyscard-2.3.2-cp315-cp315-win_arm64.whl", hash = "sha256:edc6218d88c205162f2a33a3355d94897218ee971da2e3169b81be1d0811d55b", size = 142549, upload-time = "2026-10-27T16:00:43.586Z" },
+]
+
+[[package]]
 name = "pytest"
 version = "9.1.1"
 source = { registry = "https://pypi.org/simple" }
@@ -3415,6 +3451,19 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/52/a9/0c0db8d37b2b8a645666f7fd8accea4c6224e013c42b1d5c17c93590cd06/python_pptx-1.0.2.tar.gz", hash = "sha256:479a8af0eaf0f0d76b6f00b0887732874ad2e3188230315290cd1f9dd9cc7095", size = 10109297, upload-time = "2024-08-07T17:33:37.772Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/d9/4f/00be2196329ebbff56ce564aa94efb0fbc828d00de250b1980de1a34ab49/python_pptx-1.0.2-py3-none-any.whl", hash = "sha256:160838e0b8565a8b1f67947675886e9fea18aa5e795db7ae531606d68e785cba", size = 472788, upload-time = "2024-08-07T17:33:28.192Z" },
+]
+
+[[package]]
+name = "python-pskc"
+version = "1.4"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "cryptography" },
+    { name = "python-dateutil" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/bb/96/877a597fc0bd9a3ed33ada8b30a93f9705805dc43a330e048a8bb1078365/python_pskc-1.4.tar.gz", hash = "sha256:4a36381446ca067be728b30e01b4d18dbd9d1ad553bf07c3710abcd87653eefe", size = 138221, upload-time = "2025-12-30T15:43:45.527Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/cb/ed/9cab18ebc3f0fb31ed0567c690b9f4cc1d4856dd972794b8e234b18ddeec/python_pskc-1.4-py3-none-any.whl", hash = "sha256:fb097c429d6b741cc2aac2cb7eb999315421496ea0c85beed9702820d610c664", size = 58166, upload-time = "2025-12-30T15:43:44.217Z" },
 ]
 
 [[package]]
@@ -4076,6 +4125,10 @@ discord = [
 feishu = [
     { name = "lark-oapi" },
 ]
+security-key = [
+    { name = "pyscard", marker = "sys_platform != 'linux'" },
+    { name = "yubikey-manager", marker = "sys_platform != 'linux'" },
+]
 slack = [
     { name = "slack-sdk" },
 ]
@@ -4131,6 +4184,7 @@ requires-dist = [
     { name = "pydub", specifier = ">=0.25.1" },
     { name = "pygit2", specifier = "==1.21.0" },
     { name = "pypinyin", marker = "extra == 'wake'", specifier = "==0.55.0" },
+    { name = "pyscard", marker = "sys_platform != 'linux' and extra == 'security-key'", specifier = "==2.3.2" },
     { name = "pytest", specifier = ">=9.0.0" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=7.4.0" },
     { name = "pytest-asyncio", marker = "extra == 'dev'", specifier = ">=0.21.0" },
@@ -4152,11 +4206,12 @@ requires-dist = [
     { name = "websockets", specifier = ">=15" },
     { name = "wsproto", specifier = ">=1.3.2" },
     { name = "xlrd", specifier = ">=2.0.1" },
+    { name = "yubikey-manager", marker = "sys_platform != 'linux' and extra == 'security-key'", specifier = "==5.9.2" },
     { name = "zeroconf", specifier = ">=0.131.0" },
     { name = "zstandard", marker = "extra == 'dev'" },
     { name = "zstandard", marker = "extra == 'social'", specifier = ">=0.23.0" },
 ]
-provides-extras = ["telegram", "slack", "discord", "feishu", "camera", "wake", "social", "dev", "all"]
+provides-extras = ["telegram", "slack", "discord", "feishu", "camera", "wake", "security-key", "social", "dev", "all"]
 
 [[package]]
 name = "suzent-identity"
@@ -4663,6 +4718,24 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/38/02/eef443559563ef8f2e10469387b8b1e97cb5efee95b288a56da60801f7ee/yarl-1.25.1-cp315-cp315t-win_amd64.whl", hash = "sha256:b13b88747769537f3d32e89e3a735da10c0a9e35d7322928c701b5f93d3afffd", size = 106811, upload-time = "2026-09-15T19:34:54.935Z" },
     { url = "https://files.pythonhosted.org/packages/88/91/41e284ca2cf5211e05dae031d126a3668aea88fa759df56e7e35c6ad25ba/yarl-1.25.1-cp315-cp315t-win_arm64.whl", hash = "sha256:783dd1467083f4d3f7722ad6a313f24c173e7571372738fcb7a6e6d1ba48df25", size = 101804, upload-time = "2026-09-15T19:34:57.231Z" },
     { url = "https://files.pythonhosted.org/packages/54/22/318c7980066769c6bcd9221ed2248294f5698811da099013098c670565ed/yarl-1.25.1-py3-none-any.whl", hash = "sha256:681c758b0490f9e96b78e5fa8e8dc6e648e9185bb6eaebe73183c33ea0c445f3", size = 63617, upload-time = "2026-09-15T19:34:59.616Z" },
+]
+
+[[package]]
+name = "yubikey-manager"
+version = "5.9.2"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "click" },
+    { name = "cryptography" },
+    { name = "fido2" },
+    { name = "keyring" },
+    { name = "pyscard" },
+    { name = "python-pskc" },
+    { name = "pywin32", marker = "sys_platform == 'win32'" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/1f/ab/5b0671484bcdac6cf383ba6682626ab23478889fab5fe7a1744ed78a33c4/yubikey_manager-5.9.2.tar.gz", hash = "sha256:9584c7377449e6487140da6c3f13a289e618b0023c8414be91c1c212fce3c473", size = 237303, upload-time = "2026-06-30T14:56:24.511Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/4c/ba/8109010c02f98a373e72c926c823dea259c8e5bcf3b620365e49fcb2b1e3/yubikey_manager-5.9.2-py3-none-any.whl", hash = "sha256:19a1173106b104bea37722e61ce748fb2d39c87a02880c1964461837ddaa7fba", size = 235711, upload-time = "2026-06-30T14:56:22.37Z" },
 ]
 
 [[package]]
