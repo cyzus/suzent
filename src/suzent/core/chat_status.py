@@ -153,16 +153,23 @@ def _parse_judgement(raw: str) -> Optional[TurnJudgement]:
 
 
 async def schedule_judgement(
-    chat_id: str, user_message: str, reply: str, turn: int
+    chat_id: str,
+    user_message: str,
+    reply: str,
+    turn: int,
+    typed_message: Optional[str] = None,
 ) -> None:
     """Judge a finished turn in the background, for chats the board tracks.
 
     The user's own words are kept first, whatever the reply: Regent shows the
-    last thing the user said in every chat.
+    last thing the user said in every chat. ``typed_message`` is what the
+    user typed, when ``user_message`` also carries injected context; a
+    background turn has none.
     """
+    typed = user_message if typed_message is None else typed_message
     if not is_tracked_chat(get_database().get_chat(chat_id)):
         return
-    if words := _clip(user_message, USER_WORDS_MAX_CHARS):
+    if words := _clip(typed, USER_WORDS_MAX_CHARS):
         get_database().update_chat_status(
             chat_id, user_words=words, user_words_at=datetime.now(timezone.utc)
         )
@@ -171,14 +178,19 @@ async def schedule_judgement(
     from suzent.core.task_registry import register_background_task
 
     await register_background_task(
-        judge_turn(chat_id, user_message, reply, turn=turn),
+        judge_turn(chat_id, user_message, reply, turn=turn, typed_message=typed),
         task_id=f"chat_status_{chat_id}_{uuid.uuid4().hex}",
         description=f"Chat status for {chat_id}",
     )
 
 
 async def judge_turn(
-    chat_id: str, user_message: str, reply: str, *, turn: Optional[int] = None
+    chat_id: str,
+    user_message: str,
+    reply: str,
+    *,
+    turn: Optional[int] = None,
+    typed_message: Optional[str] = None,
 ) -> None:
     """Record whether the turn left the next move to the user, with a one-line summary.
 
@@ -227,10 +239,19 @@ async def judge_turn(
     }
     if waiting:
         fields["resolved_at"] = None
+    else:
+        # The wait is over, so the next one is news to Regent even if it
+        # names the same reason.
+        fields["regent_told"] = None
     if get_database().update_chat_status(chat_id, **fields) is None:
         return
     notify_chat_status_changed(chat_id)
-    _tell_regent(chat_id, user_message, judgement, fields)
+    _tell_regent(
+        chat_id,
+        user_message if typed_message is None else typed_message,
+        judgement,
+        fields,
+    )
 
 
 def _tell_regent(

@@ -685,8 +685,11 @@ class ChatProcessor:
         except Exception as e:
             logger.warning(f"Error waiting for previous post-processing: {e}")
 
+        # What the user typed, before reminders are folded into the prompt:
+        # a background turn starts with none, however much context it carries.
+        typed_message = message_content or ""
         # A message the user sent is the surest sign they are here.
-        if message_content.strip() and not (is_heartbeat or is_social):
+        if typed_message.strip() and not (is_heartbeat or is_social):
             try:
                 from suzent.core import presence
 
@@ -1819,7 +1822,7 @@ class ChatProcessor:
                 status_turn is not None
                 and stream_failed
                 and not was_cancelled
-                and not message_content.strip()
+                and not typed_message.strip()
             ):
                 try:
                     from suzent.core.focal_agent import notify_focal_of_failed_turn
@@ -1832,7 +1835,11 @@ class ChatProcessor:
                     from suzent.core.chat_status import schedule_judgement
 
                     await schedule_judgement(
-                        chat_id, message_content, full_response, status_turn
+                        chat_id,
+                        message_content,
+                        full_response,
+                        status_turn,
+                        typed_message=typed_message,
                     )
                 except Exception as e:
                     logger.debug(f"[chat_status] judging skipped for {chat_id}: {e}")
