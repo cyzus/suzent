@@ -542,18 +542,17 @@ class SchedulerBrain(BaseBrain):
 
         title = strip_citation_markers(title or source)
         result = strip_citation_markers(result)
+        from suzent.core.notify_gate import notify
+
         try:
-            get_database().create_background_notification(
+            notify(
                 source=source,
                 title=title,
                 result=result,
                 job_id=job_id,
                 chat_id=chat_id,
-                **(
-                    {"mailbox_item_id": mailbox_item_id}
-                    if mailbox_item_id is not None
-                    else {}
-                ),
+                mailbox_item_id=mailbox_item_id,
+                db=get_database(),
             )
         except Exception as exc:
             logger.warning(f"Failed to persist background notification: {exc}")
