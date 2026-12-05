@@ -234,6 +234,12 @@ BACKGROUND_RESULTS_BATCH = """\
 {count} background tasks finished at about the same time. Their results follow, \
 oldest first; handle them together in this turn."""
 
+REGENT_NOTICES_BATCH = """\
+{count} updates from your sessions arrived together. Answer them in one message: \
+first line, whether anything needs the user; then, leaving out empty groups, \
+Needs you / Done / Failed / Still working, one line per session. Nudge a \
+failed or stalled session yourself first when the next step is clear."""
+
 SUBAGENT_REPLY = """
 Sub-agent `{task_id}` replied to your message.
 Your message: {request}

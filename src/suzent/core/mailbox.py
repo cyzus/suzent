@@ -844,12 +844,15 @@ def _notification_text(item: MailboxItemModel) -> tuple[str, str]:
 
 def _notify(db: ChatDatabase, item: MailboxItemModel) -> MailboxItemModel:
     """Tell the user about an event without waking an agent."""
+    from suzent.core.notify_gate import notify
+
     title, result = _notification_text(item)
-    db.create_background_notification(
+    notify(
         source="mailbox",
         title=title,
         result=result,
         mailbox_item_id=item.id,
+        db=db,
     )
     return (
         db.update_mailbox_item(item.id, route_status="notified", target_label="You")
@@ -1185,13 +1188,16 @@ def _send_digest(
         presentations = [mailbox_presentation(item) for item in items]
         thread_keys = {pres.threadKey for pres in presentations}
         focus_item_id = items[-1].id if len(thread_keys) == 1 else None
-        db.create_background_notification(
+        from suzent.core.notify_gate import notify
+
+        notify(
             source="mailbox",
             title=f"{rule.name} · {len(items)}",
             result=" · ".join(
                 pres.title or item.summary for item, pres in zip(items, presentations)
             ),
             mailbox_item_id=focus_item_id,
+            db=db,
         )
         for item in items:
             db.update_mailbox_item(
