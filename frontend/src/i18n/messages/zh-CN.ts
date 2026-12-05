@@ -1023,6 +1023,16 @@ export const zhCN = {
     oldDirHintWithWarnings: '旧源码目录（请先确认并处理下方提示，不再依赖旧目录后再删除）：',
     copyOldPath: '复制旧目录路径',
     warningsTitle: '需要注意',
+    warningDetails: '技术详情',
+    warning: {
+      service: '旧的后台服务没能自动换成新版的。请到后台服务设置里看一下，需要的话重新开启。',
+      shortcuts:
+        '有旧的开始菜单或桌面快捷方式没能自动删除。如果还有打开旧版的快捷方式，手动删掉即可。',
+      command:
+        '终端里旧的 suzent 命令没能自动换掉。新开一个终端运行 suzent --version，看看是不是新版。',
+      launchers: '旧版的开机启动项没能自动删除，开机时可能还会启动旧版。',
+      other: '迁移时有一步没有完成，详情见下方。',
+    },
     openServiceSettings: '前往后台服务设置',
     dismiss: '知道了',
     close: '关闭迁移提示',
