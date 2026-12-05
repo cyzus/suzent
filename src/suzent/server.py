@@ -767,6 +767,7 @@ def _rebuild_webui_if_stale() -> None:
 
 async def startup():
     """Initialize services on application startup."""
+    from suzent.core.focal_agent import focal_board_reminder_hook
     from suzent.memory.core_memory_pin import core_memory_reminder_hook
     from suzent.memory.lifecycle import init_memory_system, _memory_rag_hook
     from suzent.core.system_reminder import register_global_hook, register_per_turn_hook
@@ -815,6 +816,7 @@ async def startup():
     # delivered once, so it goes before anything that will be offered again.
     register_global_hook(plan_reminder_hook)
     register_global_hook(core_memory_reminder_hook)
+    register_global_hook(focal_board_reminder_hook)
     register_global_hook(skills_reminder_hook)
     register_global_hook(repository_agents_reminder_hook)
     register_per_turn_hook(_memory_rag_hook)

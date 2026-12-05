@@ -1,0 +1,1 @@
+{"products": {"desktop": "patch"}, "summary": "Regent reuses its prompt cache: changes to projects and chats now reach it as short updates instead of rewriting its instructions, so each wake-up costs less."}

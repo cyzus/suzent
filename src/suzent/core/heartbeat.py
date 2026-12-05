@@ -536,6 +536,9 @@ class HeartbeatRunner(BaseBrain):
                 logger.debug(
                     f"Rolled back {extra} heartbeat messages from chat {chat_id}"
                 )
+            from suzent.memory.core_memory_pin import rewind_pins_after_rollback
+
+            rewind_pins_after_rollback(chat_id)
         except Exception as e:
             logger.error(f"Failed to rollback heartbeat messages for {chat_id}: {e}")
 

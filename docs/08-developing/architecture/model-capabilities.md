@@ -245,7 +245,8 @@ byte-identical from one request to the next:
   otherwise it is offered again next turn. The pin follows the live files only
   when that costs nothing extra: a chat with no reply yet, after compaction,
   after a restart, or when the diff is larger than `MAX_DIFF_CHARS`. Pins are keyed by chat and user and never held on
-  the shared agent instance.
+  the shared agent instance. Regent's board of projects and sessions is pinned
+  the same way (see [Focal Agent](./focal-agent.md#global-context)).
 - **Tool-result trimming moves in steps.** `ToolResultTrimmer` trims results
   older than a boundary that advances `TRIM_STEP` messages at a time, and
   trimming an already trimmed result is a no-op. The trimmed history is what the
