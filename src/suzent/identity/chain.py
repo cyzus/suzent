@@ -9,11 +9,13 @@ from __future__ import annotations
 
 from collections.abc import Callable, Collection
 
+import suzent_identity
 from pydantic import BaseModel, ConfigDict
+from suzent_identity.chain import link_is_valid
 
 from suzent.identity import keys
 
-MAX_CHAIN_DEPTH = 4
+MAX_CHAIN_DEPTH = suzent_identity.MAX_CHAIN_DEPTH
 
 
 class ChainError(ValueError):
@@ -28,18 +30,7 @@ class ChainLink(BaseModel):
     sig: str
 
     def is_valid(self) -> bool:
-        try:
-            message = keys.attestation_message(self.subject_pubkey_hex)
-        except keys.IdentityKeyError:
-            return False
-        return keys.verify(self.signer_pubkey_hex, message, self.sig)
-
-
-def _canonical(pubkey_hex: str) -> str | None:
-    try:
-        return keys.decode_public_key_hex(pubkey_hex)
-    except keys.IdentityKeyError:
-        return None
+        return link_is_valid(self.model_dump())
 
 
 def verify_chain(
@@ -53,23 +44,12 @@ def verify_chain(
     A chain through a revoked key is invalid, so revoking a device also
     disowns every device it vouched for, unless the roster re-links them.
     """
-    if not chain or len(chain) > MAX_CHAIN_DEPTH:
-        return False
-    revoked_keys = {_canonical(key) for key in revoked}
-    expected_signer = _canonical(user_pubkey_hex)
-    seen: set[str | None] = set()
-    for link in chain:
-        signer = _canonical(link.signer_pubkey_hex)
-        subject = _canonical(link.subject_pubkey_hex)
-        if signer is None or signer != expected_signer or not link.is_valid():
-            return False
-        # As in enoxian: a key is vouched for once, so a cycle cannot pad a
-        # chain, and nothing vouches for itself.
-        if subject in seen or subject == signer or subject in revoked_keys:
-            return False
-        seen.add(subject)
-        expected_signer = subject
-    return expected_signer == _canonical(device_pubkey_hex)
+    return suzent_identity.verify_chain(
+        user_pubkey_hex,
+        device_pubkey_hex,
+        [link.model_dump() for link in chain],
+        revoked,
+    )
 
 
 def extend_chain(

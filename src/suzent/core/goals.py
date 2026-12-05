@@ -237,7 +237,6 @@ async def judge_goal(
                     objective, subgoals, last_response, evidence=evidence
                 ),
                 system=JUDGE_SYSTEM_PROMPT,
-                temperature=0.0,
                 max_tokens=200,
                 reasoning_effort="none",
             )

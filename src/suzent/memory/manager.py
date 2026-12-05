@@ -31,9 +31,6 @@ DEFAULT_MEMORY_SEARCH_LIMIT = 10
 # rows first and filters them in Python; a plain top-N would leave few or none.
 FILTERED_SEARCH_DEPTH = 200
 
-# Extraction settings
-LLM_EXTRACTION_TEMPERATURE = 1.0
-
 # Already-known facts shown to the extractor so a re-mention is not stored again.
 # Ten is enough to cover the stable identity/preference facts that dominate the
 # duplicate clusters without crowding out the turn itself.
@@ -657,7 +654,6 @@ class MemoryManager:
                 prompt=experience.format_experience_prompt(batch, known),
                 response_model=experience.LessonResponse,
                 system=experience.EXPERIENCE_SYSTEM_PROMPT,
-                temperature=LLM_EXTRACTION_TEMPERATURE,
             )
             rejected = (
                 self.markdown_store.read_rejected() if self.markdown_store else []
@@ -989,7 +985,6 @@ class MemoryManager:
             prompt=capture.format_capture_prompt(content, known_facts),
             response_model=capture.CaptureResponse,
             system=capture.CAPTURE_SYSTEM_PROMPT,
-            temperature=LLM_EXTRACTION_TEMPERATURE,
         )
         rejected = self.markdown_store.read_rejected() if self.markdown_store else []
         return capture.gate(

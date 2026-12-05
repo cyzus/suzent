@@ -11,17 +11,15 @@ signature covers who the user is and which devices speak for them.
 
 from __future__ import annotations
 
-import json
 import secrets
 import time
 from typing import Literal
 
+import suzent_identity
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from suzent.identity import keys
 from suzent.identity.chain import ChainLink, verify_chain
-
-ROSTER_DOMAIN = b"suzent-roster-v1"
 
 # What a device may do on the user's other devices. "full" is the default
 # because these are the user's own devices; the others are for shared or
@@ -91,20 +89,7 @@ class RosterBody(BaseModel):
         return next((d for d in self.devices if d.device_key == canonical), None)
 
     def signing_message(self) -> bytes:
-        body = self.model_dump(mode="json")
-        # Rosters signed before these fields existed must still verify.
-        if body["sync_key"] is None:
-            del body["sync_key"]
-        for device in body["devices"]:
-            if device["platform"] is None:
-                del device["platform"]
-        payload = json.dumps(
-            body,
-            sort_keys=True,
-            separators=(",", ":"),
-            ensure_ascii=False,
-        ).encode()
-        return keys.framed(ROSTER_DOMAIN, payload)
+        return suzent_identity.signing_message(self.model_dump(mode="json"))
 
     def next(self, **changes) -> RosterBody:
         """A copy one version on, for the caller to sign."""
@@ -121,25 +106,6 @@ class SignedRoster(BaseModel):
     sig: str
 
 
-def _check_members(body: RosterBody) -> None:
-    seen: set[str] = set()
-    revoked = {keys.decode_public_key_hex(key) for key in body.revoked}
-    for device in body.devices:
-        key = keys.decode_public_key_hex(device.device_key)
-        if key != device.device_key:
-            raise RosterError("Device keys must be written in canonical form")
-        if key in seen:
-            raise RosterError("A device is listed twice")
-        if key in revoked:
-            raise RosterError("A revoked device is still listed")
-        if device.can_link and device.preset != "full":
-            # Linking can add a full-control device, so only full devices may.
-            raise RosterError("Only a full-control device may link others")
-        if not verify_chain(body.user_key, key, device.chain, revoked):
-            raise RosterError(f"Device {keys.fingerprint(key)} has no valid chain")
-        seen.add(key)
-
-
 def may_sign(authority: RosterBody, signer: str) -> bool:
     if signer == authority.user_key:
         return True
@@ -154,27 +120,14 @@ def verify_roster(signed: SignedRoster, current: RosterBody | None) -> RosterBod
     from the roster itself, which is sound because every member's chain
     must lead back to the user key.
     """
-    body = signed.body
     try:
-        signer = keys.decode_public_key_hex(signed.signer_pubkey_hex)
-        user_key = keys.decode_public_key_hex(body.user_key)
-    except keys.IdentityKeyError as exc:
+        suzent_identity.verify_roster(
+            signed.model_dump(mode="json"),
+            current.model_dump(mode="json") if current is not None else None,
+        )
+    except suzent_identity.RosterError as exc:
         raise RosterError(str(exc)) from None
-    if user_key != body.user_key:
-        raise RosterError("The user key must be written in canonical form")
-    if not keys.verify(signer, body.signing_message(), signed.sig):
-        raise RosterError("The roster signature is invalid")
-    if current is not None:
-        if body.user_key != current.user_key:
-            raise RosterError("The roster belongs to a different user")
-        if body.version <= current.version:
-            raise RosterError("The roster is not newer than the current one")
-        if not set(current.revoked) <= set(body.revoked):
-            raise RosterError("A revocation cannot be undone")
-    _check_members(body)
-    if not may_sign(current or body, signer):
-        raise RosterError("The signer may not change this roster")
-    return body
+    return signed.body
 
 
 def new_sync_key() -> str:
