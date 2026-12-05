@@ -7,7 +7,7 @@ from starlette.applications import Starlette
 from starlette.routing import Route
 from starlette.testclient import TestClient
 
-from suzent.core import chat_status, focal_agent
+from suzent.core import chat_status, focal_agent, notify_gate
 from suzent.core.focal_agent import FOCAL_CHAT_ID, get_or_create_focal_chat
 from suzent.database import ChatDatabase
 from suzent.tools.agents import agent_lifecycle_tools
@@ -28,6 +28,7 @@ def db(temp_db: ChatDatabase, monkeypatch: pytest.MonkeyPatch) -> ChatDatabase:
     for module in (
         chat_status,
         focal_agent,
+        notify_gate,
         agent_lifecycle_tools,
         dispatch,
         task_update_tool,

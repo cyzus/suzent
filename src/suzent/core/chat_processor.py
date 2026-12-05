@@ -685,6 +685,15 @@ class ChatProcessor:
         except Exception as e:
             logger.warning(f"Error waiting for previous post-processing: {e}")
 
+        # A message the user sent is the surest sign they are here.
+        if message_content.strip() and not (is_heartbeat or is_social):
+            try:
+                from suzent.core import presence
+
+                presence.record_activity()
+            except Exception as e:
+                logger.debug(f"[presence] not recorded for {chat_id}: {e}")
+
         status_turn: Optional[int] = None
         if not is_heartbeat:
             from suzent.core.chat_status import begin_turn

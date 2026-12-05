@@ -209,6 +209,43 @@ the unread badge stays put. The exceptions are `task_blocked_notification` and
 notification carries the notice text itself. The desktop renders a quiet reply as "Nothing needed from you"
 (`lib/quietReply.ts`, mirroring `is_quiet_reply()`).
 
+## Batching, presence and catch-up
+
+Session reports to Regent that land within 60 seconds of each other
+(`_REGENT_NOTICE_KINDS` in `core/agent_inbox.py`: replies, finishes, failures,
+waits and blocked tasks) are claimed together and delivered as one turn, with
+`REGENT_NOTICES_BATCH` asking for one message: whether anything needs the
+user, then Needs you / Done / Failed / Still working. The combined row takes
+the kind of any part that waits on the user, so a quiet answer still reaches
+them.
+
+`core/presence.py` keeps, in memory, when the user was last seen and which
+chat the desktop has on screen. The desktop's `usePresence` posts
+`POST /presence {chatId}` at most once a minute while its window is visible,
+focused and touched within the last minute, and at once when the chat on
+screen changes; a message the user sends (not a chat app's) counts too. Away
+means nothing for `AWAY_AFTER` (30 minutes). Before anyone is seen after a
+start, the user counts as present.
+
+Every desktop notification goes through `notify_gate.notify()`, which
+Regent's announcements, the Mailbox and the scheduler call:
+
+| Case | What happens |
+|---|---|
+| User away | Held with `held_until = HELD_UNTIL_RETURN` |
+| Regent's own message while Regent is on screen | Dropped: the user sees it |
+| Mailbox notification (including other agents' notify) | Held for `BATCH_WINDOW` (10 minutes); a Mailbox digest skips this |
+| Anything else | Delivered on the next drain |
+
+`release_due_notifications()` runs each minute with the Mailbox digest runner.
+A lone due notification goes out as it is; several become one
+`notification_digest` turn for Regent, which tells the user what matters and
+sums the rest up by kind. When the user comes back, `record_activity()` calls
+`send_catch_up()`: everything held becomes one `catch_up_notification` turn,
+and Regent's answer is the one notification. Without a Regent chat, both fall
+back to a single plain notification. Held rows covered by a digest or
+catch-up are closed silently (`release_held_notifications(silently=True)`).
+
 ## Heartbeat
 
 The first `get_or_create_focal_chat()` enables the heartbeat at 30 minutes

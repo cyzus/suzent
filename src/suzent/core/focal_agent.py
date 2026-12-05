@@ -986,12 +986,15 @@ def announce_focal_reply(message: dict[str, Any], text: str) -> None:
         if message.get("kind") not in _WAITS_ON_USER_KINDS:
             return
         text = str(message.get("content") or "")
+    from suzent.core.notify_gate import notify
+
     try:
-        get_database().create_background_notification(
+        notify(
             source="focal",
             title=FOCAL_TITLE,
             result=text.strip(),
             chat_id=FOCAL_CHAT_ID,
+            db=get_database(),
         )
     except Exception as exc:
         logger.warning("Failed to queue Focal Agent notification: {}", exc)

@@ -44,11 +44,38 @@ def _delivery_marker(message_id: str) -> str:
     return f"<!-- {_DELIVERY_MARKER_PREFIX}:{message_id} -->"
 
 
+# Reports from sessions to Regent that land within this window of each other
+# become one Regent turn and one message to the user, the way several chats
+# finishing together get one summary rather than a stream of pings.
+_REGENT_BATCH_WINDOW_SECONDS = 60.0
+_REGENT_NOTICE_KINDS = frozenset(
+    {
+        "session_reply_notification",
+        "session_finished_notification",
+        "session_failed_notification",
+        "session_waiting_notification",
+        "task_blocked_notification",
+    }
+)
+
+
+def _batch_kinds(message: dict[str, Any]) -> frozenset[str]:
+    """The kinds this message can share one wakeup with; empty when it goes alone."""
+    if message.get("transport", "local") != "local":
+        return frozenset()
+    kind = message.get("kind")
+    if kind in _TASK_RESULT_KINDS:
+        return _TASK_RESULT_KINDS
+    if kind in _REGENT_NOTICE_KINDS:
+        from suzent.core.focal_agent import FOCAL_CHAT_ID
+
+        if message.get("target_chat_id") == FOCAL_CHAT_ID:
+            return _REGENT_NOTICE_KINDS
+    return frozenset()
+
+
 def _is_batchable(message: dict[str, Any]) -> bool:
-    return (
-        message.get("kind") in _TASK_RESULT_KINDS
-        and message.get("transport", "local") == "local"
-    )
+    return bool(_batch_kinds(message))
 
 
 def _clip_middle(text: str, limit: int) -> str:
@@ -70,14 +97,19 @@ def _combine_task_results(messages: list[dict[str, Any]]) -> dict[str, Any]:
     itself; the others' markers lead the content, ahead of anything the
     reminder budget could cut, so a retry still recognises each as delivered.
     """
-    from suzent.prompts import BACKGROUND_RESULTS_BATCH
+    from suzent.prompts import BACKGROUND_RESULTS_BATCH, REGENT_NOTICES_BATCH
 
     first = messages[0]
     count = len(messages)
     markers = "\n".join(
         _delivery_marker(str(message["message_id"])) for message in messages[1:]
     )
-    intro = f"{markers}\n{BACKGROUND_RESULTS_BATCH.format(count=count)}\n\n"
+    batch_text = (
+        REGENT_NOTICES_BATCH
+        if first.get("kind") in _REGENT_NOTICE_KINDS
+        else BACKGROUND_RESULTS_BATCH
+    )
+    intro = f"{markers}\n{batch_text.format(count=count)}\n\n"
     headers = [f"--- Result {index} of {count} ---\n" for index in range(1, count + 1)]
     separator = "\n\n"
     from suzent.core.system_reminder import render_trigger_block
@@ -103,8 +135,19 @@ def _combine_task_results(messages: list[dict[str, Any]]) -> dict[str, Any]:
         for message in messages
         for source in (message.get("payload") or {}).get("citation_sources") or []
     ]
+    # A quiet answer to a batch still reaches the user when any part waits on them.
+    kind = next(
+        (
+            message["kind"]
+            for message in messages
+            if message.get("kind")
+            in ("task_blocked_notification", "session_waiting_notification")
+        ),
+        first.get("kind"),
+    )
     return {
         **first,
+        "kind": kind,
         "content": intro + sections,
         "payload": {**(first.get("payload") or {}), "citation_sources": sources},
     }
@@ -159,11 +202,13 @@ class AgentInboxDispatcher:
         max_concurrent_deliveries: int = _MAX_CONCURRENT_DELIVERIES,
         lease_seconds: int = _LEASE_SECONDS,
         result_batch_window_seconds: float = _RESULT_BATCH_WINDOW_SECONDS,
+        regent_batch_window_seconds: float = _REGENT_BATCH_WINDOW_SECONDS,
     ):
         self.poll_interval_seconds = poll_interval_seconds
         self.max_concurrent_deliveries = max_concurrent_deliveries
         self.lease_seconds = lease_seconds
         self.result_batch_window_seconds = result_batch_window_seconds
+        self.regent_batch_window_seconds = regent_batch_window_seconds
         self.worker_id = f"{os.getpid()}-{uuid.uuid4().hex[:12]}"
         self._running = False
         self._task: Optional[asyncio.Task[None]] = None
@@ -277,8 +322,8 @@ class AgentInboxDispatcher:
         ]
         try:
             batch = [message]
-            if _is_batchable(message):
-                siblings = await self._claim_result_siblings(message)
+            if kinds := _batch_kinds(message):
+                siblings = await self._claim_result_siblings(message, kinds)
                 lease_keepers.extend(
                     asyncio.create_task(self._keep_lease(str(sibling["message_id"])))
                     for sibling in siblings
@@ -290,15 +335,20 @@ class AgentInboxDispatcher:
                 lease_keeper.cancel()
 
     async def _claim_result_siblings(
-        self, message: dict[str, Any]
+        self, message: dict[str, Any], kinds: frozenset[str] = _TASK_RESULT_KINDS
     ) -> list[dict[str, Any]]:
-        """Lease the target's other task results so one turn takes them all."""
-        if self.result_batch_window_seconds > 0:
-            await asyncio.sleep(self.result_batch_window_seconds)
+        """Lease the target's other messages of *kinds* so one turn takes them all."""
+        window = (
+            self.regent_batch_window_seconds
+            if kinds is _REGENT_NOTICE_KINDS
+            else self.result_batch_window_seconds
+        )
+        if window > 0:
+            await asyncio.sleep(window)
         try:
             siblings = get_database().claim_agent_messages_for_target(
                 str(message["target_chat_id"]),
-                kinds=_TASK_RESULT_KINDS,
+                kinds=kinds,
                 worker_id=self.worker_id,
                 lease_seconds=self.lease_seconds,
                 limit=_MAX_RESULT_BATCH - 1,

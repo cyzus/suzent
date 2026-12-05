@@ -92,5 +92,6 @@ def test_cron_notifications_keep_their_job(monkeypatch) -> None:
             "result": "Done",
             "job_id": 7,
             "chat_id": None,
+            "held_until": None,
         }
     ]

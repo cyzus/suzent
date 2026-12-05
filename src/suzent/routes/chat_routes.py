@@ -1282,6 +1282,21 @@ async def get_chat(request: Request, *, include_runtime: bool = True) -> JSONRes
         return JSONResponse({"error": str(e)}, status_code=500)
 
 
+async def post_presence(request: Request) -> JSONResponse:
+    """The desktop says the user is here, and which chat is on screen, if any."""
+    from suzent.core import presence
+
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    chat_id = body.get("chatId") if isinstance(body, dict) else None
+    await asyncio.to_thread(
+        presence.record_activity, chat_id if isinstance(chat_id, str) else None
+    )
+    return JSONResponse({"ok": True})
+
+
 async def get_focal_agent(request: Request) -> JSONResponse:
     """Ensure the Focal Agent chat exists and return its presence telemetry."""
 

@@ -844,12 +844,15 @@ def _notification_text(item: MailboxItemModel) -> tuple[str, str]:
 
 def _notify(db: ChatDatabase, item: MailboxItemModel) -> MailboxItemModel:
     """Tell the user about an event without waking an agent."""
+    from suzent.core.notify_gate import notify
+
     title, result = _notification_text(item)
-    db.create_background_notification(
+    notify(
         source="mailbox",
         title=title,
         result=result,
         mailbox_item_id=item.id,
+        db=db,
     )
     return (
         db.update_mailbox_item(item.id, route_status="notified", target_label="You")
@@ -980,6 +983,12 @@ _INBOX_EVENT_TYPES = {
 _INBOX_MARKER_PREFIX = "<!-- suzent-agent-inbox:"
 
 
+# Internal bookkeeping, and notifications the Mailbox or Regent already hold.
+_NOT_RECORDED_KINDS = frozenset(
+    {"background_task_result", "notification_digest", "catch_up_notification"}
+)
+
+
 def record_agent_message(message: dict[str, Any]) -> Optional[MailboxItemModel]:
     """Record one agent inbox message in the Mailbox as it is sent.
 
@@ -989,7 +998,7 @@ def record_agent_message(message: dict[str, Any]) -> Optional[MailboxItemModel]:
     """
     payload = message.get("payload") or {}
     kind = str(message.get("kind") or "")
-    if payload.get("mailbox_item_id") is not None or kind == "background_task_result":
+    if payload.get("mailbox_item_id") is not None or kind in _NOT_RECORDED_KINDS:
         return None
 
     db = get_database()
@@ -1185,13 +1194,17 @@ def _send_digest(
         presentations = [mailbox_presentation(item) for item in items]
         thread_keys = {pres.threadKey for pres in presentations}
         focus_item_id = items[-1].id if len(thread_keys) == 1 else None
-        db.create_background_notification(
+        from suzent.core.notify_gate import notify
+
+        notify(
             source="mailbox",
             title=f"{rule.name} · {len(items)}",
             result=" · ".join(
                 pres.title or item.summary for item, pres in zip(items, presentations)
             ),
             mailbox_item_id=focus_item_id,
+            batch=False,
+            db=db,
         )
         for item in items:
             db.update_mailbox_item(
@@ -1271,3 +1284,11 @@ class MailboxDigestRunner:
                 flush_due_digests()
             except Exception:
                 logger.error("Mailbox digest flush failed:\n{}", traceback.format_exc())
+            try:
+                from suzent.core.notify_gate import release_due_notifications
+
+                release_due_notifications()
+            except Exception:
+                logger.error(
+                    "Releasing held notifications failed:\n{}", traceback.format_exc()
+                )

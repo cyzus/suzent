@@ -934,3 +934,41 @@ async def test_a_full_batch_keeps_every_result_through_the_reminder_budget(
     for index in range(1, _MAX_RESULT_BATCH + 1):
         assert f"suzent-agent-inbox:msg-{index:02d}" in reminder
         assert f"verdict-{index:02d}" in reminder
+
+
+def _regent_notice(message_id: str, kind: str, content: str) -> dict:
+    return {
+        **_result(message_id, content),
+        "kind": kind,
+        "target_chat_id": "focal-suzent",
+        "payload": {},
+    }
+
+
+@pytest.mark.asyncio
+async def test_session_reports_landing_together_give_regent_one_turn(monkeypatch):
+    from suzent.core.agent_inbox import _REGENT_NOTICE_KINDS
+
+    database = _BatchDatabase(
+        [_regent_notice("msg-2", "session_waiting_notification", "Pick a region")]
+    )
+    dispatcher = AgentInboxDispatcher(regent_batch_window_seconds=0)
+    delivered = []
+
+    async def deliver(message):
+        delivered.append(message)
+
+    monkeypatch.setattr("suzent.core.agent_inbox.get_database", lambda: database)
+    monkeypatch.setattr(dispatcher, "_deliver", deliver)
+
+    await dispatcher._deliver_claimed(
+        _regent_notice("msg-1", "session_finished_notification", "Site shipped")
+    )
+
+    assert database.claims == [("focal-suzent", _REGENT_NOTICE_KINDS)]
+    [combined] = delivered
+    assert "2 updates from your sessions" in combined["content"]
+    assert "Needs you / Done / Failed / Still working" in combined["content"]
+    # A quiet answer to the batch must still reach the user: part of it waits on them.
+    assert combined["kind"] == "session_waiting_notification"
+    assert database.acknowledged == ["msg-1", "msg-2"]

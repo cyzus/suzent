@@ -447,6 +447,9 @@ async def test_notify_only_tells_the_user(db, monkeypatch):
     assert item.route_status == "notified"
     assert item.inbox_message_id is None
     assert db.list_agent_messages() == []
+    # Notifications from outside wait out the batch window before they go.
+    assert db.drain_background_notifications() == []
+    _close_batch_window(db)
     [note] = db.drain_background_notifications()
     assert note.source == "mailbox"
     assert "v0.16.0" in note.result
@@ -612,6 +615,7 @@ async def test_notify_digest_sends_one_notification(db, monkeypatch):
 
     assert flush_due_digests(datetime.now() + timedelta(hours=2)) == 1
 
+    # A digest already sums its events up, so it skips the batch window.
     [note] = db.drain_background_notifications()
     assert "v1" in note.result and "v2" in note.result
     assert db.list_agent_messages() == []
@@ -800,6 +804,9 @@ async def test_github_pr_notification_uses_presentation_and_carries_item_id(
         webhook_envelope(json.dumps(body).encode(), {"x-github-event": "pull_request"})
     )
 
+    # Notifications from outside wait out the batch window before they go.
+    assert db.drain_background_notifications() == []
+    _close_batch_window(db)
     [note] = db.drain_background_notifications()
     assert note.source == "mailbox"
     assert note.mailbox_item_id == item.id
@@ -909,3 +916,8 @@ async def test_list_filters_notifications_beyond_recent_slice_and_reports_has_mo
 
     ext_slice = await _list(b"exclude_source_kind=agent_inbox&limit=3")
     assert [i["id"] for i in ext_slice["items"]] == [notified.id]
+
+
+def _close_batch_window(db) -> None:
+    held = db.list_held_notifications()
+    db.release_held_notifications([row.id for row in held], silently=False)
