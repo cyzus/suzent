@@ -535,7 +535,8 @@
     ".releases/changes/windows-updater-locked.json",
     ".releases/changes/windows-updater-process-identity.json",
     ".releases/changes/windows-utf8-file-reads.json",
-    ".releases/changes/workspace-video-preview.json"
+    ".releases/changes/workspace-video-preview.json",
+    ".releases/changes/yubikey-identity.json"
   ],
   "legacy_complete": true
 }
