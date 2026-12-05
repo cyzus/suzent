@@ -1,9 +1,13 @@
 """Local operator approval and credential verification for inbound ACP clients."""
 
+import html
+import secrets
+from urllib.parse import parse_qs
+
 from pydantic import BaseModel, Field, StrictBool, ValidationError
 from starlette.exceptions import HTTPException
 from starlette.requests import Request
-from starlette.responses import JSONResponse
+from starlette.responses import HTMLResponse, JSONResponse
 from starlette.routing import Route
 
 from suzent.acp.pairing import ACPPairingStore
@@ -124,7 +128,152 @@ async def verify(request: Request) -> JSONResponse:
     return reply({"authenticated": True, "grant_id": grant.grant_id})
 
 
+_PAGE_STYLE = """
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;
+background:#f4f4f0;color:#000;font:16px/1.5 ui-sans-serif,system-ui,-apple-system,sans-serif}
+main{width:min(440px,calc(100vw - 32px));background:#fff;border:3px solid #000;
+box-shadow:6px 6px 0 #000;padding:28px}
+h1{margin:0 0 4px;font-size:22px;font-weight:900;text-transform:uppercase;letter-spacing:.02em}
+.client{margin:0 0 20px;font-weight:700;word-break:break-word}
+.label{font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:.08em}
+.code{margin:6px 0 20px;padding:12px;border:2px solid #000;text-align:center;
+font:900 32px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.3em}
+p{margin:0 0 16px}
+.muted{color:#444;font-size:14px}
+.confirm{display:flex;gap:10px;align-items:center;font-weight:700}
+.confirm input{width:20px;height:20px;accent-color:#000}
+.actions{display:flex;gap:12px;margin-top:24px}
+button{flex:1;padding:12px;border:2px solid #000;font:800 15px/1 inherit;
+text-transform:uppercase;cursor:pointer;background:#fff;color:#000}
+button[value=approve]{background:#000;color:#fff}
+button:focus-visible{outline:3px solid #000;outline-offset:3px}
+"""
+
+
+def _page(
+    title: str,
+    body: str,
+    *,
+    nonce: str | None = None,
+    script: str = "",
+    status: int = 200,
+) -> HTMLResponse:
+    script_src = f"'nonce-{nonce}'" if nonce else "'none'"
+    return HTMLResponse(
+        "<!DOCTYPE html><html lang=en><head><meta charset=utf-8>"
+        '<meta name=viewport content="width=device-width,initial-scale=1">'
+        f"<title>{html.escape(title)}</title><style>{_PAGE_STYLE}</style></head>"
+        f"<body><main>{body}</main>"
+        + (f"<script nonce={nonce}>{script}</script>" if nonce and script else "")
+        + "</body></html>",
+        status_code=status,
+        headers={
+            "Cache-Control": "no-store",
+            "Content-Security-Policy": (
+                "default-src 'none'; style-src 'unsafe-inline'; "
+                f"script-src {script_src}; form-action 'self'; "
+                "frame-ancestors 'none'; base-uri 'none'"
+            ),
+            "X-Frame-Options": "DENY",
+            # Not "no-referrer": under it browsers send `Origin: null` on the
+            # form POST, which require_local_operator rightly rejects.
+            "Referrer-Policy": "same-origin",
+        },
+    )
+
+
+def _outcome(title: str, message: str, status: int = 200) -> HTMLResponse:
+    return _page(
+        title,
+        f"<h1>{html.escape(title)}</h1><p>{html.escape(message)}</p>",
+        status=status,
+    )
+
+
+_UNAVAILABLE = (
+    "Request unavailable",
+    (
+        "This pairing request was already answered, cancelled, or has expired. "
+        "Start sign-in again from your editor."
+    ),
+)
+
+_COUNTDOWN = """
+const node=document.getElementById("remaining"),end=Number(node.dataset.end)*1000;
+const tick=()=>{const s=Math.max(0,Math.round((end-Date.now())/1000));
+node.textContent=s?`${Math.floor(s/60)}:${String(s%60).padStart(2,"0")}`:"expired";
+if(!s){document.querySelectorAll("button").forEach(b=>b.disabled=true);return}
+setTimeout(tick,1000)};tick();
+"""
+
+
+async def approval_page(request: Request) -> HTMLResponse:
+    """Standalone page `suzent acp` opens so the operator can answer in a browser."""
+    try:
+        entry = store(request).approval(request.path_params["request_id"])
+    except ValueError:
+        return _outcome(*_UNAVAILABLE, status=404)
+    name = html.escape(entry["client_name"])
+    nonce = secrets.token_urlsafe(16)
+    body = (
+        "<h1>Connect an editor</h1>"
+        f"<p class=client>{name} wants to use Suzent.</p>"
+        "<div class=label>Pairing code</div>"
+        f"<div class=code>{html.escape(entry['code'])}</div>"
+        # Some editors (Enoxian among them) never show the agent's output, so
+        # the code is a cross-check, not something the operator must find.
+        f"<p>Approve only if you just started signing in from {name}. If your "
+        "editor or terminal shows a pairing code, it should match this one.</p>"
+        "<p class=muted>The editor gets access to conversations it creates with "
+        "this authorization and to their workspace tools. You can revoke it any "
+        "time in Settings → External Agents → Editor connections.</p>"
+        f'<p class=muted>Expires in <span id=remaining data-end="{float(entry["expires_at"])}">'
+        "5:00</span></p>"
+        f'<form method=post action="/acp/approve/{html.escape(entry["request_id"])}">'
+        f'<input type=hidden name=csrf value="{html.escape(entry["csrf"])}">'
+        "<label class=confirm><input type=checkbox name=confirm value=yes required> "
+        f"I just started this sign-in from {name}</label>"
+        "<div class=actions>"
+        "<button type=submit name=decision value=deny formnovalidate>Deny</button>"
+        "<button type=submit name=decision value=approve>Approve</button>"
+        "</div></form>"
+    )
+    return _page(
+        f"Approve {entry['client_name']}", body, nonce=nonce, script=_COUNTDOWN
+    )
+
+
+async def approval_submit(request: Request) -> HTMLResponse:
+    pairing = store(request)
+    fields = parse_qs((await request.body()).decode("utf-8", "replace"))
+    decision = (fields.get("decision") or [""])[0]
+    csrf = (fields.get("csrf") or [""])[0]
+    if decision not in {"approve", "deny"} or not csrf:
+        return _outcome("Invalid request", "Missing or malformed decision.", 400)
+    if decision == "approve" and fields.get("confirm") != ["yes"]:
+        return _outcome(
+            "Not approved",
+            "Confirm that you started this sign-in before approving.",
+            400,
+        )
+    try:
+        pairing.decide(
+            request.path_params["request_id"], decision == "approve", csrf=csrf
+        )
+    except ValueError:
+        return _outcome(*_UNAVAILABLE, status=400)
+    if decision == "approve":
+        return _outcome(
+            "Editor approved",
+            "Return to your editor; it will finish signing in automatically.",
+        )
+    return _outcome("Request denied", "The editor was not given access.")
+
+
 acp_pairing_routes = [
+    Route("/acp/approve/{request_id}", approval_page, methods=["GET"]),
+    Route("/acp/approve/{request_id}", approval_submit, methods=["POST"]),
     Route("/acp/auth/pair", begin, methods=["POST"]),
     Route("/acp/auth/requests/{request_id}/collect", collect, methods=["POST"]),
     Route("/acp/auth/requests/{request_id}/cancel", cancel, methods=["POST"]),

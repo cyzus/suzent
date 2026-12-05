@@ -600,8 +600,8 @@ class ACPAgentServer:
                         {
                             "id": TERMINAL_AUTH_ID,
                             "type": "terminal",
-                            "name": "Pair with Suzent",
-                            "description": "Approve this editor in the local Suzent settings",
+                            "name": "Pair in a terminal",
+                            "description": "Shows a pairing code in a terminal and opens a Suzent approval page in your browser.",
                             "args": ["--login", "--client-name", client_name],
                         }
                     ]
@@ -611,8 +611,8 @@ class ACPAgentServer:
                 + [
                     {
                         "id": AGENT_AUTH_ID,
-                        "name": "Approve in Suzent settings",
-                        "description": "Open Settings → ACP Agents → Editor connections; compare the code in the agent log and approve the pending request.",
+                        "name": "Approve in your browser",
+                        "description": "Opens a Suzent approval page in your browser. You can also approve it in Settings → External Agents → Editor connections.",
                     }
                 ]
             )
@@ -655,7 +655,7 @@ class ACPAgentServer:
         )
         if not grant_id:
             raise ACPServerError(
-                "Suzent authorization required. Run terminal login, approve in Settings → ACP Agents, then reconnect.",
+                "Suzent authorization required. Sign in from your editor and approve the request in your browser or in Settings → External Agents.",
                 AUTH_REQUIRED,
             )
         if (
