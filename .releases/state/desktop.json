@@ -5,6 +5,7 @@
     ".releases/changes/about-install-identity.json",
     ".releases/changes/acp-auth-streaming.json",
     ".releases/changes/acp-backend-unavailable-error.json",
+    ".releases/changes/acp-browser-approval.json",
     ".releases/changes/acp-composer-and-adopt-dedup.json",
     ".releases/changes/acp-context-under-sender.json",
     ".releases/changes/acp-cross-engine-fork-handoff.json",
