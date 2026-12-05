@@ -946,13 +946,13 @@ def _regent_notice(message_id: str, kind: str, content: str) -> dict:
 
 
 @pytest.mark.asyncio
-async def test_session_reports_landing_together_give_regent_one_turn(monkeypatch):
+async def test_session_reports_queued_together_give_regent_one_turn(monkeypatch):
     from suzent.core.agent_inbox import _REGENT_NOTICE_KINDS
 
     database = _BatchDatabase(
         [_regent_notice("msg-2", "session_waiting_notification", "Pick a region")]
     )
-    dispatcher = AgentInboxDispatcher(regent_batch_window_seconds=0)
+    dispatcher = AgentInboxDispatcher()
     delivered = []
 
     async def deliver(message):
@@ -961,8 +961,12 @@ async def test_session_reports_landing_together_give_regent_one_turn(monkeypatch
     monkeypatch.setattr("suzent.core.agent_inbox.get_database", lambda: database)
     monkeypatch.setattr(dispatcher, "_deliver", deliver)
 
-    await dispatcher._deliver_claimed(
-        _regent_notice("msg-1", "session_finished_notification", "Site shipped")
+    # Nothing waits for reports that might still come: only the queued one joins.
+    await asyncio.wait_for(
+        dispatcher._deliver_claimed(
+            _regent_notice("msg-1", "session_finished_notification", "Site shipped")
+        ),
+        timeout=5,
     )
 
     assert database.claims == [("focal-suzent", _REGENT_NOTICE_KINDS)]
