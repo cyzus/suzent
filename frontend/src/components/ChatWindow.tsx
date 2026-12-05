@@ -2736,6 +2736,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     const chatIdAtMount = currentChatId;
     let cancelled = false;
     let optimisticStreaming = false;
+    let attachingRunStartedElsewhere = false;
 
     // Restore stream seed saved before a page refresh so we can either:
     // (a) seed an in-progress reconnect with prior visual state, or
@@ -2888,6 +2889,12 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
           return;
         }
         if (wasOptimistic && !streamed) setIsStreaming(false, chatIdAtMount);
+        if (attachingRunStartedElsewhere && !cancelled) {
+          // That run already ended: the reload below shows how it settled.
+          attachingRunStartedElsewhere = false;
+          clearParts();
+          setIsStreaming(false, chatIdAtMount);
+        }
         if (!cancelled) {
           resumeBasePartsRef.current.delete(chatIdAtMount);
           await loadChat(chatIdAtMount, { force: true }).catch(() => {});
@@ -2895,6 +2902,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
         return;
       }
       resumeBasePartsRef.current.delete(chatIdAtMount);
+      attachingRunStartedElsewhere = false;
 
       // If the stream paused for tool approval, keep the approval UI visible.
       // The event bus will fire stream_started again when the resume stream begins.
@@ -2988,8 +2996,37 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
       loadChat(chatIdAtMount, { force: true }).catch(() => {});
     };
 
+    // A run paused on approvals leaves streamingChatIdRef pinned here, which
+    // parks every start as pending. Approving here clears the pin itself, but
+    // a decision (or a new message) from another device -- the phone -- starts
+    // a run this window never asked for, and its card stayed pending forever.
+    const handleStreamStart = () => {
+      if (
+        !cancelled &&
+        streamingChatIdRef.current === chatIdAtMount &&
+        !isLiveStreamRef.current &&
+        !connectingRef.current &&
+        !pendingStartRef.current
+      ) {
+        if (
+          getStreamingParts().some(
+            (p) =>
+              p.type === 'tool' && p.state === 'approval-requested' && !p.output && !!p.approvalId
+          )
+        ) {
+          // Not kept as a seed: a new message from there supersedes these
+          // calls without settling them, so the stale card would outlive the
+          // run. The paused turn is already saved, and attaching reloads it.
+          clearParts();
+          streamingChatIdRef.current = null;
+          attachingRunStartedElsewhere = true;
+        }
+      }
+      void tryConnect();
+    };
+
     const unsubEvents = subscribeToStreamEvents(chatIdAtMount, {
-      onStart: tryConnect,
+      onStart: handleStreamStart,
       onEnd: handleStreamEnd,
     });
 
