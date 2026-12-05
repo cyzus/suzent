@@ -1,5 +1,5 @@
 {
-  "version": "0.30.1",
+  "version": "0.31.0",
   "consumed": [
     ".releases/changes/3d-loading-redesign.json",
     ".releases/changes/about-install-identity.json",
@@ -315,6 +315,7 @@
     ".releases/changes/notification-audio-resume.json",
     ".releases/changes/notifications-skip-stop-steer.json",
     ".releases/changes/npm-release-mirror.json",
+    ".releases/changes/omit-default-temperature.json",
     ".releases/changes/onboarding-model-roles.json",
     ".releases/changes/online-skills-mcp-registry.json",
     ".releases/changes/per-chat-drafts-steer-images.json",
@@ -363,20 +364,25 @@
     ".releases/changes/refine-chat-bubbles.json",
     ".releases/changes/refine-image-preview-controls.json",
     ".releases/changes/regent-board-instant-resolve.json",
+    ".releases/changes/regent-board-reminders.json",
     ".releases/changes/regent-board.json",
     ".releases/changes/regent-breadcrumb.json",
+    ".releases/changes/regent-brief-review-scope.json",
     ".releases/changes/regent-chat-side-panel.json",
     ".releases/changes/regent-conversation-polish.json",
     ".releases/changes/regent-conversation.json",
     ".releases/changes/regent-dispatch-chat-links.json",
+    ".releases/changes/regent-hears-more.json",
     ".releases/changes/regent-identity.json",
     ".releases/changes/regent-keep-on-memory-skills.json",
     ".releases/changes/regent-mailbox-tool.json",
     ".releases/changes/regent-mobile-work-queue.json",
     ".releases/changes/regent-name.json",
     ".releases/changes/regent-no-repeated-session-answers.json",
+    ".releases/changes/regent-presence-batching.json",
     ".releases/changes/regent-queue-back-link.json",
     ".releases/changes/regent-quiet-wakes.json",
+    ".releases/changes/regent-reports-at-once.json",
     ".releases/changes/regent-return-order.json",
     ".releases/changes/regent-side-panel-everywhere.json",
     ".releases/changes/regent-side-panel-layout.json",
@@ -501,6 +507,7 @@
     ".releases/changes/usage-panel-enrichment.json",
     ".releases/changes/usage-proxy-egress-tunnel.json",
     ".releases/changes/usage-unified-activity-chart.json",
+    ".releases/changes/use-suzent-identity-package.json",
     ".releases/changes/user-config-in-data-dir.json",
     ".releases/changes/vault-browser-declutter.json",
     ".releases/changes/vault-git-remote.json",
@@ -531,7 +538,8 @@
     ".releases/changes/windows-updater-locked.json",
     ".releases/changes/windows-updater-process-identity.json",
     ".releases/changes/windows-utf8-file-reads.json",
-    ".releases/changes/workspace-video-preview.json"
+    ".releases/changes/workspace-video-preview.json",
+    ".releases/changes/yubikey-identity.json"
   ],
   "legacy_complete": true
 }
