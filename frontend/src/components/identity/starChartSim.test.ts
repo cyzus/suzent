@@ -6,8 +6,13 @@ import {
   BASE_TILT_DEG,
   CHART_CX,
   CHART_CY,
+  CHART_H,
+  CHART_W,
+  COMET_SAFE_BOUNDS,
   MAX_MOONS,
   ORBITS,
+  buildCompanionNodeMarkup,
+  buildSpeciesConnectionMarkup,
   buildStarChartFrame,
   createStarChartSim,
   ellipseArcPath,
@@ -166,7 +171,7 @@ describe('starChartSim', () => {
 });
 
 describe('celestialLivingMarkup', () => {
-  it('renders all 8 frameless celestial kinds with scoped IDs and zero NaN/undefined', async () => {
+  it('renders all 8 frameless celestial kinds with scoped IDs, companions, connections, and zero NaN/undefined', async () => {
     const digest = await celestialDigest('08011220' + 'cd'.repeat(32));
     for (let kind = 0; kind < CELESTIAL_KIND_NAMES.length; kind++) {
       const result = celestialLivingMarkup(digest, 'testscope', kind);
@@ -176,7 +181,82 @@ describe('celestialLivingMarkup', () => {
       expect(result.innerMarkup).toContain('data-celestial-scope="testscope"');
       expect(result.innerMarkup).not.toContain('testscope-frame1');
       expect(result.innerMarkup).toContain('currentColor');
-      expect(result.innerMarkup).toContain('suzent-cel-');
+
+      const companion = buildCompanionNodeMarkup(result.kindName, {
+        thisDevice: true,
+        isFull: true,
+        dense: false,
+        index: 0,
+        runningTime: 1.2,
+        reducedMotion: false,
+        tailAngleRad: result.meta.cometTailRad,
+        tiltDeg: -12,
+      });
+      expect(companion).not.toContain('NaN');
+      expect(companion).toContain('#FFE666');
+
+      const conn = buildSpeciesConnectionMarkup(result.kindName, 360, 120, 1.2, false, {
+        binaryStar1: [242, 150],
+        binaryStar2: [284, 150],
+        tailAngleRad: result.meta.cometTailRad,
+        anchorStar: [270, 140],
+      });
+      expect(conn).not.toContain('NaN');
+      expect(conn.length).toBeGreaterThan(20);
+    }
+  });
+
+  it('keeps all 9 comet escort meteors (head and tail tip) strictly inside the 520x300 chart bounds across every comet tail angle', () => {
+    for (let deg = 200; deg <= 250; deg += 5) {
+      const tailRad = (deg * Math.PI) / 180;
+      const sim = createStarChartSim(MAX_MOONS, { settled: true });
+      const meta = {
+        planetTiltDeg: 0,
+        cometTailRad: tailRad,
+        galaxyDiskTiltDeg: 0,
+        binaryTiltDeg: 0,
+        binaryRad: 0,
+        constellationLocalStars: [] as [number, number][],
+      };
+      for (let step = 0; step < 20; step++) {
+        stepStarChartSim(
+          sim,
+          {
+            pointerTargetX: step % 2 === 0 ? 1 : -1,
+            pointerTargetY: step % 2 === 0 ? -1 : 1,
+            hoveredMoonIndex: null,
+            sealEngaged: step % 3 === 0,
+            species: 'comet',
+            meta,
+          },
+          0.05
+        );
+        const frame = buildStarChartFrame(
+          sim,
+          {
+            pointerTargetX: 1,
+            pointerTargetY: -1,
+            hoveredMoonIndex: null,
+            sealEngaged: true,
+            species: 'comet',
+            meta,
+          },
+          false
+        );
+        for (const m of frame.moons) {
+          expect(m.x).toBeGreaterThanOrEqual(COMET_SAFE_BOUNDS.minX);
+          expect(m.x).toBeLessThanOrEqual(COMET_SAFE_BOUNDS.maxX);
+          expect(m.y).toBeGreaterThanOrEqual(COMET_SAFE_BOUNDS.minY);
+          expect(m.y).toBeLessThanOrEqual(COMET_SAFE_BOUNDS.maxY);
+          // Even the longest escort tail (36px) stays strictly inside [0, 520] x [0, 300]
+          const tailTipX = m.x + Math.cos(tailRad) * 36;
+          const tailTipY = m.y + Math.sin(tailRad) * 36;
+          expect(tailTipX).toBeGreaterThan(10);
+          expect(tailTipX).toBeLessThan(CHART_W - 10);
+          expect(tailTipY).toBeGreaterThan(10);
+          expect(tailTipY).toBeLessThan(CHART_H - 10);
+        }
+      }
     }
   });
 });
