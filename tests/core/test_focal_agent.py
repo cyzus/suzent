@@ -1483,7 +1483,7 @@ def test_a_quiet_reply_to_a_waiting_session_still_reaches_the_user(
 
 
 def test_global_context_shows_what_the_user_said_in_each_chat(db) -> None:
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timezone
 
     project_id = db.create_project("Website", "website")
     chat_id = db.create_chat("Landing", {}, project_id=project_id)
@@ -1634,3 +1634,37 @@ async def test_other_chats_get_no_board_reminder(db, board_pins) -> None:
     deps = SimpleNamespace(chat_id="some-chat", user_id="", stateless=False)
 
     assert await focal_agent.focal_board_reminder_hook("some-chat", deps) is None
+
+
+@pytest.mark.asyncio
+async def test_a_rolled_back_heartbeat_takes_its_board_update_back(
+    db, board_pins
+) -> None:
+    deps = _regent_deps()
+    project_id = db.create_project("Website", "website")
+    focal_agent.pinned_focal_board(deps, fresh=True)
+    db.create_chat("Landing", {}, project_id=project_id)
+    hook = focal_agent.focal_board_reminder_hook
+
+    update = await hook(FOCAL_CHAT_ID, deps)
+    hook.on_delivered(FOCAL_CHAT_ID, deps)
+    board_pins.rewind(FOCAL_CHAT_ID)
+
+    assert await hook(FOCAL_CHAT_ID, deps) == update
+
+
+@pytest.mark.asyncio
+async def test_rewind_only_takes_back_the_last_turns_update(db, board_pins) -> None:
+    deps = _regent_deps()
+    project_id = db.create_project("Website", "website")
+    focal_agent.pinned_focal_board(deps, fresh=True)
+    db.create_chat("Landing", {}, project_id=project_id)
+    hook = focal_agent.focal_board_reminder_hook
+
+    await hook(FOCAL_CHAT_ID, deps)
+    hook.on_delivered(FOCAL_CHAT_ID, deps)
+    # The next turn brought nothing new, and that turn is the one rolled back.
+    assert await hook(FOCAL_CHAT_ID, deps) is None
+    board_pins.rewind(FOCAL_CHAT_ID)
+
+    assert await hook(FOCAL_CHAT_ID, deps) is None

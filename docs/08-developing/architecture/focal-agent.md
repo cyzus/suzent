@@ -79,7 +79,9 @@ update` diff on the next message, after the cached history. Like a core-memory
 update, it counts as seen only once it survives the reminder budget. The pin
 follows the live board only when nothing cached is lost: a conversation with
 no reply yet, a restart, compaction (`forget_focal_board()`), or a diff over
-`_MAX_BOARD_DIFF_CHARS` (4,000). Times on the board are absolute, so a line
+`_MAX_BOARD_DIFF_CHARS` (4,000). A quiet heartbeat that is rolled back out of
+history takes its update back too (`rewind_pins_after_rollback()`, which also
+covers core memory), so the next turn offers it again. Times on the board are absolute, so a line
 changes only when something happened.
 
 The board lists every non-archived project

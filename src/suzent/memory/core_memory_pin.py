@@ -58,6 +58,9 @@ class _Pin:
     seen: str
     #: A version offered in a reminder that has not been confirmed delivered.
     pending: str | None = None
+    #: What was seen before this turn's reminder was delivered, so a turn that
+    #: is rolled back out of history can take its reminder back too.
+    before_turn: str | None = None
 
 
 def render_diff(old: str, new: str) -> str:
@@ -114,6 +117,8 @@ class CoreMemoryPins:
         """
         with self._lock:
             pin = self._pins.get(key)
+            if pin is not None:
+                pin.before_turn = None
             if pin is None or pin.seen == live:
                 return None
             diff = render_diff(pin.seen, live)
@@ -134,8 +139,22 @@ class CoreMemoryPins:
         with self._lock:
             pin = self._pins.get(key)
             if pin is not None and pin.pending is not None:
+                pin.before_turn = pin.seen
                 pin.seen = pin.pending
                 pin.pending = None
+
+    def rewind(self, chat_id: str) -> None:
+        """The chat's last turn was removed from history, reminder included.
+
+        A quiet heartbeat is rolled back whole; without this its update would
+        count as seen while no message carries it, and an unchanged live
+        version would never be offered again.
+        """
+        with self._lock:
+            for key, pin in self._pins.items():
+                if key[0] == chat_id and pin.before_turn is not None:
+                    pin.seen = pin.before_turn
+                    pin.before_turn = None
 
     def forget(self, chat_id: str) -> None:
         """Drop the chat's pin, for when its history was rewritten anyway."""
@@ -185,3 +204,11 @@ def _acknowledge_delivery(chat_id: str, deps: Any) -> None:
 
 
 core_memory_reminder_hook.on_delivered = _acknowledge_delivery  # type: ignore[attr-defined]
+
+
+def rewind_pins_after_rollback(chat_id: str) -> None:
+    """Offer again the updates a rolled-back turn carried, for every pinned prompt."""
+    from suzent.core.focal_agent import focal_board_pins
+
+    core_memory_pins.rewind(chat_id)
+    focal_board_pins.rewind(chat_id)
