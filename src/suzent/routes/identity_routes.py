@@ -526,3 +526,108 @@ async def identity_join_cancel(request: Request) -> JSONResponse:
     if run:
         run.cancel()
     return JSONResponse(_link_state(run) or {"status": None})
+
+
+def _security_key_error(exc: Exception) -> JSONResponse:
+    from suzent.identity.security_key import SecurityKeyError
+
+    if isinstance(exc, SecurityKeyError):
+        return JSONResponse(
+            {"error": str(exc), "code": exc.code, "attempts": exc.attempts},
+            status_code=400,
+        )
+    if isinstance(exc, (RosterError, ValueError)):
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    logger.error("Security key operation failed: {}", traceback.format_exc())
+    return JSONResponse(
+        {"error": "The security key could not be used", "code": "card_error"},
+        status_code=500,
+    )
+
+
+async def _security_key_run(request: Request, action) -> JSONResponse:
+    if denied := _local_only(request):
+        return denied
+    try:
+        return JSONResponse(await asyncio.to_thread(action))
+    except Exception as exc:
+        return _security_key_error(exc)
+
+
+def _serial(data: dict) -> int | None:
+    serial = data.get("serial")
+    return int(serial) if serial is not None else None
+
+
+async def identity_security_keys(request: Request) -> JSONResponse:
+    """The plugged-in YubiKeys and whether each holds this identity."""
+
+    def action() -> dict:
+        from suzent.identity import security_key
+
+        if not security_key.available():
+            return {"available": False, "keys": []}
+        signed = get_identity_store().roster()
+        user_key = signed.body.user_key if signed else None
+        found = []
+        for card in security_key.list_cards():
+            status = card.status()
+            found.append(
+                {
+                    "serial": status.serial,
+                    "version": status.version,
+                    "supported": status.supported,
+                    "holds": status.holds(user_key),
+                    "fingerprint": keys.fingerprint(status.user_key)
+                    if status.user_key
+                    else None,
+                }
+            )
+        return {"available": True, "keys": found}
+
+    return await _security_key_run(request, action)
+
+
+async def identity_security_key_write(request: Request) -> JSONResponse:
+    data = await request.json()
+
+    def action() -> dict:
+        from suzent.identity import security_key
+        from suzent.identity.user import UserKey
+
+        card = security_key.pick(security_key.list_cards(), _serial(data))
+        signed = get_identity_store().roster()
+        security_key.write_user_key(
+            card,
+            UserKey.from_phrase(str(data.get("phrase") or "")),
+            str(data.get("admin_pin") or ""),
+            signed.body.user_key if signed else None,
+            overwrite=bool(data.get("overwrite")),
+        )
+        return {"serial": card.serial, "holds": "this"}
+
+    return await _security_key_run(request, action)
+
+
+async def identity_security_key_restore(request: Request) -> JSONResponse:
+    data = await request.json()
+
+    def action() -> dict:
+        from suzent.identity import security_key
+
+        store = get_identity_store()
+        if store.roster() is not None:
+            raise RosterError("This device already belongs to an identity")
+        card = security_key.pick(security_key.list_cards(), _serial(data))
+        user_key, link = security_key.attest(
+            card, store.device.public_hex, str(data.get("pin") or "")
+        )
+        store.restore_from_link(
+            user_key,
+            link,
+            str(data.get("name", "")).strip(),
+            str(data.get("device_name") or "").strip() or None,
+        )
+        return _state()
+
+    return await _security_key_run(request, action)

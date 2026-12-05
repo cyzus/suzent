@@ -157,6 +157,8 @@ One user-owned identity for all of a user's devices, shared with enoxian. See
 user key and recovery phrase, attestation chains, and the signed roster.
 
 - [ ] Offer creating the identity as an optional step of the setup wizard.
+- [ ] A YubiKey that holds the user key also opens the recovery box: import
+      the X25519 form of the same key into the OpenPGP decryption slot.
 - [ ] Joining with a four-word code and a six-digit confirmation, through a
       pairing mailbox on the user's relay.
 - [ ] Peer requests authenticated by a signed challenge instead of bearer tokens;

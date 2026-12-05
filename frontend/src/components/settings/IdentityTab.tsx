@@ -6,6 +6,7 @@ import {
   createIdentity,
   dismissIdentityRemoved,
   fetchIdentity,
+  fetchSecurityKeys,
   fetchSharedApiKeys,
   leaveIdentity,
   renameIdentity,
@@ -16,6 +17,8 @@ import { useMemory } from '../../hooks/useMemory';
 import { BrutalButton } from '../BrutalButton';
 import { IdentityStarChart } from '../identity/IdentityStarChart';
 import { JoinIdentityFlow } from '../identity/JoinIdentityFlow';
+import { SecurityKeyCard } from '../identity/SecurityKeyCard';
+import { SecurityKeyRestore } from '../identity/SecurityKeyRestore';
 import { CoreMemoryBlock } from '../memory/CoreMemoryBlock';
 import { notifyIdentityChanged } from '../identity/identityEvents';
 import { SettingsHeader } from './SettingsHeader';
@@ -186,8 +189,17 @@ function CreateIdentity({
   const [restoring, setRestoring] = useState(false);
   const [joining, setJoining] = useState(false);
   const [words, setWords] = useState('');
+  const [withKey, setWithKey] = useState(false);
+  const [keysAvailable, setKeysAvailable] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isDesktop()) return;
+    fetchSecurityKeys()
+      .then((result) => setKeysAvailable(result.available))
+      .catch(() => setKeysAvailable(false));
+  }, []);
 
   const submit = async (): Promise<void> => {
     setBusy(true);
@@ -224,7 +236,7 @@ function CreateIdentity({
           className="space-y-3"
           onSubmit={(event) => {
             event.preventDefault();
-            if (name.trim()) void submit();
+            if (name.trim() && !withKey) void submit();
           }}
         >
           <div className="grid gap-3 sm:grid-cols-2">
@@ -267,7 +279,15 @@ function CreateIdentity({
               </span>
             </label>
           )}
-          <div className="flex flex-wrap items-center gap-2">
+          {withKey && (
+            <SecurityKeyRestore
+              name={name}
+              deviceName={deviceName}
+              onRestored={(state) => onCreated(state, null)}
+              onCancel={() => setWithKey(false)}
+            />
+          )}
+          <div className={`flex flex-wrap items-center gap-2 ${withKey ? 'hidden' : ''}`}>
             <BrutalButton
               type="submit"
               variant="primary"
@@ -292,6 +312,19 @@ function CreateIdentity({
             >
               {restoring ? t('identity.restoreCancel') : t('identity.restoreToggle')}
             </BrutalButton>
+            {keysAvailable && !restoring && (
+              <BrutalButton
+                type="button"
+                size="sm"
+                surface="flat"
+                onClick={() => {
+                  setWithKey(true);
+                  setError(null);
+                }}
+              >
+                {t('identity.securityKeyRestoreToggle')}
+              </BrutalButton>
+            )}
             {!restoring && (
               <BrutalButton
                 type="button"
@@ -306,7 +339,7 @@ function CreateIdentity({
               </BrutalButton>
             )}
           </div>
-          {error && <p className="text-xs font-bold text-brutal-red">{error}</p>}
+          {error && !withKey && <p className="text-xs font-bold text-brutal-red">{error}</p>}
         </form>
       ) : (
         <p className="text-sm text-neutral-600 dark:text-neutral-300">
@@ -459,6 +492,8 @@ export function IdentityTab({ onOpenDevices }: { onOpenDevices?: () => void }): 
       </div>
 
       <KnownAboutYou />
+
+      {isDesktop() && <SecurityKeyCard />}
 
       {isDesktop() && (
         <SettingsCard>

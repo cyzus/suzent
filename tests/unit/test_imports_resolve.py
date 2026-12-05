@@ -35,6 +35,10 @@ _IGNORED = {
     "pwd",
     "grp",
     "resource",
+    # The security-key extra is Windows and macOS only (no pyscard wheel for
+    # Linux, where CI runs).
+    "ykman",
+    "yubikit",
     # Known gap, predates this test: the voice pipeline's VAD has never been a
     # declared dependency, so the pipeline logs "webrtcvad not installed" and
     # stays off. Remove this entry when it is declared (or the import goes).

@@ -112,6 +112,97 @@ def restore(
     typer.echo(f"This device now belongs to {name} ({user.fingerprint})")
 
 
+key_app = typer.Typer(help="Keep your identity on a YubiKey")
+identity_app.add_typer(key_app, name="key")
+
+
+def _card(serial: int | None):
+    from suzent.identity import security_key
+
+    return security_key.pick(security_key.list_cards(), serial)
+
+
+@key_app.command("check")
+def key_check() -> None:
+    """Show the plugged-in YubiKeys and whether they hold your identity."""
+    from suzent.identity import keys, security_key
+    from suzent.identity.store import get_identity_store
+
+    signed = get_identity_store().roster()
+    user_key = signed.body.user_key if signed else None
+    try:
+        cards = security_key.list_cards()
+    except security_key.SecurityKeyError as exc:
+        _fail(str(exc))
+    if not cards:
+        _fail("No YubiKey found")
+    for card in cards:
+        status = card.status()
+        holds = {
+            "this": "holds this identity",
+            "other": "holds another key",
+            "empty": "signing slot empty",
+        }[status.holds(user_key)]
+        label = keys.fingerprint(status.user_key) if status.user_key else "-"
+        support = "" if status.supported else " (cannot hold Ed25519 keys)"
+        typer.echo(f"  {status.serial}  v{status.version}  {holds}  {label}{support}")
+
+
+@key_app.command("write")
+def key_write(
+    serial: int = typer.Option(None, "--serial", help="Which YubiKey, if several"),
+    overwrite: bool = typer.Option(
+        False, "--overwrite", help="Replace a key already in the signing slot"
+    ),
+) -> None:
+    """Put your identity on a YubiKey, from your recovery phrase."""
+    from suzent.identity import security_key
+    from suzent.identity.store import get_identity_store
+    from suzent.identity.user import UserKey
+
+    signed = get_identity_store().roster()
+    words = typer.prompt("Recovery phrase", hide_input=True)
+    admin_pin = typer.prompt("YubiKey admin PIN", hide_input=True)
+    try:
+        card = _card(serial)
+        security_key.write_user_key(
+            card,
+            UserKey.from_phrase(words),
+            admin_pin,
+            signed.body.user_key if signed else None,
+            overwrite=overwrite,
+        )
+    except (security_key.SecurityKeyError, ValueError) as exc:
+        _fail(str(exc))
+    typer.echo(f"YubiKey {card.serial} now holds your identity. Signing needs a touch.")
+
+
+@key_app.command("restore")
+def key_restore(
+    name: str = typer.Option(..., "--name", help="Your display name"),
+    device_name: str = typer.Option(None, "--device-name", help="Name for this device"),
+    serial: int = typer.Option(None, "--serial", help="Which YubiKey, if several"),
+) -> None:
+    """Restore your identity on this device with a YubiKey that holds it."""
+    from suzent.identity import security_key
+    from suzent.identity.roster import RosterError
+    from suzent.identity.store import get_identity_store
+
+    store = get_identity_store()
+    if store.roster() is not None:
+        _fail("This device already belongs to an identity")
+    pin = typer.prompt("YubiKey PIN", hide_input=True)
+    typer.echo("Touch your YubiKey when it blinks…")
+    try:
+        user_key, link = security_key.attest(
+            _card(serial), store.device.public_hex, pin
+        )
+        store.restore_from_link(user_key, link, name, device_name)
+    except (security_key.SecurityKeyError, RosterError, ValueError) as exc:
+        _fail(str(exc))
+    typer.echo(f"This device now belongs to {name}")
+
+
 @identity_app.command("rename")
 def rename(name: str = typer.Argument(..., help="Your new display name")) -> None:
     """Change the display name your devices show for you."""
