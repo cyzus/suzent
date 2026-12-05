@@ -88,7 +88,6 @@ class AutoPermissionClassifier:
                         prompt=prompt,
                         response_model=AutoClassificationResult,
                         system=SYSTEM_PROMPT,
-                        temperature=0.0,
                     )
             except Exception as exc:
                 last_error = exc

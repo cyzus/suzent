@@ -1257,7 +1257,6 @@ class ContextCompressor:
             raw = await self.llm_client.complete(
                 prompt=full_prompt,
                 system="You are an expert technical summarizer.",
-                temperature=0.3,
                 max_tokens=SUMMARY_MAX_TOKENS,
                 reasoning_effort="low",
             )
@@ -1318,7 +1317,6 @@ class ContextCompressor:
         merged = await self.llm_client.complete(
             prompt=merge_prompt,
             system="You are an expert technical summarizer.",
-            temperature=0.3,
             max_tokens=SUMMARY_MAX_TOKENS,
             reasoning_effort="low",
         )

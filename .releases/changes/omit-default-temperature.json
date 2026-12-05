@@ -1,0 +1,1 @@
+{"products": {"desktop": "patch"}, "summary": "Background model calls (titles, suggestions, context compaction, permission checks, memory extraction, and decision routers) no longer send hardcoded low temperatures, letting models like Gemini 3 use their default sampling behavior."}
