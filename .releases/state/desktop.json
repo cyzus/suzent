@@ -182,6 +182,7 @@
     ".releases/changes/hide-empty-sidebar-sections.json",
     ".releases/changes/history-header-and-file-preview-reset.json",
     ".releases/changes/hover-tooltip-length.json",
+    ".releases/changes/hybrid-key-exchange.json",
     ".releases/changes/identity-add-device-relay.json",
     ".releases/changes/identity-add-device.json",
     ".releases/changes/identity-default-device-name.json",
