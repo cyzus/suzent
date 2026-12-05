@@ -378,6 +378,7 @@
     ".releases/changes/regent-mobile-work-queue.json",
     ".releases/changes/regent-name.json",
     ".releases/changes/regent-no-repeated-session-answers.json",
+    ".releases/changes/regent-presence-batching.json",
     ".releases/changes/regent-queue-back-link.json",
     ".releases/changes/regent-quiet-wakes.json",
     ".releases/changes/regent-return-order.json",
