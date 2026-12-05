@@ -45,8 +45,8 @@ def initialize_result(params: dict[str, Any]) -> dict[str, Any]:
             {
                 "id": TERMINAL_AUTH_ID,
                 "type": "terminal",
-                "name": "Pair with Suzent",
-                "description": "Approve this editor in the local Suzent settings",
+                "name": "Pair in a terminal",
+                "description": "Shows a pairing code in a terminal and opens a Suzent approval page in your browser.",
                 "args": ["--login", "--client-name", _client_name(params)],
             }
         )

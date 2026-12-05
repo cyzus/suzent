@@ -145,7 +145,7 @@ app too.
    command `suzent` and the argument `acp`. If [uv](https://docs.astral.sh/uv/)
    is installed, the command `uvx` with the argument `suzent-acp` also works,
    and finds Suzent even when your editor doesn't see your terminal's `PATH`.
-3. Choose **Pair with Suzent** or **Approve in your browser** when your editor
+3. Choose **Approve in your browser** or **Pair in a terminal** when your editor
    asks you to sign in. Suzent opens an approval page in your browser. Tick the
    box confirming you just started this sign-in and select **Approve**. If
    your editor or login terminal shows a pairing code, check that it matches

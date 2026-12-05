@@ -600,8 +600,8 @@ class ACPAgentServer:
                         {
                             "id": TERMINAL_AUTH_ID,
                             "type": "terminal",
-                            "name": "Pair with Suzent",
-                            "description": "Approve this editor in the local Suzent settings",
+                            "name": "Pair in a terminal",
+                            "description": "Shows a pairing code in a terminal and opens a Suzent approval page in your browser.",
                             "args": ["--login", "--client-name", client_name],
                         }
                     ]
