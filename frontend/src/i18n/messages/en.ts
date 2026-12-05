@@ -523,6 +523,62 @@ export const en = {
     removedNotice:
       'Another of your devices removed this computer from your identity. You can create an identity again, or join from another device.',
     removedDismiss: 'Got it',
+    securityKeyTitle: 'Security key',
+    securityKeyDescription:
+      'Keep your identity on a YubiKey 5. A new computer can then restore it with the YubiKey, its PIN and a touch, without the recovery phrase. Your phrase still works too.',
+    securityKeyUnavailable:
+      'Turn on the Security key plugin in Settings → Plugins to use a YubiKey (Windows and macOS).',
+    securityKeyNone: 'No YubiKey yet. Plug one in; Suzent finds it by itself.',
+    securityKeyRefresh: 'Check again',
+    securityKeyLabel: 'YubiKey {serial} · firmware {version}',
+    securityKeyHolds_this: 'Holds your identity',
+    securityKeyHolds_other: 'Holds another key',
+    securityKeyHolds_empty: 'Ready to hold your identity',
+    securityKeyUnsupported:
+      'Cannot hold your identity: it needs a YubiKey 5 with firmware 5.2.3 or later.',
+    securityKeyWrite: 'Put my identity on it',
+    securityKeyWriteIntro:
+      'Type your recovery phrase from your written copy. Suzent writes the key it gives into the YubiKey and forgets the words.',
+    securityKeyAdminPin: 'YubiKey admin PIN',
+    securityKeyAdminPinHint:
+      'The OpenPGP admin PIN. A new YubiKey uses 12345678; change it in Yubico Authenticator.',
+    securityKeyOverwrite:
+      'Replace it. If it signs your git commits or mail, that key is gone for good.',
+    securityKeyWriting: 'Writing…',
+    securityKeyWritten: 'This YubiKey now holds your identity. A spare YubiKey can hold it too.',
+    securityKeyStepPhrase: 'Recovery phrase',
+    securityKeyStepPin: 'Admin PIN',
+    securityKeyNext: 'Next',
+    securityKeyBack: 'Back',
+    securityKeyWordCount: '{count} / {total} words',
+    securityKeyOccupiedTitle: 'This YubiKey already holds another signing key.',
+    securityKeySpareHint:
+      'Plug in a spare YubiKey to put your identity on it too, and keep it somewhere safe.',
+    securityKeyRestorePlug: 'Plug in the YubiKey that holds your identity.',
+    securityKeyRestoreFingerprint: 'Holds identity {fingerprint}',
+    securityKeyCancel: 'Cancel',
+    securityKeyRestoreToggle: 'Restore with a security key',
+    securityKeyPin: 'YubiKey PIN',
+    securityKeyRestoreHint:
+      'A new YubiKey uses 123456. After the PIN, touch the YubiKey when it blinks.',
+    securityKeyTouch: 'Touch your YubiKey when it blinks…',
+    securityKeyError_unavailable: 'Turn on the Security key plugin in Settings → Plugins first.',
+    securityKeyError_no_key:
+      'Plug in your YubiKey. If it is plugged in, close other apps that use it, such as GnuPG, and try again.',
+    securityKeyError_several_keys: 'Plug in only one YubiKey.',
+    securityKeyError_unsupported:
+      'This YubiKey cannot hold your identity: it needs a YubiKey 5 with firmware 5.2.3 or later.',
+    securityKeyError_wrong_pin: 'Wrong PIN. {attempts} tries left before it locks.',
+    securityKeyError_pin_blocked:
+      'The PIN is locked. Unlock it with the admin PIN in Yubico Authenticator.',
+    securityKeyError_slot_in_use:
+      'Its signing slot already holds another key. Tick the box to replace it, or use another YubiKey.',
+    securityKeyError_not_this_identity:
+      "These words belong to a different identity than this computer's.",
+    securityKeyError_empty: 'This YubiKey does not hold an identity.',
+    securityKeyError_mismatch:
+      'The YubiKey did not take the key correctly. Nothing was changed on this computer.',
+    securityKeyError_card_error: 'The YubiKey refused, or was not touched in time. Try again.',
     leaveTitle: 'Leave this identity',
     leaveDescription:
       'Take this computer out of your identity and go back to creating or joining one. Its device key stays.',

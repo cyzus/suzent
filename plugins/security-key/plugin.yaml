@@ -1,0 +1,6 @@
+id: security-key
+name: Security key
+version: 1.0.0
+description: Keep your identity on a YubiKey 5, so you can restore it without the recovery phrase. Needs a YubiKey with firmware 5.2.3 or later.
+aliases: [yubikey]
+extras: [security-key]

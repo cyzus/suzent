@@ -3392,6 +3392,74 @@ export function leaveIdentity(
   return identityRequest('/leave', 'POST', { forget_keys: forgetKeys });
 }
 
+export interface SecurityKeyInfo {
+  serial: number | null;
+  version: string;
+  /** Whether it can hold an Ed25519 key (YubiKey 5, firmware 5.2.3 or later). */
+  supported: boolean;
+  holds: 'this' | 'other' | 'empty';
+  fingerprint: string | null;
+}
+
+export class SecurityKeyError extends Error {
+  constructor(
+    message: string,
+    readonly code: string | null,
+    readonly attempts: number | null
+  ) {
+    super(message);
+  }
+}
+
+async function securityKeyRequest<T>(path: string, method: string, body?: unknown): Promise<T> {
+  const res = await fetch(`${getApiBase()}/identity/security-key${path}`, {
+    method,
+    headers: { 'Content-Type': 'application/json', 'x-suzent-identity': '1' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new SecurityKeyError(
+      data.error || `Security key request failed (${res.status})`,
+      data.code ?? null,
+      data.attempts ?? null
+    );
+  }
+  return data as T;
+}
+
+export function fetchSecurityKeys(): Promise<{ available: boolean; keys: SecurityKeyInfo[] }> {
+  return securityKeyRequest('', 'GET');
+}
+
+export function writeSecurityKey(
+  phrase: string,
+  adminPin: string,
+  overwrite: boolean,
+  serial?: number | null
+): Promise<{ serial: number | null; holds: 'this' }> {
+  return securityKeyRequest('/write', 'POST', {
+    phrase,
+    admin_pin: adminPin,
+    overwrite,
+    serial: serial ?? null,
+  });
+}
+
+export function restoreWithSecurityKey(
+  name: string,
+  deviceName: string | undefined,
+  pin: string,
+  serial?: number | null
+): Promise<IdentityState> {
+  return securityKeyRequest('/restore', 'POST', {
+    name,
+    device_name: deviceName || null,
+    pin,
+    serial: serial ?? null,
+  });
+}
+
 export function dismissIdentityRemoved(): Promise<IdentityState> {
   return identityRequest('/removed/dismiss', 'POST');
 }

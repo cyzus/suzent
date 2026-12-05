@@ -277,6 +277,9 @@ Pair other computers and phones, and let devices use each other. See
 | `suzent identity show` | Show this device's public key and fingerprint, whether it vouches for the relay key, and the identity and devices it belongs to. |
 | `suzent identity create --name <name>` | Create your identity on this device and print its 24-word recovery phrase. It is shown only this once; Suzent does not keep it. |
 | `suzent identity restore --name <name>` | Use an identity you already have by typing its 24-word recovery phrase, from another Suzent or from enoxian. |
+| `suzent identity key check` | Show the plugged-in YubiKeys and whether each holds your identity. Needs the Security key plugin (`suzent plugin install security-key`). |
+| `suzent identity key write` | Put your identity on a YubiKey 5 (firmware 5.2.3 or later): type your recovery phrase and the YubiKey's admin PIN. Signing with it then needs a touch. `--overwrite` replaces a key already in its signing slot. |
+| `suzent identity key restore --name <name>` | Restore your identity on this device with a YubiKey that holds it, its PIN and a touch, instead of the recovery phrase. |
 | `suzent identity rename <name>` | Change the display name your devices show for you. |
 | `suzent identity preset <device> full\|chat\|read` | Change what a device may do on your other devices. `<device>` is its fingerprint from `show`. |
 | `suzent identity revoke <device>` | Remove a device for good, along with any device that only it had linked. |
