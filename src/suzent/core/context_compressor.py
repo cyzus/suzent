@@ -1230,12 +1230,15 @@ class ContextCompressor:
         return compressed
 
     def _history_rewritten(self) -> None:
-        """Let core memory re-pin: the cached prefix is gone either way, and the
-        update reminders the old pin relied on may have been summarized away."""
+        """Let core memory and Regent's board re-pin: the cached prefix is gone
+        either way, and the update reminders the old pin relied on may have
+        been summarized away."""
         if self.chat_id:
+            from suzent.core.focal_agent import forget_focal_board
             from suzent.memory.core_memory_pin import core_memory_pins
 
             core_memory_pins.forget(self.chat_id)
+            forget_focal_board(self.chat_id)
 
     async def _summarize_with_retry(
         self, messages: list, focus: Optional[str] = None

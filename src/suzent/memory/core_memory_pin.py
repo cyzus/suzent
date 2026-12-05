@@ -58,6 +58,9 @@ class _Pin:
     seen: str
     #: A version offered in a reminder that has not been confirmed delivered.
     pending: str | None = None
+    #: What was seen before this turn's reminder was delivered, so a turn that
+    #: is rolled back out of history can take its reminder back too.
+    before_turn: str | None = None
 
 
 def render_diff(old: str, new: str) -> str:
@@ -67,11 +70,23 @@ def render_diff(old: str, new: str) -> str:
 
 
 class CoreMemoryPins:
-    """Per-chat pinned core memory and the diffs owed since the pin."""
+    """Per-chat pinned prompt text and the diffs owed since the pin.
 
-    def __init__(self, max_chats: int = MAX_PINNED_CHATS) -> None:
+    Core memory uses it, and so does Regent's board of projects and sessions
+    (``focal_agent.focal_board_pins``), with its own header.
+    """
+
+    def __init__(
+        self,
+        max_chats: int = MAX_PINNED_CHATS,
+        *,
+        header: str = UPDATE_HEADER,
+        max_diff_chars: int = MAX_DIFF_CHARS,
+    ) -> None:
         self._pins: OrderedDict[PinKey, _Pin] = OrderedDict()
         self._max_chats = max_chats
+        self._header = header
+        self._max_diff_chars = max_diff_chars
         self._lock = threading.Lock()
 
     def resolve(self, key: PinKey, live: str, *, fresh: bool) -> str:
@@ -102,10 +117,12 @@ class CoreMemoryPins:
         """
         with self._lock:
             pin = self._pins.get(key)
+            if pin is not None:
+                pin.before_turn = None
             if pin is None or pin.seen == live:
                 return None
             diff = render_diff(pin.seen, live)
-            if not diff.strip() or len(diff) > MAX_DIFF_CHARS:
+            if not diff.strip() or len(diff) > self._max_diff_chars:
                 logger.debug(
                     f"[core-memory-pin] chat={key[0]} re-pinned "
                     f"(diff {len(diff)} chars)"
@@ -115,15 +132,29 @@ class CoreMemoryPins:
                 pin.pending = None
                 return None
             pin.pending = live
-        return f"{UPDATE_HEADER}\n```diff\n{diff}\n```"
+        return f"{self._header}\n```diff\n{diff}\n```"
 
     def acknowledge(self, key: PinKey) -> None:
         """The reminder from the last ``take_update`` reached the model."""
         with self._lock:
             pin = self._pins.get(key)
             if pin is not None and pin.pending is not None:
+                pin.before_turn = pin.seen
                 pin.seen = pin.pending
                 pin.pending = None
+
+    def rewind(self, chat_id: str) -> None:
+        """The chat's last turn was removed from history, reminder included.
+
+        A quiet heartbeat is rolled back whole; without this its update would
+        count as seen while no message carries it, and an unchanged live
+        version would never be offered again.
+        """
+        with self._lock:
+            for key, pin in self._pins.items():
+                if key[0] == chat_id and pin.before_turn is not None:
+                    pin.seen = pin.before_turn
+                    pin.before_turn = None
 
     def forget(self, chat_id: str) -> None:
         """Drop the chat's pin, for when its history was rewritten anyway."""
@@ -173,3 +204,11 @@ def _acknowledge_delivery(chat_id: str, deps: Any) -> None:
 
 
 core_memory_reminder_hook.on_delivered = _acknowledge_delivery  # type: ignore[attr-defined]
+
+
+def rewind_pins_after_rollback(chat_id: str) -> None:
+    """Offer again the updates a rolled-back turn carried, for every pinned prompt."""
+    from suzent.core.focal_agent import focal_board_pins
+
+    core_memory_pins.rewind(chat_id)
+    focal_board_pins.rewind(chat_id)

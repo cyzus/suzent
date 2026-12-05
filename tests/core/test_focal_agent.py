@@ -1483,21 +1483,21 @@ def test_a_quiet_reply_to_a_waiting_session_still_reaches_the_user(
 
 
 def test_global_context_shows_what_the_user_said_in_each_chat(db) -> None:
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timezone
 
     project_id = db.create_project("Website", "website")
     chat_id = db.create_chat("Landing", {}, project_id=project_id)
     db.update_chat_status(
         chat_id,
         user_words="先别上线，等我看完文案",
-        user_words_at=datetime.now(timezone.utc) - timedelta(hours=2),
+        user_words_at=datetime(2026, 12, 5, 14, 3, tzinfo=timezone.utc),
         summary="Copy drafted",
     )
 
     context = focal_agent.build_focal_global_context()
 
     assert f"Session `{chat_id}` · Landing · idle — Copy drafted" in context
-    assert "User said (2h ago): 先别上线，等我看完文案" in context
+    assert "User said (2026-12-05 14:03 UTC): 先别上线，等我看完文案" in context
 
 
 @pytest.mark.asyncio
@@ -1561,3 +1561,110 @@ def test_read_notifications_do_not_count_toward_a_summary(db, sandbox) -> None:
         focal_agent.should_run_focal_heartbeat(focal_agent.DEFAULT_FOCAL_HEARTBEAT)
         is False
     )
+
+
+def _regent_deps() -> SimpleNamespace:
+    return SimpleNamespace(chat_id=FOCAL_CHAT_ID, user_id="", stateless=False)
+
+
+@pytest.fixture
+def board_pins(monkeypatch):
+    from suzent.memory.core_memory_pin import CoreMemoryPins
+
+    pins = CoreMemoryPins(header=focal_agent.FOCAL_BOARD_UPDATE_HEADER)
+    monkeypatch.setattr(focal_agent, "focal_board_pins", pins)
+    return pins
+
+
+@pytest.mark.asyncio
+async def test_board_changes_reach_regent_as_reminders_not_prompt_edits(
+    db, board_pins
+) -> None:
+    deps = _regent_deps()
+    project_id = db.create_project("Website", "website")
+    db.create_chat("Landing", {}, project_id=project_id)
+    hook = focal_agent.focal_board_reminder_hook
+
+    assert await hook(FOCAL_CHAT_ID, deps) is None
+    first = focal_agent.pinned_focal_board(deps, fresh=True)
+    assert "Landing" in first
+
+    pricing = db.create_chat("Pricing", {}, project_id=project_id)
+    db.update_chat_status(pricing, summary="Needs a price")
+    update = await hook(FOCAL_CHAT_ID, deps)
+
+    assert update.startswith("# Regent board update")
+    assert "Pricing" in update and "Needs a price" in update
+    # The system prompt keeps the board it started with, so the cache holds.
+    assert focal_agent.pinned_focal_board(deps, fresh=False) == first
+
+    hook.on_delivered(FOCAL_CHAT_ID, deps)
+    assert await hook(FOCAL_CHAT_ID, deps) is None
+
+
+@pytest.mark.asyncio
+async def test_board_is_offered_again_until_delivered(db, board_pins) -> None:
+    deps = _regent_deps()
+    project_id = db.create_project("Website", "website")
+    focal_agent.pinned_focal_board(deps, fresh=True)
+    landing = db.create_chat("Landing", {}, project_id=project_id)
+    db.create_task(project_id, "Ship it", "", chat_id=landing)
+
+    first = await focal_agent.focal_board_reminder_hook(FOCAL_CHAT_ID, deps)
+    again = await focal_agent.focal_board_reminder_hook(FOCAL_CHAT_ID, deps)
+
+    assert first and first == again
+
+
+@pytest.mark.asyncio
+async def test_compaction_re_pins_the_board(db, board_pins) -> None:
+    deps = _regent_deps()
+    project_id = db.create_project("Website", "website")
+    focal_agent.pinned_focal_board(deps, fresh=True)
+    db.create_chat("Landing", {}, project_id=project_id)
+
+    focal_agent.forget_focal_board(FOCAL_CHAT_ID)
+
+    assert await focal_agent.focal_board_reminder_hook(FOCAL_CHAT_ID, deps) is None
+    assert "Landing" in focal_agent.pinned_focal_board(deps, fresh=False)
+
+
+@pytest.mark.asyncio
+async def test_other_chats_get_no_board_reminder(db, board_pins) -> None:
+    deps = SimpleNamespace(chat_id="some-chat", user_id="", stateless=False)
+
+    assert await focal_agent.focal_board_reminder_hook("some-chat", deps) is None
+
+
+@pytest.mark.asyncio
+async def test_a_rolled_back_heartbeat_takes_its_board_update_back(
+    db, board_pins
+) -> None:
+    deps = _regent_deps()
+    project_id = db.create_project("Website", "website")
+    focal_agent.pinned_focal_board(deps, fresh=True)
+    db.create_chat("Landing", {}, project_id=project_id)
+    hook = focal_agent.focal_board_reminder_hook
+
+    update = await hook(FOCAL_CHAT_ID, deps)
+    hook.on_delivered(FOCAL_CHAT_ID, deps)
+    board_pins.rewind(FOCAL_CHAT_ID)
+
+    assert await hook(FOCAL_CHAT_ID, deps) == update
+
+
+@pytest.mark.asyncio
+async def test_rewind_only_takes_back_the_last_turns_update(db, board_pins) -> None:
+    deps = _regent_deps()
+    project_id = db.create_project("Website", "website")
+    focal_agent.pinned_focal_board(deps, fresh=True)
+    db.create_chat("Landing", {}, project_id=project_id)
+    hook = focal_agent.focal_board_reminder_hook
+
+    await hook(FOCAL_CHAT_ID, deps)
+    hook.on_delivered(FOCAL_CHAT_ID, deps)
+    # The next turn brought nothing new, and that turn is the one rolled back.
+    assert await hook(FOCAL_CHAT_ID, deps) is None
+    board_pins.rewind(FOCAL_CHAT_ID)
+
+    assert await hook(FOCAL_CHAT_ID, deps) is None

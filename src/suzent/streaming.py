@@ -1469,6 +1469,10 @@ def roll_back_heartbeat(history: list, original_count: int, deps: Any) -> list:
     kept = list(history)[: original_count if turn_start is None else turn_start]
     deps.last_messages = kept
     deps.heartbeat_rolled_back = True
+    if chat_id := getattr(deps, "chat_id", None):
+        from suzent.memory.core_memory_pin import rewind_pins_after_rollback
+
+        rewind_pins_after_rollback(chat_id)
     return kept
 
 
