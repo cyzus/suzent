@@ -319,13 +319,13 @@ def test_acp_turns_reopen_the_chat_and_get_judged(db, project, monkeypatch) -> N
 
     chat_id = db.create_chat("Agent", {}, project_id=project)
     set_resolved(chat_id, True)
-    judged: list[tuple[str, str, int]] = []
+    judged: list[tuple] = []
 
     async def fake_turn(*args, **kwargs):
         yield runtime._sse({"type": "TEXT_MESSAGE_CONTENT", "delta": "Which one?"})
 
-    async def record(chat_id, message, reply, turn):
-        judged.append((message, reply, turn))
+    async def record(chat_id, message, reply, turn, typed_message=None):
+        judged.append((message, reply, turn, typed_message))
 
     monkeypatch.setattr(runtime, "_run_acp_turn", fake_turn)
     monkeypatch.setattr(chat_status, "schedule_judgement", record)
@@ -337,7 +337,9 @@ def test_acp_turns_reopen_the_chat_and_get_judged(db, project, monkeypatch) -> N
     asyncio.run(run())
 
     assert db.get_chat_status(chat_id).resolved_at is None
-    assert judged == [("Pick a palette", "Which one?", chat_status._turns[chat_id])]
+    assert judged == [
+        ("Pick a palette", "Which one?", chat_status._turns[chat_id], "Pick a palette")
+    ]
 
 
 def test_one_chat_can_be_asked_for_however_quiet_it_is(db, project) -> None:
@@ -480,3 +482,45 @@ def test_scheduling_a_judgement_keeps_the_users_words_first(db, project) -> None
     row = db.get_chat_status(chat_id)
     assert row.user_words == "ship it now"
     assert row.user_words_at is not None
+
+
+def test_injected_context_is_not_taken_for_the_users_words(
+    db, project, monkeypatch
+) -> None:
+    told: list[tuple] = []
+    monkeypatch.setattr(
+        focal_agent,
+        "notify_focal_of_waiting_session",
+        lambda *args: told.append(args),
+    )
+    chat_id = db.create_chat("Plan", {}, project_id=project)
+
+    async def answer(**kwargs):
+        assert "Regent asked: ship it" in kwargs["prompt"]
+        return '{"waiting_on_user": true, "reason": "Pick a region", "summary": ""}'
+
+    _patch_judge(monkeypatch, "cheap/model", answer)
+    asyncio.run(
+        judge_turn(chat_id, "Regent asked: ship it", "Which region?", typed_message="")
+    )
+    asyncio.run(
+        chat_status.schedule_judgement(chat_id, "Regent asked: ship it", "", 2, "")
+    )
+
+    assert told == [(chat_id, "Pick a region", None)]
+    assert db.get_chat_status(chat_id).user_words is None
+
+
+def test_a_wait_that_ends_lets_the_same_wait_be_told_again(
+    db, project, monkeypatch
+) -> None:
+    chat_id = db.create_chat("Plan", {}, project_id=project)
+    db.update_chat_status(chat_id, regent_told="waiting:Pick a region")
+
+    async def answer(**kwargs):
+        return '{"waiting_on_user": false, "reason": "", "summary": "Going"}'
+
+    _patch_judge(monkeypatch, "cheap/model", answer)
+    asyncio.run(judge_turn(chat_id, "us-east", "Deploying"))
+
+    assert db.get_chat_status(chat_id).regent_told is None

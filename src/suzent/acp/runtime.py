@@ -987,7 +987,11 @@ async def stream_acp_turn(
             # With the reminder, as the native runtime judges it: on a
             # reminder-only turn that block is the whole request.
             await schedule_judgement(
-                chat_id, _with_reminder(message, reminder), reply, status_turn
+                chat_id,
+                _with_reminder(message, reminder),
+                reply,
+                status_turn,
+                typed_message=message or "",
             )
     finally:
         # Anything that did not reach the assistant append — an early return, an
