@@ -53,8 +53,8 @@ def initialize_result(params: dict[str, Any]) -> dict[str, Any]:
     methods.append(
         {
             "id": AGENT_AUTH_ID,
-            "name": "Approve in Suzent settings",
-            "description": "Open Settings → ACP Agents → Editor connections; compare the code in the agent log and approve the pending request.",
+            "name": "Approve in your browser",
+            "description": "Opens a Suzent approval page in your browser, or approve it in Settings → External Agents → Editor connections. Approve only if the pairing code matches.",
         }
     )
     return {

@@ -147,17 +147,39 @@ it advertises an agent method (`suzent-pair`) and, only when
 The terminal method appends `--login --client-name <clientInfo.name>` to the
 configured invocation. Exit zero means approval and credential persistence
 succeeded; the editor reconnects afterward. Terminal method IDs are rejected by
-`authenticate`. The agent method runs the same approval flow over `authenticate`,
-printing its comparison code to stderr and reloading credentials before success.
-This also supports clients using the Registry validator's older capability fields.
+`authenticate`. The agent method runs the same approval flow over `authenticate`
+and reloads credentials before success. This also supports clients using the
+Registry validator's older capability fields.
 
-The local-only `/acp/auth/*` endpoints handle pending requests, approval, collection,
-verification and revocation. Remote requests are refused even with a host token;
-Host and Origin checks protect the browser approval surface. Requests expire in
-five minutes. The CLI generates a random credential before requesting approval;
-the backend stores only its SHA-256 hash. Uncollected approvals expire too.
-Client credentials are keyed by backend URL and client name, protected with
-Windows DPAPI or an owner-only file on POSIX. Mobile/mesh tokens are not accepted.
+Both flows open `{base_url}/acp/approve/{request_id}` in the default browser, so
+the page always reaches the backend instance holding the pending request. The
+launcher discards the opener's stdout, which carries JSON-RPC under `suzent acp`.
+Without a desktop session (no `DISPLAY`/`WAYLAND_DISPLAY` on Linux, or a failed
+launch) the URL and comparison code go to stderr instead. The page is
+self-contained HTML served by the backend: client name, code, scope, an
+expiry countdown, a "code matches" checkbox and Approve/Deny buttons. `GET`
+never decides. The form `POST`s back with a per-request one-time token, issued
+by `ACPPairingStore.approval()` and rotated once the request is decided; the
+token is omitted from `/acp/auth/status` listings. Approval also requires the
+checkbox field. The page sends a nonce-only CSP with `frame-ancestors 'none'`,
+`X-Frame-Options: DENY` and `Referrer-Policy: same-origin` (under
+`no-referrer` browsers send `Origin: null` on the form post). The bearer secret
+never leaves the `suzent acp` process. Settings → External Agents → Editor
+connections still lists pending requests and revokes grants.
+
+The local-only `/acp/auth/*` and `/acp/approve/*` endpoints handle pending
+requests, approval, collection, verification and revocation. Remote requests are
+refused even with a host token; Host and Origin checks protect the browser
+approval surfaces. Requests expire in five minutes. The CLI generates a random
+credential before requesting approval; the backend stores only its SHA-256 hash.
+Uncollected approvals expire too. Grants live in `acp_grants.json` in the user
+config directory, shared by every local backend; each store re-reads the file
+when its mtime or size changes, so grants and revocations made by another
+instance take effect. Client credentials for loopback backends are keyed by
+client name alone (remote backends by URL and client name), so a changed local
+port keeps the pairing; credentials saved under the old port-specific key are
+still read. They are protected with Windows DPAPI or an owner-only file on
+POSIX. Mobile/mesh tokens are not accepted.
 
 Each session stores the approving grant ID in `_acp_server.grant_id`. New/load,
 prompt and permission continuation verify the grant; load checks ownership before

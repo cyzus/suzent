@@ -38,6 +38,13 @@ class ACPGrant(BaseModel):
     expires_at: float | None = None
 
 
+_PRIVATE_FIELDS = {"digest", "csrf"}
+
+
+def _public(entry: dict[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in entry.items() if key not in _PRIVATE_FIELDS}
+
+
 class ACPPairingStore:
     TTL = 300
     MAX_PENDING = 32
@@ -46,18 +53,36 @@ class ACPPairingStore:
         self.path = path
         self._lock = threading.RLock()
         self._pending: dict[str, dict[str, Any]] = {}
+        self._grants: dict[str, ACPGrant] = {}
+        self._stamp: tuple[int, int] | None = None
+        self._reload()
+
+    def _reload(self) -> None:
+        # Several local backends share this file; pick up grants and
+        # revocations another instance wrote since we last looked.
+        try:
+            stat = self.path.stat()
+        except FileNotFoundError:
+            self._grants, self._stamp = {}, None
+            return
+        stamp = (stat.st_mtime_ns, stat.st_size)
+        if stamp == self._stamp:
+            return
         self._grants = {
             digest: ACPGrant.model_validate(value)
-            for digest, value in (
-                json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+            for digest, value in json.loads(
+                self.path.read_text(encoding="utf-8")
             ).items()
         }
+        self._stamp = stamp
 
     def _save(self, grants: dict[str, ACPGrant]) -> None:
         private_write(
             self.path, {key: grant.model_dump() for key, grant in grants.items()}
         )
         self._grants = grants
+        stat = self.path.stat()
+        self._stamp = (stat.st_mtime_ns, stat.st_size)
 
     def _prune(self) -> None:
         self._pending = {
@@ -69,6 +94,7 @@ class ACPPairingStore:
     def begin(self, client_name: str, token: str) -> dict[str, Any]:
         with self._lock:
             self._prune()
+            self._reload()
             digest = token_digest(token)
             if digest in self._grants or any(
                 item["digest"] == digest for item in self._pending.values()
@@ -84,25 +110,40 @@ class ACPPairingStore:
                 "expires_at": time.time() + self.TTL,
                 "status": "pending",
                 "digest": token_digest(token),
+                "csrf": secrets.token_urlsafe(32),
             }
             self._pending[request_id] = entry
-            return {key: value for key, value in entry.items() if key != "digest"}
+            return _public(entry)
 
     def pending(self) -> list[dict[str, Any]]:
         with self._lock:
             self._prune()
             return [
-                {key: value for key, value in item.items() if key != "digest"}
+                _public(item)
                 for item in self._pending.values()
                 if item["status"] == "pending"
             ]
 
-    def decide(self, request_id: str, approved: bool) -> None:
+    def approval(self, request_id: str) -> dict[str, Any]:
+        """A pending request plus the one-time token its approval page posts back."""
         with self._lock:
             self._prune()
             entry = self._pending.get(request_id)
             if entry is None or entry["status"] != "pending":
                 raise ValueError("ACP request unavailable")
+            return {**_public(entry), "csrf": entry["csrf"]}
+
+    def decide(
+        self, request_id: str, approved: bool, *, csrf: str | None = None
+    ) -> None:
+        with self._lock:
+            self._prune()
+            self._reload()
+            entry = self._pending.get(request_id)
+            if entry is None or entry["status"] != "pending":
+                raise ValueError("ACP request unavailable")
+            if csrf is not None and not secrets.compare_digest(entry["csrf"], csrf):
+                raise ValueError("ACP approval token mismatch")
             if approved:
                 grant = ACPGrant(
                     grant_id=secrets.token_hex(16),
@@ -112,6 +153,7 @@ class ACPPairingStore:
                 )
                 self._save({**self._grants, entry["digest"]: grant})
             entry["status"] = "approved" if approved else "denied"
+            entry["csrf"] = secrets.token_urlsafe(32)
 
     def collect(self, request_id: str, token: str) -> dict[str, str]:
         with self._lock:
@@ -122,6 +164,7 @@ class ACPPairingStore:
             ):
                 raise ValueError("ACP request unavailable or expired")
             if entry["status"] == "approved":
+                self._reload()
                 grant = self._grants.get(entry["digest"])
                 if grant is None:
                     raise ValueError("ACP authorization was revoked")
@@ -144,6 +187,7 @@ class ACPPairingStore:
             ):
                 raise ValueError("ACP request unavailable")
             if entry["status"] == "approved":
+                self._reload()
                 self._save(
                     {
                         key: value
@@ -155,6 +199,7 @@ class ACPPairingStore:
 
     def verify(self, token: str) -> ACPGrant | None:
         with self._lock:
+            self._reload()
             grant = self._grants.get(token_digest(token))
             if grant and (grant.expires_at is None or grant.expires_at > time.time()):
                 return grant
@@ -162,6 +207,7 @@ class ACPPairingStore:
 
     def grants(self) -> list[dict[str, Any]]:
         with self._lock:
+            self._reload()
             return [
                 grant.model_dump()
                 for grant in self._grants.values()
@@ -170,6 +216,7 @@ class ACPPairingStore:
 
     def revoke(self, grant_id: str) -> None:
         with self._lock:
+            self._reload()
             self._save(
                 {
                     key: grant
