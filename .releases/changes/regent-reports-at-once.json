@@ -1,0 +1,1 @@
+{"products": {"desktop": "patch"}, "summary": "Regent handles a chat's report as soon as it arrives instead of waiting a minute for others; reports that queue up while it is busy still arrive together."}

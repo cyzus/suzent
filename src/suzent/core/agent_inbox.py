@@ -44,10 +44,10 @@ def _delivery_marker(message_id: str) -> str:
     return f"<!-- {_DELIVERY_MARKER_PREFIX}:{message_id} -->"
 
 
-# Reports from sessions to Regent that land within this window of each other
-# become one Regent turn and one message to the user, the way several chats
-# finishing together get one summary rather than a stream of pings.
-_REGENT_BATCH_WINDOW_SECONDS = 60.0
+# Reports from sessions to Regent go out at once: waiting for others that may
+# never come only delays them. Those already queued when one is claimed, as
+# while Regent was busy with the last one, join it in one turn and one message
+# to the user.
 _REGENT_NOTICE_KINDS = frozenset(
     {
         "session_reply_notification",
@@ -55,6 +55,7 @@ _REGENT_NOTICE_KINDS = frozenset(
         "session_failed_notification",
         "session_waiting_notification",
         "task_blocked_notification",
+        "user_words_notification",
     }
 )
 
@@ -202,13 +203,11 @@ class AgentInboxDispatcher:
         max_concurrent_deliveries: int = _MAX_CONCURRENT_DELIVERIES,
         lease_seconds: int = _LEASE_SECONDS,
         result_batch_window_seconds: float = _RESULT_BATCH_WINDOW_SECONDS,
-        regent_batch_window_seconds: float = _REGENT_BATCH_WINDOW_SECONDS,
     ):
         self.poll_interval_seconds = poll_interval_seconds
         self.max_concurrent_deliveries = max_concurrent_deliveries
         self.lease_seconds = lease_seconds
         self.result_batch_window_seconds = result_batch_window_seconds
-        self.regent_batch_window_seconds = regent_batch_window_seconds
         self.worker_id = f"{os.getpid()}-{uuid.uuid4().hex[:12]}"
         self._running = False
         self._task: Optional[asyncio.Task[None]] = None
@@ -338,13 +337,8 @@ class AgentInboxDispatcher:
         self, message: dict[str, Any], kinds: frozenset[str] = _TASK_RESULT_KINDS
     ) -> list[dict[str, Any]]:
         """Lease the target's other messages of *kinds* so one turn takes them all."""
-        window = (
-            self.regent_batch_window_seconds
-            if kinds is _REGENT_NOTICE_KINDS
-            else self.result_batch_window_seconds
-        )
-        if window > 0:
-            await asyncio.sleep(window)
+        if kinds is _TASK_RESULT_KINDS and self.result_batch_window_seconds > 0:
+            await asyncio.sleep(self.result_batch_window_seconds)
         try:
             siblings = get_database().claim_agent_messages_for_target(
                 str(message["target_chat_id"]),
