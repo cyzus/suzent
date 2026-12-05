@@ -45,7 +45,7 @@ import { ChatProvider, useChatCoreStore } from './hooks/useChatStore';
 import { GoalTasksProvider, useGoalTasks } from './hooks/useGoalTasks';
 import { ProjectProvider } from './hooks/useProjects';
 import { useNativeNotification } from './hooks/useNativeNotification';
-import { usePresence } from './hooks/usePresence';
+import { MAILBOX_VIEW, usePresence } from './hooks/usePresence';
 import {
   BackendVersionTimeoutError,
   drainCronNotifications,
@@ -718,7 +718,7 @@ function AppInner(): React.ReactElement {
   }, [setViewSwitcher, setMainView]);
 
   const taskProjectId = currentChatProjectId;
-  usePresence(mainView === 'chat' ? currentChatId : null);
+  usePresence(mainView === 'chat' ? currentChatId : mainView === 'mailbox' ? MAILBOX_VIEW : null);
   const regentHeader = mainView === 'chat' && currentChatId === FOCAL_CHAT_ID;
   const kanbanProjectId = currentChatId === FOCAL_CHAT_ID ? ALL_PROJECTS_KANBAN_ID : taskProjectId;
 

@@ -23,7 +23,6 @@ class BackgroundNotificationOperationsMixin:
         job_id: int | None = None,
         chat_id: str | None = None,
         mailbox_item_id: int | None = None,
-        held_until: datetime | None = None,
     ) -> int:
         """Persist a bounded notification and return its database ID."""
         clean_title = strip_citation_markers(title)
@@ -35,7 +34,6 @@ class BackgroundNotificationOperationsMixin:
             job_id=job_id,
             chat_id=chat_id,
             mailbox_item_id=mailbox_item_id,
-            held_until=held_until,
         )
         with self._session() as session:
             session.add(notification)
@@ -77,10 +75,7 @@ class BackgroundNotificationOperationsMixin:
         with self._session() as session:
             statement = (
                 select(BackgroundNotificationModel)
-                .where(
-                    col(BackgroundNotificationModel.delivered_at).is_(None),
-                    col(BackgroundNotificationModel.held_until).is_(None),
-                )
+                .where(col(BackgroundNotificationModel.delivered_at).is_(None))
                 .order_by(
                     BackgroundNotificationModel.created_at.asc(),
                     BackgroundNotificationModel.id.asc(),
@@ -96,47 +91,3 @@ class BackgroundNotificationOperationsMixin:
             for notification in notifications:
                 session.refresh(notification)
             return notifications
-
-    def list_held_notifications(
-        self, *, due_by: datetime | None = None
-    ) -> list[BackgroundNotificationModel]:
-        """Undelivered notifications held back, oldest first; only due ones with *due_by*."""
-        with self._session() as session:
-            statement = select(BackgroundNotificationModel).where(
-                col(BackgroundNotificationModel.delivered_at).is_(None),
-                col(BackgroundNotificationModel.held_until).is_not(None),
-            )
-            if due_by is not None:
-                statement = statement.where(
-                    BackgroundNotificationModel.held_until <= due_by
-                )
-            return list(
-                session.exec(
-                    statement.order_by(
-                        BackgroundNotificationModel.created_at.asc(),
-                        BackgroundNotificationModel.id.asc(),
-                    )
-                ).all()
-            )
-
-    def release_held_notifications(self, ids: list[int], *, silently: bool) -> None:
-        """Send held notifications on the next drain, or close them unseen.
-
-        Closing them silently is for notifications whose news went out another
-        way, such as one summary standing in for all of them.
-        """
-        if not ids:
-            return
-        with self._session() as session:
-            rows = session.exec(
-                select(BackgroundNotificationModel).where(
-                    col(BackgroundNotificationModel.id).in_(ids)
-                )
-            ).all()
-            now = datetime.now()
-            for row in rows:
-                if silently:
-                    row.delivered_at = now
-                row.held_until = None
-                session.add(row)
-            session.commit()

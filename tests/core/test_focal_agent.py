@@ -1345,12 +1345,11 @@ async def test_suzent_messages_a_paired_suzent_without_waiting(
     ]
 
 
-@pytest.mark.parametrize("index", [0, 1])
+@pytest.mark.parametrize("index", [0, 1, 2])
 def test_every_old_built_in_checklist_is_upgraded(db, sandbox, index) -> None:
     get_or_create_focal_chat()
     path = db.get_project_dir(FOCAL_CHAT_ID) / "heartbeat.md"
     old = focal_agent._PREVIOUS_FOCAL_HEARTBEATS[index]
-    assert old.startswith("# SUZENT check-in")
     path.write_text(old, encoding="utf-8")
 
     get_or_create_focal_chat()
@@ -1520,3 +1519,45 @@ async def test_notes_can_go_to_a_projects_own_context(db, sandbox, monkeypatch) 
         encoding="utf-8"
     ) == "- Audience: designers\n"
     assert not hidden.success
+
+
+def _unread_notification(db, n: int):
+    return db.create_mailbox_item(
+        source_name="github",
+        signature=f"sig-{n}",
+        summary=f"Release v{n} published",
+        route_status="notified",
+    )
+
+
+def test_unread_mailbox_pile_up_wakes_one_summary(db, sandbox) -> None:
+    get_or_create_focal_chat()
+    default = focal_agent.DEFAULT_FOCAL_HEARTBEAT
+    for n in range(focal_agent.UNREAD_SUMMARY_AT - 1):
+        _unread_notification(db, n)
+    assert focal_agent.should_run_focal_heartbeat(default) is False
+    assert "## Mailbox" in focal_agent.build_focal_global_context()
+
+    last = _unread_notification(db, 99)
+    assert focal_agent.should_run_focal_heartbeat(default) is True
+    context = focal_agent.build_focal_global_context()
+    assert context.rstrip().endswith("github: Release v0 published")
+    assert "Release v99 published" in context
+
+    focal_agent.record_focal_heartbeat_done(FOCAL_CHAT_ID)
+    config = db.get_chat(FOCAL_CHAT_ID).config
+    assert config["focal_mailbox_summarized_id"] == last.id
+    assert focal_agent.should_run_focal_heartbeat(default) is False
+    # Summed up once: the next check-in leaves these items out.
+    assert "## Mailbox" not in focal_agent.build_focal_global_context()
+
+
+def test_read_notifications_do_not_count_toward_a_summary(db, sandbox) -> None:
+    get_or_create_focal_chat()
+    items = [_unread_notification(db, n) for n in range(focal_agent.UNREAD_SUMMARY_AT)]
+    db.mark_mailbox_notifications_read([item.id for item in items[:2]])
+
+    assert (
+        focal_agent.should_run_focal_heartbeat(focal_agent.DEFAULT_FOCAL_HEARTBEAT)
+        is False
+    )

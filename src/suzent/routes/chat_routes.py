@@ -1283,18 +1283,15 @@ async def get_chat(request: Request, *, include_runtime: bool = True) -> JSONRes
 
 
 async def post_presence(request: Request) -> JSONResponse:
-    """The desktop says the user is here, and which chat is on screen, if any."""
+    """The desktop says which chat, or the Mailbox, is on screen, if any."""
     from suzent.core import presence
 
     try:
         body = await request.json()
     except Exception:
         body = {}
-    chat_in_view = presence.UNCHANGED
-    if isinstance(body, dict) and "chatId" in body:
-        chat_id = body["chatId"]
-        chat_in_view = chat_id if isinstance(chat_id, str) else None
-    await asyncio.to_thread(presence.record_activity, chat_in_view)
+    view = body.get("chatId") if isinstance(body, dict) else None
+    presence.record_view(view if isinstance(view, str) else None)
     return JSONResponse({"ok": True})
 
 

@@ -1,6 +1,8 @@
 import { useEffect, useRef } from 'react';
 import { getApiBase } from '../lib/api';
 
+/** The view id the backend uses for the Mailbox (core/presence.py). */
+export const MAILBOX_VIEW = 'mailbox';
 /** At most one report a minute. */
 export const PRESENCE_REPORT_EVERY_MS = 60_000;
 /** Input this recent means someone is at the window. */
@@ -19,16 +21,15 @@ export function shouldReportPresence(
 }
 
 /**
- * Report that the user is using this window, and which chat is on screen, so
- * the backend can hold notifications while they are away and keep Regent quiet
- * while it is in view.
+ * Report which chat, or the Mailbox, the user has on screen while they use this
+ * window, so the backend skips notifications about what they are looking at.
  */
-export function usePresence(chatInView: string | null): void {
+export function usePresence(viewInScreen: string | null): void {
   const lastInputAt = useRef(0);
   const lastSentAt = useRef(0);
   const sentChat = useRef<string | null>(null);
-  const chatRef = useRef(chatInView);
-  chatRef.current = chatInView;
+  const chatRef = useRef(viewInScreen);
+  chatRef.current = viewInScreen;
 
   useEffect(() => {
     const report = (): void => {
@@ -63,13 +64,13 @@ export function usePresence(chatInView: string | null): void {
 
   useEffect(() => {
     if (Date.now() - lastInputAt.current > PRESENCE_INPUT_WINDOW_MS) return;
-    if (sentChat.current === chatInView) return;
+    if (sentChat.current === viewInScreen) return;
     lastSentAt.current = Date.now();
-    sentChat.current = chatInView;
+    sentChat.current = viewInScreen;
     void fetch(`${getApiBase()}/presence`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ chatId: chatInView }),
+      body: JSON.stringify({ chatId: viewInScreen }),
     }).catch(() => undefined);
-  }, [chatInView]);
+  }, [viewInScreen]);
 }

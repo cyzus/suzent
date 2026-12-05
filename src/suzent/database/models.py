@@ -491,9 +491,6 @@ class BackgroundNotificationModel(SQLModel, table=True):
     mailbox_item_id: Optional[int] = Field(default=None)
     created_at: datetime = Field(default_factory=lambda: datetime.now())
     delivered_at: Optional[datetime] = Field(default=None, index=True)
-    # Held back from the desktop until then: batched, or kept while the user is
-    # away (HELD_UNTIL_RETURN). Null means it goes out on the next drain.
-    held_until: Optional[datetime] = Field(default=None)
 
 
 class MailboxRuleModel(SQLModel, table=True):

@@ -209,7 +209,7 @@ the unread badge stays put. The exceptions are `task_blocked_notification` and
 notification carries the notice text itself. The desktop renders a quiet reply as "Nothing needed from you"
 (`lib/quietReply.ts`, mirroring `is_quiet_reply()`).
 
-## Batching, presence and catch-up
+## Batching and notifications
 
 Session reports to Regent that land within 60 seconds of each other
 (`_REGENT_NOTICE_KINDS` in `core/agent_inbox.py`: replies, finishes, failures,
@@ -219,35 +219,16 @@ user, then Needs you / Done / Failed / Still working. The combined row takes
 the kind of any part that waits on the user, so a quiet answer still reaches
 them.
 
-`core/presence.py` keeps, in memory, when the user was last seen and which
-chat the desktop has on screen. The desktop's `usePresence` posts
-`POST /presence {chatId}` at most once a minute while its window is visible,
-focused and touched within the last minute, and at once when the chat on
-screen changes; a message the user sends (not a chat app's) counts too. Away
-means nothing for `AWAY_AFTER` (30 minutes). Before anyone is seen after a
-start, the user counts as present, and the first activity after a start sends
-the catch-up for anything held across the restart. A report with
-`chatId: null` says no chat is on screen.
-
-Every desktop notification goes through `notify_gate.notify()`, which
-Regent's announcements, the Mailbox and the scheduler call:
-
-| Case | What happens |
-|---|---|
-| User away | Held with `held_until = HELD_UNTIL_RETURN` |
-| Regent's own message while Regent is on screen | Dropped: the user sees it |
-| Mailbox notification (including other agents' notify) | Held for `BATCH_WINDOW` (10 minutes); a Mailbox digest skips this |
-| Anything else | Delivered on the next drain |
-
-`release_due_notifications()` runs each minute with the Mailbox digest runner.
-The first deadline to pass closes the batch for every notification waiting
-in it. A lone one goes out as it is; several become one
-`notification_digest` turn for Regent, which tells the user what matters and
-sums the rest up by kind. When the user comes back, `record_activity()` calls
-`send_catch_up()`: everything held becomes one `catch_up_notification` turn,
-and Regent's answer is the one notification. Without a Regent chat, both fall
-back to a single plain notification. Held rows covered by a digest or
-catch-up are closed silently (`release_held_notifications(silently=True)`).
+Desktop notifications are never held or merged. Every one goes through
+`notify_gate.notify()` (Regent's announcements, the Mailbox and the
+scheduler call it) and is queued at once, except when the user is already
+looking at its subject: the chat it opens, or the Mailbox for a Mailbox
+notification. `core/presence.py` keeps that view in memory. The desktop's
+`usePresence` posts `POST /presence {chatId}` with the chat id, `"mailbox"`,
+or null, at once when the view changes and at most once a minute while its
+window is visible, focused and touched within the last minute. A view counts
+as on screen for `IN_VIEW_FOR` (2 minutes) after the last report, and nothing
+does after a restart.
 
 ## Heartbeat
 
@@ -266,13 +247,21 @@ before any model call:
   and its SHA-256 signature differs from `focal_heartbeat_signature`. Findings
   are sessions idle for 30 minutes with open tasks and nothing waiting on the
   user (`STALL_AFTER`), and blockers unanswered for 2 hours
-  (`REMIND_BLOCKED_AFTER`).
+  (`REMIND_BLOCKED_AFTER`), and `UNREAD_SUMMARY_AT` (5) or more unread
+  Mailbox notifications newer than `focal_mailbox_summarized_id`.
 - A skipped run is recorded as run (`record_skipped_heartbeat()`), so the
   schedule advances a full interval.
 
 The signature is written by `record_focal_heartbeat_done()` only after a
 check-in turn succeeds, so a failed or preempted check-in raises the same
-findings next time.
+findings next time. It also stores the newest summarized Mailbox id in
+`focal_mailbox_summarized_id`.
+
+Unread Mailbox notifications since the last summary are listed in a
+`## Mailbox` section at the end of Regent's context (at most 20, marked as
+outside data), so the stable part before it stays cached. The default
+checklist asks Regent to tell the user only what matters and sum the rest up
+in one line by kind. Items read in the Mailbox drop out of the count.
 
 A quiet check-in is rolled back only if it did nothing. `turn_acted()` looks
 for any tool call outside the look-up tools (`_OBSERVING_TOOL_NAMES`): a
