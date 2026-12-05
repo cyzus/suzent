@@ -229,9 +229,11 @@ notification carries the notice text itself. The desktop renders a quiet reply a
 
 ## Batching and notifications
 
-Session reports to Regent that land within 60 seconds of each other
-(`_REGENT_NOTICE_KINDS` in `core/agent_inbox.py`: replies, finishes, failures,
-waits and blocked tasks) are claimed together and delivered as one turn, with
+A session report to Regent is delivered at once; nothing waits for others
+that might follow. Reports already queued when one is claimed, as while Regent
+was busy with the previous one (`_REGENT_NOTICE_KINDS` in
+`core/agent_inbox.py`: replies, finishes, failures, waits, blocked tasks and the
+user's words from other chats), are claimed with it and delivered as one turn, with
 `REGENT_NOTICES_BATCH` asking for one message: whether anything needs the
 user, then Needs you / Done / Failed / Still working. The combined row takes
 the kind of any part that waits on the user, so a quiet answer still reaches
