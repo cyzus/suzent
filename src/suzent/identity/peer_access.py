@@ -2,8 +2,9 @@
 
 Computers in the same identity trust each other without a separate pairing.
 After two of them swap rosters, each asks the other for an access token: the
-request carries a fresh X25519 key and is signed with the asking computer's
-device key; the answer is the token, encrypted to that key and signed by the
+request carries fresh X25519 and ML-KEM-768 keys and is signed with the
+asking computer's device key; the answer is the token, encrypted with a key
+from both exchanges (X25519 alone with an older computer) and signed by the
 answering computer. A token is only ever given to a computer the roster lists,
 and its scope follows that computer's preset:
 
@@ -36,10 +37,14 @@ from typing import Any
 
 import httpx
 from cryptography.exceptions import InvalidTag
-from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
+from cryptography.hazmat.primitives.asymmetric.x25519 import (
+    X25519PrivateKey,
+    X25519PublicKey,
+)
 
-from suzent.identity import keys
-from suzent.identity.key_share import exchange_cipher, raw_x25519
+from suzent.identity import hybrid, keys
+from suzent.identity.hybrid import Ephemeral, HybridError
+from suzent.identity.key_share import _aead, exchange_cipher, raw_x25519
 from suzent.identity.pairing import PairingError, _hkdf, _open, _seal
 from suzent.identity.roster import Preset, RosterDevice
 from suzent.identity.store import IdentityStore
@@ -53,6 +58,9 @@ logger = get_logger(__name__)
 REQUEST_DOMAIN = b"suzent-peer-access-request-v1"
 REPLY_DOMAIN = b"suzent-peer-access-reply-v1"
 KDF_INFO = b"suzent-peer-access-v1"
+REQUEST_DOMAIN_V2 = b"suzent-peer-access-request-v2"
+REPLY_DOMAIN_V2 = b"suzent-peer-access-reply-v2"
+KDF_INFO_V2 = b"suzent-peer-access-v2"
 HOLDER_PREFIX = "identity:"
 MAX_SKEW = 300
 MAX_REPLY = 16 * 1024
@@ -94,20 +102,51 @@ def _request_message(ephemeral: bytes, target: str, issued_at: int) -> bytes:
     )
 
 
+def _request_message_v2(
+    ephemeral: bytes, kem: bytes, target: str, issued_at: int
+) -> bytes:
+    payload = ephemeral + kem + bytes.fromhex(target) + str(issued_at).encode()
+    return keys.framed(REQUEST_DOMAIN_V2, payload)
+
+
 def _reply_message(theirs: bytes, ours: bytes, nonce: bytes, ct: bytes) -> bytes:
     digest = hashlib.sha256(nonce + ct).digest()
     return keys.framed(REPLY_DOMAIN, theirs + ours + digest)
 
 
-def build_request(store: IdentityStore, target: str) -> tuple[dict, X25519PrivateKey]:
-    ephemeral = X25519PrivateKey.generate()
-    raw = raw_x25519(ephemeral.public_key())
+def _reply_message_v2(
+    theirs: bytes, ours: bytes, kem_ct: bytes, nonce: bytes, ct: bytes
+) -> bytes:
+    payload = theirs + ours + hybrid.digest(kem_ct) + hybrid.digest(nonce + ct)
+    return keys.framed(REPLY_DOMAIN_V2, payload)
+
+
+def _cipher_v2(
+    private: X25519PrivateKey,
+    peer: bytes,
+    kem_shared: bytes,
+    requester_eph: bytes,
+    sender_eph: bytes,
+    kem_ct: bytes,
+):
+    classical = private.exchange(X25519PublicKey.from_public_bytes(peer))
+    info = KDF_INFO_V2 + requester_eph + sender_eph + hybrid.digest(kem_ct)
+    return _aead(hybrid.combine(classical, kem_shared), info)
+
+
+def build_request(store: IdentityStore, target: str) -> tuple[dict, Ephemeral]:
+    ephemeral = Ephemeral()
+    raw = raw_x25519(ephemeral.x25519.public_key())
+    kem = ephemeral.kem_public()
     issued_at = int(time.time())
     return {
         "device_key": store.device.public_hex,
         "ephemeral": raw.hex(),
         "issued_at": issued_at,
+        # Older computers check only ``sig`` and answer with X25519 alone.
         "sig": store.device.sign(_request_message(raw, target, issued_at)),
+        "kem": hybrid.encode(kem),
+        "kem_sig": store.device.sign(_request_message_v2(raw, kem, target, issued_at)),
     }, ephemeral
 
 
@@ -146,29 +185,51 @@ def answer(
     member = _computer(store, device_key)
     if member is None:
         raise PeerAccessError("Not one of this identity's computers")
-    message = _request_message(theirs, store.device.public_hex, issued_at)
-    if not keys.verify(device_key, message, str(request.get("sig", ""))):
+    me = store.device.public_hex
+    kem: bytes | None = None
+    if "kem" in request:
+        try:
+            kem = hybrid.decode(request["kem"], hybrid.KEM_PUBLIC_BYTES)
+        except HybridError as exc:
+            raise PeerAccessError("Malformed request") from exc
+        message = _request_message_v2(theirs, kem, me, issued_at)
+        sig = str(request.get("kem_sig", ""))
+    else:
+        message = _request_message(theirs, me, issued_at)
+        sig = str(request.get("sig", ""))
+    if not keys.verify(device_key, message, sig):
         raise PeerAccessError("Bad signature")
 
     token, scope = _token_for(tokens, member)
     ephemeral = X25519PrivateKey.generate()
     ours = raw_x25519(ephemeral.public_key())
     nonce = os.urandom(12)
-    aad = bytes.fromhex(device_key) + bytes.fromhex(store.device.public_hex)
+    aad = bytes.fromhex(device_key) + bytes.fromhex(me)
     plain = json.dumps({"token": token, "scope": scope}).encode()
-    cipher = exchange_cipher(ephemeral, theirs, theirs, ours, KDF_INFO)
-    ct = cipher.encrypt(nonce, plain, aad)
-    return {
-        "device_key": store.device.public_hex,
+    reply: dict[str, Any] = {
+        "device_key": me,
         "ephemeral": ours.hex(),
         "nonce": nonce.hex(),
-        "ciphertext": base64.b64encode(ct).decode(),
-        "sig": store.device.sign(_reply_message(theirs, ours, nonce, ct)),
     }
+    if kem is None:
+        ct = exchange_cipher(ephemeral, theirs, theirs, ours, KDF_INFO).encrypt(
+            nonce, plain, aad
+        )
+        reply["sig"] = store.device.sign(_reply_message(theirs, ours, nonce, ct))
+    else:
+        kem_shared, kem_ct = hybrid.encapsulate(kem)
+        cipher = _cipher_v2(ephemeral, theirs, kem_shared, theirs, ours, kem_ct)
+        ct = cipher.encrypt(nonce, plain, aad)
+        reply["kem_ct"] = hybrid.encode(kem_ct)
+        reply["sig"] = store.device.sign(
+            _reply_message_v2(theirs, ours, kem_ct, nonce, ct)
+        )
+    reply["ciphertext"] = base64.b64encode(ct).decode()
+    return reply
 
 
 def open_reply(
-    store: IdentityStore, ephemeral: X25519PrivateKey, peer: str, reply: dict
+    store: IdentityStore, ephemeral: Ephemeral, peer: str, reply: dict
 ) -> str:
     """The token in a reply from ``peer``, after checking it came from there."""
     if _computer(store, peer) is None:
@@ -182,16 +243,25 @@ def open_reply(
         raise PeerAccessError("Malformed reply") from exc
     if sender != peer or len(ours) != 32 or len(nonce) != 12:
         raise PeerAccessError("Malformed reply")
-    mine = raw_x25519(ephemeral.public_key())
-    if not keys.verify(
-        peer, _reply_message(mine, ours, nonce, ct), str(reply.get("sig", ""))
-    ):
+    mine = raw_x25519(ephemeral.x25519.public_key())
+    try:
+        if "kem_ct" in reply:
+            kem_ct = hybrid.decode(reply["kem_ct"], hybrid.KEM_CIPHERTEXT_BYTES)
+            message = _reply_message_v2(mine, ours, kem_ct, nonce, ct)
+            kem_shared = hybrid.decapsulate(ephemeral.kem, kem_ct)
+            cipher = _cipher_v2(ephemeral.x25519, ours, kem_shared, mine, ours, kem_ct)
+        else:
+            # An older computer: the reply's signature covers that it used
+            # X25519 alone, so this cannot be a stripped hybrid reply.
+            message = _reply_message(mine, ours, nonce, ct)
+            cipher = exchange_cipher(ephemeral.x25519, ours, mine, ours, KDF_INFO)
+    except HybridError as exc:
+        raise PeerAccessError("Malformed reply") from exc
+    if not keys.verify(peer, message, str(reply.get("sig", ""))):
         raise PeerAccessError("Bad signature")
     aad = bytes.fromhex(store.device.public_hex) + bytes.fromhex(peer)
     try:
-        plain = exchange_cipher(ephemeral, ours, mine, ours, KDF_INFO).decrypt(
-            nonce, ct, aad
-        )
+        plain = cipher.decrypt(nonce, ct, aad)
     except InvalidTag as exc:
         raise PeerAccessError("Could not decrypt") from exc
     token = json.loads(plain).get("token")
