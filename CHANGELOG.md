@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Smart approval no longer blocks work Regent hands to a chat just because you asked that chat for something else earlier.
 - Regent now hears when a chat it handed work to is waiting on you or fails, sees what you said in each chat, passes your own words on when it hands work over, and can keep notes for a project.
 - No notification pops up for the chat or Mailbox you are already looking at, and when unread Mailbox notifications pile up Regent sums them up in one message.
+- Regent handles a chat's report as soon as it arrives instead of waiting a minute for others; reports that queue up while it is busy still arrive together.
 - Identity checks now use the open suzent-identity package, the same code other programs use to verify a Suzent identity. Nothing changes for existing identities.
 - Keep your identity on a YubiKey 5 and restore it on a new computer with the key, its PIN and a touch, instead of the recovery phrase (Security key plugin).
 
