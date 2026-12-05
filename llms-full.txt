@@ -8969,6 +8969,12 @@ user-owned identity that it shares with [enoxian](https://github.com/suzent/enox
 This page describes what exists today. Planned steps are listed in the
 [roadmap](https://suzent.com/docs/developing/roadmap#unified-identity).
 
+The formats are written down as an open spec with shared test vectors, and
+checked by the `suzent-identity` package on PyPI, so other programs can verify
+a Suzent identity. Suzent uses that package for every check it makes (recovery
+phrase, fingerprints, chains, rosters); `suzent.identity` keeps the parts that
+hold secrets or change state: signing, storage, pairing and sync.
+
 ## Device key
 
 Each install has one Ed25519 device key (`suzent.identity.device`).
