@@ -5,11 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [v0.30.2] - 2026-12-05
+## [v0.31.0] - 2026-12-05
 
 ### Release notes
 - Background model calls (titles, suggestions, context compaction, permission checks, memory extraction, and decision routers) no longer send hardcoded low temperatures, letting models like Gemini 3 use their default sampling behavior.
 - Smart approval no longer blocks work Regent hands to a chat just because you asked that chat for something else earlier.
+- Regent now hears when a chat it handed work to is waiting on you or fails, sees what you said in each chat, passes your own words on when it hands work over, and can keep notes for a project.
 - Identity checks now use the open suzent-identity package, the same code other programs use to verify a Suzent identity. Nothing changes for existing identities.
 
 ## [v0.30.1] - 2026-12-05
