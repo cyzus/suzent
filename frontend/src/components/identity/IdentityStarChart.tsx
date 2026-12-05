@@ -6,7 +6,11 @@ import { useAppearancePreferences } from '../../lib/appearancePreferences';
 import type { UserIdentity } from '../../lib/api';
 import { isImeComposing } from '../../lib/ime';
 import { celestialDigest } from './celestialAvatar';
-import { celestialLivingMarkup, type CelestialLivingResult } from './celestialLiving';
+import {
+  animateCelestialBody,
+  celestialLivingMarkup,
+  type CelestialLivingResult,
+} from './celestialLiving';
 import {
   CHART_CX,
   CHART_CY,
@@ -15,6 +19,9 @@ import {
   MAX_MOONS,
   ORBITS,
   PLANET_SIZE,
+  buildCompanionNodeMarkup,
+  buildSkyGuidesMarkup,
+  buildSpeciesConnectionMarkup,
   buildStarChartFrame,
   createStarChartSim,
   settleStarChartSim,
@@ -25,7 +32,7 @@ import {
   type StarChartSimState,
 } from './starChartSim';
 
-const MEDALLION_SCALE = PLANET_SIZE / 128;
+const MEDALLION_SCALE = (PLANET_SIZE * 1.1) / 128;
 const ROMAN_ORBITS = ['I', 'II', 'III'] as const;
 
 interface DustSpec {
@@ -46,22 +53,6 @@ const DUST: readonly DustSpec[] = Array.from({ length: 42 }, (_, i) => {
     phase: (i * 1.37) % (Math.PI * 2),
   };
 }).filter(({ x, y }) => (x - CHART_CX) ** 2 / 225 ** 2 + (y - CHART_CY) ** 2 / 106 ** 2 > 1);
-
-const SEAL_TICKS = Array.from({ length: 36 }, (_, i) => {
-  const a = (i * 10 * Math.PI) / 180;
-  const major = i % 9 === 0;
-  const r1 = major ? 59 : 60.5;
-  const r2 = major ? 66 : 64.5;
-  return {
-    major,
-    x1: +(Math.cos(a) * r1).toFixed(2),
-    y1: +(Math.sin(a) * r1).toFixed(2),
-    x2: +(Math.cos(a) * r2).toFixed(2),
-    y2: +(Math.sin(a) * r2).toFixed(2),
-  };
-});
-
-const SEAL_QUAD_ANGLES = [-45, 45, 135, 225] as const;
 
 function Sparkle({
   x,
@@ -110,11 +101,9 @@ interface MoonDomRefs {
   backGroup: SVGGElement | null;
   backWake: SVGPathElement | null;
   backBody: SVGGElement | null;
-  backCompass: SVGCircleElement | null;
   frontGroup: SVGGElement | null;
   frontWake: SVGPathElement | null;
   frontBody: SVGGElement | null;
-  frontCompass: SVGCircleElement | null;
   labelGroup: SVGGElement | null;
   nameText: SVGTextElement | null;
   subText: SVGTextElement | null;
@@ -126,11 +115,9 @@ function emptyMoonRefs(): MoonDomRefs {
     backGroup: null,
     backWake: null,
     backBody: null,
-    backCompass: null,
     frontGroup: null,
     frontWake: null,
     frontBody: null,
-    frontCompass: null,
     labelGroup: null,
     nameText: null,
     subText: null,
@@ -145,102 +132,12 @@ const STAR_CHART_STYLES = `
 .suzent-starchart-spark-b {
   animation: suzentStarSpark 6.4s ease-in-out 1.8s infinite;
 }
-.suzent-starchart-beacon {
-  animation: suzentStarBeacon 4.8s cubic-bezier(0.16, 1, 0.3, 1) infinite;
-}
 .suzent-cel-spark {
   animation: suzentStarSpark 4.2s ease-in-out infinite;
-}
-.suzent-cel-star-a {
-  animation: suzentCelStarFade 5.2s ease-in-out infinite;
-}
-.suzent-cel-star-b {
-  animation: suzentCelStarFade 6.8s ease-in-out 2.1s infinite;
-}
-.suzent-cel-librate {
-  animation: suzentCelLibrate 7.6s ease-in-out infinite;
-}
-.suzent-cel-librate-subtle {
-  animation: suzentCelLibrateSubtle 6.4s ease-in-out infinite;
-}
-.suzent-cel-rock {
-  animation: suzentCelRock 9.5s ease-in-out infinite;
-}
-.suzent-cel-sway {
-  animation: suzentCelSway 8.4s ease-in-out infinite;
-}
-.suzent-cel-drift {
-  animation: suzentCelDrift 6.2s ease-in-out infinite;
-}
-.suzent-cel-spin-slow {
-  animation: suzentCelSpin 48s linear infinite;
-}
-.suzent-cel-spin-ccw {
-  animation: suzentCelSpinCcw 58s linear infinite;
-}
-.suzent-cel-spin-glacial {
-  animation: suzentCelSpin 76s linear infinite;
-}
-.suzent-cel-blink {
-  animation: suzentCelBlink 6.4s ease-in-out infinite;
-}
-.suzent-cel-stream {
-  animation: suzentCelDash 3.6s linear infinite;
-}
-.suzent-cel-constellation-pulse {
-  animation: suzentCelConstellation 4.8s linear infinite;
 }
 @keyframes suzentStarSpark {
   0%, 100% { transform: scale(1) rotate(0deg); opacity: 0.92; }
   50% { transform: scale(0.74) rotate(10deg); opacity: 0.44; }
-}
-@keyframes suzentStarBeacon {
-  0% { r: 13.5; opacity: 0.52; stroke-width: 1.3; }
-  72%, 100% { r: 27; opacity: 0; stroke-width: 0.45; }
-}
-@keyframes suzentCelStarFade {
-  0%, 100% { opacity: 0.85; }
-  50% { opacity: 0.35; }
-}
-@keyframes suzentCelLibrate {
-  0%, 100% { transform: translateX(0px); }
-  50% { transform: translateX(2px); }
-}
-@keyframes suzentCelLibrateSubtle {
-  0%, 100% { transform: translateX(0px); }
-  50% { transform: translateX(1.2px); }
-}
-@keyframes suzentCelRock {
-  0%, 100% { transform: rotate(-1.8deg); }
-  50% { transform: rotate(1.8deg); }
-}
-@keyframes suzentCelSway {
-  0%, 100% { transform: rotate(-2.4deg); }
-  50% { transform: rotate(2.4deg); }
-}
-@keyframes suzentCelDrift {
-  0%, 100% { transform: translate(0px, 0px); }
-  50% { transform: translate(1.8px, -1.6px); }
-}
-@keyframes suzentCelSpin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
-}
-@keyframes suzentCelSpinCcw {
-  from { transform: rotate(360deg); }
-  to { transform: rotate(0deg); }
-}
-@keyframes suzentCelBlink {
-  0%, 94%, 100% { transform: scaleY(1); }
-  97% { transform: scaleY(0.12); }
-}
-@keyframes suzentCelDash {
-  from { stroke-dashoffset: 0; }
-  to { stroke-dashoffset: -15; }
-}
-@keyframes suzentCelConstellation {
-  from { stroke-dashoffset: 154; }
-  to { stroke-dashoffset: 0; }
 }
 .suzent-starchart-reduced *,
 :root[data-motion="reduced"] .suzent-starchart-root * {
@@ -263,8 +160,9 @@ interface IdentityStarChartProps {
 }
 
 /**
- * The top of the identity page: the user's deterministic celestial avatar as a
- * living engraved medallion, their devices as orbiting 2.5D moons, and beside
+ * The top of the identity page: the user's deterministic celestial body
+ * floating frameless inside a species-tailored star chart, their devices as
+ * matching celestial companions with custom connection geometry, and beside
  * it who they are and where their recovery phrase is.
  */
 export function IdentityStarChart({
@@ -290,11 +188,6 @@ export function IdentityStarChart({
     [identity.fingerprint]
   );
 
-  const sealHexParts = useMemo(() => {
-    const groups = identity.fingerprint.toUpperCase().match(/.{1,4}/g) ?? [];
-    return groups.slice(0, 4);
-  }, [identity.fingerprint]);
-
   const moons = useMemo(() => {
     const sorted = [...identity.devices].sort(
       (a, b) => Number(b.this_device) - Number(a.this_device) || a.added_at - b.added_at
@@ -318,6 +211,11 @@ export function IdentityStarChart({
       cancelled = true;
     };
   }, [identity.user_key, scopeId]);
+
+  const skyGuidesMarkup = useMemo(
+    () => (celestial ? buildSkyGuidesMarkup(celestial.kindName, celestial.meta) : ''),
+    [celestial]
+  );
 
   // Brief hex-settle effect on the fingerprint only during a fresh Genesis creation ceremony.
   useEffect(() => {
@@ -354,7 +252,6 @@ export function IdentityStarChart({
     return () => cancelAnimationFrame(raf);
   }, [justCreated, reducedMotion, formattedFingerprint]);
 
-  // Direct DOM refs mutated inside requestAnimationFrame so the 60fps loop triggers zero React re-renders.
   const simRef = useRef<StarChartSimState>(
     createStarChartSim(moons.length, { settled: reducedMotion, fastReveal: !justCreated })
   );
@@ -370,13 +267,12 @@ export function IdentityStarChart({
   const sparklesLayerRef = useRef<SVGGElement>(null);
   const orbitBackRefs = useRef<(SVGPathElement | null)[]>([]);
   const orbitFrontRefs = useRef<(SVGPathElement | null)[]>([]);
+  const chordsLayerRef = useRef<SVGGElement>(null);
+  const connLayerRef = useRef<SVGGElement>(null);
   const planetGroupRef = useRef<SVGGElement>(null);
-  const sealGroupRef = useRef<SVGGElement>(null);
-  const tetherLineRef = useRef<SVGLineElement>(null);
-  const tetherPacketRef = useRef<SVGCircleElement>(null);
+  const celestialHostRef = useRef<SVGGElement>(null);
   const moonRefs = useRef<MoonDomRefs[]>([]);
 
-  // Keep moon ref array & simulation angle count synchronized with device list length.
   while (moonRefs.current.length < moons.length) {
     moonRefs.current.push(emptyMoonRefs());
   }
@@ -393,7 +289,16 @@ export function IdentityStarChart({
       const role = device.this_device
         ? `${t('identity.thisDevice')} · ${t(`identity.preset_${device.preset}`)}`
         : t(`identity.preset_${device.preset}`);
-      setHudText(`ORBIT ${orbitNum} · ${device.name} · ${role}`);
+      const isOrbital =
+        !celestial ||
+        celestial.kindName === 'planet' ||
+        celestial.kindName === 'sun' ||
+        celestial.kindName === 'galaxy' ||
+        celestial.kindName === 'binary' ||
+        celestial.kindName === 'eclipse';
+      setHudText(
+        isOrbital ? `ORBIT ${orbitNum} · ${device.name} · ${role}` : `${device.name} · ${role}`
+      );
     } else if (planetActive || fpActive) {
       const kindTag = celestial ? ` · ${celestial.kindName.toUpperCase()}` : '';
       setHudText(`${formattedFingerprint.toUpperCase()}${kindTag}`);
@@ -403,6 +308,9 @@ export function IdentityStarChart({
   };
 
   useEffect(() => {
+    const species = celestial?.kindName ?? 'planet';
+    const meta = celestial?.meta ?? null;
+
     const applyFrame = (frame: StarChartRenderFrame, runningTime: number): void => {
       if (dustLayerRef.current) {
         dustLayerRef.current.setAttribute(
@@ -431,66 +339,114 @@ export function IdentityStarChart({
         );
         planetGroupRef.current.setAttribute('opacity', frame.planetOpacity.toFixed(3));
       }
-      if (sealGroupRef.current) {
-        sealGroupRef.current.setAttribute('opacity', frame.sealOpacity.toFixed(3));
-        sealGroupRef.current.setAttribute(
-          'transform',
-          `scale(${frame.sealScale.toFixed(3)}) rotate(${frame.sealRotationDeg.toFixed(2)})`
-        );
-      }
+
+      const animOut = animateCelestialBody(celestialHostRef.current, species, {
+        runningTime,
+        open: reducedMotion ? 0 : frame.sealOpacity,
+        spinDeg: reducedMotion ? 0 : simRef.current.bodySpinDeg,
+        phase: reducedMotion ? 0 : simRef.current.bodyPhase,
+        pulseAge: reducedMotion ? 9 : simRef.current.pulseAge,
+        active: !reducedMotion && (planetHoveredRef.current || fpHoveredRef.current),
+        centerX: frame.planetX,
+        centerY: frame.planetY,
+        scale: MEDALLION_SCALE * frame.planetScale,
+      });
 
       for (let i = 0; i < frame.orbits.length; i++) {
         const orb = frame.orbits[i];
         const backPath = orbitBackRefs.current[i];
         const frontPath = orbitFrontRefs.current[i];
-        const dash = orb.focused ? '' : '3 4';
+        const dash = orb.focused ? '' : orb.subtle ? '2 5' : '3 4';
         if (backPath) {
-          backPath.setAttribute('d', orb.backPath);
-          if (dash) backPath.setAttribute('stroke-dasharray', dash);
-          else backPath.removeAttribute('stroke-dasharray');
-          backPath.setAttribute('stroke-width', orb.focused ? '1.45' : '0.95');
-          backPath.setAttribute('opacity', orb.focused ? '0.68' : orb.dimmed ? '0.18' : '0.42');
+          if (!orb.visible) {
+            backPath.setAttribute('opacity', '0');
+          } else {
+            backPath.setAttribute('d', orb.backPath);
+            if (dash) backPath.setAttribute('stroke-dasharray', dash);
+            else backPath.removeAttribute('stroke-dasharray');
+            backPath.setAttribute('stroke-width', orb.focused ? '1.45' : '0.9');
+            backPath.setAttribute(
+              'opacity',
+              orb.focused ? '0.68' : orb.dimmed ? '0.14' : orb.subtle ? '0.24' : '0.4'
+            );
+          }
         }
         if (frontPath) {
-          frontPath.setAttribute('d', orb.frontPath);
-          if (dash) frontPath.setAttribute('stroke-dasharray', dash);
-          else frontPath.removeAttribute('stroke-dasharray');
-          frontPath.setAttribute('stroke-width', orb.focused ? '1.65' : '1.05');
-          frontPath.setAttribute('opacity', orb.focused ? '0.95' : orb.dimmed ? '0.3' : '0.8');
+          if (!orb.visible) {
+            frontPath.setAttribute('opacity', '0');
+          } else {
+            frontPath.setAttribute('d', orb.frontPath);
+            if (dash) frontPath.setAttribute('stroke-dasharray', dash);
+            else frontPath.removeAttribute('stroke-dasharray');
+            frontPath.setAttribute('stroke-width', orb.focused ? '1.65' : '1.0');
+            frontPath.setAttribute(
+              'opacity',
+              orb.focused ? '0.95' : orb.dimmed ? '0.24' : orb.subtle ? '0.42' : '0.78'
+            );
+          }
+        }
+      }
+
+      // Constellation resting chords (drawn beneath companion nodes)
+      if (chordsLayerRef.current) {
+        if (frame.mode === 'starmap') {
+          let chords = '';
+          const centerActive = planetHoveredRef.current || fpHoveredRef.current;
+          for (let i = 0; i < frame.moons.length; i++) {
+            const m = frame.moons[i];
+            if (m.focused) continue;
+            const op = centerActive ? 0.5 : hoveredMoonRef.current !== null ? 0.12 : 0.32;
+            chords += `<line x1="${m.anchorStar[0].toFixed(1)}" y1="${m.anchorStar[1].toFixed(1)}" x2="${m.x.toFixed(1)}" y2="${m.y.toFixed(1)}" stroke="currentColor" stroke-width="1" stroke-dasharray="3 4" opacity="${op}"/>`;
+          }
+          chordsLayerRef.current.innerHTML = chords;
+        } else if (chordsLayerRef.current.innerHTML !== '') {
+          chordsLayerRef.current.innerHTML = '';
         }
       }
 
       for (let i = 0; i < frame.moons.length; i++) {
         const m = frame.moons[i];
         const refs = moonRefs.current[i];
-        if (!refs) continue;
+        const device = moons[i];
+        if (!refs || !device) continue;
+
         const bodyTransform = `translate(${m.x.toFixed(1)} ${m.y.toFixed(1)}) scale(${m.scale.toFixed(3)})`;
-        const compassTransform = reducedMotion ? '' : `rotate(${(runningTime * 15).toFixed(1)})`;
+        const nodeMarkup = buildCompanionNodeMarkup(species, {
+          thisDevice: device.this_device,
+          isFull: device.preset === 'full',
+          dense: denseConstellation,
+          ultraDense: ultraDenseConstellation,
+          index: i,
+          runningTime,
+          reducedMotion,
+          tailAngleRad: meta?.cometTailRad,
+          tiltDeg: frame.tiltDeg,
+        });
 
         if (refs.backGroup) {
           refs.backGroup.style.display = m.isFront ? 'none' : '';
           refs.backGroup.setAttribute('opacity', m.opacity.toFixed(3));
         }
-        if (refs.backBody) refs.backBody.setAttribute('transform', bodyTransform);
+        if (refs.backBody) {
+          refs.backBody.setAttribute('transform', bodyTransform);
+          if (!m.isFront) refs.backBody.innerHTML = nodeMarkup;
+        }
         if (refs.backWake) {
           refs.backWake.setAttribute('d', m.wakePath);
           refs.backWake.setAttribute('opacity', m.wakeOpacity.toFixed(3));
-        }
-        if (refs.backCompass && compassTransform) {
-          refs.backCompass.setAttribute('transform', compassTransform);
         }
 
         if (refs.frontGroup) {
           refs.frontGroup.style.display = m.isFront ? '' : 'none';
           refs.frontGroup.setAttribute('opacity', m.opacity.toFixed(3));
         }
-        if (refs.frontBody) refs.frontBody.setAttribute('transform', bodyTransform);
+        if (refs.frontBody) {
+          refs.frontBody.setAttribute('transform', bodyTransform);
+          if (m.isFront) refs.frontBody.innerHTML = nodeMarkup;
+        }
         if (refs.frontWake) {
           refs.frontWake.setAttribute('d', m.wakePath);
           refs.frontWake.setAttribute('opacity', m.wakeOpacity.toFixed(3));
-        }
-        if (refs.frontCompass && compassTransform) {
-          refs.frontCompass.setAttribute('transform', compassTransform);
         }
 
         if (refs.labelGroup) {
@@ -512,19 +468,23 @@ export function IdentityStarChart({
         }
       }
 
-      if (tetherLineRef.current && tetherPacketRef.current) {
+      if (connLayerRef.current) {
         if (frame.tether.visible) {
-          tetherLineRef.current.setAttribute('x1', frame.tether.x1.toFixed(1));
-          tetherLineRef.current.setAttribute('y1', frame.tether.y1.toFixed(1));
-          tetherLineRef.current.setAttribute('x2', frame.tether.x2.toFixed(1));
-          tetherLineRef.current.setAttribute('y2', frame.tether.y2.toFixed(1));
-          tetherLineRef.current.setAttribute('opacity', '0.55');
-          tetherPacketRef.current.setAttribute('cx', frame.tether.packetX.toFixed(1));
-          tetherPacketRef.current.setAttribute('cy', frame.tether.packetY.toFixed(1));
-          tetherPacketRef.current.setAttribute('opacity', frame.tether.packetOpacity.toFixed(2));
-        } else {
-          tetherLineRef.current.setAttribute('opacity', '0');
-          tetherPacketRef.current.setAttribute('opacity', '0');
+          connLayerRef.current.innerHTML = buildSpeciesConnectionMarkup(
+            species,
+            frame.tether.x2,
+            frame.tether.y2,
+            runningTime,
+            reducedMotion,
+            {
+              binaryStar1: animOut.binaryStar1,
+              binaryStar2: animOut.binaryStar2,
+              tailAngleRad: meta?.cometTailRad ?? (222 * Math.PI) / 180,
+              anchorStar: frame.tether.anchorStar,
+            }
+          );
+        } else if (connLayerRef.current.innerHTML !== '') {
+          connLayerRef.current.innerHTML = '';
         }
       }
     };
@@ -534,10 +494,12 @@ export function IdentityStarChart({
       pointerTargetY: pointerTargetRef.current.y,
       hoveredMoonIndex: hoveredMoonRef.current,
       sealEngaged: planetHoveredRef.current || fpHoveredRef.current,
-      thisDeviceIndex: thisDeviceIndex >= 0 ? thisDeviceIndex : 0,
+      thisDeviceIndex,
+      species,
+      meta,
     });
 
-    const renderImmediate = () => {
+    const renderImmediate = (): void => {
       const frame = buildStarChartFrame(simRef.current, currentInput(), reducedMotion);
       applyFrame(frame, simRef.current.runningTime);
     };
@@ -565,7 +527,14 @@ export function IdentityStarChart({
     renderImmediate();
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [reducedMotion, moons.length, thisDeviceIndex]);
+  }, [
+    reducedMotion,
+    moons,
+    thisDeviceIndex,
+    celestial,
+    denseConstellation,
+    ultraDenseConstellation,
+  ]);
 
   const handleStagePointerMove = (event: React.PointerEvent<HTMLDivElement>): void => {
     if (reducedMotion || event.pointerType !== 'mouse') return;
@@ -618,7 +587,7 @@ export function IdentityStarChart({
           }}
           fill="none"
           stroke="currentColor"
-          strokeWidth={device.this_device ? 2 : 1.45}
+          strokeWidth={device.this_device ? 1.9 : 1.35}
           strokeLinecap="round"
           opacity={0}
         />
@@ -628,65 +597,7 @@ export function IdentityStarChart({
             if (isBack) moonRefs.current[i].backBody = node;
             else moonRefs.current[i].frontBody = node;
           }}
-        >
-          {device.this_device ? (
-            <>
-              <circle
-                cx={0}
-                cy={0}
-                r={14}
-                fill="none"
-                stroke="currentColor"
-                className="suzent-starchart-beacon"
-              />
-              <circle
-                ref={(node) => {
-                  if (!moonRefs.current[i]) moonRefs.current[i] = emptyMoonRefs();
-                  if (isBack) moonRefs.current[i].backCompass = node;
-                  else moonRefs.current[i].frontCompass = node;
-                }}
-                cx={0}
-                cy={0}
-                r={18}
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={1}
-                strokeDasharray="4 2.5"
-              />
-              <circle cx={0} cy={0} r={14} fill="var(--identity-chart-bg)" opacity={0.92} />
-              <circle cx={0} cy={0} r={12} fill="#FFE666" stroke="#111111" strokeWidth={2.5} />
-            </>
-          ) : (
-            (() => {
-              const r =
-                device.preset === 'full'
-                  ? ultraDenseConstellation
-                    ? 7.4
-                    : denseConstellation
-                      ? 8.6
-                      : 10
-                  : ultraDenseConstellation
-                    ? 6.4
-                    : denseConstellation
-                      ? 7.4
-                      : 8.5;
-              return (
-                <>
-                  <circle cx={0} cy={0} r={r + 2.4} fill="var(--identity-chart-bg)" opacity={0.9} />
-                  <circle
-                    cx={0}
-                    cy={0}
-                    r={r}
-                    fill="var(--identity-chart-bg)"
-                    stroke="currentColor"
-                    strokeWidth={ultraDenseConstellation ? 1.85 : 2.15}
-                    strokeDasharray={device.preset === 'full' ? undefined : '3 2'}
-                  />
-                </>
-              );
-            })()
-          )}
-        </g>
+        />
       </g>
     );
   };
@@ -734,7 +645,15 @@ export function IdentityStarChart({
             ))}
           </g>
 
-          {/* Layer 2: Far halves of the 3 elliptical orbits (behind central medallion) */}
+          {/* Layer 1b: Species-tailored sky guides */}
+          {skyGuidesMarkup && (
+            <g
+              style={{ pointerEvents: 'none' }}
+              dangerouslySetInnerHTML={{ __html: skyGuidesMarkup }}
+            />
+          )}
+
+          {/* Layer 2: Far halves of orbital paths (orbital & ecliptic species) */}
           <g>
             {ORBITS.map((_, i) => (
               <path
@@ -744,42 +663,30 @@ export function IdentityStarChart({
                 }}
                 fill="none"
                 stroke="currentColor"
-                strokeWidth={0.95}
+                strokeWidth={0.9}
                 strokeDasharray="3 4"
-                opacity={0.42}
+                opacity={0}
               />
             ))}
           </g>
 
-          {/* Layer 3: Device moons currently gliding behind the planet */}
+          {/* Layer 2b: Constellation resting chords */}
+          <g ref={chordsLayerRef} style={{ pointerEvents: 'none' }} />
+
+          {/* Layer 3: Device companions gliding behind the center */}
           <g>{moons.map((device, i) => renderMoonVisual(device, i, 'back'))}</g>
 
-          {/* Layer 4: Cryptographic sightline tether (on moon hover) */}
-          <g style={{ pointerEvents: 'none' }}>
-            <line
-              ref={tetherLineRef}
-              stroke="currentColor"
-              strokeWidth={1.15}
-              strokeDasharray="2.5 3"
-              opacity={0}
-            />
-            <circle
-              ref={tetherPacketRef}
-              r={2.8}
-              fill="#FFE666"
-              stroke="#111111"
-              strokeWidth={1.2}
-              opacity={0}
-            />
-          </g>
+          {/* Layer 4: Species-tailored hover connection */}
+          <g ref={connLayerRef} style={{ pointerEvents: 'none' }} />
 
-          {/* Layer 5: Central Celestial Medallion & Astrolabe Fingerprint Seal */}
+          {/* Layer 5: Frameless Living Celestial Centerpiece */}
           <g
             ref={planetGroupRef}
             transform={`translate(${CHART_CX} ${CHART_CY})`}
-            className="cursor-default"
+            className="cursor-pointer"
             onPointerEnter={() => {
               planetHoveredRef.current = true;
+              simRef.current.pulseAge = 0;
               updateHud(hoveredMoonRef.current, true, fpHoveredRef.current);
               if (reducedMotion) renderNowRef.current();
             }}
@@ -788,69 +695,34 @@ export function IdentityStarChart({
               updateHud(hoveredMoonRef.current, false, fpHoveredRef.current);
               if (reducedMotion) renderNowRef.current();
             }}
+            onClick={() => {
+              simRef.current.pulseAge = 0;
+            }}
           >
-            {/* Unfolding 36-tick Astrolabe Ring with 4-quadrant hex fingerprint */}
-            <g ref={sealGroupRef} opacity={0} style={{ pointerEvents: 'none' }}>
-              <circle
-                cx={0}
-                cy={0}
-                r={68}
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={0.85}
-                strokeDasharray="2 3"
-                opacity={0.55}
-              />
-              {SEAL_TICKS.map((tick, idx) => (
-                <line
-                  key={idx}
-                  x1={tick.x1}
-                  y1={tick.y1}
-                  x2={tick.x2}
-                  y2={tick.y2}
-                  stroke="currentColor"
-                  strokeWidth={tick.major ? 1.4 : 0.75}
-                  opacity={tick.major ? 0.85 : 0.45}
-                />
-              ))}
-              {sealHexParts.map((part, idx) => {
-                const rad = (SEAL_QUAD_ANGLES[idx] * Math.PI) / 180;
-                const tx = Math.cos(rad) * 77;
-                const ty = Math.sin(rad) * 77 + 3;
-                return (
-                  <text
-                    key={`${part}-${idx}`}
-                    x={tx.toFixed(1)}
-                    y={ty.toFixed(1)}
-                    textAnchor="middle"
-                    fontSize={8.5}
-                    fontWeight={700}
-                    letterSpacing="0.08em"
-                    className="font-mono"
-                    fill="currentColor"
-                    stroke="var(--identity-chart-bg)"
-                    strokeWidth={3.5}
-                    paintOrder="stroke"
-                  >
-                    {part}
-                  </text>
-                );
-              })}
-            </g>
+            <circle cx={0} cy={0} r={54} fill="transparent" />
 
-            {/* Living inline celestial avatar (digest-faithful to celestialAvatar v1) */}
             {celestial ? (
               <g
+                ref={celestialHostRef}
                 data-celestial-kind={celestial.kindName}
                 transform={`scale(${MEDALLION_SCALE}) translate(-64 -64)`}
                 dangerouslySetInnerHTML={{ __html: celestial.innerMarkup }}
               />
             ) : (
-              <circle cx={0} cy={0} r={55.3} fill="#FFFDF8" stroke="#111111" strokeWidth={2.25} />
+              <circle
+                cx={0}
+                cy={0}
+                r={36}
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={1.5}
+                strokeDasharray="3 4"
+                opacity={0.25}
+              />
             )}
           </g>
 
-          {/* Layer 6: Near halves of the 3 elliptical orbits */}
+          {/* Layer 6: Near halves of orbital paths */}
           <g style={{ pointerEvents: 'none' }}>
             {ORBITS.map((_, i) => (
               <path
@@ -860,14 +732,14 @@ export function IdentityStarChart({
                 }}
                 fill="none"
                 stroke="currentColor"
-                strokeWidth={1.05}
+                strokeWidth={1.0}
                 strokeDasharray="3 4"
-                opacity={0.8}
+                opacity={0}
               />
             ))}
           </g>
 
-          {/* Layer 7: Device moons currently gliding in front of the planet */}
+          {/* Layer 7: Device companions in front */}
           <g>{moons.map((device, i) => renderMoonVisual(device, i, 'front'))}</g>
 
           {/* Layer 8: Foreground sparkles (near parallax) */}
@@ -900,7 +772,8 @@ export function IdentityStarChart({
                     fontWeight={700}
                     fill="currentColor"
                     stroke="var(--identity-chart-bg)"
-                    strokeWidth={4}
+                    strokeWidth={6.5}
+                    strokeLinejoin="round"
                     paintOrder="stroke"
                   >
                     {truncateChartLabel(device.name)}
@@ -912,9 +785,10 @@ export function IdentityStarChart({
                     }}
                     fontSize={10.5}
                     fill="currentColor"
-                    fillOpacity={0.6}
+                    fillOpacity={0.7}
                     stroke="var(--identity-chart-bg)"
-                    strokeWidth={4}
+                    strokeWidth={6.5}
+                    strokeLinejoin="round"
                     paintOrder="stroke"
                   >
                     {sub}
@@ -924,7 +798,7 @@ export function IdentityStarChart({
             })}
           </g>
 
-          {/* Layer 10: Stable hit targets (never toggled on depth swap, preventing hover flicker) */}
+          {/* Layer 10: Stable hit targets */}
           <g>
             {moons.map((device, i) => (
               <circle
@@ -1023,6 +897,7 @@ export function IdentityStarChart({
             title={t('identity.fingerprint')}
             onPointerEnter={() => {
               fpHoveredRef.current = true;
+              simRef.current.pulseAge = 0;
               updateHud(hoveredMoonRef.current, planetHoveredRef.current, true);
               if (reducedMotion) renderNowRef.current();
             }}
