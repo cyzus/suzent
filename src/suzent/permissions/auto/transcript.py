@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime, timezone
 from typing import Any
 
 from pydantic_ai.messages import (
@@ -107,8 +108,7 @@ def _render_message(message: Any) -> str:
     return "\n".join(_clip(_inline(line), MAX_LINE_CHARS) for line in lines if line)
 
 
-def latest_user_request(messages: list[Any]) -> str:
-    """The user's most recent words, however far back the tool calls push them."""
+def _latest_user_part(messages: list[Any]) -> UserPromptPart | None:
     for message in reversed(messages):
         if not isinstance(message, ModelRequest):
             continue
@@ -116,8 +116,32 @@ def latest_user_request(messages: list[Any]) -> str:
             if isinstance(part, UserPromptPart):
                 text = _user_text(part)
                 if text and not _is_summary(text):
-                    return text
-    return ""
+                    return part
+    return None
+
+
+def latest_user_request(messages: list[Any]) -> str:
+    """The user's most recent words, however far back the tool calls push them."""
+    part = _latest_user_part(messages)
+    return _user_text(part) if part else ""
+
+
+def _as_utc(moment: datetime) -> datetime:
+    return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
+
+
+def _delegated_after_user(
+    user_part: UserPromptPart | None, delegated_at: datetime | None
+) -> bool:
+    """Whether the delegator's brief arrived after the user last spoke here.
+
+    A session the user once talked to and Regent later sent new work kept
+    reading the old words as the current request, and every step of the new
+    task was blocked as out of scope.
+    """
+    if user_part is None or delegated_at is None:
+        return False
+    return _as_utc(delegated_at) > _as_utc(user_part.timestamp)
 
 
 def _latest_runtime_context(messages: list[Any]) -> str:
@@ -136,20 +160,37 @@ def _latest_runtime_context(messages: list[Any]) -> str:
     return ""
 
 
-def compact_transcript(messages: list[Any], *, delegated_task: str = "") -> str:
+def compact_transcript(
+    messages: list[Any],
+    *,
+    delegated_task: str = "",
+    delegated_at: datetime | None = None,
+) -> str:
     """Project recent conversation context into a bounded classifier transcript.
 
     Every line names who wrote it, and the user's current request leads even
     when a long tool run has pushed it out of the recent window: without it the
     only instructions the reviewer could see were ones the agent wrote itself.
     ``delegated_task`` is the brief the session's delegator handed it, which
-    the caller reads from where the runtime recorded its sender.
+    the caller reads from where the runtime recorded its sender, and
+    ``delegated_at`` is when it was sent: a brief newer than the user's last
+    words leads, and those words are labelled as earlier.
     """
+    user_part = _latest_user_part(messages)
+    user_request = _user_text(user_part) if user_part else ""
+    requests = [
+        ("CURRENT USER REQUEST", user_request),
+        ("CURRENT DELEGATED TASK", delegated_task),
+    ]
+    if delegated_task.strip() and _delegated_after_user(user_part, delegated_at):
+        requests = [
+            ("CURRENT DELEGATED TASK", delegated_task),
+            ("EARLIER USER REQUEST", user_request),
+        ]
     headers = [
         f"{label}: {_clip(_inline(text.strip()), MAX_REQUEST_CHARS)}"
         for label, text in (
-            ("CURRENT USER REQUEST", latest_user_request(messages)),
-            ("CURRENT DELEGATED TASK", delegated_task),
+            *requests,
             ("CURRENT RUNTIME CONTEXT", _latest_runtime_context(messages)),
         )
         if text.strip()
