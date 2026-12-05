@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [v0.31.0] - 2026-12-05
 
 ### Release notes
+- Approving or declining a tool on your phone now updates the same chat open on your computer instead of leaving its approval card pending.
 - Background model calls (titles, suggestions, context compaction, permission checks, memory extraction, and decision routers) no longer send hardcoded low temperatures, letting models like Gemini 3 use their default sampling behavior.
 - Regent reuses its prompt cache: changes to projects and chats now reach it as short updates instead of rewriting its instructions, so each wake-up costs less.
 - Smart approval no longer blocks work Regent hands to a chat just because you asked that chat for something else earlier.
