@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Resolve cross-turn citations on ACP and social channels, stop emitting Source unavailable footers or rewriting citation syntax inside code blocks, and strip raw citation markers from OS notifications and chat previews.
 - The Identity star chart now floats your celestial body frameless inside a species-tailored sky with custom device companions, hover connections, and native wake animations for all eight celestial bodies.
 - Animate the Identity star chart into an interactive 2.5D engraved orrery with living celestial avatars, hover-revealed fingerprint astrolabe seal, and density-adaptive multi-device orbits.
+- After moving from a Git install to the desktop app, the welcome notice explains anything left to do in plain words, with the technical details folded away, and only offers Background Service settings when the service needs a look.
 - Pairing a reinstalled or new phone replaces the old one in your devices instead of adding another entry.
 - Place a standalone settings icon button at the bottom-right of the left sidebar footer and keep the computer switcher drop-up menu focused on hosts only.
 - While you use another computer, the chat's status shows that computer's name as where it runs, instead of always This computer.
