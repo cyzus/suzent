@@ -25,7 +25,7 @@ import {
   type StarChartSimState,
 } from './starChartSim';
 
-const MEDALLION_SCALE = PLANET_SIZE / 128;
+const MEDALLION_SCALE = (PLANET_SIZE * 1.1) / 128;
 const ROMAN_ORBITS = ['I', 'II', 'III'] as const;
 
 interface DustSpec {
@@ -838,7 +838,10 @@ export function IdentityStarChart({
               })}
             </g>
 
-            {/* Living inline celestial avatar (digest-faithful to celestialAvatar v1) */}
+            {/* Invisible circular hit disc so hovering open space around frameless bodies keeps the seal engaged */}
+            <circle cx={0} cy={0} r={54} fill="transparent" />
+
+            {/* Living inline celestial body floating frameless in the star chart sky */}
             {celestial ? (
               <g
                 data-celestial-kind={celestial.kindName}
@@ -846,7 +849,16 @@ export function IdentityStarChart({
                 dangerouslySetInnerHTML={{ __html: celestial.innerMarkup }}
               />
             ) : (
-              <circle cx={0} cy={0} r={55.3} fill="#FFFDF8" stroke="#111111" strokeWidth={2.25} />
+              <circle
+                cx={0}
+                cy={0}
+                r={36}
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={1.5}
+                strokeDasharray="3 4"
+                opacity={0.25}
+              />
             )}
           </g>
 
@@ -900,7 +912,8 @@ export function IdentityStarChart({
                     fontWeight={700}
                     fill="currentColor"
                     stroke="var(--identity-chart-bg)"
-                    strokeWidth={4}
+                    strokeWidth={6.5}
+                    strokeLinejoin="round"
                     paintOrder="stroke"
                   >
                     {truncateChartLabel(device.name)}
@@ -912,9 +925,10 @@ export function IdentityStarChart({
                     }}
                     fontSize={10.5}
                     fill="currentColor"
-                    fillOpacity={0.6}
+                    fillOpacity={0.7}
                     stroke="var(--identity-chart-bg)"
-                    strokeWidth={4}
+                    strokeWidth={6.5}
+                    strokeLinejoin="round"
                     paintOrder="stroke"
                   >
                     {sub}

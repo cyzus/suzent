@@ -19,7 +19,7 @@ import {
   type StarChartSimState,
 } from "./identity/starChartSim";
 
-const MEDALLION_SCALE = PLANET_SIZE / 128;
+const MEDALLION_SCALE = (PLANET_SIZE * 1.1) / 128;
 const ROMAN_ORBITS = ["I", "II", "III"] as const;
 
 interface DemoDevice {
@@ -952,6 +952,8 @@ export function IdentityStarChartDemo() {
                 );
               })}
             </g>
+
+            <circle cx={0} cy={0} r={54} fill="transparent" />
 
             <g
               data-celestial-kind={celestial.kindName}

@@ -166,14 +166,16 @@ describe('starChartSim', () => {
 });
 
 describe('celestialLivingMarkup', () => {
-  it('renders all 8 celestial kinds with scoped IDs and zero NaN/undefined', async () => {
+  it('renders all 8 frameless celestial kinds with scoped IDs and zero NaN/undefined', async () => {
     const digest = await celestialDigest('08011220' + 'cd'.repeat(32));
     for (let kind = 0; kind < CELESTIAL_KIND_NAMES.length; kind++) {
       const result = celestialLivingMarkup(digest, 'testscope', kind);
       expect(result.kindName).toBe(CELESTIAL_KIND_NAMES[kind]);
       expect(result.innerMarkup).not.toContain('NaN');
       expect(result.innerMarkup).not.toContain('undefined');
-      expect(result.innerMarkup).toContain('testscope-frame1');
+      expect(result.innerMarkup).toContain('data-celestial-scope="testscope"');
+      expect(result.innerMarkup).not.toContain('testscope-frame1');
+      expect(result.innerMarkup).toContain('currentColor');
       expect(result.innerMarkup).toContain('suzent-cel-');
     }
   });
