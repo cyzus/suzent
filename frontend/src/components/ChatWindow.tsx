@@ -3008,15 +3008,16 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
         !connectingRef.current &&
         !pendingStartRef.current
       ) {
-        const parts = getStreamingParts();
         if (
-          parts.some(
+          getStreamingParts().some(
             (p) =>
               p.type === 'tool' && p.state === 'approval-requested' && !p.output && !!p.approvalId
           )
         ) {
-          abandonedPartsRef.current.set(chatIdAtMount, parts);
-          resumeBasePartsRef.current.set(chatIdAtMount, parts);
+          // Not kept as a seed: a new message from there supersedes these
+          // calls without settling them, so the stale card would outlive the
+          // run. The paused turn is already saved, and attaching reloads it.
+          clearParts();
           streamingChatIdRef.current = null;
           attachingRunStartedElsewhere = true;
         }
