@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from suzent.logger import get_logger
 from suzent.permissions.actions import build_approval_decision
@@ -19,6 +19,9 @@ from suzent.permissions.models import (
     PermissionRisk,
 )
 from suzent.permissions.rules import find_rule
+
+if TYPE_CHECKING:
+    from suzent.database.inbox import AgentBrief
 
 logger = get_logger(__name__)
 
@@ -227,12 +230,14 @@ class PermissionEngine:
         context: PermissionContext,
         fallback: PermissionDecision,
     ) -> PermissionDecision:
+        brief = _delegated_task(context)
         try:
             result = await self.classifier.classify(
                 tool_name=request.tool_name,
                 args=request.args,
                 transcript=context.transcript,
-                delegated_task=_delegated_task(context),
+                delegated_task=brief.content if brief else "",
+                delegated_at=brief.created_at if brief else None,
                 chat_model=context.model_id,
             )
         except Exception as exc:
@@ -537,7 +542,7 @@ def _tool_class(name: str) -> type | None:
     return get_tool_class(name)
 
 
-def _delegated_task(context: PermissionContext) -> str:
+def _delegated_task(context: PermissionContext) -> AgentBrief | None:
     """The brief this session's delegator handed it, read from the inbox rows.
 
     A worker started by Regent has no user words of its own, so the brief is
@@ -545,19 +550,16 @@ def _delegated_task(context: PermissionContext) -> str:
     its sender, and a reminder-only turn hides it from the transcript entirely.
     """
     if not context.delegator_chat_ids:
-        return ""
+        return None
     try:
         from suzent.database import get_database
 
-        return (
-            get_database().latest_agent_brief(
-                context.chat_id, context.delegator_chat_ids
-            )
-            or ""
+        return get_database().latest_agent_brief(
+            context.chat_id, context.delegator_chat_ids
         )
     except Exception as exc:
         logger.warning("Could not read the delegated task for review: {}", exc)
-        return ""
+        return None
 
 
 def _decision(
