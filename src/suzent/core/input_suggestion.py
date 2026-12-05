@@ -84,7 +84,6 @@ async def _suggest_with_model(model: str, transcript: str) -> str | None:
                 f"<conversation>\n{transcript}\n</conversation>\nThe user's next message:"
             ),
             system=_SYSTEM_PROMPT,
-            temperature=0.3,
             max_tokens=256,
             reasoning_effort="none",
         )

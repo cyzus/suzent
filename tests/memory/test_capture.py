@@ -258,7 +258,9 @@ class _Client:
     def __init__(self, captured: list[CapturedFact]) -> None:
         self.captured = captured
 
-    async def extract_with_schema(self, *, prompt, response_model, system, temperature):
+    async def extract_with_schema(
+        self, *, prompt, response_model, system, temperature=None
+    ):
         assert response_model is CaptureResponse
         return CaptureResponse(facts=self.captured)
 
