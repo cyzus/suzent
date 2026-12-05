@@ -7,6 +7,9 @@ import hashlib
 import json
 import os
 import secrets
+import shutil
+import subprocess
+import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -53,11 +56,60 @@ def _windows_protect(data: bytes, *, decrypt: bool = False) -> bytes:
         kernel.LocalFree(target.data)
 
 
-def credential_path(base_url: str, client_name: str) -> Path:
+def _credential_file(target: str, client_name: str) -> Path:
     from suzent.config import USER_CONFIG_DIR
 
-    key = hashlib.sha256(f"{base_url.rstrip('/')}\n{client_name}".encode()).hexdigest()
+    key = hashlib.sha256(f"{target}\n{client_name}".encode()).hexdigest()
     return USER_CONFIG_DIR / "acp_credentials" / f"{key}.json"
+
+
+def credential_path(base_url: str, client_name: str) -> Path:
+    # Every local backend shares one grant store, and the loopback port changes
+    # between launches, so a local credential is keyed to "this machine".
+    target = "loopback" if _is_loopback_url(base_url) else base_url.rstrip("/")
+    return _credential_file(target, client_name)
+
+
+def _legacy_credential_path(base_url: str, client_name: str) -> Path:
+    return _credential_file(base_url.rstrip("/"), client_name)
+
+
+def approval_url(base_url: str, request_id: str) -> str:
+    return f"{base_url.rstrip('/')}/acp/approve/{request_id}"
+
+
+def open_in_browser(url: str) -> bool:
+    """Open *url* in the default browser; False when there is no desktop to show it."""
+    # Not `webbrowser`: its launchers inherit stdout, and under `suzent acp`
+    # stdout is the JSON-RPC stream the editor is parsing.
+    if sys.platform == "win32":
+        try:
+            os.startfile(url)  # type: ignore[attr-defined]
+            return True
+        except OSError:
+            return False
+    if sys.platform == "darwin":
+        command = ["open", url]
+    elif os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"):
+        if not (opener := shutil.which("xdg-open")):
+            return False
+        command = [opener, url]
+    else:
+        return False
+    try:
+        process = subprocess.Popen(
+            command,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    except OSError:
+        return False
+    try:
+        return process.wait(timeout=5) == 0
+    except subprocess.TimeoutExpired:
+        return True
 
 
 def save_credential(path: Path, token: str) -> None:
@@ -70,10 +122,14 @@ def save_credential(path: Path, token: str) -> None:
 
 
 def load_credential(base_url: str, client_name: str) -> str:
+    return _read_credential(credential_path(base_url, client_name)) or (
+        _read_credential(_legacy_credential_path(base_url, client_name))
+    )
+
+
+def _read_credential(path: Path) -> str:
     try:
-        value = json.loads(
-            credential_path(base_url, client_name).read_text(encoding="utf-8")
-        )
+        value = json.loads(path.read_text(encoding="utf-8"))
         if os.name == "nt":
             return _windows_protect(
                 base64.b64decode(value["dpapi"]), decrypt=True
@@ -88,6 +144,7 @@ async def terminal_login(
     client_name: str,
     *,
     report: Callable[[str], None],
+    open_url: Callable[[str], bool] | None = open_in_browser,
     timeout: float = 300.0,
 ) -> int:
     client = AsyncBaseClient(base_url)
@@ -110,9 +167,20 @@ async def terminal_login(
             "/acp/auth/pair", json={"client_name": client_name}, headers=headers
         )
         request_id = pending["request_id"]
+        url = approval_url(client.base_url, request_id)
+        opened = False
+        if open_url is not None:
+            with contextlib.suppress(Exception):
+                opened = await asyncio.to_thread(open_url, url)
+        where = (
+            "Opened the approval page in your browser"
+            if opened
+            else "Open this page in a browser on this computer to approve"
+        )
         report(
-            f"Open Suzent → Settings → ACP Agents → Editor connections.\n"
-            f"Approve {client_name!r} only if the displayed code matches: {pending['code']}\n"
+            f"{where}: {url}\n"
+            f"Approve {client_name!r} only if the page shows the code {pending['code']}\n"
+            "You can also approve it in Suzent → Settings → External Agents → Editor connections.\n"
             "This grants access to conversations created by this authorization and their workspace tools.\n"
             "Waiting for approval; press Ctrl+C to cancel."
         )
@@ -136,7 +204,7 @@ async def terminal_login(
         return 1
     except (ClientError, httpx.HTTPError):
         report(
-            "Cannot complete pairing. Start Suzent (or run `suzent serve`), open Settings → ACP Agents, and try again."
+            "Cannot complete pairing. Start Suzent (or run `suzent serve`), open Settings → External Agents, and try again."
         )
         return 1
     except (OSError, ValueError, KeyError):

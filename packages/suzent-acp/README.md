@@ -14,8 +14,9 @@ uvx suzent-acp
 ```
 
 Your editor runs this command for you. When it asks you to sign in, choose
-**Pair with Suzent** and approve the request in Suzent under
-**Settings → ACP Agents → Editor connections**.
+**Approve in your browser** or **Pair in a terminal**. Suzent opens an approval
+page in your browser; approve the request there, or in Suzent under
+**Settings → External Agents → Editor connections**.
 
 Suzent is found in this order: the `SUZENT_DIR` folder, the folder chosen in
 the Suzent installer, `~/suzent`, then `suzent` on `PATH`. Options are passed

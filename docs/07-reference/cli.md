@@ -291,7 +291,7 @@ Adding a second device arrives with pairing codes in a later release.
 | Command | What it does | Key options |
 |---|---|---|
 | `suzent acp` | Let an editor that supports the Agent Client Protocol, such as Zed, use Suzent as its agent. Your editor runs this command; you don't run it yourself. | `--permission-mode` (defaults to `auto`, with `default` accepted as an alias. `full_access` skips classification.) |
-| `suzent acp --login` | Request editor access, approve the matching code under Settings → External Agents → Editor connections, then reconnect your editor. | `--client-name`, `--server-url` |
+| `suzent acp --login` | Request editor access, approve the matching code on the page that opens in your browser (or under Settings → External Agents → Editor connections), then reconnect your editor. | `--client-name`, `--server-url` |
 
 Editor pairing is required by default. Use `--client-name` matching your editor's
 reported name when signing in manually. `--server-url` selects a local backend;
