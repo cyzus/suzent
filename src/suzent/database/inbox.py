@@ -1,7 +1,7 @@
 """Persistence operations for durable cross-session agent messages."""
 
 from datetime import datetime, timedelta, timezone
-from typing import Any, Optional
+from typing import Any, NamedTuple, Optional
 
 from sqlalchemy import and_, or_, text
 from sqlmodel import select
@@ -11,6 +11,11 @@ from .models import AgentInboxMessageModel, chat_exists
 
 def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
+
+
+class AgentBrief(NamedTuple):
+    content: str
+    created_at: datetime
 
 
 def _message_record(message: AgentInboxMessageModel) -> dict[str, Any]:
@@ -321,7 +326,7 @@ class AgentInboxOperationsMixin:
 
     def latest_agent_brief(
         self, target_chat_id: str, sender_chat_ids: frozenset[str]
-    ) -> Optional[str]:
+    ) -> Optional[AgentBrief]:
         """The newest agent message one of ``sender_chat_ids`` handed the target.
 
         Only local rows count: the runtime writes their sender, while a peer's
@@ -330,7 +335,7 @@ class AgentInboxOperationsMixin:
         if not sender_chat_ids:
             return None
         statement = (
-            select(AgentInboxMessageModel.content)
+            select(AgentInboxMessageModel.content, AgentInboxMessageModel.created_at)
             .where(
                 AgentInboxMessageModel.target_chat_id == target_chat_id,
                 AgentInboxMessageModel.sender_chat_id.in_(sorted(sender_chat_ids)),
@@ -342,7 +347,14 @@ class AgentInboxOperationsMixin:
             .limit(1)
         )
         with self._session() as session:
-            return session.exec(statement).first()
+            row = session.exec(statement).first()
+        if row is None:
+            return None
+        content, created_at = row
+        # SQLite drops the zone; rows are written in UTC.
+        if created_at.tzinfo is None:
+            created_at = created_at.replace(tzinfo=timezone.utc)
+        return AgentBrief(content, created_at)
 
     def list_agent_messages(
         self,

@@ -214,7 +214,6 @@ async def judge_turn(
             raw = await LLMClient(model=model).complete(
                 prompt=prompt,
                 system=JUDGE_SYSTEM_PROMPT,
-                temperature=0.0,
                 max_tokens=200,
                 reasoning_effort="none",
             )

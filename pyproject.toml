@@ -77,6 +77,7 @@ dependencies = [
     "pydantic-monty==1.5.0",
     "websockets>=15",
     "pygit2==1.21.0",
+    "suzent-identity==0.1.0",
 ]
 
 [project.urls]

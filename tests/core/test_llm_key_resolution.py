@@ -577,6 +577,80 @@ def test_service_failure_during_parameter_or_message_fallback_stops_retries(
     )
     monkeypatch.setattr(llm, "resolve_api_key", lambda _provider: None)
     with pytest.raises(type(error)) as caught:
-        asyncio.run(LLMClient(model="openai/test").complete("hello", system="title"))
+        asyncio.run(
+            LLMClient(model="openai/test").complete(
+                "hello", system="title", temperature=0.3
+            )
+        )
     assert caught.value is error
     assert completion.await_count == retry_index + 1
+
+
+def test_complete_omits_temperature_by_default_and_forwards_explicit(
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr(llm, "resolve_api_key", lambda _provider: None)
+    fake_litellm = SimpleNamespace(
+        acompletion=AsyncMock(
+            return_value=SimpleNamespace(
+                choices=[SimpleNamespace(message=SimpleNamespace(content="ok"))]
+            )
+        )
+    )
+    monkeypatch.setattr(llm, "_litellm", lambda: fake_litellm)
+
+    asyncio.run(LLMClient(model="gemini/gemini-3.8-flash").complete("hello"))
+    assert "temperature" not in fake_litellm.acompletion.await_args_list[0].kwargs
+
+    asyncio.run(
+        LLMClient(model="gemini/gemini-3.8-flash").complete("hello", temperature=1.0)
+    )
+    assert fake_litellm.acompletion.await_args_list[1].kwargs["temperature"] == 1.0
+
+
+def test_extract_with_schema_omits_temperature_by_default(monkeypatch) -> None:
+    from pydantic import BaseModel
+
+    class _Item(BaseModel):
+        ok: bool
+
+    monkeypatch.setattr(llm, "resolve_api_key", lambda _provider: None)
+    fake_litellm = SimpleNamespace(
+        acompletion=AsyncMock(
+            return_value=SimpleNamespace(
+                choices=[
+                    SimpleNamespace(message=SimpleNamespace(content='{"ok": true}'))
+                ]
+            )
+        )
+    )
+    monkeypatch.setattr(llm, "_litellm", lambda: fake_litellm)
+
+    # Native structured-output path
+    monkeypatch.setattr(llm, "_model_supports_response_schema", lambda _model: True)
+    res = asyncio.run(
+        LLMClient(model="gemini/gemini-3.8-flash").extract_with_schema(
+            prompt="check", response_model=_Item
+        )
+    )
+    assert res == _Item(ok=True)
+    assert "temperature" not in fake_litellm.acompletion.await_args_list[0].kwargs
+
+    # Prompt-JSON fallback path
+    monkeypatch.setattr(llm, "_model_supports_response_schema", lambda _model: False)
+    res2 = asyncio.run(
+        LLMClient(model="gemini/gemini-3.8-flash").extract_with_schema(
+            prompt="check", response_model=_Item
+        )
+    )
+    assert res2 == _Item(ok=True)
+    assert "temperature" not in fake_litellm.acompletion.await_args_list[1].kwargs
+
+    # Explicit temperature is still forwarded
+    monkeypatch.setattr(llm, "_model_supports_response_schema", lambda _model: True)
+    asyncio.run(
+        LLMClient(model="gemini/gemini-3.8-flash").extract_with_schema(
+            prompt="check", response_model=_Item, temperature=0.5
+        )
+    )
+    assert fake_litellm.acompletion.await_args_list[2].kwargs["temperature"] == 0.5

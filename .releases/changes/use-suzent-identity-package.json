@@ -1,0 +1,1 @@
+{"products": {"desktop": "patch"}, "summary": "Identity checks now use the open suzent-identity package, the same code other programs use to verify a Suzent identity. Nothing changes for existing identities."}
