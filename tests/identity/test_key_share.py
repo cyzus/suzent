@@ -310,3 +310,79 @@ def test_a_limited_device_in_the_box_gets_no_offer(pair, tmp_path) -> None:
     box = _relay_round(box, laptop)
     assert box["offers"] == {}
     assert desktop.key not in box["devices"]
+
+
+def _without(data: dict, *names: str) -> dict:
+    return {k: v for k, v in data.items() if k not in names}
+
+
+def test_direct_exchange_is_hybrid_and_older_computers_still_work(pair) -> None:
+    laptop, desktop = pair
+    laptop.secrets.set_backend_only("OPENAI_API_KEY", "sk-laptop")
+    request, ephemeral = build_request(desktop.store, desktop.ledger, desktop.secrets)
+    reply = answer(laptop.store, laptop.ledger, laptop.secrets, request)
+    assert "kem_ct" in reply
+    assert open_reply(desktop.store, ephemeral, laptop.key, reply)
+
+    # A computer on an older version sends no ML-KEM key and gets X25519 alone.
+    old_request = _without(request, "kem", "kem_sig")
+    old_reply = answer(laptop.store, laptop.ledger, laptop.secrets, old_request)
+    assert "kem_ct" not in old_reply
+    assert open_reply(desktop.store, ephemeral, laptop.key, old_reply)
+
+
+def test_hybrid_parts_cannot_be_stripped_or_swapped(pair) -> None:
+    laptop, desktop = pair
+    laptop.secrets.set_backend_only("OPENAI_API_KEY", "sk-laptop")
+    request, ephemeral = build_request(desktop.store, desktop.ledger, desktop.secrets)
+    reply = answer(laptop.store, laptop.ledger, laptop.secrets, request)
+    with pytest.raises(KeyShareError):
+        open_reply(desktop.store, ephemeral, laptop.key, _without(reply, "kem_ct"))
+
+    other, _ = build_request(desktop.store, desktop.ledger, desktop.secrets)
+    with pytest.raises(KeyShareError):
+        answer(
+            laptop.store,
+            laptop.ledger,
+            laptop.secrets,
+            {**request, "kem": other["kem"]},
+        )
+    with pytest.raises(KeyShareError):
+        answer(laptop.store, laptop.ledger, laptop.secrets, {**request, "kem": "AA"})
+
+
+def test_relay_offers_are_hybrid_for_computers_that_publish_ml_kem(pair) -> None:
+    laptop, desktop = pair
+    laptop.secrets.set_backend_only("OPENAI_API_KEY", "sk-laptop")
+    box = _relay_round({}, laptop, desktop, laptop)
+    assert "kem" in box["devices"][desktop.key]
+    assert "kem_ct" in box["offers"][desktop.key][laptop.key]
+    _relay_round(box, desktop)
+    assert desktop.value("OPENAI_API_KEY") == "sk-laptop"
+
+
+def test_relay_offers_to_an_older_computer_use_x25519_alone(pair) -> None:
+    laptop, desktop = pair
+    laptop.secrets.set_backend_only("OPENAI_API_KEY", "sk-laptop")
+    box = _relay_round({}, laptop, desktop)
+    box["devices"][desktop.key] = _without(
+        box["devices"][desktop.key], "kem", "kem_sig"
+    )
+    box = _relay_round(box, laptop)
+    offer = box["offers"][desktop.key][laptop.key]
+    assert "kem_ct" not in offer
+    assert key_share.open_offer(desktop.store, laptop.key, offer)
+
+    # Stripping the ML-KEM part from a hybrid offer breaks its signature.
+    hybrid_offer = key_share.seal_offer(
+        laptop.store,
+        desktop.key,
+        bytes.fromhex(box["devices"][desktop.key]["enc"]),
+        {"X": {"v": 1, "by": "x", "value": "y"}},
+        key_share._kem_key(desktop.store).public_key().public_bytes_raw(),
+    )
+    assert key_share.open_offer(desktop.store, laptop.key, hybrid_offer)
+    with pytest.raises(KeyShareError):
+        key_share.open_offer(
+            desktop.store, laptop.key, _without(hybrid_offer, "kem_ct")
+        )

@@ -1,0 +1,1 @@
+{"products": {"desktop": "patch"}, "summary": "API keys and access between your own computers are now encrypted with post-quantum ML-KEM alongside X25519, so traffic recorded today stays safe from future quantum computers."}
