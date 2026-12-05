@@ -221,7 +221,10 @@ async def approval_page(request: Request) -> HTMLResponse:
         f"<p class=client>{name} wants to use Suzent.</p>"
         "<div class=label>Pairing code</div>"
         f"<div class=code>{html.escape(entry['code'])}</div>"
-        "<p>Approve only if this code matches the one your editor shows.</p>"
+        # Some editors (Enoxian among them) never show the agent's output, so
+        # the code is a cross-check, not something the operator must find.
+        f"<p>Approve only if you just started signing in from {name}. If your "
+        "editor or terminal shows a pairing code, it should match this one.</p>"
         "<p class=muted>The editor gets access to conversations it creates with "
         "this authorization and to their workspace tools. You can revoke it any "
         "time in Settings → External Agents → Editor connections.</p>"
@@ -230,7 +233,7 @@ async def approval_page(request: Request) -> HTMLResponse:
         f'<form method=post action="/acp/approve/{html.escape(entry["request_id"])}">'
         f'<input type=hidden name=csrf value="{html.escape(entry["csrf"])}">'
         "<label class=confirm><input type=checkbox name=confirm value=yes required> "
-        "The code matches my editor</label>"
+        f"I just started this sign-in from {name}</label>"
         "<div class=actions>"
         "<button type=submit name=decision value=deny formnovalidate>Deny</button>"
         "<button type=submit name=decision value=approve>Approve</button>"
@@ -251,7 +254,7 @@ async def approval_submit(request: Request) -> HTMLResponse:
     if decision == "approve" and fields.get("confirm") != ["yes"]:
         return _outcome(
             "Not approved",
-            "Confirm that the code matches your editor before approving.",
+            "Confirm that you started this sign-in before approving.",
             400,
         )
     try:

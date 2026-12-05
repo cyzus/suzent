@@ -157,7 +157,9 @@ launcher discards the opener's stdout, which carries JSON-RPC under `suzent acp`
 Without a desktop session (no `DISPLAY`/`WAYLAND_DISPLAY` on Linux, or a failed
 launch) the URL and comparison code go to stderr instead. The page is
 self-contained HTML served by the backend: client name, code, scope, an
-expiry countdown, a "code matches" checkbox and Approve/Deny buttons. `GET`
+expiry countdown, an "I started this sign-in" checkbox and Approve/Deny
+buttons. The checkbox does not ask the operator to find the code in the editor:
+some clients (Enoxian) discard agent stderr, so the code is only a cross-check. `GET`
 never decides. The form `POST`s back with a per-request one-time token, issued
 by `ACPPairingStore.approval()` and rotated once the request is decided; the
 token is omitted from `/acp/auth/status` listings. Approval also requires the

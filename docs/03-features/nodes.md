@@ -146,9 +146,10 @@ app too.
    is installed, the command `uvx` with the argument `suzent-acp` also works,
    and finds Suzent even when your editor doesn't see your terminal's `PATH`.
 3. Choose **Pair with Suzent** or **Approve in your browser** when your editor
-   asks you to sign in. Suzent opens an approval page in your browser. Check
-   that its code matches the one your editor shows, tick the confirmation box,
-   and select **Approve**. Return to the editor and reconnect after login
+   asks you to sign in. Suzent opens an approval page in your browser. Tick the
+   box confirming you just started this sign-in and select **Approve**. If
+   your editor or login terminal shows a pairing code, check that it matches
+   the one on the page. Return to the editor and reconnect after login
    succeeds.
 
 If no browser opens (for example over SSH), the page's address and the code are

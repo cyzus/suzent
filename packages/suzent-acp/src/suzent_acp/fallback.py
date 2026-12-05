@@ -54,7 +54,7 @@ def initialize_result(params: dict[str, Any]) -> dict[str, Any]:
         {
             "id": AGENT_AUTH_ID,
             "name": "Approve in your browser",
-            "description": "Opens a Suzent approval page in your browser, or approve it in Settings → External Agents → Editor connections. Approve only if the pairing code matches.",
+            "description": "Opens a Suzent approval page in your browser. You can also approve it in Settings → External Agents → Editor connections.",
         }
     )
     return {
