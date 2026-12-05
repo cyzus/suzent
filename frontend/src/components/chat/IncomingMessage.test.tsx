@@ -51,6 +51,18 @@ describe('a message taken in mid-turn', () => {
     expect(html).not.toContain('suzent-agent-inbox');
   });
 
+  it("shows the user's words Regent passed on as theirs, with Regent's note under them", () => {
+    const handoff =
+      '[Agent message from Regent (focal-suzent)]\n<!-- suzent-agent-inbox:m2 -->\n' +
+      "[The user's own words to Regent]\n帮我装 gcloud\n\n[Regent's note]\nUse winget.";
+    const html = renderToStaticMarkup(<IncomingMessage text={handoff} />);
+
+    expect(html).toContain('chatMessage.forwardedByRegent');
+    expect(html).toContain('帮我装 gcloud');
+    expect(html).toContain('data-regent-note');
+    expect(html).not.toContain('[Regent&#x27;s note]');
+  });
+
   it('shows any other message as a trigger card', () => {
     const html = renderToStaticMarkup(
       <IncomingMessage text={'[Agent message from Ops (chat-9)]\nPlease check the deploy'} />

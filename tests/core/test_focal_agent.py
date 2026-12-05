@@ -81,7 +81,10 @@ def test_global_context_lists_projects_sessions_and_blockers(db) -> None:
 
     assert context.startswith("# Regent Global Context")
     assert f"slug `website` · id `{project_id}`" in context
-    assert f"Session `{chat_id}` · Redesign · idle" in context
+    assert (
+        f"Session `{chat_id}` · Redesign · WAITING ON USER (task: Two palettes fit)"
+        in context
+    )
     assert f"#{task.id} [blocked] Pick a palette" in context
     assert "waiting on user: Two palettes fit (next: Choose one)" in context
 
@@ -616,7 +619,7 @@ def test_focal_context_tells_regent_to_filter(db, sandbox) -> None:
 
     assert "## How to reply" in context
     assert f"exactly {HEARTBEAT_OK}" in context
-    assert "Never do this for a blocked task." in context
+    assert "Never do this for a blocked task or a session waiting" in context
 
 
 def test_heartbeat_runner_skips_a_quiet_focal_check_in(
@@ -1363,3 +1366,156 @@ def test_untouched_suzent_notes_become_regents(db, sandbox) -> None:
     get_or_create_focal_chat()
 
     assert path.read_text(encoding="utf-8").startswith("# Regent's notes")
+
+
+def _regent_turn(*requests: str) -> SimpleNamespace:
+    from pydantic_ai.messages import ModelRequest, UserPromptPart
+
+    earlier = ModelRequest(parts=[UserPromptPart("an older request")])
+    return SimpleNamespace(
+        deps=SimpleNamespace(chat_id=FOCAL_CHAT_ID, turn_start_index=1),
+        messages=[
+            earlier,
+            *(ModelRequest(parts=[UserPromptPart(r)]) for r in requests),
+        ],
+    )
+
+
+@pytest.mark.asyncio
+async def test_dispatch_passes_the_users_words_on_with_regents_note(
+    db, enqueued, sandbox
+) -> None:
+    get_or_create_focal_chat()
+    db.create_project("Research", "research")
+
+    result = await FocalDispatchTool().forward(
+        _regent_turn("帮我装 gcloud，下一步我自己登录"),
+        "new",
+        "Use winget; don't upload anything.",
+        project_id="research",
+        title="Install gcloud",
+    )
+
+    assert result.success
+    assert enqueued[0]["content"] == (
+        f"{dispatch.USER_WORDS_HEADER}\n帮我装 gcloud，下一步我自己登录\n\n"
+        f"{dispatch.REGENT_NOTE_HEADER}\nUse winget; don't upload anything."
+    )
+    assert "an older request" not in enqueued[0]["content"]
+
+
+@pytest.mark.asyncio
+async def test_a_wake_up_or_a_nudge_sends_regents_words_alone(
+    db, enqueued, sandbox
+) -> None:
+    from suzent.core.system_reminder import wrap_in_system_reminder
+
+    get_or_create_focal_chat()
+    db.create_project("Research", "research")
+
+    woken = _regent_turn(wrap_in_system_reminder("Session finished"))
+    await FocalDispatchTool().forward(woken, "new", "Retry", project_id="research")
+    nudged = _regent_turn("please keep going")
+    await FocalDispatchTool().forward(
+        nudged, "new", "Retry", project_id="research", include_user_message=False
+    )
+
+    assert [call["content"] for call in enqueued] == ["Retry", "Retry"]
+
+
+def _followed_session(db) -> str:
+    get_or_create_focal_chat()
+    project_id = db.create_project("Ops", "ops")
+    return db.create_chat(
+        "Deploy", {"parent_chat_id": FOCAL_CHAT_ID}, project_id=project_id
+    )
+
+
+def test_a_followed_session_waiting_on_the_user_tells_regent_once(db, enqueued) -> None:
+    chat_id = _followed_session(db)
+    unfollowed = db.create_chat("Mine", {}, project_id=db.get_chat(chat_id).project_id)
+
+    assert focal_agent.notify_focal_of_waiting_session(
+        chat_id, "Pick a region", "Ready"
+    )
+    assert not focal_agent.notify_focal_of_waiting_session(chat_id, "Pick a region", "")
+    assert not focal_agent.notify_focal_of_waiting_session(unfollowed, "Pick", "")
+
+    assert len(enqueued) == 1
+    assert enqueued[0]["kind"] == "session_waiting_notification"
+    assert "Pick a region" in enqueued[0]["content"]
+    assert focal_agent.notify_focal_of_waiting_session(chat_id, "Approve cost", "")
+
+
+def test_a_failed_background_turn_reaches_regent(db, enqueued) -> None:
+    chat_id = _followed_session(db)
+
+    assert focal_agent.notify_focal_of_failed_turn(chat_id, 3, "Model quota exceeded")
+    assert not focal_agent.notify_focal_of_failed_turn(
+        chat_id, 3, "Model quota exceeded"
+    )
+
+    assert enqueued[0]["kind"] == "session_failed_notification"
+    assert "Model quota exceeded" in enqueued[0]["content"]
+
+
+def test_a_quiet_reply_to_a_waiting_session_still_reaches_the_user(
+    db, monkeypatch
+) -> None:
+    sent: list[str] = []
+    monkeypatch.setattr(
+        db,
+        "create_background_notification",
+        lambda **kwargs: sent.append(kwargs["result"]),
+    )
+    from suzent.core.heartbeat import HEARTBEAT_OK
+
+    focal_agent.announce_focal_reply(
+        {
+            "target_chat_id": FOCAL_CHAT_ID,
+            "kind": "session_waiting_notification",
+            "content": "Session waiting on the user",
+        },
+        HEARTBEAT_OK,
+    )
+
+    assert sent == ["Session waiting on the user"]
+
+
+def test_global_context_shows_what_the_user_said_in_each_chat(db) -> None:
+    from datetime import datetime, timedelta, timezone
+
+    project_id = db.create_project("Website", "website")
+    chat_id = db.create_chat("Landing", {}, project_id=project_id)
+    db.update_chat_status(
+        chat_id,
+        user_words="先别上线，等我看完文案",
+        user_words_at=datetime.now(timezone.utc) - timedelta(hours=2),
+        summary="Copy drafted",
+    )
+
+    context = focal_agent.build_focal_global_context()
+
+    assert f"Session `{chat_id}` · Landing · idle — Copy drafted" in context
+    assert "User said (2h ago): 先别上线，等我看完文案" in context
+
+
+@pytest.mark.asyncio
+async def test_notes_can_go_to_a_projects_own_context(db, sandbox, monkeypatch) -> None:
+    from suzent.tools.focal.notes import FocalNotesTool
+
+    monkeypatch.setattr("suzent.database.get_database", lambda: db)
+    get_or_create_focal_chat()
+    db.create_project("Website", "website")
+    tool = FocalNotesTool()
+
+    done = await tool.forward(
+        _ctx(FOCAL_CHAT_ID), "- Audience: designers", project="website"
+    )
+    hidden = await tool.forward(_ctx(FOCAL_CHAT_ID), "- x", project="suzent-focal")
+
+    assert done.success
+    assert (sandbox / "projects" / "website" / "context.md").read_text(
+        encoding="utf-8"
+    ) == "- Audience: designers\n"
+    assert not hidden.success

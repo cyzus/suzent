@@ -1,8 +1,7 @@
 import React from 'react';
-import { useI18n } from '../../i18n';
-import { focalRequestText } from '../../lib/focalAgent';
+import { parseFocalRequest } from '../../lib/focalAgent';
+import { FocalRequestMessage } from './FocalRequestMessage';
 import { SystemTriggeredMessage } from './StatusMessages';
-import { UserMessage } from './UserMessage';
 
 /**
  * A message the running turn took in partway through, shown where it landed.
@@ -17,16 +16,11 @@ export function IncomingMessage({
   text: string;
   chatId?: string;
 }): React.ReactElement | null {
-  const { t } = useI18n();
-  const request = focalRequestText(text);
+  const request = parseFocalRequest(text);
   if (request) {
     return (
       <div className="my-3 flex w-full flex-col items-end">
-        <UserMessage
-          message={{ role: 'user', content: request }}
-          chatId={chatId}
-          senderLabel={t('chatMessage.sentByRegent')}
-        />
+        <FocalRequestMessage request={request} chatId={chatId} />
       </div>
     );
   }

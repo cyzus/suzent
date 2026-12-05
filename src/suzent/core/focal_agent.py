@@ -292,24 +292,54 @@ def _project_overview(slug: str) -> Optional[str]:
     return summary or None
 
 
+def _ago(moment: Optional[datetime], now: datetime) -> str:
+    moment = _as_utc(moment)
+    if moment is None:
+        return "earlier"
+    minutes = int((now - moment).total_seconds() // 60)
+    if minutes < 60:
+        return f"{max(minutes, 1)}m ago"
+    if minutes < 48 * 60:
+        return f"{minutes // 60}h ago"
+    return f"{minutes // (24 * 60)}d ago"
+
+
+def _session_state(
+    chat_id: str, row: Optional[dict[str, Any]], running: set[str]
+) -> str:
+    if row is None:
+        return "running" if chat_id in running else "idle"
+    if row["state"] != "waiting":
+        return row["state"]
+    reason = row.get("waitingReason")
+    kind = row.get("waitingKind") or "reply"
+    return f"WAITING ON USER ({kind}{': ' + reason if reason else ''})"
+
+
 def build_focal_global_context() -> str:
-    """Render the projects, live primary sessions and open tasks the Focal Agent oversees."""
+    """Render the projects, live sessions, the user's words in them and open tasks."""
+    from suzent.core.chat_status import list_chat_states
     from suzent.core.heartbeat import HEARTBEAT_OK
 
     db = get_database()
     running = running_chat_ids()
+    now = datetime.now(timezone.utc)
     lines = [
         "# Regent Global Context",
         "You are Regent, the user's Suzent Regent: their single point of attention "
-        "across every project. Converse naturally with the user. When they ask "
-        "for project work, dispatch it to a Project Primary Session instead of "
-        "doing it here: wake an existing session with "
+        "across every project. Converse naturally with the user and answer quick "
+        "questions yourself. When they ask for project work, dispatch it to a "
+        "Project Primary Session instead of doing it here: wake an existing session with "
         "`agent_dispatch(agent_id=<session id>, message=...)`, or start a new one with "
         "`agent_dispatch(agent_id='new', project_id=<id or slug>, title=..., "
         "task_title=..., message=...)`; pass acp_agent_id instead of task_title "
         "to have a configured ACP agent, such as a coding agent, do the work. "
-        "Primary sessions run autonomously and "
-        "notify you when they block on the user; relay those blockers clearly.",
+        "A follow-up about work a session already owns goes to that session, not a "
+        "new one. agent_dispatch attaches the user's own message from this turn "
+        "word for word, so your message only adds what the session can't know "
+        "from it. Primary sessions run autonomously and "
+        "notify you when they finish, fail, or wait on the user; relay what needs "
+        "the user clearly.",
         "",
         "## How to reply",
         "You are a filter, not a relay. Keep every reply short:",
@@ -318,9 +348,19 @@ def build_focal_global_context() -> str:
         "- Never restate a session's report. Give the outcome in a sentence; "
         "the user can open the session for detail.",
         "- Confirm a dispatch in one line. Don't explain how the work will be done.",
+        "- Asked where things stand: one line per open session, the ones waiting "
+        "on the user first.",
+        "- A session that failed or stalled: nudge it once with agent_dispatch when "
+        "a retry or the next step is clear. Bring the user only what only they "
+        "can clear.",
         f"- When a session's reply or finish needs nothing from the user, answer "
         f"exactly {HEARTBEAT_OK}. The event stays in your history, and the user "
-        f"is not notified. Never do this for a blocked task.",
+        f"is not notified. Never do this for a blocked task or a session waiting "
+        f"on the user.",
+        "",
+        "Each session lists where it stands, a one-line summary, and the last "
+        "thing the user said in it themselves. Those words are the user's own, "
+        "so a later request to you about that work builds on them.",
         "",
         "## Projects",
     ]
@@ -336,6 +376,12 @@ def build_focal_global_context() -> str:
         )
         if (chat := db.get_chat(row["id"])) is not None
     ]
+    # Chats the user works in directly show too, whether or not they keep tasks.
+    try:
+        states = {row["chatId"]: row for row in list_chat_states()}
+    except Exception as exc:
+        logger.warning("Could not read chat states for Regent: {}", exc)
+        states = {}
     for project in projects:
         line = f"- {project.name} · slug `{project.slug}` · id `{project.id}`"
         overview = _project_overview(project.slug)
@@ -358,26 +404,53 @@ def build_focal_global_context() -> str:
             for chat in started
             if chat.project_id == project.id and chat.id not in session_ids
         ]
-        session_ids.sort(
-            key=lambda chat_id: (
-                not any(_needs_attention(task) for task in by_chat.get(chat_id, [])),
-                chat_id not in running,
+        session_ids += [
+            row["chatId"]
+            for row in states.values()
+            if row["projectId"] == project.id
+            and row["state"] != "resolved"
+            and row["chatId"] not in session_ids
+        ]
+
+        def waiting(chat_id: str) -> bool:
+            return (
+                any(_needs_attention(task) for task in by_chat.get(chat_id, []))
+                or (states.get(chat_id) or {}).get("state") == "waiting"
             )
+
+        # Waiting first, then running, then the most recently active.
+        session_ids.sort(
+            key=lambda chat_id: (states.get(chat_id) or {}).get("lastActiveAt") or "",
+            reverse=True,
         )
-        for chat_id in session_ids[:_MAX_CONTEXT_SESSIONS_PER_PROJECT]:
+        session_ids.sort(
+            key=lambda chat_id: (not waiting(chat_id), chat_id not in running)
+        )
+        shown = session_ids[:_MAX_CONTEXT_SESSIONS_PER_PROJECT]
+        statuses = db.list_chat_statuses(shown) if shown else {}
+        for chat_id in shown:
             chat = db.get_chat(chat_id)
             if chat is None or is_focal_chat(chat):
                 continue
-            state = "running" if chat_id in running else "idle"
             config = chat.config or {}
             runtime = (
                 f" · ACP `{config.get('acp_agent_id')}`"
                 if config.get("runtime") == "acp"
                 else ""
             )
+            row = states.get(chat_id)
+            summary = (row or {}).get("summary")
             lines.append(
-                f"  - Session `{chat_id}` · {chat.title or 'Untitled'} · {state}{runtime}"
+                f"  - Session `{chat_id}` · {chat.title or 'Untitled'} · "
+                f"{_session_state(chat_id, row, running)}{runtime}"
+                + (f" — {summary}" if summary else "")
             )
+            status = statuses.get(chat_id)
+            if status is not None and status.user_words:
+                lines.append(
+                    f"    - User said ({_ago(status.user_words_at, now)}): "
+                    f"{status.user_words}"
+                )
             lines.extend(
                 f"    - {_format_task(task)}" for task in by_chat.get(chat_id, [])
             )
@@ -744,6 +817,158 @@ def notify_focal_of_finished_session(chat_id: str) -> bool:
     return True
 
 
+# A session's own reply or report that reached Regent this recently already
+# told it what a wait or failure notice would.
+_RECENTLY_HEARD = timedelta(minutes=5)
+# Notices that wait on the user by definition: a quiet reply still reaches them.
+_WAITS_ON_USER_KINDS = frozenset(
+    {"task_blocked_notification", "session_waiting_notification"}
+)
+
+
+def _regent_heard_from(chat_id: str, now: datetime) -> bool:
+    return any(
+        record["sender_chat_id"] == chat_id
+        and now - _as_utc(datetime.fromisoformat(record["created_at"]))
+        < _RECENTLY_HEARD
+        for record in get_database().list_agent_messages(
+            target_chat_id=FOCAL_CHAT_ID, limit=50
+        )
+    )
+
+
+def _session_line(chat: ChatModel) -> tuple[str, str]:
+    project = get_database().get_project(chat.project_id) if chat.project_id else None
+    return (
+        project.name if project else (chat.project_id or "unknown"),
+        f"{chat.title or 'Untitled'} (`{chat.id}`)",
+    )
+
+
+def _tell_regent_once(chat: ChatModel, signature: str, kind: str, content: str) -> bool:
+    """Enqueue one notice to Regent, unless this same wait or failure was told."""
+    from suzent.core.agent_inbox import enqueue_agent_message
+
+    db = get_database()
+    status = db.get_chat_status(chat.id)
+    if status is not None and status.regent_told == signature:
+        return False
+    try:
+        enqueue_agent_message(
+            target_chat_id=FOCAL_CHAT_ID,
+            sender_chat_id=chat.id,
+            content=content,
+            kind=kind,
+            payload={"project_id": chat.project_id},
+        )
+    except Exception as exc:
+        logger.warning("Failed to tell Regent about {}: {}", chat.id, exc)
+        return False
+    db.update_chat_status(chat.id, regent_told=signature)
+    return True
+
+
+def notify_focal_of_waiting_session(
+    chat_id: str, reason: Optional[str], summary: Optional[str]
+) -> bool:
+    """Tell Regent that a session it follows ended a background turn waiting on the user.
+
+    Only background turns count: when the user drove the turn they are in that
+    chat already. A blocked task or the session's own reply to Regent carries
+    the same news, so either one moments ago makes this notice redundant.
+    """
+    db = get_database()
+    chat = db.get_chat(chat_id)
+    if not _focal_follows(chat) or db.get_chat(FOCAL_CHAT_ID) is None:
+        return False
+    if any(
+        _needs_attention(task)
+        for task in db.list_tasks(project_id=chat.project_id, chat_id=chat_id)
+    ) or _regent_heard_from(chat_id, datetime.now(timezone.utc)):
+        return False
+    project_name, session = _session_line(chat)
+    return _tell_regent_once(
+        chat,
+        f"waiting:{reason or ''}",
+        "session_waiting_notification",
+        "\n".join(
+            [
+                f"Session waiting on the user in project {project_name}.",
+                f"Session: {session}",
+                f"Needs: {reason or 'not given'}",
+                *([f"Where it stands: {summary}"] if summary else []),
+            ]
+        ),
+    )
+
+
+def notify_focal_of_failed_turn(chat_id: str, turn: int, error: str) -> bool:
+    """Tell Regent that a background turn of a session it follows failed.
+
+    A failed run often leaves no reply, and an empty reply never reaches
+    Regent, so without this the work would stop with nobody told.
+    """
+    db = get_database()
+    chat = db.get_chat(chat_id)
+    if not _focal_follows(chat) or db.get_chat(FOCAL_CHAT_ID) is None:
+        return False
+    project_name, session = _session_line(chat)
+    return _tell_regent_once(
+        chat,
+        f"failed:{turn}:{error[:80]}",
+        "session_failed_notification",
+        "\n".join(
+            [
+                f"Session run failed in project {project_name}.",
+                f"Session: {session}",
+                f"Error: {error.strip()[:500] or 'not given'}",
+            ]
+        ),
+    )
+
+
+def notify_focal_of_user_words(chat_id: str, words: str, why: str) -> bool:
+    """Pass Regent what the user said in a session when it concerns other work.
+
+    The Decision model flags it while judging the turn, so ordinary messages
+    cost Regent nothing: they only show in its global context.
+    """
+    db = get_database()
+    chat = db.get_chat(chat_id)
+    if chat is None or is_focal_chat(chat) or db.get_chat(FOCAL_CHAT_ID) is None:
+        return False
+    project_name, session = _session_line(chat)
+    from suzent.core.agent_inbox import enqueue_agent_message
+
+    try:
+        enqueue_agent_message(
+            target_chat_id=FOCAL_CHAT_ID,
+            sender_chat_id=chat_id,
+            content="\n".join(
+                [
+                    f"The user wrote in session {session}, project {project_name}, "
+                    "something that may concern other work.",
+                    f"Their words: {words.strip()[:2000]}",
+                    f"Why it may concern you: {why}",
+                    "Act on it only if it asks for something beyond that session; "
+                    f"otherwise answer {_quiet_token()}.",
+                ]
+            ),
+            kind="user_words_notification",
+            payload={"project_id": chat.project_id},
+        )
+    except Exception as exc:
+        logger.warning("Failed to pass the user's words to Regent: {}", exc)
+        return False
+    return True
+
+
+def _quiet_token() -> str:
+    from suzent.core.heartbeat import HEARTBEAT_OK
+
+    return HEARTBEAT_OK
+
+
 def announce_focal_reply(message: dict[str, Any], text: str) -> None:
     """Surface what the Focal Agent said when an event woke it in the background.
 
@@ -758,7 +983,7 @@ def announce_focal_reply(message: dict[str, Any], text: str) -> None:
     if message.get("target_chat_id") != FOCAL_CHAT_ID or not text.strip():
         return
     if is_quiet_reply(text):
-        if message.get("kind") != "task_blocked_notification":
+        if message.get("kind") not in _WAITS_ON_USER_KINDS:
             return
         text = str(message.get("content") or "")
     try:
