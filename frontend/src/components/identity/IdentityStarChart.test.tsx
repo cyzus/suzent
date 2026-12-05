@@ -34,7 +34,7 @@ const sampleIdentity: UserIdentity = {
 };
 
 describe('IdentityStarChart', () => {
-  it('renders the living star chart with astrolabe fingerprint seal and device moons', () => {
+  it('renders the frameless living star chart with device labels and fingerprint metadata', () => {
     const html = renderToStaticMarkup(
       <I18nProvider>
         <IdentityStarChart identity={sampleIdentity} canEdit onRename={() => {}} />
@@ -44,11 +44,9 @@ describe('IdentityStarChart', () => {
     expect(html).toContain('data-testid="identity-star-chart"');
     expect(html).toContain('Suzy');
     expect(html).toContain('40d8 6ff4 41de 3bd4');
-    expect(html).toContain('40D8');
-    expect(html).toContain('3BD4');
+    expect(html).not.toContain('40D8');
     expect(html).toContain('Jessair');
     expect(html).toContain('MacBook Pro');
-    expect(html).toContain('suzent-starchart-beacon');
     expect(html).not.toContain('more');
   });
 
