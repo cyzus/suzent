@@ -8,10 +8,7 @@ same bytes so one recovery phrase and one attestation chain work in both.
 
 from __future__ import annotations
 
-import hashlib
-import struct
-
-from cryptography.exceptions import InvalidSignature
+import suzent_identity
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PrivateKey,
     Ed25519PublicKey,
@@ -19,7 +16,6 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 ED25519_PROTOBUF_PREFIX = bytes([0x08, 0x01, 0x12, 0x20])
-ATTESTATION_DOMAIN = b"enoxian-device-attestation-v1"
 COMMS_BINDING_DOMAIN = b"suzent-comms-key-binding-v1"
 
 
@@ -48,8 +44,7 @@ def decode_public_key(pubkey_hex: str) -> Ed25519PublicKey:
 
 def fingerprint(pubkey_hex: str) -> str:
     """A short, stable label for a public key, safe to show and log."""
-    digest = hashlib.sha256(bytes.fromhex(decode_public_key_hex(pubkey_hex)))
-    return digest.hexdigest()[:16]
+    return suzent_identity.fingerprint(decode_public_key_hex(pubkey_hex))
 
 
 def decode_public_key_hex(pubkey_hex: str) -> str:
@@ -57,14 +52,12 @@ def decode_public_key_hex(pubkey_hex: str) -> str:
     return encode_public_key(decode_public_key(pubkey_hex))
 
 
-def framed(domain: bytes, payload: bytes) -> bytes:
-    return domain + struct.pack(">I", len(payload)) + payload
+framed = suzent_identity.framed
 
 
 def attestation_message(device_pubkey_hex: str) -> bytes:
     """What a signer signs to vouch for a device key (enoxian's format)."""
-    canonical = decode_public_key_hex(device_pubkey_hex)
-    return framed(ATTESTATION_DOMAIN, bytes.fromhex(canonical))
+    return suzent_identity.attestation_message(decode_public_key_hex(device_pubkey_hex))
 
 
 def comms_binding_message(comms_public_point: bytes) -> bytes:
@@ -79,8 +72,4 @@ def sign(key: Ed25519PrivateKey, message: bytes) -> str:
 
 
 def verify(pubkey_hex: str, message: bytes, signature_hex: str) -> bool:
-    try:
-        decode_public_key(pubkey_hex).verify(bytes.fromhex(signature_hex), message)
-    except (InvalidSignature, ValueError):
-        return False
-    return True
+    return suzent_identity.verify(pubkey_hex, message, signature_hex)
