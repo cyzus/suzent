@@ -17,10 +17,35 @@ const INBOX_MARKER = /<!--\s*suzent-agent-inbox:[\s\S]*?-->\s*/gi;
  * shows them as the user's message rather than as a background trigger.
  */
 export function focalRequestText(content: string | undefined): string | null {
+  return parseFocalRequest(content)?.text ?? null;
+}
+
+// Mirrors USER_WORDS_HEADER / REGENT_NOTE_HEADER in tools/focal/dispatch.py.
+const USER_WORDS_HEADER = "[The user's own words to Regent]\n";
+const REGENT_NOTE_HEADER = "\n[Regent's note]\n";
+
+export interface FocalRequest {
+  /** The user's own words when Regent passed them on, else Regent's. */
+  text: string;
+  /** Whether `text` is the user's own words, quoted by Regent. */
+  quoted: boolean;
+  /** What Regent added after the user's words. */
+  note: string | null;
+}
+
+/** Split a hand-off from Regent into the user's words and Regent's note. */
+export function parseFocalRequest(content: string | undefined): FocalRequest | null {
   const raw = (content ?? '').trim();
   if (!FOCAL_REQUEST_HEADER.test(raw)) return null;
   const text = raw.replace(FOCAL_REQUEST_HEADER, '').replace(INBOX_MARKER, '').trim();
-  return text || null;
+  if (!text) return null;
+  if (!text.startsWith(USER_WORDS_HEADER)) return { text, quoted: false, note: null };
+  const body = text.slice(USER_WORDS_HEADER.length);
+  const split = body.indexOf(REGENT_NOTE_HEADER);
+  const words = (split >= 0 ? body.slice(0, split) : body).trim();
+  const note = split >= 0 ? body.slice(split + REGENT_NOTE_HEADER.length).trim() : '';
+  if (!words) return { text: note || text, quoted: false, note: null };
+  return { text: words, quoted: true, note: note || null };
 }
 
 export interface FocalAgentStatus {

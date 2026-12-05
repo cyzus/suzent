@@ -2823,6 +2823,8 @@ export const zhCN = {
     regentReaction: 'Regent 回应了 {emoji}',
     quietReply: '无需你处理',
     sentByRegent: '由 Regent 转达',
+    forwardedByRegent: '你的原话，由 Regent 转交',
+    regentNote: 'Regent 补充：{note}',
     dispatch: {
       sentTo: '交给 {target}',
       sentToMany: '交给 {count} 个对话',

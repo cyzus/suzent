@@ -1,9 +1,10 @@
 """Regent's dispatch: send work to project sessions, or start new ones."""
 
-from typing import Annotated, Optional
+from typing import Annotated, Any, Optional
 
 from pydantic import Field
 from pydantic_ai import RunContext
+from pydantic_ai.messages import ModelRequest, UserPromptPart
 
 from suzent.a2a import agent_bridge
 from suzent.core.agent_deps import AgentDeps
@@ -15,6 +16,48 @@ from suzent.tools.agents.agent_lifecycle_tools import (
     _require_chat_id,
 )
 from suzent.tools.base import ToolErrorCode, ToolResult
+
+# The desktop splits a hand-off on these lines (lib/focalAgent.ts), so the
+# session shows the user's words as theirs and Regent's note as Regent's.
+USER_WORDS_HEADER = "[The user's own words to Regent]"
+REGENT_NOTE_HEADER = "[Regent's note]"
+
+
+def users_words_this_turn(ctx: RunContext[AgentDeps]) -> str:
+    """What the user typed to Regent in this turn, without injected context.
+
+    Wake-ups and session reports arrive as system reminders, so a turn they
+    started has no words of the user's and nothing is quoted.
+    """
+    from suzent.core.system_reminder import strip_system_reminders
+
+    start = getattr(ctx.deps, "turn_start_index", None)
+    if start is None:
+        return ""
+    words: list[str] = []
+    for message in list(getattr(ctx, "messages", None) or [])[start:]:
+        if not isinstance(message, ModelRequest):
+            continue
+        for part in message.parts:
+            if isinstance(part, UserPromptPart):
+                text = strip_system_reminders(_prompt_text(part)).strip()
+                if text:
+                    words.append(text)
+    return "\n\n".join(words)
+
+
+def _prompt_text(part: UserPromptPart) -> str:
+    content: Any = part.content
+    if isinstance(content, str):
+        return content
+    return "".join(item for item in content if isinstance(item, str))
+
+
+def handoff_text(user_words: str, note: str) -> str:
+    """The user's request word for word, then what Regent adds, each labelled."""
+    if not user_words.strip():
+        return note
+    return f"{USER_WORDS_HEADER}\n{user_words.strip()}\n\n{REGENT_NOTE_HEADER}\n{note}"
 
 
 class FocalDispatchTool(AgentSendTool):
@@ -72,6 +115,17 @@ class FocalDispatchTool(AgentSendTool):
                 )
             ),
         ] = None,
+        include_user_message: Annotated[
+            bool,
+            Field(
+                description=(
+                    "Attach the user's own message from this turn word for word, "
+                    "with your message as a note after it. Leave on when passing "
+                    "on what the user asked; turn off when the work is your own "
+                    "idea, such as a nudge."
+                )
+            ),
+        ] = True,
     ) -> ToolResult:
         current_chat_id = _require_chat_id(ctx)
         if not is_focal_chat(get_database().get_chat(current_chat_id)):
@@ -79,14 +133,17 @@ class FocalDispatchTool(AgentSendTool):
                 ToolErrorCode.PERMISSION_DENIED,
                 "agent_dispatch belongs to Regent; use agent_send.",
             )
+        user_words = users_words_this_turn(ctx) if include_user_message else ""
+        content = handoff_text(user_words, message.strip())
         if agent_id == NEW_AGENT_ID:
             return self._start_primary_session(
                 current_chat_id,
-                message.strip(),
+                content,
                 project_id,
                 title,
                 task_title,
                 acp_agent_id,
+                note=message.strip(),
             )
         # Regent never parks a turn on another agent: a turn held open would
         # also hold back the wake-ups and session reports queued behind it.
@@ -97,7 +154,7 @@ class FocalDispatchTool(AgentSendTool):
                 "which Regent does not do. Ask a project session to delegate "
                 "to this agent instead.",
             )
-        return await self._deliver(current_chat_id, agent_id, message.strip(), False)
+        return await self._deliver(current_chat_id, agent_id, content, False)
 
     @staticmethod
     def _start_primary_session(
@@ -107,6 +164,7 @@ class FocalDispatchTool(AgentSendTool):
         title: Optional[str],
         task_title: Optional[str],
         acp_agent_id: Optional[str] = None,
+        note: str = "",
     ) -> ToolResult:
         """Start a primary session in a project and wake it.
 
@@ -163,7 +221,7 @@ class FocalDispatchTool(AgentSendTool):
                     "permission_mode": "default",
                 }
             )
-        chat_title = (title or "").strip() or task_title or message[:60]
+        chat_title = (title or "").strip() or task_title or (note or message)[:60]
         new_chat_id = db.create_chat(
             title=chat_title,
             config=config,

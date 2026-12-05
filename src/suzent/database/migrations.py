@@ -118,6 +118,14 @@ class DatabaseMigrationMixin:
                 "background_notifications",
                 (("chat_id", "TEXT"), ("mailbox_item_id", "INTEGER")),
             ),
+            (
+                "chat_status",
+                (
+                    ("user_words", "TEXT"),
+                    ("user_words_at", "DATETIME"),
+                    ("regent_told", "TEXT"),
+                ),
+            ),
         ):
             if table not in inspector.get_table_names():
                 continue
