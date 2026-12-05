@@ -9210,6 +9210,34 @@ in the roster, which can open the box, find manifests and offers they cannot
 decrypt. Recipient keys are long-lived here, so unlike the direct path a later
 leak of a device key exposes the offers still in the box.
 
+### Post-quantum key exchange
+
+API keys stay valuable for years, so ciphertext recorded today must not open
+once a large quantum computer can break X25519 (identity spec §11.8). Both
+paths, and the access tokens below, add ML-KEM-768 (`suzent.identity.hybrid`)
+and derive the ChaCha20-Poly1305 key from both shared secrets: HKDF over the
+ML-KEM secret followed by the X25519 secret, with the ML-KEM ciphertext hash
+in the info.
+
+- Direct: the request also carries `kem` (a fresh ML-KEM encapsulation key)
+  and `kem_sig` over `"suzent-key-share-request-v3"`, the X25519 key, `kem`
+  and the manifest. The answer adds `kem_ct` and signs
+  `"suzent-key-share-reply-v3"` over both X25519 keys and the hashes of
+  `kem_ct` and of the nonce and ciphertext.
+- Relay box: each entry also publishes `kem`, an ML-KEM key from the 64-byte
+  seed `derive_secret("suzent-key-box-v2/kem-1") ||
+  derive_secret("suzent-key-box-v2/kem-2")`, with `kem_sig` over
+  `"suzent-key-box-device-v2"`. Offers to such an entry add `kem_ct` and are
+  signed over `"suzent-key-box-offer-v2"`.
+
+A computer on an older version sends no `kem`, keeps checking only `sig`, and
+gets the X25519-only exchange. Every hybrid signature covers `kem_ct`, so a
+hybrid answer cannot be cut down to X25519 alone; an older-style answer only
+comes from an older computer, because its signature binds the asker's fresh
+key. An active attacker on the path could still remove `kem` from a request
+so that a newer computer answers with X25519 alone; this closes once version 2
+rosters record each device's post-quantum key.
+
 ### Telling the user
 
 Changes and deletions from another computer go to the Mailbox
@@ -9229,7 +9257,10 @@ signature with its device key over `"suzent-peer-access-request-v1"` followed
 by that key, the target's device key and the time. The target answers only a
 computer (no `platform`) its roster lists, within five minutes of the stated
 time, with an access token sealed to that key (X25519 + HKDF + ChaCha20-Poly1305,
-as for API keys) and signed by its own device key.
+as for API keys) and signed by its own device key. Like the API key exchange it
+is hybrid with ML-KEM-768 when the request carries `kem` (domains
+`"suzent-peer-access-request-v2"` and `"suzent-peer-access-reply-v2"`; see
+[Post-quantum key exchange](#post-quantum-key-exchange)).
 
 The token is an ordinary peer grant in `node_devices.json`, marked with
 `node_identity = "identity:<device key>"`, and its scope follows the asking
