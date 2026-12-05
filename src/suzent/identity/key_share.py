@@ -8,16 +8,19 @@ deletions included. Only full devices in the roster send or receive keys.
 Two ways to meet:
 
 - Directly, on the LAN or Tailscale, right after a roster swap: the asking
-  computer sends its ledger and a fresh X25519 key, signed with its device
-  key; the other answers with the keys that are newer on its side, encrypted
-  to that key and signed with its own.
+  computer sends its ledger and fresh X25519 and ML-KEM-768 keys, signed
+  with its device key; the other answers with the keys that are newer on its
+  side, encrypted with a key from both exchanges and signed with its own.
 - Through the user's relay, for computers that never share a network: a box
   per identity, next to the roster box, sealed with a key derived from the
-  roster's ``sync_key``. Each computer posts its ledger and an X25519 key
-  derived from its device key and signed with it, and leaves, for every
-  computer that is behind, an offer encrypted to that computer's X25519 key.
+  roster's ``sync_key``. Each computer posts its ledger and X25519 and
+  ML-KEM-768 keys derived from its device key and signed with it, and
+  leaves, for every computer that is behind, an offer encrypted to both.
   The relay sees neither keys nor names; phones in the roster can open the
   box but find only ledgers and offers they cannot decrypt.
+
+Both ways fall back to X25519 alone with a computer on an older version
+(see ``hybrid``).
 """
 
 from __future__ import annotations
@@ -33,6 +36,7 @@ from typing import Any
 import httpx
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric.mlkem import MLKEM768PrivateKey
 from cryptography.hazmat.primitives.asymmetric.x25519 import (
     X25519PrivateKey,
     X25519PublicKey,
@@ -42,7 +46,8 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 from suzent.core.secrets import SecretManager
-from suzent.identity import keys
+from suzent.identity import hybrid, keys
+from suzent.identity.hybrid import Ephemeral, HybridError
 from suzent.identity.key_ledger import (
     Change,
     KeyLedger,
@@ -60,6 +65,9 @@ logger = get_logger(__name__)
 REQUEST_DOMAIN = b"suzent-key-share-request-v2"
 REPLY_DOMAIN = b"suzent-key-share-reply-v2"
 KDF_INFO = b"suzent-key-share-v2"
+REQUEST_DOMAIN_V3 = b"suzent-key-share-request-v3"
+REPLY_DOMAIN_V3 = b"suzent-key-share-reply-v3"
+KDF_INFO_V3 = b"suzent-key-share-v3"
 MAX_REQUEST = 64 * 1024
 MAX_REPLY = 256 * 1024
 
@@ -69,6 +77,10 @@ BOX_ENC_INFO = b"suzent-key-box-v1/enc"
 BOX_KDF_INFO = b"suzent-key-box-v1/offer"
 BOX_DEVICE_DOMAIN = b"suzent-key-box-device-v1"
 BOX_OFFER_DOMAIN = b"suzent-key-box-offer-v1"
+BOX_KEM_INFO = (b"suzent-key-box-v2/kem-1", b"suzent-key-box-v2/kem-2")
+BOX_DEVICE_DOMAIN_V2 = b"suzent-key-box-device-v2"
+BOX_OFFER_DOMAIN_V2 = b"suzent-key-box-offer-v2"
+BOX_KDF_INFO_V2 = b"suzent-key-box-v2/offer"
 MAX_BOX = 64 * 1024
 
 
@@ -125,23 +137,38 @@ def _request_message(ephemeral: bytes, manifest: Manifest) -> bytes:
     return keys.framed(REQUEST_DOMAIN, ephemeral + _canonical(manifest))
 
 
+def _request_message_v3(ephemeral: bytes, kem: bytes, manifest: Manifest) -> bytes:
+    return keys.framed(REQUEST_DOMAIN_V3, ephemeral + kem + _canonical(manifest))
+
+
 def _reply_message(theirs: bytes, ours: bytes, nonce: bytes, ct: bytes) -> bytes:
     digest = hashlib.sha256(nonce + ct).digest()
     return keys.framed(REPLY_DOMAIN, theirs + ours + digest)
 
 
+def _reply_message_v3(
+    theirs: bytes, ours: bytes, kem_ct: bytes, nonce: bytes, ct: bytes
+) -> bytes:
+    payload = theirs + ours + hybrid.digest(kem_ct) + hybrid.digest(nonce + ct)
+    return keys.framed(REPLY_DOMAIN_V3, payload)
+
+
 def build_request(
     store: IdentityStore, ledger: KeyLedger, secrets: SecretManager
-) -> tuple[dict, X25519PrivateKey]:
+) -> tuple[dict, Ephemeral]:
     ledger.refresh(secrets, store.device.public_hex)
-    ephemeral = X25519PrivateKey.generate()
-    raw = raw_x25519(ephemeral.public_key())
+    ephemeral = Ephemeral()
+    raw = raw_x25519(ephemeral.x25519.public_key())
+    kem = ephemeral.kem_public()
     manifest = ledger.manifest()
     request = {
         "device_key": store.device.public_hex,
         "ephemeral": raw.hex(),
         "manifest": manifest,
+        # Older computers check only ``sig`` and answer with X25519 alone.
         "sig": store.device.sign(_request_message(raw, manifest)),
+        "kem": hybrid.encode(kem),
+        "kem_sig": store.device.sign(_request_message_v3(raw, kem, manifest)),
     }
     return request, ephemeral
 
@@ -166,11 +193,19 @@ def answer(
         raise KeyShareError("Not one of this identity's computers")
     if not _full_member(store, me):
         raise KeyShareError("This computer does not share keys")
-    if not keys.verify(
-        device_key,
-        _request_message(theirs, request.get("manifest") or {}),
-        str(request.get("sig", "")),
-    ):
+    raw_manifest = request.get("manifest") or {}
+    kem: bytes | None = None
+    if "kem" in request:
+        try:
+            kem = hybrid.decode(request["kem"], hybrid.KEM_PUBLIC_BYTES)
+        except HybridError as exc:
+            raise KeyShareError("Malformed request") from exc
+        message = _request_message_v3(theirs, kem, raw_manifest)
+        sig = str(request.get("kem_sig", ""))
+    else:
+        message = _request_message(theirs, raw_manifest)
+        sig = str(request.get("sig", ""))
+    if not keys.verify(device_key, message, sig):
         raise KeyShareError("Bad signature")
 
     ledger.refresh(secrets, me)
@@ -180,25 +215,33 @@ def answer(
     nonce = os.urandom(12)
     aad = bytes.fromhex(device_key) + bytes.fromhex(me)
     shared = ephemeral.exchange(X25519PublicKey.from_public_bytes(theirs))
-    ct = _aead(shared, KDF_INFO + theirs + ours).encrypt(
-        nonce, _canonical(records), aad
-    )
     if records:
         logger.info(
             "Sent {} API keys to {}", len(records), keys.fingerprint(device_key)
         )
-    return {
-        "device_key": me,
-        "ephemeral": ours.hex(),
-        "nonce": nonce.hex(),
-        "ciphertext": base64.b64encode(ct).decode(),
-        "sig": store.device.sign(_reply_message(theirs, ours, nonce, ct)),
-    }
+    reply = {"device_key": me, "ephemeral": ours.hex(), "nonce": nonce.hex()}
+    if kem is None:
+        ct = _aead(shared, KDF_INFO + theirs + ours).encrypt(
+            nonce, _canonical(records), aad
+        )
+        reply["sig"] = store.device.sign(_reply_message(theirs, ours, nonce, ct))
+    else:
+        kem_shared, kem_ct = hybrid.encapsulate(kem)
+        info = KDF_INFO_V3 + theirs + ours + hybrid.digest(kem_ct)
+        ct = _aead(hybrid.combine(shared, kem_shared), info).encrypt(
+            nonce, _canonical(records), aad
+        )
+        reply["kem_ct"] = hybrid.encode(kem_ct)
+        reply["sig"] = store.device.sign(
+            _reply_message_v3(theirs, ours, kem_ct, nonce, ct)
+        )
+    reply["ciphertext"] = base64.b64encode(ct).decode()
+    return reply
 
 
 def open_reply(
     store: IdentityStore,
-    ephemeral: X25519PrivateKey,
+    ephemeral: Ephemeral,
     peer: str,
     reply: dict[str, Any],
 ) -> Records:
@@ -214,15 +257,29 @@ def open_reply(
         raise KeyShareError("Malformed reply") from exc
     if sender != peer or len(ours) != 32 or len(nonce) != 12:
         raise KeyShareError("Malformed reply")
-    mine = raw_x25519(ephemeral.public_key())
-    if not keys.verify(
-        peer, _reply_message(mine, ours, nonce, ct), str(reply.get("sig", ""))
-    ):
-        raise KeyShareError("Bad signature")
+    mine = raw_x25519(ephemeral.x25519.public_key())
     aad = bytes.fromhex(store.device.public_hex) + bytes.fromhex(peer)
-    shared = ephemeral.exchange(X25519PublicKey.from_public_bytes(ours))
+    shared = ephemeral.x25519.exchange(X25519PublicKey.from_public_bytes(ours))
     try:
-        plain = _aead(shared, KDF_INFO + mine + ours).decrypt(nonce, ct, aad)
+        if "kem_ct" in reply:
+            kem_ct = hybrid.decode(reply["kem_ct"], hybrid.KEM_CIPHERTEXT_BYTES)
+            message = _reply_message_v3(mine, ours, kem_ct, nonce, ct)
+            kem_shared = hybrid.decapsulate(ephemeral.kem, kem_ct)
+            cipher = _aead(
+                hybrid.combine(shared, kem_shared),
+                KDF_INFO_V3 + mine + ours + hybrid.digest(kem_ct),
+            )
+        else:
+            # An older computer: the reply's signature covers that it used
+            # X25519 alone, so this cannot be a stripped hybrid reply.
+            message = _reply_message(mine, ours, nonce, ct)
+            cipher = _aead(shared, KDF_INFO + mine + ours)
+    except HybridError as exc:
+        raise KeyShareError("Malformed reply") from exc
+    if not keys.verify(peer, message, str(reply.get("sig", ""))):
+        raise KeyShareError("Bad signature")
+    try:
+        plain = cipher.decrypt(nonce, ct, aad)
     except InvalidTag as exc:
         raise KeyShareError("Could not decrypt") from exc
     return _records(plain)
@@ -263,10 +320,23 @@ def _enc_key(store: IdentityStore) -> X25519PrivateKey:
     return X25519PrivateKey.from_private_bytes(store.device.derive_secret(BOX_ENC_INFO))
 
 
+def _kem_key(store: IdentityStore) -> MLKEM768PrivateKey:
+    return hybrid.kem_from_secrets(
+        *(store.device.derive_secret(info) for info in BOX_KEM_INFO)
+    )
+
+
 def _device_message(device_key: str, enc: bytes, manifest: Manifest) -> bytes:
     return keys.framed(
         BOX_DEVICE_DOMAIN, bytes.fromhex(device_key) + enc + _canonical(manifest)
     )
+
+
+def _device_message_v2(
+    device_key: str, enc: bytes, kem: bytes, manifest: Manifest
+) -> bytes:
+    payload = bytes.fromhex(device_key) + enc + kem + _canonical(manifest)
+    return keys.framed(BOX_DEVICE_DOMAIN_V2, payload)
 
 
 def _covers(records: Records) -> list[list[Any]]:
@@ -289,32 +359,75 @@ def _offer_message(
     return keys.framed(BOX_OFFER_DOMAIN, payload)
 
 
+def _offer_message_v2(
+    recipient: str,
+    sender: str,
+    eph: bytes,
+    kem_ct: bytes,
+    nonce: bytes,
+    ct: bytes,
+    covers: list,
+) -> bytes:
+    payload = (
+        bytes.fromhex(recipient)
+        + bytes.fromhex(sender)
+        + eph
+        + hybrid.digest(kem_ct)
+        + nonce
+        + hashlib.sha256(ct).digest()
+        + _canonical(covers)
+    )
+    return keys.framed(BOX_OFFER_DOMAIN_V2, payload)
+
+
 def _offer_info(recipient: str, sender: str, eph: bytes, enc: bytes) -> bytes:
     return BOX_KDF_INFO + bytes.fromhex(recipient) + bytes.fromhex(sender) + eph + enc
 
 
+def _offer_info_v2(
+    recipient: str, sender: str, eph: bytes, enc: bytes, kem_ct: bytes
+) -> bytes:
+    return (
+        BOX_KDF_INFO_V2
+        + bytes.fromhex(recipient)
+        + bytes.fromhex(sender)
+        + eph
+        + enc
+        + hybrid.digest(kem_ct)
+    )
+
+
 def seal_offer(
-    store: IdentityStore, recipient: str, recipient_enc: bytes, records: Records
+    store: IdentityStore,
+    recipient: str,
+    recipient_enc: bytes,
+    records: Records,
+    recipient_kem: bytes | None = None,
 ) -> dict:
+    """An offer for ``recipient``; hybrid when it published an ML-KEM key."""
     sender = store.device.public_hex
     ephemeral = X25519PrivateKey.generate()
     eph = raw_x25519(ephemeral.public_key())
     shared = ephemeral.exchange(X25519PublicKey.from_public_bytes(recipient_enc))
     nonce = os.urandom(12)
     aad = bytes.fromhex(recipient) + bytes.fromhex(sender)
-    ct = _aead(shared, _offer_info(recipient, sender, eph, recipient_enc)).encrypt(
-        nonce, _canonical(records), aad
-    )
     covers = _covers(records)
-    return {
-        "eph": eph.hex(),
-        "nonce": nonce.hex(),
-        "ct": base64.b64encode(ct).decode(),
-        "covers": covers,
-        "sig": store.device.sign(
-            _offer_message(recipient, sender, eph, nonce, ct, covers)
-        ),
-    }
+    offer: dict[str, Any] = {"eph": eph.hex(), "nonce": nonce.hex(), "covers": covers}
+    if recipient_kem is None:
+        info = _offer_info(recipient, sender, eph, recipient_enc)
+        ct = _aead(shared, info).encrypt(nonce, _canonical(records), aad)
+        message = _offer_message(recipient, sender, eph, nonce, ct, covers)
+    else:
+        kem_shared, kem_ct = hybrid.encapsulate(recipient_kem)
+        info = _offer_info_v2(recipient, sender, eph, recipient_enc, kem_ct)
+        ct = _aead(hybrid.combine(shared, kem_shared), info).encrypt(
+            nonce, _canonical(records), aad
+        )
+        message = _offer_message_v2(recipient, sender, eph, kem_ct, nonce, ct, covers)
+        offer["kem_ct"] = hybrid.encode(kem_ct)
+    offer["ct"] = base64.b64encode(ct).decode()
+    offer["sig"] = store.device.sign(message)
+    return offer
 
 
 def open_offer(store: IdentityStore, sender: str, offer: dict[str, Any]) -> Records:
@@ -328,17 +441,26 @@ def open_offer(store: IdentityStore, sender: str, offer: dict[str, Any]) -> Reco
         raise KeyShareError("Malformed offer") from exc
     if len(eph) != 32 or len(nonce) != 12:
         raise KeyShareError("Malformed offer")
-    if not keys.verify(
-        sender,
-        _offer_message(me, sender, eph, nonce, ct, covers),
-        str(offer.get("sig", "")),
-    ):
-        raise KeyShareError("Bad signature")
     enc = _enc_key(store)
+    enc_public = raw_x25519(enc.public_key())
     shared = enc.exchange(X25519PublicKey.from_public_bytes(eph))
-    info = _offer_info(me, sender, eph, raw_x25519(enc.public_key()))
+    if "kem_ct" in offer:
+        try:
+            kem_ct = hybrid.decode(offer["kem_ct"], hybrid.KEM_CIPHERTEXT_BYTES)
+            kem_shared = hybrid.decapsulate(_kem_key(store), kem_ct)
+        except HybridError as exc:
+            raise KeyShareError("Malformed offer") from exc
+        message = _offer_message_v2(me, sender, eph, kem_ct, nonce, ct, covers)
+        key_material = hybrid.combine(shared, kem_shared)
+        info = _offer_info_v2(me, sender, eph, enc_public, kem_ct)
+    else:
+        message = _offer_message(me, sender, eph, nonce, ct, covers)
+        key_material = shared
+        info = _offer_info(me, sender, eph, enc_public)
+    if not keys.verify(sender, message, str(offer.get("sig", ""))):
+        raise KeyShareError("Bad signature")
     try:
-        plain = _aead(shared, info).decrypt(
+        plain = _aead(key_material, info).decrypt(
             nonce, ct, bytes.fromhex(me) + bytes.fromhex(sender)
         )
     except InvalidTag as exc:
@@ -410,8 +532,25 @@ def _valid_devices(store: IdentityStore, box: dict[str, Any]) -> dict[str, dict]
             str(entry.get("sig", "")),
         ):
             continue
+        if "kem" in entry and _entry_kem(device_key, entry) is None:
+            continue
         out[device_key] = entry
     return out
+
+
+def _entry_kem(device_key: str, entry: dict[str, Any]) -> bytes | None:
+    """The ML-KEM key a box entry publishes, if its signature holds."""
+    if "kem" not in entry:
+        return None
+    try:
+        kem = hybrid.decode(entry["kem"], hybrid.KEM_PUBLIC_BYTES)
+        enc = bytes.fromhex(str(entry["enc"]))
+    except (HybridError, ValueError):
+        return None
+    message = _device_message_v2(device_key, enc, kem, entry["manifest"])
+    if not keys.verify(device_key, message, str(entry.get("kem_sig", ""))):
+        return None
+    return kem
 
 
 def update_box(
@@ -445,11 +584,14 @@ def update_box(
             received[sender] = changes
 
     enc = raw_x25519(_enc_key(store).public_key())
+    kem = _kem_key(store).public_key().public_bytes_raw()
     manifest = ledger.manifest()
     devices[me] = {
         "enc": enc.hex(),
         "manifest": manifest,
         "sig": store.device.sign(_device_message(me, enc, manifest)),
+        "kem": hybrid.encode(kem),
+        "kem_sig": store.device.sign(_device_message_v2(me, enc, kem, manifest)),
     }
 
     offers: dict[str, dict[str, Any]] = {}
@@ -471,12 +613,17 @@ def update_box(
         records = ledger.newer_than(secrets, parse_manifest(entry["manifest"]))
         if not records:
             continue
+        recipient_kem = _entry_kem(recipient, entry)
         existing = (raw_offers.get(recipient) or {}).get(me)
-        if isinstance(existing, dict) and existing.get("covers") == _covers(records):
+        if (
+            isinstance(existing, dict)
+            and existing.get("covers") == _covers(records)
+            and ("kem_ct" in existing or recipient_kem is None)
+        ):
             offers.setdefault(recipient, {})[me] = existing
             continue
         offers.setdefault(recipient, {})[me] = seal_offer(
-            store, recipient, bytes.fromhex(entry["enc"]), records
+            store, recipient, bytes.fromhex(entry["enc"]), records, recipient_kem
         )
     return {"v": 1, "devices": devices, "offers": offers}, received
 

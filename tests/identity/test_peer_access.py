@@ -202,3 +202,23 @@ async def test_computers_find_each_other_in_the_contacts_box(pair, tmp_path) -> 
         }
     }
     assert peer_access._listed_contacts(desktop, entries) == {}
+
+
+def test_the_token_exchange_is_hybrid_and_older_computers_still_work(pair) -> None:
+    laptop, desktop, tokens, _ = pair
+    request, ephemeral = build_request(desktop, laptop.device.public_hex)
+    reply = answer(laptop, tokens, request)
+    assert "kem_ct" in reply
+    token = open_reply(desktop, ephemeral, laptop.device.public_hex, reply)
+
+    older = {k: v for k, v in request.items() if k not in ("kem", "kem_sig")}
+    old_reply = answer(laptop, tokens, older)
+    assert "kem_ct" not in old_reply
+    assert open_reply(desktop, ephemeral, laptop.device.public_hex, old_reply) == token
+
+    stripped = {k: v for k, v in reply.items() if k != "kem_ct"}
+    with pytest.raises(PeerAccessError):
+        open_reply(desktop, ephemeral, laptop.device.public_hex, stripped)
+    other, _ = build_request(desktop, laptop.device.public_hex)
+    with pytest.raises(PeerAccessError):
+        answer(laptop, tokens, {**request, "kem": other["kem"]})
