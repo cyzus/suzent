@@ -11,7 +11,7 @@ present, so nothing is held until the user has been seen and then gone quiet.
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
-from typing import Optional
+from typing import Any, Optional
 
 from suzent.logger import get_logger
 
@@ -49,19 +49,28 @@ def last_seen() -> Optional[datetime]:
     return _last_seen
 
 
+# Marks a report that says nothing about the screen, unlike an explicit None.
+UNCHANGED: Any = object()
+
+
 def record_activity(
-    chat_in_view: Optional[str] = None, now: Optional[datetime] = None
+    chat_in_view: Optional[str] = UNCHANGED, now: Optional[datetime] = None
 ) -> None:
-    """The user did something. Coming back from away releases the catch-up."""
+    """The user did something. Coming back from away releases the catch-up.
+
+    ``chat_in_view=None`` says no chat is on screen; leave it out when the
+    report says nothing about the screen. The first activity after a start
+    also releases anything held across a restart.
+    """
     global _last_seen, _chat_in_view, _in_view_at
     now = now or _now()
-    was_away = is_away(now)
+    was_away = is_away(now) or _last_seen is None
     away_since = _last_seen
     _last_seen = now
-    if chat_in_view is not None:
+    if chat_in_view is not UNCHANGED:
         _chat_in_view, _in_view_at = chat_in_view, now
     if was_away:
-        logger.info("User is back after being away since {}", away_since)
+        logger.debug("User is back; away since {}", away_since)
         from suzent.core.notify_gate import send_catch_up
 
         try:

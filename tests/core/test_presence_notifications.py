@@ -117,3 +117,47 @@ def test_a_lone_outside_notification_goes_out_as_it_is(db, enqueued) -> None:
 
     assert [n.title for n in db.drain_background_notifications()] == ["GitHub"]
     assert enqueued == []
+
+
+def test_notifications_held_across_a_restart_come_back_on_first_activity(
+    db, enqueued
+) -> None:
+    get_or_create_focal_chat()
+    db.create_background_notification(
+        source="cron",
+        title="Backup",
+        result="Finished",
+        held_until=notify_gate.HELD_UNTIL_RETURN,
+    )
+    presence.reset()
+
+    presence.record_activity()
+
+    assert [call["kind"] for call in enqueued] == ["catch_up_notification"]
+    assert db.list_held_notifications() == []
+
+
+def test_leaving_regent_for_a_page_with_no_chat_ends_its_quiet(db) -> None:
+    presence.record_activity(chat_in_view=FOCAL_CHAT_ID)
+    presence.record_activity(chat_in_view=None)
+    notify_gate.notify(source="focal", title="Regent", result="Done")
+    presence.record_activity()
+
+    assert not presence.chat_in_view(FOCAL_CHAT_ID)
+    assert [n.result for n in db.drain_background_notifications()] == ["Done"]
+
+
+def test_a_burst_spread_over_minutes_closes_as_one_batch(db, enqueued) -> None:
+    get_or_create_focal_chat()
+    presence.record_activity()
+    notify_gate.notify(source="mailbox", title="First", result="a")
+    first_due = db.list_held_notifications()[0].held_until
+    db.create_background_notification(
+        source="mailbox",
+        title="Second",
+        result="b",
+        held_until=first_due + timedelta(minutes=5),
+    )
+
+    assert notify_gate.release_due_notifications(first_due + timedelta(seconds=1)) == 2
+    assert [call["kind"] for call in enqueued] == ["notification_digest"]

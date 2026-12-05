@@ -225,7 +225,9 @@ chat the desktop has on screen. The desktop's `usePresence` posts
 focused and touched within the last minute, and at once when the chat on
 screen changes; a message the user sends (not a chat app's) counts too. Away
 means nothing for `AWAY_AFTER` (30 minutes). Before anyone is seen after a
-start, the user counts as present.
+start, the user counts as present, and the first activity after a start sends
+the catch-up for anything held across the restart. A report with
+`chatId: null` says no chat is on screen.
 
 Every desktop notification goes through `notify_gate.notify()`, which
 Regent's announcements, the Mailbox and the scheduler call:
@@ -238,7 +240,8 @@ Regent's announcements, the Mailbox and the scheduler call:
 | Anything else | Delivered on the next drain |
 
 `release_due_notifications()` runs each minute with the Mailbox digest runner.
-A lone due notification goes out as it is; several become one
+The first deadline to pass closes the batch for every notification waiting
+in it. A lone one goes out as it is; several become one
 `notification_digest` turn for Regent, which tells the user what matters and
 sums the rest up by kind. When the user comes back, `record_activity()` calls
 `send_catch_up()`: everything held becomes one `catch_up_notification` turn,

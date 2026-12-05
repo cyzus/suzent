@@ -118,9 +118,15 @@ def release_due_notifications(now: Optional[datetime] = None) -> int:
     if presence.is_away():
         return 0
     db = get_database()
-    due = db.list_held_notifications(due_by=now or datetime.now())
-    if not due:
+    if not db.list_held_notifications(due_by=now or datetime.now()):
         return 0
+    # The first deadline closes the batch for everything waiting with it, so a
+    # burst spread over several minutes still becomes one message.
+    due = [
+        row
+        for row in db.list_held_notifications()
+        if row.held_until is not None and row.held_until < HELD_UNTIL_RETURN
+    ]
     if len(due) == 1:
         db.release_held_notifications([due[0].id], silently=False)
         return 1
@@ -146,7 +152,11 @@ def release_due_notifications(now: Optional[datetime] = None) -> int:
 def send_catch_up(away_since: Optional[datetime]) -> None:
     """The user is back: one message about what was held while they were away."""
     db = get_database()
-    held = db.list_held_notifications()
+    held = [
+        row
+        for row in db.list_held_notifications()
+        if row.held_until is not None and row.held_until >= HELD_UNTIL_RETURN
+    ]
     if not held:
         return
     since = away_since.astimezone().strftime("%H:%M") if away_since else "earlier"

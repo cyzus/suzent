@@ -1290,10 +1290,11 @@ async def post_presence(request: Request) -> JSONResponse:
         body = await request.json()
     except Exception:
         body = {}
-    chat_id = body.get("chatId") if isinstance(body, dict) else None
-    await asyncio.to_thread(
-        presence.record_activity, chat_id if isinstance(chat_id, str) else None
-    )
+    chat_in_view = presence.UNCHANGED
+    if isinstance(body, dict) and "chatId" in body:
+        chat_id = body["chatId"]
+        chat_in_view = chat_id if isinstance(chat_id, str) else None
+    await asyncio.to_thread(presence.record_activity, chat_in_view)
     return JSONResponse({"ok": True})
 
 
