@@ -2763,13 +2763,17 @@ app too.
    command `suzent` and the argument `acp`. If [uv](https://docs.astral.sh/uv/)
    is installed, the command `uvx` with the argument `suzent-acp` also works,
    and finds Suzent even when your editor doesn't see your terminal's `PATH`.
-3. Choose **Pair with Suzent** when your editor asks you to sign in. In
-   **Settings → External Agents → Editor connections**, compare the code with the
-   login terminal, check the confirmation box, and approve the request.
-   Return to the editor and reconnect after login succeeds.
+3. Choose **Approve in your browser** or **Pair in a terminal** when your editor
+   asks you to sign in. Suzent opens an approval page in your browser. Tick the
+   box confirming you just started this sign-in and select **Approve**. If
+   your editor or login terminal shows a pairing code, check that it matches
+   the one on the page. Return to the editor and reconnect after login
+   succeeds.
 
-Editors without terminal login can choose **Approve in Suzent settings**;
-the code appears in their agent log. Alternatively run
+If no browser opens (for example over SSH), the page's address and the code are
+printed in the login terminal or the editor's agent log; open it in a browser
+on the computer running Suzent. You can also approve the request in
+**Settings → External Agents → Editor connections**. Alternatively run
 `suzent acp --login --client-name "<editor name>"` yourself, using the name
 reported by the editor, then reconnect. Requests expire after five minutes.
 
@@ -6802,7 +6806,7 @@ Adding a second device arrives with pairing codes in a later release.
 | Command | What it does | Key options |
 |---|---|---|
 | `suzent acp` | Let an editor that supports the Agent Client Protocol, such as Zed, use Suzent as its agent. Your editor runs this command; you don't run it yourself. | `--permission-mode` (defaults to `auto`, with `default` accepted as an alias. `full_access` skips classification.) |
-| `suzent acp --login` | Request editor access, approve the matching code under Settings → External Agents → Editor connections, then reconnect your editor. | `--client-name`, `--server-url` |
+| `suzent acp --login` | Request editor access, approve the matching code on the page that opens in your browser (or under Settings → External Agents → Editor connections), then reconnect your editor. | `--client-name`, `--server-url` |
 
 Editor pairing is required by default. Use `--client-name` matching your editor's
 reported name when signing in manually. `--server-url` selects a local backend;
@@ -14856,17 +14860,41 @@ it advertises an agent method (`suzent-pair`) and, only when
 The terminal method appends `--login --client-name <clientInfo.name>` to the
 configured invocation. Exit zero means approval and credential persistence
 succeeded; the editor reconnects afterward. Terminal method IDs are rejected by
-`authenticate`. The agent method runs the same approval flow over `authenticate`,
-printing its comparison code to stderr and reloading credentials before success.
-This also supports clients using the Registry validator's older capability fields.
+`authenticate`. The agent method runs the same approval flow over `authenticate`
+and reloads credentials before success. This also supports clients using the
+Registry validator's older capability fields.
 
-The local-only `/acp/auth/*` endpoints handle pending requests, approval, collection,
-verification and revocation. Remote requests are refused even with a host token;
-Host and Origin checks protect the browser approval surface. Requests expire in
-five minutes. The CLI generates a random credential before requesting approval;
-the backend stores only its SHA-256 hash. Uncollected approvals expire too.
-Client credentials are keyed by backend URL and client name, protected with
-Windows DPAPI or an owner-only file on POSIX. Mobile/mesh tokens are not accepted.
+Both flows open `{base_url}/acp/approve/{request_id}` in the default browser, so
+the page always reaches the backend instance holding the pending request. The
+launcher discards the opener's stdout, which carries JSON-RPC under `suzent acp`.
+Without a desktop session (no `DISPLAY`/`WAYLAND_DISPLAY` on Linux, or a failed
+launch) the URL and comparison code go to stderr instead. The page is
+self-contained HTML served by the backend: client name, code, scope, an
+expiry countdown, an "I started this sign-in" checkbox and Approve/Deny
+buttons. The checkbox does not ask the operator to find the code in the editor:
+some clients (Enoxian) discard agent stderr, so the code is only a cross-check. `GET`
+never decides. The form `POST`s back with a per-request one-time token, issued
+by `ACPPairingStore.approval()` and rotated once the request is decided; the
+token is omitted from `/acp/auth/status` listings. Approval also requires the
+checkbox field. The page sends a nonce-only CSP with `frame-ancestors 'none'`,
+`X-Frame-Options: DENY` and `Referrer-Policy: same-origin` (under
+`no-referrer` browsers send `Origin: null` on the form post). The bearer secret
+never leaves the `suzent acp` process. Settings → External Agents → Editor
+connections still lists pending requests and revokes grants.
+
+The local-only `/acp/auth/*` and `/acp/approve/*` endpoints handle pending
+requests, approval, collection, verification and revocation. Remote requests are
+refused even with a host token; Host and Origin checks protect the browser
+approval surfaces. Requests expire in five minutes. The CLI generates a random
+credential before requesting approval; the backend stores only its SHA-256 hash.
+Uncollected approvals expire too. Grants live in `acp_grants.json` in the user
+config directory, shared by every local backend; each store re-reads the file
+when its mtime or size changes, so grants and revocations made by another
+instance take effect. Client credentials for loopback backends are keyed by
+client name alone (remote backends by URL and client name), so a changed local
+port keeps the pairing; credentials saved under the old port-specific key are
+still read. They are protected with Windows DPAPI or an owner-only file on
+POSIX. Mobile/mesh tokens are not accepted.
 
 Each session stores the approving grant ID in `_acp_server.grant_id`. New/load,
 prompt and permission continuation verify the grant; load checks ownership before
