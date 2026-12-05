@@ -12,6 +12,7 @@ from typing import Any, Optional
 
 from suzent.database import ChatModel, get_database
 from suzent.logger import get_logger
+from suzent.memory.core_memory_pin import CoreMemoryPins, pin_key
 
 logger = get_logger(__name__)
 
@@ -302,16 +303,10 @@ def _project_overview(slug: str) -> Optional[str]:
     return summary or None
 
 
-def _ago(moment: Optional[datetime], now: datetime) -> str:
+def _stamp(moment: Optional[datetime]) -> str:
+    """An absolute time, so the board only changes when something happens."""
     moment = _as_utc(moment)
-    if moment is None:
-        return "earlier"
-    minutes = int((now - moment).total_seconds() // 60)
-    if minutes < 60:
-        return f"{max(minutes, 1)}m ago"
-    if minutes < 48 * 60:
-        return f"{minutes // 60}h ago"
-    return f"{minutes // (24 * 60)}d ago"
+    return moment.strftime("%Y-%m-%d %H:%M UTC") if moment else "earlier"
 
 
 def _session_state(
@@ -327,13 +322,14 @@ def _session_state(
 
 
 def build_focal_global_context() -> str:
-    """Render the projects, live sessions, the user's words in them and open tasks."""
-    from suzent.core.chat_status import list_chat_states
+    """Regent's rules followed by the live board, as one text."""
+    return f"{focal_rules()}\n\n{build_focal_board()}"
+
+
+def focal_rules() -> str:
+    """What Regent is and how it replies: fixed, so it stays in the cached prefix."""
     from suzent.core.heartbeat import HEARTBEAT_OK
 
-    db = get_database()
-    running = running_chat_ids()
-    now = datetime.now(timezone.utc)
     lines = [
         "# Regent Global Context",
         "You are Regent, the user's Suzent Regent: their single point of attention "
@@ -370,10 +366,20 @@ def build_focal_global_context() -> str:
         "",
         "Each session lists where it stands, a one-line summary, and the last "
         "thing the user said in it themselves. Those words are the user's own, "
-        "so a later request to you about that work builds on them.",
-        "",
-        "## Projects",
+        "so a later request to you about that work builds on them. The board "
+        "below is as of the start of this conversation; a Regent board update "
+        "reminder on a later message carries what changed since.",
     ]
+    return "\n".join(lines)
+
+
+def build_focal_board() -> str:
+    """Render the projects, live sessions, the user's words in them and open tasks."""
+    from suzent.core.chat_status import list_chat_states
+
+    db = get_database()
+    running = running_chat_ids()
+    lines = ["## Projects"]
     projects = db.list_projects(include_archived=False)
     if not projects:
         lines.append("(no projects)")
@@ -458,7 +464,7 @@ def build_focal_global_context() -> str:
             status = statuses.get(chat_id)
             if status is not None and status.user_words:
                 lines.append(
-                    f"    - User said ({_ago(status.user_words_at, now)}): "
+                    f"    - User said ({_stamp(status.user_words_at)}): "
                     f"{status.user_words}"
                 )
             lines.extend(
@@ -475,8 +481,63 @@ def build_focal_global_context() -> str:
     return "\n".join(lines)
 
 
+FOCAL_BOARD_UPDATE_HEADER = (
+    "# Regent board update\n"
+    "Projects, sessions, tasks or the Mailbox changed since you last saw the "
+    "board. The board in the system prompt is not refreshed mid-conversation; "
+    "treat it as amended by this diff and any earlier board update."
+)
+# A bigger change re-pins the board in the system prompt: one cache miss costs
+# about what sending a diff that size would.
+_MAX_BOARD_DIFF_CHARS = 4000
+
+
+focal_board_pins = CoreMemoryPins(
+    header=FOCAL_BOARD_UPDATE_HEADER, max_diff_chars=_MAX_BOARD_DIFF_CHARS
+)
+
+
+def pinned_focal_board(deps: Any, *, fresh: bool) -> str:
+    """The board Regent's system prompt carries: pinned per conversation.
+
+    Rebuilding it on every request changed the system prompt whenever a session
+    moved, and the provider then re-read Regent's whole history at full price.
+    The pin moves only when nothing cached is lost (a new conversation, a
+    restart, a compaction) or the change is too big for a diff.
+    """
+    live = build_focal_board()
+    key = pin_key(deps)
+    return focal_board_pins.resolve(key, live, fresh=fresh) if key else live
+
+
+async def focal_board_reminder_hook(chat_id: str, deps: Any) -> Optional[str]:
+    """Global reminder hook: what changed on Regent's board since it last saw it."""
+    from suzent.core.system_reminder import run_provider_blocking
+
+    key = pin_key(deps)
+    if key is None or not is_focal_chat_id(chat_id):
+        return None
+    live = await run_provider_blocking(build_focal_board)
+    return focal_board_pins.take_update(key, live)
+
+
+def _acknowledge_board(chat_id: str, deps: Any) -> None:
+    key = pin_key(deps)
+    if key is not None:
+        focal_board_pins.acknowledge(key)
+
+
+focal_board_reminder_hook.on_delivered = _acknowledge_board  # type: ignore[attr-defined]
+
+
+def forget_focal_board(chat_id: str) -> None:
+    """Re-pin the board after Regent's history was rewritten, as by compaction."""
+    if is_focal_chat_id(chat_id):
+        focal_board_pins.forget(chat_id)
+
+
 def _mailbox_section() -> list[str]:
-    """Unread notifications new since Regent's last summary, last so the rest caches."""
+    """Unread notifications new since Regent's last summary."""
     try:
         new_unread = _new_unread_mailbox()
     except Exception as exc:

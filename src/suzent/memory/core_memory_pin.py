@@ -67,11 +67,23 @@ def render_diff(old: str, new: str) -> str:
 
 
 class CoreMemoryPins:
-    """Per-chat pinned core memory and the diffs owed since the pin."""
+    """Per-chat pinned prompt text and the diffs owed since the pin.
 
-    def __init__(self, max_chats: int = MAX_PINNED_CHATS) -> None:
+    Core memory uses it, and so does Regent's board of projects and sessions
+    (``focal_agent.focal_board_pins``), with its own header.
+    """
+
+    def __init__(
+        self,
+        max_chats: int = MAX_PINNED_CHATS,
+        *,
+        header: str = UPDATE_HEADER,
+        max_diff_chars: int = MAX_DIFF_CHARS,
+    ) -> None:
         self._pins: OrderedDict[PinKey, _Pin] = OrderedDict()
         self._max_chats = max_chats
+        self._header = header
+        self._max_diff_chars = max_diff_chars
         self._lock = threading.Lock()
 
     def resolve(self, key: PinKey, live: str, *, fresh: bool) -> str:
@@ -105,7 +117,7 @@ class CoreMemoryPins:
             if pin is None or pin.seen == live:
                 return None
             diff = render_diff(pin.seen, live)
-            if not diff.strip() or len(diff) > MAX_DIFF_CHARS:
+            if not diff.strip() or len(diff) > self._max_diff_chars:
                 logger.debug(
                     f"[core-memory-pin] chat={key[0]} re-pinned "
                     f"(diff {len(diff)} chars)"
@@ -115,7 +127,7 @@ class CoreMemoryPins:
                 pin.pending = None
                 return None
             pin.pending = live
-        return f"{UPDATE_HEADER}\n```diff\n{diff}\n```"
+        return f"{self._header}\n```diff\n{diff}\n```"
 
     def acknowledge(self, key: PinKey) -> None:
         """The reminder from the last ``take_update`` reached the model."""

@@ -848,14 +848,16 @@ def register_dynamic_instructions(
     @agent.instructions
     def inject_focal_context(ctx: Any) -> str:
         from suzent.core.focal_agent import (
-            build_focal_global_context,
+            focal_rules,
             is_focal_chat_id,
+            pinned_focal_board,
         )
 
         try:
             if not is_focal_chat_id(getattr(ctx.deps, "chat_id", None)):
                 return ""
-            return build_focal_global_context()
+            board = pinned_focal_board(ctx.deps, fresh=_is_fresh_conversation(ctx))
+            return f"{focal_rules()}\n\n{board}"
         except Exception as e:
             logger.warning(f"Focal Agent global context unavailable this run: {e}")
             return ""

@@ -65,8 +65,24 @@ against whichever class won the mapping.
 
 ## Global context
 
-The `inject_focal_context` prompt layer (runtime) adds
-`build_focal_global_context()` to Focal turns only: every non-archived project
+The `inject_focal_context` prompt layer (runtime) adds two parts to Focal
+turns only: `focal_rules()`, the fixed text on what Regent is and how it
+replies, and the board from `build_focal_board()`.
+
+The board is pinned per conversation, the way core memory is
+(`focal_board_pins`, a `CoreMemoryPins` with its own header). The system prompt
+keeps the board the conversation started with, so a session changing state no
+longer rewrites the prefix and makes the provider re-read Regent's whole
+history. `focal_board_reminder_hook`, a global reminder hook, compares the live
+board with what Regent last saw and sends the difference as a `# Regent board
+update` diff on the next message, after the cached history. Like a core-memory
+update, it counts as seen only once it survives the reminder budget. The pin
+follows the live board only when nothing cached is lost: a conversation with
+no reply yet, a restart, compaction (`forget_focal_board()`), or a diff over
+`_MAX_BOARD_DIFF_CHARS` (4,000). Times on the board are absolute, so a line
+changes only when something happened.
+
+The board lists every non-archived project
 with its id and slug, up to 10 sessions per project, and each session's tasks.
 Sessions come from the project's tasks plus any chat in the project that is
 running now, plus the 20 most recent sessions Regent started
@@ -79,7 +95,7 @@ Sessions from `list_chat_states()` show too, so chats the user works in
 directly appear even without tasks; only resolved ones are left out. Each
 session line carries its board state (a wait is spelled `WAITING ON USER` with
 its kind and reason) and the Decision model's one-line summary. Under it,
-`User said (…ago): …` gives the last thing the user typed in that chat
+`User said (<UTC time>): …` gives the last thing the user typed in that chat
 themselves (`chat_status.user_words`, clipped to 300 characters). Waiting
 sessions sort first, then running ones, then the most recently active.
 
@@ -116,7 +132,7 @@ sessions.
 
 `format_core_memory_section()` swaps the "How to update your memory" lines for
 the Focal chat: point at `update_notes`, and keep project and task status out,
-since `build_focal_global_context()` supplies it fresh each turn. The tool's
+since the board and its update reminders supply it. The tool's
 `session_guidance` says what belongs in the notes.
 
 ## Dispatch
@@ -258,8 +274,8 @@ findings next time. It also stores the newest summarized Mailbox id in
 `focal_mailbox_summarized_id`.
 
 Unread Mailbox notifications since the last summary are listed in a
-`## Mailbox` section at the end of Regent's context (at most 20, marked as
-outside data), so the stable part before it stays cached. The default
+`## Mailbox` section at the end of the board (at most 20, marked as outside
+data), so they reach Regent with the next board update. The default
 checklist asks Regent to tell the user only what matters and sum the rest up
 in one line by kind. Items read in the Mailbox drop out of the count.
 
