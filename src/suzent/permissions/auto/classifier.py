@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from typing import Any
 
 from suzent.permissions.auto.models import AutoClassificationResult
@@ -39,7 +40,10 @@ The CURRENT DELEGATED TASK is a brief from the agent that started this session,
 or from the user's coordinating agent, handing out work on the user's behalf.
 When no USER line states a request, it sets the task scope: actions that plainly
 carry out that task are authorized, and actions beyond it are not. The other
-blocking rules above still apply to it.
+blocking rules above still apply to it. When the user's words come from before
+the delegated task arrived, they are shown as the EARLIER USER REQUEST: the
+newer delegated task then sets the scope, and the earlier request neither
+limits it nor makes it out of scope.
 
 The reason is shown to the user, who decides whether to run the action. Write
 it in the language of the CURRENT USER REQUEST; when there is none, use the
@@ -59,6 +63,7 @@ class AutoPermissionClassifier:
         args: dict[str, Any],
         transcript: list[Any],
         delegated_task: str = "",
+        delegated_at: datetime | None = None,
         chat_model: str = "",
     ) -> AutoClassificationResult:
         from suzent.core.role_router import get_role_router
@@ -73,7 +78,9 @@ class AutoPermissionClassifier:
         if not models:
             raise RuntimeError("No classifier model is configured")
 
-        context = compact_transcript(transcript, delegated_task=delegated_task)
+        context = compact_transcript(
+            transcript, delegated_task=delegated_task, delegated_at=delegated_at
+        )
         prompt = (
             "Conversation context:\n"
             f"{context}\n\n"

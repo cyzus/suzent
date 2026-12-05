@@ -528,7 +528,11 @@ async def test_auto_mode_honors_a_rule_requiring_human_approval(
 
 
 async def _delegated_task_seen(
-    tmp_path: Path, db, monkeypatch, delegators: frozenset[str]
+    tmp_path: Path,
+    db,
+    monkeypatch,
+    delegators: frozenset[str],
+    key: str = "delegated_task",
 ) -> str:
     from suzent.core.system_reminder import wrap_in_system_reminder
 
@@ -563,7 +567,7 @@ async def _delegated_task_seen(
             ],
         ),
     )
-    return seen["delegated_task"]
+    return seen[key]
 
 
 @pytest.mark.asyncio
@@ -794,3 +798,23 @@ async def test_shell_approval_is_independent_of_risk(
     assert decision.behavior == CommandDecision.ASK
     assert decision.reason_code == "shell_policy_ask"
     assert decision.risk.value == risk
+
+
+@pytest.mark.asyncio
+async def test_auto_review_learns_when_the_brief_was_sent(
+    tmp_path: Path, temp_db, monkeypatch
+) -> None:
+    temp_db.create_chat("Worker", {}, chat_id="worker-1")
+    temp_db.enqueue_agent_message(
+        message_id="m1",
+        sender_chat_id="focal-suzent",
+        target_chat_id="worker-1",
+        content="Build the site",
+    )
+    temp_db.claim_next_agent_message(worker_id="w")
+
+    sent = await _delegated_task_seen(
+        tmp_path, temp_db, monkeypatch, frozenset({"focal-suzent"}), "delegated_at"
+    )
+
+    assert sent is not None and sent.tzinfo is not None

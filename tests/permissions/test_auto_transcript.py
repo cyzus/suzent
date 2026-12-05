@@ -1,3 +1,5 @@
+from datetime import datetime, timedelta, timezone
+
 from pydantic_ai.messages import (
     ModelRequest,
     ModelResponse,
@@ -159,3 +161,43 @@ def test_delegated_task_leads_the_transcript() -> None:
     assert transcript.startswith("CURRENT DELEGATED TASK: Build the site\n\n")
     assert "CURRENT RUNTIME CONTEXT: Task started" in transcript
     assert "CURRENT USER REQUEST:" not in transcript
+
+
+def _user_then_brief(brief_delay: timedelta) -> tuple[list, datetime]:
+    spoke = datetime(2026, 12, 5, 2, 0, tzinfo=timezone.utc)
+    history = [
+        ModelRequest(
+            parts=[
+                UserPromptPart(
+                    "直接跑playwright install chromium吧 然后测试一下", timestamp=spoke
+                )
+            ]
+        )
+    ]
+    return history, spoke + brief_delay
+
+
+def test_newer_brief_leads_and_older_user_words_are_marked_earlier() -> None:
+    history, sent = _user_then_brief(timedelta(hours=1))
+
+    transcript = compact_transcript(
+        history,
+        delegated_task="Install the Google Cloud CLI",
+        delegated_at=sent.replace(tzinfo=None),
+    )
+
+    assert transcript.startswith("CURRENT DELEGATED TASK: Install the Google Cloud CLI")
+    assert "EARLIER USER REQUEST: 直接跑playwright" in transcript
+    assert "CURRENT USER REQUEST:" not in transcript
+
+
+def test_user_words_after_the_brief_stay_current() -> None:
+    history, sent = _user_then_brief(timedelta(hours=-1))
+
+    transcript = compact_transcript(
+        history, delegated_task="Install the Google Cloud CLI", delegated_at=sent
+    )
+
+    assert transcript.startswith("CURRENT USER REQUEST: 直接跑playwright")
+    assert "CURRENT DELEGATED TASK: Install the Google Cloud CLI" in transcript
+    assert "EARLIER USER REQUEST" not in transcript
