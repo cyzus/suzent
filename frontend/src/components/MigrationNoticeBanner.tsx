@@ -6,6 +6,7 @@ import { dismissMigrationNotice, getMigrationNotice, type MigrationNotice } from
 import { BrutalButton, BrutalIconButton } from './BrutalButton';
 import { CopyButton } from './settings/CopyButton';
 import type { SettingsCategory } from './settings/SettingsNavigation';
+import { migrationWarningKind } from '../lib/migrationWarnings';
 
 export interface MigrationNoticeCardProps {
   notice: MigrationNotice;
@@ -22,6 +23,7 @@ export function MigrationNoticeCard({
   const oldRoot = notice.old_root.trim();
   const targetTag = notice.target_tag.trim();
   const hasWarnings = notice.warnings.length > 0;
+  const warningKinds = [...new Set(notice.warnings.map(migrationWarningKind))];
 
   return (
     <section
@@ -70,22 +72,34 @@ export function MigrationNoticeCard({
                 <span>{t('migrationNotice.warningsTitle')}</span>
               </div>
               <ul className="list-disc space-y-1 pl-4 text-xs text-amber-900 dark:text-amber-100">
-                {notice.warnings.map((warning, index) => (
-                  <li key={`${index}-${warning}`}>{warning}</li>
+                {warningKinds.map((kind) => (
+                  <li key={kind}>{t(`migrationNotice.warning.${kind}`)}</li>
                 ))}
               </ul>
-              <div>
-                <BrutalButton
-                  type="button"
-                  size="xs"
-                  surface="flat"
-                  variant="default"
-                  data-action="open-service-settings"
-                  onClick={() => onOpenSettings('service')}
-                >
-                  {t('migrationNotice.openServiceSettings')}
-                </BrutalButton>
-              </div>
+              <details className="text-[11px] text-amber-900/80 dark:text-amber-100/80">
+                <summary className="cursor-pointer select-none">
+                  {t('migrationNotice.warningDetails')}
+                </summary>
+                <ul className="mt-1 space-y-1 break-all pl-1 font-mono">
+                  {notice.warnings.map((warning, index) => (
+                    <li key={`${index}-${warning}`}>{warning}</li>
+                  ))}
+                </ul>
+              </details>
+              {warningKinds.includes('service') && (
+                <div>
+                  <BrutalButton
+                    type="button"
+                    size="xs"
+                    surface="flat"
+                    variant="default"
+                    data-action="open-service-settings"
+                    onClick={() => onOpenSettings('service')}
+                  >
+                    {t('migrationNotice.openServiceSettings')}
+                  </BrutalButton>
+                </div>
+              )}
             </div>
           )}
 
