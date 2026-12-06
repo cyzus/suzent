@@ -28,7 +28,7 @@ from suzent.identity import hybrid, keys
 from suzent.identity.chain import verify_chain
 from suzent.identity.device import default_device_name, renew_device_identity
 from suzent.identity.mailbox import MailboxStore, Slot, get_mailbox_store
-from suzent.identity.nearby import JoinAnnouncer, Joiner
+from suzent.identity.nearby import JoinAnnouncer, Joiner, unique
 from suzent.identity.pairing import (
     SESSION_TIMEOUT_SECS,
     VERSION,
@@ -39,7 +39,9 @@ from suzent.identity.pairing import (
     PairingError,
     Session,
     check_commitment,
+    check_kem_commitment,
     commitment,
+    kem_commitment,
 )
 from suzent.identity.roster import Preset, SignedRoster
 from suzent.identity.store import IdentityStore, get_identity_store
@@ -218,6 +220,8 @@ class AddDevice(_Run):
         offer = self.code.open_offer(sealed)
         if self.nearby:
             check_commitment(offer, self.nearby.commit)
+            if self.nearby.kem_commit:
+                check_kem_commitment(offer, self.nearby.kem_commit)
         agreed = self._session.agree(
             bytes.fromhex(offer.ephemeral_pubkey), is_source=True
         )
@@ -315,7 +319,7 @@ class JoinIdentity(_Run):
         bases: Callable[[], Awaitable[Iterable[str]]],
         client: httpx.AsyncClient | None = None,
         label: str | None = None,
-        announcer: Callable[[str, Code, str], Announcer] = JoinAnnouncer,
+        announcer: Callable[[str, Code, str, str | None], Announcer] = JoinAnnouncer,
     ) -> None:
         """With ``code`` None, wait to be picked from the nearby list instead."""
         super().__init__()
@@ -333,7 +337,12 @@ class JoinIdentity(_Run):
         self._announcer: Announcer | None = None
         if self.nearby:
             self.expires_at = time.time() + NEARBY_TIMEOUT_SECS
-            self._announcer = announcer(self._label, self.code, self.commit)
+            self._announcer = announcer(
+                self._label,
+                self.code,
+                self.commit,
+                kem_commitment(self._session.kem_public or b""),
+            )
         self._agreed: Agreed | None = None
         self._confirmed = asyncio.Event()
         self._accepted = False
@@ -481,7 +490,7 @@ class LinkManager:
             if run is self.adding or run.status in ("waiting", "confirm")
         }
         shown = []
-        for joiner in {j.id: j for j in joiners}.values():
+        for joiner in unique(joiners):
             run = self._exchanges.get(joiner.id)
             if run is None:
                 if len(self._exchanges) >= MAX_NEARBY_EXCHANGES:

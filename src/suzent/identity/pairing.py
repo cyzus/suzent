@@ -75,6 +75,10 @@ INFO_TRANSCRIPT_V2 = b"suzent-pair-v2/transcript"
 # in the announcement, before it sees the other side's key; without that, an
 # attacker could try keys until both screens showed the same number.
 COMMIT_DOMAIN = b"suzent-nearby-v1/commit"
+# Nearby, the code is public, so someone on the network could strip the ML-KEM
+# key from the offer and reseal it. The announcement therefore also commits to
+# the ML-KEM key, and an adding device that saw it insists on that key.
+KEM_COMMIT_DOMAIN = b"suzent-nearby-v2/kem-commit"
 
 _SEPARATORS = re.compile(r"[\s.,]+")
 
@@ -213,6 +217,22 @@ class Code:
 def commitment(ephemeral_public: bytes) -> str:
     """What a joining device announces nearby before revealing its key."""
     return hashlib.sha256(COMMIT_DOMAIN + ephemeral_public).hexdigest()
+
+
+def kem_commitment(kem_public: bytes) -> str:
+    """What a joining device announces nearby about its ML-KEM key."""
+    return hashlib.sha256(KEM_COMMIT_DOMAIN + kem_public).hexdigest()
+
+
+def check_kem_commitment(offer: Offer, expected: str) -> None:
+    try:
+        public = hybrid.decode(offer.kem, hybrid.KEM_PUBLIC_BYTES)
+    except hybrid.HybridError:
+        public = b""
+    if not public or not hmac.compare_digest(kem_commitment(public), expected):
+        raise PairingError(
+            "Another computer answered instead of the one you picked; start again"
+        )
 
 
 def check_commitment(offer: Offer, expected: str) -> None:

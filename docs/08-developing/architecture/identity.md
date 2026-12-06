@@ -232,7 +232,12 @@ HKDF over the ML-KEM secret followed by the X25519 secret, salted with the code
 ciphertext and secret (info `suzent-pair-v2/transcript`). The confirmation
 number stays X25519-only, because the target shows it before the reply comes.
 An enoxian or older Suzent source ignores `kem` and replies the classical way,
-which the target still accepts; the payload's `version` stays 1.
+which the target still accepts; the payload's `version` stays 1. Nearby, the
+code is announced in the open, so someone on the network could reseal the offer
+without `kem`; the announcement therefore also carries `kem`, a SHA-256
+commitment to the ML-KEM key (domain `suzent-nearby-v2/kem-commit`), and a
+source that saw it refuses an offer whose key does not match. When the same
+commitment is announced twice, the copy with `kem` wins.
 
 Nothing secret is sent: no phrase and no private key. All sealing is
 ChaCha20-Poly1305 with the mailbox id as associated data.
