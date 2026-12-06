@@ -625,6 +625,7 @@ import SuzentCore
             var next = store
             next.update(id, connection: saved)
             if let name = session.desktopName { next.rename(id, to: name) }
+            rememberDesktopKey(id, session)
             let switching = next.activeId != id
             next.activeId = id
             try CredentialStore.save(next)
@@ -683,11 +684,32 @@ import SuzentCore
         }
     }
 
-    /// Whether the desktop belongs to the identity this phone is in, as it last said.
+    private func rememberDesktopKey(_ id: String, _ session: ClientSession) {
+        guard let key = session.deviceKey, PhoneIdentityStore.desktopKey(id) != key else { return }
+        PhoneIdentityStore.setDesktopKey(id, key: key)
+        identityRevision += 1
+    }
+
+    /// Whether the desktop is one of the user's computers: in the roster by its device key, or, for a
+    /// desktop too old to name its key, a computer that said this phone is in its identity.
     func isInIdentity(_ desktop: SavedDesktop) -> Bool {
         _ = identityRevision
         guard let identity else { return false }
+        if let key = PhoneIdentityStore.desktopKey(desktop.id) {
+            return identity.device(key).map { !$0.isPhone } ?? false
+        }
         return PhoneIdentityStore.memberIdentity(desktop.id) == identity.userKey
+    }
+
+    /// The user's computers this phone has not paired with. Left empty while a computer of theirs
+    /// does not name its key, since that computer could be any of them.
+    var identityComputersElsewhere: [IdentityRoster.Device] {
+        _ = identityRevision
+        guard let identity else { return [] }
+        let keys = desktops.map { PhoneIdentityStore.desktopKey($0.id) }
+        if zip(desktops, keys).contains(where: { $1 == nil && isInIdentity($0) }) { return [] }
+        let paired = Set(keys.compactMap { $0.flatMap { identity.device($0)?.id } })
+        return identity.devices.filter { !$0.isPhone && !paired.contains($0.id) }
     }
 
     /// This phone's own entry in the roster, once a computer has added it.
@@ -864,6 +886,7 @@ import SuzentCore
             steerSupported = session.supportsSteer
             toolDetailSupported = session.supportsToolDetail
             scheduledTasks = taskList
+            if !isDemo, let id = store.activeId { rememberDesktopKey(id, session) }
             if !isDemo, let id = store.activeId, let name = session.desktopName, store.active?.name != name {
                 var next = store
                 next.rename(id, to: name)
@@ -1530,6 +1553,7 @@ import SuzentCore
         if checkingDesktopId == id { reconnectTask?.cancel() }
         let wasActive = store.activeId == id
         PhoneIdentityStore.setMemberIdentity(id, userKey: nil)
+        PhoneIdentityStore.setDesktopKey(id, key: nil)
         identityRevision += 1
         var next = store
         next.remove(id)

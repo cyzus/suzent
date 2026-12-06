@@ -281,13 +281,16 @@ This needs the latest version of the app.
   separate guest and doesn't join.
 
 Once the phone is one of your devices, the app's **Settings** opens with your
-avatar and name. Tap it to see the same living star chart as on your computers,
-with your devices orbiting it, and the list of what each device may do. The list is
-read only on the phone: change names, permissions and your recovery phrase on
-one of your computers. While a computer has yet to add the phone, Settings says
-which one to approve it on. Under **Desktops**, the computers in your identity
-are listed under **Your computers**, apart from desktops that only share some
-conversations with this phone.
+avatar and name, and tapping it takes you to every desktop the phone knows. At
+the top is the same living star chart as on your computers. Below it,
+**Your computers** lists your own computers; tap one to switch to it. A computer
+in your identity that this phone hasn't paired with yet is greyed out. Then come
+**Your phones**, and **Other desktops** for computers that only share some
+conversations with this phone. **Pair another desktop** is at the bottom.
+
+The device list is read only on the phone: change names, permissions and your
+recovery phrase on one of your computers. While a computer has yet to add the
+phone, Settings says which one to approve it on.
 
 ## Change or remove access
 

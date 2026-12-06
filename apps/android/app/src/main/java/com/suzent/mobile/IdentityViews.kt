@@ -34,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -255,44 +256,25 @@ internal fun IdentityPendingNotice(desktopName: String, modifier: Modifier = Mod
  * The identity as this phone sees it: who it belongs to and the user's devices. Read only; the computers keep the
  * recovery phrase and change names and permissions.
  */
+/** The star chart and the user's name, heading the identity page. */
 @Composable
-internal fun IdentityView(model: MobileModel, back: () -> Unit) {
-    val identity = model.identity
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            SuzentIconButton(onClick = back, label = stringResource(R.string.back)) {
-                Icon(painterResource(R.drawable.ic_chat_back), contentDescription = null, modifier = Modifier.size(20.dp))
-            }
-            Text(stringResource(R.string.identity), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
-            Spacer(Modifier.size(PresentationTokens.controlHeight.dp))
-        }
-        HorizontalDivider(thickness = PresentationTokens.borderWidth.dp, color = MaterialTheme.colorScheme.outline)
-        if (identity == null) return@Column
-        val phone = model.identityPhone
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(PresentationTokens.spacePage.dp),
-            verticalArrangement = Arrangement.spacedBy(PresentationTokens.spaceSmall.dp)) {
-            val chartLabel = stringResource(R.string.identity_star_chart, identity.name)
-            IdentityStarChartView(identity, model.phoneKey, Modifier.semantics { contentDescription = chartLabel })
-            Text(identity.name, Modifier.padding(top = PresentationTokens.spaceSmall.dp, bottom = PresentationTokens.spaceMedium.dp),
-                fontSize = PresentationTokens.typeTitle.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-            DesktopListLabel(stringResource(R.string.identity_devices), Modifier.padding(bottom = 4.dp))
-            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).border(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
-                identity.devices.forEachIndexed { index, device ->
-                    if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    DeviceRow(device, mine = device == phone)
-                }
-            }
-            Text(stringResource(R.string.identity_footer), Modifier.padding(top = PresentationTokens.spaceSmall.dp),
-                fontSize = PresentationTokens.typeCaption.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
+internal fun IdentityHeader(identity: IdentityRoster, phoneKey: String?) {
+    val chartLabel = stringResource(R.string.identity_star_chart, identity.name)
+    IdentityStarChartView(identity, phoneKey, Modifier.semantics { contentDescription = chartLabel })
+    Text(identity.name, Modifier.padding(top = PresentationTokens.spaceSmall.dp, bottom = PresentationTokens.spaceMedium.dp),
+        fontSize = PresentationTokens.typeTitle.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
 }
 
+/**
+ * A device from the roster that this phone does not connect to: one of the user's phones, or a
+ * computer this phone has not paired with ([detail] then says so and the row is dimmed).
+ */
 @Composable
-private fun DeviceRow(device: IdentityRoster.Device, mine: Boolean) {
+internal fun IdentityDeviceRow(device: IdentityRoster.Device, mine: Boolean, detail: String? = null, dimmed: Boolean = false) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).semantics(mergeDescendants = true) {}
+    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).background(MaterialTheme.colorScheme.surface)
+        .border(1.dp, MaterialTheme.colorScheme.outlineVariant).alpha(if (dimmed) 0.55f else 1f)
+        .semantics(mergeDescendants = true) {}
         .padding(horizontal = PresentationTokens.spaceMedium.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(PresentationTokens.spaceMedium.dp)) {
         Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
@@ -303,6 +285,7 @@ private fun DeviceRow(device: IdentityRoster.Device, mine: Boolean) {
             Text(device.name, fontSize = PresentationTokens.typeControl.sp, fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(when {
+                detail != null -> detail
                 mine -> stringResource(R.string.identity_this_phone)
                 else -> when (val origin = device.origin) {
                     IdentityRoster.Origin.First -> stringResource(R.string.identity_origin_first)

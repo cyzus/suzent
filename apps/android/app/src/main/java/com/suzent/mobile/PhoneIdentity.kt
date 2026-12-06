@@ -119,6 +119,12 @@ class PhoneIdentityStore(context: Context) {
         preferences.edit().apply { if (userKey == null) remove("member:$desktopId") else putString("member:$desktopId", userKey) }.apply()
     }
 
+    fun desktopKey(desktopId: String): String? = preferences.getString("desktopKey:$desktopId", null)
+
+    fun setDesktopKey(desktopId: String, key: String?) {
+        preferences.edit().apply { if (key == null) remove("desktopKey:$desktopId") else putString("desktopKey:$desktopId", key) }.apply()
+    }
+
     /**
      * A computer forgets an unanswered request after a while, so the phone asks again a day later;
      * a computer where the user said no answers "declined" and is not asked again.

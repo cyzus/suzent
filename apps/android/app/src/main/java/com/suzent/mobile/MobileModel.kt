@@ -188,6 +188,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     /** This phone's device key, to find it in the roster. */
     val phoneKey: String? = runCatching { identityStore.key().publicHex }.getOrNull()
     private var identityMembers by mutableStateOf<Map<String, String>>(emptyMap())
+    private var desktopKeys by mutableStateOf<Map<String, String>>(emptyMap())
     var desktops by mutableStateOf(SavedDesktops())
         private set
     /** The saved desktop being probed before a switch; the current one stays usable meanwhile. */
@@ -628,6 +629,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             var updated = desktops.updating(id, saved).copy(activeId = id)
             session.desktopName?.takeIf { it.isNotBlank() }?.let { updated = updated.renaming(id, it) }
             persist(updated); origin = saved.origin; canReconnect = true
+            rememberDesktopKey(id, session)
             client?.close()
             client = candidate
             mailboxSupported = candidate.supportsMailbox
@@ -842,6 +844,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             val taskList = api.scheduledTasks()
             if (current != generation) return
             device = session
+            desktops.activeId?.let { rememberDesktopKey(it, session) }
             attachmentsSupported = api.supportsAttachments
             scheduledTasks = taskList
             val id = selected?.id
@@ -1495,9 +1498,35 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
 
     /** Forgetting the open desktop moves on to the next saved one, if any. */
     /** Whether the desktop belongs to the identity this phone is in, as it last said. */
+    private fun rememberDesktopKey(id: String, session: ClientDevice) {
+        val key = session.desktopKey ?: return
+        if (desktopKey(id) == key) return
+        identityStore.setDesktopKey(id, key)
+        desktopKeys = desktopKeys + (id to key)
+    }
+
+    private fun desktopKey(id: String): String? = desktopKeys[id] ?: identityStore.desktopKey(id)
+
+    /**
+     * Whether the desktop is one of the user's computers: in the roster by its device key, or, for a
+     * desktop too old to name its key, a computer that said this phone is in its identity.
+     */
     fun isInIdentity(desktop: SavedDesktop): Boolean {
-        val userKey = identity?.userKey ?: return false
-        return (identityMembers[desktop.id] ?: identityStore.memberIdentity(desktop.id)) == userKey
+        val roster = identity ?: return false
+        desktopKey(desktop.id)?.let { key -> return roster.device(key)?.isPhone == false }
+        return (identityMembers[desktop.id] ?: identityStore.memberIdentity(desktop.id)) == roster.userKey
+    }
+
+    /**
+     * The user's computers this phone has not paired with. Left empty while a computer of theirs
+     * does not name its key, since that computer could be any of them.
+     */
+    val identityComputersElsewhere: List<IdentityRoster.Device> get() {
+        val roster = identity ?: return emptyList()
+        val saved = desktops.desktops
+        if (saved.any { desktopKey(it.id) == null && isInIdentity(it) }) return emptyList()
+        val paired = saved.mapNotNull { desktop -> desktopKey(desktop.id)?.let { roster.device(it)?.key } }.toSet()
+        return roster.devices.filter { !it.isPhone && it.key !in paired }
     }
 
     /** This phone's own entry in the roster, once a computer has added it. */
@@ -1507,6 +1536,8 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         if (isDemo) { exitDemo(); return }
         identityStore.setMemberIdentity(id, null)
         identityMembers = identityMembers - id
+        identityStore.setDesktopKey(id, null)
+        desktopKeys = desktopKeys - id
         desktops.desktop(id)?.let { revokeOnDesktop(it.connection) }
         // A switch still checking this desktop would otherwise activate an id that is no longer saved.
         if (checkingDesktop == id) switchJob?.cancel()

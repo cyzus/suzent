@@ -36,6 +36,8 @@ public struct ClientSession: Decodable, Sendable {
     public var steer: Int? = nil
     public var toolDetail: Int? = nil
     public var desktopName: String? = nil
+    /// The desktop's identity device key, so the phone can find it in the user's roster.
+    public var deviceKey: String? = nil
     /// The desktop's current relay, so a phone paired before the relay was set up learns it.
     public var relay: RelayRoute? = nil
 

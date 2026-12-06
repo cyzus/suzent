@@ -1859,6 +1859,19 @@ def test_session_advertises_voice_new_chat(setup_client):
     assert client.get("/mobile/client/session").json()["voice_new_chat"] == 1
 
 
+def test_session_names_the_desktop_device_key(setup_client, monkeypatch):
+    client, store = setup_client
+    result = grant(store, chat_ids=["shared"])
+    client.headers["Authorization"] = f"Bearer {result['token']}"
+    desktop = SimpleNamespace(device=SimpleNamespace(public_hex="08011220" + "ab" * 32))
+    monkeypatch.setattr("suzent.routes.mobile_routes.identity_store", lambda: desktop)
+    assert client.get("/mobile/client/session").json()["device_key"] == (
+        "08011220" + "ab" * 32
+    )
+    monkeypatch.setattr("suzent.routes.mobile_routes.identity_store", lambda: None)
+    assert "device_key" not in client.get("/mobile/client/session").json()
+
+
 def test_voice_rejects_browser_origin(setup_client):
     from starlette.websockets import WebSocketDisconnect
 

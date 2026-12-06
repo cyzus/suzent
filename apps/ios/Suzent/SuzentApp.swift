@@ -935,7 +935,7 @@ struct ContentView: View {
                         VStack(alignment: .leading, spacing: PresentationTokens.spaceSmall) {
                             settingsHeader("Identity")
                             NavigationLink {
-                                IdentityPage(identity: identity, phoneKey: model.phoneKey)
+                                DesktopsPage(model: model) { repairScanner = true }
                             } label: {
                                 IdentityCard(identity: identity, phone: model.identityPhone)
                             }.buttonStyle(.plain).textCase(nil)
@@ -950,7 +950,7 @@ struct ContentView: View {
                             .padding(.horizontal, -PresentationTokens.spacePage)
                     }
                 }
-                if let desktop = model.activeDesktop {
+                if model.identity == nil, let desktop = model.activeDesktop {
                     // In the header, so the grouped list neither clips the card nor adds its own chevron.
                     Section {
                     } header: {
@@ -972,6 +972,12 @@ struct ContentView: View {
                 }
                 // Everything here applies to the connected desktop only, so it lives in one section.
                 Section {
+                    if model.identity != nil, let desktop = model.activeDesktop {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(desktop.name).suzentFont(PresentationTokens.typeControl, weight: .semibold).lineLimit(1)
+                            DesktopStatusLine(origin: displayOrigin(model.origin), connected: model.connected)
+                        }.accessibilityElement(children: .combine)
+                    }
                     NavigationLink {
                         ScrollView {
                             if let device = model.device {

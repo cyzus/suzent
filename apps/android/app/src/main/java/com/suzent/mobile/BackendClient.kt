@@ -184,7 +184,8 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
         supportsToolDetail = value.optInt("tool_detail") == 1
         sessionRelay = RelayRoute.parse(value.optJSONObject("relay"), BuildConfig.DEBUG)
         return ClientDevice.parse(value.getJSONObject("device"))
-            .copy(desktopName = value.optString("desktop_name").take(100).ifBlank { null })
+            .copy(desktopName = value.optString("desktop_name").take(100).ifBlank { null },
+                desktopKey = value.optString("device_key").ifBlank { null })
     }
     suspend fun pairingPreview(invitation: PairingInvitation): PairingPreview = PairingPreview.parse(
         json("mobile/pairing/preview", JSONObject().put("pairing_id", invitation.id)), invitation)

@@ -94,3 +94,9 @@ private func roster(_ devices: [[String: Any]], version: Int = 3) throws -> Data
     #expect(devices.map { $0["preset"] as? String } == ["full", "chat"])
     #expect(!IdentityStarChartBundle.html.isEmpty)
 }
+
+@Test func sessionNamesTheDesktopsDeviceKey() throws {
+    let json = #"{"device":{"device_id":"d","display_name":"n","platform":"ios","permissions":{"chat_ids":[],"all_chats":true,"create_chats":true,"send":true,"stop":true,"approve_tools":true}},"client_protocol":1,"stream_protocols":[1],"device_key":"\#(laptop)"}"#
+    let decoder = JSONDecoder(); decoder.keyDecodingStrategy = .convertFromSnakeCase
+    #expect(try decoder.decode(ClientSession.self, from: Data(json.utf8)).deviceKey == laptop)
+}

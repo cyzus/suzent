@@ -121,7 +121,6 @@ private fun MobileScreen(model: MobileModel) {
     var mailboxWide by rememberSaveable { mutableStateOf(false) }
     var tab by rememberSaveable { mutableStateOf(HomeTab.CHATS) }
     var desktopsOpen by rememberSaveable { mutableStateOf(false) }
-    var identityOpen by rememberSaveable { mutableStateOf(false) }
     var searching by rememberSaveable { mutableStateOf(false) }
     val pageState = rememberSaveableStateHolder()
     val focus = LocalFocusManager.current
@@ -130,7 +129,6 @@ private fun MobileScreen(model: MobileModel) {
         showSettings = false
         showHome = true
         desktopsOpen = false
-        identityOpen = false
         searching = false
         tab = HomeTab.CHATS
         if (model.connected) model.watchNavigation()
@@ -148,7 +146,7 @@ private fun MobileScreen(model: MobileModel) {
             Sidebar(model, showSettings || !wide, tabs = !wide, open = openChat,
                 openSearch = if (wide) null else ({ focus.clearFocus(); searching = true }),
                 create = { projectId -> focus.clearFocus(); model.create(projectId); showSettings = false; showHome = false },
-                settings = { focus.clearFocus(); showSettings = true; showHome = false; desktopsOpen = false; identityOpen = false })
+                settings = { focus.clearFocus(); showSettings = true; showHome = false; desktopsOpen = false })
         }
         val home: @Composable () -> Unit = {
             pageState.SaveableStateProvider("home") {
@@ -166,12 +164,11 @@ private fun MobileScreen(model: MobileModel) {
                             HomeTab.CHATS -> sidebar()
                             HomeTab.INBOX -> MailboxView(model, openChat)
                             HomeTab.SETTINGS -> Column(Modifier.fillMaxSize().statusBarsPadding()) {
-                                androidx.activity.compose.BackHandler(enabled = desktopsOpen || identityOpen) { desktopsOpen = false; identityOpen = false }
-                                if (identityOpen) IdentityView(model, back = { identityOpen = false })
-                                else if (desktopsOpen) DesktopsView(model, back = { desktopsOpen = false })
+                                androidx.activity.compose.BackHandler(enabled = desktopsOpen) { desktopsOpen = false }
+                                if (desktopsOpen) DesktopsView(model, back = { desktopsOpen = false })
                                 else {
                                     TabTitle(stringResource(R.string.settings), subtleDivider = true)
-                                    SettingsView(model, openDesktops = { desktopsOpen = true }, openIdentity = { identityOpen = true })
+                                    SettingsView(model, openDesktops = { desktopsOpen = true })
                                 }
                             }
                         }
@@ -180,7 +177,7 @@ private fun MobileScreen(model: MobileModel) {
             }
         }
         val detail: @Composable (Boolean) -> Unit = { compact ->
-            DetailPane(model, showSettings, desktopsOpen, { desktopsOpen = it }, identityOpen, { identityOpen = it },
+            DetailPane(model, showSettings, desktopsOpen, { desktopsOpen = it },
                 back = if (compact) ({ focus.clearFocus(); showHome = true }) else null,
                 newChat = { focus.clearFocus(); model.create(); showSettings = false },
                 repair = { model.error = null; model.beginPairing(repairActive = true); repairScanner = true })
@@ -237,7 +234,6 @@ private fun CompactStack(showHome: Boolean, back: () -> Unit, home: @Composable 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DetailPane(model: MobileModel, showSettings: Boolean, desktopsOpen: Boolean, openDesktops: (Boolean) -> Unit,
-                       identityOpen: Boolean, openIdentity: (Boolean) -> Unit,
                        back: (() -> Unit)?, newChat: () -> Unit, repair: () -> Unit) {
     val selected = model.selected
     val infoAvailable = model.connected && !showSettings && model.overviewSupported &&
@@ -294,9 +290,8 @@ private fun DetailPane(model: MobileModel, showSettings: Boolean, desktopsOpen: 
             when {
                 !model.connected && model.canReconnect -> ReconnectView(model, repair)
                 !model.connected -> Box(Modifier.padding(horizontal = 16.dp)) { PairingView(model) }
-                showSettings && identityOpen -> IdentityView(model, back = { openIdentity(false) })
                 showSettings && desktopsOpen -> DesktopsView(model, back = { openDesktops(false) })
-                showSettings -> SettingsView(model, openDesktops = { openDesktops(true) }, openIdentity = { openIdentity(true) })
+                showSettings -> SettingsView(model, openDesktops = { openDesktops(true) })
                 selected != null && wide && infoOpen && infoAvailable -> Row(Modifier.weight(1f)) {
                     Column(Modifier.weight(1f).fillMaxHeight()) { ProvideSurfaceHandler(surfaceHandler(model, selected)) { Conversation(model) } }
                     ChatInfoColumn(model, selected.id, openQueued)
@@ -843,7 +838,7 @@ private fun SidebarChat(chat: Chat, selected: Boolean, model: MobileModel, open:
 }
 
 @Composable
-private fun SettingsView(model: MobileModel, openDesktops: () -> Unit, openIdentity: () -> Unit) {
+private fun SettingsView(model: MobileModel, openDesktops: () -> Unit) {
     var repairScanner by remember { mutableStateOf(false) }
     if (repairScanner) PairingScanner(model) { repairScanner = false }
     var accessExpanded by rememberSaveable { mutableStateOf(false) }
@@ -861,14 +856,14 @@ private fun SettingsView(model: MobileModel, openDesktops: () -> Unit, openIdent
             model.identity?.let { identity ->
                 SettingsSection(stringResource(R.string.identity), divider = false)
                 Box(Modifier.padding(horizontal = PresentationTokens.spacePage.dp).padding(top = 4.dp, bottom = PresentationTokens.spaceMedium.dp)) {
-                    IdentityCard(identity, model.identityPhone, onClick = openIdentity)
+                    IdentityCard(identity, model.identityPhone, onClick = openDesktops)
                 }
             }
             model.desktops.active?.takeIf { model.identityStatus == "pending" }?.let { desktop ->
                 IdentityPendingNotice(desktop.name, Modifier.padding(horizontal = PresentationTokens.spacePage.dp).padding(top = 4.dp, bottom = PresentationTokens.spaceMedium.dp))
             }
-            SettingsSection(stringResource(R.string.connection_section), divider = model.identity != null)
-            model.desktops.active?.let { desktop ->
+            if (model.identity == null) SettingsSection(stringResource(R.string.connection_section), divider = false)
+            model.desktops.active?.takeIf { model.identity == null }?.let { desktop ->
                 Box(Modifier.padding(horizontal = PresentationTokens.spacePage.dp).padding(top = 4.dp, bottom = PresentationTokens.spaceMedium.dp)) {
                     DesktopCard(desktop, active = true, checking = false, enabled = true, onClick = openDesktops,
                         onClickLabel = stringResource(R.string.desktops), connected = model.connected, origin = model.origin) {
@@ -884,6 +879,11 @@ private fun SettingsView(model: MobileModel, openDesktops: () -> Unit, openIdent
             }
             // Everything here applies to the connected desktop only, so it lives in one section.
             SettingsSection(stringResource(R.string.this_desktop))
+            model.desktops.active?.takeIf { model.identity != null }?.let { desktop ->
+                ListItem(headlineContent = { Text(desktop.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    supportingContent = { DesktopStatusLine(displayOrigin(model.origin), model.connected) })
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            }
             ListItem(headlineContent = { Text(stringResource(R.string.permissions), fontWeight = FontWeight.SemiBold) },
                 trailingContent = { SuzentChevron(accessExpanded, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
                 modifier = Modifier.clickable(role = Role.Button, onClickLabel = stringResource(R.string.permissions)) { accessExpanded = !accessExpanded })
@@ -1601,21 +1601,38 @@ private fun DesktopsView(model: MobileModel, back: () -> Unit) {
             SuzentIconButton(onClick = back, label = stringResource(R.string.back)) {
                 Icon(painterResource(R.drawable.ic_chat_back), contentDescription = null, modifier = Modifier.size(20.dp))
             }
-            Text(stringResource(R.string.desktops), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
+            Text(stringResource(if (model.identity == null) R.string.desktops else R.string.identity), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             Spacer(Modifier.size(PresentationTokens.controlHeight.dp))
         }
         HorizontalDivider(thickness = PresentationTokens.borderWidth.dp, color = MaterialTheme.colorScheme.outline)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             Column(Modifier.padding(PresentationTokens.spacePage.dp), verticalArrangement = Arrangement.spacedBy(PresentationTokens.spaceSmall.dp)) {
-                val (mine, others) = model.desktops.desktops.partition(model::isInIdentity)
-                DesktopListLabel(stringResource(if (mine.isEmpty()) R.string.paired_desktops else R.string.identity_computers), Modifier.padding(bottom = 4.dp))
-                (mine.ifEmpty { others }).forEach { desktop ->
-                    key(desktop.id) { DesktopRow(model, desktop) { forgetting = desktop } }
-                }
-                if (mine.isNotEmpty() && others.isNotEmpty()) {
-                    DesktopListLabel(stringResource(R.string.other_desktops), Modifier.padding(top = PresentationTokens.spaceMedium.dp, bottom = 4.dp))
-                    others.forEach { desktop -> key(desktop.id) { DesktopRow(model, desktop) { forgetting = desktop } } }
+                val identity = model.identity
+                if (identity == null) {
+                    DesktopListLabel(stringResource(R.string.paired_desktops), Modifier.padding(bottom = 4.dp))
+                    model.desktops.desktops.forEach { desktop -> key(desktop.id) { DesktopRow(model, desktop) { forgetting = desktop } } }
+                } else {
+                    // With an identity this is the identity page: the user's computers, their phones,
+                    // then desktops this phone reaches through someone else's setup.
+                    IdentityHeader(identity, model.phoneKey)
+                    val (mine, others) = model.desktops.desktops.partition(model::isInIdentity)
+                    val elsewhere = model.identityComputersElsewhere
+                    val phones = identity.devices.filter { it.isPhone }
+                    if (mine.isNotEmpty() || elsewhere.isNotEmpty()) {
+                        DesktopListLabel(stringResource(R.string.identity_computers), Modifier.padding(bottom = 4.dp))
+                        mine.forEach { desktop -> key(desktop.id) { DesktopRow(model, desktop) { forgetting = desktop } } }
+                        val notPaired = stringResource(R.string.identity_not_paired_here)
+                        elsewhere.forEach { device -> key(device.key) { IdentityDeviceRow(device, mine = false, detail = notPaired, dimmed = true) } }
+                    }
+                    if (phones.isNotEmpty()) {
+                        DesktopListLabel(stringResource(R.string.identity_phones), Modifier.padding(top = PresentationTokens.spaceMedium.dp, bottom = 4.dp))
+                        phones.forEach { device -> key(device.key) { IdentityDeviceRow(device, mine = device == model.identityPhone) } }
+                    }
+                    if (others.isNotEmpty()) {
+                        DesktopListLabel(stringResource(R.string.other_desktops), Modifier.padding(top = PresentationTokens.spaceMedium.dp, bottom = 4.dp))
+                        others.forEach { desktop -> key(desktop.id) { DesktopRow(model, desktop) { forgetting = desktop } } }
+                    }
                 }
                 Box(Modifier.padding(top = PresentationTokens.spaceSmall.dp)) {
                     SuzentAction(stringResource(R.string.pair_another_desktop), { model.error = null; model.beginPairing(repairActive = false); scanner = true },

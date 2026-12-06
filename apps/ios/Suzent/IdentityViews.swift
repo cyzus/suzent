@@ -223,63 +223,38 @@ struct IdentityPendingNotice: View {
     }
 }
 
-/// The identity as this phone sees it: who it belongs to and the user's devices. Read only; the
-/// computers keep the recovery phrase and change names and permissions.
-struct IdentityPage: View {
-    let identity: IdentityRoster
-    let phoneKey: String?
+/// A device from the roster that this phone does not connect to: one of the user's phones, or a
+/// computer this phone has not paired with.
+struct IdentityDeviceRow: View {
+    let device: IdentityRoster.Device
+    let detail: Text
+    var dimmed = false
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: PresentationTokens.spaceSmall) {
-                IdentityStarChartView(identity: identity, phoneKey: phoneKey)
-                    .aspectRatio(524.0 / 304.0, contentMode: .fit)
-                    .accessibilityLabel(Text("\(identity.name)'s star chart"))
-                Text(identity.name).suzentFont(PresentationTokens.typeTitle, weight: .bold).foregroundStyle(Color.suzentText)
-                    .padding(.top, PresentationTokens.spaceSmall).padding(.bottom, PresentationTokens.spaceMedium)
-                DesktopListLabel(title: "Your devices").padding(.bottom, 4)
-                VStack(spacing: 0) {
-                    ForEach(identity.devices) { device in
-                        row(device)
-                        if device.id != identity.devices.last?.id { Rectangle().fill(Color.suzentLine).frame(height: 1) }
-                    }
-                }
-                .background(Color.suzentSurface)
-                .overlay(Rectangle().strokeBorder(Color.suzentLine, lineWidth: 1))
-                Text("Change your name, avatar, recovery phrase and device permissions on one of your computers.")
-                    .suzentFont(PresentationTokens.typeCaption).foregroundStyle(Color.suzentMuted)
-                    .padding(.top, PresentationTokens.spaceSmall)
-            }.padding(PresentationTokens.spacePage)
-        }
-        .background(Color.suzentBackground)
-        .navigationTitle("Identity").navigationBarTitleDisplayMode(.inline)
-    }
-
-    private func row(_ device: IdentityRoster.Device) -> some View {
-        let mine = phoneKey.map { identity.device($0)?.id == device.id } ?? false
-        return HStack(spacing: PresentationTokens.spaceMedium) {
+        HStack(spacing: PresentationTokens.spaceMedium) {
             Image(systemName: device.isPhone ? "iphone" : "laptopcomputer")
                 .font(.system(size: 17)).foregroundStyle(Color.suzentText).frame(width: 24)
             VStack(alignment: .leading, spacing: 3) {
                 Text(device.name).suzentFont(PresentationTokens.typeControl, weight: .semibold).foregroundStyle(Color.suzentText).lineLimit(1)
-                Group {
-                    if mine { Text("This phone") } else { origin(device.origin) }
-                }.suzentFont(PresentationTokens.typeLabel, design: .monospaced).foregroundStyle(Color.suzentMuted).lineLimit(1)
+                detail.suzentFont(PresentationTokens.typeLabel, design: .monospaced).foregroundStyle(Color.suzentMuted).lineLimit(1)
             }
             Spacer(minLength: 8)
             PresetTag(preset: device.preset)
         }
+        .opacity(dimmed ? 0.55 : 1)
         .padding(.horizontal, PresentationTokens.spaceMedium).padding(.vertical, 12)
         .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
+        .background(Color.suzentSurface)
+        .overlay(Rectangle().strokeBorder(Color.suzentLine, lineWidth: 1))
         .accessibilityElement(children: .combine)
     }
+}
 
-    private func origin(_ origin: IdentityRoster.Origin) -> Text {
-        switch origin {
-        case .first: Text("First device")
-        case .recoveryPhrase: Text("Joined with the recovery phrase")
-        case .addedBy(let name): Text("Added by \(name)")
-        case .addedByRemoved: Text("Added by a removed device")
-        }
+func identityOrigin(_ origin: IdentityRoster.Origin) -> Text {
+    switch origin {
+    case .first: Text("First device")
+    case .recoveryPhrase: Text("Joined with the recovery phrase")
+    case .addedBy(let name): Text("Added by \(name)")
+    case .addedByRemoved: Text("Added by a removed device")
     }
 }
