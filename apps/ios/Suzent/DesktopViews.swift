@@ -15,7 +15,7 @@ struct HomeTabBar: View {
         HStack(spacing: 0) {
             item(.chats, title: "Chats", icon: "bubble.left.and.bubble.right")
             item(.inbox, title: "Inbox", icon: "tray")
-            item(.settings, title: "Settings", icon: "gearshape")
+            item(.settings, title: "Me", icon: "person.crop.circle")
         }
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .background(Color.suzentSurface.ignoresSafeArea(edges: .bottom))
@@ -177,6 +177,8 @@ extension DesktopSwitchCard where Trailing == EmptyView {
     }
 }
 
+/// Every desktop this phone knows. With an identity it is the identity page: the star chart, then
+/// the user's computers, their phones, and desktops shared with this phone by someone else's setup.
 struct DesktopsPage: View {
     @Bindable var model: MobileModel
     let pairAnother: () -> Void
@@ -185,34 +187,79 @@ struct DesktopsPage: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: PresentationTokens.spaceSmall) {
-                DesktopListLabel(title: "Paired desktops").padding(.bottom, 4)
-                ForEach(model.desktops) { desktop in
-                    row(desktop)
-                        .directionalSwipe(enabled: model.checkingDesktopId == nil && !model.streaming,
-                            trailing: SuzentSwipeAction(title: "Forget", systemImage: "trash", tint: Color.suzentDanger) {
-                                forgetting = desktop
-                            })
-                        .accessibilityActions {
-                            Button("Forget") { forgetting = desktop }
+                if let identity = model.identity {
+                    identityHeader(identity)
+                    let mine = model.desktops.filter(model.isInIdentity)
+                    let elsewhere = model.identityComputersElsewhere
+                    let phones = identity.devices.filter(\.isPhone)
+                    let others = model.desktops.filter { !model.isInIdentity($0) }
+                    if !mine.isEmpty || !elsewhere.isEmpty {
+                        DesktopListLabel(title: "Your computers").padding(.bottom, 4)
+                        rows(mine)
+                        ForEach(elsewhere) { device in
+                            IdentityDeviceRow(device: device, detail: Text("Not paired here"), dimmed: true)
                         }
+                    }
+                    if !phones.isEmpty {
+                        DesktopListLabel(title: "Your phones").padding(.top, PresentationTokens.spaceMedium).padding(.bottom, 4)
+                        ForEach(phones) { device in
+                            IdentityDeviceRow(device: device, detail: phoneDetail(device, identity: identity))
+                        }
+                    }
+                    if !others.isEmpty {
+                        DesktopListLabel(title: "Other desktops").padding(.top, PresentationTokens.spaceMedium).padding(.bottom, 4)
+                        rows(others)
+                    }
+                } else {
+                    DesktopListLabel(title: "Paired desktops").padding(.bottom, 4)
+                    rows(model.desktops)
                 }
                 Button { model.beginPairing(repairActive: false); pairAnother() } label: {
                     Label("Pair another desktop", systemImage: "plus")
                 }.buttonStyle(SuzentButtonStyle())
                     .disabled(model.busy || model.streaming || model.checkingDesktopId != nil)
                     .padding(.top, PresentationTokens.spaceSmall)
-                Text("Each desktop keeps its own conversations, access and Node pairing.")
+                Text(model.identity == nil ? "Each desktop keeps its own conversations, access and Node pairing."
+                     : "Change your name, avatar, recovery phrase and device permissions on one of your computers. Each desktop keeps its own conversations and Node pairing.")
                     .suzentFont(PresentationTokens.typeCaption).foregroundStyle(Color.suzentMuted)
                     .padding(.top, PresentationTokens.spaceSmall)
             }.padding(PresentationTokens.spacePage)
         }
         .background(Color.suzentBackground)
-        .navigationTitle("Desktops").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(model.identity == nil ? "Desktops" : "Identity").navigationBarTitleDisplayMode(.inline)
         .alert("Forget this desktop?", isPresented: Binding(get: { forgetting != nil }, set: { if !$0 { forgetting = nil } }), presenting: forgetting) { desktop in
             Button("Cancel", role: .cancel) {}
             Button("Forget", role: .destructive) { model.forgetDesktop(desktop.id) }
         } message: { desktop in
             Text("This phone will need to pair again before it can reach \(desktop.name). To revoke access, also remove its credentials on the desktop.")
+        }
+    }
+
+    private func identityHeader(_ identity: IdentityRoster) -> some View {
+        VStack(alignment: .leading, spacing: PresentationTokens.spaceSmall) {
+            IdentityStarChartView(identity: identity, phoneKey: model.phoneKey)
+                .aspectRatio(524.0 / 304.0, contentMode: .fit)
+                .accessibilityLabel(Text("\(identity.name)'s star chart"))
+            Text(identity.name).suzentFont(PresentationTokens.typeTitle, weight: .bold).foregroundStyle(Color.suzentText)
+                .padding(.top, PresentationTokens.spaceSmall).padding(.bottom, PresentationTokens.spaceMedium)
+        }
+    }
+
+    private func phoneDetail(_ device: IdentityRoster.Device, identity: IdentityRoster) -> Text {
+        if let key = model.phoneKey, identity.device(key)?.id == device.id { return Text("This phone") }
+        return identityOrigin(device.origin)
+    }
+
+    private func rows(_ desktops: [SavedDesktop]) -> some View {
+        ForEach(desktops) { desktop in
+            row(desktop)
+                .directionalSwipe(enabled: model.checkingDesktopId == nil && !model.streaming,
+                    trailing: SuzentSwipeAction(title: "Forget", systemImage: "trash", tint: Color.suzentDanger) {
+                        forgetting = desktop
+                    })
+                .accessibilityActions {
+                    Button("Forget") { forgetting = desktop }
+                }
         }
     }
 

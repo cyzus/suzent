@@ -104,7 +104,7 @@ type I18nContextValue = {
   t: (key: string, params?: Record<string, unknown>) => string;
 };
 
-const I18nContext = createContext<I18nContextValue | null>(null);
+export const I18nContext = createContext<I18nContextValue | null>(null);
 
 export function I18nProvider(props: { children: React.ReactNode }): React.ReactElement {
   const [locale, setLocaleState] = useState<Locale>(() => getInitialLocale());

@@ -14,7 +14,9 @@
     "format:check": "prettier --check \"src/**/*.{ts,tsx,css}\"",
     "i18n:check-ui": "node scripts/check-ui-english.mjs",
     "build:mobile-voice": "node scripts/build-mobile-voice.mjs",
-    "check:mobile-voice": "node scripts/build-mobile-voice.mjs --check"
+    "check:mobile-voice": "node scripts/build-mobile-voice.mjs --check",
+    "build:mobile-star-chart": "node scripts/build-mobile-star-chart.mjs",
+    "check:mobile-star-chart": "node scripts/build-mobile-star-chart.mjs --check"
   },
   "dependencies": {
     "@headlessui/react": "^1.7.18",

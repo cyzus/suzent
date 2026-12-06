@@ -250,6 +250,7 @@
     <string name="approval_show_less">收起</string>
     <string name="demo_section">离线演示</string>
     <string name="tab_chats">对话</string>
+    <string name="tab_me">我</string>
     <string name="tab_tasks">任务</string>
     <string name="tasks_empty">这台桌面上还没有定时任务。</string>
     <string name="desktops">桌面</string>
@@ -439,4 +440,22 @@
     <string name="mailbox_field_from">发件人</string>
     <string name="mailbox_field_account">接收邮箱</string>
     <string name="mailbox_field_date">时间</string>
+    <string name="identity">身份</string>
+    <string name="identity_phones">我的手机</string>
+    <string name="identity_computers">我的电脑</string>
+    <string name="preset_full">完全控制</string>
+    <string name="preset_chat">仅聊天</string>
+    <string name="preset_read">只读</string>
+    <string name="identity_this_phone">这台手机</string>
+    <string name="identity_this_phone_preset">这台手机 · %1$s</string>
+    <string name="identity_phone_not_member">这台手机还不是你的设备</string>
+    <string name="identity_origin_first">第一台设备</string>
+    <string name="identity_origin_phrase">用恢复短语加入</string>
+    <string name="identity_origin_by">由 %1$s 添加</string>
+    <string name="identity_origin_removed">由已移除的设备添加</string>
+    <string name="identity_pending_title">等待 %1$s 添加这台手机</string>
+    <string name="identity_pending_help">在电脑上打开 设置 → 设备，在这台手机旁点 加入我的设备。</string>
+    <string name="identity_not_paired_here">这台手机未配对</string>
+    <string name="identity_desktops_footer">在任意一台电脑上修改名字、头像、恢复短语和设备权限。每台桌面各自保留对话和任务，在某一台上左滑可以忘记它。</string>
+    <string name="identity_star_chart">%1$s 的星图</string>
 </resources>
