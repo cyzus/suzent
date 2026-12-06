@@ -250,6 +250,7 @@
     <string name="approval_show_less">收起</string>
     <string name="demo_section">离线演示</string>
     <string name="tab_chats">对话</string>
+    <string name="tab_me">我</string>
     <string name="tab_tasks">任务</string>
     <string name="tasks_empty">这台桌面上还没有定时任务。</string>
     <string name="desktops">桌面</string>

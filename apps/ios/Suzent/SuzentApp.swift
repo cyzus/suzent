@@ -1039,7 +1039,7 @@ struct ContentView: View {
 
     private var settingsTab: some View {
         VStack(spacing: 0) {
-            tabHeader("Settings")
+            tabHeader("Me")
             settings.scrollContentBackground(.hidden)
         }.background(Color.suzentBackground)
     }

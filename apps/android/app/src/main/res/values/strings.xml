@@ -251,6 +251,7 @@
     <string name="approval_show_less">Show less</string>
     <string name="demo_section">Offline demo</string>
     <string name="tab_chats">Chats</string>
+    <string name="tab_me">Me</string>
     <string name="tab_tasks">Tasks</string>
     <string name="tasks_empty">No scheduled tasks on this desktop yet.</string>
     <string name="desktops">Desktops</string>

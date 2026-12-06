@@ -3,6 +3,7 @@
 "Create a host token in desktop Settings → Devices. This credential grants full backend access." = "请在桌面端「设置 → 设备」创建主机令牌。此凭证拥有后端的完整访问权限。";
 "Connect" = "连接";
 "Chats" = "对话";
+"Me" = "我";
 "Refresh" = "刷新";
 "Dismiss" = "关闭";
 "Enable foreground Node" = "启用前台 Node";

@@ -15,7 +15,7 @@ struct HomeTabBar: View {
         HStack(spacing: 0) {
             item(.chats, title: "Chats", icon: "bubble.left.and.bubble.right")
             item(.inbox, title: "Inbox", icon: "tray")
-            item(.settings, title: "Settings", icon: "gearshape")
+            item(.settings, title: "Me", icon: "person.crop.circle")
         }
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .background(Color.suzentSurface.ignoresSafeArea(edges: .bottom))

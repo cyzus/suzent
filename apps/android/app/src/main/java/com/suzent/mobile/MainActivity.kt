@@ -167,7 +167,7 @@ private fun MobileScreen(model: MobileModel) {
                                 androidx.activity.compose.BackHandler(enabled = desktopsOpen) { desktopsOpen = false }
                                 if (desktopsOpen) DesktopsView(model, back = { desktopsOpen = false })
                                 else {
-                                    TabTitle(stringResource(R.string.settings), subtleDivider = true)
+                                    TabTitle(stringResource(R.string.tab_me), subtleDivider = true)
                                     SettingsView(model, openDesktops = { desktopsOpen = true })
                                 }
                             }
@@ -1485,7 +1485,7 @@ private fun HomeListPicker(selection: HomeListMode, select: (HomeListMode) -> Un
 private enum class HomeTab(val label: Int, val icon: Int) {
     CHATS(R.string.tab_chats, R.drawable.ic_tool_chat_bubble_left_right),
     INBOX(R.string.mailbox_title, R.drawable.ic_inbox),
-    SETTINGS(R.string.settings, R.drawable.ic_settings)
+    SETTINGS(R.string.tab_me, R.drawable.ic_person)
 }
 
 /** Phone home: one page per tab above a bottom bar. A pushed conversation covers the bar entirely. */
