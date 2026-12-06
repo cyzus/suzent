@@ -221,13 +221,26 @@ it.
 5. The target checks the transcript hash, that the roster's user key matches,
    that it is a member, and its chain, then adopts the roster (`store.accept`).
 
+The roster carries the identity's `sync_key`, so Suzent adds ML-KEM-768 to keep
+a recorded pairing closed to a future quantum computer. The target's offer also
+carries `kem` (base64 ML-KEM-768 encapsulation key) and `kem_proof`, an HMAC of
+`kem` under a key from the X25519 secret (info `suzent-pair-v2/kem-proof`), so
+someone who knows the code cannot swap it. The source encapsulates to it and
+puts the 1088-byte ciphertext in front of the sealed reply. The reply key is
+HKDF over the ML-KEM secret followed by the X25519 secret, salted with the code
+(info `suzent-pair-v2/reply-key`), and the transcript hash adds the ML-KEM key,
+ciphertext and secret (info `suzent-pair-v2/transcript`). The confirmation
+number stays X25519-only, because the target shows it before the reply comes.
+An enoxian or older Suzent source ignores `kem` and replies the classical way,
+which the target still accepts; the payload's `version` stays 1.
+
 Nothing secret is sent: no phrase and no private key. All sealing is
 ChaCha20-Poly1305 with the mailbox id as associated data.
 
 The mailbox (`suzent.identity.mailbox`) lives in the source's server at
 `/pair/{mailbox_id}/{hello|offer|reply}`. It needs no token, since a new device
 has none; the auth boundary exempts the prefix. Each slot is written once,
-a mailbox lasts 120 seconds, a slot holds at most 64 KiB, the server keeps at
+a mailbox lasts 120 seconds, a slot holds at most 256 KiB, the server keeps at
 most 1024 mailboxes, and a source address (an IPv6 /64) gets 60 requests per
 10 seconds. For another computer to reach it, the source must accept LAN
 connections (Settings → Mesh), or the user must have a relay.

@@ -22,8 +22,9 @@ from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol
 
 import httpx
+from cryptography.hazmat.primitives.asymmetric.mlkem import MLKEM768PrivateKey
 
-from suzent.identity import keys
+from suzent.identity import hybrid, keys
 from suzent.identity.chain import verify_chain
 from suzent.identity.device import default_device_name, renew_device_identity
 from suzent.identity.mailbox import MailboxStore, Slot, get_mailbox_store
@@ -221,6 +222,7 @@ class AddDevice(_Run):
             bytes.fromhex(offer.ephemeral_pubkey), is_source=True
         )
         agreed.check_device_proof(offer)
+        agreed = agreed.accept_kem(offer)
         device_key = keys.decode_public_key_hex(offer.device_pubkey_hex)
         if device_key == self._store.device.public_hex:
             raise PairingError("That is this device")
@@ -322,7 +324,7 @@ class JoinIdentity(_Run):
         self._store = store
         self.nearby = code is None
         self.code = code or Code.generate()
-        self._session = Session(self.code)
+        self._session = Session(self.code, kem=MLKEM768PrivateKey.generate())
         self._bases = bases
         # No ambient credentials: a pairing server never sees a token.
         self._client = client or httpx.AsyncClient(timeout=5, trust_env=False)
@@ -392,6 +394,7 @@ class JoinIdentity(_Run):
         self.found = base
         self._agreed = self._session.agree(hello, is_source=False)
         device_key = self._store.device.public_hex
+        kem = hybrid.encode(self._session.kem_public or b"")
         offer = Offer(
             version=VERSION,
             session_id=self.code.session_id,
@@ -399,6 +402,8 @@ class JoinIdentity(_Run):
             device_pubkey_hex=device_key,
             device_label=self._label,
             device_proof=self._agreed.device_proof(device_key),
+            kem=kem,
+            kem_proof=self._agreed.kem_proof(kem),
         )
         await self._put(base, Slot.OFFER, self.code.seal_offer(offer))
         # The user approves on the other device, which decides who joins.
