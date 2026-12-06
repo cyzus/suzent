@@ -22,7 +22,7 @@ from suzent.relay.agent import (
     normalize_relay_url,
 )
 
-from suzent.relay.e2e import E2EEndpoint, RelayIdentity, b64url
+from suzent.relay.e2e import E2E_VERSION, E2EEndpoint, RelayIdentity, b64url
 
 logger = get_logger(__name__)
 
@@ -232,6 +232,7 @@ class RelayService:
             "url": self.phone_agent.base_url,
             "channel": self.phone_agent.token,
             "key": b64url(self.identity.public),
+            "e2e": E2E_VERSION,
         }
 
     def peer_contact(self) -> dict[str, Any] | None:
@@ -246,6 +247,7 @@ class RelayService:
             "url": self.peer_agent.base_url,
             "channel": self.peer_agent.token,
             "key": b64url(self.identity.public),
+            "e2e": E2E_VERSION,
         }
 
     def status(self) -> dict[str, Any]:

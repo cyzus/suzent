@@ -1,0 +1,1 @@
+{"products": {"desktop": "patch", "mobile": "patch"}, "summary": "Phone connections through your relay now add post-quantum encryption (ML-KEM-768) on Android and on iOS 26 or later."}

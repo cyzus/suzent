@@ -135,6 +135,34 @@ The phone checks `tag`; only the holder of the static key can produce it. The
 phone itself is not authenticated by the handshake: it proves who it is with
 its mobile bearer token inside the channel, exactly as on the LAN gateway.
 
+### Hybrid handshake (`suzent-e2e/2`)
+
+Version 2 adds ML-KEM-768 (FIPS 203) so that relay traffic recorded today stays
+private once a quantum computer can break P-256. The desktop advertises it with
+`"e2e": 2` in the relay descriptor (the descriptor's `version` stays 1, so older
+apps keep using it with version 1). A phone that offers it:
+
+1. sends `e || ek` (65 + 1184 bytes), where `ek` is a fresh ML-KEM-768
+   encapsulation key;
+2. receives `e' || ct || tag` (65 + 1088 + 16 bytes), where `ct` encapsulates
+   the shared secret `ss` to `ek`.
+
+```
+th   = SHA-256("suzent-e2e/2" || SHA-256(channel token) || S || e || ek || e' || ct)
+okm  = HKDF-SHA256(ikm = ECDH(e, S) || ECDH(e, e') || ss, salt = th, info = "suzent-e2e/2 keys", L = 96)
+```
+
+The rest (key split, `tag`, messages) is unchanged. The desktop tells the
+versions apart by the length of the first message and answers each in kind. A
+phone that offered `ek` accepts only a version 2 reply, so a relay cannot strip
+`ek` to force the classical handshake. Desktop computers reaching each other
+through the relay use version 2 whenever the peer's contact advertises it.
+
+Android uses Bouncy Castle's ML-KEM. iOS uses CryptoKit's `MLKEM768`, which needs
+iOS 26; older iOS versions keep using version 1. The P-256 half still
+authenticates the desktop, since ML-KEM does not sign anything; moving that to a
+post-quantum signature waits for the identity roster v2.
+
 ### Messages
 
 Every later WebSocket message is binary: `AES-256-GCM(key for the direction,
@@ -150,4 +178,6 @@ the relay therefore reaches exactly the paths the LAN mobile gateway allows,
 with `client = ("mobile-gateway", 0)`.
 
 `packages/mobile-contract/relay-e2e-vectors.json` fixes every value of one handshake and four
-messages from fixed private keys. The mobile apps test against the same file.
+messages from fixed private keys, and `relay-e2e-v2-vectors.json` does the same
+for version 2 (the ML-KEM key from a fixed 64-byte `d || z` seed and a fixed
+ciphertext). The mobile apps test against the same files.

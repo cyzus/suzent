@@ -59,11 +59,18 @@ class RelayContact:
     url: str
     channel: str
     key: bytes
+    # Highest suzent-e2e version the computer answers; older ones leave it out.
+    e2e: int = 1
 
     @classmethod
     def parse(cls, data: dict[str, Any]) -> RelayContact:
         key = base64.urlsafe_b64decode(str(data["key"]) + "==")
-        return cls(normalize_relay_url(str(data["url"])), str(data["channel"]), key)
+        try:
+            e2e = int(data.get("e2e", 1))
+        except (TypeError, ValueError):
+            e2e = 1
+        url = normalize_relay_url(str(data["url"]))
+        return cls(url, str(data["channel"]), key, e2e)
 
     def describe(self) -> dict[str, Any]:
         return {
@@ -71,6 +78,7 @@ class RelayContact:
             "url": self.url,
             "channel": self.channel,
             "key": base64.urlsafe_b64encode(self.key).rstrip(b"=").decode(),
+            "e2e": self.e2e,
         }
 
     @property
@@ -155,12 +163,12 @@ class RelayTransport(httpx.AsyncBaseTransport):
         except (OSError, TimeoutError, ConnectionClosed, InvalidHandshake) as exc:
             raise httpx.ConnectError(f"Could not reach the relay: {exc}") from exc
         try:
-            ephemeral, first = initiate()
+            initiator, first = initiate(hybrid=self.contact.e2e >= 2)
             await ws.send(first)
             reply = await asyncio.wait_for(ws.recv(), CONNECT_TIMEOUT_S)
             if not isinstance(reply, bytes):
                 raise E2EError("Malformed handshake reply")
-            session = finish(ephemeral, self.contact.key, self.contact.channel, reply)
+            session = finish(initiator, self.contact.key, self.contact.channel, reply)
         except (E2EError, TimeoutError, ConnectionClosed) as exc:
             await ws.close()
             raise httpx.ConnectError(f"The other computer did not answer: {exc}")
