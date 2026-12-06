@@ -1,6 +1,16 @@
 package com.suzent.mobile
 
+import android.annotation.SuppressLint
+import android.content.Context
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.viewinterop.AndroidView
+import org.json.JSONArray
+import org.json.JSONObject
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -42,6 +52,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -55,6 +66,56 @@ import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.sin
+
+/** The argument to `window.updateStarChart`: the identity as the desktop's chart reads it. */
+internal fun starChartState(identity: IdentityRoster, phoneKey: String?, dark: Boolean, chinese: Boolean): String {
+    val mine = phoneKey?.let { identity.device(it) }
+    val devices = JSONArray(identity.devices.map { device ->
+        JSONObject().put("device_key", device.key).put("name", device.name).put("preset", device.preset.name.lowercase())
+            .put("added_at", device.addedAt).put("this_device", device == mine).put("platform", device.platform ?: JSONObject.NULL)
+    })
+    return JSONObject().put("identity", JSONObject().put("user_key", identity.userKey).put("version", identity.version)
+        .put("profile", JSONObject().put("name", identity.name)).put("devices", devices))
+        .put("dark", dark).put("locale", if (chinese) "zh-CN" else "en").toString()
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+private class StarChartWebView(context: Context) : WebView(context) {
+    private var ready = false
+    private var state = "{}"
+    init {
+        setBackgroundColor(android.graphics.Color.TRANSPARENT)
+        isVerticalScrollBarEnabled = false
+        isHorizontalScrollBarEnabled = false
+        overScrollMode = OVER_SCROLL_NEVER
+        settings.javaScriptEnabled = true
+        settings.allowFileAccess = false
+        settings.allowContentAccess = false
+        settings.blockNetworkLoads = true
+        webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView, url: String) { ready = true; render() }
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
+        }
+        val html = context.assets.open("identity-star-chart.html").bufferedReader().use { it.readText() }
+        // An https origin makes the page a secure context, which the chart's hashing needs.
+        loadDataWithBaseURL("https://identity.suzent.invalid/", html, "text/html", "UTF-8", null)
+    }
+    fun update(next: String) { state = next; render() }
+    private fun render() { if (ready) evaluateJavascript("window.updateStarChart?.($state)", null) }
+}
+
+/**
+ * The desktop's living star chart, the same code in a web view: the identity's body with the user's devices
+ * orbiting it. Taps reach it as pointer events, so a device shows its label.
+ */
+@Composable
+internal fun IdentityStarChartView(identity: IdentityRoster, phoneKey: String?, modifier: Modifier = Modifier) {
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val chinese = androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language == "zh"
+    val state = remember(identity, phoneKey, dark, chinese) { starChartState(identity, phoneKey, dark, chinese) }
+    AndroidView(factory = { StarChartWebView(it) }, modifier = modifier.fillMaxWidth().aspectRatio(524f / 304f),
+        update = { it.update(state) }, onRelease = { it.stopLoading(); it.destroy() })
+}
 
 /** The identity's generated avatar, drawn as the desktop draws it. */
 @Composable
@@ -138,7 +199,8 @@ private fun presetLabel(preset: IdentityRoster.Preset): String = stringResource(
 private fun PresetTag(preset: IdentityRoster.Preset) {
     Text(presetLabel(preset).uppercase(),
         Modifier.background(if (preset == IdentityRoster.Preset.FULL) Color(PresentationTokens.green) else MaterialTheme.colorScheme.surface)
-            .border(1.5.dp, Color.Black).padding(horizontal = 6.dp, vertical = 2.dp),
+            .border(1.5.dp, if (preset == IdentityRoster.Preset.FULL) Color.Black else MaterialTheme.colorScheme.outline)
+            .padding(horizontal = 6.dp, vertical = 2.dp),
         fontSize = PresentationTokens.typeSidebarSection.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp,
         color = if (preset == IdentityRoster.Preset.FULL) Color.Black else MaterialTheme.colorScheme.onSurface)
 }
@@ -198,11 +260,10 @@ internal fun IdentityView(model: MobileModel, back: () -> Unit) {
         val phone = model.identityPhone
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(PresentationTokens.spacePage.dp),
             verticalArrangement = Arrangement.spacedBy(PresentationTokens.spaceSmall.dp)) {
-            Column(Modifier.fillMaxWidth().padding(vertical = PresentationTokens.spaceLarge.dp), horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(PresentationTokens.spaceMedium.dp)) {
-                CelestialAvatarView(identity.userKey, 112.dp)
-                Text(identity.name, fontSize = PresentationTokens.typeTitle.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-            }
+            val chartLabel = stringResource(R.string.identity_star_chart, identity.name)
+            IdentityStarChartView(identity, model.phoneKey, Modifier.semantics { contentDescription = chartLabel })
+            Text(identity.name, Modifier.padding(top = PresentationTokens.spaceSmall.dp, bottom = PresentationTokens.spaceMedium.dp),
+                fontSize = PresentationTokens.typeTitle.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
             DesktopListLabel(stringResource(R.string.identity_devices), Modifier.padding(bottom = 4.dp))
             Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).border(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
                 identity.devices.forEachIndexed { index, device ->

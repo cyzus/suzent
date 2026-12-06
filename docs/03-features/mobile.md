@@ -281,7 +281,8 @@ This needs the latest version of the app.
   separate guest and doesn't join.
 
 Once the phone is one of your devices, the app's **Settings** opens with your
-avatar and name. Tap it to see your devices and what each may do. The list is
+avatar and name. Tap it to see the same living star chart as on your computers,
+with your devices orbiting it, and the list of what each device may do. The list is
 read only on the phone: change names, permissions and your recovery phrase on
 one of your computers. While a computer has yet to add the phone, Settings says
 which one to approve it on. Under **Desktops**, the computers in your identity

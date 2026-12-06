@@ -75,3 +75,22 @@ private func roster(_ devices: [[String: Any]], version: Int = 3) throws -> Data
         #expect(!body.isEmpty)
     }
 }
+
+@Test func starChartStateMarksThisPhone() throws {
+    let data = try roster([
+        ["device_key": laptop, "name": "MacBook Pro", "preset": "full", "chain": [link(userKey, laptop)], "added_at": 10.0],
+        ["device_key": phone, "name": "Phone", "preset": "chat", "platform": "ios",
+         "chain": [link(userKey, laptop), link(laptop, phone)], "added_at": 20.0],
+    ])
+    let identity = try #require(IdentityRoster(json: data))
+    let json = IdentityStarChartBundle.state(identity, phoneKey: phone, dark: true, chinese: true)
+    let state = try #require(try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+    #expect(state["dark"] as? Bool == true)
+    #expect(state["locale"] as? String == "zh-CN")
+    let chart = try #require(state["identity"] as? [String: Any])
+    #expect((chart["profile"] as? [String: Any])?["name"] as? String == "Mira")
+    let devices = try #require(chart["devices"] as? [[String: Any]])
+    #expect(devices.map { $0["this_device"] as? Bool } == [false, true])
+    #expect(devices.map { $0["preset"] as? String } == ["full", "chat"])
+    #expect(!IdentityStarChartBundle.html.isEmpty)
+}

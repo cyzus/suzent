@@ -44,7 +44,7 @@ data class IdentityRoster(val userKey: String, val name: String, val version: Lo
                 val signer = chain?.optJSONObject(chain.length() - 1)?.optString("signer_pubkey_hex")?.let(::canonical)
                 Raw(key, device.optString("name").ifEmpty { key.takeLast(8) },
                     runCatching { Preset.valueOf(device.optString("preset", "full").uppercase()) }.getOrDefault(Preset.FULL),
-                    device.optString("platform").ifEmpty { null }, device.optDouble("added_at", 0.0),
+                    device.optString("platform").takeUnless { device.isNull("platform") || it.isEmpty() }, device.optDouble("added_at", 0.0),
                     signer.takeIf { it != canonical(userKey) })
             }
             // As the computers word it: the earliest device the recovery phrase vouched for is the first one.

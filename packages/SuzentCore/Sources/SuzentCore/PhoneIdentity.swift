@@ -139,3 +139,29 @@ public struct IdentityRoster: Equatable, Sendable {
     /// Keys compare by their last 32 bytes, whatever prefix and case they were written with.
     static func canonical(_ key: String) -> String { String(key.lowercased().suffix(64)) }
 }
+
+/// The desktop's identity star chart, bundled by `npm run build:mobile-star-chart` for the phones'
+/// web views, and the state it is drawn from.
+public enum IdentityStarChartBundle {
+    public static var html: String {
+        guard let url = Bundle.module.url(forResource: "identity-star-chart", withExtension: "html"),
+              let html = try? String(contentsOf: url, encoding: .utf8) else { return "" }
+        return html
+    }
+
+    /// The argument to `window.updateStarChart`: the identity as the desktop's chart reads it.
+    public static func state(_ identity: IdentityRoster, phoneKey: String?, dark: Bool, chinese: Bool) -> String {
+        let mine = phoneKey.flatMap { identity.device($0)?.id }
+        let devices: [[String: Any]] = identity.devices.map { device in
+            ["device_key": device.key, "name": device.name, "preset": device.preset.rawValue,
+             "added_at": device.addedAt, "this_device": device.id == mine, "platform": device.platform ?? NSNull()]
+        }
+        let state: [String: Any] = [
+            "identity": ["user_key": identity.userKey, "version": identity.version,
+                         "profile": ["name": identity.name], "devices": devices],
+            "dark": dark, "locale": chinese ? "zh-CN" : "en",
+        ]
+        let data = (try? JSONSerialization.data(withJSONObject: state, options: [.sortedKeys])) ?? Data("{}".utf8)
+        return String(decoding: data, as: UTF8.self)
+    }
+}

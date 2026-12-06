@@ -456,4 +456,5 @@
     <string name="identity_pending_help">在电脑上打开 设置 → 设备，在这台手机旁点 加入我的设备。</string>
     <string name="identity_footer">名字、头像、恢复短语和设备权限需要在你的电脑上修改。</string>
     <string name="identity_desktops_footer">你的电脑共享设备列表和权限，每台桌面仍保留自己的对话和任务。在某一台上左滑可以忘记它。</string>
+    <string name="identity_star_chart">%1$s 的星图</string>
 </resources>

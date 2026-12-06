@@ -1,5 +1,57 @@
 import SwiftUI
+import WebKit
 import SuzentCore
+
+/// The desktop's living star chart, the same code in a web view: the identity's body with the
+/// user's devices orbiting it. Taps reach it as pointer events, so a device shows its label.
+struct IdentityStarChartView: UIViewRepresentable {
+    let identity: IdentityRoster
+    let phoneKey: String?
+    @Environment(\.colorScheme) private var colorScheme
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> WKWebView {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        let view = WKWebView(frame: .zero, configuration: configuration)
+        view.isOpaque = false
+        view.backgroundColor = .clear
+        view.scrollView.isScrollEnabled = false
+        view.scrollView.bounces = false
+        view.navigationDelegate = context.coordinator
+        // An https origin makes the page a secure context, which the chart's hashing needs.
+        view.loadHTMLString(IdentityStarChartBundle.html, baseURL: URL(string: "https://identity.suzent.invalid/"))
+        return view
+    }
+
+    func updateUIView(_ view: WKWebView, context: Context) {
+        let chinese = Bundle.main.preferredLocalizations.first?.hasPrefix("zh") == true
+        let state = IdentityStarChartBundle.state(identity, phoneKey: phoneKey, dark: colorScheme == .dark, chinese: chinese)
+        context.coordinator.script = "window.updateStarChart?.(\(state))"
+        context.coordinator.update(view)
+    }
+
+    static func dismantleUIView(_ view: WKWebView, coordinator: Coordinator) {
+        view.stopLoading()
+        view.navigationDelegate = nil
+    }
+
+    final class Coordinator: NSObject, WKNavigationDelegate {
+        var script = ""
+        private var loaded = false
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            loaded = true
+            update(webView)
+        }
+        func update(_ view: WKWebView) {
+            if loaded { view.evaluateJavaScript(script, completionHandler: nil) }
+        }
+        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
+            decisionHandler(action.navigationType == .other ? .allow : .cancel)
+        }
+    }
+}
 
 /// The identity's generated avatar, drawn as the desktop draws it.
 struct CelestialAvatarView: View {
@@ -98,10 +150,11 @@ private struct PresetTag: View {
 
     var body: some View {
         Text(preset.label).textCase(.uppercase).tracking(1)
-            .suzentFont(PresentationTokens.typeSidebarSection, weight: .black).foregroundStyle(Color.black)
+            .suzentFont(PresentationTokens.typeSidebarSection, weight: .black)
             .padding(.horizontal, 6).padding(.vertical, 2)
+            .foregroundStyle(preset == .full ? Color.black : Color.suzentText)
             .background(preset == .full ? Color(presentation: PresentationTokens.green) : Color.suzentSurface)
-            .overlay(Rectangle().strokeBorder(Color.black, lineWidth: 1.5))
+            .overlay(Rectangle().strokeBorder(preset == .full ? Color.black : Color.suzentOutline, lineWidth: 1.5))
     }
 }
 
@@ -146,7 +199,7 @@ struct IdentityPendingNotice: View {
         }
         .padding(PresentationTokens.spaceMedium)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(presentation: PresentationTokens.yellow))
+        .background(Color.suzentYellow)
         .overlay(Rectangle().strokeBorder(Color.black, lineWidth: PresentationTokens.borderWidth))
         .accessibilityElement(children: .combine)
     }
@@ -161,10 +214,11 @@ struct IdentityPage: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: PresentationTokens.spaceSmall) {
-                VStack(spacing: PresentationTokens.spaceMedium) {
-                    CelestialAvatarView(userKey: identity.userKey, size: 112)
-                    Text(identity.name).suzentFont(PresentationTokens.typeTitle, weight: .bold).foregroundStyle(Color.suzentText)
-                }.frame(maxWidth: .infinity).padding(.vertical, PresentationTokens.spaceLarge)
+                IdentityStarChartView(identity: identity, phoneKey: phoneKey)
+                    .aspectRatio(524.0 / 304.0, contentMode: .fit)
+                    .accessibilityLabel(Text("\(identity.name)'s star chart"))
+                Text(identity.name).suzentFont(PresentationTokens.typeTitle, weight: .bold).foregroundStyle(Color.suzentText)
+                    .padding(.top, PresentationTokens.spaceSmall).padding(.bottom, PresentationTokens.spaceMedium)
                 DesktopListLabel(title: "Your devices").padding(.bottom, 4)
                 VStack(spacing: 0) {
                     ForEach(identity.devices) { device in

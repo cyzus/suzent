@@ -29,7 +29,7 @@ class IdentityRosterTest {
     @Test fun rosterNamesWhoAddedEachDevice() {
         val identity = IdentityRoster.parse(roster(listOf(
             device(phone, "Mira's Pixel", "chat", listOf(link(userKey, laptop), link(laptop, phone)), 30.0, "android"),
-            device(laptop, "MacBook Pro", "full", listOf(link(userKey, laptop)), 10.0),
+            device(laptop, "MacBook Pro", "full", listOf(link(userKey, laptop)), 10.0).put("platform", JSONObject.NULL),
             device(mini, "Mac mini", "read", listOf(link(userKey, gone), link(gone, mini)), 20.0),
             device(restored, "Workstation", "full", listOf(link(userKey, restored)), 40.0),
         )))
@@ -41,6 +41,7 @@ class IdentityRosterTest {
             IdentityRoster.Origin.RecoveryPhrase), identity.devices.map { it.origin })
         assertEquals(listOf(IdentityRoster.Preset.FULL, IdentityRoster.Preset.READ, IdentityRoster.Preset.CHAT, IdentityRoster.Preset.FULL),
             identity.devices.map { it.preset })
+        assertEquals(listOf(false, false, true, false), identity.devices.map { it.isPhone })
         assertEquals("Mira's Pixel", identity.device(phone.drop(8).uppercase())?.name)
     }
 
@@ -57,5 +58,17 @@ class IdentityRosterTest {
         val body = (CelestialAvatar.ops(userKey)[1] as CelestialAvatar.Op.Clip).ops
         assertTrue(body.any { it is CelestialAvatar.Op.Rotate })
         for (kind in 0 until 8) assertTrue((CelestialAvatar.ops(digest, kind)[1] as CelestialAvatar.Op.Clip).ops.isNotEmpty())
+    }
+
+    @Test fun starChartStateMarksThisPhone() {
+        val identity = IdentityRoster.parse(roster(listOf(
+            device(laptop, "MacBook Pro", "full", listOf(link(userKey, laptop)), 10.0),
+            device(phone, "Phone", "read", listOf(link(userKey, laptop), link(laptop, phone)), 20.0, "android"),
+        )))!!
+        val state = JSONObject(starChartState(identity, phone, dark = false, chinese = false))
+        assertEquals("en", state.getString("locale"))
+        val devices = state.getJSONObject("identity").getJSONArray("devices")
+        assertEquals(listOf(false, true), (0 until devices.length()).map { devices.getJSONObject(it).getBoolean("this_device") })
+        assertEquals("read", devices.getJSONObject(1).getString("preset"))
     }
 }
