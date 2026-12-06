@@ -929,6 +929,27 @@ struct ContentView: View {
                     }.foregroundStyle(Color.suzentMuted)
                 }
             } else {
+                if let identity = model.identity {
+                    Section {
+                    } header: {
+                        VStack(alignment: .leading, spacing: PresentationTokens.spaceSmall) {
+                            settingsHeader("Identity")
+                            NavigationLink {
+                                IdentityPage(identity: identity, phoneKey: model.phoneKey)
+                            } label: {
+                                IdentityCard(identity: identity, phone: model.identityPhone)
+                            }.buttonStyle(.plain).textCase(nil)
+                                .padding(.horizontal, -PresentationTokens.spacePage)
+                        }
+                    }
+                }
+                if model.identityStatus == "pending", let desktop = model.activeDesktop {
+                    Section {
+                    } header: {
+                        IdentityPendingNotice(desktopName: desktop.name).textCase(nil)
+                            .padding(.horizontal, -PresentationTokens.spacePage)
+                    }
+                }
                 if let desktop = model.activeDesktop {
                     // In the header, so the grouped list neither clips the card nor adds its own chevron.
                     Section {

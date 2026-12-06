@@ -69,3 +69,73 @@ public struct IdentityStatus: Sendable {
 }
 
 private func hex(_ data: some DataProtocol) -> String { data.map { String(format: "%02x", $0) }.joined() }
+
+/// What a phone shows of the user's identity, read from the signed roster it keeps.
+public struct IdentityRoster: Equatable, Sendable {
+    public enum Preset: String, Sendable { case full, chat, read }
+
+    public enum Origin: Equatable, Sendable {
+        case first
+        case recoveryPhrase
+        case addedBy(String)
+        case addedByRemoved
+    }
+
+    public struct Device: Equatable, Sendable, Identifiable {
+        public let key: String
+        public let name: String
+        public let preset: Preset
+        /// "ios" or "android" for phones; nil for computers.
+        public let platform: String?
+        public let addedAt: Double
+        public let origin: Origin
+        public var id: String { key }
+        public var isPhone: Bool { platform != nil }
+    }
+
+    public let userKey: String
+    public let name: String
+    public let version: Int
+    public let devices: [Device]
+
+    /// Nil when the roster is not one this app can read.
+    public init?(json: Data) {
+        guard let object = try? JSONSerialization.jsonObject(with: json) as? [String: Any],
+              let body = object["body"] as? [String: Any],
+              let userKey = body["user_key"] as? String,
+              let profile = body["profile"] as? [String: Any],
+              let name = profile["name"] as? String,
+              let version = (body["version"] as? NSNumber)?.intValue,
+              let rawDevices = body["devices"] as? [[String: Any]] else { return nil }
+        struct Raw { let key, name: String; let preset: Preset; let platform: String?; let addedAt: Double; let signer: String? }
+        let raws = rawDevices.compactMap { device -> Raw? in
+            guard let key = device["device_key"] as? String, let name = device["name"] as? String else { return nil }
+            let signer = ((device["chain"] as? [[String: Any]])?.last?["signer_pubkey_hex"] as? String).map(Self.canonical)
+            return Raw(key: key, name: name, preset: Preset(rawValue: device["preset"] as? String ?? "full") ?? .full,
+                       platform: device["platform"] as? String, addedAt: (device["added_at"] as? NSNumber)?.doubleValue ?? 0,
+                       signer: signer == Self.canonical(userKey) ? nil : signer)
+        }
+        // As the computers word it: the earliest device the recovery phrase vouched for is the first one.
+        let first = raws.filter { $0.signer == nil }.min { $0.addedAt < $1.addedAt }?.key
+        let devices = raws.map { raw in
+            let origin: Origin
+            if raw.key == first { origin = .first }
+            else if let signer = raw.signer {
+                origin = raws.first { Self.canonical($0.key) == signer }.map { .addedBy($0.name) } ?? .addedByRemoved
+            } else { origin = .recoveryPhrase }
+            return Device(key: raw.key, name: raw.name, preset: raw.preset, platform: raw.platform, addedAt: raw.addedAt, origin: origin)
+        }.sorted { $0.addedAt < $1.addedAt }
+        self.userKey = userKey
+        self.name = name
+        self.version = version
+        self.devices = devices
+    }
+
+    public func device(_ key: String) -> Device? {
+        let wanted = Self.canonical(key)
+        return devices.first { Self.canonical($0.key) == wanted }
+    }
+
+    /// Keys compare by their last 32 bytes, whatever prefix and case they were written with.
+    static func canonical(_ key: String) -> String { String(key.lowercased().suffix(64)) }
+}

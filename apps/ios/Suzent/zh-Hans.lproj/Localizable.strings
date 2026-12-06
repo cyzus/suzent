@@ -488,3 +488,22 @@
 "Hide raw payload" = "收起原始数据";
 "Show full text" = "展开全文";
 "+%lld more commits" = "另有 %lld 个提交";
+
+/* Identity */
+"Identity" = "身份";
+"Your devices" = "我的设备";
+"Your computers" = "我的电脑";
+"Full control" = "完全控制";
+"Chat only" = "仅聊天";
+"Read only" = "只读";
+"This phone" = "这台手机";
+"This phone · %@" = "这台手机 · %@";
+"This phone is not one of your devices" = "这台手机还不是你的设备";
+"First device" = "第一台设备";
+"Joined with the recovery phrase" = "用恢复短语加入";
+"Added by %@" = "由 %@ 添加";
+"Added by a removed device" = "由已移除的设备添加";
+"Waiting for %@ to add this phone" = "等待 %@ 添加这台手机";
+"On the computer, open Settings → Devices and click Add to my devices next to this phone." = "在电脑上打开 设置 → 设备，在这台手机旁点 加入我的设备。";
+"Change your name, avatar, recovery phrase and device permissions on one of your computers." = "名字、头像、恢复短语和设备权限需要在你的电脑上修改。";
+"Your computers share your devices and their permissions. Each desktop keeps its own conversations and Node pairing." = "你的电脑共享设备列表和权限，每台电脑仍保留自己的对话和 Node 配对。";

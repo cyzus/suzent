@@ -185,23 +185,26 @@ struct DesktopsPage: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: PresentationTokens.spaceSmall) {
-                DesktopListLabel(title: "Paired desktops").padding(.bottom, 4)
-                ForEach(model.desktops) { desktop in
-                    row(desktop)
-                        .directionalSwipe(enabled: model.checkingDesktopId == nil && !model.streaming,
-                            trailing: SuzentSwipeAction(title: "Forget", systemImage: "trash", tint: Color.suzentDanger) {
-                                forgetting = desktop
-                            })
-                        .accessibilityActions {
-                            Button("Forget") { forgetting = desktop }
-                        }
+                let mine = model.desktops.filter(model.isInIdentity)
+                let others = model.desktops.filter { !model.isInIdentity($0) }
+                if mine.isEmpty {
+                    DesktopListLabel(title: "Paired desktops").padding(.bottom, 4)
+                    rows(others)
+                } else {
+                    DesktopListLabel(title: "Your computers").padding(.bottom, 4)
+                    rows(mine)
+                    if !others.isEmpty {
+                        DesktopListLabel(title: "Other desktops").padding(.top, PresentationTokens.spaceMedium).padding(.bottom, 4)
+                        rows(others)
+                    }
                 }
                 Button { model.beginPairing(repairActive: false); pairAnother() } label: {
                     Label("Pair another desktop", systemImage: "plus")
                 }.buttonStyle(SuzentButtonStyle())
                     .disabled(model.busy || model.streaming || model.checkingDesktopId != nil)
                     .padding(.top, PresentationTokens.spaceSmall)
-                Text("Each desktop keeps its own conversations, access and Node pairing.")
+                Text(model.identity == nil ? "Each desktop keeps its own conversations, access and Node pairing."
+                     : "Your computers share your devices and their permissions. Each desktop keeps its own conversations and Node pairing.")
                     .suzentFont(PresentationTokens.typeCaption).foregroundStyle(Color.suzentMuted)
                     .padding(.top, PresentationTokens.spaceSmall)
             }.padding(PresentationTokens.spacePage)
@@ -213,6 +216,19 @@ struct DesktopsPage: View {
             Button("Forget", role: .destructive) { model.forgetDesktop(desktop.id) }
         } message: { desktop in
             Text("This phone will need to pair again before it can reach \(desktop.name). To revoke access, also remove its credentials on the desktop.")
+        }
+    }
+
+    private func rows(_ desktops: [SavedDesktop]) -> some View {
+        ForEach(desktops) { desktop in
+            row(desktop)
+                .directionalSwipe(enabled: model.checkingDesktopId == nil && !model.streaming,
+                    trailing: SuzentSwipeAction(title: "Forget", systemImage: "trash", tint: Color.suzentDanger) {
+                        forgetting = desktop
+                    })
+                .accessibilityActions {
+                    Button("Forget") { forgetting = desktop }
+                }
         }
     }
 

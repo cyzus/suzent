@@ -441,4 +441,21 @@
     <string name="mailbox_field_from">From</string>
     <string name="mailbox_field_account">Mailbox</string>
     <string name="mailbox_field_date">Date</string>
+    <string name="identity">Identity</string>
+    <string name="identity_devices">Your devices</string>
+    <string name="identity_computers">Your computers</string>
+    <string name="preset_full">Full control</string>
+    <string name="preset_chat">Chat only</string>
+    <string name="preset_read">Read only</string>
+    <string name="identity_this_phone">This phone</string>
+    <string name="identity_this_phone_preset">This phone · %1$s</string>
+    <string name="identity_phone_not_member">This phone is not one of your devices</string>
+    <string name="identity_origin_first">First device</string>
+    <string name="identity_origin_phrase">Joined with the recovery phrase</string>
+    <string name="identity_origin_by">Added by %1$s</string>
+    <string name="identity_origin_removed">Added by a removed device</string>
+    <string name="identity_pending_title">Waiting for %1$s to add this phone</string>
+    <string name="identity_pending_help">On the computer, open Settings → Devices and click Add to my devices next to this phone.</string>
+    <string name="identity_footer">Change your name, avatar, recovery phrase and device permissions on one of your computers.</string>
+    <string name="identity_desktops_footer">Your computers share your devices and their permissions. Each desktop keeps its own chats and tasks. Swipe left on a desktop to forget it.</string>
 </resources>

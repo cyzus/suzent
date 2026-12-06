@@ -10,6 +10,14 @@ import SuzentCore
     var pairingStatus: String?
     var awaitingDesktop = false
     var device: ClientDevice?
+    /// The user's identity as the newest roster this phone keeps shows it.
+    private(set) var identity: IdentityRoster? = PhoneIdentityStore.roster().flatMap(IdentityRoster.init(json:))
+    /// Where this phone stands in the identity on the connected desktop ("joined", "pending",
+    /// "declined", "none", "unavailable"); nil until that desktop answers.
+    private(set) var identityStatus: String?
+    /// This phone's device key, to find it in the roster.
+    let phoneKey = (try? PhoneIdentityStore.key())?.publicHex
+    private var identityRevision = 0
     var canReconnect = false
     var reconnecting = false
     var reconnectStage = 0
@@ -655,18 +663,35 @@ import SuzentCore
         Task {
             // The identity is optional; a computer that refuses (a phone with some chats only) is fine.
             guard let status = try? await client.identity() else { return }
+            var answer = status.status
             switch status.status {
             case "joined":
                 if let roster = status.roster { try? PhoneIdentityStore.saveRoster(roster) }
+                identity = PhoneIdentityStore.roster().flatMap(IdentityRoster.init(json:))
             case "none" where PhoneIdentityStore.shouldAskToJoin(desktopID):
                 guard let key = try? PhoneIdentityStore.key(),
-                      (try? await client.joinIdentity(key: key, deviceID: deviceID)) != nil else { return }
+                      let asked = try? await client.joinIdentity(key: key, deviceID: deviceID) else { break }
                 PhoneIdentityStore.markAskedToJoin(desktopID)
+                answer = asked.status
             default:
                 break
             }
+            let member = status.status == "joined" ? status.roster.flatMap(IdentityRoster.init(json:))?.userKey : nil
+            PhoneIdentityStore.setMemberIdentity(desktopID, userKey: member)
+            identityRevision += 1
+            if store.activeId == desktopID { identityStatus = answer }
         }
     }
+
+    /// Whether the desktop belongs to the identity this phone is in, as it last said.
+    func isInIdentity(_ desktop: SavedDesktop) -> Bool {
+        _ = identityRevision
+        guard let identity else { return false }
+        return PhoneIdentityStore.memberIdentity(desktop.id) == identity.userKey
+    }
+
+    /// This phone's own entry in the roster, once a computer has added it.
+    var identityPhone: IdentityRoster.Device? { phoneKey.flatMap { identity?.device($0) } }
 
     private func startDirectUpgrade(_ id: String, _ saved: Connection, _ relayed: SuzentClient) {
         let allowHTTP = allowsHTTP
@@ -1504,6 +1529,8 @@ import SuzentCore
         // A switch still checking this desktop would otherwise activate an id that is no longer saved.
         if checkingDesktopId == id { reconnectTask?.cancel() }
         let wasActive = store.activeId == id
+        PhoneIdentityStore.setMemberIdentity(id, userKey: nil)
+        identityRevision += 1
         var next = store
         next.remove(id)
         do { try CredentialStore.save(next) }
@@ -1529,6 +1556,7 @@ import SuzentCore
 
     private func resetSessionState() {
         connectionUpgrade.cancel()
+        identityStatus = nil
         retiredClients.forEach { $0.close() }
         retiredClients = []
         voice.stop()

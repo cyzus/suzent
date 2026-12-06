@@ -179,6 +179,15 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     var nodeStatus by mutableStateOf(text(R.string.node_off))
     private val store = CredentialStore(application)
     private val identityStore = PhoneIdentityStore(application)
+    /** The user's identity as the newest roster this phone keeps shows it. */
+    var identity by mutableStateOf(runCatching { IdentityRoster.parse(identityStore.roster()) }.getOrNull())
+        private set
+    /** Where this phone stands in the identity on the connected desktop ("joined", "pending", "declined", "none"); null until it answers. */
+    var identityStatus by mutableStateOf<String?>(null)
+        private set
+    /** This phone's device key, to find it in the roster. */
+    val phoneKey: String? = runCatching { identityStore.key().publicHex }.getOrNull()
+    private var identityMembers by mutableStateOf<Map<String, String>>(emptyMap())
     var desktops by mutableStateOf(SavedDesktops())
         private set
     /** The saved desktop being probed before a switch; the current one stays usable meanwhile. */
@@ -644,13 +653,21 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             try {
                 val status = client.identity()
+                var answer = status.status
                 when (status.status) {
-                    "joined" -> status.roster?.let(identityStore::saveRoster)
+                    "joined" -> {
+                        status.roster?.let(identityStore::saveRoster)
+                        identity = IdentityRoster.parse(identityStore.roster())
+                    }
                     "none" -> if (identityStore.shouldAskToJoin(desktopId)) {
-                        client.joinIdentity(identityStore.key(), deviceId)
+                        answer = client.joinIdentity(identityStore.key(), deviceId).status
                         identityStore.markAskedToJoin(desktopId)
                     }
                 }
+                val member = if (status.status == "joined") IdentityRoster.parse(status.roster)?.userKey else null
+                identityStore.setMemberIdentity(desktopId, member)
+                identityMembers = identityMembers - desktopId + listOfNotNull(member?.let { desktopId to it })
+                if (desktops.activeId == desktopId) identityStatus = answer
             } catch (failure: CancellationException) { throw failure }
             catch (_: Exception) {
                 // The identity is optional; a computer that refuses (a phone with some chats only) is fine.
@@ -1477,8 +1494,19 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     fun forget() { desktops.activeId?.let(::forgetDesktop) ?: exitDemo() }
 
     /** Forgetting the open desktop moves on to the next saved one, if any. */
+    /** Whether the desktop belongs to the identity this phone is in, as it last said. */
+    fun isInIdentity(desktop: SavedDesktop): Boolean {
+        val userKey = identity?.userKey ?: return false
+        return (identityMembers[desktop.id] ?: identityStore.memberIdentity(desktop.id)) == userKey
+    }
+
+    /** This phone's own entry in the roster, once a computer has added it. */
+    val identityPhone: IdentityRoster.Device? get() = phoneKey?.let { identity?.device(it) }
+
     fun forgetDesktop(id: String) {
         if (isDemo) { exitDemo(); return }
+        identityStore.setMemberIdentity(id, null)
+        identityMembers = identityMembers - id
         desktops.desktop(id)?.let { revokeOnDesktop(it.connection) }
         // A switch still checking this desktop would otherwise activate an id that is no longer saved.
         if (checkingDesktop == id) switchJob?.cancel()
@@ -1511,6 +1539,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     /** Drops everything that belongs to the open desktop's session; credentials stay. */
     private fun resetSession() {
         connectionUpgrade.cancel()
+        identityStatus = null
         retiredClients.forEach { it.close() }
         retiredClients.clear()
         voice.stop()

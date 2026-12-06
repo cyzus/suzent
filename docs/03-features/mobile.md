@@ -280,6 +280,14 @@ This needs the latest version of the app.
 - A phone you've shared only some conversations with (**Custom**) stays a
   separate guest and doesn't join.
 
+Once the phone is one of your devices, the app's **Settings** opens with your
+avatar and name. Tap it to see your devices and what each may do. The list is
+read only on the phone: change names, permissions and your recovery phrase on
+one of your computers. While a computer has yet to add the phone, Settings says
+which one to approve it on. Under **Desktops**, the computers in your identity
+are listed under **Your computers**, apart from desktops that only share some
+conversations with this phone.
+
 ## Change or remove access
 
 On your computer, **Paired phones** under **Mobile access** lists each phone

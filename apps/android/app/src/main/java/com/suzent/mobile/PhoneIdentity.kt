@@ -110,6 +110,16 @@ class PhoneIdentityStore(context: Context) {
     fun roster(): JSONObject? = preferences.getString("roster", null)?.let { JSONObject(String(open(it), Charsets.UTF_8)) }
 
     /**
+     * The identity a computer belongs to, as its last answer showed: the user key of the roster it sent, so the
+     * desktop list can tell the user's own computers from ones that only share chats.
+     */
+    fun memberIdentity(desktopId: String): String? = preferences.getString("member:$desktopId", null)
+
+    fun setMemberIdentity(desktopId: String, userKey: String?) {
+        preferences.edit().apply { if (userKey == null) remove("member:$desktopId") else putString("member:$desktopId", userKey) }.apply()
+    }
+
+    /**
      * A computer forgets an unanswered request after a while, so the phone asks again a day later;
      * a computer where the user said no answers "declined" and is not asked again.
      */
