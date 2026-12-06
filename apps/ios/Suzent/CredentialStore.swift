@@ -154,6 +154,26 @@ enum PhoneIdentityStore {
         try write("roster", roster)
     }
 
+    static func roster() -> Data? { try? read("roster") }
+
+    /// The identity a computer belongs to, as its last answer showed: the user key of the roster it
+    /// sent, so the desktop list can tell the user's own computers from ones that only share chats.
+    static func memberIdentity(_ desktopID: String) -> String? {
+        UserDefaults.standard.string(forKey: "identity.member.\(desktopID)")
+    }
+
+    static func setMemberIdentity(_ desktopID: String, userKey: String?) {
+        UserDefaults.standard.set(userKey, forKey: "identity.member.\(desktopID)")
+    }
+
+    static func desktopKey(_ desktopID: String) -> String? {
+        UserDefaults.standard.string(forKey: "identity.desktopKey.\(desktopID)")
+    }
+
+    static func setDesktopKey(_ desktopID: String, key: String?) {
+        UserDefaults.standard.set(key, forKey: "identity.desktopKey.\(desktopID)")
+    }
+
     /// A computer forgets an unanswered request after a while, so the phone asks again a day later;
     /// a computer where the user said no answers "declined" and is not asked again.
     static func shouldAskToJoin(_ desktopID: String, now: Date = Date()) -> Bool {

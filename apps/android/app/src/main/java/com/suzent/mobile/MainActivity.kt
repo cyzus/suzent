@@ -167,7 +167,7 @@ private fun MobileScreen(model: MobileModel) {
                                 androidx.activity.compose.BackHandler(enabled = desktopsOpen) { desktopsOpen = false }
                                 if (desktopsOpen) DesktopsView(model, back = { desktopsOpen = false })
                                 else {
-                                    TabTitle(stringResource(R.string.settings), subtleDivider = true)
+                                    TabTitle(stringResource(R.string.tab_me), subtleDivider = true)
                                     SettingsView(model, openDesktops = { desktopsOpen = true })
                                 }
                             }
@@ -853,8 +853,17 @@ private fun SettingsView(model: MobileModel, openDesktops: () -> Unit) {
             SettingsFooter(stringResource(R.string.demo_intro))
             SettingsFooter(stringResource(R.string.demo_limits))
         } else {
-            SettingsSection(stringResource(R.string.connection_section), divider = false)
-            model.desktops.active?.let { desktop ->
+            model.identity?.let { identity ->
+                SettingsSection(stringResource(R.string.identity), divider = false)
+                Box(Modifier.padding(horizontal = PresentationTokens.spacePage.dp).padding(top = 4.dp, bottom = PresentationTokens.spaceMedium.dp)) {
+                    IdentityCard(identity, model.identityPhone, onClick = openDesktops)
+                }
+            }
+            model.desktops.active?.takeIf { model.identityStatus == "pending" }?.let { desktop ->
+                IdentityPendingNotice(desktop.name, Modifier.padding(horizontal = PresentationTokens.spacePage.dp).padding(top = 4.dp, bottom = PresentationTokens.spaceMedium.dp))
+            }
+            if (model.identity == null) SettingsSection(stringResource(R.string.connection_section), divider = false)
+            model.desktops.active?.takeIf { model.identity == null }?.let { desktop ->
                 Box(Modifier.padding(horizontal = PresentationTokens.spacePage.dp).padding(top = 4.dp, bottom = PresentationTokens.spaceMedium.dp)) {
                     DesktopCard(desktop, active = true, checking = false, enabled = true, onClick = openDesktops,
                         onClickLabel = stringResource(R.string.desktops), connected = model.connected, origin = model.origin) {
@@ -870,6 +879,11 @@ private fun SettingsView(model: MobileModel, openDesktops: () -> Unit) {
             }
             // Everything here applies to the connected desktop only, so it lives in one section.
             SettingsSection(stringResource(R.string.this_desktop))
+            model.desktops.active?.takeIf { model.identity != null }?.let { desktop ->
+                ListItem(headlineContent = { Text(desktop.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    supportingContent = { DesktopStatusLine(displayOrigin(model.origin), model.connected) })
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            }
             ListItem(headlineContent = { Text(stringResource(R.string.permissions), fontWeight = FontWeight.SemiBold) },
                 trailingContent = { SuzentChevron(accessExpanded, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
                 modifier = Modifier.clickable(role = Role.Button, onClickLabel = stringResource(R.string.permissions)) { accessExpanded = !accessExpanded })
@@ -1471,7 +1485,7 @@ private fun HomeListPicker(selection: HomeListMode, select: (HomeListMode) -> Un
 private enum class HomeTab(val label: Int, val icon: Int) {
     CHATS(R.string.tab_chats, R.drawable.ic_tool_chat_bubble_left_right),
     INBOX(R.string.mailbox_title, R.drawable.ic_inbox),
-    SETTINGS(R.string.settings, R.drawable.ic_settings)
+    SETTINGS(R.string.tab_me, R.drawable.ic_person)
 }
 
 /** Phone home: one page per tab above a bottom bar. A pushed conversation covers the bar entirely. */
@@ -1587,23 +1601,45 @@ private fun DesktopsView(model: MobileModel, back: () -> Unit) {
             SuzentIconButton(onClick = back, label = stringResource(R.string.back)) {
                 Icon(painterResource(R.drawable.ic_chat_back), contentDescription = null, modifier = Modifier.size(20.dp))
             }
-            Text(stringResource(R.string.desktops), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
+            Text(stringResource(if (model.identity == null) R.string.desktops else R.string.identity), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             Spacer(Modifier.size(PresentationTokens.controlHeight.dp))
         }
         HorizontalDivider(thickness = PresentationTokens.borderWidth.dp, color = MaterialTheme.colorScheme.outline)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             Column(Modifier.padding(PresentationTokens.spacePage.dp), verticalArrangement = Arrangement.spacedBy(PresentationTokens.spaceSmall.dp)) {
-                DesktopListLabel(stringResource(R.string.paired_desktops), Modifier.padding(bottom = 4.dp))
-                model.desktops.desktops.forEach { desktop ->
-                    key(desktop.id) { DesktopRow(model, desktop) { forgetting = desktop } }
+                val identity = model.identity
+                if (identity == null) {
+                    DesktopListLabel(stringResource(R.string.paired_desktops), Modifier.padding(bottom = 4.dp))
+                    model.desktops.desktops.forEach { desktop -> key(desktop.id) { DesktopRow(model, desktop) { forgetting = desktop } } }
+                } else {
+                    // With an identity this is the identity page: the user's computers, their phones,
+                    // then desktops this phone reaches through someone else's setup.
+                    IdentityHeader(identity, model.phoneKey)
+                    val (mine, others) = model.desktops.desktops.partition(model::isInIdentity)
+                    val elsewhere = model.identityComputersElsewhere
+                    val phones = identity.devices.filter { it.isPhone }
+                    if (mine.isNotEmpty() || elsewhere.isNotEmpty()) {
+                        DesktopListLabel(stringResource(R.string.identity_computers), Modifier.padding(bottom = 4.dp))
+                        mine.forEach { desktop -> key(desktop.id) { DesktopRow(model, desktop) { forgetting = desktop } } }
+                        val notPaired = stringResource(R.string.identity_not_paired_here)
+                        elsewhere.forEach { device -> key(device.key) { IdentityDeviceRow(device, mine = false, detail = notPaired, dimmed = true) } }
+                    }
+                    if (phones.isNotEmpty()) {
+                        DesktopListLabel(stringResource(R.string.identity_phones), Modifier.padding(top = PresentationTokens.spaceMedium.dp, bottom = 4.dp))
+                        phones.forEach { device -> key(device.key) { IdentityDeviceRow(device, mine = device == model.identityPhone) } }
+                    }
+                    if (others.isNotEmpty()) {
+                        DesktopListLabel(stringResource(R.string.other_desktops), Modifier.padding(top = PresentationTokens.spaceMedium.dp, bottom = 4.dp))
+                        others.forEach { desktop -> key(desktop.id) { DesktopRow(model, desktop) { forgetting = desktop } } }
+                    }
                 }
                 Box(Modifier.padding(top = PresentationTokens.spaceSmall.dp)) {
                     SuzentAction(stringResource(R.string.pair_another_desktop), { model.error = null; model.beginPairing(repairActive = false); scanner = true },
                         enabled = !model.busy && !model.streaming)
                 }
             }
-            SettingsFooter(stringResource(R.string.desktops_footer))
+            SettingsFooter(stringResource(if (model.identity == null) R.string.desktops_footer else R.string.identity_desktops_footer))
         }
     }
 }
