@@ -191,13 +191,27 @@ def test_newer_brief_leads_and_older_user_words_are_marked_earlier() -> None:
     assert "CURRENT USER REQUEST:" not in transcript
 
 
-def test_user_words_after_the_brief_stay_current() -> None:
+def test_user_words_after_the_brief_stay_current_and_the_brief_is_earlier() -> None:
     history, sent = _user_then_brief(timedelta(hours=-1))
 
     transcript = compact_transcript(
-        history, delegated_task="Install the Google Cloud CLI", delegated_at=sent
+        history,
+        delegated_task="Install the Google Cloud CLI",
+        delegated_at=sent.replace(tzinfo=None),
+    )
+
+    assert transcript.startswith("CURRENT USER REQUEST: 直接跑playwright")
+    assert "EARLIER DELEGATED TASK: Install the Google Cloud CLI" in transcript
+    assert "CURRENT DELEGATED TASK" not in transcript
+    assert "EARLIER USER REQUEST" not in transcript
+
+
+def test_brief_without_a_send_time_stays_current_beside_the_user() -> None:
+    history, _ = _user_then_brief(timedelta(hours=-1))
+
+    transcript = compact_transcript(
+        history, delegated_task="Install the Google Cloud CLI"
     )
 
     assert transcript.startswith("CURRENT USER REQUEST: 直接跑playwright")
     assert "CURRENT DELEGATED TASK: Install the Google Cloud CLI" in transcript
-    assert "EARLIER USER REQUEST" not in transcript
