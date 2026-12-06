@@ -121,20 +121,32 @@ internal fun IdentityStarChartView(identity: IdentityRoster, phoneKey: String?, 
 @Composable
 internal fun CelestialAvatarView(userKey: String, size: Dp, modifier: Modifier = Modifier) {
     val ops = remember(userKey) { CelestialAvatar.ops(userKey) }
+    // As the desktop's chart does in dark mode: light engraving on the dark card; accents keep their colour.
+    val palette = if (MaterialTheme.colorScheme.background.luminance() < 0.5f)
+        AvatarPalette(Color(PresentationTokens.text_dark), Color(PresentationTokens.card_dark))
+    else AvatarPalette(Color(CelestialAvatar.INK), Color(CelestialAvatar.CARD))
     Canvas(modifier.size(size).clearAndSetSemantics {}) {
         scale(this.size.width / 128f, this.size.height / 128f, pivot = Offset.Zero) {
-            ops.forEach { drawOp(it) }
+            ops.forEach { drawOp(it, palette) }
         }
     }
 }
 
-private fun DrawScope.drawOp(op: CelestialAvatar.Op) {
+private class AvatarPalette(val ink: Color, val card: Color) {
+    fun color(value: Long): Color = when (value) {
+        CelestialAvatar.INK -> ink
+        CelestialAvatar.CARD -> card
+        else -> Color(value)
+    }
+}
+
+private fun DrawScope.drawOp(op: CelestialAvatar.Op, palette: AvatarPalette) {
     when (op) {
         is CelestialAvatar.Op.Draw -> {
             val path = op.shape.path()
-            op.style.fill?.let { drawPath(path, Color(it), style = Fill) }
+            op.style.fill?.let { drawPath(path, palette.color(it), style = Fill) }
             op.style.stroke?.let {
-                drawPath(path, Color(it), style = Stroke(op.style.width.toFloat(), cap = if (op.style.roundCap) StrokeCap.Round else StrokeCap.Butt,
+                drawPath(path, palette.color(it), style = Stroke(op.style.width.toFloat(), cap = if (op.style.roundCap) StrokeCap.Round else StrokeCap.Butt,
                     pathEffect = op.style.dash.takeIf { dash -> dash.isNotEmpty() }?.let { dash -> PathEffect.dashPathEffect(dash.map(Double::toFloat).toFloatArray()) }))
             }
         }
@@ -144,14 +156,14 @@ private fun DrawScope.drawOp(op: CelestialAvatar.Op) {
                 val reach = hypot(op.cx, op.cy) + op.r + op.gap
                 var x = floor(-reach / op.gap) * op.gap
                 while (x <= reach) {
-                    drawRect(Color(CelestialAvatar.INK), Offset(x.toFloat(), (-reach).toFloat()), Size((op.width / 2).toFloat(), (2 * reach).toFloat()))
+                    drawRect(palette.ink, Offset(x.toFloat(), (-reach).toFloat()), Size((op.width / 2).toFloat(), (2 * reach).toFloat()))
                     x += op.gap
                 }
             }
         }
-        is CelestialAvatar.Op.Clip -> clipPath(circle(op.cx, op.cy, op.r)) { op.ops.forEach { drawOp(it) } }
+        is CelestialAvatar.Op.Clip -> clipPath(circle(op.cx, op.cy, op.r)) { op.ops.forEach { drawOp(it, palette) } }
         is CelestialAvatar.Op.Rotate -> withTransform({ rotate(op.degrees.toFloat(), pivot = Offset(op.cx.toFloat(), op.cy.toFloat())) }) {
-            op.ops.forEach { drawOp(it) }
+            op.ops.forEach { drawOp(it, palette) }
         }
     }
 }

@@ -57,24 +57,42 @@ struct IdentityStarChartView: UIViewRepresentable {
 struct CelestialAvatarView: View {
     let userKey: String
     var size: CGFloat = 40
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         let ops = CelestialAvatar.ops(userKeyHex: userKey)
+        // As the desktop's chart does in dark mode: light engraving on the dark card; accents keep their colour.
+        let palette = colorScheme == .dark
+            ? Palette(ink: Color(presentation: PresentationTokens.text_dark), card: Color(presentation: PresentationTokens.card_dark))
+            : Palette(ink: Color(presentation: CelestialAvatar.ink), card: Color(presentation: CelestialAvatar.card))
         Canvas { context, canvas in
             context.scaleBy(x: canvas.width / 128, y: canvas.height / 128)
-            for op in ops { Self.draw(op, in: &context) }
+            for op in ops { Self.draw(op, in: &context, palette: palette) }
         }
         .frame(width: size, height: size)
         .accessibilityHidden(true)
     }
 
-    private static func draw(_ op: CelestialAvatar.Op, in context: inout GraphicsContext) {
+    private struct Palette {
+        let ink: Color
+        let card: Color
+
+        func color(_ value: UInt32) -> Color {
+            switch value {
+            case CelestialAvatar.ink: ink
+            case CelestialAvatar.card: card
+            default: Color(presentation: value)
+            }
+        }
+    }
+
+    private static func draw(_ op: CelestialAvatar.Op, in context: inout GraphicsContext, palette: Palette) {
         switch op {
         case let .draw(shape, style):
             let path = path(shape)
-            if let fill = style.fill { context.fill(path, with: .color(Color(presentation: fill))) }
+            if let fill = style.fill { context.fill(path, with: .color(palette.color(fill))) }
             if let stroke = style.stroke {
-                context.stroke(path, with: .color(Color(presentation: stroke)),
+                context.stroke(path, with: .color(palette.color(stroke)),
                                style: StrokeStyle(lineWidth: style.width, lineCap: style.roundCap ? .round : .butt,
                                                   dash: style.dash.map { CGFloat($0) }))
             }
@@ -90,17 +108,17 @@ struct CelestialAvatarView: View {
                 lines.addRect(CGRect(x: x, y: -reach, width: width / 2, height: 2 * reach))
                 x += gap
             }
-            inner.fill(lines, with: .color(Color(presentation: CelestialAvatar.ink)))
+            inner.fill(lines, with: .color(palette.ink))
         case let .clip(cx, cy, r, ops):
             var inner = context
             inner.clip(to: Path(ellipseIn: CGRect(x: cx - r, y: cy - r, width: 2 * r, height: 2 * r)))
-            for op in ops { draw(op, in: &inner) }
+            for op in ops { draw(op, in: &inner, palette: palette) }
         case let .rotate(degrees, cx, cy, ops):
             var inner = context
             inner.translateBy(x: cx, y: cy)
             inner.rotate(by: .degrees(degrees))
             inner.translateBy(x: -cx, y: -cy)
-            for op in ops { draw(op, in: &inner) }
+            for op in ops { draw(op, in: &inner, palette: palette) }
         }
     }
 
