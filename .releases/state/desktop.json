@@ -265,6 +265,7 @@
     ".releases/changes/mobile-conversation-home.json",
     ".releases/changes/mobile-desktop-pairing-approval.json",
     ".releases/changes/mobile-device-name.json",
+    ".releases/changes/mobile-identity-ui.json",
     ".releases/changes/mobile-inbox-structured-cards.json",
     ".releases/changes/mobile-inbox-thread-page-and-filters.json",
     ".releases/changes/mobile-inline-code-image-previews.json",

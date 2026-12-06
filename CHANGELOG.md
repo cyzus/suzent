@@ -5,12 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [v0.31.0] - 2026-12-05
+## [v0.31.0] - 2026-12-06
 
 ### Release notes
 - Editor sign-in for Suzent's ACP agent now opens an approval page in your browser, and local pairings keep working when the backend's port changes.
 - Approving or declining a tool on your phone now updates the same chat open on your computer instead of leaving its approval card pending.
 - API keys and access between your own computers are now encrypted with post-quantum ML-KEM alongside X25519, so traffic recorded today stays safe from future quantum computers.
+- Your identity now shows in the phone app: Settings opens with your avatar and name, and one identity page holds the desktop's living star chart in light and dark, your computers to switch between, your phones, and desktops that only share some conversations; the desktop tells the phone its device key so the phone can tell your computers apart.
 - Background model calls (titles, suggestions, context compaction, permission checks, memory extraction, and decision routers) no longer send hardcoded low temperatures, letting models like Gemini 3 use their default sampling behavior.
 - Regent reuses its prompt cache: changes to projects and chats now reach it as short updates instead of rewriting its instructions, so each wake-up costs less.
 - Smart approval no longer blocks work Regent hands to a chat just because you asked that chat for something else earlier.
