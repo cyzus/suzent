@@ -179,6 +179,16 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     var nodeStatus by mutableStateOf(text(R.string.node_off))
     private val store = CredentialStore(application)
     private val identityStore = PhoneIdentityStore(application)
+    /** The user's identity as the newest roster this phone keeps shows it. */
+    var identity by mutableStateOf(runCatching { IdentityRoster.parse(identityStore.roster()) }.getOrNull())
+        private set
+    /** Where this phone stands in the identity on the connected desktop ("joined", "pending", "declined", "none"); null until it answers. */
+    var identityStatus by mutableStateOf<String?>(null)
+        private set
+    /** This phone's device key, to find it in the roster. */
+    val phoneKey: String? = runCatching { identityStore.key().publicHex }.getOrNull()
+    private var identityMembers by mutableStateOf<Map<String, String>>(emptyMap())
+    private var desktopKeys by mutableStateOf<Map<String, String>>(emptyMap())
     var desktops by mutableStateOf(SavedDesktops())
         private set
     /** The saved desktop being probed before a switch; the current one stays usable meanwhile. */
@@ -189,6 +199,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     private val connection: Connection? get() = desktops.active?.connection
     private var client: MobileClient? = null
     private val connectionUpgrade = ConnectionUpgrade<BackendClient>(viewModelScope)
+    private var identitySyncedAt = 0L
     // Previously captured clients may still serve polling requests or the device socket.
     private val retiredClients = mutableListOf<MobileClient>()
     val voice = VoiceSession(application, viewModelScope, { error = text(it) }, { refresh() },
@@ -619,6 +630,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             var updated = desktops.updating(id, saved).copy(activeId = id)
             session.desktopName?.takeIf { it.isNotBlank() }?.let { updated = updated.renaming(id, it) }
             persist(updated); origin = saved.origin; canReconnect = true
+            rememberDesktopKey(id, session)
             client?.close()
             client = candidate
             mailboxSupported = candidate.supportsMailbox
@@ -641,16 +653,25 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
      */
     private fun syncIdentity(client: BackendClient, desktopId: String, deviceId: String) {
         if (!client.supportsIdentity) return
+        identitySyncedAt = SystemClock.elapsedRealtime()
         viewModelScope.launch {
             try {
                 val status = client.identity()
+                var answer = status.status
                 when (status.status) {
-                    "joined" -> status.roster?.let(identityStore::saveRoster)
+                    "joined" -> {
+                        status.roster?.let(identityStore::saveRoster)
+                        identity = IdentityRoster.parse(identityStore.roster())
+                    }
                     "none" -> if (identityStore.shouldAskToJoin(desktopId)) {
-                        client.joinIdentity(identityStore.key(), deviceId)
+                        answer = client.joinIdentity(identityStore.key(), deviceId).status
                         identityStore.markAskedToJoin(desktopId)
                     }
                 }
+                val member = if (status.status == "joined") IdentityRoster.parse(status.roster)?.userKey else null
+                identityStore.setMemberIdentity(desktopId, member)
+                identityMembers = identityMembers - desktopId + listOfNotNull(member?.let { desktopId to it })
+                if (desktops.activeId == desktopId) identityStatus = answer
             } catch (failure: CancellationException) { throw failure }
             catch (_: Exception) {
                 // The identity is optional; a computer that refuses (a phone with some chats only) is fine.
@@ -825,6 +846,12 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             val taskList = api.scheduledTasks()
             if (current != generation) return
             device = session
+            desktops.activeId?.let { id ->
+                rememberDesktopKey(id, session)
+                // Picks up the computer's answer to a join request, and later name, device and permission changes.
+                val identityDue = !poll || identityStatus == "pending" || SystemClock.elapsedRealtime() - identitySyncedAt >= 60_000
+                (api as? BackendClient)?.takeIf { identityDue }?.let { syncIdentity(it, id, session.id) }
+            }
             attachmentsSupported = api.supportsAttachments
             scheduledTasks = taskList
             val id = selected?.id
@@ -1477,8 +1504,47 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     fun forget() { desktops.activeId?.let(::forgetDesktop) ?: exitDemo() }
 
     /** Forgetting the open desktop moves on to the next saved one, if any. */
+    /** Whether the desktop belongs to the identity this phone is in, as it last said. */
+    private fun rememberDesktopKey(id: String, session: ClientDevice) {
+        val key = session.desktopKey ?: return
+        if (desktopKey(id) == key) return
+        identityStore.setDesktopKey(id, key)
+        desktopKeys = desktopKeys + (id to key)
+    }
+
+    private fun desktopKey(id: String): String? = desktopKeys[id] ?: identityStore.desktopKey(id)
+
+    /**
+     * Whether the desktop is one of the user's computers: in the roster by its device key, or, for a
+     * desktop too old to name its key, a computer that said this phone is in its identity.
+     */
+    fun isInIdentity(desktop: SavedDesktop): Boolean {
+        val roster = identity ?: return false
+        desktopKey(desktop.id)?.let { key -> return roster.device(key)?.isPhone == false }
+        return (identityMembers[desktop.id] ?: identityStore.memberIdentity(desktop.id)) == roster.userKey
+    }
+
+    /**
+     * The user's computers this phone has not paired with. Left empty while a computer of theirs
+     * does not name its key, since that computer could be any of them.
+     */
+    val identityComputersElsewhere: List<IdentityRoster.Device> get() {
+        val roster = identity ?: return emptyList()
+        val saved = desktops.desktops
+        if (saved.any { desktopKey(it.id) == null && isInIdentity(it) }) return emptyList()
+        val paired = saved.mapNotNull { desktop -> desktopKey(desktop.id)?.let { roster.device(it)?.key } }.toSet()
+        return roster.devices.filter { !it.isPhone && it.key !in paired }
+    }
+
+    /** This phone's own entry in the roster, once a computer has added it. */
+    val identityPhone: IdentityRoster.Device? get() = phoneKey?.let { identity?.device(it) }
+
     fun forgetDesktop(id: String) {
         if (isDemo) { exitDemo(); return }
+        identityStore.setMemberIdentity(id, null)
+        identityMembers = identityMembers - id
+        identityStore.setDesktopKey(id, null)
+        desktopKeys = desktopKeys - id
         desktops.desktop(id)?.let { revokeOnDesktop(it.connection) }
         // A switch still checking this desktop would otherwise activate an id that is no longer saved.
         if (checkingDesktop == id) switchJob?.cancel()
@@ -1511,6 +1577,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     /** Drops everything that belongs to the open desktop's session; credentials stay. */
     private fun resetSession() {
         connectionUpgrade.cancel()
+        identityStatus = null
         retiredClients.forEach { it.close() }
         retiredClients.clear()
         voice.stop()

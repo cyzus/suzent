@@ -157,6 +157,8 @@ interface IdentityStarChartProps {
   onOpenDevices?: () => void;
   /** Plays the full unhurried Genesis Ink-Plot ceremony after creating or restoring an identity. */
   justCreated?: boolean;
+  /** Only the chart, without the name and recovery-phrase panel beside it: the phone apps' identity page. */
+  stageOnly?: boolean;
 }
 
 /**
@@ -171,6 +173,7 @@ export function IdentityStarChart({
   onRename,
   onOpenDevices,
   justCreated = false,
+  stageOnly = false,
 }: IdentityStarChartProps): React.ReactElement {
   const { t } = useI18n();
   const { reducedMotion } = useAppearancePreferences();
@@ -604,7 +607,7 @@ export function IdentityStarChart({
 
   return (
     <div
-      className={`suzent-starchart-root flex flex-col border-2 border-brutal-black bg-[#FFFDF8] text-brutal-black [--identity-chart-bg:#FFFDF8] dark:border-zinc-500 dark:bg-zinc-800 dark:text-white dark:[--identity-chart-bg:#27272a] md:flex-row md:items-center ${
+      className={`suzent-starchart-root flex flex-col border-2 border-brutal-black bg-[#FFFDF8] text-brutal-black [--identity-chart-bg:#FFFDF8] dark:border-zinc-500 dark:bg-zinc-800 dark:text-white dark:[--identity-chart-bg:#27272a] ${stageOnly ? '' : 'md:flex-row md:items-center'} ${
         reducedMotion ? 'suzent-starchart-reduced' : ''
       }`}
       data-testid="identity-star-chart"
@@ -612,7 +615,7 @@ export function IdentityStarChart({
       <style>{STAR_CHART_STYLES}</style>
 
       <div
-        className="relative w-full select-none overflow-hidden md:w-[60%] md:shrink-0"
+        className={`relative w-full select-none overflow-hidden ${stageOnly ? '' : 'md:w-[60%] md:shrink-0'}`}
         onPointerEnter={(event) => {
           stageBoundsRef.current = event.currentTarget.getBoundingClientRect();
         }}
@@ -856,93 +859,95 @@ export function IdentityStarChart({
           ))}
       </div>
 
-      <div className="min-w-0 space-y-4 border-t-2 border-brutal-black p-5 dark:border-zinc-500 md:flex-1 md:border-l-0 md:border-t-0 md:py-6 md:pl-2 md:pr-6">
-        <div>
-          {editing ? (
-            <input
-              autoFocus
-              value={draft}
-              maxLength={64}
-              onChange={(event) => setDraft(event.target.value)}
-              onBlur={save}
-              onKeyDown={(event) => {
-                if (isImeComposing(event)) return;
-                if (event.key === 'Enter') save();
-                if (event.key === 'Escape') setEditing(false);
+      {!stageOnly && (
+        <div className="min-w-0 space-y-4 border-t-2 border-brutal-black p-5 dark:border-zinc-500 md:flex-1 md:border-l-0 md:border-t-0 md:py-6 md:pl-2 md:pr-6">
+          <div>
+            {editing ? (
+              <input
+                autoFocus
+                value={draft}
+                maxLength={64}
+                onChange={(event) => setDraft(event.target.value)}
+                onBlur={save}
+                onKeyDown={(event) => {
+                  if (isImeComposing(event)) return;
+                  if (event.key === 'Enter') save();
+                  if (event.key === 'Escape') setEditing(false);
+                }}
+                className="w-full border-2 border-brutal-black bg-white px-2 py-1 text-xl font-black focus-visible:outline focus-visible:outline-2 focus-visible:outline-brutal-blue dark:bg-zinc-900"
+                aria-label={t('identity.name')}
+              />
+            ) : (
+              <div className="flex items-center gap-1">
+                <span className="truncate text-2xl font-black">{identity.profile.name}</span>
+                {canEdit && (
+                  <button
+                    type="button"
+                    className="p-1 opacity-50 hover:opacity-100"
+                    onClick={() => {
+                      setDraft(identity.profile.name);
+                      setEditing(true);
+                    }}
+                    aria-label={t('identity.rename')}
+                    title={t('identity.rename')}
+                  >
+                    <PencilSquareIcon className="h-4 w-4 stroke-2" />
+                  </button>
+                )}
+              </div>
+            )}
+            <div
+              className="mt-1 inline-block cursor-default rounded-sm px-1 -mx-1 font-mono text-xs opacity-60 transition-opacity hover:opacity-100"
+              title={t('identity.fingerprint')}
+              onPointerEnter={() => {
+                fpHoveredRef.current = true;
+                simRef.current.pulseAge = 0;
+                updateHud(hoveredMoonRef.current, planetHoveredRef.current, true);
+                if (reducedMotion) renderNowRef.current();
               }}
-              className="w-full border-2 border-brutal-black bg-white px-2 py-1 text-xl font-black focus-visible:outline focus-visible:outline-2 focus-visible:outline-brutal-blue dark:bg-zinc-900"
-              aria-label={t('identity.name')}
-            />
-          ) : (
-            <div className="flex items-center gap-1">
-              <span className="truncate text-2xl font-black">{identity.profile.name}</span>
-              {canEdit && (
-                <button
-                  type="button"
-                  className="p-1 opacity-50 hover:opacity-100"
-                  onClick={() => {
-                    setDraft(identity.profile.name);
-                    setEditing(true);
-                  }}
-                  aria-label={t('identity.rename')}
-                  title={t('identity.rename')}
-                >
-                  <PencilSquareIcon className="h-4 w-4 stroke-2" />
-                </button>
-              )}
+              onPointerLeave={() => {
+                fpHoveredRef.current = false;
+                updateHud(hoveredMoonRef.current, planetHoveredRef.current, false);
+                if (reducedMotion) renderNowRef.current();
+              }}
+            >
+              {displayFingerprint ?? formattedFingerprint}
             </div>
-          )}
-          <div
-            className="mt-1 inline-block cursor-default rounded-sm px-1 -mx-1 font-mono text-xs opacity-60 transition-opacity hover:opacity-100"
-            title={t('identity.fingerprint')}
-            onPointerEnter={() => {
-              fpHoveredRef.current = true;
-              simRef.current.pulseAge = 0;
-              updateHud(hoveredMoonRef.current, planetHoveredRef.current, true);
-              if (reducedMotion) renderNowRef.current();
-            }}
-            onPointerLeave={() => {
-              fpHoveredRef.current = false;
-              updateHud(hoveredMoonRef.current, planetHoveredRef.current, false);
-              if (reducedMotion) renderNowRef.current();
-            }}
-          >
-            {displayFingerprint ?? formattedFingerprint}
           </div>
-        </div>
 
-        <div className="space-y-3 border-t border-neutral-300 pt-4 dark:border-zinc-600">
-          <div className="flex items-center gap-3">
-            <PhraseMark />
-            <div className="min-w-0">
-              <div className="text-sm font-bold">{t('identity.phraseTitle')}</div>
-              <div className="text-xs opacity-60">{t('identity.phraseOffline')}</div>
+          <div className="space-y-3 border-t border-neutral-300 pt-4 dark:border-zinc-600">
+            <div className="flex items-center gap-3">
+              <PhraseMark />
+              <div className="min-w-0">
+                <div className="text-sm font-bold">{t('identity.phraseTitle')}</div>
+                <div className="text-xs opacity-60">{t('identity.phraseOffline')}</div>
+              </div>
             </div>
-          </div>
-          <div
-            className="flex items-center gap-3"
-            onPointerEnter={() => {
-              if (!reducedMotion) simRef.current.devicesPulse = 1;
-            }}
-          >
-            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brutal-black text-[11px] font-black text-white dark:bg-white dark:text-brutal-black">
-              {identity.devices.length}
-            </span>
-            <div className="min-w-0">
-              <div className="text-sm font-bold">{t('identity.devicesLabel')}</div>
-              {onOpenDevices && (
-                <button
-                  type="button"
-                  onClick={onOpenDevices}
-                  className="text-xs underline opacity-60 hover:opacity-100"
-                >
-                  {t('identity.manageDevices')}
-                </button>
-              )}
+            <div
+              className="flex items-center gap-3"
+              onPointerEnter={() => {
+                if (!reducedMotion) simRef.current.devicesPulse = 1;
+              }}
+            >
+              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brutal-black text-[11px] font-black text-white dark:bg-white dark:text-brutal-black">
+                {identity.devices.length}
+              </span>
+              <div className="min-w-0">
+                <div className="text-sm font-bold">{t('identity.devicesLabel')}</div>
+                {onOpenDevices && (
+                  <button
+                    type="button"
+                    onClick={onOpenDevices}
+                    className="text-xs underline opacity-60 hover:opacity-100"
+                  >
+                    {t('identity.manageDevices')}
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

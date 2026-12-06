@@ -22,8 +22,11 @@ data class ClientPermissions(val chatIds: List<String>, val allChats: Boolean,
     }
 }
 
-/** [desktopName] is the paired desktop's own name, sent by backends new enough to have one. */
-data class ClientDevice(val id: String, val name: String, val permissions: ClientPermissions, val desktopName: String? = null) {
+/**
+ * [desktopName] is the paired desktop's own name and [desktopKey] its identity device key, sent by
+ * backends new enough to have them.
+ */
+data class ClientDevice(val id: String, val name: String, val permissions: ClientPermissions, val desktopName: String? = null, val desktopKey: String? = null) {
     companion object {
         fun parse(json: JSONObject) = ClientDevice(json.getString("device_id"),
             json.getString("display_name"), ClientPermissions.parse(json.getJSONObject("permissions")))

@@ -169,8 +169,17 @@ async def session(request: Request) -> JSONResponse:
             "media": 1,
             "tool_detail": 1,
             **relay_field(request),
+            **device_key_field(),
         }
     )
+
+
+def device_key_field() -> dict[str, str]:
+    """Lets a phone match this desktop to its entry in the identity's roster."""
+    from suzent.routes.mobile_routes import identity_store
+
+    store = identity_store()
+    return {"device_key": store.device.public_hex} if store is not None else {}
 
 
 def relay_field(request: Request) -> dict[str, object]:
