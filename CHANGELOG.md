@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.31.0] - 2026-12-06
+
+### Release notes
+- Editor sign-in for Suzent's ACP agent now opens an approval page in your browser, and local pairings keep working when the backend's port changes.
+- Approving or declining a tool on your phone now updates the same chat open on your computer instead of leaving its approval card pending.
+- API keys and access between your own computers are now encrypted with post-quantum ML-KEM alongside X25519, so traffic recorded today stays safe from future quantum computers.
+- Your identity now shows in the phone app: Settings opens with your avatar and name, and one identity page holds the desktop's living star chart in light and dark, your computers to switch between, your phones, and desktops that only share some conversations; the desktop tells the phone its device key so the phone can tell your computers apart.
+- Background model calls (titles, suggestions, context compaction, permission checks, memory extraction, and decision routers) no longer send hardcoded low temperatures, letting models like Gemini 3 use their default sampling behavior.
+- Regent reuses its prompt cache: changes to projects and chats now reach it as short updates instead of rewriting its instructions, so each wake-up costs less.
+- Smart approval no longer blocks work Regent hands to a chat just because you asked that chat for something else earlier.
+- Regent now hears when a chat it handed work to is waiting on you or fails, sees what you said in each chat, passes your own words on when it hands work over, and can keep notes for a project.
+- No notification pops up for the chat or Mailbox you are already looking at, and when unread Mailbox notifications pile up Regent sums them up in one message.
+- Regent handles a chat's report as soon as it arrives instead of waiting a minute for others; reports that queue up while it is busy still arrive together.
+- Identity checks now use the open suzent-identity package, the same code other programs use to verify a Suzent identity. Nothing changes for existing identities.
+- Keep your identity on a YubiKey 5 and restore it on a new computer with the key, its PIN and a touch, instead of the recovery phrase (Security key plugin).
+
 ## [v0.30.1] - 2026-12-05
 
 ### Release notes
