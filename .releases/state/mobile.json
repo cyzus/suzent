@@ -1,5 +1,5 @@
 {
-  "version": "0.12.0",
+  "version": "0.13.0",
   "consumed": [
     ".releases/changes/activity-rail-streaming.json",
     ".releases/changes/anchor-long-press-menus.json",
@@ -65,6 +65,7 @@
     ".releases/changes/mobile-event-status-clarity.json",
     ".releases/changes/mobile-greeting-cube.json",
     ".releases/changes/mobile-home-list-switch.json",
+    ".releases/changes/mobile-identity-ui.json",
     ".releases/changes/mobile-idle-direct-upgrade.json",
     ".releases/changes/mobile-image-menu-touch-position.json",
     ".releases/changes/mobile-image-viewer.json",
