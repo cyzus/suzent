@@ -18,6 +18,8 @@ import SuzentCore
     /// This phone's device key, to find it in the roster.
     let phoneKey = (try? PhoneIdentityStore.key())?.publicHex
     private var identityRevision = 0
+    private var identitySupported = false
+    private var identitySyncedAt = Date.distantPast
     var canReconnect = false
     var reconnecting = false
     var reconnectStage = 0
@@ -652,15 +654,17 @@ import SuzentCore
             selected = initialChat
             restoreModel(initialChat)
             connected = true
-            syncIdentity(candidate, desktopID: id, deviceID: session.device.deviceId, supported: identitySupported)
+            self.identitySupported = identitySupported
+            syncIdentity(candidate, desktopID: id, deviceID: session.device.deviceId)
             if throughRelay != nil { startDirectUpgrade(id, saved, candidate) }
         } catch { candidate.close(); throw error }
     }
 
     /// Keeps this phone's copy of the user's device list, and asks a computer it paired with before
     /// it had a device key to add it, at most once a day and never after the user said no there.
-    private func syncIdentity(_ client: SuzentClient, desktopID: String, deviceID: String, supported: Bool) {
-        guard supported else { return }
+    private func syncIdentity(_ client: SuzentClient, desktopID: String, deviceID: String) {
+        guard identitySupported else { return }
+        identitySyncedAt = Date()
         Task {
             // The identity is optional; a computer that refuses (a phone with some chats only) is fine.
             guard let status = try? await client.identity() else { return }
@@ -886,7 +890,14 @@ import SuzentCore
             steerSupported = session.supportsSteer
             toolDetailSupported = session.supportsToolDetail
             scheduledTasks = taskList
-            if !isDemo, let id = store.activeId { rememberDesktopKey(id, session) }
+            if !isDemo, let id = store.activeId {
+                rememberDesktopKey(id, session)
+                // Picks up the computer's answer to a join request, and later name, device and permission changes.
+                let identityDue = !poll || identityStatus == "pending" || Date().timeIntervalSince(identitySyncedAt) >= 60
+                if identityDue, let client = client as? SuzentClient {
+                    syncIdentity(client, desktopID: id, deviceID: session.device.deviceId)
+                }
+            }
             if !isDemo, let id = store.activeId, let name = session.desktopName, store.active?.name != name {
                 var next = store
                 next.rename(id, to: name)
@@ -1581,6 +1592,7 @@ import SuzentCore
     private func resetSessionState() {
         connectionUpgrade.cancel()
         identityStatus = nil
+        identitySupported = false
         retiredClients.forEach { $0.close() }
         retiredClients = []
         voice.stop()

@@ -199,6 +199,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     private val connection: Connection? get() = desktops.active?.connection
     private var client: MobileClient? = null
     private val connectionUpgrade = ConnectionUpgrade<BackendClient>(viewModelScope)
+    private var identitySyncedAt = 0L
     // Previously captured clients may still serve polling requests or the device socket.
     private val retiredClients = mutableListOf<MobileClient>()
     val voice = VoiceSession(application, viewModelScope, { error = text(it) }, { refresh() },
@@ -652,6 +653,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
      */
     private fun syncIdentity(client: BackendClient, desktopId: String, deviceId: String) {
         if (!client.supportsIdentity) return
+        identitySyncedAt = SystemClock.elapsedRealtime()
         viewModelScope.launch {
             try {
                 val status = client.identity()
@@ -844,7 +846,12 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             val taskList = api.scheduledTasks()
             if (current != generation) return
             device = session
-            desktops.activeId?.let { rememberDesktopKey(it, session) }
+            desktops.activeId?.let { id ->
+                rememberDesktopKey(id, session)
+                // Picks up the computer's answer to a join request, and later name, device and permission changes.
+                val identityDue = !poll || identityStatus == "pending" || SystemClock.elapsedRealtime() - identitySyncedAt >= 60_000
+                (api as? BackendClient)?.takeIf { identityDue }?.let { syncIdentity(it, id, session.id) }
+            }
             attachmentsSupported = api.supportsAttachments
             scheduledTasks = taskList
             val id = selected?.id
