@@ -1,5 +1,10 @@
 # Mobile changelog
 
+## [mobile-v0.13.0] - 2026-12-06
+
+### Release notes
+- Your identity now shows in the phone app: Settings opens with your avatar and name, and one identity page holds the desktop's living star chart in light and dark, your computers to switch between, your phones, and desktops that only share some conversations; the desktop tells the phone its device key so the phone can tell your computers apart.
+
 ## [mobile-v0.12.0] - 2026-12-04
 
 ### Release notes
