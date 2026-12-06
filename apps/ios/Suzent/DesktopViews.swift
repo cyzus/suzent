@@ -197,7 +197,7 @@ struct DesktopsPage: View {
                         DesktopListLabel(title: "Your computers").padding(.bottom, 4)
                         rows(mine)
                         ForEach(elsewhere) { device in
-                            IdentityDeviceRow(device: device, detail: Text("Not paired with this phone"), dimmed: true)
+                            IdentityDeviceRow(device: device, detail: Text("Not paired here"), dimmed: true)
                         }
                     }
                     if !phones.isEmpty {

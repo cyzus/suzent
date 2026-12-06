@@ -506,5 +506,5 @@
 "On the computer, open Settings → Devices and click Add to my devices next to this phone." = "在电脑上打开 设置 → 设备，在这台手机旁点 加入我的设备。";
 "%@'s star chart" = "%@ 的星图";
 "Your phones" = "我的手机";
-"Not paired with this phone" = "这台手机未配对";
+"Not paired here" = "这台手机未配对";
 "Change your name, avatar, recovery phrase and device permissions on one of your computers. Each desktop keeps its own conversations and Node pairing." = "在任意一台电脑上修改名字、头像、恢复短语和设备权限。每台桌面各自保留对话和 Node 配对。";

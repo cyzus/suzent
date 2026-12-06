@@ -456,7 +456,7 @@
     <string name="identity_origin_removed">Added by a removed device</string>
     <string name="identity_pending_title">Waiting for %1$s to add this phone</string>
     <string name="identity_pending_help">On the computer, open Settings → Devices and click Add to my devices next to this phone.</string>
-    <string name="identity_not_paired_here">Not paired with this phone</string>
+    <string name="identity_not_paired_here">Not paired here</string>
     <string name="identity_desktops_footer">Change your name, avatar, recovery phrase and device permissions on one of your computers. Each desktop keeps its own chats and tasks. Swipe left on a desktop to forget it.</string>
     <string name="identity_star_chart">%1$s’s star chart</string>
 </resources>
