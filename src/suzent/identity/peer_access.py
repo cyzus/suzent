@@ -67,7 +67,7 @@ MAX_REPLY = 16 * 1024
 CONTACT_DOMAIN = b"suzent-relay-contact-v1"
 CONTACTS_ID_INFO = b"suzent-contacts-box-v1/id"
 CONTACTS_SEAL_INFO = b"suzent-contacts-box-v1/seal"
-MAX_CONTACTS = 64 * 1024
+MAX_CONTACTS = 256 * 1024
 
 SCOPES: dict[Preset, str] = {"full": "full", "chat": "chat", "read": "read"}
 

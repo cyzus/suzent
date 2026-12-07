@@ -21,10 +21,10 @@ private func base64URL(_ data: Data) -> String {
         .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
 }
 
-private func vectors() throws -> [String: Any] {
+private func vectors(_ name: String = "relay-e2e-vectors.json") throws -> [String: Any] {
     let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         .deletingLastPathComponent().deletingLastPathComponent()
-    let data = try Data(contentsOf: root.appendingPathComponent("mobile-contract/relay-e2e-vectors.json"))
+    let data = try Data(contentsOf: root.appendingPathComponent("mobile-contract/\(name)"))
     return try JSONSerialization.jsonObject(with: data) as! [String: Any]
 }
 
@@ -52,6 +52,53 @@ private func scalar(_ value: Any?) throws -> P256.KeyAgreement.PrivateKey {
         #expect(hex(try sender.encrypt(plaintext)) == message["ciphertext"])
         #expect(try receiver.decrypt(hex(message["ciphertext"]!)) == plaintext)
     }
+}
+
+@Test func hybridRelayCryptoMatchesTheContractVectors() throws {
+    guard #available(iOS 26, macOS 26, *) else { return }
+    let v = try vectors("relay-e2e-v2-vectors.json")
+    let channel = v["channel_token"] as! String
+    let kem = try MLKEM768.PrivateKey(seedRepresentation: hex(v["phone_kem_seed"] as! String), publicKey: nil)
+    let handshake = RelayHandshake(ephemeral: try scalar(v["phone_ephemeral_private"]), kem: kem)
+    #expect(hex(handshake.firstMessage) == v["handshake_message_1"] as? String)
+    let phone = try RelayCrypto.finish(handshake: handshake, staticKey: hex(v["desktop_static_public"] as! String),
+                                       channel: channel, reply: hex(v["handshake_message_2"] as! String))
+    let desktop = RelaySession(send: SymmetricKey(data: hex(v["desktop_to_phone_key"] as! String)),
+                               receive: SymmetricKey(data: hex(v["phone_to_desktop_key"] as! String)))
+    for message in v["messages"] as! [[String: String]] {
+        let (sender, receiver) = message["direction"] == "phone_to_desktop" ? (phone, desktop) : (desktop, phone)
+        let plaintext = hex(message["plaintext"]!)
+        #expect(hex(try sender.encrypt(plaintext)) == message["ciphertext"])
+        #expect(try receiver.decrypt(hex(message["ciphertext"]!)) == plaintext)
+    }
+}
+
+@Test func hybridHandshakeRoundTripsAndRefusesAClassicalReply() throws {
+    guard #available(iOS 26, macOS 26, *) else { return }
+    let desktopStatic = P256.KeyAgreement.PrivateKey()
+    let channel = "channel-token-aaaaaaaaaaaaaaaa"
+    let handshake = RelayHandshake.start(hybrid: true)
+    #expect(handshake.firstMessage.count == 65 + 1184)
+    let (reply, desktop) = try RelayCrypto.respond(staticKey: desktopStatic, channel: channel, first: handshake.firstMessage)
+    #expect(reply.count == 65 + 1088 + 16)
+    let phone = try RelayCrypto.finish(handshake: handshake, staticKey: desktopStatic.publicKey.x963Representation,
+                                       channel: channel, reply: reply)
+    #expect(try desktop.decrypt(try phone.encrypt(Data("hi".utf8))) == Data("hi".utf8))
+    let (classical, _) = try RelayCrypto.respond(staticKey: desktopStatic, channel: channel,
+                                                 first: handshake.firstMessage.prefix(65))
+    #expect(throws: RelayCryptoError.self) {
+        try RelayCrypto.finish(handshake: handshake, staticKey: desktopStatic.publicKey.x963Representation,
+                               channel: channel, reply: classical)
+    }
+}
+
+@Test func relayRouteCarriesTheE2EVersion() throws {
+    let key = base64URL(P256.KeyAgreement.PrivateKey().publicKey.x963Representation)
+    let json = #"{"version":1,"url":"https://relay.example","channel":"\#(String(repeating: "a", count: 43))","key":"\#(key)","e2e":2}"#
+    let route = try JSONDecoder().decode(RelayRoute.self, from: Data(json.utf8))
+    #expect(route.validated()?.e2e == 2)
+    let old = try JSONDecoder().decode(RelayRoute.self, from: Data(json.replacingOccurrences(of: #","e2e":2"#, with: "").utf8))
+    #expect(old.e2e == nil)
 }
 
 @Test func relayHandshakeRejectsImpostorsTamperingAndOtherChannels() throws {

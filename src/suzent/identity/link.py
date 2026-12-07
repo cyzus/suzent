@@ -22,12 +22,13 @@ from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol
 
 import httpx
+from cryptography.hazmat.primitives.asymmetric.mlkem import MLKEM768PrivateKey
 
-from suzent.identity import keys
+from suzent.identity import hybrid, keys
 from suzent.identity.chain import verify_chain
 from suzent.identity.device import default_device_name, renew_device_identity
 from suzent.identity.mailbox import MailboxStore, Slot, get_mailbox_store
-from suzent.identity.nearby import JoinAnnouncer, Joiner
+from suzent.identity.nearby import JoinAnnouncer, Joiner, unique
 from suzent.identity.pairing import (
     SESSION_TIMEOUT_SECS,
     VERSION,
@@ -38,7 +39,9 @@ from suzent.identity.pairing import (
     PairingError,
     Session,
     check_commitment,
+    check_kem_commitment,
     commitment,
+    kem_commitment,
 )
 from suzent.identity.roster import Preset, SignedRoster
 from suzent.identity.store import IdentityStore, get_identity_store
@@ -217,10 +220,13 @@ class AddDevice(_Run):
         offer = self.code.open_offer(sealed)
         if self.nearby:
             check_commitment(offer, self.nearby.commit)
+            if self.nearby.kem_commit:
+                check_kem_commitment(offer, self.nearby.kem_commit)
         agreed = self._session.agree(
             bytes.fromhex(offer.ephemeral_pubkey), is_source=True
         )
         agreed.check_device_proof(offer)
+        agreed = agreed.accept_kem(offer)
         device_key = keys.decode_public_key_hex(offer.device_pubkey_hex)
         if device_key == self._store.device.public_hex:
             raise PairingError("That is this device")
@@ -313,7 +319,7 @@ class JoinIdentity(_Run):
         bases: Callable[[], Awaitable[Iterable[str]]],
         client: httpx.AsyncClient | None = None,
         label: str | None = None,
-        announcer: Callable[[str, Code, str], Announcer] = JoinAnnouncer,
+        announcer: Callable[[str, Code, str, str | None], Announcer] = JoinAnnouncer,
     ) -> None:
         """With ``code`` None, wait to be picked from the nearby list instead."""
         super().__init__()
@@ -322,7 +328,7 @@ class JoinIdentity(_Run):
         self._store = store
         self.nearby = code is None
         self.code = code or Code.generate()
-        self._session = Session(self.code)
+        self._session = Session(self.code, kem=MLKEM768PrivateKey.generate())
         self._bases = bases
         # No ambient credentials: a pairing server never sees a token.
         self._client = client or httpx.AsyncClient(timeout=5, trust_env=False)
@@ -331,7 +337,12 @@ class JoinIdentity(_Run):
         self._announcer: Announcer | None = None
         if self.nearby:
             self.expires_at = time.time() + NEARBY_TIMEOUT_SECS
-            self._announcer = announcer(self._label, self.code, self.commit)
+            self._announcer = announcer(
+                self._label,
+                self.code,
+                self.commit,
+                kem_commitment(self._session.kem_public or b""),
+            )
         self._agreed: Agreed | None = None
         self._confirmed = asyncio.Event()
         self._accepted = False
@@ -392,6 +403,7 @@ class JoinIdentity(_Run):
         self.found = base
         self._agreed = self._session.agree(hello, is_source=False)
         device_key = self._store.device.public_hex
+        kem = hybrid.encode(self._session.kem_public or b"")
         offer = Offer(
             version=VERSION,
             session_id=self.code.session_id,
@@ -399,6 +411,8 @@ class JoinIdentity(_Run):
             device_pubkey_hex=device_key,
             device_label=self._label,
             device_proof=self._agreed.device_proof(device_key),
+            kem=kem,
+            kem_proof=self._agreed.kem_proof(kem),
         )
         await self._put(base, Slot.OFFER, self.code.seal_offer(offer))
         # The user approves on the other device, which decides who joins.
@@ -476,7 +490,7 @@ class LinkManager:
             if run is self.adding or run.status in ("waiting", "confirm")
         }
         shown = []
-        for joiner in {j.id: j for j in joiners}.values():
+        for joiner in unique(joiners):
             run = self._exchanges.get(joiner.id)
             if run is None:
                 if len(self._exchanges) >= MAX_NEARBY_EXCHANGES:

@@ -9,7 +9,13 @@ Noise-NK-style handshake against it:
    proving it holds the static key
 
 Keys are ``HKDF-SHA256(ikm = ECDH(e, S) || ECDH(e, e'), salt = transcript)``,
-split into a confirmation key and one AES-256-GCM key per direction. Nonces
+split into a confirmation key and one AES-256-GCM key per direction.
+
+``suzent-e2e/2`` adds ML-KEM-768 so that traffic recorded today stays closed
+once P-256 can be broken: the phone also sends an encapsulation key, the
+desktop answers with a ciphertext, and the shared secret joins the HKDF input.
+The desktop answers each version in kind; it advertises version 2 as ``e2e``
+in the relay descriptor, so a phone never sends it to an older desktop. Nonces
 are per-direction message counters, so a replayed, dropped or reordered
 message fails to decrypt and ends the session.
 
@@ -36,6 +42,10 @@ from pathlib import Path
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric.mlkem import (
+    MLKEM768PrivateKey,
+    MLKEM768PublicKey,
+)
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from starlette.types import ASGIApp, Receive, Scope, Send
@@ -47,8 +57,12 @@ logger = get_logger(__name__)
 
 E2E_PATH = "/__suzent_e2e__"
 PROTOCOL_NAME = b"suzent-e2e/1"
+PROTOCOL_NAME_V2 = b"suzent-e2e/2"
+E2E_VERSION = 2
 POINT_SIZE = 65
 TAG_SIZE = 16
+KEM_PUBLIC_SIZE = 1184
+KEM_CIPHERTEXT_SIZE = 1088
 HANDSHAKE_TIMEOUT_S = 15.0
 FRAME_TEXT, FRAME_BINARY = 0, 1
 
@@ -95,21 +109,35 @@ def derive_keys(
     desktop_ephemeral: bytes,
     es: bytes,
     ee: bytes,
+    kem: tuple[bytes, bytes, bytes] | None = None,
 ) -> HandshakeKeys:
+    """Session keys; ``kem`` is (encapsulation key, ciphertext, shared secret)
+    for ``suzent-e2e/2``."""
+    name = PROTOCOL_NAME if kem is None else PROTOCOL_NAME_V2
+    kem_public, kem_ct, kem_shared = kem or (b"", b"", b"")
     transcript = hashlib.sha256(
-        PROTOCOL_NAME
+        name
         + hashlib.sha256(channel_token.encode()).digest()
         + static_public
         + phone_ephemeral
+        + kem_public
         + desktop_ephemeral
+        + kem_ct
     ).digest()
     okm = HKDF(
         algorithm=hashes.SHA256(),
         length=96,
         salt=transcript,
-        info=PROTOCOL_NAME + b" keys",
-    ).derive(es + ee)
+        info=name + b" keys",
+    ).derive(es + ee + kem_shared)
     return HandshakeKeys(transcript, okm[:32], okm[32:64], okm[64:])
+
+
+def _encapsulate(kem_public: bytes) -> tuple[bytes, bytes]:
+    try:
+        return MLKEM768PublicKey.from_public_bytes(kem_public).encapsulate()
+    except ValueError:
+        raise E2EError("Not an ML-KEM-768 key") from None
 
 
 class Session:
@@ -140,44 +168,98 @@ def respond(
     channel_token: str,
     first_message: bytes,
     ephemeral_key: ec.EllipticCurvePrivateKey | None = None,
+    encapsulated: tuple[bytes, bytes] | None = None,
 ) -> tuple[bytes, Session]:
-    """The desktop's half of the handshake: the reply and the session."""
-    phone_ephemeral = load_public(first_message)
+    """The desktop's half of the handshake: the reply and the session.
+
+    A first message of ``e`` alone is ``suzent-e2e/1``; ``e`` followed by an
+    ML-KEM-768 encapsulation key is ``suzent-e2e/2``. ``encapsulated`` fixes
+    the (shared secret, ciphertext) pair for test vectors.
+    """
+    match len(first_message):
+        case 65:
+            phone_point, kem_public = first_message, None
+        case 1249:  # POINT_SIZE + KEM_PUBLIC_SIZE
+            phone_point = first_message[:POINT_SIZE]
+            kem_public = first_message[POINT_SIZE:]
+        case _:
+            raise E2EError("Malformed handshake")
+    phone_ephemeral = load_public(phone_point)
     ephemeral = ephemeral_key or ec.generate_private_key(ec.SECP256R1())
     desktop_ephemeral = public_bytes(ephemeral.public_key())
+    kem: tuple[bytes, bytes, bytes] | None = None
+    if kem_public is not None:
+        kem_shared, kem_ct = encapsulated or _encapsulate(kem_public)
+        kem = (kem_public, kem_ct, kem_shared)
     keys = derive_keys(
         channel_token,
         public_bytes(static_key.public_key()),
-        first_message,
+        phone_point,
         desktop_ephemeral,
         static_key.exchange(ec.ECDH(), phone_ephemeral),
         ephemeral.exchange(ec.ECDH(), phone_ephemeral),
+        kem,
     )
     proof = AESGCM(keys.confirm).encrypt(nonce(0), b"", keys.transcript)
-    return desktop_ephemeral + proof, Session(
+    kem_ct = kem[1] if kem else b""
+    return desktop_ephemeral + kem_ct + proof, Session(
         keys.desktop_to_phone, keys.phone_to_desktop
     )
 
 
+@dataclass(frozen=True)
+class Initiator:
+    """The phone's (or a computer's) one-time keys for a handshake."""
+
+    ephemeral: ec.EllipticCurvePrivateKey
+    kem: MLKEM768PrivateKey | None = None
+
+    @property
+    def first_message(self) -> bytes:
+        point = public_bytes(self.ephemeral.public_key())
+        if self.kem is None:
+            return point
+        return point + self.kem.public_key().public_bytes_raw()
+
+
 def initiate(
     ephemeral_key: ec.EllipticCurvePrivateKey | None = None,
-) -> tuple[ec.EllipticCurvePrivateKey, bytes]:
-    """The phone's first message. Here for tests and as a reference."""
+    hybrid: bool = False,
+    kem_key: MLKEM768PrivateKey | None = None,
+) -> tuple[Initiator, bytes]:
+    """The initiator's first message: ``suzent-e2e/2`` when ``hybrid``."""
     ephemeral = ephemeral_key or ec.generate_private_key(ec.SECP256R1())
-    return ephemeral, public_bytes(ephemeral.public_key())
+    kem = kem_key or (MLKEM768PrivateKey.generate() if hybrid else None)
+    initiator = Initiator(ephemeral, kem)
+    return initiator, initiator.first_message
 
 
 def finish(
-    ephemeral: ec.EllipticCurvePrivateKey,
+    initiator: Initiator,
     static_public: bytes,
     channel_token: str,
     reply: bytes,
 ) -> Session:
-    """The phone's half: check the desktop's proof and open the session."""
-    if len(reply) != POINT_SIZE + TAG_SIZE:
+    """The initiator's half: check the desktop's proof and open the session.
+
+    An initiator that offered ML-KEM accepts only a ``suzent-e2e/2`` reply, so
+    a relay cannot downgrade the session by dropping the key.
+    """
+    hybrid = initiator.kem is not None
+    expected = POINT_SIZE + (KEM_CIPHERTEXT_SIZE if hybrid else 0) + TAG_SIZE
+    if len(reply) != expected:
         raise E2EError("Malformed handshake reply")
     desktop_ephemeral = reply[:POINT_SIZE]
     peer = load_public(desktop_ephemeral)
+    ephemeral = initiator.ephemeral
+    kem: tuple[bytes, bytes, bytes] | None = None
+    if initiator.kem is not None:
+        kem_ct = reply[POINT_SIZE : POINT_SIZE + KEM_CIPHERTEXT_SIZE]
+        try:
+            kem_shared = initiator.kem.decapsulate(kem_ct)
+        except ValueError:
+            raise E2EError("Malformed handshake reply") from None
+        kem = (initiator.kem.public_key().public_bytes_raw(), kem_ct, kem_shared)
     keys = derive_keys(
         channel_token,
         static_public,
@@ -185,9 +267,10 @@ def finish(
         desktop_ephemeral,
         ephemeral.exchange(ec.ECDH(), load_public(static_public)),
         ephemeral.exchange(ec.ECDH(), peer),
+        kem,
     )
     try:
-        AESGCM(keys.confirm).decrypt(nonce(0), reply[POINT_SIZE:], keys.transcript)
+        AESGCM(keys.confirm).decrypt(nonce(0), reply[-TAG_SIZE:], keys.transcript)
     except InvalidTag:
         raise E2EError("The desktop could not prove its key") from None
     return Session(keys.phone_to_desktop, keys.desktop_to_phone)

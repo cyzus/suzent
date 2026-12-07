@@ -213,16 +213,17 @@ switched on, the invitation (and so the QR) and `GET /mobile/client/session`
 carry an optional `relay` object:
 
 ```json
-{"relay": {"version": 1, "url": "https://relay.example", "channel": "<43+ char token>", "key": "<base64url, 65-byte P-256 point>"}}
+{"relay": {"version": 1, "url": "https://relay.example", "channel": "<43+ char token>", "key": "<base64url, 65-byte P-256 point>", "e2e": 2}}
 ```
 
 Phones ignore it unless they speak `version: 1`. They keep it with the saved
 desktop and try it only after every direct origin has failed. The route is the
 WebSocket `wss://<url host>/c/<channel>/__suzent_e2e__`; everything on it is
-end-to-end encrypted with `suzent-e2e/1` against `key`, which the relay cannot
-read. Inside, requests reach the same routes as the mobile TLS gateway, with the
+end-to-end encrypted against `key`, which the relay cannot read: with
+`suzent-e2e/2` (P-256 plus ML-KEM-768) when `e2e` is 2 or more and the phone
+supports it, otherwise `suzent-e2e/1`. A missing `e2e` means 1. Inside, requests reach the same routes as the mobile TLS gateway, with the
 same bearer tokens. The handshake, key schedule, framing and nonce rules are in
-the relay protocol page, and `relay-e2e-vectors.json` fixes one full exchange.
+the relay protocol page, and `relay-e2e-vectors.json` and `relay-e2e-v2-vectors.json` fix one full exchange each.
 
 A relay URL must be `https://`. A session that fails to decrypt a message is
 closed, never retried in place: the phone reconnects with a fresh handshake.
