@@ -71,6 +71,8 @@ async def test_add_and_join_share_one_roster(tmp_path, boxes) -> None:
     adding.approve("Office desktop", "chat")
     await _until(adding, "done")
     await _until(joining, "done")
+    # The reply went out with ML-KEM mixed in.
+    assert adding._agreed.hybrid
 
     roster = desktop.roster().body
     assert roster == laptop.roster().body

@@ -136,6 +136,21 @@ async def test_a_request_crosses_the_tunnel(identity: RelayIdentity) -> None:
             assert (await client.get(f"{peer_base(peer)}/config")).status_code == 200
 
 
+async def test_a_hybrid_contact_crosses_the_tunnel(identity: RelayIdentity) -> None:
+    async with ChannelRelay(_endpoint(identity)) as relay:
+        contact = RelayContact(relay.url, CHANNEL, identity.public, e2e=2)
+        assert contact.describe()["e2e"] == 2
+        peer = {"relay": contact.describe(), "base_url": "", "token": "t"}
+        async with peer_client(peer, timeout=10) as client:
+            response = await client.post(
+                f"{peer_base(peer)}/channels/suzent/whoami",
+                json={"hello": "pq"},
+                headers={"Authorization": "Bearer t"},
+            )
+            assert response.status_code == 200
+            assert response.json()["body"] == {"hello": "pq"}
+
+
 async def test_an_impostor_without_the_key_is_refused(
     identity: RelayIdentity, tmp_path: Path
 ) -> None:

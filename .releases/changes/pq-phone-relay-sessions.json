@@ -1,0 +1,1 @@
+{"products": {"desktop": "patch", "mobile": "patch"}, "summary": "Phone connections through your relay and adding a computer to your identity now use post-quantum encryption (ML-KEM-768) alongside the classical keys; on iPhone this needs iOS 26 or later."}
