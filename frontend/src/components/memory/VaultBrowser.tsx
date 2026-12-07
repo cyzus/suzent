@@ -1,15 +1,16 @@
-/**
- * The memory vault, read in place: a file tree, one page at a time with its
- * links working, the pages that link to it, and its history. Pages are edited
- * in Obsidian or any editor; the only change made here is restoring an earlier
- * version, which the vault history records as the user's own commit.
- */
-
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import {
   ArrowPathIcon,
   ChevronRightIcon,
   ClockIcon,
+  PencilSquareIcon,
   DocumentTextIcon,
   FolderIcon,
   LinkIcon,
@@ -24,6 +25,9 @@ import type { VaultFile, VaultPage, VaultPageChange, VaultPageHistory } from '..
 import { BrutalIconButton } from '../BrutalButton';
 import { BrutalDialog } from '../BrutalDialog';
 import { MemoryMarkdown } from './MemoryMarkdown';
+
+import { VaultAutosave } from './vaultAutosave';
+const autosave = new VaultAutosave(memoryApi.saveVaultPage);
 
 const START_PAGES = ['sovereign-brain/MEMORY.md', 'index.md'];
 
@@ -390,6 +394,28 @@ export const VaultBrowser: React.FC<VaultBrowserProps> = ({ openTarget }) => {
   const [error, setError] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
   const [panel, setPanel] = useState<'links' | 'history' | null>(null);
+  const [linksError, setLinksError] = useState<string | null>(null);
+  const linksRequest = useRef<number | null>(null);
+  useSyncExternalStore(autosave.subscribe, autosave.snapshot);
+  const draft = selected ? autosave.drafts.get(selected) : undefined;
+  useEffect(
+    () =>
+      autosave.onSaved((path, text) => {
+        setPage((current) =>
+          current?.path === path
+            ? { ...current, content: text, modified: Date.now() / 1000, backlinks: null }
+            : current
+        );
+      }),
+    []
+  );
+  useEffect(
+    () => () => {
+      if (selected) void autosave.flush(selected);
+    },
+    [selected]
+  );
+  const [editing, setEditing] = useState(false);
   const [showProps, setShowProps] = useState(false);
 
   const loadFiles = useCallback(async (): Promise<VaultFile[]> => {
@@ -433,11 +459,16 @@ export const VaultBrowser: React.FC<VaultBrowserProps> = ({ openTarget }) => {
   const loadSeq = useRef(0);
   const loadPage = useCallback(async (path: string) => {
     const seq = ++loadSeq.current;
+    setEditing(false);
+    setPanel(null);
+    linksRequest.current = null;
+    setLinksError(null);
     setPage(null);
     setPageError(null);
     setHistory(null);
     try {
-      const next = await memoryApi.getVaultPage(path);
+      await autosave.flush(path);
+      const next = await memoryApi.getVaultPage(path, false);
       if (seq === loadSeq.current) setPage(next);
     } catch (err) {
       if (seq === loadSeq.current) setPageError(err instanceof Error ? err.message : String(err));
@@ -512,35 +543,58 @@ export const VaultBrowser: React.FC<VaultBrowserProps> = ({ openTarget }) => {
 
   const meta = page?.content ? frontmatterPairs(page.content) : [];
   const backlinks = page?.backlinks ?? [];
-  const togglePanel = (next: 'links' | 'history'): void =>
-    setPanel((prev) => (prev === next ? null : next));
+  const linksLabel = page?.backlinks
+    ? `${t('memoryView.vault.backlinks')} · ${backlinks.length}`
+    : t('memoryView.vault.backlinks');
+  const togglePanel = (next: 'links' | 'history'): void => {
+    setPanel(panel === next ? null : next);
+    if (next !== 'links' || panel === next || !page || page.backlinks !== null) return;
+    const seq = loadSeq.current;
+    if (linksRequest.current === seq) return;
+    linksRequest.current = seq;
+    setLinksError(null);
+    void memoryApi
+      .getVaultPage(page.path)
+      .then(({ backlinks: found }) => {
+        if (loadSeq.current === seq)
+          setPage((current) => current && { ...current, backlinks: found });
+      })
+      .catch((err: unknown) => {
+        if (loadSeq.current === seq)
+          setLinksError(err instanceof Error ? err.message : String(err));
+      })
+      .finally(() => {
+        if (linksRequest.current === seq) linksRequest.current = null;
+      });
+  };
 
-  const backlinkList =
-    page && backlinks.length === 0 ? (
-      <p className="text-xs text-neutral-500">{t('memoryView.vault.noBacklinks')}</p>
-    ) : (
-      <ul className="space-y-0.5">
-        {backlinks.map((path) => (
-          <li key={path}>
-            <button
-              type="button"
-              onClick={() => select(path)}
-              title={path}
-              className="flex w-full items-baseline gap-2 px-1 py-1 text-left hover:bg-neutral-100 dark:hover:bg-zinc-700"
-            >
-              <span className="shrink-0 text-[13px] font-bold">{pageTitle(path)}</span>
-              <span className="min-w-0 truncate font-mono text-[10px] text-neutral-500">
-                {path}
-              </span>
-            </button>
-          </li>
-        ))}
-      </ul>
-    );
+  const backlinkList = linksError ? (
+    <p role="alert">{linksError}</p>
+  ) : !page?.backlinks ? (
+    <p className="text-xs text-neutral-500">{t('memoryView.vault.loading')}</p>
+  ) : backlinks.length === 0 ? (
+    <p className="text-xs text-neutral-500">{t('memoryView.vault.noBacklinks')}</p>
+  ) : (
+    <ul className="space-y-0.5">
+      {backlinks.map((path) => (
+        <li key={path}>
+          <button
+            type="button"
+            onClick={() => select(path)}
+            title={path}
+            className="flex w-full items-baseline gap-2 px-1 py-1 text-left hover:bg-neutral-100 dark:hover:bg-zinc-700"
+          >
+            <span className="shrink-0 text-[13px] font-bold">{pageTitle(path)}</span>
+            <span className="min-w-0 truncate font-mono text-[10px] text-neutral-500">{path}</span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
 
   return (
-    <div className="flex flex-col border-2 border-brutal-black bg-white text-brutal-black dark:bg-zinc-800 dark:text-white lg:h-[calc(100vh-13rem)] lg:min-h-[520px] lg:flex-row">
-      <aside className="flex max-h-80 flex-col border-b-2 border-brutal-black lg:max-h-none lg:w-60 lg:shrink-0 lg:border-b-0 lg:border-r-2">
+    <div className="flex flex-col border-2 border-brutal-black bg-white text-brutal-black dark:bg-zinc-800 dark:text-white lg:h-full lg:min-h-0 lg:flex-row">
+      <aside className="flex max-h-[25dvh] flex-col border-b-2 border-brutal-black lg:max-h-none lg:w-[clamp(9rem,18%,13rem)] lg:shrink-0 lg:border-b-0 lg:border-r-2">
         <div className="flex items-center gap-1 border-b-2 border-brutal-black p-2">
           <label className="flex min-w-0 flex-1 items-center gap-1.5 border-2 border-brutal-black bg-white px-2 py-1 dark:bg-zinc-900">
             <MagnifyingGlassIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -557,7 +611,7 @@ export const VaultBrowser: React.FC<VaultBrowserProps> = ({ openTarget }) => {
             <ArrowPathIcon className="h-4 w-4 stroke-2" />
           </BrutalIconButton>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto py-1 scrollbar-thin">
+        <div className="min-h-0 flex-1 overflow-y-auto py-1 scrollbar-thin scrollbar-stable">
           {results !== null ? (
             results.length === 0 ? (
               <p className="px-3 py-2 text-xs text-neutral-500">
@@ -610,10 +664,10 @@ export const VaultBrowser: React.FC<VaultBrowserProps> = ({ openTarget }) => {
         )}
       </aside>
 
-      <main className="min-w-0 flex-1 overflow-y-auto px-4 py-4 md:px-8 scrollbar-thin">
+      <main className="min-w-0 flex-1 overflow-y-auto px-4 py-4 md:px-5 scrollbar-thin scrollbar-stable">
         {error && <p className="mb-3 text-sm text-brutal-red">{error}</p>}
         {selected && (
-          <div className="mx-auto mb-4 max-w-3xl">
+          <div className="mb-4">
             <div className="flex items-center gap-2">
               <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-neutral-500">
                 {selected}
@@ -630,9 +684,19 @@ export const VaultBrowser: React.FC<VaultBrowserProps> = ({ openTarget }) => {
                 )}
               </span>
               <div className="flex shrink-0 items-center">
+                {page &&
+                  page.path === selected &&
+                  page.content !== null &&
+                  !editing &&
+                  isMarkdown(page.path) && (
+                    <BrutalIconButton label={t('common.edit')} onClick={() => setEditing(true)}>
+                      <PencilSquareIcon className="h-4 w-4" />
+                    </BrutalIconButton>
+                  )}
                 <BrutalIconButton
                   onClick={() => togglePanel('links')}
-                  label={`${t('memoryView.vault.backlinks')} · ${backlinks.length}`}
+                  disabled={!page}
+                  label={linksLabel}
                   aria-pressed={panel === 'links'}
                   className={`!w-auto !px-1.5 ${panel === 'links' ? '!bg-neutral-200 dark:!bg-zinc-600' : ''}`}
                 >
@@ -698,41 +762,96 @@ export const VaultBrowser: React.FC<VaultBrowserProps> = ({ openTarget }) => {
             )}
           </div>
         )}
-        <div className="mx-auto max-w-3xl">
+        <div>
           {selectedFile?.conflict && (
             <p className="mb-4 border-2 border-brutal-black bg-brutal-yellow/40 p-2 text-sm">
               {t('memoryView.vault.conflictNote')}
             </p>
           )}
           {pageError && <p className="text-sm text-brutal-red">{pageError}</p>}
+          {Array.from(autosave.drafts)
+            .filter(([, d]) => d.error)
+            .map(([path, d]) => (
+              <div key={path} role="alert" className="mb-2 text-sm text-brutal-red">
+                {path} ·{' '}
+                {t(
+                  d.error === 409 ? 'memoryView.vault.editConflict' : 'memoryView.vault.saveFailed'
+                )}
+                {d.error === 409 ? (
+                  <button
+                    className="ml-2 underline"
+                    onClick={() => {
+                      autosave.discardFailed(path);
+                      if (path === selected) void loadPage(path);
+                    }}
+                  >
+                    {t('memoryView.vault.discardDraft')}
+                  </button>
+                ) : (
+                  <button
+                    className="ml-2 underline"
+                    onClick={() => void autosave.flush(path, true)}
+                  >
+                    {t('memoryView.vault.retrySave')}
+                  </button>
+                )}
+              </div>
+            ))}
           {page &&
             (page.content === null ? (
               <p className="text-sm text-neutral-500">{t('memoryView.vault.cannotShow')}</p>
             ) : isMarkdown(page.path) ? (
-              <MemoryMarkdown
-                content={page.content}
-                variant="document"
-                links={page.links}
-                onOpenPage={select}
-              />
+              editing && selected === page.path ? (
+                <textarea
+                  autoFocus
+                  aria-label={t('memoryView.vault.editNote')}
+                  className="min-h-[60dvh] w-full resize-y border-2 border-brutal-black bg-white p-3 font-mono text-sm leading-6 dark:bg-zinc-900"
+                  value={(draft?.text ?? page.content).replace(/\r\n/g, '\n')}
+                  onChange={(event) => {
+                    const original = page.content ?? '';
+                    const text = original.includes('\r\n')
+                      ? event.target.value.replace(/\n/g, '\r\n')
+                      : event.target.value;
+                    autosave.edit(page.path, original, text);
+                  }}
+                  onBlur={() => {
+                    setEditing(false);
+                    void autosave.flush(page.path);
+                  }}
+                />
+              ) : (
+                <div
+                  className="min-h-16 cursor-text"
+                  onClick={(event) => {
+                    if (
+                      page.path === selected &&
+                      !(event.target as Element).closest('a,button,input,summary') &&
+                      !window.getSelection()?.toString()
+                    )
+                      setEditing(true);
+                  }}
+                >
+                  <MemoryMarkdown
+                    content={draft?.text ?? page.content}
+                    variant="document"
+                    links={page.links}
+                    onOpenPage={select}
+                  />
+                </div>
+              )
             ) : (
               <pre className="overflow-x-auto whitespace-pre-wrap font-mono text-xs">
                 {page.content}
               </pre>
             ))}
-          {page && (
-            <p className="mt-6 text-xs text-neutral-500">{t('memoryView.vault.editHint')}</p>
-          )}
         </div>
       </main>
 
       {selected && panel && (
-        <aside className="border-t-2 border-brutal-black lg:w-72 lg:shrink-0 lg:overflow-y-auto lg:border-l-2 lg:border-t-0 scrollbar-thin">
+        <aside className="border-t-2 border-brutal-black lg:w-[clamp(10rem,20%,15rem)] lg:shrink-0 lg:overflow-y-auto lg:border-l-2 lg:border-t-0 scrollbar-thin">
           <section className="space-y-2 p-4">
             <h3 className="text-sm font-bold">
-              {panel === 'links'
-                ? `${t('memoryView.vault.backlinks')} · ${backlinks.length}`
-                : t('memoryView.vault.history')}
+              {panel === 'links' ? linksLabel : t('memoryView.vault.history')}
             </h3>
             {panel === 'links' ? (
               backlinkList

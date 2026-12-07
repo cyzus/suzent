@@ -306,8 +306,18 @@ export const memoryApi = {
     return getJson(`${memoryEndpoint()}/notebook/files`);
   },
 
-  async getVaultPage(path: string): Promise<VaultPage> {
-    return getJson(`${memoryEndpoint()}/notebook/page?path=${encodeURIComponent(path)}`);
+  async getVaultPage(path: string, includeBacklinks = true): Promise<VaultPage> {
+    const params = new URLSearchParams({ path, backlinks: includeBacklinks ? '1' : '0' });
+    return getJson(`${memoryEndpoint()}/notebook/page?${params}`);
+  },
+
+  async saveVaultPage(path: string, original: string, content: string): Promise<number> {
+    const response = await fetch(`${memoryEndpoint()}/notebook/page`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path, original, content }),
+    });
+    return response.status;
   },
 
   async searchVault(query: string): Promise<VaultSearchResult[]> {
