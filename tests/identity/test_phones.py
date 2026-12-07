@@ -7,7 +7,7 @@ from starlette.testclient import TestClient
 from suzent.identity import keys
 from suzent.identity.device import DeviceIdentity
 from suzent.identity.roster import SignedRoster
-from suzent.identity.store import IdentityStore
+from suzent.identity.store import IdentityStore, pq_key_message
 from suzent.mobile.identity import (
     PRESET_PERMISSIONS,
     follow_roster,
@@ -31,13 +31,21 @@ class Phone:
     def proof(self, purpose: str, subject: str) -> str:
         return self.device.sign(key_proof_message(purpose, subject, self.key))
 
+    def pq(self) -> dict:
+        message = pq_key_message(self.key, self.device.pq_public)
+        return {
+            "pq_key": self.device.pq_public,
+            "sig": self.device.sign(message),
+            "pq_sig": self.device.pq_sign(message),
+        }
+
 
 @pytest.fixture
-def setup(tmp_path, monkeypatch):
+def setup(tmp_path, monkeypatch, request):
     identity = IdentityStore(
         DeviceIdentity(Ed25519PrivateKey.generate()), tmp_path / "identity.json"
     )
-    identity.create("Suzy", "Laptop")
+    identity.create("Suzy", "Laptop", post_quantum=getattr(request, "param", False))
     phones = PairingStore(tmp_path / "clients.json")
     identity.on_change(lambda: follow_roster(identity, phones))
     monkeypatch.setattr(routes, "get_identity_store", lambda: identity)
@@ -48,6 +56,11 @@ def setup(tmp_path, monkeypatch):
             Route(
                 "/mobile/client/identity/join",
                 routes.client_identity_join,
+                methods=["POST"],
+            ),
+            Route(
+                "/mobile/client/identity/pq-key",
+                routes.client_identity_pq_key,
                 methods=["POST"],
             ),
             Route(
@@ -338,3 +351,74 @@ def test_a_phone_gets_the_version_1_copy_of_a_version_2_roster(tmp_path) -> None
     roster = SignedRoster.model_validate(payload["roster"])
     assert not roster.body.is_v2 and roster.body == signed.body.classical()
     assert all("pq_sig" not in link for link in payload["chain"])
+
+
+@pytest.mark.parametrize("setup", [False, True], indirect=True)
+def test_a_phone_announces_its_ml_dsa_key(setup) -> None:
+    identity, phones, client = setup
+    phone = Phone()
+    token = _pair(client, phones, phone, PRESET_PERMISSIONS["chat"])["token"]
+    before = identity.roster().body
+    assert before.device(phone.key).pq_key is None
+
+    stranger = Phone()
+    refused = client.post(
+        "/mobile/client/identity/pq-key",
+        json={"pq": stranger.pq()},
+        headers=_auth(token),
+    )
+    assert refused.status_code == 400
+
+    answer = client.post(
+        "/mobile/client/identity/pq-key", json={"pq": phone.pq()}, headers=_auth(token)
+    )
+    assert answer.status_code == 200, answer.text
+    assert identity.pq_keys()[phone.key] == phone.device.pq_public
+    after = identity.roster().body
+    member = after.device(phone.key)
+    if before.is_v2:
+        # Signed in again with both keys, the same phone in every other way.
+        assert member.pq_key == phone.device.pq_public
+        assert (member.name, member.preset, member.can_link) == (
+            before.device(phone.key).name,
+            "chat",
+            False,
+        )
+        assert phones.verify(token).device_key == phone.key
+    else:
+        assert after == before
+
+
+def test_a_phone_outside_the_identity_cannot_announce(setup) -> None:
+    _, phones, client = setup
+    token = _pair(client, phones, None, PRESET_PERMISSIONS["chat"])["token"]
+    answer = client.post(
+        "/mobile/client/identity/pq-key",
+        json={"pq": Phone().pq()},
+        headers=_auth(token),
+    )
+    assert answer.status_code == 409
+
+
+def test_the_phone_pq_key_vectors_match_this_code() -> None:
+    import json
+    from pathlib import Path
+
+    from suzent.identity.device import PQ_KEY_INFO
+    from suzent.identity.store import check_pq_announcement
+
+    path = (
+        Path(__file__).parents[2] / "packages/mobile-contract/phone-pq-key-vectors.json"
+    )
+    vectors = json.loads(path.read_text())
+    device = DeviceIdentity(
+        Ed25519PrivateKey.from_private_bytes(bytes.fromhex(vectors["ed25519_seed"]))
+    )
+    assert vectors["ml_dsa_info"] == PQ_KEY_INFO.decode()
+    assert device.derive_secret(PQ_KEY_INFO).hex() == vectors["ml_dsa_seed"]
+    assert device.public_hex == vectors["device_key"]
+    assert device.pq_public == vectors["announcement"]["pq_key"]
+    assert (
+        pq_key_message(device.public_hex, device.pq_public).hex() == vectors["message"]
+    )
+    check_pq_announcement(device.public_hex, vectors["announcement"])
