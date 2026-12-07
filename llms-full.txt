@@ -9291,7 +9291,10 @@ it.
 4. On the source the user picks the name and preset and confirms with
    `verify_user`. The source signs the key into the roster (`store.link`) and
    puts a sealed `reply` holding the transcript hash, the user key, the chain
-   and the signed roster (`roster`, a field enoxian ignores).
+   and the signed roster (`roster`, a field enoxian ignores). For a version 2
+   identity `roster` is the version 1 copy and `roster_v2` the roster, and
+   the chain is sent without its ML-DSA fields. The offer's `pq` field
+   carries the joining device's ML-DSA key announcement.
 5. The target checks the transcript hash, that the roster's user key matches,
    that it is a member, and its chain, then adopts the roster (`store.accept`).
 
@@ -9427,6 +9430,34 @@ and join the roster on the way (`suzent.mobile.identity`):
   chain, `pending`, `declined`, `none`, or `unavailable` (no identity here).
 - `/mobile/capabilities` lists `identity: 1`.
 
+### Version 2 rosters
+
+Version 2 rosters (spec §11.7 in `suzent/identity`, verified by
+`suzent_identity.verify_any_roster`) add ML-DSA-65 next to every Ed25519
+signature. The body gains `user_pq_key`, each chain link gains
+`subject_pq_key` and `pq_sig`, and the roster carries `pq_sig`; both
+signatures cover `"suzent-roster-v2"` and the canonical body.
+
+- Each device's ML-DSA key comes from its device key seed
+  (`derive_secret("suzent-device-ml-dsa-65-v1")`), and the user's from the
+  phrase seed, so nothing new is stored.
+- A device proves its ML-DSA key with an announcement
+  (`store.pq_announcement`): the key plus Ed25519 and ML-DSA signatures over
+  `"suzent-device-pq-key-v1"`, the device key and the ML-DSA key. Devices keep
+  what they hear in `identity.pq-keys.json`.
+- `store.upgrade(phrase)` relinks every device one hop from the user key,
+  bumps the version and signs with both user keys. A device with no announced
+  ML-DSA key stays as a classical-only member (allowed until 2028, never
+  `can_link`); `UpgradeBlocked` stops the upgrade while a device that links
+  has not announced one.
+- Every version 2 roster is saved with a version 1 copy of the same version
+  (`identity.v1.json`, `store.compat_roster`), signed with Ed25519 only, for
+  devices and phones that read only version 1. Once a device holds version 2
+  it ignores version 1 rosters.
+- In a version 2 roster `link` makes a hybrid link when the new device sent
+  its announcement (the pairing offer's `pq` field), and a classical-only
+  member that may not link otherwise.
+
 ## Keeping the roster in sync
 
 `suzent.identity.sync.RosterSync` keeps every device's roster current. It
@@ -9439,8 +9470,16 @@ Before sending anything, a device asks the peer to prove who it is:
 over `"suzent-roster-hello-v1"` and the nonce. The roster goes only to devices
 listed in our own roster. `POST /identity/roster` takes a signed roster
 (at most 256 KiB), runs `store.receive` on it, and answers with the server's
-own roster, so one exchange updates both sides. The auth boundary exempts both
-routes, because the roster is signed and the challenge proves membership.
+own roster, so one exchange updates both sides. The auth boundary exempts
+these routes, because the roster is signed and the challenge proves membership.
+
+The hello also returns `roster_swap: 2` from devices that know version 2
+rosters. Those swap an envelope at `POST /identity/roster/v2`:
+`{"roster", "copy", "pq_keys"}`, the roster, its version 1 copy when it is
+version 2, and the announcements of devices whose ML-DSA key the roster does
+not hold yet. The answer is the same envelope plus `status`. A device only
+keeps announcements for devices in its own roster. Older devices still get
+`POST /identity/roster`, which now answers with the version 1 copy.
 
 Devices that never share a network use a box on the user's relay
 (`RelayBox`, suzent-relay 1.5 or later, `GET/PUT /roster/<id>` with the relay
@@ -9450,7 +9489,9 @@ HKDF-SHA256 of it with info `suzent-roster-box-v1/id`, and the box holds the
 signed roster sealed with ChaCha20-Poly1305 under info
 `suzent-roster-box-v1/seal`, with the id as associated data. On every sync a
 device reads the box, runs `store.receive` on it, and writes its own roster
-back unless the box already says the same. `sync_key` is never shown by
+back unless the box already says the same. A second box, with info
+`suzent-roster-box-v2/…`, holds the version 2 envelope; the first keeps the
+version 1 copy for older devices. `sync_key` is never shown by
 `GET /identity`; it travels only inside rosters, so a removed device still
 knows it and could read the list, but cannot change it. A roster without
 `sync_key` leaves the field out of what it signs, so rosters signed before it
