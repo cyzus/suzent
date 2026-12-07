@@ -1,5 +1,24 @@
 # Mobile changelog
 
+## [mobile-v0.13.0] - 2026-12-07
+
+<!-- highlights -->
+### Highlights
+
+- **Unified Identity page and living star chart.** The Settings tab becomes **Me**, opening with your generated avatar, name, and device permissions. Tap into one unified Identity page featuring the desktop's living star chart (light and dark), all your computers (paired and unpaired), your phones, and desktops that only share selected conversations.
+- **Post-quantum relay sessions and signing keys.** Relay connections between your phone and desktop now upgrade to hybrid ML-KEM-768 post-quantum encryption alongside classical keys (Android and iOS 26+, with fallback for older devices), and phones generate and announce an ML-DSA signing key to join v2 post-quantum identities as full members.
+
+**中文版：**
+
+- **手机端统一身份中心与动态星图。** 原「设置」标签升级为「我」，入口直接展示专属星图头像、身份名称与本机权限；点击进入统一身份页即可查看桌面同款动态星图（适配深浅色），并在一处集中管理名下已配对/未配对电脑、手机与仅共享部分会话的桌面。
+- **后量子中继加密与签名密钥。** 手机经由中继连接桌面升级为 ML-KEM-768 混合后量子加密（支持 Android 及 iOS 26+，兼容旧设备）；手机同步生成并向电脑广播 ML-DSA 后量子签名密钥，可作为完整成员加入 v2 后量子身份。
+<!-- /highlights -->
+
+### Release notes
+- Your identity now shows in the phone app: Settings opens with your avatar and name, and one identity page holds the desktop's living star chart in light and dark, your computers to switch between, your phones, and desktops that only share some conversations; the desktop tells the phone its device key so the phone can tell your computers apart.
+- Phones make a post-quantum signing key and share it with your computers, so they can join a post-quantum identity as full members.
+- Phone connections through your relay and adding a computer to your identity now use post-quantum encryption (ML-KEM-768) alongside the classical keys; on iPhone this needs iOS 26 or later.
+
 ## [mobile-v0.12.0] - 2026-12-04
 
 ### Release notes
