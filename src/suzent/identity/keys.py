@@ -13,6 +13,11 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PrivateKey,
     Ed25519PublicKey,
 )
+from cryptography.hazmat.primitives.asymmetric.mldsa import (
+    MLDSA65PrivateKey,
+    MLDSA65PublicKey,
+)
+from suzent_identity.pq import b64url_encode
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 ED25519_PROTOBUF_PREFIX = bytes([0x08, 0x01, 0x12, 0x20])
@@ -73,3 +78,19 @@ def sign(key: Ed25519PrivateKey, message: bytes) -> str:
 
 def verify(pubkey_hex: str, message: bytes, signature_hex: str) -> bool:
     return suzent_identity.verify(pubkey_hex, message, signature_hex)
+
+
+def encode_pq_key(key: MLDSA65PublicKey) -> str:
+    """An ML-DSA-65 public key as base64url without padding (spec §11.3)."""
+    return b64url_encode(key.public_bytes_raw())
+
+
+def pq_sign(key: MLDSA65PrivateKey, message: bytes) -> str:
+    return b64url_encode(key.sign(message))
+
+
+def attestation_v2_message(device_pubkey_hex: str, device_pq_key: str) -> bytes:
+    """What a signer's ML-DSA key signs to vouch for a device's two keys."""
+    return suzent_identity.pq.attestation_v2_message(
+        decode_public_key_hex(device_pubkey_hex), device_pq_key
+    )

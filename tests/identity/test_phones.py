@@ -6,10 +6,12 @@ from starlette.testclient import TestClient
 
 from suzent.identity import keys
 from suzent.identity.device import DeviceIdentity
+from suzent.identity.roster import SignedRoster
 from suzent.identity.store import IdentityStore
 from suzent.mobile.identity import (
     PRESET_PERMISSIONS,
     follow_roster,
+    identity_payload,
     key_proof_message,
     preset_for,
 )
@@ -322,3 +324,17 @@ def test_re_pairing_with_custom_permissions_keeps_the_key_listed(setup) -> None:
         client, phones, phone, PRESET_PERMISSIONS["full"], installation="c" * 32
     )
     assert again["identity"]["device_key"] == phone.key
+
+
+def test_a_phone_gets_the_version_1_copy_of_a_version_2_roster(tmp_path) -> None:
+    identity = IdentityStore(
+        DeviceIdentity(Ed25519PrivateKey.generate()), tmp_path / "identity.json"
+    )
+    identity.create("Suzy", "Laptop", post_quantum=True)
+    phone = Phone()
+    signed = identity.link(phone.key, "Phone", "chat", can_link=False)
+    assert signed.body.is_v2
+    payload = identity_payload(identity, phone.key)
+    roster = SignedRoster.model_validate(payload["roster"])
+    assert not roster.body.is_v2 and roster.body == signed.body.classical()
+    assert all("pq_sig" not in link for link in payload["chain"])

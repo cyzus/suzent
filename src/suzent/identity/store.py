@@ -7,12 +7,17 @@ and the user's written copy is the only one.
 
 from __future__ import annotations
 
+import json
 import os
 import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Literal
+
+import suzent_identity
+from suzent_identity.pq import PQ_PUBLIC_KEY_BYTES as PQ_KEY_BYTES
+from suzent_identity.pq import b64url_decode
 
 from suzent.config import USER_CONFIG_DIR
 from suzent.identity import keys
@@ -46,6 +51,34 @@ STATE_FILE = USER_CONFIG_DIR / "identity.json"
 # What ``receive`` did with a roster from another device.
 type Received = Literal["adopted", "merged", "same", "kept"]
 
+# A device's announcement of its ML-DSA key: the device key and its ML-DSA
+# key both sign framed(domain, device key || ML-DSA key). A device that will
+# upgrade the identity to a version 2 roster needs every device's key.
+PQ_KEY_DOMAIN = b"suzent-device-pq-key-v1"
+
+
+def pq_key_message(device_key: str, pq_key: str) -> bytes:
+    payload = bytes.fromhex(keys.decode_public_key_hex(device_key))
+    return keys.framed(PQ_KEY_DOMAIN, payload + b64url_decode(pq_key, PQ_KEY_BYTES))
+
+
+def check_pq_announcement(device_key: str, announcement: dict) -> str:
+    """The ML-DSA key a device announced, if both of its signatures hold."""
+    try:
+        pq_key = str(announcement["pq_key"])
+        message = pq_key_message(device_key, pq_key)
+    except (KeyError, TypeError, ValueError):
+        raise RosterError("Malformed post-quantum key announcement") from None
+    if not suzent_identity.verify_hybrid(
+        keys.decode_public_key_hex(device_key),
+        pq_key,
+        message,
+        str(announcement.get("sig", "")),
+        str(announcement.get("pq_sig", "")),
+    ):
+        raise RosterError("The post-quantum key announcement is not signed")
+    return pq_key
+
 
 class IdentityStore:
     def __init__(
@@ -61,6 +94,15 @@ class IdentityStore:
     @property
     def _removed_path(self) -> Path:
         return self._path.with_name(self._path.stem + ".removed.json")
+
+    @property
+    def _copy_path(self) -> Path:
+        """The version 1 copy of a version 2 roster, for older devices."""
+        return self._path.with_name(self._path.stem + ".v1.json")
+
+    @property
+    def _pq_keys_path(self) -> Path:
+        return self._path.with_name(self._path.stem + ".pq-keys.json")
 
     def on_change(self, listener: Callable[[], None]) -> None:
         """Call ``listener`` after this device's roster changes."""
@@ -110,11 +152,81 @@ class IdentityStore:
         verify_roster(signed, None)
         return signed
 
+    def compat_roster(self) -> SignedRoster | None:
+        """The roster as devices that read only version 1 get it.
+
+        For a version 2 roster that is its version 1 copy of the same version
+        (spec §11.7), or None when this device has no current copy.
+        """
+        signed = self.roster()
+        if signed is None or not signed.body.is_v2:
+            return signed
+        if not self._copy_path.exists():
+            return None
+        copy = SignedRoster.model_validate_json(self._copy_path.read_text("utf-8"))
+        if copy.body.version != signed.body.version or copy.body.is_v2:
+            return None
+        try:
+            verify_roster(copy, None)
+        except RosterError:
+            return None
+        return copy
+
+    def pq_announcement(self) -> dict[str, str]:
+        """This device's ML-DSA key, signed by both of its keys."""
+        message = pq_key_message(self.device.public_hex, self.device.pq_public)
+        return {
+            "pq_key": self.device.pq_public,
+            "sig": self.device.sign(message),
+            "pq_sig": self.device.pq_sign(message),
+        }
+
+    def learn_pq_key(self, device_key: str, announcement: dict) -> str:
+        """Keep another device's announced ML-DSA key; returns the key."""
+        device_key = keys.decode_public_key_hex(device_key)
+        pq_key = check_pq_announcement(device_key, announcement)
+        with self._lock:
+            known = self._read_pq_keys()
+            if known.get(device_key, {}).get("pq_key") != pq_key:
+                known[device_key] = {
+                    "pq_key": pq_key,
+                    "sig": str(announcement["sig"]),
+                    "pq_sig": str(announcement["pq_sig"]),
+                }
+                self._write_json(self._pq_keys_path, known)
+        return pq_key
+
+    def pq_keys(self) -> dict[str, str]:
+        """The ML-DSA key of each device this one has heard from, and its own."""
+        known = {
+            device: entry["pq_key"]
+            for device, entry in self._read_pq_keys().items()
+            if isinstance(entry, dict) and isinstance(entry.get("pq_key"), str)
+        }
+        known[self.device.public_hex] = self.device.pq_public
+        return known
+
+    def pq_announcements(self) -> dict[str, dict]:
+        """Every announcement this device holds, its own included, to pass on."""
+        known = self._read_pq_keys()
+        known[self.device.public_hex] = self.pq_announcement()
+        return known
+
+    def _read_pq_keys(self) -> dict[str, dict]:
+        if not self._pq_keys_path.exists():
+            return {}
+        try:
+            data = json.loads(self._pq_keys_path.read_text("utf-8"))
+        except ValueError:
+            return {}
+        return data if isinstance(data, dict) else {}
+
     def create(
         self,
         name: str,
         device_name: str | None = None,
         phrase: str | None = None,
+        post_quantum: bool = False,
     ) -> UserKey:
         """Start an identity with this device as its first member.
 
@@ -127,16 +239,18 @@ class IdentityStore:
             if self._path.exists():
                 raise RosterError("This device already belongs to an identity")
             user = UserKey.from_phrase(phrase) if phrase else UserKey.generate()
+            pq_key = self.device.pq_public if post_quantum else None
             body = self._first_body(
-                user.public_hex, user.attest(self.device.public_hex), name, device_name
+                user.public_hex,
+                user.attest(self.device.public_hex, pq_key),
+                name,
+                device_name,
             )
-            signed = SignedRoster(
-                body=body,
-                signer_pubkey_hex=user.public_hex,
-                sig=user.sign(body.signing_message()),
-            )
+            if post_quantum:
+                body = body.model_copy(update={"user_pq_key": user.pq_public})
+            signed, copy = _user_signed(user, body)
             verify_roster(signed, None)
-            self._save(signed)
+            self._save(signed, copy)
             logger.info(
                 "{} identity {}", "Restored" if phrase else "Created", user.fingerprint
             )
@@ -158,13 +272,9 @@ class IdentityStore:
             if self._path.exists():
                 raise RosterError("This device already belongs to an identity")
             body = self._first_body(user_key, link, name, device_name)
-            signed = SignedRoster(
-                body=body,
-                signer_pubkey_hex=self.device.public_hex,
-                sig=self.device.sign(body.signing_message()),
-            )
+            signed, copy = self._signed(body)
             verify_roster(signed, None)
-            self._save(signed)
+            self._save(signed, copy)
             logger.info(
                 "Restored identity {} with a security key", keys.fingerprint(user_key)
             )
@@ -188,17 +298,24 @@ class IdentityStore:
             sync_key=new_sync_key(),
         )
 
-    def accept(self, signed: SignedRoster) -> RosterBody:
-        """Adopt a newer roster from another of the user's devices."""
+    def accept(
+        self, signed: SignedRoster, copy: SignedRoster | None = None
+    ) -> RosterBody:
+        """Adopt a newer roster from another of the user's devices.
+
+        ``copy`` is the version 1 copy that came with a version 2 roster.
+        """
         with self._lock:
             current = self.roster()
             body = verify_roster(signed, current.body if current else None)
-            self._save(signed)
+            self._save(signed, _matching_copy(signed, copy))
             self.dismiss_removed()
         self._changed()
         return body
 
-    def receive(self, signed: SignedRoster) -> Received:
+    def receive(
+        self, signed: SignedRoster, copy: SignedRoster | None = None
+    ) -> Received:
         """Take in a roster another of the user's devices sent while syncing.
 
         A newer roster is adopted. One that forked from ours (both sides
@@ -216,6 +333,14 @@ class IdentityStore:
                 raise RosterError("The roster belongs to a different user")
             signer = keys.decode_public_key_hex(signed.signer_pubkey_hex)
             if same_content(theirs, ours):
+                # A copy that comes later still counts: a version 2 roster
+                # taken without one (from the old swap route) gains it here.
+                if (
+                    ours.is_v2
+                    and self.compat_roster() is None
+                    and (found := _matching_copy(current, copy)) is not None
+                ):
+                    self._write_json(self._copy_path, found.model_dump(mode="json"))
                 return "same"
             # Only a signer this device already trusts to change the roster
             # counts: a restricted member could otherwise raise its own
@@ -223,20 +348,38 @@ class IdentityStore:
             # is answered with our roster, so it still learns of its removal.
             if not may_sign(ours, signer):
                 return "kept"
+            if ours.is_v2 and not theirs.is_v2:
+                # A version 1 copy, or a device that has not upgraded: once
+                # the identity is version 2, only version 2 counts.
+                return "kept"
+            copy = _matching_copy(signed, copy)
             me = self.device.public_hex
             if me in {keys.decode_public_key_hex(k) for k in theirs.revoked}:
                 # A removal holds whatever else either side changed.
-                self._adopt(signed)
+                self._adopt(signed, copy)
                 result: Received = "adopted"
+            elif theirs.is_v2 and not ours.is_v2:
+                # The identity moved to version 2; changes made here meanwhile
+                # in version 1 cannot be merged into it.
+                if theirs.version < ours.version:
+                    logger.warning(
+                        "Took the version 2 roster over newer version 1 changes"
+                    )
+                self._adopt(signed, copy)
+                result = "adopted"
             else:
-                result = self._take(signed, ours, theirs)
+                result = self._take(signed, copy, ours, theirs)
             if result in ("same", "kept"):
                 return result
         self._changed()
         return result
 
     def _take(
-        self, signed: SignedRoster, ours: RosterBody, theirs: RosterBody
+        self,
+        signed: SignedRoster,
+        copy: SignedRoster | None,
+        ours: RosterBody,
+        theirs: RosterBody,
     ) -> Received:
         merged = merge_bodies(ours, theirs)
         if same_content(merged, theirs):
@@ -246,22 +389,20 @@ class IdentityStore:
             except RosterError:
                 pass
             else:
-                self._adopt(self._vouch(signed, theirs))
+                self._adopt(*self._vouch(signed, copy, theirs))
                 return "adopted"
         me = ours.device(self.device.public_hex)
         if same_content(merged, ours) or me is None or not me.can_link:
             return "kept"
         body = RosterBody.model_validate(merged.model_dump())
-        resigned = SignedRoster(
-            body=body,
-            signer_pubkey_hex=self.device.public_hex,
-            sig=self.device.sign(body.signing_message()),
-        )
+        resigned, resigned_copy = self._signed(body)
         verify_roster(resigned, ours)
-        self._adopt(resigned)
+        self._adopt(resigned, resigned_copy)
         return "merged"
 
-    def _vouch(self, signed: SignedRoster, body: RosterBody) -> SignedRoster:
+    def _vouch(
+        self, signed: SignedRoster, copy: SignedRoster | None, body: RosterBody
+    ) -> tuple[SignedRoster, SignedRoster | None]:
         """The same roster signed by this device, when it may link.
 
         A device that has not yet heard of the roster's signer would refuse
@@ -269,14 +410,39 @@ class IdentityStore:
         """
         me = body.device(self.device.public_hex)
         if me is None or not me.can_link or signed.signer_pubkey_hex == me.device_key:
-            return signed
-        return SignedRoster(
+            return signed, copy
+        if body.is_v2 and me.pq_key != self.device.pq_public:
+            return signed, copy
+        return self._signed(body)
+
+    def _signed(self, body: RosterBody) -> tuple[SignedRoster, SignedRoster | None]:
+        """``body`` signed by this device, and for version 2 its version 1 copy."""
+        message = body.signing_message()
+        if not body.is_v2:
+            signed = SignedRoster(
+                body=body,
+                signer_pubkey_hex=self.device.public_hex,
+                sig=self.device.sign(message),
+            )
+            return signed, None
+        me = body.device(self.device.public_hex)
+        if me is None or me.pq_key != self.device.pq_public:
+            raise RosterError("This device has no post-quantum key in the roster")
+        signed = SignedRoster(
             body=body,
             signer_pubkey_hex=self.device.public_hex,
-            sig=self.device.sign(body.signing_message()),
+            sig=self.device.sign(message),
+            pq_sig=self.device.pq_sign(message),
         )
+        classical = body.classical()
+        copy = SignedRoster(
+            body=classical,
+            signer_pubkey_hex=self.device.public_hex,
+            sig=self.device.sign(classical.signing_message()),
+        )
+        return signed, copy
 
-    def _adopt(self, signed: SignedRoster) -> None:
+    def _adopt(self, signed: SignedRoster, copy: SignedRoster | None = None) -> None:
         if signed.body.device(self.device.public_hex) is None:
             # This device was removed: keep the roster that says so for the
             # UI, and stop speaking for the identity.
@@ -284,7 +450,7 @@ class IdentityStore:
             self._path.unlink(missing_ok=True)
             logger.warning("This device was removed from the identity")
             return
-        self._save(signed)
+        self._save(signed, copy)
 
     def set_profile(
         self, name: str | None = None, avatar: Avatar | None = None
@@ -305,21 +471,39 @@ class IdentityStore:
         preset: Preset = "full",
         can_link: bool = True,
         platform: Literal["ios", "android"] | None = None,
+        pq_announcement: dict | None = None,
     ) -> SignedRoster:
         """Vouch for another device and add it to the roster.
 
         A device still listed (one that left the identity on its own) is
-        linked afresh, replacing its old entry.
+        linked afresh, replacing its old entry. ``pq_announcement`` carries
+        the device's ML-DSA key; in a version 2 roster a device without one
+        joins as a classical-only member, which may not link others.
         """
+        subject = keys.decode_public_key_hex(device_key)
+        pq_key = (
+            self.learn_pq_key(subject, pq_announcement) if pq_announcement else None
+        )
 
         def change(body: RosterBody) -> RosterBody:
+            nonlocal can_link
             me = body.device(self.device.public_hex)
-            subject = keys.decode_public_key_hex(device_key)
             if subject == self.device.public_hex:
                 raise RosterError("A device cannot link itself")
-            chain = extend_chain(
-                me.chain, self.device.public_hex, self.device.sign, subject
-            )
+            if body.is_v2:
+                can_link = can_link and pq_key is not None
+                chain = extend_chain(
+                    me.chain,
+                    self.device.public_hex,
+                    self.device.sign,
+                    subject,
+                    self.device.pq_sign,
+                    pq_key,
+                )
+            else:
+                chain = extend_chain(
+                    me.chain, self.device.public_hex, self.device.sign, subject
+                )
             member = RosterDevice(
                 device_key=subject,
                 name=name,
@@ -384,21 +568,114 @@ class IdentityStore:
             if changed.sync_key is None:
                 changed = changed.model_copy(update={"sync_key": new_sync_key()})
             body = RosterBody.model_validate(changed.model_dump())
-            signed = SignedRoster(
-                body=body,
-                signer_pubkey_hex=self.device.public_hex,
-                sig=self.device.sign(body.signing_message()),
-            )
+            signed, copy = self._signed(body)
             verify_roster(signed, current.body)
-            self._save(signed)
+            self._save(signed, copy)
         self._changed()
         return signed
 
-    def _save(self, signed: SignedRoster) -> None:
-        self._path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        tmp = self._path.with_suffix(".tmp")
-        tmp.write_text(signed.model_dump_json(indent=2), encoding="utf-8")
-        os.replace(tmp, self._path)
+    def _save(self, signed: SignedRoster, copy: SignedRoster | None = None) -> None:
+        if copy is not None:
+            self._write_json(self._copy_path, copy.model_dump(mode="json"))
+        elif not signed.body.is_v2:
+            self._copy_path.unlink(missing_ok=True)
+        self._write_json(self._path, signed.model_dump(mode="json"))
+
+    def upgrade(self, phrase: str) -> SignedRoster:
+        """Move the identity to a version 2 roster (spec §11.7).
+
+        The recovery phrase gives both user keys; every device is relinked
+        straight from them, with its announced ML-DSA key. A device that has
+        not announced one stays as a classical-only member, which is allowed
+        only for devices that do not link others.
+        """
+        user = UserKey.from_phrase(phrase)
+        with self._lock:
+            current = self.roster()
+            if current is None:
+                raise RosterError("This device has no identity yet")
+            body = current.body
+            if body.is_v2:
+                raise RosterError("This identity is already post-quantum")
+            if user.public_hex != body.user_key:
+                raise RosterError("These words belong to a different identity")
+            known = self.pq_keys()
+            waiting = [
+                d for d in body.devices if d.can_link and d.device_key not in known
+            ]
+            if waiting:
+                raise UpgradeBlocked([d.name for d in waiting])
+            devices = [
+                d.model_copy(
+                    update={
+                        "chain": [user.attest(d.device_key, known.get(d.device_key))]
+                    }
+                )
+                for d in body.devices
+            ]
+            upgraded = body.next(devices=devices, user_pq_key=user.pq_public)
+            upgraded = RosterBody.model_validate(upgraded.model_dump())
+            signed, copy = _user_signed(user, upgraded)
+            verify_roster(signed, body)
+            self._save(signed, copy)
+            logger.info(
+                "Upgraded identity {} to a post-quantum roster", user.fingerprint
+            )
+        self._changed()
+        return signed
+
+    def _write_json(self, path: Path, data: object) -> None:
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        os.replace(tmp, path)
+
+
+class UpgradeBlocked(RosterError):
+    """Devices that link others have not announced an ML-DSA key yet."""
+
+    def __init__(self, names: list[str]) -> None:
+        super().__init__("Update these devices first: " + ", ".join(names))
+        self.names = names
+
+
+def _user_signed(
+    user: UserKey, body: RosterBody
+) -> tuple[SignedRoster, SignedRoster | None]:
+    """``body`` signed by the user keys, and for version 2 its version 1 copy."""
+    message = body.signing_message()
+    if not body.is_v2:
+        return SignedRoster(
+            body=body, signer_pubkey_hex=user.public_hex, sig=user.sign(message)
+        ), None
+    signed = SignedRoster(
+        body=body,
+        signer_pubkey_hex=user.public_hex,
+        sig=user.sign(message),
+        pq_sig=user.pq_sign(message),
+    )
+    classical = body.classical()
+    copy = SignedRoster(
+        body=classical,
+        signer_pubkey_hex=user.public_hex,
+        sig=user.sign(classical.signing_message()),
+    )
+    return signed, copy
+
+
+def _matching_copy(
+    signed: SignedRoster, copy: SignedRoster | None
+) -> SignedRoster | None:
+    """``copy`` if it is the version 1 copy of ``signed`` (spec §11.7)."""
+    if copy is None or not signed.body.is_v2 or copy.body.is_v2:
+        return None
+    if copy.body != signed.body.classical():
+        return None
+    try:
+        verify_roster(copy, None)
+    except RosterError:
+        return None
+    return copy
 
 
 _store: IdentityStore | None = None
