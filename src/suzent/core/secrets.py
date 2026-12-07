@@ -28,6 +28,7 @@ PRIVATE_KEY_PREFIXES = (
     "SUZENT_RELAY::",
     "SUZENT_PLUGIN::",
     "SUZENT_IDENTITY::",
+    "SUZENT_PUSH::",
 )
 
 

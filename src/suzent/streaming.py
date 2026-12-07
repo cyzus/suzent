@@ -2560,6 +2560,16 @@ async def stream_agent_responses(
                             )
 
                             notify_chat_status_changed(chat_id)
+                            from suzent.core import phone_alerts
+
+                            phone_alerts.alert(
+                                "approval",
+                                chat_id,
+                                approval_info["toolCallId"],
+                                phone_alerts.approval_still_pending(
+                                    chat_id, approval_info["toolCallId"]
+                                ),
+                            )
                         except Exception as _pa_err:
                             logger.debug(
                                 f"[Streaming] Failed to save pending_approval: {_pa_err}"

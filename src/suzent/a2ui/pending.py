@@ -8,6 +8,7 @@ ask_question_tool can block waiting for a user response, and the
 
 import asyncio
 
+from suzent.core import phone_alerts
 from suzent.core.chat_status import notify_chat_status_changed
 
 # Module-level dict — intentionally shared across requests (one event loop)
@@ -26,6 +27,9 @@ def create(chat_id: str, surface_id: str) -> "asyncio.Future[dict]":
             notify_chat_status_changed(chat_id)
 
     future.add_done_callback(discard_if_current)
+    phone_alerts.alert(
+        "question", chat_id, surface_id, lambda: _PENDING.get(key) is future
+    )
     return future
 
 

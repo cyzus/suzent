@@ -1,0 +1,5 @@
+{
+  "products": {"desktop": "minor", "mobile": "none"},
+  "summary": "Add phone alerts: ntfy, Bark or a webhook can buzz your phone when a chat waits for your approval or answer, without sending any chat content.",
+  "reason": "Mobile only gains a protocol document under packages/mobile-contract; the apps are unchanged."
+}
