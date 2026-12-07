@@ -224,7 +224,7 @@ async def collect(request: Request) -> JSONResponse:
             # replaces an older one with other permissions.
             grant = ClientGrant.model_validate(result["device"])
             if signed := link_phone(identity, store, grant, device_key):
-                result["identity"] = identity_payload(signed, device_key)
+                result["identity"] = identity_payload(identity, device_key)
                 result["device"]["device_key"] = signed.body.device(
                     device_key
                 ).device_key
@@ -402,7 +402,9 @@ async def client_identity(request: Request) -> JSONResponse:
     identity = identity_store()
     signed = identity.roster() if identity else None
     if grant.device_key and signed and signed.body.device(grant.device_key):
-        return reply({"status": "joined", **identity_payload(signed, grant.device_key)})
+        return reply(
+            {"status": "joined", **identity_payload(identity, grant.device_key)}
+        )
     requests = get_join_requests(request)
     if requests.get(grant.device_id):
         return reply({"status": "pending"})
