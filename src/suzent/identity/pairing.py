@@ -259,13 +259,17 @@ class Offer(BaseModel):
     device_proof: str | None = None
     kem: str | None = None
     kem_proof: str | None = None
+    # The device's ML-DSA key announcement (``IdentityStore.pq_announcement``).
+    pq: dict[str, str] | None = None
 
 
 class LinkPayload(BaseModel):
     """What the existing device sends back once the user has confirmed.
 
     The first six fields are enoxian's; ``roster`` is Suzent's signed device
-    roster, which enoxian ignores.
+    roster, which enoxian ignores. For a version 2 identity ``roster`` is its
+    version 1 copy, for devices that read only those, and ``roster_v2`` the
+    roster itself.
     """
 
     model_config = ConfigDict(extra="ignore")
@@ -277,6 +281,7 @@ class LinkPayload(BaseModel):
     attestation_chain: list[ChainLink] = Field(default_factory=list)
     invites: list[str] = Field(default_factory=list)
     roster: dict[str, Any] | None = None
+    roster_v2: dict[str, Any] | None = None
 
 
 class Session:

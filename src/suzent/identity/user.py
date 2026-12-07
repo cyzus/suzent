@@ -13,6 +13,7 @@ import os
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.hashes import SHA256
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+from suzent_identity.pq import user_pq_private_key
 
 from suzent.identity import keys
 from suzent.identity.chain import ChainLink
@@ -33,6 +34,9 @@ class UserKey:
         self._key = Ed25519PrivateKey.from_private_bytes(okm)
         self.public_hex = keys.encode_public_key(self._key.public_key())
         self.fingerprint = keys.fingerprint(self.public_hex)
+        # The ML-DSA-65 user key (spec §11.3) from the same seed.
+        self._pq = user_pq_private_key(seed)
+        self.pq_public = keys.encode_pq_key(self._pq.public_key())
 
     @classmethod
     def generate(cls) -> UserKey:
@@ -54,11 +58,23 @@ class UserKey:
     def sign(self, message: bytes) -> str:
         return keys.sign(self._key, message)
 
-    def attest(self, device_pubkey_hex: str) -> ChainLink:
-        """The first link of a device's chain: the user key vouches for it."""
+    def pq_sign(self, message: bytes) -> str:
+        return keys.pq_sign(self._pq, message)
+
+    def attest(
+        self, device_pubkey_hex: str, device_pq_key: str | None = None
+    ) -> ChainLink:
+        """The first link of a device's chain: the user key vouches for it.
+
+        With the device's ML-DSA key the link is hybrid (spec §11.6).
+        """
         subject = keys.decode_public_key_hex(device_pubkey_hex)
         return ChainLink(
             signer_pubkey_hex=self.public_hex,
             subject_pubkey_hex=subject,
             sig=self.sign(keys.attestation_message(subject)),
+            subject_pq_key=device_pq_key,
+            pq_sig=self.pq_sign(keys.attestation_v2_message(subject, device_pq_key))
+            if device_pq_key
+            else None,
         )

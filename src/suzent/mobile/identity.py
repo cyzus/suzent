@@ -82,13 +82,17 @@ def check_key_proof(purpose: Purpose, subject: str, device_key: str, proof: str)
     return canonical
 
 
-def identity_payload(signed: SignedRoster, device_key: str) -> dict:
-    """What a phone in the roster keeps: the roster and its own chain."""
+def identity_payload(identity: IdentityStore, device_key: str) -> dict:
+    """What a phone in the roster keeps: the roster and its own chain.
+
+    Phones read only version 1 rosters, so they get the version 1 copy.
+    """
+    signed = identity.compat_roster() or identity.roster()
     member = signed.body.device(device_key)
     return {
         "user_key": signed.body.user_key,
         "device_key": member.device_key,
-        "chain": [link.model_dump(mode="json") for link in member.chain],
+        "chain": [link.classical().model_dump(mode="json") for link in member.chain],
         "roster": signed.model_dump(mode="json"),
     }
 
