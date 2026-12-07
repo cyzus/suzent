@@ -223,7 +223,20 @@ class AgentInboxDispatcher:
         self._task = asyncio.create_task(
             self._run(), name=f"agent_inbox_{self.worker_id}"
         )
+        self._task.add_done_callback(self._run_finished)
         logger.info("Agent inbox dispatcher started")
+
+    def _run_finished(self, task: asyncio.Task[None]) -> None:
+        if task.cancelled() or (error := task.exception()) is None:
+            return
+        # An unobserved task dies silently, and messages then queue up with
+        # nothing to say why. Clearing _running also lets start() run again.
+        self._running = False
+        logger.error(
+            "Agent inbox dispatcher stopped unexpectedly: {}\n{}",
+            error,
+            "".join(traceback.format_exception(error)),
+        )
 
     async def stop(self) -> None:
         self._running = False
@@ -256,7 +269,17 @@ class AgentInboxDispatcher:
 
     async def _run(self) -> None:
         while self._running:
-            delivered_any = await self._drain_available()
+            try:
+                delivered_any = await self._drain_available()
+            except Exception as exc:  # noqa: BLE001 - this loop is the only worker
+                # A claim can fail on a transient SQLite lock. Ending the task
+                # here would stop every later delivery until restart while the
+                # rows sat queued, so back off one poll interval and claim
+                # again. Sleeping rather than waiting on the wake event keeps
+                # a stream of new messages from turning this into a busy loop.
+                logger.warning("Agent inbox claim failed, retrying: {}", exc)
+                await asyncio.sleep(self.poll_interval_seconds)
+                continue
             if delivered_any:
                 continue
             try:
