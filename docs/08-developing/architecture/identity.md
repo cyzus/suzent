@@ -155,6 +155,10 @@ Differences that remain:
   only the chain.
 - Neither stores the phrase.
 
+On a computer that runs both, Suzent vouches for enoxian's device key so
+enoxian proves the same user key in circles. See
+[Vouching for enoxian](enoxian-vouch.md).
+
 ## Settings page and API
 
 The identity is the first row of the settings sidebar (`IdentityNavItem`,

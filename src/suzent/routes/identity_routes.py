@@ -243,6 +243,37 @@ async def identity_state(request: Request) -> JSONResponse:
         return JSONResponse({"error": "Could not read the identity"}, status_code=500)
 
 
+async def identity_enoxian(request: Request) -> JSONResponse:
+    """Whether the enoxian daemon on this computer proves this identity."""
+    from suzent.identity.enoxian_vouch import get_enoxian_vouch
+
+    last = get_enoxian_vouch().last
+    return JSONResponse(last.model_dump(mode="json") if last else {"state": None})
+
+
+async def identity_enoxian_vouch(request: Request) -> JSONResponse:
+    """Vouch for the enoxian daemon on this computer now.
+
+    ``replace`` moves it from another identity it can still prove; without
+    it such a daemon is left alone.
+    """
+    if denied := _local_only(request):
+        return denied
+    from suzent.identity.enoxian_vouch import get_enoxian_vouch
+
+    try:
+        data = await request.json()
+    except ValueError:
+        data = {}
+    replace = isinstance(data, dict) and data.get("replace") is True
+    try:
+        status = await get_enoxian_vouch().check(replace=replace)
+    except Exception:
+        logger.error("Vouching for enoxian failed: {}", traceback.format_exc())
+        return JSONResponse({"error": "Vouching for enoxian failed"}, status_code=500)
+    return JSONResponse(status.model_dump(mode="json"))
+
+
 async def identity_create(request: Request) -> JSONResponse:
     data = await request.json()
 

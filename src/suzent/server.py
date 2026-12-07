@@ -239,6 +239,8 @@ from suzent.routes.identity_routes import (
     identity_add_device_decide,
     identity_add_device_state,
     identity_create,
+    identity_enoxian,
+    identity_enoxian_vouch,
     identity_security_key_restore,
     identity_security_key_write,
     identity_security_keys,
@@ -1306,6 +1308,18 @@ async def _warm_artifact_index(chat_log_import: asyncio.Task) -> None:
         logger.warning("Artifact index warm-up failed: {}", exc)
 
 
+async def _run_enoxian_vouch() -> None:
+    """Keep the enoxian daemon on this computer proving this identity."""
+    from suzent.identity.enoxian_vouch import get_enoxian_vouch
+
+    try:
+        vouch = get_enoxian_vouch()
+    except Exception as exc:
+        logger.warning("Vouching for enoxian is off: {}", exc)
+        return
+    await vouch.run()
+
+
 async def _run_roster_sync(app) -> None:
     from suzent.config import DEFAULT_PORT
     from suzent.identity.store import get_identity_store
@@ -1399,6 +1413,7 @@ async def lifespan(app):
     from suzent.relay.service import RelayService
 
     app.state.roster_sync = asyncio.create_task(_run_roster_sync(app))
+    app.state.enoxian_vouch = asyncio.create_task(_run_enoxian_vouch())
     app.state.mobile_tls = MobileTLS(app, USER_CONFIG_DIR / "mobile_tls")
     app.state.relay = RelayService(app, USER_CONFIG_DIR / "relay.json")
     try:
@@ -1413,6 +1428,7 @@ async def lifespan(app):
         yield
     finally:
         app.state.roster_sync.cancel()
+        app.state.enoxian_vouch.cancel()
         await app.state.relay.stop()
         await app.state.mobile_tls.stop()
         await shutdown()
@@ -1624,6 +1640,8 @@ app = Starlette(
         Route("/identity", identity_state, methods=["GET"]),
         Route("/identity", identity_create, methods=["POST"]),
         Route("/identity/profile", identity_rename, methods=["POST"]),
+        Route("/identity/enoxian", identity_enoxian, methods=["GET"]),
+        Route("/identity/enoxian/vouch", identity_enoxian_vouch, methods=["POST"]),
         Route(
             "/identity/devices/{device_key}/preset",
             identity_set_preset,
