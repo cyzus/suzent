@@ -9106,7 +9106,17 @@ and join the roster on the way (`suzent.mobile.identity`):
   request expires, and the phone asks again at most once a day.
 - `GET /mobile/client/identity` gives the phone `joined` with its roster and
   chain, `pending`, `declined`, `none`, or `unavailable` (no identity here).
-- `/mobile/capabilities` lists `identity: 1`.
+  The roster is always version 1: the version 1 copy of a version 2 roster.
+- A phone in the roster announces its ML-DSA-65 key once to each computer with
+  `POST /mobile/client/identity/pq-key` (`{"pq": announcement}`, the same
+  announcement computers make; vectors in
+  `packages/mobile-contract/phone-pq-key-vectors.json`). Android does this on
+  every version, iPhones from iOS 26. The computer keeps it and passes it on
+  with the roster; in a version 2 roster a computer that may link signs the
+  phone in again with a hybrid link (`store.sign_in_pq_members`, also run
+  when roster sync brings a new announcement). Linking a device again, as
+  re-pairing does, reuses the key it announced before.
+- `/mobile/capabilities` lists `identity: 1` and `pq_key: 1`.
 
 ### Version 2 rosters
 
