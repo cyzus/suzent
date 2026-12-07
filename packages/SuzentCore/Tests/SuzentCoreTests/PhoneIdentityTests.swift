@@ -49,3 +49,27 @@ private func bytes(_ hex: String) -> Data {
     let collected = try IdentityStatus.roster(in: ["identity": ["roster": ["body": ["version": 5]]]])
     #expect(IdentityStatus.version(of: try #require(collected)) == 5)
 }
+
+@Test func phonePqKeyAnnouncementMatchesTheComputer() throws {
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent()
+    let data = try Data(contentsOf: root.appendingPathComponent("mobile-contract/phone-pq-key-vectors.json"))
+    let vectors = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+    let announced = try #require(vectors["announcement"] as? [String: String])
+    let key = try PhoneKey(seed: bytes(vectors["ed25519_seed"] as! String))
+    #expect(PhoneKey.pqSeed(key.seed) == bytes(vectors["ml_dsa_seed"] as! String))
+    guard #available(iOS 26, macOS 26, *) else { return }
+    let ours = try key.pqAnnouncement()
+    #expect(ours["pq_key"] == announced["pq_key"])
+    let pqPublic = try key.pqPrivateKey().publicKey
+    let message = PhoneKey.pqKeyMessage(keyHex: key.publicHex, pqPublic: pqPublic.rawRepresentation)
+    #expect(message == bytes(vectors["message"] as! String))
+    let edPublic = try Curve25519.Signing.PublicKey(rawRepresentation: bytes(key.publicHex).dropFirst(4))
+    for signature in [ours["sig"]!, announced["sig"]!] {
+        #expect(edPublic.isValidSignature(bytes(signature), for: message))
+    }
+    for signature in [ours["pq_sig"]!, announced["pq_sig"]!] {
+        let raw = try #require(Data(base64URL: signature))
+        #expect(pqPublic.isValidSignature(raw, for: message))
+    }
+}

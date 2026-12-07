@@ -108,6 +108,8 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
         private set
     var supportsIdentity = false
         private set
+    var supportsPqKey = false
+        private set
 
     suspend fun capabilities() {
         try {
@@ -116,6 +118,7 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
             supportsPairingRepair = value.optInt("pairing_repair") == 1
             supportsInstallationId = value.optInt("installation_id") == 1
             supportsIdentity = value.optInt("identity") == 1
+            supportsPqKey = value.optInt("pq_key") == 1
         }
         catch (failure: HttpFailure) {
             if (failure.code == 404 || failure.code == 405) throw PairingFailure(PairingFailure.Reason.INCOMPATIBLE)
@@ -204,6 +207,8 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
     suspend fun identity(): IdentityStatus = IdentityStatus.parse(json("mobile/client/identity"))
     suspend fun joinIdentity(key: PhoneKey, deviceId: String): IdentityStatus = IdentityStatus.parse(json("mobile/client/identity/join",
         JSONObject().put("device_key", key.publicHex).put("key_proof", key.proof("join", deviceId))))
+
+    suspend fun announcePqKey(key: PhoneKey) { json("mobile/client/identity/pq-key", JSONObject().put("pq", key.pqAnnouncement())) }
 
     override suspend fun chatPage(query: ChatPageQuery, offset: Int, limit: Int): ChatPage {
         if (!supportsPagination) return super.chatPage(query, offset, limit)

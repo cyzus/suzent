@@ -95,6 +95,8 @@ def learn_pq_keys(store: IdentityStore, announced: object) -> None:
     signed = store.roster()
     if signed is None or not isinstance(announced, dict):
         return
+    known = store.pq_keys()
+    learned = False
     for device_key, announcement in list(announced.items())[:MAX_PQ_ANNOUNCEMENTS]:
         try:
             device_key = keys.decode_public_key_hex(str(device_key))
@@ -103,9 +105,13 @@ def learn_pq_keys(store: IdentityStore, announced: object) -> None:
                 or signed.body.device(device_key) is None
             ):
                 continue
-            store.learn_pq_key(device_key, announcement)
+            learned |= store.learn_pq_key(device_key, announcement) != known.get(
+                device_key
+            )
         except (RosterError, ValueError, KeyError, TypeError) as exc:
             logger.debug("Ignored the ML-DSA key announced for {}: {}", device_key, exc)
+    if learned:
+        store.sign_in_pq_members()
 
 
 class RelayBox:
