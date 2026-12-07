@@ -39,4 +39,31 @@ class PhoneKeyTest {
         assertEquals("joined", status.status)
         assertEquals(3, status.roster!!.getJSONObject("body").getInt("version"))
     }
+
+    @Test
+    fun pqKeyAnnouncementMatchesTheComputer() {
+        val vectors = org.json.JSONObject(requireNotNull(javaClass.classLoader?.getResourceAsStream("phone-pq-key-vectors.json"))
+            .bufferedReader().readText())
+        val announced = vectors.getJSONObject("announcement")
+        val key = PhoneKey(PhoneKey.unhex(vectors.getString("ed25519_seed")))
+        assertEquals(vectors.getString("ml_dsa_seed"), PhoneKey.hex(PhoneKey.pqSeed(key.seed())))
+        assertEquals(announced.getString("pq_key"), key.pqPublic)
+        val pqPublic = java.util.Base64.getUrlDecoder().decode(key.pqPublic)
+        val message = PhoneKey.pqKeyMessage(key.publicHex, pqPublic)
+        assertEquals(vectors.getString("message"), PhoneKey.hex(message))
+
+        val ours = key.pqAnnouncement()
+        assertEquals(key.pqPublic, ours.getString("pq_key"))
+        assertEquals(announced.getString("sig"), ours.getString("sig"))
+        val verify = { sig: String ->
+            org.bouncycastle.pqc.crypto.mldsa.MLDSASigner().run {
+                init(false, org.bouncycastle.pqc.crypto.mldsa.MLDSAPublicKeyParameters(
+                    org.bouncycastle.pqc.crypto.mldsa.MLDSAParameters.ml_dsa_65, pqPublic))
+                update(message, 0, message.size)
+                verifySignature(java.util.Base64.getUrlDecoder().decode(sig))
+            }
+        }
+        assertEquals(true, verify(ours.getString("pq_sig")))
+        assertEquals(true, verify(announced.getString("pq_sig")))
+    }
 }

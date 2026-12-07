@@ -662,6 +662,10 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                     "joined" -> {
                         status.roster?.let(identityStore::saveRoster)
                         identity = IdentityRoster.parse(identityStore.roster())
+                        if (client.supportsPqKey && !identityStore.pqKeyAnnounced(desktopId)) {
+                            client.announcePqKey(identityStore.key())
+                            identityStore.markPqKeyAnnounced(desktopId)
+                        }
                     }
                     "none" -> if (identityStore.shouldAskToJoin(desktopId)) {
                         answer = client.joinIdentity(identityStore.key(), deviceId).status

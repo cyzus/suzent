@@ -212,6 +212,43 @@ class IdentityStore:
         known[self.device.public_hex] = self.pq_announcement()
         return known
 
+    def sign_in_pq_members(self) -> int:
+        """Link classical-only members again with the ML-DSA keys they announced.
+
+        Only in a version 2 roster and on a device that may link; returns how
+        many were signed in with both keys.
+        """
+        signed = self.roster()
+        if signed is None or not signed.body.is_v2:
+            return 0
+        me = signed.body.device(self.device.public_hex)
+        if me is None or not me.can_link:
+            return 0
+        known = self.pq_keys()
+        done = 0
+        for member in signed.body.devices:
+            if member.pq_key is not None or member.device_key not in known:
+                continue
+            try:
+                self.link(
+                    member.device_key,
+                    member.name,
+                    member.preset,
+                    can_link=member.can_link,
+                    platform=member.platform,
+                )
+            except RosterError as exc:
+                logger.warning(
+                    "Could not sign {} in with its ML-DSA key: {}",
+                    keys.fingerprint(member.device_key),
+                    exc,
+                )
+                continue
+            done += 1
+        if done:
+            logger.info("Signed {} device(s) in with their ML-DSA keys", done)
+        return done
+
     def _read_pq_keys(self) -> dict[str, dict]:
         if not self._pq_keys_path.exists():
             return {}
@@ -477,13 +514,19 @@ class IdentityStore:
 
         A device still listed (one that left the identity on its own) is
         linked afresh, replacing its old entry. ``pq_announcement`` carries
-        the device's ML-DSA key; in a version 2 roster a device without one
-        joins as a classical-only member, which may not link others.
+        the device's ML-DSA key, or the one it announced before is used; in a
+        version 2 roster a device without one joins as a classical-only
+        member, which may not link others.
         """
         subject = keys.decode_public_key_hex(device_key)
-        pq_key = (
-            self.learn_pq_key(subject, pq_announcement) if pq_announcement else None
-        )
+        if pq_announcement:
+            pq_key = self.learn_pq_key(subject, pq_announcement)
+        else:
+            pq_key = (
+                self.pq_keys().get(subject)
+                if subject != self.device.public_hex
+                else None
+            )
 
         def change(body: RosterBody) -> RosterBody:
             nonlocal can_link
