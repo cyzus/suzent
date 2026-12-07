@@ -5,6 +5,42 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.30.2] - 2026-12-07
+
+<!-- highlights -->
+### Highlights
+
+- **Post-quantum protection across devices.** Computer-to-computer key and access sync, computer pairing, and phone relay sessions now layer ML-KEM-768 post-quantum encryption alongside classical keys (iOS 26+ on iPhone), while devices generate and share ML-DSA signing keys and read dual-signed v2 identity rosters. Identity verification also moves to the open `suzent-identity` package.
+- **YubiKey 5 identity backup and browser-based ACP pairing.** Store your identity on a YubiKey 5 via the optional Security key plugin and restore on a new computer with the key, its PIN, and a touch instead of typing the recovery phrase. Editor sign-in for `suzent acp` now opens a local browser approval page, and local pairings survive backend port changes.
+- **Sharper, quieter Regent orchestration and auto-review fixes.** Regent now hears when delegated chats wait on you or fail, passes your words along, handles reports as soon as they arrive, skips duplicate notifications for chats or Mailbox views already on screen, summarizes piled-up unread Mailbox items, and reuses its prompt cache via incremental board reminders. Smart approval also tracks whether your latest request or a Regent brief is newer so neither falsely blocks the other.
+- **Smoother phone sync and model defaults.** Approving or declining a tool on your phone immediately updates the same chat open on your computer instead of leaving a stale approval card; desktop sessions now expose their `device_key` so the phone app can group all your computers under one identity; and background LLM utility calls drop hardcoded low temperatures for models like Gemini 3.
+
+**中文版：**
+
+- **跨设备后量子安全升级。** 电脑间 API Key 与访问令牌同步、电脑配对以及手机中继会话新增 ML-KEM-768 混合后量子加密（iPhone 需 iOS 26 及以上）；各设备可生成并共享 ML-DSA 后量子签名密钥，支持读取经典+后量子双签的 v2 身份设备清单；身份校验同步切换至开源 `suzent-identity` 包。
+- **YubiKey 5 硬件备份身份与浏览器 ACP 授权。** 通过可选的 Security key 插件将身份写入 YubiKey 5，换机时用密钥 + PIN + 轻触即可恢复，无需手输助记词；`suzent acp` 编辑器配对改用本地浏览器确认页，且后端端口变化后本机配对依然有效。
+- **更及时、更克制的 Regent 编排与自动审批修复。** Regent 现可感知子会话等待与失败并传递用户原话，收到回报即刻处理不再干等；当前正在查看的对话或 Mailbox 不再重复弹窗，积压未读由 Regent 汇总；看板更新改为增量提醒以复用 prompt cache；同时修复了新旧 Regent brief 与用户最新指令之间的自动审批范围误判。
+- **跨端审批同步与模型兼容优化。** 在手机上批准或拒绝工具调用后，电脑端打开的同一对话会立即更新不再卡住；桌面端向移动端提供 `device_key` 以支持手机端统一身份视图；后台辅助模型调用移除硬编码低温参数，更好兼容 Gemini 3 等默认采样行为。
+<!-- /highlights -->
+
+### Release notes
+- Editor sign-in for Suzent's ACP agent now opens an approval page in your browser, and local pairings keep working when the backend's port changes.
+- Approving or declining a tool on your phone now updates the same chat open on your computer instead of leaving its approval card pending.
+- Auto review no longer blocks your requests as out of scope because of an older task Regent sent the chat before you spoke.
+- API keys and access between your own computers are now encrypted with post-quantum ML-KEM alongside X25519, so traffic recorded today stays safe from future quantum computers.
+- Your identity now shows in the phone app: Settings opens with your avatar and name, and one identity page holds the desktop's living star chart in light and dark, your computers to switch between, your phones, and desktops that only share some conversations; the desktop tells the phone its device key so the phone can tell your computers apart.
+- Background model calls (titles, suggestions, context compaction, permission checks, memory extraction, and decision routers) no longer send hardcoded low temperatures, letting models like Gemini 3 use their default sampling behavior.
+- Phones make a post-quantum signing key and share it with your computers, so they can join a post-quantum identity as full members.
+- Phone connections through your relay and adding a computer to your identity now use post-quantum encryption (ML-KEM-768) alongside the classical keys; on iPhone this needs iOS 26 or later.
+- Regent reuses its prompt cache: changes to projects and chats now reach it as short updates instead of rewriting its instructions, so each wake-up costs less.
+- Smart approval no longer blocks work Regent hands to a chat just because you asked that chat for something else earlier.
+- Regent now hears when a chat it handed work to is waiting on you or fails, sees what you said in each chat, passes your own words on when it hands work over, and can keep notes for a project.
+- No notification pops up for the chat or Mailbox you are already looking at, and when unread Mailbox notifications pile up Regent sums them up in one message.
+- Regent handles a chat's report as soon as it arrives instead of waiting a minute for others; reports that queue up while it is busy still arrive together.
+- Your devices now make post-quantum signing keys and share them with each other, and can read identities signed with both classic and post-quantum signatures.
+- Identity checks now use the open suzent-identity package, the same code other programs use to verify a Suzent identity. Nothing changes for existing identities.
+- Keep your identity on a YubiKey 5 and restore it on a new computer with the key, its PIN and a touch, instead of the recovery phrase (Security key plugin).
+
 ## [v0.30.1] - 2026-12-05
 
 ### Release notes
