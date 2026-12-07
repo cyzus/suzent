@@ -1,5 +1,5 @@
 {
-  "baseline": "0.29.1",
-  "version": "0.29.2",
-  "reason": "Release review: ship synced-notebook memory layout alongside desktop migration and R2 mirror improvements as patch v0.29.2"
+  "baseline": "0.30.1",
+  "version": "0.30.2",
+  "reason": "Refinements, post-quantum security hardening, and optional YubiKey plugin; no flagship desktop minor feature"
 }

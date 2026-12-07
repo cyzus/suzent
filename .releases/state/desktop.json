@@ -1,5 +1,5 @@
 {
-  "version": "0.31.0",
+  "version": "0.30.2",
   "consumed": [
     ".releases/changes/3d-loading-redesign.json",
     ".releases/changes/about-install-identity.json",

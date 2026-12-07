@@ -5,7 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [v0.31.0] - 2026-12-07
+## [v0.30.2] - 2026-12-07
+
+<!-- highlights -->
+### Highlights
+
+- **Post-quantum protection across devices.** Computer-to-computer key and access sync, computer pairing, and phone relay sessions now layer ML-KEM-768 post-quantum encryption alongside classical keys (iOS 26+ on iPhone), while devices generate and share ML-DSA signing keys and read dual-signed v2 identity rosters. Identity verification also moves to the open `suzent-identity` package.
+- **YubiKey 5 identity backup and browser-based ACP pairing.** Store your identity on a YubiKey 5 via the optional Security key plugin and restore on a new computer with the key, its PIN, and a touch instead of typing the recovery phrase. Editor sign-in for `suzent acp` now opens a local browser approval page, and local pairings survive backend port changes.
+- **Sharper, quieter Regent orchestration and auto-review fixes.** Regent now hears when delegated chats wait on you or fail, passes your words along, handles reports as soon as they arrive, skips duplicate notifications for chats or Mailbox views already on screen, summarizes piled-up unread Mailbox items, and reuses its prompt cache via incremental board reminders. Smart approval also tracks whether your latest request or a Regent brief is newer so neither falsely blocks the other.
+- **Smoother phone sync and model defaults.** Approving or declining a tool on your phone immediately updates the same chat open on your computer instead of leaving a stale approval card; desktop sessions now expose their `device_key` so the phone app can group all your computers under one identity; and background LLM utility calls drop hardcoded low temperatures for models like Gemini 3.
+
+**中文版：**
+
+- **跨设备后量子安全升级。** 电脑间 API Key 与访问令牌同步、电脑配对以及手机中继会话新增 ML-KEM-768 混合后量子加密（iPhone 需 iOS 26 及以上）；各设备可生成并共享 ML-DSA 后量子签名密钥，支持读取经典+后量子双签的 v2 身份设备清单；身份校验同步切换至开源 `suzent-identity` 包。
+- **YubiKey 5 硬件备份身份与浏览器 ACP 授权。** 通过可选的 Security key 插件将身份写入 YubiKey 5，换机时用密钥 + PIN + 轻触即可恢复，无需手输助记词；`suzent acp` 编辑器配对改用本地浏览器确认页，且后端端口变化后本机配对依然有效。
+- **更及时、更克制的 Regent 编排与自动审批修复。** Regent 现可感知子会话等待与失败并传递用户原话，收到回报即刻处理不再干等；当前正在查看的对话或 Mailbox 不再重复弹窗，积压未读由 Regent 汇总；看板更新改为增量提醒以复用 prompt cache；同时修复了新旧 Regent brief 与用户最新指令之间的自动审批范围误判。
+- **跨端审批同步与模型兼容优化。** 在手机上批准或拒绝工具调用后，电脑端打开的同一对话会立即更新不再卡住；桌面端向移动端提供 `device_key` 以支持手机端统一身份视图；后台辅助模型调用移除硬编码低温参数，更好兼容 Gemini 3 等默认采样行为。
+<!-- /highlights -->
 
 ### Release notes
 - Editor sign-in for Suzent's ACP agent now opens an approval page in your browser, and local pairings keep working when the backend's port changes.
