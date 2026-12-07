@@ -21,7 +21,6 @@ from suzent.mobile.identity import (
     identity_payload,
     link_phone,
     preset_for,
-    sign_phone_pq_key,
 )
 from suzent.mobile.pairing import (
     ClientGrant,
@@ -473,7 +472,7 @@ async def client_identity_pq_key(request: Request) -> JSONResponse:
         )
     except (ValidationError, ValueError) as exc:
         return reply({"error": str(exc) or "Invalid request"}, 400)
-    await asyncio.to_thread(sign_phone_pq_key, identity, grant.device_key)
+    await asyncio.to_thread(identity.sign_in_pq_members)
     return reply({"status": "ok"})
 
 

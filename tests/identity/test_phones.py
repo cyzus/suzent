@@ -422,3 +422,17 @@ def test_the_phone_pq_key_vectors_match_this_code() -> None:
         pq_key_message(device.public_hex, device.pq_public).hex() == vectors["message"]
     )
     check_pq_announcement(device.public_hex, vectors["announcement"])
+
+
+@pytest.mark.parametrize("setup", [True], indirect=True)
+def test_pairing_again_keeps_the_hybrid_link(setup) -> None:
+    identity, phones, client = setup
+    phone = Phone()
+    token = _pair(client, phones, phone, PRESET_PERMISSIONS["chat"])["token"]
+    client.post(
+        "/mobile/client/identity/pq-key", json={"pq": phone.pq()}, headers=_auth(token)
+    )
+    _pair(client, phones, phone, PRESET_PERMISSIONS["read"])
+    member = identity.roster().body.device(phone.key)
+    assert member.preset == "read"
+    assert member.pq_key == phone.device.pq_public

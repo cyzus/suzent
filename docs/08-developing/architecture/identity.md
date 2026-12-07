@@ -361,7 +361,9 @@ and join the roster on the way (`suzent.mobile.identity`):
   `packages/mobile-contract/phone-pq-key-vectors.json`). Android does this on
   every version, iPhones from iOS 26. The computer keeps it and passes it on
   with the roster; in a version 2 roster a computer that may link signs the
-  phone in again with a hybrid link (`sign_phone_pq_key`).
+  phone in again with a hybrid link (`store.sign_in_pq_members`, also run
+  when roster sync brings a new announcement). Linking a device again, as
+  re-pairing does, reuses the key it announced before.
 - `/mobile/capabilities` lists `identity: 1` and `pq_key: 1`.
 
 ### Version 2 rosters

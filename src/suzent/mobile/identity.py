@@ -129,38 +129,6 @@ def link_phone(
     return signed
 
 
-def sign_phone_pq_key(identity: IdentityStore, device_key: str) -> None:
-    """Sign a phone into a version 2 roster with both keys once its ML-DSA key is known.
-
-    A phone that joined without one is a classical-only member; a computer
-    that may link adds it again, the same in every other way, with a hybrid
-    link.
-    """
-    signed = identity.roster()
-    if signed is None or not signed.body.is_v2:
-        return
-    member = signed.body.device(device_key)
-    me = signed.body.device(identity.device.public_hex)
-    if member is None or member.pq_key is not None or me is None or not me.can_link:
-        return
-    announcement = identity.pq_announcements().get(member.device_key)
-    if announcement is None:
-        return
-    try:
-        identity.link(
-            member.device_key,
-            member.name,
-            member.preset,
-            can_link=False,
-            platform=member.platform,
-            pq_announcement=announcement,
-        )
-    except RosterError as exc:
-        logger.warning("Could not sign the phone in with its ML-DSA key: {}", exc)
-        return
-    logger.info("Signed phone {} in with its ML-DSA key", keys.fingerprint(device_key))
-
-
 def retire_phone_keys(identity: IdentityStore | None, device_keys: list[str]) -> None:
     """Drop the roster entries of phone keys a re-paired phone left behind."""
     signed = identity.roster() if identity else None
