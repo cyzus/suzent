@@ -497,6 +497,17 @@ export const en = {
     presetHint_full: 'Everything, including adding devices',
     presetHint_chat: 'Read and send messages',
     presetHint_read: 'Read only',
+    localAttestTitle: 'enoxian on this computer',
+    localAttestAsks:
+      '{label} asks to prove it is you in Circles. Allow it only if its fingerprint matches `enox identity show`.',
+    localAttestAllowed: '{label} proves it is you in Circles.',
+    localAttestDenied: '{label} was refused.',
+    localAttestWaiting: 'Waiting for you',
+    localAttestAllow: 'Allow',
+    localAttestDeny: 'Refuse',
+    localAttestWithdraw: 'Withdraw',
+    localAttestReason: 'let {label} prove it is you',
+    localAttestConfirm: 'Let {label} ({fingerprint}) prove it is you in Circles?',
     revoke: 'Remove',
     revokeReason: 'remove {name} from your identity',
     revokeConfirm:

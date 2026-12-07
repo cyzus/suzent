@@ -291,8 +291,7 @@ class IdentityStore:
             logger.info(
                 "{} identity {}", "Restored" if phrase else "Created", user.fingerprint
             )
-        self._changed()
-        return user
+            return user
 
     def restore_from_link(
         self,
@@ -316,8 +315,7 @@ class IdentityStore:
             logger.info(
                 "Restored identity {} with a security key", keys.fingerprint(user_key)
             )
-        self._changed()
-        return signed
+            return signed
 
     def _first_body(
         self, user_key: str, link: ChainLink, name: str, device_name: str | None

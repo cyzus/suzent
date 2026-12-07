@@ -3275,6 +3275,28 @@ export function revokeIdentityDevice(
   return identityRequest(`/devices/${deviceKey}`, 'DELETE');
 }
 
+/** A program on this computer (enoxian) that asked to join the identity. */
+export interface LocalAttestAsker {
+  device_key: string;
+  fingerprint: string;
+  label: string;
+  at: number;
+}
+
+export interface LocalAttestRequests {
+  pending: LocalAttestAsker[];
+  approved: LocalAttestAsker[];
+  denied: LocalAttestAsker[];
+}
+
+export function fetchLocalAttestRequests(): Promise<LocalAttestRequests> {
+  return identityRequest('/local-attest/requests', 'GET');
+}
+
+export function decideLocalAttest(deviceKey: string, allow: boolean): Promise<LocalAttestRequests> {
+  return identityRequest('/local-attest/decide', 'POST', { device_key: deviceKey, allow });
+}
+
 export interface SharedApiKey {
   name: string;
   provider: string;

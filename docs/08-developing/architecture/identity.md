@@ -155,9 +155,9 @@ Differences that remain:
   only the chain.
 - Neither stores the phrase.
 
-On a computer that runs both, Suzent vouches for enoxian's device key so
-enoxian proves the same user key in circles. See
-[Vouching for enoxian](enoxian-vouch.md).
+On a computer that runs both, enoxian asks Suzent to vouch for its device
+key, and once the user allows it, enoxian proves the same user key in circles.
+See [enoxian joining the identity](enoxian-link.md).
 
 ## Settings page and API
 

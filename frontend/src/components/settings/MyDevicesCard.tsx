@@ -27,6 +27,7 @@ import {
   SettingsListAction,
   SettingsListItem,
 } from './SettingsCard';
+import { LocalAttestRequests } from './LocalAttestRequests';
 import { NodeInvokePanel, PeerInvokePanel } from './NodeInvokePanel';
 import { PeerTriggerPanel } from './PeerTriggerPanel';
 
@@ -265,6 +266,7 @@ export function MyDevicesCard({
           {t('identity.revokedKeysWarning', keysAtRisk)}
         </p>
       )}
+      {isDesktop() && <LocalAttestRequests />}
       {isDesktop() && <AddDeviceFlow />}
       {error && <p className="mt-2 text-xs font-bold text-brutal-red">{error}</p>}
     </SettingsCard>

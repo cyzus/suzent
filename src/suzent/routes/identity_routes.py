@@ -243,35 +243,60 @@ async def identity_state(request: Request) -> JSONResponse:
         return JSONResponse({"error": "Could not read the identity"}, status_code=500)
 
 
-async def identity_enoxian(request: Request) -> JSONResponse:
-    """Whether the enoxian daemon on this computer proves this identity."""
-    from suzent.identity.enoxian_vouch import get_enoxian_vouch
+async def identity_local_attest(request: Request) -> JSONResponse:
+    """Answer enoxian on this computer asking to join the identity.
 
-    last = get_enoxian_vouch().last
-    return JSONResponse(last.model_dump(mode="json") if last else {"state": None})
-
-
-async def identity_enoxian_vouch(request: Request) -> JSONResponse:
-    """Vouch for the enoxian daemon on this computer now.
-
-    ``replace`` moves it from another identity it can still prove; without
-    it such a daemon is left alone.
+    Only from this computer, and never from a web page: a browser always
+    sends an Origin, a daemon does not. Signing still waits for the user to
+    allow the key in Settings → Devices.
     """
-    if denied := _local_only(request):
-        return denied
-    from suzent.identity.enoxian_vouch import get_enoxian_vouch
+    from suzent.auth_boundary import is_loopback
+    from suzent.identity.local_attest import LocalAttestError, get_local_attest
 
+    if (
+        not request.client
+        or not is_loopback(request.client.host)
+        or request.headers.get("origin")
+    ):
+        return JSONResponse({"error": "Only from this computer"}, status_code=403)
     try:
         data = await request.json()
-    except ValueError:
-        data = {}
-    replace = isinstance(data, dict) and data.get("replace") is True
-    try:
-        status = await get_enoxian_vouch().check(replace=replace)
+        if not isinstance(data, dict):
+            raise ValueError("Expected an object")
+        answer = await asyncio.to_thread(
+            get_local_attest().request,
+            str(data.get("device_pubkey_hex", "")),
+            str(data.get("label", "")),
+            str(data.get("proof", "")),
+        )
+    except (LocalAttestError, ValueError) as exc:
+        return JSONResponse({"status": "error", "error": str(exc)}, status_code=400)
     except Exception:
-        logger.error("Vouching for enoxian failed: {}", traceback.format_exc())
-        return JSONResponse({"error": "Vouching for enoxian failed"}, status_code=500)
-    return JSONResponse(status.model_dump(mode="json"))
+        logger.error("Answering enoxian failed: {}", traceback.format_exc())
+        return JSONResponse({"status": "error", "error": "Failed"}, status_code=500)
+    return JSONResponse(answer)
+
+
+async def identity_local_attest_requests(request: Request) -> JSONResponse:
+    """What programs on this computer asked to join, and the answers."""
+    from suzent.identity.local_attest import get_local_attest
+
+    if denied := _local_only(request):
+        return denied
+    return JSONResponse(await asyncio.to_thread(get_local_attest().requests))
+
+
+async def identity_local_attest_decide(request: Request) -> JSONResponse:
+    from suzent.identity.local_attest import get_local_attest
+
+    data = await request.json()
+
+    def action() -> dict:
+        return get_local_attest().decide(
+            str(data.get("device_key", "")), data.get("allow") is True
+        )
+
+    return await _run(request, action)
 
 
 async def identity_create(request: Request) -> JSONResponse:
