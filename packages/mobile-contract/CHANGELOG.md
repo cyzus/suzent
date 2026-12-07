@@ -4,6 +4,7 @@
 
 ### Release notes
 - Your identity now shows in the phone app: Settings opens with your avatar and name, and one identity page holds the desktop's living star chart in light and dark, your computers to switch between, your phones, and desktops that only share some conversations; the desktop tells the phone its device key so the phone can tell your computers apart.
+- Phones make a post-quantum signing key and share it with your computers, so they can join a post-quantum identity as full members.
 - Phone connections through your relay and adding a computer to your identity now use post-quantum encryption (ML-KEM-768) alongside the classical keys; on iPhone this needs iOS 26 or later.
 
 ## [mobile-v0.12.0] - 2026-12-04
