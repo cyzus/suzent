@@ -469,3 +469,32 @@ async def test_the_old_swap_route_answers_with_the_copy(tmp_path, monkeypatch) -
     assert response.status_code == 200
     copy = SignedRoster.model_validate(response.json()["roster"])
     assert copy.body == upgraded.classical()
+
+
+async def test_a_phone_key_learned_by_sync_signs_the_phone_in(
+    tmp_path, monkeypatch
+) -> None:
+    laptop, desktop = _store(tmp_path, "l.json"), _store(tmp_path, "d.json")
+    laptop.create("Suzy", "Laptop", post_quantum=True)
+    desktop.accept(
+        laptop.link(
+            desktop.device.public_hex,
+            "Desktop",
+            preset="chat",
+            can_link=False,
+            pq_announcement=desktop.pq_announcement(),
+        ),
+        laptop.compat_roster(),
+    )
+    phone = DeviceIdentity(Ed25519PrivateKey.generate())
+    laptop.link(phone.public_hex, "Phone", preset="chat", can_link=False)
+    desktop.receive(laptop.roster(), laptop.compat_roster())
+    phone_store = IdentityStore(phone, tmp_path / "p.json")
+    # The phone told only the desktop, which may not link.
+    desktop.learn_pq_key(phone.public_hex, phone_store.pq_announcement())
+    assert desktop.sign_in_pq_members() == 0
+
+    sync = RosterSync(laptop, _desktop, _serving(desktop, monkeypatch))
+    assert await sync.sync_once() == 1
+    member = laptop.roster().body.device(phone.public_hex)
+    assert member.pq_key == phone.pq_public

@@ -19,6 +19,7 @@ import SuzentCore
     let phoneKey = (try? PhoneIdentityStore.key())?.publicHex
     private var identityRevision = 0
     private var identitySupported = false
+    private var pqKeySupported = false
     private var identitySyncedAt = Date.distantPast
     var canReconnect = false
     var reconnecting = false
@@ -614,7 +615,9 @@ import SuzentCore
                 // must not succeed without it. Confirming a finalized grant is a no-op.
                 try await candidate.confirmPairing()
             }
-            let identitySupported = try await candidate.capabilities().identity == 1
+            let capabilities = try await candidate.capabilities()
+            let identitySupported = capabilities.identity == 1
+            let pqKeySupported = capabilities.pqKey == 1
             let session = try await candidate.clientSession()
             reconnectStage = 3
             reconnectStatus = String(localized: "Syncing desktop")
@@ -655,6 +658,7 @@ import SuzentCore
             restoreModel(initialChat)
             connected = true
             self.identitySupported = identitySupported
+            self.pqKeySupported = pqKeySupported
             syncIdentity(candidate, desktopID: id, deviceID: session.device.deviceId)
             if throughRelay != nil { startDirectUpgrade(id, saved, candidate) }
         } catch { candidate.close(); throw error }
@@ -673,6 +677,10 @@ import SuzentCore
             case "joined":
                 if let roster = status.roster { try? PhoneIdentityStore.saveRoster(roster) }
                 identity = PhoneIdentityStore.roster().flatMap(IdentityRoster.init(json:))
+                if #available(iOS 26, *), pqKeySupported, !PhoneIdentityStore.pqKeyAnnounced(desktopID),
+                   let key = try? PhoneIdentityStore.key(), (try? await client.announcePqKey(key: key)) != nil {
+                    PhoneIdentityStore.markPqKeyAnnounced(desktopID)
+                }
             case "none" where PhoneIdentityStore.shouldAskToJoin(desktopID):
                 guard let key = try? PhoneIdentityStore.key(),
                       let asked = try? await client.joinIdentity(key: key, deviceID: deviceID) else { break }
@@ -1593,6 +1601,7 @@ import SuzentCore
         connectionUpgrade.cancel()
         identityStatus = nil
         identitySupported = false
+        pqKeySupported = false
         retiredClients.forEach { $0.close() }
         retiredClients = []
         voice.stop()

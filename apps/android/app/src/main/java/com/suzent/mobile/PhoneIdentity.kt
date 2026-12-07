@@ -11,8 +11,14 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import org.bouncycastle.crypto.digests.SHA256Digest
+import org.bouncycastle.crypto.generators.HKDFBytesGenerator
 import org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters
+import org.bouncycastle.crypto.params.HKDFParameters
 import org.bouncycastle.crypto.signers.Ed25519Signer
+import org.bouncycastle.pqc.crypto.mldsa.MLDSAParameters
+import org.bouncycastle.pqc.crypto.mldsa.MLDSAPrivateKeyParameters
+import org.bouncycastle.pqc.crypto.mldsa.MLDSASigner
 import org.json.JSONObject
 
 /**
@@ -21,6 +27,10 @@ import org.json.JSONObject
  * Keys are Ed25519, written as the computers write them: hex of `08 01 12 20` followed by the
  * 32 key bytes. A proof signs `suzent-phone-key-v1`, a big-endian length, and
  * `<purpose>:<subject>:<key hex>`.
+ *
+ * The phone's ML-DSA-65 key comes from the same seed, as the computers make theirs: HKDF-SHA256 with
+ * info `suzent-device-ml-dsa-65-v1` gives the ML-DSA seed. Its announcement signs
+ * `suzent-device-pq-key-v1`, a big-endian length, the device key and the ML-DSA key, with both keys.
  */
 class PhoneKey(private val seed: ByteArray) {
     init { require(seed.size == 32) }
@@ -40,9 +50,43 @@ class PhoneKey(private val seed: ByteArray) {
 
     fun seed(): ByteArray = seed.copyOf()
 
+    private val pqKey by lazy { MLDSAPrivateKeyParameters(MLDSAParameters.ml_dsa_65, pqSeed(seed)) }
+
+    /** The ML-DSA-65 public key, base64url without padding. */
+    val pqPublic: String by lazy { base64Url(pqKey.publicKeyParameters.encoded) }
+
+    /** This phone's ML-DSA key, signed by its device key and by itself, for `POST /mobile/client/identity/pq-key`. */
+    fun pqAnnouncement(): JSONObject {
+        val message = pqKeyMessage(publicHex, pqKey.publicKeyParameters.encoded)
+        val pqSig = MLDSASigner().run {
+            init(true, pqKey)
+            update(message, 0, message.size)
+            generateSignature()
+        }
+        return JSONObject().put("pq_key", pqPublic).put("sig", sign(message)).put("pq_sig", base64Url(pqSig))
+    }
+
     companion object {
         private val KEY_PREFIX = byteArrayOf(0x08, 0x01, 0x12, 0x20)
         private val DOMAIN = "suzent-phone-key-v1".toByteArray(Charsets.UTF_8)
+        private val PQ_KEY_INFO = "suzent-device-ml-dsa-65-v1".toByteArray(Charsets.UTF_8)
+        private val PQ_KEY_DOMAIN = "suzent-device-pq-key-v1".toByteArray(Charsets.UTF_8)
+
+        fun pqSeed(seed: ByteArray): ByteArray = ByteArray(32).also {
+            HKDFBytesGenerator(SHA256Digest()).run {
+                init(HKDFParameters(seed, null, PQ_KEY_INFO))
+                generateBytes(it, 0, it.size)
+            }
+        }
+
+        fun pqKeyMessage(keyHex: String, pqPublic: ByteArray): ByteArray {
+            val payload = unhex(keyHex) + pqPublic
+            return PQ_KEY_DOMAIN + ByteBuffer.allocate(4).putInt(payload.size).array() + payload
+        }
+
+        private fun base64Url(bytes: ByteArray): String = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+
+        fun unhex(value: String): ByteArray = ByteArray(value.length / 2) { value.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
 
         fun generate(): PhoneKey = PhoneKey(ByteArray(32).also { SecureRandom().nextBytes(it) })
 
@@ -123,6 +167,13 @@ class PhoneIdentityStore(context: Context) {
 
     fun setDesktopKey(desktopId: String, key: String?) {
         preferences.edit().apply { if (key == null) remove("desktopKey:$desktopId") else putString("desktopKey:$desktopId", key) }.apply()
+    }
+
+    /** Whether this computer has this phone's ML-DSA key; each computer is told once. */
+    fun pqKeyAnnounced(desktopId: String): Boolean = preferences.getBoolean("pq-announced:$desktopId", false)
+
+    fun markPqKeyAnnounced(desktopId: String) {
+        preferences.edit().putBoolean("pq-announced:$desktopId", true).apply()
     }
 
     /**

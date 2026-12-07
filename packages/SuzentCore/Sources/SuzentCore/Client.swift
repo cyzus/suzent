@@ -258,6 +258,17 @@ public final class SuzentClient: Sendable {
         ]))
     }
 
+    /// Tells this computer the phone's ML-DSA key, so the identity can sign the phone in with both keys.
+    @available(iOS 26, macOS 26, *)
+    public func announcePqKey(key: PhoneKey) async throws {
+        var request = try request("mobile/client/identity/pq-key")
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["pq": try key.pqAnnouncement()])
+        let (_, response) = try await session.data(for: request)
+        try validate(response)
+    }
+
     public func confirmPairing() async throws {
         _ = try await data("mobile/client/pairing/confirm", body: [:])
     }
