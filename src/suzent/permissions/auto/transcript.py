@@ -144,6 +144,14 @@ def _delegated_after_user(
     return _as_utc(delegated_at) > _as_utc(user_part.timestamp)
 
 
+def _user_after_delegated(
+    user_part: UserPromptPart | None, delegated_at: datetime | None
+) -> bool:
+    if user_part is None or delegated_at is None:
+        return False
+    return _as_utc(user_part.timestamp) > _as_utc(delegated_at)
+
+
 def _latest_runtime_context(messages: list[Any]) -> str:
     for message in reversed(messages):
         if not isinstance(message, ModelRequest):
@@ -186,6 +194,14 @@ def compact_transcript(
         requests = [
             ("CURRENT DELEGATED TASK", delegated_task),
             ("EARLIER USER REQUEST", user_request),
+        ]
+    elif delegated_task.strip() and _user_after_delegated(user_part, delegated_at):
+        # A day-old Regent brief to check gcloud stayed "current" through
+        # dozens of later turns, and every figure edit the user asked for was
+        # blocked as out of its scope.
+        requests = [
+            ("CURRENT USER REQUEST", user_request),
+            ("EARLIER DELEGATED TASK", delegated_task),
         ]
     headers = [
         f"{label}: {_clip(_inline(text.strip()), MAX_REQUEST_CHARS)}"
