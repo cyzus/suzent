@@ -12,6 +12,18 @@ address (URL) or a program on your computer that Suzent starts (stdio).
 
 ## Adding a server
 
+### From the registry
+
+On **Settings → Services**, the **Discover MCP Registry** card searches public
+MCP server listings (the official registry and GitHub). Click **Browse**, search
+for a server such as `postgres`, and pick it. Suzent shows how it will start and
+asks for the values it needs, such as an API key, marked **required**. Click
+**Add MCP Server**; tick **Enable server after adding** to turn it on straight
+away. The **Plugins** page in the left sidebar offers the same search under
+**Browse**.
+
+### By hand
+
 1. Open **Settings → Services** and, under **Custom MCP servers**, click **Add** on the **Add new server** card.
 2. Choose **URL** or **Stdio** and, if you like, type a **Name (optional)**.
    Without one, Suzent uses the URL's host or the command.

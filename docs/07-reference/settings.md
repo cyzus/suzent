@@ -6,13 +6,15 @@ description: Every page in Suzent's settings, what it's for, and where to read m
 
 # Settings pages
 
-Open **Settings** from the bottom of the left sidebar. Pages are grouped into
-**Agent**, **Connections**, and **Application**.
+Open **Settings** with the gear button at the bottom of the left sidebar.
+**Identity** comes first; the other pages are grouped into **Agent**,
+**Connections**, and **Application**.
 
 ## All settings pages
 
 | Page | What it's for | More |
 |---|---|---|
+| **Identity** | Create or restore the identity your computers and phones share, keep it on a YubiKey, and see which API keys your computers pass to each other. | [Devices & other agents](../03-features/nodes.md#set-up-your-identity) |
 | **Providers** | Add API keys, sign in to providers, and choose which models are available. | [Models & Providers](../04-models/README.md) |
 | **Model Roles** | Pick which model handles each kind of work, with backups. | [Model roles](../04-models/model-roles.md) |
 | **Voice & audio** | Choose how the agent's speech sounds and plays, and the model and voice for voice mode. | [Speech](../03-features/tools/media.md#speech), [Voice mode](../02-using/conversations.md#talk-instead-of-typing) |
@@ -23,7 +25,7 @@ Open **Settings** from the bottom of the left sidebar. Pages are grouped into
 | **Plugins** | Install or remove plugins for chat apps, the webcam, and extra tools, commands and skills. | [Plugins](../03-features/plugins.md) |
 | **Browser** | Choose how the agent connects to a browser. | [Browser](../03-features/tools/browser.md) |
 | **External Agents** | Set up coding agents such as Claude Code or Codex to use in chats, and connect editors to Suzent. | [Working with your agent](../02-using/conversations.md#bring-in-another-coding-agent) |
-| **Devices** | Pair your phone and connect other devices. | [Devices & other agents](../03-features/nodes.md) |
+| **Devices** | Add computers and phones to your identity, choose what each may do, and pair phones. | [Devices & other agents](../03-features/nodes.md) |
 | **Mesh** | Make this computer reachable on your network, and work with other agents. | [Devices & other agents](../03-features/nodes.md) |
 | **Notifications** | Choose when a finished task notifies you (**Always**, **Only in background**, or **Never**) and which sound plays. Pop-up notifications only appear in the desktop app. | [Below](#notifications) |
 | **Appearance** | Theme, color scheme, language, fonts, chat text size and width, and motion. | [Making it yours](../02-using/make-it-yours.md#look-and-language) |

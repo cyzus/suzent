@@ -47,7 +47,50 @@ access**, with its own permissions for each phone. See
 
 ## Your other computers
 
-Computers you add to your identity under **Settings → Devices → Your devices**
+### Set up your identity
+
+Your computers and phones recognise each other through one identity that belongs
+to you, not to an account on any server. Open **Settings → Identity**, the first
+row of the settings sidebar, type your name and a name for this computer, and
+click **Create my identity**.
+
+Suzent then shows a 24-word recovery phrase. Write it on paper, in order, and
+keep it somewhere safe: it is the only way back if you lose every device, and
+anyone who has it can add devices as you. It is shown only this once and Suzent
+does not keep it; **Copy all words** copies it for a password manager and clears
+the clipboard after 30 seconds. To check your copy, Suzent asks you to type a
+few of the words back.
+
+If you already have a recovery phrase, from another Suzent or from enoxian,
+click **I already have a recovery phrase** instead and type it. A YubiKey can
+also hold your identity; see [Plugins](./plugins.md).
+
+### Add a computer
+
+On the new computer, open **Settings → Identity → Join from another device**.
+Then, on a computer that already has your identity, open **Settings → Devices**
+and click **Add device**:
+
+- **On the same network**, click **Wait for a computer nearby to pick this
+  one** on the new computer. It appears on the other computer under
+  **Computers nearby waiting to join**, with a number. Choose the access it
+  should get, check that both computers show the same number, and pick it.
+  Then click **Agree** on the new computer.
+- **Elsewhere**, the computer you add from shows 4 words. Type them on the new
+  computer as the **Pairing code**, and, when you use a [relay](./relay.md),
+  the relay address it shows. Check that both show the same number, then
+  click **Numbers match, add it**.
+
+Both steps ask for Touch ID or Windows Hello where the computer has it. Phones
+join by scanning a QR code; see [Mobile app](./mobile.md).
+
+To take a computer out, click **Remove** next to it in the list. It loses access
+for good, along with any device it added. On the computer itself, **Leave this
+identity** in **Settings → Identity** takes it out locally.
+
+### What each computer may do
+
+Computers in your identity, listed under **Settings → Devices → Your devices**,
 trust each other from then on. There is nothing else to pair or approve: each
 computer gets access to the others on its own, and what it may do follows the
 level you gave it in that list:
@@ -55,7 +98,7 @@ level you gave it in that list:
 - **Full control**: everything, including switching to the other computer
   from the account menu (see below), talking to its agent and using its
   hardware, such as its speaker or screen.
-- **Chat**: talk to the other computer's agent.
+- **Chat only**: talk to the other computer's agent.
 - **Read only**: see what the other computer offers.
 
 Each computer in the list shows how it is reached right now: **Same network**,
@@ -76,8 +119,9 @@ Sending files works when both computers are on the same network.
 
 ### Switch to another computer
 
-Click your name at the bottom of the sidebar to open the account menu. It lists
-your computers, then **Settings**. Pick another computer and the whole app
+Click your name at the bottom of the sidebar to open the account menu, which
+lists your computers (the gear button beside your name opens **Settings**).
+Pick another computer and the whole app
 switches to it: its projects, chats, memory and settings, as if you were sitting
 at it. The row under your name shows which computer you are using. Pick **This
 computer** to come back.
