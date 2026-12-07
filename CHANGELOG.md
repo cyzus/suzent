@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - API keys and access between your own computers are now encrypted with post-quantum ML-KEM alongside X25519, so traffic recorded today stays safe from future quantum computers.
 - Your identity now shows in the phone app: Settings opens with your avatar and name, and one identity page holds the desktop's living star chart in light and dark, your computers to switch between, your phones, and desktops that only share some conversations; the desktop tells the phone its device key so the phone can tell your computers apart.
 - Background model calls (titles, suggestions, context compaction, permission checks, memory extraction, and decision routers) no longer send hardcoded low temperatures, letting models like Gemini 3 use their default sampling behavior.
+- Phones make a post-quantum signing key and share it with your computers, so they can join a post-quantum identity as full members.
 - Phone connections through your relay and adding a computer to your identity now use post-quantum encryption (ML-KEM-768) alongside the classical keys; on iPhone this needs iOS 26 or later.
 - Regent reuses its prompt cache: changes to projects and chats now reach it as short updates instead of rewriting its instructions, so each wake-up costs less.
 - Smart approval no longer blocks work Regent hands to a chat just because you asked that chat for something else earlier.

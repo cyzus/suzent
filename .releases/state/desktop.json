@@ -327,6 +327,7 @@
     ".releases/changes/persist-completed-stream-response.json",
     ".releases/changes/persist-reminder-nonce.json",
     ".releases/changes/persistent-chat-canvas.json",
+    ".releases/changes/phone-ml-dsa-keys.json",
     ".releases/changes/phone-repair-roster.json",
     ".releases/changes/phones-join-identity.json",
     ".releases/changes/pin-litellm.json",
