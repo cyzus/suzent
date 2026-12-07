@@ -69,6 +69,30 @@ class RosterDevice(BaseModel):
     added_at: float
     # Set for phones; computers leave it out.
     platform: Literal["ios", "android"] | None = None
+    # Set for an outside program with its own key in the identity, such as
+    # enoxian (spec §4.4). It is listed only to prove and to be revoked: no
+    # access, sync or keys follow from its entry.
+    app: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9-]{0,31}$")
+
+    @model_serializer(mode="wrap")
+    def _serialize(self, handler) -> dict:
+        # Older devices reject an unknown field, even a null one.
+        return drop_absent(handler(self), "app")
+
+    @model_validator(mode="after")
+    def _app_has_no_access(self) -> RosterDevice:
+        if self.app is not None and (
+            self.preset != "read" or self.can_link or self.platform is not None
+        ):
+            raise ValueError(
+                "An app device is read-only, cannot link, and has no platform"
+            )
+        return self
+
+    @property
+    def is_computer(self) -> bool:
+        """One of the user's computers running Suzent: not a phone, not an app."""
+        return self.platform is None and self.app is None
 
     @property
     def pq_key(self) -> str | None:

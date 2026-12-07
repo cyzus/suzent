@@ -22,7 +22,7 @@ from suzent.identity.link import get_link_manager
 from suzent.identity.nearby import browse_joiners
 from suzent.identity.pairing import PairingError
 from suzent.identity.roster import RosterBody, RosterError, SignedRoster
-from suzent.identity.store import get_identity_store
+from suzent.identity.store import ROSTER_FEATURES, get_identity_store
 from suzent.identity.sync import (
     ENVELOPE_VERSION,
     MAX_ROSTER,
@@ -74,6 +74,7 @@ def _identity_json(body: RosterBody, this_device: str) -> dict:
                 "first": d.device_key == first,
                 "this_device": d.device_key == this_device,
                 "platform": d.platform,
+                "app": d.app,
             }
             for d in body.devices
         ],
@@ -110,6 +111,7 @@ async def identity_device(request: Request) -> JSONResponse:
             "device_key": device.public_hex,
             "sig": device.sign(hello_message(nonce)),
             "roster_swap": ENVELOPE_VERSION,
+            "roster_features": list(ROSTER_FEATURES),
         }
     )
 
@@ -268,6 +270,7 @@ async def identity_local_attest(request: Request) -> JSONResponse:
             str(data.get("device_pubkey_hex", "")),
             str(data.get("label", "")),
             str(data.get("proof", "")),
+            str(data.get("app") or "enoxian"),
         )
     except (LocalAttestError, ValueError) as exc:
         return JSONResponse({"status": "error", "error": str(exc)}, status_code=400)

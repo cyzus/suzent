@@ -3208,6 +3208,8 @@ export interface IdentityDevice {
   this_device: boolean;
   /** Set for phones. */
   platform: 'ios' | 'android' | null;
+  /** Set for an outside program listed only to prove it is the user's, such as enoxian. */
+  app?: string | null;
 }
 
 export interface IdentityProfile {
@@ -3280,12 +3282,13 @@ export interface LocalAttestAsker {
   device_key: string;
   fingerprint: string;
   label: string;
+  app: string;
   at: number;
 }
 
+/** Allowed programs are listed with the devices, so only these remain. */
 export interface LocalAttestRequests {
   pending: LocalAttestAsker[];
-  approved: LocalAttestAsker[];
   denied: LocalAttestAsker[];
 }
 

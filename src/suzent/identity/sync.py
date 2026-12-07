@@ -284,8 +284,11 @@ class RosterSync:
         signed = self._store.roster()
         if signed is None or key == self._store.device.public_hex:
             return None
-        if signed.body.device(key) is None:
+        member = signed.body.device(key)
+        if member is None or not member.is_computer:
             return None
+        if isinstance(features := data.get("roster_features"), list):
+            self._store.learn_features(key, features)
         swap = data.get("roster_swap")
         return key, swap if isinstance(swap, int) else 1
 

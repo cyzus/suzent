@@ -498,3 +498,13 @@ async def test_a_phone_key_learned_by_sync_signs_the_phone_in(
     assert await sync.sync_once() == 1
     member = laptop.roster().body.device(phone.public_hex)
     assert member.pq_key == phone.pq_public
+
+
+async def test_sync_learns_which_roster_features_a_device_reads(
+    pair, monkeypatch
+) -> None:
+    laptop, desktop = pair
+    assert laptop.missing_feature(laptop.roster().body, "app") == ["Desktop"]
+    sync = RosterSync(laptop, _desktop, _serving(desktop, monkeypatch))
+    await sync.sync_once()
+    assert laptop.missing_feature(laptop.roster().body, "app") == []

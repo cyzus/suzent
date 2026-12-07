@@ -93,7 +93,7 @@ def _computer(store: IdentityStore, device_key: str) -> RosterDevice | None:
     if signed is None or device_key == store.device.public_hex:
         return None
     member = signed.body.device(device_key)
-    return member if member is not None and member.platform is None else None
+    return member if member is not None and member.is_computer else None
 
 
 def _request_message(ephemeral: bytes, target: str, issued_at: int) -> bytes:
@@ -341,7 +341,7 @@ def follow_roster(
         {
             d.device_key: d
             for d in signed.body.devices
-            if d.platform is None and d.device_key != me
+            if d.is_computer and d.device_key != me
         }
         if signed
         else {}

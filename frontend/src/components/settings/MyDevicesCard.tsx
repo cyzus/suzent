@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ComputerDesktopIcon, DevicePhoneMobileIcon } from '@heroicons/react/24/outline';
+import { ComputerDesktopIcon, DevicePhoneMobileIcon, LinkIcon } from '@heroicons/react/24/outline';
 
 import { useI18n } from '../../i18n';
 import {
@@ -82,7 +82,7 @@ function DeviceRow({
 }): React.ReactElement {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
-  const computer = !device.platform && !device.this_device;
+  const computer = !device.platform && !device.app && !device.this_device;
   const route = routeOf(peer);
   const canOpen =
     (computer && peer && route !== 'offline' && myPreset !== 'read') ||
@@ -91,7 +91,9 @@ function DeviceRow({
     <SettingsListItem>
       <div className="flex w-full flex-col">
         <div className="flex flex-wrap items-center gap-3 px-3 py-2.5">
-          {device.platform ? (
+          {device.app ? (
+            <LinkIcon className="h-5 w-5 shrink-0 stroke-2" />
+          ) : device.platform ? (
             <DevicePhoneMobileIcon className="h-5 w-5 shrink-0 stroke-2" />
           ) : (
             <ComputerDesktopIcon className="h-5 w-5 shrink-0 stroke-2" />
@@ -101,6 +103,9 @@ function DeviceRow({
               <span className="truncate text-sm font-bold">{device.name}</span>
               {device.this_device && <Badge tone="blue">{t('identity.thisDevice')}</Badge>}
               {computer && <Badge tone={ROUTE_TONE[route]}>{t(`identity.route_${route}`)}</Badge>}
+              {device.app && (
+                <Badge tone="neutral">{t('identity.appDevice', { app: device.app })}</Badge>
+              )}
             </div>
             <div className="text-[11px] text-neutral-500">
               <span className="font-mono">{device.fingerprint}</span> · {origin}
@@ -115,6 +120,10 @@ function DeviceRow({
             <span className="text-xs font-bold uppercase">
               {t(`identity.preset_${device.preset}`)}
             </span>
+          ) : device.app ? (
+            <SettingsListAction tone="red" disabled={busy || !isDesktop()} onClick={onRevoke}>
+              {t('identity.revoke')}
+            </SettingsListAction>
           ) : (
             <>
               <BrutalSelect

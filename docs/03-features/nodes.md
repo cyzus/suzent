@@ -90,6 +90,17 @@ Changing a computer's level, or removing it from the list, takes effect on
 every computer at the next sync, which happens right away on the same network
 and within a few minutes through the relay.
 
+### enoxian on the same computer
+
+If enoxian also runs on this computer, it asks to join your identity, and a
+request appears under **Your devices**. Check that its code matches the one
+`enox identity show` prints, then click **Allow**. enoxian is then listed with
+your devices, and circles show it as you. It gets no access to Suzent or your
+other computers. Click **Remove** on its row to take it out again.
+
+If Suzent says another device needs updating first, update Suzent there, open
+it once so the two computers sync, and try again.
+
 Links made before your computers shared an identity, and host tokens, appear
 under **Other connections**. They keep working until you remove them. To
 operate a computer fully from elsewhere, create a host token in **Settings →

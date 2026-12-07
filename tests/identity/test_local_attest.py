@@ -13,7 +13,8 @@ from suzent.identity.local_attest import (
     LocalAttestError,
     request_message,
 )
-from suzent.identity.store import IdentityStore
+from suzent.identity.roster import RosterError, SignedRoster, verify_roster
+from suzent.identity.store import ROSTER_FEATURES, IdentityStore, UpdateNeeded
 
 
 def _store(tmp_path, name="state.json") -> IdentityStore:
@@ -42,6 +43,7 @@ def test_nothing_is_signed_until_the_user_allows_it(tmp_path) -> None:
 
     answer = enox.ask(attest)
     assert answer == {"status": "pending", "signer_pubkey_hex": store.device.public_hex}
+    assert store.roster().body.device(enox.public_hex) is None
     [pending] = attest.requests()["pending"]
     assert pending["fingerprint"] == keys.fingerprint(enox.public_hex)
     assert pending["label"] == "macbook-pro"
@@ -55,12 +57,13 @@ def test_nothing_is_signed_until_the_user_allows_it(tmp_path) -> None:
     links = [ChainLink.model_validate(link) for link in answer["attestation_chain"]]
     assert verify_chain(user.public_hex, enox.public_hex, links)
     assert links[-1].signer_pubkey_hex == store.device.public_hex
-    # Remembered across restarts.
-    again = LocalAttest(store, tmp_path / "local.json")
-    assert enox.ask(again)["status"] == "attested"
+    member = store.roster().body.device(enox.public_hex)
+    assert (member.app, member.preset, member.can_link) == ("enoxian", "read", False)
+    assert member.name == "macbook-pro · enoxian"
+    assert attest.requests() == {"pending": [], "denied": []}
 
 
-def test_refusing_withdraws_the_link(tmp_path) -> None:
+def test_the_answer_carries_a_public_roster(tmp_path) -> None:
     store = _store(tmp_path)
     store.create("Suzy")
     attest = LocalAttest(store, tmp_path / "local.json")
@@ -68,10 +71,64 @@ def test_refusing_withdraws_the_link(tmp_path) -> None:
     enox.ask(attest)
     attest.decide(enox.public_hex, allow=True)
 
+    roster = SignedRoster.model_validate(enox.ask(attest)["roster"])
+
+    verify_roster(roster, None)
+    assert roster.body.sync_key is None
+    assert store.roster().body.sync_key is not None
+    assert roster.body.version == store.roster().body.version
+    assert roster.body.device(enox.public_hex).app == "enoxian"
+
+
+def test_removing_it_revokes_it(tmp_path) -> None:
+    store = _store(tmp_path)
+    store.create("Suzy")
+    attest = LocalAttest(store, tmp_path / "local.json")
+    enox = Enoxian()
+    enox.ask(attest)
+    attest.decide(enox.public_hex, allow=True)
+
+    store.revoke(enox.public_hex)
+
+    assert enox.ask(attest)["status"] == "revoked"
+    assert attest.requests()["pending"] == []
+
+
+def test_refusing_is_remembered_until_allowed(tmp_path) -> None:
+    store = _store(tmp_path)
+    store.create("Suzy")
+    attest = LocalAttest(store, tmp_path / "local.json")
+    enox = Enoxian()
+    enox.ask(attest)
+
     attest.decide(enox.public_hex, allow=False)
 
     assert enox.ask(attest)["status"] == "denied"
-    assert attest.requests()["approved"] == []
+    again = LocalAttest(store, tmp_path / "local.json")
+    assert enox.ask(again)["status"] == "denied"
+    [denied] = again.requests()["denied"]
+    assert denied["device_key"] == enox.public_hex
+    again.decide(enox.public_hex, allow=True)
+    assert enox.ask(again)["status"] == "attested"
+
+
+def test_it_waits_for_other_devices_to_read_app_devices(tmp_path) -> None:
+    store = _store(tmp_path)
+    store.create("Suzy")
+    laptop = _store(tmp_path, "laptop.json")
+    laptop.accept(store.link(laptop.device.public_hex, "Laptop"))
+    attest = LocalAttest(store, tmp_path / "local.json")
+    enox = Enoxian()
+    enox.ask(attest)
+
+    with pytest.raises(UpdateNeeded) as raised:
+        attest.decide(enox.public_hex, allow=True)
+    assert raised.value.names == ["Laptop"]
+    assert enox.ask(attest)["status"] == "pending"
+
+    store.learn_features(laptop.device.public_hex, list(ROSTER_FEATURES))
+    attest.decide(enox.public_hex, allow=True)
+    assert enox.ask(attest)["status"] == "attested"
 
 
 def test_a_request_must_be_signed_by_the_key_it_names(tmp_path) -> None:
@@ -100,8 +157,9 @@ def test_without_an_identity_or_the_right_to_link_nothing_is_signed(tmp_path) ->
     )
     attest = LocalAttest(restricted, tmp_path / "restricted-local.json")
     enox.ask(attest)
-    attest.decide(enox.public_hex, allow=True)
-    assert enox.ask(attest)["status"] == "not_allowed"
+    with pytest.raises(RosterError):
+        attest.decide(enox.public_hex, allow=True)
+    assert enox.ask(attest)["status"] == "pending"
 
 
 def test_leaving_the_identity_stops_the_vouching(tmp_path) -> None:

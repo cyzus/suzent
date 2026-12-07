@@ -398,6 +398,28 @@ signatures cover `"suzent-roster-v2"` and the canonical body.
   its announcement (the pairing offer's `pq` field), and a classical-only
   member that may not link otherwise.
 
+## App devices
+
+An outside program with its own key, such as enoxian's daemon, can be listed
+in the roster to prove it is the user's (spec §4.4). Its entry sets `app`
+(a short lower-case identifier) and must have preset `read`,
+`can_link: false` and no `platform`; `RosterDevice` refuses anything else, and
+leaves `app` out of the signed bytes when it is unset, so other rosters sign
+as before. `RosterDevice.is_computer` is false for it, so peer access, the
+roster swap and key sharing all skip it: it gets nothing from Suzent.
+
+Devices that predate the field reject a roster carrying it. So every device
+announces what it reads in `roster_features` on `GET /identity/device`
+(currently `["app"]`), the roster swap saves it per device
+(`identity.features.json`, `IdentityStore.learn_features`), and `link_app`
+raises `UpdateNeeded` naming any computer or phone that has not announced
+`app`. How an app device asks to join is in
+[enoxian joining the identity](enoxian-link.md).
+
+`IdentityStore.public_roster()` gives the roster without `sync_key`, signed by
+this device (spec §4.3), for programs that show it to others; for a version 2
+identity it is the version 1 copy.
+
 ## Keeping the roster in sync
 
 `suzent.identity.sync.RosterSync` keeps every device's roster current. It
