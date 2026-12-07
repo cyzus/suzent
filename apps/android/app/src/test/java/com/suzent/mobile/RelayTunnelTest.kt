@@ -22,6 +22,9 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okio.ByteString
 import okio.ByteString.Companion.toByteString
+import org.bouncycastle.pqc.crypto.mlkem.MLKEMGenerator
+import org.bouncycastle.pqc.crypto.mlkem.MLKEMParameters
+import org.bouncycastle.pqc.crypto.mlkem.MLKEMPublicKeyParameters
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -41,7 +44,11 @@ class RelayTunnelTest {
         KeyAgreement.getInstance("ECDH").apply { init(secret); doPhase(RelayCrypto.decode(peer), true) }.generateSecret()
 
     /** Answers the handshake, then serves hreq/wopen frames like the desktop's tunnel. */
-    private inner class Desktop(private val forge: Boolean = false, private val stall: Boolean = false) : WebSocketListener() {
+    private inner class Desktop(
+        private val forge: Boolean = false,
+        private val stall: Boolean = false,
+        private val classicalOnly: Boolean = false,
+    ) : WebSocketListener() {
         private var session: RelaySession? = null
         val requests = mutableListOf<JSONObject>()
         val cancelled = CountDownLatch(1)
@@ -50,15 +57,23 @@ class RelayTunnelTest {
         override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
             val current = session
             if (current == null) {
-                val phone = bytes.toByteArray()
+                val first = bytes.toByteArray().let { if (classicalOnly) it.copyOfRange(0, 65) else it }
+                val phone = first.copyOfRange(0, 65)
                 val ephemeral = RelayCrypto.newEphemeral()
                 val mine = RelayCrypto.encode(ephemeral.public)
+                val encapsulated = if (first.size > 65) {
+                    MLKEMGenerator(java.security.SecureRandom()).generateEncapsulated(
+                        MLKEMPublicKeyParameters(MLKEMParameters.ml_kem_768, first.copyOfRange(65, first.size)))
+                } else null
+                val ciphertext = encapsulated?.encapsulation ?: ByteArray(0)
+                val name = if (encapsulated == null) "suzent-e2e/1" else "suzent-e2e/2"
                 val sha = MessageDigest.getInstance("SHA-256")
-                val transcript = sha.digest("suzent-e2e/1".toByteArray() + MessageDigest.getInstance("SHA-256").digest(channel.toByteArray()) + staticPublic + phone + mine)
-                val keys = RelayCrypto.hkdf(transcript, ecdh(phone, staticPrivate) + ecdh(phone, ephemeral.private), "suzent-e2e/1 keys".toByteArray(), 96)
+                val transcript = sha.digest(name.toByteArray() + MessageDigest.getInstance("SHA-256").digest(channel.toByteArray()) + staticPublic + first + mine + ciphertext)
+                val ikm = ecdh(phone, staticPrivate) + ecdh(phone, ephemeral.private) + (encapsulated?.secret ?: ByteArray(0))
+                val keys = RelayCrypto.hkdf(transcript, ikm, "$name keys".toByteArray(), 96)
                 val tag = RelayCrypto.aead(Cipher.ENCRYPT_MODE, keys.copyOfRange(0, 32), 0, ByteArray(0), transcript)
                 session = RelaySession(keys.copyOfRange(64, 96), keys.copyOfRange(32, 64))
-                webSocket.send((mine + tag).toByteString())
+                webSocket.send((mine + ciphertext + tag).toByteString())
                 return
             }
             val plaintext = current.decrypt(bytes.toByteArray())
@@ -103,11 +118,11 @@ class RelayTunnelTest {
         }
     }
 
-    private fun route(server: MockWebServer) = RelayRoute(server.url("/").toString().removeSuffix("/"), channel,
-        Base64.getUrlEncoder().withoutPadding().encodeToString(staticPublic))
+    private fun route(server: MockWebServer, e2e: Int = 1) = RelayRoute(server.url("/").toString().removeSuffix("/"), channel,
+        Base64.getUrlEncoder().withoutPadding().encodeToString(staticPublic), e2e)
 
-    private fun tunnelClient(server: MockWebServer): Pair<RelayTunnel, OkHttpClient> {
-        val tunnel = RelayTunnel(route(server), OkHttpClient())
+    private fun tunnelClient(server: MockWebServer, e2e: Int = 1): Pair<RelayTunnel, OkHttpClient> {
+        val tunnel = RelayTunnel(route(server, e2e), OkHttpClient())
         return tunnel to OkHttpClient.Builder().addInterceptor(RelayInterceptor(tunnel)).build()
     }
 
@@ -190,6 +205,31 @@ class RelayTunnelTest {
         } finally { tunnel.close(); server.shutdown() }
     }
 
+    @Test(timeout = 10000) fun hybridRouteTravelsEncrypted() {
+        val server = MockWebServer()
+        server.enqueue(MockResponse().withWebSocketUpgrade(Desktop()))
+        server.start()
+        val (tunnel, http) = tunnelClient(server, e2e = 2)
+        try {
+            http.newCall(Request.Builder().url(RelayRoute.placeholder.resolve("mobile/capabilities")!!).build()).execute().use { response ->
+                assertEquals(200, response.code)
+                assertEquals("/mobile/capabilities", JSONObject(response.body!!.string()).getString("path"))
+            }
+        } finally { tunnel.close(); server.shutdown() }
+    }
+
+    @Test(timeout = 10000) fun hybridRouteRefusesAClassicalReply() {
+        val server = MockWebServer()
+        server.enqueue(MockResponse().withWebSocketUpgrade(Desktop(classicalOnly = true)))
+        server.start()
+        val (tunnel, http) = tunnelClient(server, e2e = 2)
+        try {
+            assertThrows(java.io.IOException::class.java) {
+                http.newCall(Request.Builder().url(RelayRoute.placeholder.resolve("mobile/capabilities")!!).build()).execute()
+            }
+        } finally { tunnel.close(); server.shutdown() }
+    }
+
     @Test fun relayClientsOnlyUseThePlaceholder() {
         val route = RelayRoute("https://relay.example", "c".repeat(43), Base64.getUrlEncoder().withoutPadding().encodeToString(staticPublic))
         assertThrows(IllegalArgumentException::class.java) {
@@ -202,6 +242,8 @@ class RelayTunnelTest {
             .put("key", Base64.getUrlEncoder().withoutPadding().encodeToString(staticPublic))
         assertNotNull(RelayRoute.parse(good))
         assertEquals("https://relay.example/c/${"c".repeat(43)}/__suzent_e2e__", RelayRoute.parse(good)!!.socketUrl.toString())
+        assertEquals(1, RelayRoute.parse(good)!!.e2e)
+        assertEquals(2, RelayRoute.parse(JSONObject(good.toString()).put("e2e", 2))!!.e2e)
         assertNull(RelayRoute.parse(JSONObject(good.toString()).put("version", 2)))
         assertNull(RelayRoute.parse(JSONObject(good.toString()).put("url", "http://relay.example")))
         assertNotNull(RelayRoute.parse(JSONObject(good.toString()).put("url", "http://relay.example"), allowHttp = true))

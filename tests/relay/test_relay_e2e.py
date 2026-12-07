@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric.mlkem import MLKEM768PrivateKey
 from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import JSONResponse
@@ -25,6 +26,11 @@ from .test_relay_service import MemorySecrets, wait_for
 VECTORS = json.loads(
     (
         Path(__file__).parents[2] / "packages/mobile-contract/relay-e2e-vectors.json"
+    ).read_text()
+)
+VECTORS_V2 = json.loads(
+    (
+        Path(__file__).parents[2] / "packages/mobile-contract/relay-e2e-v2-vectors.json"
     ).read_text()
 )
 
@@ -59,6 +65,71 @@ def test_vectors() -> None:
         plaintext = bytes.fromhex(message["plaintext"])
         assert sender.encrypt(plaintext).hex() == message["ciphertext"]
         assert receiver.decrypt(bytes.fromhex(message["ciphertext"])) == plaintext
+
+
+def test_v2_vectors() -> None:
+    v = VECTORS_V2
+    static = scalar(v["desktop_static_private"])
+    kem_key = MLKEM768PrivateKey.from_seed_bytes(bytes.fromhex(v["phone_kem_seed"]))
+    initiator, first = e2e.initiate(
+        scalar(v["phone_ephemeral_private"]), kem_key=kem_key
+    )
+    assert first.hex() == v["handshake_message_1"]
+    encapsulated = (
+        bytes.fromhex(v["kem_shared_secret"]),
+        bytes.fromhex(v["kem_ciphertext"]),
+    )
+    reply, desktop = e2e.respond(
+        static,
+        v["channel_token"],
+        first,
+        scalar(v["desktop_ephemeral_private"]),
+        encapsulated=encapsulated,
+    )
+    assert reply.hex() == v["handshake_message_2"]
+    phone = e2e.finish(
+        initiator, bytes.fromhex(v["desktop_static_public"]), v["channel_token"], reply
+    )
+    for message in v["messages"]:
+        sender, receiver = (
+            (phone, desktop)
+            if message["direction"] == "phone_to_desktop"
+            else (desktop, phone)
+        )
+        plaintext = bytes.fromhex(message["plaintext"])
+        assert sender.encrypt(plaintext).hex() == message["ciphertext"]
+        assert receiver.decrypt(bytes.fromhex(message["ciphertext"])) == plaintext
+
+
+def test_hybrid_handshake_round_trip() -> None:
+    static = ec.generate_private_key(ec.SECP256R1())
+    token = "channel-token-aaaaaaaaaaaaaaaa"
+    initiator, first = e2e.initiate(hybrid=True)
+    assert len(first) == 65 + e2e.KEM_PUBLIC_SIZE
+    reply, desktop = e2e.respond(static, token, first)
+    assert len(reply) == 65 + e2e.KEM_CIPHERTEXT_SIZE + 16
+    phone = e2e.finish(initiator, e2e.public_bytes(static.public_key()), token, reply)
+    assert desktop.decrypt(phone.encrypt(b"hello")) == b"hello"
+
+
+def test_hybrid_initiator_refuses_a_classical_reply() -> None:
+    static = ec.generate_private_key(ec.SECP256R1())
+    token = "channel-token-aaaaaaaaaaaaaaaa"
+    initiator, first = e2e.initiate(hybrid=True)
+    # A relay that strips the KEM key gets a classical reply back.
+    reply, _ = e2e.respond(static, token, first[:65])
+    with pytest.raises(E2EError):
+        e2e.finish(initiator, e2e.public_bytes(static.public_key()), token, reply)
+
+
+def test_tampered_kem_ciphertext_fails() -> None:
+    static = ec.generate_private_key(ec.SECP256R1())
+    token = "channel-token-aaaaaaaaaaaaaaaa"
+    initiator, first = e2e.initiate(hybrid=True)
+    reply, _ = e2e.respond(static, token, first)
+    tampered = reply[:70] + bytes([reply[70] ^ 1]) + reply[71:]
+    with pytest.raises(E2EError):
+        e2e.finish(initiator, e2e.public_bytes(static.public_key()), token, tampered)
 
 
 def handshake(token: str = "channel-token-aaaaaaaaaaaaaaaa") -> tuple[Any, ...]:
@@ -153,9 +224,12 @@ desktop_app = Starlette(
 class Phone:
     """A phone talking to the desktop through the phone channel's agent socket."""
 
-    def __init__(self, channel: Channel, descriptor: dict[str, Any]) -> None:
+    def __init__(
+        self, channel: Channel, descriptor: dict[str, Any], hybrid: bool
+    ) -> None:
         self.channel = channel
         self.descriptor = descriptor
+        self.hybrid = hybrid
         self.session: e2e.Session | None = None
         self.socket_id = "phone-1"
 
@@ -172,7 +246,7 @@ class Phone:
     async def connect(self) -> None:
         await self.channel.send({"t": "wopen", "id": self.socket_id, "path": E2E_PATH})
         assert await self.channel.next() == {"t": "wopened", "id": self.socket_id}
-        key, first = e2e.initiate()
+        key, first = e2e.initiate(hybrid=self.hybrid)
         await self.channel.send_binary(WBIN, self.socket_id, first)
         reply = await self.next_payload()
         static = base64.urlsafe_b64decode(self.descriptor["key"] + "==")
@@ -198,8 +272,9 @@ class Phone:
                 body += data
 
 
+@pytest.mark.parametrize("hybrid", [False, True], ids=["classical", "hybrid"])
 async def test_phone_over_relay_reaches_only_the_mobile_gateway(
-    tmp_path: Path,
+    tmp_path: Path, hybrid: bool
 ) -> None:
     secrets = MemorySecrets()
     async with FakeRelay() as relay:
@@ -210,6 +285,7 @@ async def test_phone_over_relay_reaches_only_the_mobile_gateway(
         assert descriptor is not None
         assert descriptor["channel"] == secrets.values[PHONE_CHANNEL_SECRET]
         assert descriptor["url"] == relay.url
+        assert descriptor["e2e"] == 2
         assert len(base64.urlsafe_b64decode(descriptor["key"] + "==")) == 65
         channel = Channel(relay, token_hash(descriptor["channel"]))
 
@@ -228,7 +304,7 @@ async def test_phone_over_relay_reaches_only_the_mobile_gateway(
         await channel.send({"t": "wopen", "id": "w", "path": "/ws/node"})
         assert (await channel.next())["t"] == "werr"
 
-        phone = Phone(channel, descriptor)
+        phone = Phone(channel, descriptor, hybrid)
         await phone.connect()
         head, body = await phone.request("/mobile/capabilities")
         assert head["status"] == 200

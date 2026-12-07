@@ -7,12 +7,15 @@ public struct RelayRoute: Codable, Sendable, Equatable {
     public let url: String
     public let channel: String
     public let key: String
+    /// The newest `suzent-e2e/N` the desktop speaks; absent before version 2.
+    public var e2e: Int?
 
-    public init(url: String, channel: String, key: String) {
+    public init(url: String, channel: String, key: String, e2e: Int? = nil) {
         version = 1
         self.url = url
         self.channel = channel
         self.key = key
+        self.e2e = e2e
     }
 
     public var staticKey: Data? { Data(base64URL: key) }
@@ -34,7 +37,7 @@ public struct RelayRoute: Codable, Sendable, Equatable {
               parts.user == nil, parts.password == nil, parts.query == nil, parts.fragment == nil,
               channel.range(of: "^[A-Za-z0-9_-]{16,128}$", options: .regularExpression) != nil,
               let staticKey, (try? RelayCrypto.publicKey(staticKey)) != nil else { return nil }
-        return RelayRoute(url: url.hasSuffix("/") ? String(url.dropLast()) : url, channel: channel, key: key)
+        return RelayRoute(url: url.hasSuffix("/") ? String(url.dropLast()) : url, channel: channel, key: key, e2e: e2e)
     }
 }
 
@@ -239,7 +242,7 @@ private final class RelayRegistry: @unchecked Sendable {
 final class RelayLink: @unchecked Sendable {
     private let route: RelayRoute
     private let transport: RelayTransport
-    private let ephemeral = P256.KeyAgreement.PrivateKey()
+    private let handshake: RelayHandshake
     private let lock = NSLock()
     private var started = false
     private var session: RelaySession?
@@ -252,6 +255,7 @@ final class RelayLink: @unchecked Sendable {
     init(route: RelayRoute, transport: RelayTransport) {
         self.route = route
         self.transport = transport
+        handshake = .start(hybrid: (route.e2e ?? 1) >= 2)
     }
 
     var failed: Bool { lock.withLock { failure != nil } }
@@ -261,7 +265,7 @@ final class RelayLink: @unchecked Sendable {
             defer { started = true }
             return !started
         }) else { return }
-        transport.send(ephemeral.publicKey.x963Representation) { [weak self] error in
+        transport.send(handshake.firstMessage) { [weak self] error in
             if let error { self?.shutdown(error) }
         }
         Task { await self.receiveLoop() }
@@ -293,7 +297,7 @@ final class RelayLink: @unchecked Sendable {
     private func handle(_ data: Data) throws {
         guard let current = lock.withLock({ session }) else {
             guard let key = route.staticKey else { throw RelayCryptoError.invalidKey }
-            let opened = try RelayCrypto.finish(ephemeral: ephemeral, staticKey: key, channel: route.channel, reply: data)
+            let opened = try RelayCrypto.finish(handshake: handshake, staticKey: key, channel: route.channel, reply: data)
             let waiting: [CheckedContinuation<Void, Error>] = lock.withLock {
                 session = opened
                 defer { waiters = [] }

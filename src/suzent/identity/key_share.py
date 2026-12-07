@@ -81,7 +81,8 @@ BOX_KEM_INFO = (b"suzent-key-box-v2/kem-1", b"suzent-key-box-v2/kem-2")
 BOX_DEVICE_DOMAIN_V2 = b"suzent-key-box-device-v2"
 BOX_OFFER_DOMAIN_V2 = b"suzent-key-box-offer-v2"
 BOX_KDF_INFO_V2 = b"suzent-key-box-v2/offer"
-MAX_BOX = 64 * 1024
+# The relay box limit; older relays stop at 64 KiB.
+MAX_BOX = 256 * 1024
 
 
 class KeyShareError(ValueError):

@@ -2,7 +2,10 @@ import json
 from pathlib import Path
 
 import pytest
+from cryptography.hazmat.primitives.asymmetric.mlkem import MLKEM768PrivateKey
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
+
+from suzent.identity import hybrid
 
 from suzent.identity.pairing import (
     Code,
@@ -102,6 +105,69 @@ def test_swapped_device_key_is_caught_though_numbers_match() -> None:
         adding.check_device_proof(swapped)
     with pytest.raises(PairingError):
         adding.check_device_proof(offer.model_copy(update={"device_proof": None}))
+
+
+def _hybrid_offer(code: Code, target: Session, joined) -> Offer:
+    kem = hybrid.encode(target.kem_public)
+    return Offer(
+        version=VERSION,
+        session_id=code.session_id,
+        ephemeral_pubkey=target.public.hex(),
+        device_pubkey_hex="08011220" + "11" * 32,
+        device_label="Desktop",
+        kem=kem,
+        kem_proof=joined.kem_proof(kem),
+    )
+
+
+def test_hybrid_reply_mixes_in_ml_kem() -> None:
+    code = Code.generate()
+    source = Session(code)
+    target = Session(code, kem=MLKEM768PrivateKey.generate())
+    joined = target.agree(source.public, is_source=False)
+    offer = code.open_offer(code.seal_offer(_hybrid_offer(code, target, joined)))
+    adding = source.agree(target.public, is_source=True).accept_kem(offer)
+    assert adding.hybrid
+    assert adding.confirmation_number == joined.confirmation_number
+    sealed = adding.seal_payload(
+        LinkPayload(
+            version=VERSION, transcript_hash=adding.transcript_hash, roster={"x": 1}
+        )
+    )
+    assert len(sealed) > hybrid.KEM_CIPHERTEXT_BYTES
+    assert joined.open_payload(sealed).roster == {"x": 1}
+
+    # The X25519 secret alone no longer opens the reply.
+    classical = source.agree(target.public, is_source=True)
+    with pytest.raises(PairingError):
+        classical.open_payload(sealed[hybrid.KEM_CIPHERTEXT_BYTES :])
+
+
+def test_a_classical_reply_still_opens_for_enoxian() -> None:
+    code = Code.generate()
+    source = Session(code)
+    target = Session(code, kem=MLKEM768PrivateKey.generate())
+    joined = target.agree(source.public, is_source=False)
+    # enoxian and older Suzent ignore the ML-KEM fields.
+    adding = source.agree(target.public, is_source=True)
+    sealed = adding.seal_payload(
+        LinkPayload(version=VERSION, transcript_hash=adding.transcript_hash)
+    )
+    assert joined.open_payload(sealed).version == VERSION
+
+
+def test_swapped_kem_key_is_caught() -> None:
+    code = Code.generate()
+    source = Session(code)
+    target = Session(code, kem=MLKEM768PrivateKey.generate())
+    joined = target.agree(source.public, is_source=False)
+    offer = _hybrid_offer(code, target, joined)
+    other = hybrid.encode(MLKEM768PrivateKey.generate().public_key().public_bytes_raw())
+    adding = source.agree(target.public, is_source=True)
+    with pytest.raises(PairingError):
+        adding.accept_kem(offer.model_copy(update={"kem": other}))
+    with pytest.raises(PairingError):
+        adding.accept_kem(offer.model_copy(update={"kem_proof": None}))
 
 
 def test_code_parsing_is_forgiving_but_strict_about_words() -> None:
