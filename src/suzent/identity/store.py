@@ -333,6 +333,14 @@ class IdentityStore:
                 raise RosterError("The roster belongs to a different user")
             signer = keys.decode_public_key_hex(signed.signer_pubkey_hex)
             if same_content(theirs, ours):
+                # A copy that comes later still counts: a version 2 roster
+                # taken without one (from the old swap route) gains it here.
+                if (
+                    ours.is_v2
+                    and self.compat_roster() is None
+                    and (found := _matching_copy(current, copy)) is not None
+                ):
+                    self._write_json(self._copy_path, found.model_dump(mode="json"))
                 return "same"
             # Only a signer this device already trusts to change the roster
             # counts: a restricted member could otherwise raise its own

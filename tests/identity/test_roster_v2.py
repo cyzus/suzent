@@ -135,3 +135,12 @@ def test_old_readers_still_parse_the_copy(tmp_path) -> None:
     parsed = SignedRoster.model_validate_json(raw)
     assert parsed.pq_sig is None and parsed.body.user_pq_key is None
     verify_roster(parsed, None)
+
+
+def test_a_roster_taken_without_its_copy_gains_it_later(tmp_path) -> None:
+    laptop, desktop, phrase = _pair(tmp_path)
+    signed = laptop.upgrade(phrase)
+    assert desktop.receive(signed) == "adopted"
+    assert desktop.compat_roster() is None
+    assert desktop.receive(signed, laptop.compat_roster()) == "same"
+    assert desktop.compat_roster().body == signed.body.classical()
