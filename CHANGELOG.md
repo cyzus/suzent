@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.30.3] - 2026-12-07
+
+### Release notes
+- Sub-agent and background-task results no longer stop reaching the agent after a brief database lock; delivery now resumes on its own.
+
 ## [v0.30.2] - 2026-12-07
 
 <!-- highlights -->
