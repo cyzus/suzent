@@ -1,6 +1,7 @@
 package com.suzent.mobile
 
 import android.Manifest
+import android.app.ActivityManager
 import android.app.Application
 import android.app.Notification
 import android.app.NotificationChannel
@@ -38,7 +39,7 @@ class PushAlerts private constructor(private val context: Context) {
 
     val available: Boolean get() = configure()
 
-    fun isOn(desktopId: String): Boolean = runCatching { subscriptions.get(desktopId) != null }.getOrDefault(false)
+    fun subscription(desktopId: String): PushSubscription? = runCatching { subscriptions.get(desktopId) }.getOrNull()
 
     fun desktopFor(subscriptionId: String): String? = runCatching { subscriptions.desktopFor(subscriptionId) }.getOrNull()
 
@@ -50,15 +51,34 @@ class PushAlerts private constructor(private val context: Context) {
         val token = messaging.token.await()
         subscriptions.remove(desktopId)?.let { deleteQuietly(it) }
         val registration = forwarder.register(BuildConfig.APPLICATION_ID, token)
-        subscriptions.put(desktopId, PushSubscription(registration.subscriptionId, registration.phoneSecret))
-        try { client.setPushSendToken(registration.sendToken) }
+        val record = PushSubscription(registration.subscriptionId, registration.phoneSecret, registration.sendToken)
+        subscriptions.put(desktopId, record)
+        try { client.setPushSendToken(registration.sendToken, record.events) }
         catch (failure: Exception) {
             withContext(NonCancellable) {
                 subscriptions.remove(desktopId)
-                deleteQuietly(PushSubscription(registration.subscriptionId, registration.phoneSecret))
+                deleteQuietly(record)
                 stopIfUnused()
             }
             throw failure
+        }
+    }
+
+    /** Sends the desktop the saved send token with the new choice, and keeps the choice only if it accepts. */
+    suspend fun setCategories(desktopId: String, client: BackendClient, replies: Boolean, inbox: Boolean) {
+        val current = checkNotNull(subscriptions.get(desktopId))
+        val updated = current.copy(replies = replies, inbox = inbox)
+        client.setPushSendToken(checkNotNull(current.sendToken), updated.events)
+        subscriptions.put(desktopId, updated)
+    }
+
+    /** Repeats the saved choice so the desktop holds what the switches show; failures are only logged. */
+    fun syncCategories(desktopId: String, client: BackendClient) {
+        val record = subscription(desktopId) ?: return
+        val sendToken = record.sendToken ?: return
+        scope.launch {
+            try { client.setPushSendToken(sendToken, record.events) }
+            catch (failure: Exception) { android.util.Log.w("SuzentPush", "Category sync failed: ${failure.javaClass.simpleName}") }
         }
     }
 
@@ -149,34 +169,63 @@ class PushMessagingService : FirebaseMessagingService() {
     }
 
     override fun onMessageReceived(message: RemoteMessage) {
-        if (message.data["type"] != "attention") return
-        AlertNotifications.show(this, message.data["subscription_id"], message.data["notification_id"])
+        val kind = AlertKind.of(message.data["type"])
+        if (!kind.showsInForeground && inForeground()) return
+        AlertNotifications.show(this, kind, message.data["subscription_id"], message.data["notification_id"])
+    }
+
+    private fun inForeground(): Boolean {
+        val state = ActivityManager.RunningAppProcessInfo()
+        ActivityManager.getMyMemoryState(state)
+        return state.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+    }
+}
+
+/** What a data message's `type` shows; inbox has its own channel so it can be silenced on its own. */
+enum class AlertKind(val channel: String, val body: Int, val showsInForeground: Boolean = true) {
+    ATTENTION(AlertNotifications.CHANNEL_ALERTS, R.string.alert_body),
+    // A reply alert is about what the user is already looking at in the app.
+    REPLY(AlertNotifications.CHANNEL_ALERTS, R.string.alert_body_reply, showsInForeground = false),
+    INBOX(AlertNotifications.CHANNEL_INBOX, R.string.alert_body_inbox);
+
+    companion object {
+        fun of(type: String?): AlertKind = when (type) {
+            "reply" -> REPLY
+            "inbox" -> INBOX
+            else -> ATTENTION
+        }
     }
 }
 
 object AlertNotifications {
     const val EXTRA_SUBSCRIPTION = "subscription_id"
-    private const val CHANNEL = "alerts"
+    const val CHANNEL_ALERTS = "alerts"
+    const val CHANNEL_INBOX = "inbox"
     private val NOTIFICATION_ID = Regex("^[0-9a-f]{24}$")
 
-    fun show(context: Context, subscriptionId: String?, notificationId: String?) {
+    fun show(context: Context, kind: AlertKind, subscriptionId: String?, notificationId: String?) {
         if (Build.VERSION.SDK_INT >= 33 &&
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
-        manager.createNotificationChannel(NotificationChannel(CHANNEL, context.getString(R.string.alerts_channel), NotificationManager.IMPORTANCE_HIGH)
-            .apply { description = context.getString(R.string.alerts_channel_description) })
+        manager.createNotificationChannel(when (kind.channel) {
+            CHANNEL_INBOX -> NotificationChannel(CHANNEL_INBOX, context.getString(R.string.inbox_channel), NotificationManager.IMPORTANCE_DEFAULT)
+                .apply { description = context.getString(R.string.inbox_channel_description) }
+            else -> NotificationChannel(CHANNEL_ALERTS, context.getString(R.string.alerts_channel), NotificationManager.IMPORTANCE_HIGH)
+                .apply { description = context.getString(R.string.alerts_channel_description) }
+        })
         val tag = notificationId?.takeIf { it.matches(NOTIFICATION_ID) }
         val open = Intent(context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             .apply { subscriptionId?.takeIf(PushForwarder::isSubscriptionId)?.let { putExtra(EXTRA_SUBSCRIPTION, it) } }
         val pending = PendingIntent.getActivity(context, (tag ?: subscriptionId ?: "").hashCode(), open,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val notification = Notification.Builder(context, CHANNEL)
+        val body = context.getString(kind.body)
+        val notification = Notification.Builder(context, kind.channel)
             .setSmallIcon(R.drawable.ic_bell)
             .setContentTitle(context.getString(R.string.alert_title))
-            .setContentText(context.getString(R.string.alert_body))
-            .setStyle(Notification.BigTextStyle().bigText(context.getString(R.string.alert_body)))
-            .setCategory(Notification.CATEGORY_REMINDER)
+            .setContentText(body)
+            .setStyle(Notification.BigTextStyle().bigText(body))
+            .setCategory(if (kind == AlertKind.ATTENTION) Notification.CATEGORY_REMINDER else Notification.CATEGORY_MESSAGE)
             .setContentIntent(pending)
             .setAutoCancel(true)
             .build()

@@ -80,9 +80,13 @@ def forwarder(monkeypatch: pytest.MonkeyPatch) -> Forwarder:
     return fake
 
 
-def stored_devices(secrets_store: FakeSecrets) -> dict:
+def stored_entries(secrets_store: FakeSecrets) -> dict:
     raw = secrets_store.values.get(phone_devices.DEVICES_KEY)
     return json.loads(raw) if raw else {}
+
+
+def stored_devices(secrets_store: FakeSecrets) -> dict:
+    return {d: e["token"] for d, e in stored_entries(secrets_store).items()}
 
 
 def queued(secrets_store: FakeSecrets) -> list:
@@ -115,7 +119,30 @@ def test_recipients_follow_chat_access(secrets_store, pairing):
         one_chat,
     }
     assert [r.device_id for r in phone_devices.recipients("chat-2")] == [everything]
-    assert len(phone_devices.recipients(None)) == 2
+    assert [r.device_id for r in phone_devices.recipients(None)] == [everything]
+    assert len(phone_devices.recipients(None, any_phone=True)) == 2
+
+
+def test_recipients_follow_chosen_categories(secrets_store, pairing):
+    quiet = pair(pairing, all_chats=True)["device"]["device_id"]
+    chatty = pair(pairing, all_chats=True)["device"]["device_id"]
+    phone_devices.subscribe(quiet, TOKEN_A)
+    phone_devices.subscribe(chatty, TOKEN_B, ["reply", "inbox"])
+
+    def who(category):
+        return {r.device_id for r in phone_devices.recipients("c", category)}
+
+    assert who("attention") == {quiet, chatty}
+    assert who("reply") == {chatty}
+    assert who("inbox") == {chatty}
+    assert stored_entries(secrets_store)[chatty]["events"] == ["inbox", "reply"]
+
+
+def test_tokens_stored_before_categories_still_load(secrets_store, pairing):
+    device = pair(pairing, all_chats=True)["device"]["device_id"]
+    secrets_store.values[phone_devices.DEVICES_KEY] = json.dumps({device: TOKEN_A})
+    assert [r.send_token for r in phone_devices.recipients("c")] == [TOKEN_A]
+    assert phone_devices.recipients("c", "reply") == []
 
 
 def test_revoked_phone_is_dropped_and_its_subscription_queued(secrets_store, pairing):
@@ -134,14 +161,16 @@ def test_subscribed_phones_lists_names(secrets_store, pairing):
     phone_devices.subscribe(device, TOKEN_A)
     pairing.rename(device, "Work phone")
     assert phone_devices.subscribed_phones() == [
-        {"device_id": device, "name": "Work phone", "platform": "ios"}
+        {"device_id": device, "name": "Work phone", "platform": "ios", "events": []}
     ]
 
 
 async def test_deliver_all_sends_only_the_notification_id(secrets_store, forwarder):
     recipients = [phone_devices.Recipient("dev", TOKEN_A)]
     assert await phone_devices.deliver_all(recipients, "0" * 24) == 1
-    assert forwarder.alerts == [(TOKEN_A, {"notification_id": "0" * 24})]
+    assert forwarder.alerts == [
+        (TOKEN_A, {"notification_id": "0" * 24, "kind": "attention"})
+    ]
 
 
 @pytest.mark.parametrize("status", [404, 410])
@@ -234,7 +263,7 @@ def phone_client(secrets_store, pairing, forwarder):
 
 def test_capabilities_advertise_push_alerts(phone_client):
     client, _ = phone_client
-    assert client.get("/mobile/capabilities").json()["push_alerts"] == 1
+    assert client.get("/mobile/capabilities").json()["push_alerts"] == 2
 
 
 def test_phone_hands_over_and_withdraws_its_token(phone_client, secrets_store):
@@ -246,6 +275,16 @@ def test_phone_hands_over_and_withdraws_its_token(phone_client, secrets_store):
     assert client.delete("/mobile/client/push").json() == {"ok": True}
     assert stored_devices(secrets_store) == {}
     assert queued(secrets_store) == [TOKEN_A]
+
+
+def test_phone_chooses_categories(phone_client, secrets_store):
+    client, device = phone_client
+    body = {"send_token": TOKEN_A, "events": ["reply"]}
+    assert client.put("/mobile/client/push", json=body).status_code == 200
+    assert stored_entries(secrets_store)[device]["events"] == ["reply"]
+    body["events"] = ["marketing"]
+    assert client.put("/mobile/client/push", json=body).status_code == 400
+    assert stored_entries(secrets_store)[device]["events"] == ["reply"]
 
 
 def test_phone_route_rejects_bad_bodies(phone_client, secrets_store):
@@ -304,3 +343,58 @@ async def test_removing_the_last_phone_deletes_its_subscription_at_once(
     await _until(lambda: queued(secrets_store) == [])
     assert forwarder.deleted == [TOKEN_A, TOKEN_A]
     monkeypatch.setattr(phone_devices, "_loop", None)
+
+
+async def test_reply_and_inbox_alerts_reach_only_phones_that_chose_them(
+    secrets_store, pairing, forwarder
+):
+    phone_alerts._sent.clear()
+    presence.reset()
+    quiet = pair(pairing, all_chats=True)["device"]["device_id"]
+    chatty = pair(pairing, all_chats=True)["device"]["device_id"]
+    phone_devices.subscribe(quiet, TOKEN_A)
+    phone_devices.subscribe(chatty, TOKEN_B, ["reply", "inbox"])
+
+    phone_alerts.reply_ready("chat-1")
+    phone_alerts.reply_ready("chat-1")
+    phone_alerts.inbox_item(7, None)
+    phone_alerts.inbox_item(7, None)
+    await asyncio.gather(*list(phone_alerts._tasks))
+
+    kinds = sorted(body["kind"] for token, body in forwarder.alerts)
+    assert kinds == ["inbox", "reply", "reply"]
+    assert {token for token, _ in forwarder.alerts} == {TOKEN_B}
+    replies = {
+        b["notification_id"] for _, b in forwarder.alerts if b["kind"] == "reply"
+    }
+    assert len(replies) == 1
+    phone_alerts._sent.clear()
+
+
+async def test_reply_alert_waits_out_a_chat_on_screen(
+    secrets_store, pairing, forwarder, monkeypatch
+):
+    presence.reset()
+    monkeypatch.setattr(presence, "in_view", lambda view: view == "chat-1")
+    device = pair(pairing, all_chats=True)["device"]["device_id"]
+    phone_devices.subscribe(device, TOKEN_A, ["reply", "inbox"])
+
+    phone_alerts.reply_ready("chat-1")
+    phone_alerts.inbox_item(1, "chat-1")
+    await asyncio.gather(*list(phone_alerts._tasks))
+    assert forwarder.alerts == []
+
+
+async def test_inbox_alert_from_another_thread_uses_the_server_loop(
+    secrets_store, pairing, forwarder, monkeypatch
+):
+    phone_alerts._sent.clear()
+    presence.reset()
+    monkeypatch.setattr(phone_devices, "_loop", asyncio.get_running_loop())
+    device = pair(pairing, all_chats=True)["device"]["device_id"]
+    phone_devices.subscribe(device, TOKEN_A, ["inbox"])
+
+    await asyncio.to_thread(phone_alerts.inbox_item, 42, None)
+    await _until(lambda: len(forwarder.alerts) == 1)
+    assert forwarder.alerts[0][1]["kind"] == "inbox"
+    phone_alerts._sent.clear()

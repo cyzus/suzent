@@ -49,7 +49,7 @@ describe("APNs", () => {
 
   it("sends a localized-key alert with no chat text to the subscription's host", async () => {
     const { calls, fetcher } = fakeFetch([new Response(null, { status: 200 })]);
-    expect(await new Apns(env, fetcher).deliver(iosSub, NID)).toBe("delivered");
+    expect(await new Apns(env, fetcher).deliver(iosSub, NID, "attention")).toBe("delivered");
     const [call] = calls;
     expect(call?.url).toBe(`https://api.sandbox.push.apple.com/3/device/${iosSub.push_token}`);
     const headers = call?.init.headers as Record<string, string>;
@@ -74,15 +74,15 @@ describe("APNs", () => {
   it("reuses its provider token", async () => {
     const { calls, fetcher } = fakeFetch([]);
     const apns = new Apns(env, fetcher);
-    await apns.deliver(iosSub, NID);
-    await apns.deliver(iosSub, NID);
+    await apns.deliver(iosSub, NID, "attention");
+    await apns.deliver(iosSub, NID, "attention");
     const auth = calls.map((c) => (c.init.headers as Record<string, string>).authorization);
     expect(auth[0]).toBe(auth[1]);
   });
 
   it("is unavailable without a key for the subscription's environment", async () => {
     const { calls, fetcher } = fakeFetch([]);
-    expect(await new Apns(env, fetcher).deliver({ ...iosSub, env: "production" }, NID)).toBe("unavailable");
+    expect(await new Apns(env, fetcher).deliver({ ...iosSub, env: "production" }, NID, "attention")).toBe("unavailable");
     expect(calls).toHaveLength(0);
   });
 
@@ -91,7 +91,7 @@ describe("APNs", () => {
     [400, "BadDeviceToken"],
   ] as const)("reports %i %s as gone", async (status, reason) => {
     const { fetcher } = fakeFetch([new Response(JSON.stringify({ reason }), { status })]);
-    expect(await new Apns(env, fetcher).deliver(iosSub, NID)).toBe("gone");
+    expect(await new Apns(env, fetcher).deliver(iosSub, NID, "attention")).toBe("gone");
   });
 
   it.each([
@@ -99,7 +99,22 @@ describe("APNs", () => {
     [429, "TooManyRequests"],
   ] as const)("refuses with %i %s as the detail", async (status, reason) => {
     const { fetcher } = fakeFetch([new Response(JSON.stringify({ reason }), { status })]);
-    await expect(new Apns(env, fetcher).deliver(iosSub, NID)).rejects.toThrow(`APNs ${status} ${reason}`);
+    await expect(new Apns(env, fetcher).deliver(iosSub, NID, "attention")).rejects.toThrow(`APNs ${status} ${reason}`);
+  });
+});
+
+describe("alert kinds", () => {
+  it.each([
+    ["reply", "A reply is ready. Open Suzent to read it.", "10"],
+    ["inbox", "Something new is in your inbox. Open Suzent to see it.", "5"],
+  ] as const)("APNs %s uses its own loc-key and priority", async (kind, text, priority) => {
+    const keys = (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign"])) as CryptoKeyPair;
+    const { calls, fetcher } = fakeFetch([]);
+    await new Apns({ APNS_TEAM_ID: "T", APNS_KEY: await pem(keys.privateKey), APNS_KEY_ID: "K" }, fetcher).deliver(iosSub, NID, kind);
+    const body = JSON.parse(calls[0]?.init.body as string);
+    expect(body.aps.alert["loc-key"]).toBe(text);
+    expect(body.suzent.type).toBe(kind);
+    expect((calls[0]?.init.headers as Record<string, string>)["apns-priority"]).toBe(priority);
   });
 });
 
@@ -126,7 +141,7 @@ describe("FCM", () => {
 
   it("exchanges a signed assertion and sends a data-only message", async () => {
     const { calls, fetcher } = fakeFetch([token(), new Response("{}")]);
-    expect(await new Fcm(env, fetcher).deliver(androidSub, NID)).toBe("delivered");
+    expect(await new Fcm(env, fetcher).deliver(androidSub, NID, "attention")).toBe("delivered");
     const [exchange, send] = calls;
     expect(exchange?.url).toBe("https://oauth2.googleapis.com/token");
     const form = new URLSearchParams(String(exchange?.init.body));
@@ -147,22 +162,30 @@ describe("FCM", () => {
     expect(message.notification).toBeUndefined();
   });
 
+  it("sends inbox alerts at normal priority with their kind", async () => {
+    const { calls, fetcher } = fakeFetch([token(), new Response("{}")]);
+    await new Fcm(env, fetcher).deliver(androidSub, NID, "inbox");
+    const message = JSON.parse(calls[1]?.init.body as string).message;
+    expect(message.android.priority).toBe("NORMAL");
+    expect(message.data.type).toBe("inbox");
+  });
+
   it("caches the access token", async () => {
     const { calls, fetcher } = fakeFetch([token(), new Response("{}"), new Response("{}")]);
     const fcm = new Fcm(env, fetcher);
-    await fcm.deliver(androidSub, NID);
-    await fcm.deliver(androidSub, NID);
+    await fcm.deliver(androidSub, NID, "attention");
+    await fcm.deliver(androidSub, NID, "attention");
     expect(calls.map((c) => c.url.split("/")[2])).toEqual(["oauth2.googleapis.com", "fcm.googleapis.com", "fcm.googleapis.com"]);
   });
 
   it("reports an unregistered token as gone", async () => {
     const body = JSON.stringify({ error: { status: "NOT_FOUND", details: [{ errorCode: "UNREGISTERED" }] } });
     const { fetcher } = fakeFetch([token(), new Response(body, { status: 404 })]);
-    expect(await new Fcm(env, fetcher).deliver(androidSub, NID)).toBe("gone");
+    expect(await new Fcm(env, fetcher).deliver(androidSub, NID, "attention")).toBe("gone");
   });
 
   it("is unavailable without a service account", async () => {
-    expect(await new Fcm({}, fakeFetch([]).fetcher).deliver(androidSub, NID)).toBe("unavailable");
+    expect(await new Fcm({}, fakeFetch([]).fetcher).deliver(androidSub, NID, "attention")).toBe("unavailable");
   });
 });
 
@@ -177,7 +200,7 @@ describe("default fetch", () => {
     try {
       const keys = (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign"])) as CryptoKeyPair;
       const apns = new Apns({ APNS_TEAM_ID: "T", APNS_KEY: await pem(keys.privateKey), APNS_KEY_ID: "K" });
-      expect(await apns.deliver(iosSub, NID)).toBe("delivered");
+      expect(await apns.deliver(iosSub, NID, "attention")).toBe("delivered");
       expect(receiver).not.toBeInstanceOf(Apns);
     } finally {
       globalThis.fetch = original;

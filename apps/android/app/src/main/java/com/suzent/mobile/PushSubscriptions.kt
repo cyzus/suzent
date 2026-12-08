@@ -11,20 +11,35 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import org.json.JSONObject
 
-/** One forwarder subscription, made for one paired desktop. */
-data class PushSubscription(val subscriptionId: String, val phoneSecret: String) {
+/**
+ * One forwarder subscription, made for one paired desktop, with the optional alert categories chosen for it.
+ * Records saved before categories existed have no [sendToken], so their categories stay fixed until Alerts is turned off and on.
+ */
+data class PushSubscription(
+    val subscriptionId: String,
+    val phoneSecret: String,
+    val sendToken: String? = null,
+    val replies: Boolean = true,
+    val inbox: Boolean = false,
+) {
+    /** The `events` the desktop gets in `PUT /mobile/client/push`. */
+    val events: List<String> get() = buildList { if (replies) add("reply"); if (inbox) add("inbox") }
+
     companion object {
         /** Desktop id → subscription; a malformed entry is dropped rather than failing the rest. */
         fun decode(json: JSONObject): Map<String, PushSubscription> = json.keys().asSequence().mapNotNull { desktopId ->
             val entry = json.optJSONObject(desktopId) ?: return@mapNotNull null
             val id = entry.optString("subscription_id")
             val secret = entry.optString("phone_secret")
-            if (id.isEmpty() || secret.isEmpty()) null else desktopId to PushSubscription(id, secret)
+            if (id.isEmpty() || secret.isEmpty()) return@mapNotNull null
+            desktopId to PushSubscription(id, secret, entry.optString("send_token").ifEmpty { null },
+                entry.optBoolean("replies", true), entry.optBoolean("inbox", false))
         }.toMap()
 
         fun encode(value: Map<String, PushSubscription>): JSONObject = JSONObject().apply {
             value.forEach { (desktopId, subscription) ->
-                put(desktopId, JSONObject().put("subscription_id", subscription.subscriptionId).put("phone_secret", subscription.phoneSecret))
+                put(desktopId, JSONObject().put("subscription_id", subscription.subscriptionId).put("phone_secret", subscription.phoneSecret)
+                    .put("send_token", subscription.sendToken).put("replies", subscription.replies).put("inbox", subscription.inbox))
             }
         }
     }

@@ -515,3 +515,10 @@
 "Alerts buzz this phone when a chat is waiting for your approval or answer." = "当对话等待你批准或回答时，提醒会通知这部手机。";
 "Notifications are off for Suzent. Turn them on in iOS Settings → Notifications → Suzent." = "Suzent 的通知已关闭。请在 iOS「设置 → 通知 → Suzent」中开启。";
 "Couldn't turn on alerts. Check your connection and try again." = "无法开启提醒。请检查网络连接后重试。";
+"A reply is ready. Open Suzent to read it." = "回复已完成，请打开 Suzent 查看。";
+"Something new is in your inbox. Open Suzent to see it." = "收件箱有新消息，请打开 Suzent 查看。";
+"Replies" = "回复完成";
+"When a reply finishes and you're not looking at it on the computer" = "回复完成且你没有在电脑上查看时";
+"Inbox messages, scheduled task results and Regent reports" = "收件箱消息、定时任务结果和 Regent 报告";
+"Turn Alerts off and on again to choose these." = "请先关闭再重新开启提醒，才能选择这些选项。";
+"Couldn't change alerts. Check your connection and try again." = "无法更改提醒。请检查网络连接后重试。";

@@ -464,6 +464,15 @@
     <string name="push_alerts_open_settings">打开通知设置</string>
     <string name="push_alerts_error">无法更改此桌面端的提醒，请重试。</string>
     <string name="alerts_channel">提醒</string>
-    <string name="alerts_channel_description">桌面端有事项等待你处理时</string>
+    <string name="alerts_channel_description">桌面端有事项等待你处理或回复完成时</string>
     <string name="alert_body">有待处理事项，请打开 Suzent 查看。</string>
+    <string name="alert_body_reply">回复已完成，请打开 Suzent 查看。</string>
+    <string name="alert_body_inbox">收件箱有新消息，请打开 Suzent 查看。</string>
+    <string name="inbox_channel">收件箱</string>
+    <string name="inbox_channel_description">收件箱消息、定时任务结果和 Regent 报告</string>
+    <string name="push_alerts_replies">回复</string>
+    <string name="push_alerts_replies_help">回复完成且你没有在电脑上查看时</string>
+    <string name="push_alerts_inbox">收件箱</string>
+    <string name="push_alerts_categories_reenable">关闭再打开“提醒”后即可选择。</string>
+    <string name="push_alerts_inbox_help">收件箱消息、定时任务结果和 Regent 报告</string>
 </resources>

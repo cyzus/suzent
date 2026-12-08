@@ -1005,6 +1005,22 @@ struct ContentView: View {
                                 }
                             }
                         }.tint(Color.suzentYellow).disabled(model.alertsBusy || !model.connected)
+                        if model.alertCategoriesSupported, let record = model.activeAlertRecord {
+                            let locked = record.sendToken == nil
+                            Toggle(isOn: Binding(get: { record.desktopReplies }, set: { on in Task { await model.setAlertCategories(replies: on, inbox: record.inbox) } })) {
+                                alertCategoryLabel("Replies", detail: "When a reply finishes and you're not looking at it on the computer")
+                            }.tint(Color.suzentYellow).padding(.leading, PresentationTokens.spacePage)
+                                .disabled(locked || model.alertsBusy || !model.connected)
+                            Toggle(isOn: Binding(get: { record.desktopInbox }, set: { on in Task { await model.setAlertCategories(replies: record.replies, inbox: on) } })) {
+                                alertCategoryLabel("Inbox", detail: "Inbox messages, scheduled task results and Regent reports")
+                            }.tint(Color.suzentYellow).padding(.leading, PresentationTokens.spacePage)
+                                .disabled(locked || model.alertsBusy || !model.connected)
+                            if locked {
+                                Text("Turn Alerts off and on again to choose these.")
+                                    .font(.caption).foregroundStyle(Color.suzentMuted)
+                                    .padding(.leading, PresentationTokens.spacePage)
+                            }
+                        }
                     }
                     Button("Pair again") { model.beginPairing(repairActive: true); repairScanner = true }.disabled(model.busy || model.streaming)
                     Button("Forget this desktop", role: .destructive) { confirmForget = true }
@@ -1087,6 +1103,13 @@ struct ContentView: View {
         Text(title).foregroundStyle(Color.suzentMuted)
     }
 
+    private func alertCategoryLabel(_ title: LocalizedStringKey, detail: LocalizedStringKey) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+            Text(detail).font(.caption).foregroundStyle(Color.suzentMuted)
+        }
+    }
+
     private func conversation(_ chat: Chat) -> some View {
         let loadingHistory = model.openingChatID == chat.id && (chat.messages ?? []).isEmpty
         return GeometryReader { viewport in
@@ -1110,7 +1133,7 @@ struct ContentView: View {
             }
             FollowingChatScrollView(openedVersion: model.openedVersion, sentVersion: model.sentVersion,
                                    startsAtBottom: !chat.id.isEmpty, live: model.streaming || !model.liveParts.isEmpty, dismissKeyboard: { composing = false; attachmentsExpanded = false }) {
-                    LazyVStack(alignment: .leading, spacing: PresentationTokens.spaceLarge) {
+                    LazyVStack(alignment: .leading, spacing: PresentationTokens.spacePage) {
                         if chat.id.isEmpty { startPage(chat) }
                         let savedMessages = transcriptCache.content(chat.messages ?? [], liveToolIDs: Set(model.liveParts.filter { $0.type == "tool" }.compactMap(\.toolCallId)))
                         let messages = chat.isRegent ? regentMessages(savedMessages, liveParts: model.liveParts) : savedMessages

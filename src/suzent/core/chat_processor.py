@@ -1834,6 +1834,15 @@ class ChatProcessor:
                     )
                 except Exception as e:
                     logger.debug(f"[chat_status] judging skipped for {chat_id}: {e}")
+                try:
+                    from suzent.core import phone_alerts
+
+                    if await asyncio.to_thread(
+                        phone_alerts.reply_is_alertable, chat_id
+                    ):
+                        phone_alerts.reply_ready(chat_id)
+                except Exception as e:
+                    logger.debug(f"[phone] reply alert skipped for {chat_id}: {e}")
 
     async def _post_process_turn(
         self,

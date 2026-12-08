@@ -203,7 +203,7 @@ async def send_test(target: PushTarget) -> None:
 
 async def send_test_to_phones() -> int:
     """Alert every phone with alerts on; returns how many took it."""
-    phones = await asyncio.to_thread(phone_devices.recipients, None)
+    phones = await asyncio.to_thread(phone_devices.recipients, None, any_phone=True)
     salt = await asyncio.to_thread(phone_devices.salt)
     nid = notification_id(salt, "question", secrets.token_hex(8))
     return await phone_devices.deliver_all(phones, nid)
@@ -237,7 +237,7 @@ async def _alert_later(
     if not await asyncio.to_thread(still_waiting):
         return
     target = await asyncio.to_thread(load_target)
-    phones = await asyncio.to_thread(phone_devices.recipients, chat_id)
+    phones = await asyncio.to_thread(phone_devices.recipients, chat_id, "attention")
     if target is None and not phones:
         return
     hint = (
@@ -279,6 +279,79 @@ def alert(
     task = loop.create_task(_alert_later(kind, chat_id, item_id, still_waiting))
     _tasks.add(task)
     task.add_done_callback(_tasks.discard)
+
+
+async def _notify_phones(
+    category: phone_devices.OptionalCategory,
+    view: str | None,
+    chat_id: str | None,
+    item_id: str,
+    *,
+    dedupe: bool,
+) -> None:
+    if view and presence.in_view(view):
+        logger.debug("{} is on screen; no {} phone alert", view, category)
+        return
+    phones = await asyncio.to_thread(phone_devices.recipients, chat_id, category)
+    if not phones:
+        return
+    salt = await asyncio.to_thread(phone_devices.salt)
+    nid = notification_id(salt, category, item_id)
+    if dedupe and not _claim(nid, time.monotonic()):
+        return
+    sent = await phone_devices.deliver_all(phones, nid, category)
+    if sent:
+        logger.info("Sent {} {} phone alert(s)", sent, category)
+    elif dedupe:
+        _sent.pop(nid, None)
+
+
+def _spawn(coro: Any) -> None:
+    """Run *coro* on the server loop, from that loop or any other thread."""
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        loop = None
+    if loop is not None:
+        task = loop.create_task(coro)
+        _tasks.add(task)
+        task.add_done_callback(_tasks.discard)
+        return
+    server_loop = phone_devices.server_loop()
+    if server_loop is None:
+        coro.close()
+        logger.debug("No event loop; phone alert skipped")
+        return
+    asyncio.run_coroutine_threadsafe(coro, server_loop)
+
+
+def reply_is_alertable(chat_id: str) -> bool:
+    """A finished turn of an ordinary chat that isn't waiting on an approval.
+
+    Chat app conversations already deliver the reply where the user is.
+    """
+    from suzent.core.chat_status import is_tracked_chat
+    from suzent.database import get_database
+
+    chat = get_database().get_chat(chat_id)
+    if not is_tracked_chat(chat):
+        return False
+    return not (chat.config or {}).get("_pending_approvals")
+
+
+def reply_ready(chat_id: str) -> None:
+    """Tell phones that chose replies that a chat's turn finished.
+
+    The id is per chat and not de-duplicated, so the phone replaces the
+    previous reply alert for that chat instead of stacking another.
+    """
+    _spawn(_notify_phones("reply", chat_id, chat_id, chat_id, dedupe=False))
+
+
+def inbox_item(notification_ref: int | str, chat_id: str | None) -> None:
+    """Tell phones that chose the inbox about a new desktop notification."""
+    view = chat_id or presence.MAILBOX_VIEW
+    _spawn(_notify_phones("inbox", view, chat_id, str(notification_ref), dedupe=True))
 
 
 def approval_still_pending(chat_id: str, tool_call_id: str) -> Callable[[], bool]:

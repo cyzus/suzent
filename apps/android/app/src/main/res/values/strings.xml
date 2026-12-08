@@ -466,7 +466,16 @@
     <string name="push_alerts_open_settings">Open notification settings</string>
     <string name="push_alerts_error">Couldn’t change alerts for this desktop. Try again.</string>
     <string name="alerts_channel">Alerts</string>
-    <string name="alerts_channel_description">When something on a desktop waits for you</string>
+    <string name="alerts_channel_description">When something on a desktop waits for you or a reply is ready</string>
     <string name="alert_title" translatable="false">Suzent</string>
     <string name="alert_body">Something is waiting for you. Open Suzent to review it.</string>
+    <string name="alert_body_reply">A reply is ready. Open Suzent to read it.</string>
+    <string name="alert_body_inbox">Something new is in your inbox. Open Suzent to see it.</string>
+    <string name="inbox_channel">Inbox</string>
+    <string name="inbox_channel_description">Inbox messages, scheduled task results and Regent reports</string>
+    <string name="push_alerts_replies">Replies</string>
+    <string name="push_alerts_replies_help">When a reply finishes and you’re not looking at it on the computer</string>
+    <string name="push_alerts_inbox">Inbox</string>
+    <string name="push_alerts_categories_reenable">Turn Alerts off and on again to choose these.</string>
+    <string name="push_alerts_inbox_help">Inbox messages, scheduled task results and Regent reports</string>
 </resources>

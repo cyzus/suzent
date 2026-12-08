@@ -3,11 +3,21 @@ import type { PushEnv, Subscription } from "./store";
 
 export type DeliveryResult = "delivered" | "gone" | "unavailable";
 
+export const ALERT_KINDS = ["attention", "reply", "inbox"] as const;
+export type AlertKind = (typeof ALERT_KINDS)[number];
+
+/** The English text, which is also the iOS loc-key the app translates. */
+export const ALERT_TEXT: Record<AlertKind, string> = {
+  attention: "Something is waiting for you. Open Suzent to review it.",
+  reply: "A reply is ready. Open Suzent to read it.",
+  inbox: "Something new is in your inbox. Open Suzent to see it.",
+};
+
 /** The provider refused the alert for a reason other than a dead token. */
 export class ProviderRefused extends Error {}
 
 export interface Provider {
-  deliver(subscription: Subscription, notificationId: string): Promise<DeliveryResult>;
+  deliver(subscription: Subscription, notificationId: string, kind: AlertKind): Promise<DeliveryResult>;
 }
 
 export interface ProviderEnv {
@@ -33,7 +43,6 @@ const APNS_HOST: Record<PushEnv, string> = {
 // Apple rejects provider tokens older than an hour and throttles refreshes under 20 minutes.
 const APNS_TOKEN_SECONDS = 40 * 60;
 const ALERT_TTL_SECONDS = 6 * 60 * 60;
-const ATTENTION_TEXT = "Something is waiting for you. Open Suzent to review it.";
 
 interface CachedToken {
   value: string;
@@ -70,7 +79,7 @@ export class Apns implements Provider {
     return value;
   }
 
-  async deliver(subscription: Subscription, notificationId: string): Promise<DeliveryResult> {
+  async deliver(subscription: Subscription, notificationId: string, kind: AlertKind): Promise<DeliveryResult> {
     const token = await this.token(subscription.env);
     if (!token) return "unavailable";
     const response = await this.fetcher(`${APNS_HOST[subscription.env]}/3/device/${subscription.push_token}`, {
@@ -79,18 +88,18 @@ export class Apns implements Provider {
         authorization: `bearer ${token}`,
         "apns-topic": subscription.app,
         "apns-push-type": "alert",
-        "apns-priority": "10",
+        "apns-priority": kind === "inbox" ? "5" : "10",
         "apns-collapse-id": notificationId,
         "apns-expiration": String(now() + ALERT_TTL_SECONDS),
         "content-type": "application/json",
       },
       body: JSON.stringify({
         aps: {
-          alert: { "title-loc-key": "Suzent", "loc-key": ATTENTION_TEXT },
+          alert: { "title-loc-key": "Suzent", "loc-key": ALERT_TEXT[kind] },
           sound: "default",
           "thread-id": "suzent",
         },
-        suzent: { type: "attention", subscription_id: subscription.id, notification_id: notificationId },
+        suzent: { type: kind, subscription_id: subscription.id, notification_id: notificationId },
       }),
     });
     if (response.ok) return "delivered";
@@ -153,7 +162,7 @@ export class Fcm implements Provider {
     return body.access_token;
   }
 
-  async deliver(subscription: Subscription, notificationId: string): Promise<DeliveryResult> {
+  async deliver(subscription: Subscription, notificationId: string, kind: AlertKind): Promise<DeliveryResult> {
     const account = this.account();
     if (!account) return "unavailable";
     const token = await this.accessToken(account);
@@ -166,8 +175,8 @@ export class Fcm implements Provider {
         body: JSON.stringify({
           message: {
             token: subscription.push_token,
-            android: { priority: "HIGH", ttl: `${ALERT_TTL_SECONDS}s` },
-            data: { type: "attention", subscription_id: subscription.id, notification_id: notificationId },
+            android: { priority: kind === "inbox" ? "NORMAL" : "HIGH", ttl: `${ALERT_TTL_SECONDS}s` },
+            data: { type: kind, subscription_id: subscription.id, notification_id: notificationId },
           },
         }),
       },
