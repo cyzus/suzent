@@ -516,24 +516,6 @@ pre {
   padding-top: 0;
 }
 
-.memory-scroll {
-  position: relative;
-  background: inherit;
-}
-
-/* Sticky spacer keeps a constant buffer between top line and content */
-.memory-scroll::before {
-  content: '';
-  display: block;
-  position: sticky;
-  top: 0;
-  height: 2.5rem;
-  /* visual gap */
-  background: inherit;
-  z-index: 1;
-  pointer-events: none;
-}
-
 /* Code block styling */
 pre[class*='language-'] {
   position: relative;
