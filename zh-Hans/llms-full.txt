@@ -14199,8 +14199,13 @@ fails closed and skips migration). Eligible installs are gated by `min_version`,
 downloading or verifying the installer fails, the updater logs a warning and
 falls back to an ordinary Git update; old launchers, `suzent` shims, and the old
 background service are only removed after the new app installs successfully
-(`~/.suzent` is shared, so data carries over). Attach the marker only after
-testing the installers on real machines:
+(`~/.suzent` is shared, so data carries over).
+
+The release workflow attaches `.releases/installer-migration.json` from the
+tagged commit to every desktop release, so the policy carries over to each new
+release. Change the rollout by editing that file in a PR; delete it to stop
+attaching a marker. To change a release that is already out, upload the file by
+hand (needs release write access):
 
 ```bash
 cat <<'EOF' > installer-migration.json
@@ -14215,7 +14220,7 @@ cat <<'EOF' > installer-migration.json
   }
 }
 EOF
-gh release upload vX.Y.Z installer-migration.json
+gh release upload vX.Y.Z installer-migration.json --clobber
 ```
 
 Removing the asset or setting `rollout_percent` back to `0` stops further moves.
