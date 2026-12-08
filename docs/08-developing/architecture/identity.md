@@ -501,11 +501,12 @@ existed still verify. Devices meet only if they use the same relay.
 roster. It uses a roster only when the signer may change the roster according
 to our own copy (the user key or a device with `can_link`), so a restricted
 device cannot raise its own preset by signing a roster that says so. A signer
-our copy does not list at all is also heard when its chain holds and passes
-through no key our copy revokes or lists without `can_link`
-(`roster.vouched_newcomer`, spec §4.4): that is a device added elsewhere, for
-example by enoxian, or an enoxian device linked before rosters that added
-itself. Its roster is never adopted as it is: this device merges it and signs
+our copy does not list at all is also heard when the user key itself vouched
+for it and its chain holds (`roster.vouched_newcomer`, spec §4.4): a device
+set up with the 24 words, for example an enoxian device from before rosters
+that added itself. A device that another device linked is not heard until a
+device our copy trusts lists it, because the preset in its own roster is its
+own word. Its roster is never adopted as it is: this device merges it and signs
 the result, or keeps its own if it may not link. A
 roster that removes this device is adopted whatever else changed. When a
 device that may link adopts a roster signed by someone else, it signs the
