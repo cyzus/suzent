@@ -114,6 +114,7 @@ def client(vault: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         routes=[
             Route("/files", notebook_routes.list_vault_files),
             Route("/page", notebook_routes.get_vault_page),
+            Route("/page", notebook_routes.save_vault_page, methods=["PUT"]),
             Route("/search", notebook_routes.search_vault),
             Route("/history", notebook_routes.get_vault_page_history),
             Route("/change", notebook_routes.get_vault_page_change),
@@ -133,6 +134,71 @@ def test_page_route_resolves_links_and_backlinks(client: TestClient):
     assert page["backlinks"] == ["2_Wiki/London.md", "index.md"]
     assert client.get("/page", params={"path": ".obsidian/app.json"}).status_code == 400
     assert client.get("/page", params={"path": "nope.md"}).status_code == 404
+
+
+def test_page_without_backlinks_reads_only_selected_note(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    read_text = vault_browser.read_text
+    reads: list[str] = []
+
+    def record_read(path: Path) -> str | None:
+        reads.append(path.name)
+        return read_text(path)
+
+    monkeypatch.setattr(vault_browser, "read_text", record_read)
+    page = client.get(
+        "/page", params={"path": "2_Wiki/Tea.md", "backlinks": "0"}
+    ).json()
+    assert reads == ["Tea.md"]
+    assert page["content"].startswith("Oolong")
+    assert page["links"] == {"London": "2_Wiki/London.md"}
+    assert page["backlinks"] is None
+
+
+def test_edit_vault_note(client: TestClient, vault: Path) -> None:
+    path = "2_Wiki/Tea.md"
+    original = client.get("/page", params={"path": path}).json()["content"]
+    edit = {"path": path, "original": original, "content": "# 茶\nSee [[London]].\n"}
+    resp = client.put("/page", json=edit)
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["saved"] is True
+    assert body["links"] == {"London": "2_Wiki/London.md"}
+    assert isinstance(body["modified"], (int, float))
+    assert client.put("/page", json={**edit, "content": "stale"}).status_code == 409
+    assert (vault / path).read_bytes() == "# 茶\nSee [[London]].\n".encode("utf-8")
+
+
+def test_edit_vault_note_preserves_crlf_across_consecutive_saves(
+    client: TestClient, vault: Path
+) -> None:
+    path = "2_Wiki/Tea.md"
+    initial = "Line 1\r\nLine 2\r\n"
+    (vault / path).write_bytes(initial.encode("utf-8"))
+
+    first = "Line 1\r\nUpdated\r\n"
+    r1 = client.put("/page", json={"path": path, "original": initial, "content": first})
+    assert r1.status_code == 200
+    assert (vault / path).read_bytes() == first.encode("utf-8")
+
+    second = "Line 1\r\nUpdated\r\nSee [London](London.md)\r\n"
+    r2 = client.put("/page", json={"path": path, "original": first, "content": second})
+    assert r2.status_code == 200
+    assert r2.json()["links"] == {"London.md": "2_Wiki/London.md"}
+    assert (vault / path).read_bytes() == second.encode("utf-8")
+
+
+@pytest.mark.parametrize(
+    "path", ["../outside.md", ".state/private.md", "missing.md", "index.txt"]
+)
+def test_edit_rejects_invalid_target(client: TestClient, path: str) -> None:
+    assert (
+        client.put(
+            "/page", json={"path": path, "original": "", "content": "x"}
+        ).status_code
+        == 400
+    )
 
 
 async def test_history_change_and_restore(client: TestClient, vault: Path):
