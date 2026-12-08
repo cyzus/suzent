@@ -56,8 +56,17 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
       url: canonical,
       locale: isZh ? "zh_CN" : "en_US",
       type: page.kind === "post" ? "article" : "website",
+      // Page-level openGraph/twitter replace the root layout's, so repeat
+      // the card image here.
+      siteName: "Suzent",
+      images: ["/img/suzent-social-card.png"],
     },
-    twitter: { title, description },
+    twitter: {
+      card: "summary_large_image",
+      title,
+      description,
+      images: ["/img/suzent-social-card.png"],
+    },
     ...((page.kind === "notfound" || page.kind === "redirect")
       ? { robots: { index: false, follow: true } }
       : {}),
