@@ -228,34 +228,45 @@ class VaultEdit(BaseModel):
 _edit_lock = asyncio.Lock()
 
 
-def _save_note(vault: Path, edit: VaultEdit) -> int:
+def _save_note(vault: Path, edit: VaultEdit) -> tuple[int, dict[str, object]]:
     full = vault_browser.page_path(vault, edit.path)
     if full.suffix.lower() != ".md" or not full.is_file():
-        return 400
+        return 400, {"saved": False}
     if (
         len(edit.content.encode("utf-8")) > vault_browser.MAX_PAGE_BYTES
         or "\x00" in edit.content
     ):
-        return 422
+        return 422, {"saved": False}
     if full.stat().st_size > vault_browser.MAX_PAGE_BYTES:
-        return 409
+        return 409, {"saved": False}
     raw = full.read_bytes()
     if b"\x00" in raw or raw != edit.original.encode("utf-8"):
-        return 409
+        return 409, {"saved": False}
     atomic_write_text(full, edit.content)
-    return 200
+    payload: dict[str, object] = {"saved": True}
+    try:
+        files, _ = vault_browser.list_files(vault)
+        index = vault_browser.LinkIndex([f.path for f in files])
+        path = full.relative_to(vault).as_posix()
+        payload["links"] = (
+            vault_browser.page_links(edit.content, path, index) if edit.content else {}
+        )
+        payload["modified"] = full.stat().st_mtime
+    except OSError:
+        pass
+    return 200, payload
 
 
 async def save_vault_page(request: Request) -> JSONResponse:
     try:
         edit = VaultEdit.model_validate_json(await request.body())
         async with _edit_lock:
-            status = await asyncio.to_thread(_save_note, _vault(), edit)
+            status, payload = await asyncio.to_thread(_save_note, _vault(), edit)
     except (ValidationError, UnicodeError, vault_browser.BrowserError):
-        status = 400
+        status, payload = 400, {"saved": False}
     except OSError:
-        status = 503
-    return JSONResponse({"saved": status == 200}, status_code=status)
+        status, payload = 503, {"saved": False}
+    return JSONResponse(payload, status_code=status)
 
 
 async def search_vault(request: Request) -> JSONResponse:

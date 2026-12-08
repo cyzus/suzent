@@ -400,10 +400,16 @@ export const VaultBrowser: React.FC<VaultBrowserProps> = ({ openTarget }) => {
   const draft = selected ? autosave.drafts.get(selected) : undefined;
   useEffect(
     () =>
-      autosave.onSaved((path, text) => {
+      autosave.onSaved((path, text, meta) => {
         setPage((current) =>
           current?.path === path
-            ? { ...current, content: text, modified: Date.now() / 1000, backlinks: null }
+            ? {
+                ...current,
+                content: text,
+                links: meta.links ?? current.links,
+                modified: meta.modified ?? Date.now() / 1000,
+                backlinks: null,
+              }
             : current
         );
       }),

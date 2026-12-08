@@ -1,3 +1,14 @@
+export interface VaultSaveResult {
+  status: number;
+  links?: Record<string, string | null>;
+  modified?: number;
+}
+
+export interface VaultSavedMeta {
+  links?: Record<string, string | null>;
+  modified?: number;
+}
+
 type Draft = {
   original: string;
   text: string;
@@ -10,9 +21,11 @@ export class VaultAutosave {
   readonly drafts = new Map<string, Draft>();
   private revision = 0;
   private listeners = new Set<() => void>();
-  private savedListeners = new Set<(path: string, text: string) => void>();
+  private savedListeners = new Set<(path: string, text: string, meta: VaultSavedMeta) => void>();
 
-  constructor(private write: (path: string, original: string, text: string) => Promise<number>) {}
+  constructor(
+    private write: (path: string, original: string, text: string) => Promise<VaultSaveResult>
+  ) {}
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
     return () => {
@@ -20,7 +33,7 @@ export class VaultAutosave {
     };
   };
   snapshot = () => this.revision;
-  onSaved(listener: (path: string, text: string) => void) {
+  onSaved(listener: (path: string, text: string, meta: VaultSavedMeta) => void) {
     this.savedListeners.add(listener);
     return () => {
       this.savedListeners.delete(listener);
@@ -48,18 +61,19 @@ export class VaultAutosave {
     draft.writing = Promise.resolve().then(async () => {
       while (draft.original !== draft.text) {
         const text = draft.text;
-        let status: number;
+        let result: VaultSaveResult;
         try {
-          status = await this.write(path, draft.original, text);
+          result = await this.write(path, draft.original, text);
         } catch {
-          status = 503;
+          result = { status: 503 };
         }
-        if (status !== 200) {
-          draft.error = status;
+        if (result.status !== 200) {
+          draft.error = result.status;
           break;
         }
         draft.original = text;
-        this.savedListeners.forEach((listener) => listener(path, text));
+        const meta: VaultSavedMeta = { links: result.links, modified: result.modified };
+        this.savedListeners.forEach((listener) => listener(path, text, meta));
       }
       clearTimeout(draft.timer);
       draft.writing = undefined;

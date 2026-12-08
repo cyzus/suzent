@@ -311,13 +311,26 @@ export const memoryApi = {
     return getJson(`${memoryEndpoint()}/notebook/page?${params}`);
   },
 
-  async saveVaultPage(path: string, original: string, content: string): Promise<number> {
+  async saveVaultPage(
+    path: string,
+    original: string,
+    content: string
+  ): Promise<{ status: number; links?: Record<string, string | null>; modified?: number }> {
     const response = await fetch(`${memoryEndpoint()}/notebook/page`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ path, original, content }),
     });
-    return response.status;
+    if (!response.ok) return { status: response.status };
+    const body = (await response.json().catch(() => ({}))) as {
+      links?: Record<string, string | null>;
+      modified?: number;
+    };
+    return {
+      status: response.status,
+      links: body.links,
+      modified: body.modified,
+    };
   },
 
   async searchVault(query: string): Promise<VaultSearchResult[]> {

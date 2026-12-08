@@ -159,10 +159,34 @@ def test_page_without_backlinks_reads_only_selected_note(
 def test_edit_vault_note(client: TestClient, vault: Path) -> None:
     path = "2_Wiki/Tea.md"
     original = client.get("/page", params={"path": path}).json()["content"]
-    edit = {"path": path, "original": original, "content": "# 茶\n"}
-    assert client.put("/page", json=edit).status_code == 200
+    edit = {"path": path, "original": original, "content": "# 茶\nSee [[London]].\n"}
+    resp = client.put("/page", json=edit)
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["saved"] is True
+    assert body["links"] == {"London": "2_Wiki/London.md"}
+    assert isinstance(body["modified"], (int, float))
     assert client.put("/page", json={**edit, "content": "stale"}).status_code == 409
-    assert (vault / path).read_text() == "# 茶\n"
+    assert (vault / path).read_bytes() == "# 茶\nSee [[London]].\n".encode("utf-8")
+
+
+def test_edit_vault_note_preserves_crlf_across_consecutive_saves(
+    client: TestClient, vault: Path
+) -> None:
+    path = "2_Wiki/Tea.md"
+    initial = "Line 1\r\nLine 2\r\n"
+    (vault / path).write_bytes(initial.encode("utf-8"))
+
+    first = "Line 1\r\nUpdated\r\n"
+    r1 = client.put("/page", json={"path": path, "original": initial, "content": first})
+    assert r1.status_code == 200
+    assert (vault / path).read_bytes() == first.encode("utf-8")
+
+    second = "Line 1\r\nUpdated\r\nSee [London](London.md)\r\n"
+    r2 = client.put("/page", json={"path": path, "original": first, "content": second})
+    assert r2.status_code == 200
+    assert r2.json()["links"] == {"London.md": "2_Wiki/London.md"}
+    assert (vault / path).read_bytes() == second.encode("utf-8")
 
 
 @pytest.mark.parametrize(
