@@ -669,7 +669,7 @@ Native pushes go through `services/push-forwarder`, a Cloudflare Worker that
 Suzent runs at `push.suzent.com`; it holds the APNs key and the FCM service
 account and keeps only hashed credentials in D1. Its README covers the one-time
 Apple, Firebase and Cloudflare setup; `.github/workflows/push-forwarder.yml`
-tests every change and deploys from `main`.
+tests every change, and Cloudflare Workers Builds deploys merges to `main`.
 
 - **iOS**: `PushForwarder` in SuzentCore, `PushAlerts.swift` (app delegate,
   notification taps) and the per-desktop **Alerts** toggle. Debug builds

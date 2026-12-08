@@ -61,10 +61,22 @@ Apple); test real pushes against the staging Worker.
    `APNS_KEY_PRODUCTION` / `APNS_KEY_ID_PRODUCTION` instead.
 5. **First deploy**: `npm run migrate && npm run deploy`. The custom domain
    `push.suzent.com` needs the `suzent.com` zone on the same Cloudflare account.
-6. **CI deploys**: add repository secrets `CLOUDFLARE_API_TOKEN` (Workers
-   Scripts and D1 edit only) and `CLOUDFLARE_ACCOUNT_ID`, and set the
-   repository variable `PUSH_FORWARDER_DEPLOY=true`. Merges to `main` that touch
-   this folder then migrate and deploy.
+6. **Automatic deploys** use Cloudflare Workers Builds, so no Cloudflare token
+   is stored in GitHub. In the dashboard: Workers & Pages →
+   `suzent-push-forwarder` → Settings → Build → Connect, pick `cyzus/suzent`,
+   then set:
+
+   | Setting                        | Value |
+   |--------------------------------|-------|
+   | Production branch              | `main` |
+   | Root directory                 | `services/push-forwarder` |
+   | Build command                  | `npm ci` |
+   | Deploy command                 | `npx wrangler d1 migrations apply push-forwarder --remote --env="" && npx wrangler deploy --env=""` |
+   | Non-production branch builds   | off (previews would share the production database and keys) |
+   | Build watch paths              | include `services/push-forwarder/*` |
+
+   `.github/workflows/push-forwarder.yml` still tests every pull request that
+   touches this folder.
 
 Use the Workers Paid plan for production: on the free plan, requests past
 100,000 a day fail until midnight UTC, so alerts would be dropped.
