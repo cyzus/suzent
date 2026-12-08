@@ -91,9 +91,15 @@ circles that it acts for the user. It gives no access to Suzent.
 ## enoxian side
 
 - `GET /api/identity` reports `device_pubkey_hex`, `device_fingerprint`,
-  `user_pubkey_hex`, `attestation: {status, hops, signer_pubkey_hex, note}`
-  with `status` set to `unlinked`, `valid`, `legacy` or `invalid`, and
-  `suzent`, the last answer from Suzent.
+  `user_pubkey_hex`, `attestation: {status, hops, signer_pubkey_hex,
+  expires_at, note}` with `status` set to `unlinked`, `valid`, `certified`
+  (a current certificate from Suzent), `legacy` or `invalid`, and `suzent`,
+  the last answer from Suzent.
+- Owner claims carry `agent_cert` and `roster` in place of a chain. A circle
+  accepts one when the roster verifies and is the user's, and the certificate
+  comes from a `full` device in it, is for the claiming key, covers
+  `identity:read` and is in its window. A certificate whose issuer any roster
+  seen in the circle revoked no longer counts.
 - `POST /api/identity/suzent` and `enox identity link-suzent [--replace]`
   ask now instead of waiting for the next check.
 - `legacy` marks an attestation written before chains existed. Those were
