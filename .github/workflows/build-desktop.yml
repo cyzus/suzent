@@ -376,6 +376,23 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ needs.prepare-release.outputs.tag }}
 
+      # Git-checkout installs move to the desktop app only when the release they
+      # update to carries this file, so every release attaches the repo's copy.
+      - name: Attach installer migration policy
+        shell: bash
+        run: |
+          if gh api "repos/$GH_REPO/contents/.releases/installer-migration.json?ref=$RELEASE_TAG" \
+              -H "Accept: application/vnd.github.raw" > installer-migration.json 2>/dev/null; then
+            jq -e '.schema == 1 and (.platforms | type == "object")' installer-migration.json > /dev/null
+            gh release upload "$RELEASE_TAG" installer-migration.json --clobber
+          else
+            echo "No .releases/installer-migration.json at $RELEASE_TAG; Git installs keep updating through Git."
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ needs.prepare-release.outputs.tag }}
+
       - name: Publish completed release
         run: gh release edit "$RELEASE_TAG" --draft=false
         env:
