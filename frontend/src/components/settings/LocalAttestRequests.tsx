@@ -16,8 +16,9 @@ import { Badge, SettingsListAction, SettingsListItem } from './SettingsCard';
 const POLL_MS = 5000;
 
 /**
- * enoxian on this computer asking to join this identity. Allowing it lists it
- * with the devices, where it is removed like any other.
+ * enoxian on this computer asking to prove, in Circles, that it acts for this
+ * identity. Once allowed here, Suzent keeps giving it a short-lived
+ * certificate; disconnecting stops that. It is never listed as a device.
  */
 export function LocalAttestRequests(): React.ReactElement | null {
   const { t } = useI18n();
@@ -70,6 +71,7 @@ export function LocalAttestRequests(): React.ReactElement | null {
 
 const TEXT = {
   pending: 'identity.localAttestAsks',
+  approved: 'identity.localAttestAllowed',
   denied: 'identity.localAttestDenied',
 } as const;
 
@@ -86,8 +88,9 @@ export function LocalAttestRows({
   onDecide: (asker: LocalAttestAsker, allow: boolean) => void;
 }): React.ReactElement | null {
   const { t } = useI18n();
-  const rows: Array<{ asker: LocalAttestAsker; kind: keyof typeof TEXT }> = [
+  const rows: Array<{ asker: LocalAttestAsker; kind: 'pending' | 'approved' | 'denied' }> = [
     ...requests.pending.map((asker) => ({ asker, kind: 'pending' as const })),
+    ...requests.approved.map((asker) => ({ asker, kind: 'approved' as const })),
     ...requests.denied.map((asker) => ({ asker, kind: 'denied' as const })),
   ];
   if (rows.length === 0) return null;
@@ -109,12 +112,16 @@ export function LocalAttestRows({
                 {t(TEXT[kind], { label: asker.label })}
               </div>
             </div>
-            <SettingsListAction tone="blue" disabled={busy} onClick={() => onDecide(asker, true)}>
-              {t('identity.localAttestAllow')}
-            </SettingsListAction>
-            {kind === 'pending' && (
+            {kind !== 'approved' && (
+              <SettingsListAction tone="blue" disabled={busy} onClick={() => onDecide(asker, true)}>
+                {t('identity.localAttestAllow')}
+              </SettingsListAction>
+            )}
+            {kind !== 'denied' && (
               <SettingsListAction tone="red" disabled={busy} onClick={() => onDecide(asker, false)}>
-                {t('identity.localAttestDeny')}
+                {kind === 'approved'
+                  ? t('identity.localAttestWithdraw')
+                  : t('identity.localAttestDeny')}
               </SettingsListAction>
             )}
           </div>

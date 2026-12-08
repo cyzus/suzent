@@ -1,23 +1,25 @@
-"""enoxian on this computer joining the identity, once the user allows it.
+"""A certificate for enoxian on this computer, once the user allows it.
 
-enoxian owns joining: its daemon asks here, adopts what it gets, and drops it
-when the answer changes. Allowing it in Settings → Devices lists it in the
-roster as an app device (spec §4.4): read-only, unable to link, given no
-access of its own, so that others can check it belongs to the user and so
-that removing it like any other device revokes it everywhere. Any program on
+enoxian owns joining: its daemon asks here, keeps what it gets, and drops it
+when the answer changes. Once the user allows its key in Settings → Devices,
+this device signs it a short-lived agent certificate (suzent-identity spec
+§6): enoxian is a program on this computer, not a device of its own, so it
+never enters the roster. The certificate only lets it show circles that it
+acts for the owner; it gives no access to Suzent. enoxian asks again every
+few minutes, which renews it. Disconnecting it stops the renewals, and
+removing this computer from the roster voids what it issued. Any program on
 this computer can ask, which is why the user's answer is what counts.
 
-Answers (``status``): ``attested`` with its chain and the public roster,
-``pending`` until the user answers, ``denied``, ``revoked``, or
-``no_identity``. Every answer names this device's key as the signer, so
-enoxian can tell a chain from here apart from one made some other way.
+Answers (``status``): ``attested`` with the certificate and the public
+roster, ``pending`` until the user answers, ``denied``, ``not_allowed``
+(this device may not issue certificates), or ``no_identity``. Every answer
+names this device's key as the signer.
 """
 
 from __future__ import annotations
 
 import json
 import os
-import re
 import threading
 import time
 from pathlib import Path
@@ -27,6 +29,7 @@ from pydantic import BaseModel, Field
 
 from suzent.config import USER_CONFIG_DIR
 from suzent.identity import keys
+from suzent.identity import certs
 from suzent.identity.store import IdentityStore
 from suzent.logger import get_logger
 
@@ -37,7 +40,10 @@ STATE_FILE = USER_CONFIG_DIR / "local_attest.json"
 REQUEST_DOMAIN = b"suzent-local-attest-request-v1"
 # Any program here can ask; a flood must not bury the real request.
 MAX_PENDING = 8
-APP_PATTERN = re.compile(r"^[a-z][a-z0-9-]{0,31}$")
+# Short, so that a certificate copied elsewhere soon stops counting once the
+# user disconnects enoxian; enoxian renews it long before it runs out.
+CERT_LIFETIME = 24 * 3600
+CERT_SCOPES = ["identity:read"]
 
 
 class LocalAttestError(ValueError):
@@ -48,20 +54,18 @@ class Asker(BaseModel):
     device_key: str
     fingerprint: str
     label: str = Field(max_length=64)
-    app: str = "enoxian"
     at: float
+    # The identity the user allowed it for; another identity asks again.
+    user_key: str | None = None
 
 
 class _Saved(BaseModel):
+    approved: dict[str, Asker] = Field(default_factory=dict)
     denied: dict[str, Asker] = Field(default_factory=dict)
 
 
 def request_message(device_key: str) -> bytes:
     return keys.framed(REQUEST_DOMAIN, bytes.fromhex(device_key))
-
-
-def member_name(label: str, app: str) -> str:
-    return f"{label} · {app}"[:64]
 
 
 class LocalAttest:
@@ -82,10 +86,8 @@ class LocalAttest:
         tmp.write_text(json.dumps(saved.model_dump(mode="json"), indent=2), "utf-8")
         os.replace(tmp, self._path)
 
-    def request(
-        self, device_key: str, label: str, proof: str, app: str = "enoxian"
-    ) -> dict:
-        """Answer a program on this computer asking to join the identity."""
+    def request(self, device_key: str, label: str, proof: str) -> dict:
+        """Answer a program on this computer asking for a certificate."""
         try:
             subject = keys.decode_public_key_hex(device_key)
             keys.decode_public_key(subject).verify(
@@ -93,8 +95,6 @@ class LocalAttest:
             )
         except (ValueError, InvalidSignature):
             raise LocalAttestError("The request is not signed by that key") from None
-        if not APP_PATTERN.match(app):
-            raise LocalAttestError("app must be a short lower-case identifier")
         own = self._store.device.public_hex
         if subject == own:
             raise LocalAttestError("This device cannot vouch for itself")
@@ -104,37 +104,46 @@ class LocalAttest:
         if signed is None:
             return {**answer, "status": "no_identity"}
         body = signed.body
-        member = body.device(subject)
-        if member is not None and member.app is not None:
-            public = self._store.public_roster()
-            return {
-                **answer,
-                "status": "attested",
-                "handle": body.profile.name,
-                "user_pubkey_hex": body.user_key,
-                # enoxian reads classical chains; the classical signature in a
-                # hybrid link covers the same bytes.
-                "attestation_chain": [
-                    link.classical().model_dump() for link in member.chain
-                ],
-                "roster": public.model_dump(mode="json") if public else None,
-            }
-        if subject in {keys.decode_public_key_hex(k) for k in body.revoked}:
-            return {**answer, "status": "revoked"}
         with self._lock:
-            if subject in self._load().denied:
+            saved = self._load()
+            if subject in saved.denied:
                 return {**answer, "status": "denied"}
-            self._add_pending(subject, label, app)
-        return {**answer, "status": "pending"}
+            allowed = saved.approved.get(subject)
+            if allowed is None or allowed.user_key not in (None, body.user_key):
+                self._add_pending(subject, label)
+                return {**answer, "status": "pending"}
 
-    def _add_pending(self, subject: str, label: str, app: str) -> None:
+        try:
+            cert = certs.issue(
+                body,
+                own,
+                self._store.device.sign,
+                subject,
+                f"enoxian @ {allowed.label}",
+                CERT_SCOPES,
+                CERT_LIFETIME,
+            )
+        except certs.CertError:
+            return {**answer, "status": "not_allowed"}
+        public = self._store.public_roster()
+        if public is None:
+            return {**answer, "status": "not_allowed"}
+        return {
+            **answer,
+            "status": "attested",
+            "handle": body.profile.name,
+            "user_pubkey_hex": body.user_key,
+            "cert": cert,
+            "roster": public.model_dump(mode="json"),
+        }
+
+    def _add_pending(self, subject: str, label: str) -> None:
         if subject not in self._pending:
             logger.info("A program on this computer asked to join the identity")
         self._pending[subject] = Asker(
             device_key=subject,
             fingerprint=keys.fingerprint(subject),
-            label=label.strip()[:64] or app,
-            app=app,
+            label=label.strip()[:64] or "enoxian",
             at=time.time(),
         )
         while len(self._pending) > MAX_PENDING:
@@ -143,35 +152,33 @@ class LocalAttest:
 
     def requests(self) -> dict:
         with self._lock:
+            saved = self._load()
             return {
                 "pending": [a.model_dump() for a in self._pending.values()],
-                "denied": [a.model_dump() for a in self._load().denied.values()],
+                "approved": [a.model_dump() for a in saved.approved.values()],
+                "denied": [a.model_dump() for a in saved.denied.values()],
             }
 
     def decide(self, device_key: str, allow: bool) -> dict:
-        """Allow a waiting or refused program into the roster, or refuse it.
-
-        Allowing signs it into the roster; once there, it is removed like
-        any other device, which revokes it.
-        """
+        """Allow or refuse a key. Refusing an allowed key stops its renewals."""
         subject = keys.decode_public_key_hex(device_key)
         with self._lock:
             saved = self._load()
-            asker = self._pending.get(subject) or saved.denied.get(subject)
+            asker = (
+                self._pending.pop(subject, None)
+                or saved.approved.pop(subject, None)
+                or saved.denied.pop(subject, None)
+            )
             if asker is None:
                 raise LocalAttestError("Nothing on this computer asked for that key")
-        if allow:
-            # Raises when this device may not link, or other devices must
-            # update first; nothing is forgotten then.
-            self._store.link_app(
-                subject, member_name(asker.label, asker.app), asker.app
+            signed = self._store.roster()
+            asker = asker.model_copy(
+                update={
+                    "at": time.time(),
+                    "user_key": signed.body.user_key if signed else None,
+                }
             )
-        with self._lock:
-            saved = self._load()
-            self._pending.pop(subject, None)
-            saved.denied.pop(subject, None)
-            if not allow:
-                saved.denied[subject] = asker.model_copy(update={"at": time.time()})
+            (saved.approved if allow else saved.denied)[subject] = asker
             self._save(saved)
         logger.info(
             "{} {} on this computer",

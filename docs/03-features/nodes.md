@@ -94,12 +94,10 @@ and within a few minutes through the relay.
 
 If enoxian also runs on this computer, it asks to join your identity, and a
 request appears under **Your devices**. Check that its code matches the one
-`enox identity show` prints, then click **Allow**. enoxian is then listed with
-your devices, and circles show it as you. It gets no access to Suzent or your
-other computers. Click **Remove** on its row to take it out again.
-
-If Suzent says another device needs updating first, update Suzent there, open
-it once so the two computers sync, and try again.
+`enox identity show` prints, then click **Allow**. Circles then show enoxian
+as you. It isn't added as a separate device, and it gets no access to Suzent
+or your other computers. Click **Disconnect** to stop it: circles stop
+showing it as you within a day.
 
 Links made before your computers shared an identity, and host tokens, appear
 under **Other connections**. They keep working until you remove them. To

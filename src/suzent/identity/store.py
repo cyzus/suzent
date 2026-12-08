@@ -51,10 +51,6 @@ STATE_FILE = USER_CONFIG_DIR / "identity.json"
 # What ``receive`` did with a roster from another device.
 type Received = Literal["adopted", "merged", "same", "kept"]
 
-# Roster features this version reads, announced to the user's other devices.
-# A roster that uses one is signed only once every device has announced it.
-ROSTER_FEATURES = ("app",)
-
 # A device's announcement of its ML-DSA key: the device key and its ML-DSA
 # key both sign framed(domain, device key || ML-DSA key). A device that will
 # upgrade the identity to a version 2 roster needs every device's key.
@@ -107,10 +103,6 @@ class IdentityStore:
     @property
     def _pq_keys_path(self) -> Path:
         return self._path.with_name(self._path.stem + ".pq-keys.json")
-
-    @property
-    def _features_path(self) -> Path:
-        return self._path.with_name(self._path.stem + ".features.json")
 
     def on_change(self, listener: Callable[[], None]) -> None:
         """Call ``listener`` after this device's roster changes."""
@@ -256,38 +248,6 @@ class IdentityStore:
         if done:
             logger.info("Signed {} device(s) in with their ML-DSA keys", done)
         return done
-
-    def learn_features(self, device_key: str, features: list) -> None:
-        """Keep the roster features another of the user's devices reads."""
-        device_key = keys.decode_public_key_hex(device_key)
-        reads = sorted(
-            {f for f in features if isinstance(f, str)} & set(ROSTER_FEATURES)
-        )
-        with self._lock:
-            known = self._read_json(self._features_path)
-            if known.get(device_key) != reads:
-                known[device_key] = reads
-                self._write_json(self._features_path, known)
-
-    def missing_feature(self, body: RosterBody, feature: str) -> list[str]:
-        """Names of devices not known to read ``feature``, which must wait."""
-        known = self._read_json(self._features_path)
-        return [
-            d.name
-            for d in body.devices
-            if d.app is None
-            and d.device_key != self.device.public_hex
-            and feature not in known.get(d.device_key, [])
-        ]
-
-    def _read_json(self, path: Path) -> dict:
-        if not path.exists():
-            return {}
-        try:
-            data = json.loads(path.read_text("utf-8"))
-        except ValueError:
-            return {}
-        return data if isinstance(data, dict) else {}
 
     def _read_pq_keys(self) -> dict[str, dict]:
         if not self._pq_keys_path.exists():
@@ -601,42 +561,6 @@ class IdentityStore:
 
         return self._update(change)
 
-    def link_app(self, device_key: str, name: str, app: str) -> SignedRoster:
-        """Vouch for an outside program's key and list it as an app device.
-
-        It joins read-only and cannot link (spec §4.4). Older devices reject
-        a roster that lists one, so this waits until every device has said
-        it reads app devices.
-        """
-        subject = keys.decode_public_key_hex(device_key)
-
-        def change(body: RosterBody) -> RosterBody:
-            if subject == self.device.public_hex:
-                raise RosterError("A device cannot link itself")
-            if waiting := self.missing_feature(body, "app"):
-                raise UpdateNeeded(waiting)
-            me = body.device(self.device.public_hex)
-            # A classical link: the program holds no ML-DSA key it has shown.
-            chain = extend_chain(
-                [link.classical() for link in me.chain] if not body.is_v2 else me.chain,
-                self.device.public_hex,
-                self.device.sign,
-                subject,
-            )
-            member = RosterDevice(
-                device_key=subject,
-                name=name[:64],
-                preset="read",
-                can_link=False,
-                chain=chain,
-                added_at=time.time(),
-                app=app,
-            )
-            others = [d for d in body.devices if d.device_key != subject]
-            return body.next(devices=[*others, member])
-
-        return self._update(change)
-
     def public_roster(self) -> SignedRoster | None:
         """The roster without ``sync_key``, signed by this device (spec §4.3).
 
@@ -769,14 +693,6 @@ class IdentityStore:
         tmp = path.with_suffix(".tmp")
         tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
         os.replace(tmp, path)
-
-
-class UpdateNeeded(RosterError):
-    """Devices that must update before the roster can use a new feature."""
-
-    def __init__(self, names: list[str]) -> None:
-        self.names = names
-        super().__init__("Update Suzent on these devices first: " + ", ".join(names))
 
 
 class UpgradeBlocked(RosterError):
