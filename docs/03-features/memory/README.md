@@ -99,7 +99,7 @@ on this device**: Suzent skips files that are only stored online.
 Use one way of syncing a notebook at a time. If the folder is already synced by
 one of these apps, do not also sync it with a Git repository (see below).
 
-**Choosing the folder.** Open **Settings › Memory System** and use **Change
+**Choosing the folder.** Open **Settings → Memory System** and use **Change
 location…** under **Memory vault**. The card shows which sync app keeps the folder in
 step, whether there are conflict copies or online-only files, and which computers
 share the notebook and when each last tidied up. What happens next depends on the
@@ -107,7 +107,7 @@ folder you pick:
 
 - **An empty folder.** Your notebook moves there.
 - **A notebook another computer made.** Choose **Merge in** to keep memory from
-  both, or **Use only that notebook**. Merging never overwrites anything: a page
+  both, or **Use only that vault**. Merging never overwrites anything: a page
   that differs is kept next to the original as a copy and merged at the next
   tidy-up.
 - **An Obsidian vault or any other folder.** The whole folder becomes your
@@ -129,7 +129,7 @@ private Git repository. Each computer keeps the vault in a local folder, and
 they share one history: you see every computer's changes in the vault's
 history, with the computer that made them.
 
-Open **Settings › Memory System** and, under **Sync with a Git repository**,
+Open **Settings → Memory System** and, under **Sync with a Git repository**,
 choose **Use a private GitHub repository** (Suzent signs you in to GitHub and
 creates a private `suzent-vault` repository) or **Use another Git address** for
 your own server, such as a NAS or a Gitea or GitLab instance, using this
@@ -190,7 +190,7 @@ never touches it.
 
 ### Browsing the vault
 
-Open **Memory › Vault** to read your vault inside Suzent. The left side lists
+Open **Memory → Vault** to read your vault inside Suzent. The left side lists
 its folders and notes, and the search box finds pages by name or text. Other
 files, such as scripts or attachments, are hidden until you click **Show other
 files** at the bottom of the list. Links between pages work like in Obsidian.
@@ -220,8 +220,18 @@ not belong there, and other facts about you go on a `3_Personal/` page.
 
 ## Managing what's remembered
 
-The **Memory** panel in the app lets you browse, search, and delete what has
-been saved.
+The **Memory** view in the app lets you browse, search, and delete what has
+been saved across four tabs:
+
+- **Memory**: your editable core blocks (`persona.md`, `user.md`, and
+  `MEMORY.md`) alongside color-coded memory cards with search, filters, and
+  links back to the conversation or source file each memory came from.
+- **Vault**: a read-only browser for your notebook pages, `[[wikilinks]]`,
+  backlinks, and per-page version history (see [Browsing the vault](#browsing-the-vault)).
+- **Organize**: shows how far the organizer has caught up, what changed in the
+  last tidy-up, and an **Organize now** button.
+- **Raw records**: the underlying indexed records in the search store, for
+  inspecting or deleting individual entries directly.
 
 To see what memory did in the chat you are in, open the overview in the right
 sidebar and expand **Memory**. It lists the memories the last reply drew on,

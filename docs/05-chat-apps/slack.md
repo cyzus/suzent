@@ -1,5 +1,5 @@
 ---
-sidebar_position: 2
+sidebar_position: 4
 title: Slack
 description: Connect a Slack app in Socket Mode so you can talk to your agent from Slack, with no public URL.
 ---
@@ -34,6 +34,7 @@ Suzent connects to Slack in Socket Mode, so it needs no public URL.
          - files:write
          - im:history
          - im:write
+         - reactions:write
          - users:read
    settings:
      event_subscriptions:
@@ -60,7 +61,8 @@ If you change any Slack app setting later, click **Install App → Reinstall to
 Workspace**, or the change won't take effect. "Sending messages is turned off"
 usually means it needs reinstalling.
 
-Reply to the bot in a thread and it answers in that thread.
+Reply to the bot in a thread and it answers in that thread. The agent can send
+files to Slack, while receiving uploaded Slack files is not yet supported.
 
-Once it's connected, see [Chat apps](./README.md) for who can talk to the bot,
-which model it uses, and keeping it online.
+Once it's connected, see [Chat apps](./README.md) for who can talk to the bot
+and keeping it online.

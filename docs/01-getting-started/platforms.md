@@ -8,7 +8,9 @@ description: The ways to run and reach Suzent, from the desktop app to your phon
 
 Suzent runs on one computer you own. That computer keeps the agent's memory,
 files, and keys; every other way of reaching it is a window onto that same
-agent.
+agent. If you run Suzent on more than one computer under the same
+[Identity](../03-features/identity.md), you can switch between them directly
+from the account/computer switcher at the bottom-left of the desktop sidebar.
 
 | | What it is | Start here |
 |---|---|---|
@@ -65,8 +67,14 @@ there (see [Updating](./updating.md)).
 
 ### Opening it from another computer
 
-Requests from the same computer are trusted. A browser on another machine has
-to present a device token, just like any other device:
+If both computers share your [Identity](../03-features/identity.md)
+(**Settings → Identity**), you don't need a browser or a host token: open the
+account/computer switcher at the bottom-left of the desktop sidebar and pick
+the other computer to connect directly on your network or through your relay.
+
+To reach Suzent from a browser on another computer without the desktop app,
+requests from the same computer are trusted, while a remote browser has to
+present a device token, just like any other device:
 
 1. Make the computer reachable, as described in
    [Devices & other agents](../03-features/nodes.md#step-1-make-this-computer-reachable).

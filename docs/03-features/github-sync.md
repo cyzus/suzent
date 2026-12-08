@@ -1,5 +1,5 @@
 ---
-sidebar_position: 9
+sidebar_position: 14
 title: Sync between computers
 description: Carry your agent's memory, skills, settings and API keys to your other computers.
 ---
@@ -20,7 +20,7 @@ keys travel only between your own computers, never through a third party. See
 | Settings: chosen model, model roles, tools, thinking, memory settings, providers you added | Inside the vault, in its `sovereign-brain/config/` folder |
 | API keys | Sent directly from one of your computers to another, encrypted |
 | Which skills are on, folder paths, mounted folders, voice settings | Stay on each computer |
-| Chats, the device key, paired phones | Stay on each computer |
+| Chats, the device key, per-computer phone pairings | Stay on each computer (phones added to your [identity](./identity.md) still appear across your device list) |
 
 ## Set it up
 
@@ -32,7 +32,7 @@ keys travel only between your own computers, never through a third party. See
    travel too; skills in `~/.suzent/skills/` stay on that computer.
 2. **Add the computers to your identity.** In **Settings → Devices**, choose
    **Add device** on a computer you already use and follow the steps on the new
-   one. See [Devices](nodes.md).
+   one. See [Identity](./identity.md) and [Devices](./nodes.md).
 
 That's all. Your computers pass API keys to each other directly when they are
 on the same network or Tailscale, and through your [relay](relay.md) when they
@@ -48,9 +48,10 @@ leaks, or GitHub itself, never sees them. Instead:
 - Each computer knows which version of every key it holds. When you add,
   change or delete a key on one computer, the others follow. If you changed it
   on two computers, the latest change wins.
-- Keys travel encrypted so that only the receiving computer can read them, and
-  signed by the sending computer, so only your own computers take part. Your
-  relay only passes along sealed data.
+- Keys travel encrypted end-to-end with post-quantum hybrid encryption
+  (**X25519 + ML-KEM-768**) so that only the receiving computer can read them,
+  and signed by the sending computer, so only your own computers take part.
+  Your relay only passes along sealed data. See [Identity](./identity.md#automatic-api-key-sharing).
 - Only computers in your identity with **Full control** send or receive keys.
   Phones never do.
 - Keys you already had on two computers before this feature stay as they are

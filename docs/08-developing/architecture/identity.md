@@ -1,5 +1,5 @@
 ---
-sidebar_position: 13
+sidebar_position: 16
 title: Identity
 ---
 
@@ -564,8 +564,9 @@ gets the X25519-only exchange. Every hybrid signature covers `kem_ct`, so a
 hybrid answer cannot be cut down to X25519 alone; an older-style answer only
 comes from an older computer, because its signature binds the asker's fresh
 key. An active attacker on the path could still remove `kem` from a request
-so that a newer computer answers with X25519 alone; this closes once version 2
-rosters record each device's post-quantum key.
+so that a newer computer answers with X25519 alone; version 2 (ML-DSA-65)
+rosters have shipped, and closing this downgrade completely requires pinning
+each device's ML-KEM key in the roster and retiring the v1 X25519-only fallback.
 
 ### Telling the user
 

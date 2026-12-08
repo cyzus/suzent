@@ -139,9 +139,11 @@ the bundled runtime into standard installers:
 `scripts/build_desktop_runtime.py` builds the runtime for the platform it runs
 on: it copies uv's python-build-standalone CPython 3.12 (never installing into
 uv's own copy), installs Suzent and its locked dependencies non-editable with
-the `social`, `camera` and `wake` extras the built-in plugins need, strips Tcl/Tk and
-test suites, precompiles bytecode (the install dir may be read-only) and checks
-that the result imports and does not point at a checkout. It also copies the
+the `social`, `camera`, `wake`, and `security-key` extras the built-in plugins
+need, strips Tcl/Tk and test suites, precompiles bytecode (the install dir may
+be read-only) and checks that the result imports and does not point at a
+checkout. It also bundles a portable Git distribution (`dugite-native`) into
+`resources/runtime/git` for memory vault history operations, and copies the
 tracked `config/`, `skills/`, `plugins/` and `extensions/browser/` into
 `resources/suzent` with a `bundle.json`.
 
@@ -179,6 +181,26 @@ extracted AppImage), checks the `suzent` command, runs the smoke test against
 the installed app and, on Windows, uninstalls it again. Run it by hand with
 `sign` to sign and notarize the macOS builds with the release certificates.
 
+### Updates, OS verification, and Microsoft Store (MSIX)
+
+- **Self-update (`apps/desktop/src/updater.ts`):** Uses `electron-updater` against
+  GitHub Releases by default, falling back to the Cloudflare R2 generic feed
+  mirror (`DEFAULT_UPDATE_MIRROR = 'https://dl.suzent.com/desktop'`, or a custom
+  mirror file in `~/.suzent/desktop/update-mirror`). Microsoft Store builds skip
+  self-update because the Store manages updates.
+- **OS user verification (`apps/desktop/src/userVerification.ts`):** Prompts the
+  operating system before sensitive identity actions (viewing the recovery
+  phrase, removing a device) — Touch ID on macOS via
+  `systemPreferences.promptTouchID` and Windows Hello on Windows via the WinRT
+  `UserConsentVerifier`.
+- **Microsoft Store MSIX (`packaging/msix/`, `apps/desktop/src/storeStartup.ts`):**
+  Packages the unpacked Electron app and bundled runtime with
+  `resources/bin/suzent.exe` (`apps/desktop/store-cli`). Under
+  `process.windowsStore`, `storeStartup.ts` implements Settings → Background
+  service by calling `suzent.exe --startup-task status|enable|disable` against
+  the manifest's `StartupTask` (`TaskId="SuzentStartup"`), and `suzent` is
+  exposed via the MSIX app execution alias.
+
 ## Development
 
 ```bash
@@ -186,8 +208,8 @@ uv sync
 (cd frontend && npm ci && npm run build)
 cd apps/desktop
 npm ci
-npm run dev                 # builds and opens the app on the frontend build
-SUZENT_DEV_URL=http://127.0.0.1:18080 npm run dev   # against `npm run dev` in frontend/
+npm run dev                 # starts or reuses Vite on http://127.0.0.1:18080 and opens Electron on it
+npm start                   # builds the shell and opens Electron on the built frontend/dist
 npm test                    # unit tests (node:test)
 npm run e2e                 # starts the app and its backend, checks it, quits
 ```

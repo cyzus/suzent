@@ -1,5 +1,5 @@
 ---
-sidebar_position: 8
+sidebar_position: 11
 title: Devices & other agents
 description: Use your phone and other computers together, add screens and accessories, delegate to A2A agents, and use Suzent from your editor.
 ---
@@ -47,7 +47,15 @@ access**, with its own permissions for each phone. See
 
 ## Your other computers
 
-Computers you add to your identity under **Settings → Devices → Your devices**
+To add another computer to your [identity](./identity.md), open **Settings →
+Identity → Join from another device** on the new computer and **Settings →
+Devices → Add device** on a computer already in your identity. On the same
+local network, the new computer appears automatically for nearby pairing; on
+Tailscale or across different networks, type the 4-word pairing code (and your
+[relay](./relay.md) address if needed) and verify the 6-digit confirmation
+number on both screens.
+
+Computers in your identity under **Settings → Devices → Your devices**
 trust each other from then on. There is nothing else to pair or approve: each
 computer gets access to the others on its own, and what it may do follows the
 level you gave it in that list:
@@ -55,7 +63,7 @@ level you gave it in that list:
 - **Full control**: everything, including switching to the other computer
   from the account menu (see below), talking to its agent and using its
   hardware, such as its speaker or screen.
-- **Chat**: talk to the other computer's agent.
+- **Chat only**: talk to the other computer's agent.
 - **Read only**: see what the other computer offers.
 
 Each computer in the list shows how it is reached right now: **Same network**,
@@ -122,9 +130,9 @@ A computer's webcam is offered only once the **Camera**
 [A2A](https://a2a-protocol.org/) is an open standard that lets agents built by
 different people delegate work to each other.
 
-- **To delegate to an external agent,** add its address under **Settings →
-  Mesh → Agents in your mesh**. Your agent can then hand it tasks, and you can
-  follow them under **Delegated work**.
+- **To delegate to an external agent,** open **Settings → Mesh → Agents**,
+  expand **Add an external agent**, and add its address. Your agent can then
+  hand it tasks, and you can follow them under **Delegated work**.
 - **To let other agents find this device,** turn on **This device** in
   **Settings → Mesh**. That publishes a card describing your agent. Publishing
   is off by default, and it grants nothing: another agent still needs a grant
@@ -178,7 +186,10 @@ arguments.
 
 It also works the other way around: under **Settings → External Agents**,
 Suzent can use other coding agents, such as Claude Code or Codex, in its chats
-and as helpers.
+and as helpers. On the same **Settings → External Agents** page, you can also
+let Claude Code, Codex, Cursor, and other AI apps read your Suzent memory, past
+chats, and notifications over MCP; see
+[Use Suzent from other agents](./other-agents.md).
 
 The page lists agents under **Installed & Ready**, and more under **Available
 in Agent Registry**; type in the filter box to find one. Click **Enable** to set

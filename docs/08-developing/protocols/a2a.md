@@ -38,7 +38,7 @@ JSON-RPC client speaks and what interoperates in practice.
 |---|---|---|
 | Agent Card | `GET /.well-known/agent-card.json` | **none** (public by design) |
 | JSON-RPC | `POST /a2a/v1` | bearer device grant (`agent` scope) |
-| Local status/UI | `/a2a/status`, `/a2a/agents`, `/a2a/outbound` | loopback or `full` scope |
+| Local status/UI | `/a2a/status`, `GET /a2a/tasks`, `/a2a/agents`, `/a2a/outbound` | loopback or `full` scope |
 
 Methods: `message/send`, `message/stream` (SSE), `tasks/get`, `tasks/cancel`,
 `tasks/resubscribe`. Push notification configs return `-32003` (unsupported).

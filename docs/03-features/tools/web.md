@@ -22,6 +22,7 @@ few ways:
 | Kind of result | general web, news, images, or videos |
 | Time range | past day, week, month, or year |
 | Number of results | 10 by default, up to 20 |
+| Page (`page`) | Page number of results (starts at `1`) |
 
 Each result comes back with its title, link, and a short snippet.
 
@@ -50,9 +51,11 @@ public pages only: it doesn't use your logins, so for your email or an
 internal site use [your own browser](./browser.md#option-3-your-own-browser-with-the-suzent-extension).
 
 The page is fetched directly, without running its scripts, and addresses on
-your own computer or local network (such as `localhost`) aren't fetched. If a
-page only shows its content once JavaScript runs, the agent is told to open it
-with the [browser](./browser.md) instead.
+your own computer or local network (such as `localhost`) aren't fetched. Non-text
+and binary URLs (such as images, archives, or downloads) are refused, and each
+fetch has a 30-second timeout and a 200,000-character raw page cap. If a page
+only shows its content once JavaScript runs, the agent is told to open it with
+the [browser](./browser.md) instead.
 
 Very long pages are cut short in the agent's view, at about 30,000
 characters. The full text is saved to a file the agent can open if it needs

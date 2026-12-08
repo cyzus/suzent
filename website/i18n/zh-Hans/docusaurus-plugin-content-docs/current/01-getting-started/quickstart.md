@@ -26,7 +26,7 @@ Store 版与安装程序版的区别：
 - **通过 Microsoft Store 更新。** Store 版中 `suzent update`、`suzent upgrade` 和 `suzent repair` 已停用。
 - **数据仍保存在 `~/.suzent`**（对话、记忆、设置、API 密钥），与安装程序版相同；卸载应用不会删除这些数据。
 - **开机启动**（设置 → 后台服务）使用 Windows 的启动应用设置，也可以在 Windows 设置 → 应用 → 启动 中关闭。
-- **可以与安装程序版同时安装。** 两者共用 `~/.suzent`，但不要同时运行：Store 版不会连接安装程序版启动的后端，而会在同一份数据上再启动一个后端。打开其中一个之前，请先退出另一个（包括它的后台服务），并且只在其中一个里开启开机启动。
+- **可以与安装程序版同时安装。** Microsoft Store 版和独立桌面安装程序都是同一个内置运行环境的 Electron 应用，共用 `~/.suzent` 和 `25314` 端口。同时运行不同版本会导致版本或端口冲突（而源码目录会启动独立的后端）。打开其中一个之前，请先退出另一个（包括它的后台服务），并且只在其中一个里开启开机启动。
 
 ### 使用桌面安装包
 
@@ -34,7 +34,7 @@ Store 版与安装程序版的区别：
 
 - **Windows（x64）：** 运行下载的 `Suzent-Setup-*.exe`。它以当前用户身份安装，无需管理员权限（默认路径为 `%LOCALAPPDATA%\Programs\Suzent`），会自动创建开始菜单和桌面快捷方式，并将 `suzent` 命令加入 `PATH`。
 - **macOS（Apple Silicon，M1+）：** 打开下载的 `.dmg`，将 **SUZENT** 拖入“应用程序”文件夹，再从“应用程序”中打开。首次启动时，应用还会把 `suzent` 命令安装到 `~/.local/bin`。（Intel Mac 暂不提供桌面安装包，请使用下方[终端命令](#使用终端)从源码安装。）
-- **Linux（x86_64）：** 提供便携版 `.AppImage` 与 Debian/Ubuntu 的 `.deb` 安装包：
+- **Linux（x86_64）：** 提供便携版 `.AppImage` 与 Debian/Ubuntu 的 `.deb` 安装包（`.deb` 安装包和 `setup.sh` 会安装 `suzent` 命令行工具，而单独的 `.AppImage` 不会）：
   - **AppImage：** 赋予可执行权限后直接运行：
 
     ```bash
@@ -84,7 +84,7 @@ curl -fsSL https://raw.githubusercontent.com/cyzus/suzent/main/scripts/setup.sh 
 
 ### 在中国大陆安装
 
-安装脚本会根据当前网络自动选择下载源：连不上 Google、但能连上国内镜像时，Suzent 代码（Gitee 镜像）、Python、依赖包、Playwright 浏览器和 uv 都会从国内镜像下载，不需要手动开启。国内镜像暂时还没有应用安装包，所以在这类网络下会通过镜像从源码安装；加上 `--package`（或设置 `SUZENT_INSTALL=package`）可以改为从 GitHub 下载应用。
+安装脚本会根据当前网络自动选择下载源：连不上 Google、但能连上国内镜像时，`setup.sh` 和 `setup.ps1` 会直接从 Cloudflare R2 镜像（`https://dl.suzent.com/desktop`）下载桌面安装包，不需要手动开启。如果镜像上暂时没有对应平台的桌面安装包，会自动回退到通过国内镜像从源码安装（Suzent 代码从 Gitee 镜像获取，以及 Python、依赖包、Playwright 浏览器和 uv）。加上 `--package`（或设置 `SUZENT_INSTALL=package`）可改为直接从 GitHub 下载桌面应用而不回退到源码；加上 `--source`（或设置 `SUZENT_INSTALL=source`）可直接从源码安装。
 
 如果 `raw.githubusercontent.com` 打不开，可以从 jsDelivr 获取同一个脚本：
 
@@ -123,7 +123,7 @@ suzent start
 
 ## 3. 添加模型提供商
 
-新安装、还没有配置任何模型提供商时，聊天界面会打开设置向导。之后也可以在 **设置 → 关于** 里打开 **设置向导**：
+新安装、还没有配置任何模型提供商时，聊天界面会打开设置向导。之后也可以在 **设置 → 关于** 里打开 **设置向导**。独立的 `/setup` 页面会在你配置智能体时隐藏应用侧边栏：
 
 1. **选一个服务。** Suzent 会按你所在的地方推荐四个服务（在中国大陆网络下，国内服务排在前面）。**更多服务** 列出其余服务；**手动配置** 打开完整的提供商列表，适合自定义地址或一次设置多个服务。
 2. **连接。** 按链接去创建 API 密钥，粘贴后点 **连接**。Suzent 会保存密钥、列出这个服务的模型，并发一条很短的测试消息，所以密钥不对、余额不足或网络不通都会在这里用大白话说明，而不是等到第一次对话才出错。ChatGPT 用你的订阅登录，不需要密钥；Ollama 这类在本机运行的服务会要你填地址。

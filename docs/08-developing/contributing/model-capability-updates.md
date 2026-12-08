@@ -1,10 +1,11 @@
 ---
-sidebar_position: 6
+sidebar_position: 7
 ---
 
 # Updating Model Capabilities
 
-Suzent keeps shipped model metadata in `config/capabilities/*.json`. These files
+Suzent keeps shipped model metadata in `config/capabilities/*.json` and curated
+provider defaults in `config/provider_defaults.json`. These files
 change frequently as providers add models and LiteLLM updates its metadata, so
 repository updates are handled by a dedicated GitHub Actions workflow instead
 of writing directly to `main`.
@@ -32,9 +33,10 @@ The **Update Model Capabilities** workflow runs every day at 03:00 UTC and can
 also be started manually from the repository's **Actions** tab. It:
 
 1. installs the Python dependencies with `uv`;
-2. runs `scripts/sync_model_capabilities.py --to-repo`;
-3. commits changes limited to `config/capabilities/*.json`;
-4. opens or updates a pull request from
+2. runs `uv run python scripts/sync_model_capabilities.py --to-repo`;
+3. runs `uv run python scripts/sync_model_defaults.py` to refresh `config/provider_defaults.json`;
+4. commits changes limited to `config/capabilities/*.json` and `config/provider_defaults.json`;
+5. opens or updates a pull request from
    `automation/model-capabilities`.
 
 The pull-request branch name is fixed. If an update PR is still open, later
@@ -58,9 +60,10 @@ Write the generated data to the tracked repository files:
 
 ```bash
 uv run python scripts/sync_model_capabilities.py --to-repo
+uv run python scripts/sync_model_defaults.py
 ```
 
-Review the resulting JSON diff before committing it. To isolate overlay data
+Review the resulting JSON diff (`config/capabilities/*.json` and `config/provider_defaults.json`) before committing it. To isolate overlay data
 during testing, set `SUZENT_DATA_DIR` to a temporary directory.
 
 ## Repository setup
