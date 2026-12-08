@@ -585,6 +585,20 @@ class IdentityStore:
         verify_roster(public, None)
         return public
 
+    def public_roster_v2(self) -> SignedRoster | None:
+        """The version 2 roster without ``sync_key``, for a reader that
+        verifies hybrid rosters; None while the identity is version 1."""
+        signed = self.roster()
+        if signed is None or not signed.body.is_v2:
+            return None
+        body = signed.body.model_copy(update={"sync_key": None})
+        me = body.device(self.device.public_hex)
+        if me is None or not me.can_link:
+            return None
+        public, _ = self._signed(body)
+        verify_roster(public, None)
+        return public
+
     def set_preset(self, device_key: str, preset: Preset) -> SignedRoster:
         def change(body: RosterBody) -> RosterBody:
             target = keys.decode_public_key_hex(device_key)

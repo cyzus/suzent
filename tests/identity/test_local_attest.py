@@ -52,7 +52,6 @@ def test_nothing_is_signed_until_the_user_allows_it(tmp_path) -> None:
     assert answer == {
         "status": "pending",
         "signer_pubkey_hex": store.device.public_hex,
-        "post_quantum": False,
     }
     [pending] = attest.requests()["pending"]
     assert pending["fingerprint"] == keys.fingerprint(enox.public_hex)
@@ -303,11 +302,59 @@ def test_a_roster_enoxian_sends_is_taken_in(tmp_path) -> None:
     }
 
 
-def test_the_answer_says_when_the_identity_is_post_quantum(tmp_path) -> None:
+def test_a_post_quantum_identity_also_answers_its_version_2_roster(tmp_path) -> None:
     store = _store(tmp_path)
     store.create("Suzy", post_quantum=True)
     attest = LocalAttest(store, tmp_path / "local.json")
-    assert Enoxian().ask(attest)["post_quantum"] is True
+    enox = Enoxian()
+    assert "roster_v2" not in enox.ask(attest)
+    attest.decide(enox.public_hex, allow=True)
+
+    answer = enox.ask(attest)
+
+    v2 = SignedRoster.model_validate(answer["roster_v2"])
+    assert v2.body.is_v2
+    assert v2.body.sync_key is None
+    assert verify_roster(v2, None).version == v2.body.version
+    assert not SignedRoster.model_validate(answer["roster"]).body.is_v2
+
+
+def test_a_listed_enoxian_announcing_its_pq_key_unblocks_the_upgrade(
+    tmp_path,
+) -> None:
+    store = _store(tmp_path)
+    phrase = store.create("Suzy").phrase
+    enox = Enoxian()
+    store.link(enox.public_hex, "enoxian")
+    attest = LocalAttest(store, tmp_path / "local.json")
+    device = DeviceIdentity(enox.key)
+    announcement = IdentityStore(device, tmp_path / "enox.json").pq_announcement()
+
+    answer = attest.request(enox.public_hex, "mac", enox.proof(), pq=announcement)
+    assert answer["roster_v2"] is None
+    assert store.pq_keys()[enox.public_hex] == device.pq_public
+
+    store.upgrade(phrase)
+    answer = enox.ask(attest)
+
+    v2 = SignedRoster.model_validate(answer["roster_v2"])
+    member = v2.body.device(enox.public_hex)
+    assert member.pq_key == device.pq_public
+    assert member.can_link
+
+
+def test_an_unlisted_program_cannot_store_a_pq_key(tmp_path) -> None:
+    store = _store(tmp_path)
+    store.create("Suzy")
+    attest = LocalAttest(store, tmp_path / "local.json")
+    enox = Enoxian()
+    announcement = IdentityStore(
+        DeviceIdentity(enox.key), tmp_path / "enox.json"
+    ).pq_announcement()
+
+    attest.request(enox.public_hex, "mac", enox.proof(), pq=announcement)
+
+    assert enox.public_hex not in store.pq_keys()
 
 
 def test_a_removed_device_is_told_with_the_roster(tmp_path) -> None:

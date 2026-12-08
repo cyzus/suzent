@@ -269,6 +269,8 @@ async def identity_local_attest(request: Request) -> JSONResponse:
             str(data.get("label", "")),
             str(data.get("proof", "")),
             data.get("roster") if isinstance(data.get("roster"), dict) else None,
+            data.get("roster_v2") if isinstance(data.get("roster_v2"), dict) else None,
+            data.get("pq") if isinstance(data.get("pq"), dict) else None,
         )
     except (LocalAttestError, ValueError) as exc:
         return JSONResponse({"status": "error", "error": str(exc)}, status_code=400)
