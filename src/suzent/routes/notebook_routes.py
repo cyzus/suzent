@@ -8,6 +8,7 @@ import traceback
 from dataclasses import asdict
 from pathlib import Path
 
+from pydantic import BaseModel, ValidationError
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
@@ -24,6 +25,7 @@ from suzent.memory.notebook_location import (
     notebook_health,
     switch_notebook,
 )
+from suzent.memory.sync_conflicts import atomic_write_text
 from suzent.memory.vault_history import (
     Commit,
     HistoryError,
@@ -184,7 +186,7 @@ async def list_vault_files(request: Request) -> JSONResponse:
     )
 
 
-def _page(vault: Path, rel: str) -> dict:
+def _page(vault: Path, rel: str, include_backlinks: bool) -> dict:
     full = vault_browser.page_path(vault, rel)
     if not full.is_file():
         raise FileNotFoundError(rel)
@@ -198,18 +200,73 @@ def _page(vault: Path, rel: str) -> dict:
         "size": full.stat().st_size,
         "modified": full.stat().st_mtime,
         "links": vault_browser.page_links(text, path, index) if text else {},
-        "backlinks": vault_browser.backlinks(vault, path, index),
+        "backlinks": vault_browser.backlinks(vault, path, index)
+        if include_backlinks
+        else None,
     }
 
 
 async def get_vault_page(request: Request) -> JSONResponse:
     rel = request.query_params.get("path", "")
     try:
-        return JSONResponse(await asyncio.to_thread(_page, _vault(), rel))
+        include_backlinks = request.query_params.get("backlinks") != "0"
+        return JSONResponse(
+            await asyncio.to_thread(_page, _vault(), rel, include_backlinks)
+        )
     except vault_browser.BrowserError as e:
         return _browser_error(e)
     except FileNotFoundError:
         return JSONResponse({"error": "Page not found"}, status_code=404)
+
+
+class VaultEdit(BaseModel):
+    path: str
+    original: str
+    content: str
+
+
+_edit_lock = asyncio.Lock()
+
+
+def _save_note(vault: Path, edit: VaultEdit) -> tuple[int, dict[str, object]]:
+    full = vault_browser.page_path(vault, edit.path)
+    if full.suffix.lower() != ".md" or not full.is_file():
+        return 400, {"saved": False}
+    if (
+        len(edit.content.encode("utf-8")) > vault_browser.MAX_PAGE_BYTES
+        or "\x00" in edit.content
+    ):
+        return 422, {"saved": False}
+    if full.stat().st_size > vault_browser.MAX_PAGE_BYTES:
+        return 409, {"saved": False}
+    raw = full.read_bytes()
+    if b"\x00" in raw or raw != edit.original.encode("utf-8"):
+        return 409, {"saved": False}
+    atomic_write_text(full, edit.content)
+    payload: dict[str, object] = {"saved": True}
+    try:
+        files, _ = vault_browser.list_files(vault)
+        index = vault_browser.LinkIndex([f.path for f in files])
+        path = full.relative_to(vault).as_posix()
+        payload["links"] = (
+            vault_browser.page_links(edit.content, path, index) if edit.content else {}
+        )
+        payload["modified"] = full.stat().st_mtime
+    except OSError:
+        pass
+    return 200, payload
+
+
+async def save_vault_page(request: Request) -> JSONResponse:
+    try:
+        edit = VaultEdit.model_validate_json(await request.body())
+        async with _edit_lock:
+            status, payload = await asyncio.to_thread(_save_note, _vault(), edit)
+    except (ValidationError, UnicodeError, vault_browser.BrowserError):
+        status, payload = 400, {"saved": False}
+    except OSError:
+        status, payload = 503, {"saved": False}
+    return JSONResponse(payload, status_code=status)
 
 
 async def search_vault(request: Request) -> JSONResponse:

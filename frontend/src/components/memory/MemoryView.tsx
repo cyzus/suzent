@@ -111,7 +111,9 @@ export const MemoryView: React.FC<{ initialTab?: MemoryTab }> = ({ initialTab })
   }
 
   return (
-    <div className="h-full w-full overflow-y-auto scrollbar-thin memory-scroll px-4 md:px-8 py-8 space-y-6 max-w-7xl mx-auto">
+    <div
+      className={`h-full w-full min-w-0 overflow-y-auto scrollbar-thin scrollbar-stable mx-auto ${activeTab === 'vault' ? 'flex flex-col gap-3 p-2 md:p-4' : 'max-w-7xl px-4 md:px-8 py-8 space-y-6'}`}
+    >
       {/* Sub-navigation tabs */}
       <BrutalSegmentedTabs
         tabs={TABS.map((tab) => ({ id: tab.id, label: t(tab.labelKey) }))}
@@ -226,7 +228,7 @@ export const MemoryView: React.FC<{ initialTab?: MemoryTab }> = ({ initialTab })
       )}
 
       {activeTab === 'vault' && (
-        <div className="animate-view-fade">
+        <div className="min-h-0 lg:flex-1 animate-view-fade">
           <VaultBrowser openTarget={vaultTarget} />
         </div>
       )}

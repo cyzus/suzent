@@ -265,6 +265,7 @@ from suzent.routes.identity_routes import (
 from suzent.routes.notebook_routes import (
     get_notebook_status,
     get_vault_page,
+    save_vault_page,
     get_vault_page_change,
     get_vault_page_history,
     inspect_notebook_folder,
@@ -1693,6 +1694,7 @@ app = Starlette(
         Route("/memory/notebook/inspect", inspect_notebook_folder, methods=["POST"]),
         Route("/memory/notebook/location", set_notebook_location, methods=["POST"]),
         Route("/memory/notebook/open", open_notebook_folder, methods=["POST"]),
+        Route("/memory/notebook/page", save_vault_page, methods=["PUT"]),
         Route("/memory/notebook/files", list_vault_files, methods=["GET"]),
         Route("/memory/notebook/page", get_vault_page, methods=["GET"]),
         Route("/memory/notebook/search", search_vault, methods=["GET"]),
