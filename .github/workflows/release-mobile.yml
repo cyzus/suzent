@@ -87,11 +87,18 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          SUZENT_FIREBASE_PROJECT_ID: ${{ secrets.SUZENT_FIREBASE_PROJECT_ID }}
+          SUZENT_FIREBASE_API_KEY: ${{ secrets.SUZENT_FIREBASE_API_KEY }}
+          SUZENT_FIREBASE_SENDER_ID: ${{ secrets.SUZENT_FIREBASE_SENDER_ID }}
+          SUZENT_FIREBASE_APP_ID: ${{ secrets.SUZENT_FIREBASE_APP_ID }}
           VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           set -euo pipefail
           for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
             [[ -n "${!name}" ]] || { echo "::error::Missing $name in mobile-release environment"; exit 1; }
+          done
+          for name in SUZENT_FIREBASE_PROJECT_ID SUZENT_FIREBASE_API_KEY SUZENT_FIREBASE_SENDER_ID SUZENT_FIREBASE_APP_ID; do
+            [[ -n "${!name}" ]] || echo "::warning::$name is not set; this build has no Suzent app alerts"
           done
           export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/mobile-release.keystore"
           trap 'rm -f "$ANDROID_KEYSTORE_PATH"' EXIT

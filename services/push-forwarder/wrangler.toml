@@ -1,0 +1,55 @@
+name = "suzent-push-forwarder"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+workers_dev = false
+routes = [{ pattern = "push.suzent.com", custom_domain = true }]
+
+[vars]
+ALLOWED_APPS = "com.suzent.mobile,com.suzent.mobile.dev"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "push-forwarder"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+migrations_dir = "migrations"
+
+[[ratelimits]]
+name = "REGISTER_LIMITER"
+namespace_id = "1001"
+simple = { limit = 10, period = 60 }
+
+[[ratelimits]]
+name = "AUTH_FAILURE_LIMITER"
+namespace_id = "1002"
+simple = { limit = 30, period = 60 }
+
+[triggers]
+crons = ["17 3 * * *"]
+
+[observability]
+enabled = true
+head_sampling_rate = 0.1
+
+[env.staging]
+name = "suzent-push-forwarder-staging"
+workers_dev = true
+routes = []
+
+[env.staging.vars]
+ALLOWED_APPS = "com.suzent.mobile,com.suzent.mobile.dev"
+
+[[env.staging.d1_databases]]
+binding = "DB"
+database_name = "push-forwarder-staging"
+database_id = "REPLACE_WITH_STAGING_D1_DATABASE_ID"
+migrations_dir = "migrations"
+
+[[env.staging.ratelimits]]
+name = "REGISTER_LIMITER"
+namespace_id = "1003"
+simple = { limit = 10, period = 60 }
+
+[[env.staging.ratelimits]]
+name = "AUTH_FAILURE_LIMITER"
+namespace_id = "1004"
+simple = { limit = 30, period = 60 }

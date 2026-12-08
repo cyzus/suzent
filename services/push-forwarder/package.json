@@ -1,0 +1,23 @@
+{
+  "name": "suzent-push-forwarder",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy --env=\"\"",
+    "migrate": "wrangler d1 migrations apply push-forwarder --remote --env=\"\"",
+    "deploy:staging": "wrangler deploy --env staging",
+    "migrate:staging": "wrangler d1 migrations apply push-forwarder-staging --remote --env staging"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261207.1",
+    "typescript": "^5.9.0",
+    "vitest": "^3.2.0",
+    "wrangler": "^4.50.0"
+  },
+  "engines": {
+    "node": ">=22.13"
+  }
+}

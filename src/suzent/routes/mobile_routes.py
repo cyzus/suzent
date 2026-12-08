@@ -10,6 +10,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from suzent.config import USER_CONFIG_DIR
+from suzent.core import phone_devices
 from suzent.identity.roster import RosterError
 from suzent.identity.store import IdentityStore, get_identity_store
 from suzent.logger import get_logger
@@ -98,6 +99,11 @@ class JoinDecision(BaseModel):
     approve: StrictBool
 
 
+class PushRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    send_token: str
+
+
 class ManagementRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     enabled: StrictBool
@@ -146,6 +152,7 @@ async def capabilities(request: Request) -> JSONResponse:
             "installation_id": 1,
             "local_tls": 1,
             "identity": 1,
+            "push_alerts": 1,
         }
     )
 
@@ -275,9 +282,9 @@ async def revoke(request: Request) -> JSONResponse:
             removed = True
         except RosterError as exc:
             logger.warning("Could not remove the phone from the identity: {}", exc)
-    removed = (
-        get_mobile_store(request).revoke(request.path_params["device_id"]) or removed
-    )
+    device_id = request.path_params["device_id"]
+    removed = get_mobile_store(request).revoke(device_id) or removed
+    phone_devices.unsubscribe(device_id)
     return reply({"ok": removed}, 200 if removed else 404)
 
 
@@ -389,6 +396,24 @@ async def decide_join(request: Request) -> JSONResponse:
         return reply({"error": "Request unavailable"}, 404)
     if link_phone(identity, store, grant, join.device_key) is None:
         return reply({"error": "This computer cannot add the phone"}, 409)
+    return reply({"ok": True})
+
+
+async def client_push(request: Request) -> JSONResponse:
+    """A paired phone hands over (PUT) or withdraws (DELETE) its alert token."""
+    from suzent.api.access import authorize
+
+    grant = authorize(request).grant
+    if grant is None:
+        return reply({"error": "Phones only"}, 403)
+    if request.method == "DELETE":
+        phone_devices.unsubscribe(grant.device_id)
+        return reply({"ok": True})
+    try:
+        body = PushRequest.model_validate(await request.json())
+        phone_devices.subscribe(grant.device_id, body.send_token)
+    except (ValidationError, ValueError) as exc:
+        return reply({"error": str(exc) or "Invalid request"}, 400)
     return reply({"ok": True})
 
 

@@ -458,4 +458,12 @@
     <string name="identity_not_paired_here">这台手机未配对</string>
     <string name="identity_desktops_footer">在任意一台电脑上修改名字、头像、恢复短语和设备权限。每台桌面各自保留对话和任务，在某一台上左滑可以忘记它。</string>
     <string name="identity_star_chart">%1$s 的星图</string>
+    <string name="push_alerts">提醒</string>
+    <string name="push_alerts_help">当此桌面端有事项等待你处理（例如审批或提问）时通知这部手机。</string>
+    <string name="push_alerts_blocked">Suzent 的通知已关闭。请在系统设置中开启后重试。</string>
+    <string name="push_alerts_open_settings">打开通知设置</string>
+    <string name="push_alerts_error">无法更改此桌面端的提醒，请重试。</string>
+    <string name="alerts_channel">提醒</string>
+    <string name="alerts_channel_description">桌面端有事项等待你处理时</string>
+    <string name="alert_body">有待处理事项，请打开 Suzent 查看。</string>
 </resources>

@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import SuzentCore
+import UserNotifications
 
 @MainActor @Observable final class MobileModel {
     var origin = ""
@@ -305,6 +306,12 @@ import SuzentCore
     var connected = false
     var nodeEnabled = false
     var nodeStatus = String(localized: "Off")
+    var pushAlertsSupported = false
+    private(set) var alertDesktopIDs = Set(PushStore.load().keys)
+    private(set) var alertsBusy = false
+    var alertsNotice: String?
+    var alertsEnabled: Bool { activeDesktopId.map(alertDesktopIDs.contains) ?? false }
+    @ObservationIgnored private let forwarder = PushForwarder()
     private var store = SavedDesktops()
     var desktops: [SavedDesktop] { store.desktops }
     var activeDesktopId: String? { store.activeId }
@@ -337,6 +344,12 @@ import SuzentCore
                 canReconnect = saved.clientProtocol == 1
             }
         } catch { self.error = error.localizedDescription }
+        RemoteNotifications.shared.onToken = { [weak self] token in
+            Task { await self?.refreshPushSubscriptions(token) }
+        }
+        RemoteNotifications.shared.onOpen = { [weak self] subscriptionID in
+            Task { await self?.openAlert(subscriptionID) }
+        }
     }
 
     private var allowsHTTP: Bool {
@@ -614,7 +627,7 @@ import SuzentCore
                 // must not succeed without it. Confirming a finalized grant is a no-op.
                 try await candidate.confirmPairing()
             }
-            let identitySupported = try await candidate.capabilities().identity == 1
+            let capabilities = try await candidate.capabilities()
             let session = try await candidate.clientSession()
             reconnectStage = 3
             reconnectStatus = String(localized: "Syncing desktop")
@@ -654,7 +667,9 @@ import SuzentCore
             selected = initialChat
             restoreModel(initialChat)
             connected = true
-            self.identitySupported = identitySupported
+            identitySupported = capabilities.identity == 1
+            pushAlertsSupported = capabilities.supportsPushAlerts
+            alertsNotice = nil
             syncIdentity(candidate, desktopID: id, deviceID: session.device.deviceId)
             if throughRelay != nil { startDirectUpgrade(id, saved, candidate) }
         } catch { candidate.close(); throw error }
@@ -1560,6 +1575,7 @@ import SuzentCore
     func forgetDesktop(_ id: String, reconnectNext: Bool = true) {
         guard !isDemo, let desktop = store.desktop(id) else { return }
         revokeOnDesktop(desktop.connection)
+        dropAlertSubscription(id)
         // A switch still checking this desktop would otherwise activate an id that is no longer saved.
         if checkingDesktopId == id { reconnectTask?.cancel() }
         let wasActive = store.activeId == id
@@ -1589,10 +1605,101 @@ import SuzentCore
         }
     }
 
+    func setAlerts(_ enabled: Bool) async {
+        guard !isDemo, pushAlertsSupported, !alertsBusy, let id = store.activeId,
+              let client = client as? SuzentClient else { return }
+        alertsBusy = true
+        alertsNotice = nil
+        defer { alertsBusy = false }
+        if enabled { await enableAlerts(id, client) } else { await disableAlerts(id, client) }
+    }
+
+    private func enableAlerts(_ id: String, _ client: SuzentClient) async {
+        do {
+            let granted = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
+            guard granted else {
+                alertsNotice = String(localized: "Notifications are off for Suzent. Turn them on in iOS Settings → Notifications → Suzent.")
+                return
+            }
+            let token = PushForwarder.hex(try await RemoteNotifications.shared.requestToken())
+            let subscription = try await forwarder.register(environment: pushEnvironment,
+                                                            app: Bundle.main.bundleIdentifier ?? "com.suzent.mobile",
+                                                            pushToken: token)
+            let record = PushSubscriptionRecord(subscriptionId: subscription.subscriptionId,
+                                                phoneSecret: subscription.phoneSecret, pushToken: token)
+            do {
+                try PushStore.set(id, record)
+                try await client.setPushSendToken(subscription.sendToken)
+                guard store.desktop(id) != nil else { throw CancellationError() }
+            } catch {
+                try? PushStore.set(id, nil)
+                try? await forwarder.delete(phoneSecret: subscription.phoneSecret)
+                throw error
+            }
+            alertDesktopIDs.insert(id)
+        } catch is CancellationError {
+        } catch {
+            alertsNotice = String(localized: "Couldn't turn on alerts. Check your connection and try again.")
+        }
+    }
+
+    private func disableAlerts(_ id: String, _ client: SuzentClient) async {
+        let record = PushStore.load()[id]
+        try? PushStore.set(id, nil)
+        alertDesktopIDs.remove(id)
+        try? await client.clearPushSendToken()
+        if let record { try? await forwarder.delete(phoneSecret: record.phoneSecret) }
+    }
+
+    /// Best effort: a forgotten desktop's grant is revoked, so only the forwarder subscription is left.
+    private func dropAlertSubscription(_ id: String) {
+        guard let record = PushStore.load()[id] else { return }
+        try? PushStore.set(id, nil)
+        alertDesktopIDs.remove(id)
+        let forwarder = forwarder
+        Task { try? await forwarder.delete(phoneSecret: record.phoneSecret) }
+    }
+
+    /// Keeps every saved subscription on the current device token; one the forwarder no longer has turns its switch off.
+    private func refreshPushSubscriptions(_ deviceToken: Data) async {
+        let token = PushForwarder.hex(deviceToken)
+        for (id, record) in PushStore.load() {
+            guard store.desktop(id) != nil else { dropAlertSubscription(id); continue }
+            let changed = record.pushToken != token
+            do {
+                try await forwarder.update(phoneSecret: record.phoneSecret, pushToken: changed ? token : nil)
+                guard changed, var current = PushStore.load()[id], current.subscriptionId == record.subscriptionId else { continue }
+                current.pushToken = token
+                try? PushStore.set(id, current)
+            } catch PushForwarderError.gone {
+                if PushStore.load()[id]?.subscriptionId == record.subscriptionId {
+                    try? PushStore.set(id, nil)
+                    alertDesktopIDs.remove(id)
+                }
+            } catch {}
+        }
+    }
+
+    private func openAlert(_ subscriptionID: String) async {
+        guard !isDemo, let id = PushStore.load().first(where: { $0.value.subscriptionId == subscriptionID })?.key,
+              store.desktop(id) != nil, id != store.activeId else { return }
+        await switchDesktop(id)
+    }
+
+    private var pushEnvironment: PushForwarder.Environment {
+        #if DEBUG
+        return .sandbox
+        #else
+        return .production
+        #endif
+    }
+
     private func resetSessionState() {
         connectionUpgrade.cancel()
         identityStatus = nil
         identitySupported = false
+        pushAlertsSupported = false
+        alertsNotice = nil
         retiredClients.forEach { $0.close() }
         retiredClients = []
         voice.stop()

@@ -9,8 +9,15 @@ import { SectionCardHeader, SettingsCard } from './SettingsCard';
 
 type PushKind = 'ntfy' | 'bark' | 'webhook';
 
+interface SubscribedPhone {
+  device_id: string;
+  name: string;
+  platform: 'ios' | 'android';
+}
+
 interface PhoneAlertStatus {
   configured: boolean;
+  phones?: SubscribedPhone[];
   kind?: PushKind;
   server?: string;
   topic?: string;
@@ -54,7 +61,7 @@ export function PhoneAlertsCard(): React.ReactElement {
           setServer(loaded.server ?? DEFAULT_SERVER[loaded.kind]);
         }
       })
-      .catch(() => setStatus({ configured: false }));
+      .catch(() => setStatus({ configured: false, phones: [] }));
   }, []);
 
   const chooseKind = (next: PushKind): void => {
@@ -96,9 +103,13 @@ export function PhoneAlertsCard(): React.ReactElement {
       return t('settings.notifications.phone.saved');
     });
 
-  const sendTest = (): Promise<void> =>
+  const sendTest = (to: 'phones' | 'service'): Promise<void> =>
     run(async () => {
-      const response = await fetch(`${ENDPOINT()}/test`, { method: 'POST' });
+      const response = await fetch(`${ENDPOINT()}/test`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ to }),
+      });
       if (!response.ok) throw new Error(await readError(response));
       return t('settings.notifications.phone.testSent');
     });
@@ -107,11 +118,12 @@ export function PhoneAlertsCard(): React.ReactElement {
     run(async () => {
       const response = await fetch(ENDPOINT(), { method: 'DELETE' });
       if (!response.ok) throw new Error(await readError(response));
-      setStatus({ configured: false });
+      setStatus((await response.json()) as PhoneAlertStatus);
       return t('settings.notifications.phone.turnedOff');
     });
 
   const needsTopic = kind !== 'webhook';
+  const phones = status?.phones ?? [];
   const topicLabel = t(`settings.notifications.phone.topic.${kind}`);
 
   return (
@@ -121,13 +133,48 @@ export function PhoneAlertsCard(): React.ReactElement {
         title={t('settings.notifications.phone.title')}
         description={t('settings.notifications.phone.desc')}
       />
+      <div className="space-y-2">
+        <h4 className="text-xs font-bold uppercase">{t('settings.notifications.phone.app.title')}</h4>
+        {phones.length > 0 ? (
+          <>
+            <ul className="space-y-1 text-sm">
+              {phones.map((phone) => (
+                <li key={phone.device_id} className="flex items-center gap-2">
+                  <DevicePhoneMobileIcon className="h-4 w-4" aria-hidden="true" />
+                  {phone.name}
+                </li>
+              ))}
+            </ul>
+            <BrutalButton
+              type="button"
+              size="sm"
+              disabled={busy}
+              onClick={() => void sendTest('phones')}
+            >
+              {t('settings.notifications.phone.app.test')}
+            </BrutalButton>
+          </>
+        ) : (
+          <p className="text-sm text-neutral-600 dark:text-neutral-400">
+            {t('settings.notifications.phone.app.empty')}
+          </p>
+        )}
+      </div>
       <form
-        className="space-y-3"
+        className="space-y-3 border-t border-brutal-black pt-4"
         onSubmit={(event) => {
           event.preventDefault();
           void save();
         }}
       >
+        <div className="space-y-1">
+          <h4 className="text-xs font-bold uppercase">
+            {t('settings.notifications.phone.other.title')}
+          </h4>
+          <p className="text-sm text-neutral-600 dark:text-neutral-400">
+            {t('settings.notifications.phone.other.desc')}
+          </p>
+        </div>
         <SettingsChoiceGroup
           label={t('settings.notifications.phone.service')}
           value={kind}
@@ -197,7 +244,7 @@ export function PhoneAlertsCard(): React.ReactElement {
           </BrutalButton>
           {status?.configured && (
             <>
-              <BrutalButton type="button" size="sm" disabled={busy} onClick={() => void sendTest()}>
+              <BrutalButton type="button" size="sm" disabled={busy} onClick={() => void sendTest('service')}>
                 {t('settings.notifications.phone.test')}
               </BrutalButton>
               <BrutalButton

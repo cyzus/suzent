@@ -657,6 +657,28 @@ Moving/deleting a running conversation is rejected; project moves may not affect
 descendants outside the device's shared scope. Mobile deletion never cascades to
 subagent conversations. Existing credentials remain valid across this upgrade.
 
+## Phone alerts
+
+Lock-screen alerts for approvals and `ask_question` follow
+[`packages/mobile-contract/push.md`](https://github.com/cyzus/suzent/blob/main/packages/mobile-contract/push.md).
+The desktop side is `core/phone_alerts.py` (grace period, presence, dedupe,
+push app outlets) and `core/phone_devices.py` (paired phones' `send_token`s and
+forwarder calls). Phones hand their token over with `PUT /mobile/client/push`.
+
+Native pushes go through `services/push-forwarder`, a Cloudflare Worker that
+Suzent runs at `push.suzent.com`; it holds the APNs key and the FCM service
+account and keeps only hashed credentials in D1. Its README covers the one-time
+Apple, Firebase and Cloudflare setup; `.github/workflows/push-forwarder.yml`
+tests every change and deploys from `main`.
+
+- **iOS**: `PushForwarder` in SuzentCore, `PushAlerts.swift` (app delegate,
+  notification taps) and the per-desktop **Alerts** toggle. Debug builds
+  register with the APNs sandbox. Release signing needs a profile with Push
+  Notifications; `scripts/mobile/ios-release.sh` checks for it.
+- **Android**: FCM data-only messages built into a local notification. Firebase
+  is configured from `SUZENT_FIREBASE_*` build values rather than a committed
+  `google-services.json`; builds without them hide the switch.
+
 ## Encrypted local pairing
 
 For a local HTTP backend address, **Pair phone** now creates a separate local

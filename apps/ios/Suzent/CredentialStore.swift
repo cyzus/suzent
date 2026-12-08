@@ -52,7 +52,7 @@ enum CredentialStore {
     static func clearIfFromPreviousInstall() throws {
         let container = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
         guard let installed = try container.resourceValues(forKeys: [.creationDateKey]).creationDate else { return }
-        for account in [desktopsAccount, legacyAccount] {
+        for account in [desktopsAccount, legacyAccount, PushStore.account] {
             var request = query(account)
             request[kSecReturnAttributes as String] = true
             request[kSecMatchLimit as String] = kSecMatchLimitOne
@@ -104,6 +104,49 @@ enum CredentialStore {
     enum StoreError: Error, LocalizedError {
         case failed(OSStatus)
         var errorDescription: String? { String(localized: "Could not access secure credentials.") }
+    }
+}
+
+/// Each desktop's alert subscription at the forwarder, by desktop id.
+enum PushStore {
+    static let account = "push"
+
+    private static var query: [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: "com.suzent.mobile.connection",
+         kSecAttrAccount as String: account]
+    }
+
+    static func load() -> [String: PushSubscriptionRecord] {
+        var request = query
+        request[kSecReturnData as String] = true
+        request[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(request as CFDictionary, &result) == errSecSuccess, let data = result as? Data else { return [:] }
+        return (try? PushSubscriptionRecord.decodeMap(data)) ?? [:]
+    }
+
+    static func save(_ records: [String: PushSubscriptionRecord]) throws {
+        guard !records.isEmpty else {
+            let status = SecItemDelete(query as CFDictionary)
+            guard status == errSecSuccess || status == errSecItemNotFound else { throw CredentialStore.StoreError.failed(status) }
+            return
+        }
+        let data = try PushSubscriptionRecord.encodeMap(records)
+        let status = SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+        if status == errSecItemNotFound {
+            var item = query
+            item[kSecValueData as String] = data
+            item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            let added = SecItemAdd(item as CFDictionary, nil)
+            guard added == errSecSuccess else { throw CredentialStore.StoreError.failed(added) }
+        } else if status != errSecSuccess { throw CredentialStore.StoreError.failed(status) }
+    }
+
+    static func set(_ desktopID: String, _ record: PushSubscriptionRecord?) throws {
+        var records = load()
+        records[desktopID] = record
+        try save(records)
     }
 }
 

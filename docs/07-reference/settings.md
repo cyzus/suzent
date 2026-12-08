@@ -62,18 +62,25 @@ sound plays.
 
 **Phone alerts** make your phone buzz when a chat stops to wait for your
 approval or your answer, even when the Suzent app on the phone is closed.
-Alerts go through a push app you already use:
 
-- **ntfy**: install the ntfy app, subscribe to a long, random topic, then enter
-  the same topic here. Anyone who knows the topic can read the alerts, so don't
-  pick a guessable name. If you run your own ntfy server, change **Server** and
-  add its access token.
-- **Bark** (iPhone): install Bark, copy the device key it shows, and paste it
-  here.
-- **Webhook**: Suzent posts a small JSON message to the URL you enter, for your
-  own forwarding service.
+- **Suzent app**: turn on **Alerts** in the Suzent app's settings on the phone
+  (see [Get alerts on your phone](../03-features/mobile.md#get-alerts-on-your-phone)).
+  Phones that have alerts on are listed here; click **Send test to phones** to
+  check one arrives.
+- **Another push app** (optional): send alerts through a push app you already
+  use as well:
+  - **ntfy**: install the ntfy app, subscribe to a long, random topic, then
+    enter the same topic here. Anyone who knows the topic can read the alerts,
+    so don't pick a guessable name. If you run your own ntfy server, change
+    **Server** and add its access token.
+  - **Bark** (iPhone): install Bark, copy the device key it shows, and paste it
+    here.
+  - **Webhook**: Suzent posts a small JSON message to the URL you enter, for
+    your own forwarding service.
 
-Click **Send test** to check the alert arrives. An alert only says that
-something is waiting; open Suzent to see it. Nothing from the chat leaves your
-computer. If you answer on the computer within about 20 seconds, or the chat is
-already on screen, the phone stays quiet. Click **Turn off** to stop alerts.
+  Click **Send test** to check the alert arrives, and **Turn off** to stop
+  using that app.
+
+An alert only says that something is waiting; open Suzent to see it. Nothing
+from the chat leaves your computer. If you answer on the computer within about
+20 seconds, or the chat is already on screen, the phone stays quiet.

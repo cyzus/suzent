@@ -61,6 +61,9 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
         .apply { if (body != null) post(body.toString().toRequestBody("application/json".toMediaType())) }
         .build()
 
+    private suspend fun json(method: String, path: String, body: JSONObject? = null): JSONObject = execute(
+        request(path).newBuilder().method(method, body?.toString()?.toRequestBody("application/json".toMediaType())).build(), http)
+
     @Volatile private var sharedResources = false
 
     private fun request(call: ResourceRequest): Request {
@@ -108,6 +111,8 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
         private set
     var supportsIdentity = false
         private set
+    var supportsPushAlerts = false
+        private set
 
     suspend fun capabilities() {
         try {
@@ -116,6 +121,7 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
             supportsPairingRepair = value.optInt("pairing_repair") == 1
             supportsInstallationId = value.optInt("installation_id") == 1
             supportsIdentity = value.optInt("identity") == 1
+            supportsPushAlerts = value.optInt("push_alerts") == 1
         }
         catch (failure: HttpFailure) {
             if (failure.code == 404 || failure.code == 405) throw PairingFailure(PairingFailure.Reason.INCOMPATIBLE)
@@ -201,6 +207,8 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
 
     suspend fun confirmPairing() { json("mobile/client/pairing/confirm", JSONObject()) }
     suspend fun forgetPairing() { json("mobile/client/pairing/forget", JSONObject()) }
+    suspend fun setPushSendToken(sendToken: String) { json("PUT", "mobile/client/push", JSONObject().put("send_token", sendToken)) }
+    suspend fun clearPushSendToken() { json("DELETE", "mobile/client/push") }
     suspend fun identity(): IdentityStatus = IdentityStatus.parse(json("mobile/client/identity"))
     suspend fun joinIdentity(key: PhoneKey, deviceId: String): IdentityStatus = IdentityStatus.parse(json("mobile/client/identity/join",
         JSONObject().put("device_key", key.publicHex).put("key_proof", key.proof("join", deviceId))))

@@ -1236,6 +1236,9 @@ async def confirm_pairing(request: Request) -> JSONResponse:
 
 async def forget_pairing(request: Request) -> JSONResponse:
     """Let a phone retire its own grant so re-pairing does not leave orphans."""
+    from suzent.core import phone_devices
+
     grant = authorize(request)
     get_mobile_store(request).revoke(grant.device_id)
+    phone_devices.unsubscribe(grant.device_id)
     return reply({"ok": True})

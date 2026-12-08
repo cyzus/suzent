@@ -61,6 +61,9 @@ public struct MobileCapabilities: Decodable, Sendable {
     public let pairingRepair: Int?
     public let installationId: Int?
     public let identity: Int?
+    public var pushAlerts: Int? = nil
+
+    public var supportsPushAlerts: Bool { pushAlerts == 1 }
 
     public func validate() throws {
         guard clientProtocol == 1, pairingProtocol == 1, streamProtocols.contains(1) else {
