@@ -7,7 +7,10 @@ from typing import Any
 
 
 def recover_logged_run_timing(
-    messages: list[dict[str, Any]], events: Iterable[dict[str, Any]]
+    messages: list[dict[str, Any]],
+    events: Iterable[dict[str, Any]] | None = None,
+    *,
+    run_ends: dict[str, str] | None = None,
 ) -> list[dict[str, Any]]:
     """Estimate legacy run ends from their first finalized append, never later edits."""
     missing = {
@@ -21,28 +24,31 @@ def recover_logged_run_timing(
     }
     if not missing:
         return messages
-    ends: dict[str, str] = {}
-    for event in events:
-        data = event.get("data")
-        if not isinstance(data, dict):
-            continue
-        rows = (
-            [data]
-            if event.get("type") == "message.append"
-            else data.get("insert", [])
-            if event.get("type") == "messages.splice"
-            else []
-        )
-        for row in rows:
-            run_id = row.get("_streaming_run_id")
-            if (
-                run_id in missing
-                and not row.get("_streaming_draft")
-                and event.get("ts")
-            ):
-                ends.setdefault(run_id, event["ts"])
-        if len(ends) == len(missing):
-            break
+    if run_ends is not None:
+        ends = run_ends
+    else:
+        ends = {}
+        for event in events or ():
+            data = event.get("data")
+            if not isinstance(data, dict):
+                continue
+            rows = (
+                [data]
+                if event.get("type") == "message.append"
+                else data.get("insert", [])
+                if event.get("type") == "messages.splice"
+                else []
+            )
+            for row in rows:
+                run_id = row.get("_streaming_run_id")
+                if (
+                    run_id in missing
+                    and not row.get("_streaming_draft")
+                    and event.get("ts")
+                ):
+                    ends.setdefault(run_id, event["ts"])
+            if len(ends) == len(missing):
+                break
     result = []
     for message in messages:
         run_id = message.get("_streaming_run_id")

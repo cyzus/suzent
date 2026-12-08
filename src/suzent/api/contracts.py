@@ -152,6 +152,9 @@ class ApiChat(BaseModel):
     acpAgentName: str | None = None
     forkedFromChatId: str | None = None
     forkedFromChatTitle: str | None = None
+    totalMessages: int | None = None
+    messageOffset: int | None = None
+    hasMoreMessages: bool | None = None
     regent: dict | None = None
     config: dict | None = None
 
@@ -248,3 +251,5 @@ class ApprovalBatch(ChatRequest):
 
 class ChatDetailQuery(BaseModel):
     include_models: bool = True
+    limit: Annotated[int, Field(ge=1, le=500)] | None = None
+    before: Annotated[int, Field(ge=0)] | None = None

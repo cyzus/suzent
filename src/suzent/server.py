@@ -33,6 +33,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route, WebSocketRoute
 
 from suzent.auth_boundary import AuthBoundaryMiddleware
+from suzent.api.compression import SelectiveGZipMiddleware
 from suzent.webui import webui_routes
 from suzent.tools.browser.extension.routes import (
     extension_settings,
@@ -1956,6 +1957,7 @@ app = Starlette(
         # Loopback is trusted (local app); remote callers need a valid node
         # token. Keeps the API safe when node_lan_bind exposes it on the network.
         Middleware(AuthBoundaryMiddleware),
+        Middleware(SelectiveGZipMiddleware),
     ],
 )
 

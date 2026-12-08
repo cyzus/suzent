@@ -441,14 +441,28 @@ class ChatOperationsMixin:
         return chat_id
 
     def get_chat(
-        self, chat_id: str, *, include_agent_state: bool = True
+        self,
+        chat_id: str,
+        *,
+        include_agent_state: bool = True,
+        copy_messages: bool = True,
     ) -> Optional[ChatModel]:
         """Get a chat, optionally excluding the agent state for transcript reads."""
         with self._session() as session:
-            return self._load_chat(session, chat_id, state=include_agent_state)
+            return self._load_chat(
+                session,
+                chat_id,
+                state=include_agent_state,
+                copy_messages=copy_messages,
+            )
 
     def _load_chat(
-        self, session: Session, chat_id: str, *, state: bool = True
+        self,
+        session: Session,
+        chat_id: str,
+        *,
+        state: bool = True,
+        copy_messages: bool = True,
     ) -> Optional[ChatModel]:
         """Load a chat with its messages (and state) read from its log."""
         options = [] if state else [defer(ChatModel.agent_state)]
@@ -461,7 +475,11 @@ class ChatOperationsMixin:
                 # A chat from before logs, not imported yet: the row still
                 # holds its own messages and state.
                 return chat
-            messages = normalize_json(logged["messages"])
+            messages = (
+                normalize_json(logged["messages"])
+                if copy_messages
+                else list(logged["messages"])
+            )
             agent_state = state_bytes(logged["state"]) if state else None
         set_committed_value(chat, "messages", messages)
         if state:

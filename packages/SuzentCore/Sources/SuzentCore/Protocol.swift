@@ -67,7 +67,12 @@ public struct Chat: Decodable, Identifiable, Sendable {
     /// The conversation this one was branched from, when this phone may open it.
     public var forkedFromChatId: String?
     public var forkedFromChatTitle: String?
+    /// Message window metadata when the desktop supports paginated transcripts.
+    public var totalMessages: Int?
+    public var messageOffset: Int?
+    public var hasMoreMessages: Bool?
     public var isRegent: Bool { platform == "focal" }
+    public var hasOlderMessages: Bool { hasMoreMessages == true && (messageOffset ?? 0) > 0 }
     /// The external agent an ACP chat runs on; nil for Suzent's own runtime.
     public var acpAgent: String? { runtime == "acp" ? acpAgentName.flatMap { $0.isEmpty ? nil : $0 } : nil }
 
@@ -259,8 +264,13 @@ public enum JSONValue: Codable, Sendable {
         }
     }
     public var text: String {
-        if case .string(let value) = self { return value }
-        return (try? String(data: JSONEncoder().encode(self), encoding: .utf8)) ?? ""
+        switch self {
+        case .string(let value): return value
+        case .number(let value) where value.isFinite && value.rounded() == value && value >= Double(Int.min) && value <= Double(Int.max):
+            return String(Int(value))
+        default:
+            return (try? String(data: JSONEncoder().encode(self), encoding: .utf8)) ?? ""
+        }
     }
     public subscript(_ key: String) -> JSONValue? { if case .object(let value) = self { return value[key] }; return nil }
 }

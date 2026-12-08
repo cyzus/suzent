@@ -1728,6 +1728,9 @@ struct FollowingChatScrollView<Content: View>: View {
     let startsAtBottom: Bool
     /// Follow height growth only while a reply streams; a disclosure the user toggles must stay where they tapped.
     var live = false
+    var prependedVersion = 0
+    var prependedAnchorID: String? = nil
+    var onReachTop: (() -> Void)? = nil
     let dismissKeyboard: () -> Void
     @ViewBuilder let content: () -> Content
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1774,6 +1777,14 @@ struct FollowingChatScrollView<Content: View>: View {
                     // Scroll only after layout adds height, never for each received token.
                     if heightChanged && live && tracking.following && !tracking.dragging && startsAtBottom {
                         reader.scrollTo("bottom", anchor: .bottom)
+                    }
+                    if !tracking.following && frame.minY >= -120 {
+                        onReachTop?()
+                    }
+                }
+                .onChange(of: prependedVersion) { _, _ in
+                    if let anchor = prependedAnchorID {
+                        reader.scrollTo(anchor, anchor: .top)
                     }
                 }
                 .onChange(of: viewport.size.height) { _, _ in
