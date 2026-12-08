@@ -1164,14 +1164,75 @@ async def get_chats(request: Request) -> JSONResponse:
         return JSONResponse({"error": str(e)}, status_code=500)
 
 
-def _chat_payload(chat_id: str, include_runtime: bool) -> dict[str, Any] | None:
+def _chat_payload(
+    chat_id: str,
+    include_runtime: bool,
+    *,
+    message_limit: int | None = None,
+    message_before: int | None = None,
+) -> dict[str, Any] | None:
     """Build the GET /chats/{id} body, or None when the chat does not exist.
 
     Synchronous on purpose: folding the chat log and estimating runtime tokens
     must not block the event loop while other chats are streaming. Transcript
-    reads skip the unused agent state.
+    reads skip the unused agent state and ``history.*`` log events, and when a
+    pagination window is requested they slice before resolving ``$media`` blobs.
     """
     db = get_database()
+    chat_log = getattr(db, "chat_log", None)
+    paginated = message_limit is not None or message_before is not None
+
+    if (
+        not include_runtime
+        and chat_log is not None
+        and hasattr(chat_log, "logged_messages")
+        and hasattr(db, "get_chat_titles")
+    ):
+        title = db.get_chat_titles([chat_id]).get(chat_id)
+        if title is None and chat_id == FOCAL_CHAT_ID:
+            focal = get_or_create_focal_chat()
+            title = getattr(focal, "title", None)
+        if title is None:
+            return None
+        with chat_log.lock(chat_id):
+            raw_messages, run_ends = chat_log.logged_messages(chat_id)
+        if raw_messages is not None:
+            messages: list[Any] = list(raw_messages)
+            from suzent.core.display_log import (
+                merge_streamed_message,
+                recover_logged_run_timing,
+            )
+            from suzent.core.live_turn import get_live_turns
+
+            # The reply still streaming is held in memory, not in the row.
+            if live := get_live_turns().overlay(chat_id):
+                messages = merge_streamed_message(messages, live)
+
+            window_meta: dict[str, Any] = {}
+            if paginated:
+                from suzent.mobile.compact import slice_messages_window
+
+                messages, offset, total, has_more = slice_messages_window(
+                    messages, limit=message_limit, before=message_before
+                )
+                window_meta = {
+                    "totalMessages": total,
+                    "messageOffset": offset,
+                    "hasMoreMessages": has_more,
+                }
+            if messages:
+                messages = chat_log.resolve_media(messages)
+                messages = recover_logged_run_timing(messages, run_ends=run_ends)
+                from suzent.core.chat_processor import _preserve_citation_sources
+
+                messages = _preserve_citation_sources(messages, [])
+            return {
+                "id": chat_id,
+                "title": title,
+                "messages": messages,
+                "isRunning": is_background_streaming(chat_id),
+                **window_meta,
+            }
 
     if not include_runtime:
         try:
@@ -1194,7 +1255,6 @@ def _chat_payload(chat_id: str, include_runtime: bool) -> dict[str, Any] | None:
         messages = list(chat.messages) if isinstance(chat.messages, list) else []
         from suzent.core.display_log import recover_logged_run_timing
 
-        chat_log = getattr(db, "chat_log", None)
         if chat_log is not None:
             if messages:
                 messages = recover_logged_run_timing(
@@ -1302,9 +1362,19 @@ def _chat_payload(chat_id: str, include_runtime: bool) -> dict[str, Any] | None:
 
 
 async def load_chat_payload(
-    chat_id: str, *, include_runtime: bool = True
+    chat_id: str,
+    *,
+    include_runtime: bool = True,
+    message_limit: int | None = None,
+    message_before: int | None = None,
 ) -> dict[str, Any] | None:
-    return await asyncio.to_thread(_chat_payload, chat_id, include_runtime)
+    return await asyncio.to_thread(
+        _chat_payload,
+        chat_id,
+        include_runtime,
+        message_limit=message_limit,
+        message_before=message_before,
+    )
 
 
 async def get_chat(request: Request, *, include_runtime: bool = True) -> JSONResponse:

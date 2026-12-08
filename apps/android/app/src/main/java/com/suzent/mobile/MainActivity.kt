@@ -1025,20 +1025,30 @@ private fun ColumnScope.Conversation(model: MobileModel) {
     @OptIn(ExperimentalLayoutApi::class) val keyboardVisible = WindowInsets.isImeVisible
     val expanded = keyboardVisible && !attachmentsExpanded
     val liveTools = model.liveParts.filter { it.type == "tool" }.map { it.toolCallId }.toSet()
-    val prepared by produceState<PreparedMessages?>(null, chat.id, chat.messages, chat.messageOffset, liveTools) {
+    val cachedPrepared = if (liveTools.isEmpty()) model.cachedPrepared(chat) else null
+    val prepared by produceState<PreparedMessages?>(cachedPrepared, chat.id, chat.messages, chat.messageOffset, liveTools) {
         val source = chat.messages
         val id = chat.id
         val offset = chat.messageOffset
-        value = withContext(Dispatchers.Default) {
+        if (liveTools.isEmpty()) {
+            model.cachedPrepared(chat)?.let { hit ->
+                value = hit
+                return@produceState
+            }
+        }
+        val computed = withContext(Dispatchers.Default) {
             val started = System.nanoTime()
             val rows = presentMessages(source, liveTools, offset)
             if (BuildConfig.DEBUG) android.util.Log.d("SuzentPerformance",
                 "chat prepare_ms=${(System.nanoTime() - started) / 1_000_000} messages=${source.size} offset=$offset")
             PreparedMessages(id, source, rows, offset)
         }
+        if (liveTools.isEmpty()) model.rememberPrepared(computed)
+        value = computed
     }
-    val savedMessages = prepared?.takeIf { it.chatId == chat.id }?.rows.orEmpty()
-    val preparingHistory = chat.messages.isNotEmpty() && savedMessages.isEmpty() && (prepared?.source !== chat.messages || prepared?.indexOffset != chat.messageOffset)
+    val activePrepared = cachedPrepared ?: prepared?.takeIf { it.chatId == chat.id }
+    val savedMessages = activePrepared?.rows.orEmpty()
+    val preparingHistory = chat.messages.isNotEmpty() && savedMessages.isEmpty() && (activePrepared?.source !== chat.messages || activePrepared?.indexOffset != chat.messageOffset)
     val loadingHistory = (model.openingChatId == chat.id && chat.messages.isEmpty()) || preparingHistory
     val historyAlpha = animateFloatAsState(if (loadingHistory) 0f else 1f,
         animationSpec = tween(160, easing = FastOutSlowInEasing), label = "history reveal")

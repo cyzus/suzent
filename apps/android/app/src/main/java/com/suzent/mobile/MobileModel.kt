@@ -24,6 +24,8 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
@@ -343,6 +345,60 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     // and revalidations send If-None-Match so unchanged chats return 304 with zero payload.
     private var detailFetch: Triple<String, Boolean, Deferred<ChatFetch>>? = null
     private val detailFetchedAt = mutableMapOf<String, Long>()
+    private var prefetchJob: Job? = null
+    private val preparedCache = object : LinkedHashMap<String, PreparedMessages>(12, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, PreparedMessages>?): Boolean = size > 12
+    }
+
+    internal fun cachedPrepared(chat: Chat): PreparedMessages? = synchronized(preparedCache) {
+        preparedCache[chat.id]?.takeIf {
+            it.chatId == chat.id && it.source === chat.messages && it.indexOffset == chat.messageOffset
+        }
+    }
+
+    internal fun rememberPrepared(prepared: PreparedMessages) {
+        synchronized(preparedCache) { preparedCache[prepared.chatId] = prepared }
+    }
+
+    private fun prefetchRecentChats(api: MobileClient, desktopId: String) {
+        prefetchJob?.cancel()
+        val ids = buildList {
+            regentChat?.id?.takeIf { it.isNotEmpty() }?.let(::add)
+            chats.forEach { if (it.id.isNotEmpty() && !it.isRegent) add(it.id) }
+        }.distinct().filter { it != selected?.id }.take(PREFETCH_CHAT_COUNT)
+        if (ids.isEmpty()) return
+        val gate = Semaphore(2)
+        prefetchJob = viewModelScope.launch(Dispatchers.IO) {
+            coroutineScope {
+                ids.forEach { id ->
+                    launch {
+                        gate.withPermit {
+                            if (chatCache.getMemory(desktopId, id) != null) return@withPermit
+                            val disk = chatCache.getDisk(desktopId, id)
+                            if (disk != null) {
+                                chatCache.putMemory(desktopId, id, disk.chat, disk.etag)
+                                rememberPrepared(PreparedMessages(id, disk.chat.messages, presentMessages(disk.chat.messages, emptySet(), disk.chat.messageOffset), disk.chat.messageOffset))
+                            }
+                            try {
+                                when (val fetched = api.fetchChat(id, includeModels = false, limit = INITIAL_MESSAGE_LIMIT, ifNoneMatch = disk?.etag)) {
+                                    is ChatFetch.Updated -> {
+                                        chatCache.putMemory(desktopId, id, fetched.chat, fetched.etag)
+                                        fetched.rawJson?.let { chatCache.putDisk(desktopId, id, fetched.etag, it) }
+                                        rememberPrepared(PreparedMessages(id, fetched.chat.messages, presentMessages(fetched.chat.messages, emptySet(), fetched.chat.messageOffset), fetched.chat.messageOffset))
+                                    }
+                                    ChatFetch.NotModified -> {}
+                                }
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                // Best-effort background warmup; never disturb the active screen.
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     private suspend fun fetchChat(
         api: MobileClient,
@@ -388,6 +444,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     private companion object {
         const val INITIAL_MESSAGE_LIMIT = 40
         const val OLDER_MESSAGE_LIMIT = 40
+        const val PREFETCH_CHAT_COUNT = 6
     }
 
     private fun text(id: Int, vararg args: Any): String = getApplication<Application>().getString(id, *args)
@@ -686,6 +743,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             restoreModel(initialChat)
             connected = true
             syncIdentity(candidate, id, session.id)
+            prefetchRecentChats(candidate, id)
             if (viaRelay) startDirectUpgrade(id, saved, candidate)
         } catch (failure: Exception) { candidate.close(); throw failure }
     }
@@ -1751,6 +1809,8 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         disconnectNode()
         openChatJob?.cancel(); openChatJob = null; openingChatId = null
         olderMessagesJob?.cancel(); olderMessagesJob = null; loadingOlderMessages = false
+        prefetchJob?.cancel(); prefetchJob = null
+        synchronized(preparedCache) { preparedCache.clear() }
         detailFetch = null; detailFetchedAt.clear()
         streamJob?.cancel()
         client?.close()

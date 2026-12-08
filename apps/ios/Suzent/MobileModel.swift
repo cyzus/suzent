@@ -332,9 +332,61 @@ import SuzentCore
     @ObservationIgnored private let chatCache = ChatCache.default
     @ObservationIgnored private var detailFetch: (id: String, includeModels: Bool, task: Task<ChatFetch, Error>)?
     @ObservationIgnored private var detailFetchedAt: [String: Date] = [:]
+    @ObservationIgnored private var prefetchTask: Task<Void, Never>?
     private var cacheDesktopID: String? { isDemo ? nil : store.activeId }
     private static let initialMessageLimit = 40
     private static let olderMessageLimit = 40
+    private static let prefetchChatCount = 6
+
+    private func prefetchRecentChats(_ client: any MobileClient, desktopID: String) {
+        prefetchTask?.cancel()
+        var ordered: [String] = []
+        if let regentID = regentChat?.id, !regentID.isEmpty { ordered.append(regentID) }
+        for chat in chats where !chat.id.isEmpty && !chat.isRegent {
+            if !ordered.contains(chat.id) { ordered.append(chat.id) }
+            if ordered.count >= Self.prefetchChatCount + 1 { break }
+        }
+        let currentID = selected?.id
+        let ids = Array(ordered.filter { $0 != currentID }.prefix(Self.prefetchChatCount))
+        guard !ids.isEmpty else { return }
+        let cache = chatCache
+        let limit = Self.initialMessageLimit
+        prefetchTask = Task.detached(priority: .utility) {
+            for batchStart in stride(from: 0, to: ids.count, by: 2) {
+                if Task.isCancelled { break }
+                let batch = Array(ids[batchStart..<min(batchStart + 2, ids.count)])
+                await withTaskGroup(of: Void.self) { group in
+                    for id in batch {
+                        group.addTask {
+                            guard !Task.isCancelled else { return }
+                            if cache.getMemory(desktopID: desktopID, chatID: id) != nil { return }
+                            let disk = cache.getDisk(desktopID: desktopID, chatID: id)
+                            if let disk {
+                                cache.putMemory(desktopID: desktopID, chatID: id, chat: disk.chat, etag: disk.etag)
+                            }
+                            do {
+                                let result = try await client.fetchChat(
+                                    id,
+                                    includeModels: false,
+                                    limit: limit,
+                                    before: nil,
+                                    ifNoneMatch: disk?.etag
+                                )
+                                if case .updated(let chat, let etag, let rawData) = result {
+                                    cache.putMemory(desktopID: desktopID, chatID: id, chat: chat, etag: etag)
+                                    if let rawData {
+                                        cache.putDisk(desktopID: desktopID, chatID: id, etag: etag, rawData: rawData)
+                                    }
+                                }
+                            } catch {
+                                // Best-effort background warmup; never disturb the active screen.
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     private func fetchChat(
         _ client: any MobileClient,
@@ -721,6 +773,7 @@ import SuzentCore
             self.identitySupported = identitySupported
             self.pqKeySupported = pqKeySupported
             syncIdentity(candidate, desktopID: id, deviceID: session.device.deviceId)
+            prefetchRecentChats(candidate, desktopID: id)
             if throughRelay != nil { startDirectUpgrade(id, saved, candidate) }
         } catch { candidate.close(); throw error }
     }
@@ -1827,6 +1880,7 @@ import SuzentCore
         disconnectNode()
         openingRequest?.cancel(); openingRequest = nil; openingChatID = nil
         olderMessagesTask?.cancel(); olderMessagesTask = nil; loadingOlderMessages = false
+        prefetchTask?.cancel(); prefetchTask = nil
         detailFetch?.task.cancel(); detailFetch = nil; detailFetchedAt = [:]
         transcriptVersion += 1
         streamTask?.cancel()

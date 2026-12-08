@@ -406,3 +406,101 @@ def test_gzip_bytes_match_standard_rfc1952() -> None:
     compressed = gzip.compress(payload, compresslevel=5)
     assert len(compressed) < len(payload) // 4
     assert gzip.decompress(compressed) == payload
+
+
+def test_logged_messages_skips_history_and_reads_tail_incrementally(tmp_path) -> None:
+    from suzent.core.display_log import recover_logged_run_timing
+
+    chat_log = ChatEventLog(tmp_path / "logs")
+    log_path = chat_log.path("chat-fast")
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    # Write opening event, a huge history.splice line, a legacy assistant message, and a splice
+    events = [
+        {
+            "v": 1,
+            "seq": 1,
+            "ts": "2026-12-08T10:00:00+00:00",
+            "type": "chat.created",
+            "data": {"messages": [{"role": "user", "content": "q0"}]},
+        },
+        {
+            "v": 1,
+            "seq": 2,
+            "ts": "2026-12-08T10:00:01+00:00",
+            "type": "history.splice",
+            "data": {"start": 0, "delete": 0, "insert": ["huge-state" * 200]},
+        },
+        {
+            "v": 1,
+            "seq": 3,
+            "ts": "2026-12-08T10:00:05+00:00",
+            "type": "message.append",
+            "data": {
+                "role": "assistant",
+                "content": "a0",
+                "_streaming_run_id": "run-1",
+                "timestamp": "2026-12-08T10:00:02+00:00",
+            },
+        },
+    ]
+    log_path.write_text(
+        "".join(json.dumps(ev) + "\n" for ev in events), encoding="utf-8"
+    )
+
+    msgs, run_ends = chat_log.logged_messages("chat-fast")
+    assert msgs is not None
+    assert [m["content"] for m in msgs] == ["q0", "a0"]
+    assert run_ends == {"run-1": "2026-12-08T10:00:05+00:00"}
+
+    recovered = recover_logged_run_timing(msgs, run_ends=run_ends)
+    assert recovered[1]["run_finished_at"] == "2026-12-08T10:00:05+00:00"
+    assert recovered[1]["run_timing_source"] == "log_append"
+
+    # Append a new message + meta.set -> incremental tail seek should pick it up cleanly
+    with log_path.open("a", encoding="utf-8") as handle:
+        handle.write(
+            json.dumps(
+                {
+                    "v": 1,
+                    "seq": 4,
+                    "ts": "2026-12-08T10:01:00+00:00",
+                    "type": "meta.set",
+                    "data": {"title": "Updated"},
+                }
+            )
+            + "\n"
+        )
+        handle.write(
+            json.dumps(
+                {
+                    "v": 1,
+                    "seq": 5,
+                    "ts": "2026-12-08T10:01:02+00:00",
+                    "type": "message.append",
+                    "data": {"role": "user", "content": "q1"},
+                }
+            )
+            + "\n"
+        )
+    msgs2, run_ends2 = chat_log.logged_messages("chat-fast")
+    assert msgs2 is not None
+    assert [m["content"] for m in msgs2] == ["q0", "a0", "q1"]
+    assert run_ends2 == {"run-1": "2026-12-08T10:00:05+00:00"}
+
+    # Deleting chat resets cached messages to None
+    with log_path.open("a", encoding="utf-8") as handle:
+        handle.write(
+            json.dumps(
+                {
+                    "v": 1,
+                    "seq": 6,
+                    "ts": "2026-12-08T10:02:00+00:00",
+                    "type": "chat.deleted",
+                    "data": {},
+                }
+            )
+            + "\n"
+        )
+    msgs3, run_ends3 = chat_log.logged_messages("chat-fast")
+    assert msgs3 is None
+    assert run_ends3 == {}

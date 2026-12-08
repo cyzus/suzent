@@ -452,9 +452,7 @@ async def chat(request: Request) -> Response:
         chat_log = getattr(db, "chat_log", None)
         log_stat = (
             chat_log.stat(chat_id)
-            if chat_log is not None
-            and not regent
-            and get_live_turns().overlay(chat_id) is None
+            if chat_log is not None and get_live_turns().overlay(chat_id) is None
             else None
         )
         title = None
@@ -482,7 +480,15 @@ async def chat(request: Request) -> Response:
                 headers={"ETag": fast_etag, "Cache-Control": "no-store"},
             )
 
-    data = await load_chat_payload(chat_id, include_runtime=False)
+    try:
+        data = await load_chat_payload(
+            chat_id,
+            include_runtime=False,
+            message_limit=query.limit,
+            message_before=query.before,
+        )
+    except TypeError:
+        data = await load_chat_payload(chat_id, include_runtime=False)
     if data is None:
         raise HTTPException(404, "Conversation unavailable")
     if meta is None:
@@ -500,6 +506,13 @@ async def chat(request: Request) -> Response:
 
     def _prepare_messages() -> tuple[list, int, int, bool]:
         all_messages = data.get("messages") or []
+        if paginated and "totalMessages" in data and "messageOffset" in data:
+            return (
+                compact_for_phone(with_media(all_messages)),
+                int(data["messageOffset"]),
+                int(data["totalMessages"]),
+                bool(data.get("hasMoreMessages", False)),
+            )
         window, offset, total, has_more = slice_messages_window(
             all_messages, limit=query.limit, before=query.before
         )
