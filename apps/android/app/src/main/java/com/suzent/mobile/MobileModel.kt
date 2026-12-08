@@ -362,8 +362,8 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
 
     private fun prefetchRecentChats(api: MobileClient, desktopId: String) {
         prefetchJob?.cancel()
-        val ids = buildList {
-            regentChat?.id?.takeIf { it.isNotEmpty() }?.let(::add)
+        val ids = buildList<String> {
+            chats.firstOrNull { it.isRegent && it.id.isNotEmpty() }?.id?.let(::add)
             chats.forEach { if (it.id.isNotEmpty() && !it.isRegent) add(it.id) }
         }.distinct().filter { it != selected?.id }.take(PREFETCH_CHAT_COUNT)
         if (ids.isEmpty()) return

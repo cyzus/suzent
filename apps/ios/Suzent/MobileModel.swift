@@ -341,7 +341,7 @@ import SuzentCore
     private func prefetchRecentChats(_ client: any MobileClient, desktopID: String) {
         prefetchTask?.cancel()
         var ordered: [String] = []
-        if let regentID = regentChat?.id, !regentID.isEmpty { ordered.append(regentID) }
+        if let regentID = chats.first(where: { $0.isRegent && !$0.id.isEmpty })?.id { ordered.append(regentID) }
         for chat in chats where !chat.id.isEmpty && !chat.isRegent {
             if !ordered.contains(chat.id) { ordered.append(chat.id) }
             if ordered.count >= Self.prefetchChatCount + 1 { break }
