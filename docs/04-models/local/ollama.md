@@ -18,9 +18,9 @@ you say leaves your machine.
    ```
 2. Open **Settings → Providers**. Under **Add a provider**, find **Ollama**
    (or type its name in the search box) and click it to open its card.
-3. Click **Test connection** to list the models you have pulled,
-   then star the ones you want on the **Models** tab. They show up in the
-   chat's model selector, starred ones first.
+3. Click **Test connection** to list the models you have pulled. They show up
+   in the chat's model selector; star the ones you want on the **Models** tab to
+   pin them under **★ Starred** in the model selector.
 
 Changes save on their own.
 

@@ -123,7 +123,8 @@ stale_after:<+90 days>`, `ungrounded` when a specific is not in the evidence) an
 `> "evidence"` line under the fact, which the dream reads.
 
 Every drop, with its code and the full candidate, is appended to
-`.state/capture_dropped.jsonl` as `{"ts", "chat_id", "channel": "facts", "dropped"}`, so a
+`runtime/memory/capture_dropped.jsonl` (in this computer's local state directory,
+never synced with the vault) as `{"ts", "chat_id", "channel": "facts", "dropped"}`, so a
 wrongly dropped fact can be found and the gate tuned. This replaced an untyped extractor
 that wrote whatever looked like a fact; a replay of past batches showed it storing the
 agent's own words and task specs as facts about the user, so it was removed rather than
@@ -250,9 +251,13 @@ open review questions (not to be asked again; an answered one is applied and del
 and the deterministic lint findings from `memory_map.lint_store`. The lint pass gets the
 findings too.
 
-The agent commits every operation to the vault history with `vault_history`: one
+The agent commits every operation to the vault history: one
 commit per page it creates, merges, corrects or retires, saying what and why, and one
 commit that changes no file listing the candidates it skipped with their reasons.
+In host mode with Git available, the dream runs plain `git` commands in its shell using
+`VaultHistory.shell_env` and the bundled portable git (`runtime/git`, falling back to
+system git); in sandbox mode or when no git binary is available, it falls back to the
+`vault_history` tool.
 Before rewriting a page that changed recently it reads the page's commits, so an edit
 the user made outside Suzent is kept rather than undone. The runner closes the run with
 one commit carrying the summary and whatever was left uncommitted (see
@@ -317,6 +322,8 @@ The layout is split so that nothing in the vault is one computer's private state
 Instead of a sync service, computers can share the vault through a Git remote
 (`memory/vault_remote.py`); see memory-internals. The vault also carries the
 user's skills (`sovereign-brain/skills/`) and portable settings (`sovereign-brain/config/`).
+`~/.suzent/skills/` stays local to each computer and overrides any same-named skill from
+the vault.
 
 ## Invariants worth not breaking
 

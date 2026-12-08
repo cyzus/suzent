@@ -1,5 +1,5 @@
 ---
-sidebar_position: 13
+sidebar_position: 15
 title: Code mode
 description: Let the agent batch many look-ups in one short Python snippet instead of calling tools one at a time.
 ---
@@ -29,7 +29,7 @@ commands of its own. It can only call these tools, all of which just read:
 - web search and reading web pages
 - searching memory and past conversations
 - listing tasks and checking on helper agents
-- watching videos you've shared
+- checking the status of video generation jobs (`check_video`)
 - searching and reading your email
 
 Anything that changes your files or the outside world, such as writing files,
@@ -50,5 +50,6 @@ there when you reopen the chat.
   calls tools directly.
 - The list of tools a snippet can call is sent to the model with every
   message, which adds a few thousand tokens to each request.
-- A snippet's own code stops after 30 seconds. Time spent waiting on the
-  tools it calls doesn't count toward that.
+- A snippet's own code stops after 30 seconds (time spent waiting on the tools
+  it calls doesn't count toward that), and the entire **Run code** call has a
+  10-minute overall timeout including nested tool calls.

@@ -18,17 +18,17 @@ model selector in the chat window.
 ## Add a provider
 
 1. Open **Settings → Providers**. Providers you have already set up are listed
-   at the top; the rest wait under **Add a provider**, grouped into model
-   vendors, China vendors and coding plans, relays and subscriptions, and local
-   runtimes. Type a name in the search box to find one quickly.
+   at the top; the rest wait under **Add a provider**, grouped into **Model
+   vendors**, **China vendors & coding plans**, **Relays & subscriptions**, and
+   **Local & self-hosted**. Type a name in the search box to find one quickly.
 2. Click a provider to open its card. If it offers a **Region** or **Plan**
    choice, pick the one your key belongs to.
 3. On the **API keys** tab, paste your key and click **Save**. **Get a … API
    key** links to the page where you create one.
 4. Click **Test connection**. This checks the key and loads the
    models it can use, which then show up in the chat's model selector.
-5. On the **Models** tab, star the models you use most. Starred models are
-   listed first in the model selector.
+5. On the **Models** tab, star the models you use most to pin them under
+   **★ Starred** in the model selector.
 
 Changes save on their own. Keys are stored in your operating system's keychain
 (or, where there is none, an encrypted file on your computer), never in
@@ -46,7 +46,7 @@ plain-text config files.
 | [Google Gemini](./cloud/gemini.md) | API key, with a free tier. |
 | [xAI (Grok)](./cloud/xai.md) | API key. |
 
-**China vendors and coding plans**
+**China vendors & coding plans**
 
 | Provider | What you need |
 |---|---|
@@ -64,7 +64,7 @@ plain-text config files.
 | [Baidu Qianfan](./cloud/qianfan.md) | Token Plan or pay-as-you-go key. |
 | [Huawei Cloud MaaS](./cloud/huaweicloud.md) | Token Plan or pay-as-you-go key. |
 
-**Relays and subscriptions**
+**Relays & subscriptions**
 
 | Provider | What you need |
 |---|---|
@@ -74,7 +74,7 @@ plain-text config files.
 | [Ollama Cloud](./cloud/ollama-cloud.md) | ollama.com API key. |
 | [LiteLLM Proxy](./local/litellm.md) | Your own LiteLLM proxy. |
 
-**Local and self-hosted**
+**Local & self-hosted**
 
 | Provider | What you need |
 |---|---|
@@ -104,18 +104,30 @@ Once you have models, decide which one does which job in
 
 ## Pick a model in the chat
 
-The model selector next to the message box lists the models of every provider
-you have set up, grouped by provider. Starred models come first, under
-**★ Starred**.
+The model selector next to the message box has a vertical monochrome provider
+icon rail on the left and the selected tab's model list on the right. The rail
+shows tabs for **★ Starred**, **External agents** (when installed), and each
+configured provider. Opening the picker jumps straight to the current model's
+provider tab.
 
 - Type in the search box at the top to find a model or provider.
-- Click a provider's name to open or fold its group. At first only the group
-  of the chat's current model is open; after that the selector remembers your
-  choice.
-- Click the star next to a model to star or unstar it.
+- Click an icon on the left rail to switch between **★ Starred**, **External
+  agents**, and your configured providers.
+- Click the star next to a model to pin or unpin it under **★ Starred**.
 - Click the refresh button to fetch the providers' model lists again, for
   example after a provider releases a new model. Suzent also does this on its
   own when you open the app.
+
+### Thinking effort
+
+A docked control at the bottom of the picker lets you set how hard the selected
+model thinks before answering, remembered per model:
+
+- **Reasoning models:** choose **Auto · Off · Low · Med · High · X-High** (only
+  the levels supported by that model are offered).
+- **Local vLLM and SGLang models:** switch thinking **Auto · On · Off**.
+- **Non-reasoning models:** the control is disabled with a notice that the
+  model does not support configurable thinking.
 
 ## Tips
 

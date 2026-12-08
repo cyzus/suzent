@@ -276,7 +276,7 @@ The current implementation reindexes the whole current-day archive file after a 
 
 ### Retrieval path
 
-`retrieve_relevant_memories()` first checks whether the archival index has rows. It then uses either embedding-backed hybrid search or FTS-only search. Results are formatted for prompt injection and logged best-effort to the notebook recall log for later `MEMORY.md` promotion.
+`retrieve_relevant_memories()` first checks whether the archival index has rows. It then uses either embedding-backed hybrid search or FTS-only search. Results are formatted for prompt injection and logged best-effort to `runtime/memory/recall_log.jsonl` for retrieval diagnostics.
 
 ### MEMORY.md
 
@@ -325,8 +325,7 @@ Main responsibilities:
 - Batch pending dates by `memory_consolidation_max_days`.
 - Start a hidden dream chat for the consolidation agent.
 - Run the notebook ingest instructions over daily logs.
-- Advance the watermark only after a clean agent run with content-page changes.
-- Regenerate `MEMORY.md` from consolidated personal knowledge.
+- Advance the watermark only after a clean agent run with content-page changes or commits.
 - Schedule reindexing after durable consolidation.
 - Run notebook lint when ingestion is caught up and lint is due.
 

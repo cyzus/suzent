@@ -24,11 +24,11 @@ server, start Suzent first with `suzent start` or the
 
 | Command | What it does | Key options |
 |---|---|---|
-| `suzent start` | Open the desktop app. It runs in the background, so your terminal is free again once it has started. | `--port` |
+| `suzent start` | Open the desktop app. It runs in the background, so your terminal is free again once it has started. | `--port`, `--debug` |
 | `suzent stop` | Stop a Suzent server running on this computer. | `--port` |
-| `suzent restart` | Stop Suzent, then start it again. | `--port` |
-| `suzent serve` | Run the Suzent server in this terminal without the desktop window. Press Ctrl+C to stop it. | `--host`, `--port` |
-| `suzent web` | Open Suzent in your web browser. Uses the background service, and offers to install it if it isn't installed yet. | `--no-open`, `--install` / `--no-install`, `--foreground` |
+| `suzent restart` | Stop Suzent, then start it again. | `--port`, `--debug` |
+| `suzent serve` | Run the Suzent server in this terminal without the desktop window. Press Ctrl+C to stop it. | `--host`, `--port`, `--debug` |
+| `suzent web` | Open Suzent in your web browser. Uses the background service, and offers to install it if it isn't installed yet. | `--no-open`, `--install` / `--no-install`, `--foreground`, `--debug` |
 | `suzent ui` | Open only the desktop window, connecting to a server that is already running. | `--port`, `-p` |
 | `suzent logs` | Show the log of a Suzent process started from the terminal. | `--desktop`, `--follow` / `-f`, `--lines` / `-n` (default 200) |
 | `suzent doctor` | Check that the tools Suzent needs are installed. | |
@@ -37,7 +37,7 @@ The default port is `25314`. Set the `SUZENT_PORT` environment variable to
 change it for every command.
 
 `suzent web --foreground` runs a one-off server in the terminal instead of the
-background service. Only then do `--port` and `--host` apply. Binding to
+background service. Only then do `--port`, `--host`, and `--debug` apply. Binding to
 anything other than `127.0.0.1` exposes Suzent to your network.
 
 `suzent logs --desktop` shows the desktop app's log. Without an option,
@@ -59,6 +59,7 @@ tasks and chat apps keep working. The same switch is in
 | `suzent service stop` | Stop the service. | |
 | `suzent service restart` | Restart the service. | |
 | `suzent service status` | Show whether it is installed, running, and ready, and how much memory it uses. | `--json` |
+| `suzent service run` | Run the service in the foreground for debugging or external supervision. | |
 | `suzent service doctor` | Diagnose a service that won't start. | |
 | `suzent service logs` | Print where the service log file is. | |
 
@@ -76,6 +77,7 @@ command, `suzent update`, `suzent upgrade`, `suzent repair` and
 | `suzent auto-update` | Turn silent background updates on or off. | `on`, `off`, `status` |
 | `suzent upgrade` | Same as `suzent update`. | `--headless` |
 | `suzent repair` | Reinstall the current release, for example after an update was interrupted. | `--headless` |
+| `suzent migrate-to-desktop` | Migrate a source checkout or older installer to the Electron desktop app, keeping your data in `~/.suzent`. | `--yes` / `-y`, `--version`, `--headless` |
 | `suzent shortcuts` | Create or repair the app's menu entry and shortcuts. | `--desktop` / `--no-desktop`, `--menu` / `--no-menu`, `--remove`, `--json` |
 
 ## Chatting from the terminal
@@ -136,8 +138,8 @@ and `2` when the command was given a bad option.
 | `suzent config get <key>` | Print one of those settings, for example `suzent config get defaultModel`. |
 | `suzent config set <key> <value>` | Change a saved preference, for example `suzent config set sandbox_enabled true`. |
 
-`config set` accepts the preferences the app saves: `model`, `tools`,
-`memory_enabled`, `thinking`, `sandbox_enabled`, `sandbox_volumes`,
+`config set` accepts the preferences the app saves: `model`, `agent`, `tools`,
+`memory_enabled`, `thinking`, `sandbox_enabled`, `sandbox_volumes`, `code_mode`,
 `embedding_model`, and `extraction_model`. Values such as `true`, `42`, or a
 JSON list are converted automatically. For everything else, see
 [Configuration files](./configuration.md).
@@ -152,6 +154,18 @@ JSON list are converted automatically. For everything else, see
 
 To install or write a skill, ask the agent. See [Skills](../03-features/skills.md).
 
+## Plugins
+
+| Command | What it does | Key options |
+|---|---|---|
+| `suzent plugin list` | List all discovered plugins and whether each is enabled. | |
+| `suzent plugin install <name>` | Enable a plugin (by ID or alias) and install the packages and programs it needs. Applies immediately if Suzent is running. | `--yes` to download needed programs without prompting |
+| `suzent plugin remove <name>` | Disable a plugin. If Suzent is running, it unloads immediately. | |
+| `suzent plugin sync` | Install any missing packages needed by enabled plugins. | |
+| `suzent plugin status` | Show enabled plugins, any missing packages, and the upgrade sync command. | |
+
+See [Plugins](../03-features/plugins.md).
+
 ## MCP servers
 
 | Command | What it does | Key options |
@@ -162,7 +176,7 @@ To install or write a skill, ask the agent. See [Skills](../03-features/skills.m
 | `suzent mcp enable <name>` | Enable a server. | |
 | `suzent mcp disable <name>` | Disable a server. | |
 | `suzent mcp remove <name>` | Remove a server. | |
-| `suzent mcp serve` | Let another agent, such as Claude Code or Codex, use Suzent: your memory, past chats and notifications, as you allow. You don't run this yourself: add it to that app as an MCP server. See [Use Suzent from other agents](../03-features/other-agents.md). | `--agent` |
+| `suzent mcp serve` | Let another agent, such as Claude Code or Codex, use Suzent: your memory, past chats and notifications, as you allow. You don't run this yourself: add it to that app as an MCP server. See [Use Suzent from other agents](../03-features/other-agents.md). | `--agent`, `--server-url`, `--log-level` |
 | `suzent mcp skill` | Print the skill that teaches other agents when to use Suzent, or install it. | `--dir` |
 
 For example:
@@ -184,16 +198,16 @@ The same tasks as in **Settings → Automation**. See
 |---|---|---|
 | `suzent cron list` | List your scheduled tasks. | `--verbose` / `-v` |
 | `suzent cron add` | Create a task. | See below |
-| `suzent cron edit <id>` | Change a task. | `--name`, `--cron`, `--prompt`, `--delivery`, `--model` (`none` clears it) |
+| `suzent cron edit <id>` | Change a task. | `--name` / `-n`, `--cron` / `-c`, `--prompt` / `-p`, `--delivery` / `-d`, `--model` / `-m` (`none` clears it) |
 | `suzent cron trigger <id>` | Run a task now. | |
 | `suzent cron toggle <id>` | Switch a task on or off. | |
 | `suzent cron remove <id>` | Delete a task. | |
 | `suzent cron history <id>` | Show a task's recent runs. | `--limit` / `-l` (default 10) |
 | `suzent cron status` | Show whether the scheduler is running and how many tasks there are. | |
 | `suzent cron webhook-url <id>` | Issue a new URL for a [webhook](../03-features/automation.md#webhooks) task. The old URL stops working. | |
-| `suzent cron install-presets` | Add or update the built-in notebook upkeep tasks. | `--activate-existing` |
+| `suzent cron install-presets` | Install or update declarative `CRON_PRESETS` configured in YAML (notebook upkeep is handled automatically by the memory organizer). | `--activate-existing` |
 
-`suzent cron add` needs a `--name`, a `--prompt`, and exactly one schedule:
+`suzent cron add` needs a `--name` (`-n`), a `--prompt` (`-p`), and exactly one schedule:
 
 | Option | What it does |
 |---|---|
@@ -272,25 +286,25 @@ Pair other computers and phones, and let devices use each other. See
 
 ## Identity
 
-| Command | What it does |
-| --- | --- |
-| `suzent identity show` | Show this device's public key and fingerprint, whether it vouches for the relay key, and the identity and devices it belongs to. |
-| `suzent identity create --name <name>` | Create your identity on this device and print its 24-word recovery phrase. It is shown only this once; Suzent does not keep it. |
-| `suzent identity restore --name <name>` | Use an identity you already have by typing its 24-word recovery phrase, from another Suzent or from enoxian. |
-| `suzent identity key check` | Show the plugged-in YubiKeys and whether each holds your identity. Needs the Security key plugin (`suzent plugin install security-key`). |
-| `suzent identity key write` | Put your identity on a YubiKey 5 (firmware 5.2.3 or later): type your recovery phrase and the YubiKey's admin PIN. Signing with it then needs a touch. `--overwrite` replaces a key already in its signing slot. |
-| `suzent identity key restore --name <name>` | Restore your identity on this device with a YubiKey that holds it, its PIN and a touch, instead of the recovery phrase. |
-| `suzent identity rename <name>` | Change the display name your devices show for you. |
-| `suzent identity preset <device> full\|chat\|read` | Change what a device may do on your other devices. `<device>` is its fingerprint from `show`. |
-| `suzent identity revoke <device>` | Remove a device for good, along with any device that only it had linked. |
+| Command | What it does | Key options |
+| --- | --- | --- |
+| `suzent identity show` | Show this device's public key and fingerprint, whether it vouches for the relay key, and the identity and devices it belongs to. | |
+| `suzent identity create --name <name>` | Create your identity on this device and print its 24-word recovery phrase. It is shown only this once; Suzent does not keep it. | `--device-name` |
+| `suzent identity restore --name <name>` | Use an identity you already have by typing its 24-word recovery phrase, from another Suzent or from enoxian. | `--device-name` |
+| `suzent identity key check` | Show the plugged-in YubiKeys and whether each holds your identity. Needs the Security key plugin (`suzent plugin install security-key`). | |
+| `suzent identity key write` | Put your identity on a YubiKey 5 (firmware 5.2.3 or later): type your recovery phrase and the YubiKey's admin PIN. Signing with it then needs a touch. | `--serial`, `--overwrite` (replaces a key already in the signing slot) |
+| `suzent identity key restore --name <name>` | Restore your identity on this device with a YubiKey that holds it, its PIN and a touch, instead of the recovery phrase. | `--device-name`, `--serial` |
+| `suzent identity rename <name>` | Change the display name your devices show for you. | |
+| `suzent identity preset <device> full\|chat\|read` | Change what a device may do on your other devices. `<device>` is its fingerprint from `show`. | |
+| `suzent identity revoke <device>` | Remove a device for good, along with any device that only it had linked. | `--yes` (skip confirmation) |
 
-Adding a second device arrives with pairing codes in a later release.
+To link additional devices to your identity, use **Settings → Identity** or **Settings → Devices**.
 
 ## Editors (ACP)
 
 | Command | What it does | Key options |
 |---|---|---|
-| `suzent acp` | Let an editor that supports the Agent Client Protocol, such as Zed, use Suzent as its agent. Your editor runs this command; you don't run it yourself. | `--permission-mode` (defaults to `auto`, with `default` accepted as an alias. `full_access` skips classification.) |
+| `suzent acp` | Let an editor that supports the Agent Client Protocol, such as Zed, use Suzent as its agent. Your editor runs this command; you don't run it yourself. | `--permission-mode` (defaults to `auto`, with `default` accepted as an alias; `full_access` skips classification), `--log-level` |
 | `suzent acp --login` | Request editor access, approve the matching code on the page that opens in your browser (or under Settings → External Agents → Editor connections), then reconnect your editor. | `--client-name`, `--server-url` |
 
 Editor pairing is required by default. Use `--client-name` matching your editor's

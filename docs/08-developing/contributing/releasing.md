@@ -8,7 +8,7 @@ Suzent prepares independent release plans for three products:
 
 | Product | Includes | Release PR | What merging does |
 | --- | --- | --- | --- |
-| `desktop` | Python backend, desktop UI, Tauri app and installer | `release/next` | Records the plan, creates `vX.Y.Z`, and starts the existing desktop build/publication workflow |
+| `desktop` | Python backend, desktop UI, Electron app & installers (`desktop-installers.yml`), Cloudflare R2 mirror (`publish-r2`), Microsoft Store MSIX (`msix.yml`), and legacy Tauri/updater assets | `release/next` | Records the plan, creates `vX.Y.Z`, runs the desktop build/publication workflow (`build-desktop.yml`), mirrors installers to R2 (`https://dl.suzent.com/desktop`), and dispatches `msix.yml` (`publish=true`) for Microsoft Store submission |
 | `mobile` | iOS and Android; one shared product version | `release/mobile` | Creates `mobile-vX.Y.Z`, publishes signed Android assets, rolls Android out on Google Play, and submits iOS to App Review, released automatically on approval |
 | `browser` | Chrome/Edge extension | `release/browser` | Creates `browser-vX.Y.Z` and publishes the store-ready ZIP; store submission remains manual |
 
@@ -184,7 +184,8 @@ across Python, npm, Cargo and installer manifests/locks. The mobile source remai
 `packages/mobile-contract/version.json`; release preparation increments its stored
 build number once and regenerates iOS/Android version settings. Repeated refreshes
 do not keep incrementing it. Native CI retains its separate per-run build-number
-allocation for test artifacts; this is not yet a store distribution scheme.
+allocation for debug test artifacts; store releases use the separate release
+build-number range documented in [Mobile release distribution](mobile-releases.md).
 
 ## Review and release
 
@@ -255,17 +256,28 @@ recorded in both `<old_root>/.suzent/migrated-to-installer.json` and the shared
 `<data_dir>/desktop/migrated-from-source.json` marker for the desktop app's
 first-run notice.
 
-Once the release is published, the `publish-npm` job copies its files into three
-npm packages, `@suzent/desktop-win32-x64`, `desktop-darwin-arm64`
-and `desktop-linux-x64`, each holding that platform's app
-and installer plus the web UI bundle and `SHA256SUMS`. npmmirror copies every
-npm package without review, so on a mainland China network the installer,
-updater, setup scripts and `suzent update` download these packages from
-`registry.npmmirror.com` first and fall back to GitHub. The job publishes with
-npm Trusted Publishing, so no npm token is stored, and its failure never affects
-the GitHub release.
-To publish an already published release to npm by itself, run the **Build and
-Publish Desktop Release** workflow by hand with its tag and **npm_only** checked.
+Once the release is published:
+
+- **`publish-r2`** runs `scripts/sync_r2_release.py` to mirror the Electron
+  installers, blockmaps, `SHA256SUMS`, and electron-updater feeds (`latest.yml`,
+  `latest-mac.yml`, `latest-linux.yml`) to Cloudflare R2 at
+  `https://dl.suzent.com/desktop`. To re-sync an already published release to R2
+  by itself, dispatch **Build and Publish Desktop Release** with its tag and
+  **`r2_only`** checked.
+- **`msix.yml`** is automatically dispatched by `release-on-merge.yml` on the
+  new `vX.Y.Z` tag with `publish=true` to build, smoke-test, and submit the
+  Microsoft Store MSIX package (see `packaging/msix/README.md`).
+- **`publish-npm`** copies the legacy release files into three
+  npm packages, `@suzent/desktop-win32-x64`, `desktop-darwin-arm64`
+  and `desktop-linux-x64`, each holding that platform's app
+  and installer plus the web UI bundle and `SHA256SUMS`. npmmirror copies every
+  npm package without review, so on a mainland China network legacy Git-checkout
+  installers, setup scripts and `suzent update` download these packages from
+  `registry.npmmirror.com` first and fall back to GitHub. The job publishes with
+  npm Trusted Publishing, so no npm token is stored, and its failure never affects
+  the GitHub release.
+  To publish an already published release to npm by itself, run the **Build and
+  Publish Desktop Release** workflow by hand with its tag and **npm_only** checked.
 
 Trusted Publishing can only be configured on a package that already exists, so
 the packages were created once by hand:

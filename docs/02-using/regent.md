@@ -46,14 +46,15 @@ It can also message Suzent on your other paired devices, for example to run
 something on your laptop. It sends the message and moves on; the reply comes
 back to it later.
 
-Your request shows up at the start of the new session, so you can open it any
-time and see what was asked. The session then works on its own. When it
-finishes, or gets stuck on something only you can answer, it reports back to
-Regent, and Regent tells you.
+Regent forwards your words verbatim in hand-offs, so your request shows up at
+the start of the session and you can open it any time to see what was asked.
+The session then works on its own. When it finishes, or gets stuck on something
+only you can answer, it reports back to Regent, and Regent tells you.
 
 :::caution
 Sessions that Regent starts run in **Smart** mode: low-risk actions go ahead,
-and anything else is reviewed by the security model, which may still ask you.
+and the security model reviews the rest using that delegated brief as scope
+(overridden if you speak directly in the session), asking you when needed.
 Your deny rules and the built-in safety checks apply as usual. To have a
 session ask before every change, open it and switch its mode to **Ask**. See
 [Permission modes](../03-features/tools/human-in-the-loop.md#permission-modes).
@@ -76,10 +77,13 @@ Regent can also look through your [Mailbox](../03-features/mailbox.md#ask-regent
 ask it what came in, and it can send an event on to a project or to you.
 
 Regent sits at the very top of the sidebar, above everything else, like a
-pinned contact; **New chat** and **Search** sit just above your projects. Open Regent and its row grows into a profile with Regent's picture,
-while the rest of the sidebar fades back until you point at it. The header
-shows Regent's name and a small tag for what needs you; with the sidebar
-collapsed, Regent's picture takes the logo's place in the header.
+pinned contact; **New chat** and **Search** sit just above your projects. Open
+Regent and the left sidebar switches to Regent's console and queue: an expanded
+hero card with **Back** (or `Esc`), a **Waiting on you** and **Running** queue,
+and **Projects** folded underneath. Clicking a session lets you peek it beside
+Regent or switch to it. The header shows Regent's name and a small tag for what
+needs you; with the sidebar collapsed, Regent's picture takes the logo's place
+in the header.
 
 ### The board
 
@@ -101,7 +105,7 @@ You decide when a chat is resolved: right-click it on the board and choose
 in the header. Resolving doesn't touch the chat's tasks. If the chat starts
 working again or needs you again, it leaves **Resolved** by itself.
 
-Suzent's **Decision** model (Settings → Model Roles) reads the end of each
+Suzent's **Decision** model (**Settings → Model Roles**) reads the end of each
 reply to tell whether the chat is waiting on you and to write the one-line
 note.
 
@@ -127,9 +131,12 @@ fine, it stays quiet and nothing is added to the chat. If it nudged a stalled
 session along the way, the check-in stays in the chat so Regent remembers it,
 but you aren't notified.
 
-To change what it looks for, edit its `heartbeat.md` checklist from Regent's
-**Config** tab. You can also change how often it runs, or turn it off; turning
-it off sticks.
+To change what it looks for, edit `heartbeat.md`, change the interval, or turn
+heartbeat off from the heartbeat indicator popover in the top header (you can
+also toggle it in the **Environment** side panel). Turning it off sticks.
+
+During its heartbeat, Regent also automatically summarizes unread
+[Mailbox](../03-features/mailbox.md) notifications once 5 or more pile up.
 
 The [memory organizer](../03-features/memory/README.md) also reports to Regent
 after it tidies your notebook, when it notices something worth your attention,
@@ -149,9 +156,12 @@ something worth saying. Both are listed under **Scheduled wake-ups** in
 Regent's **Tools** tab, where you can cancel them.
 
 When Regent says something while you are elsewhere, its card shows the new
-message and you get a desktop notification.
+message and desktop notifications fire one by one (they are skipped when Regent
+is already open on screen). When several sessions report back at the same time,
+Regent batches those reports into a single turn.
 
-Regent keeps its replies short and only brings you what needs you. When a
+Regent keeps its replies short—using multiple short bubbles and emoji reactions
+on desktop as well as on your phone—and only brings you what needs you. When a
 session reports back or finishes and there is nothing for you to do, Regent
 notes it in the chat as **Nothing needed from you**, without a notification or
 an unread badge. Work that is blocked on you always notifies you.
@@ -183,9 +193,10 @@ the tool picker doesn't apply to it. That keeps one agent with a view of every
 project from making changes in all of them at once: the work happens in a
 project session, where you can see and steer it.
 
-Regent only knows about a project's sessions through their tasks and what's
-running. A chat in a project that never made a task and isn't running doesn't
-show up for it.
+Regent sees all recent and active project chats on the board (including ACP
+sessions it started), along with their status, summary, and the last thing you
+said there. **Social** chats and chats that have been idle or resolved for over
+a week are excluded.
 
 ## Regent on your phone
 

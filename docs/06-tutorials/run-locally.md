@@ -27,7 +27,7 @@ ollama pull llama3.2
 1. Open **Settings → Providers**, find **Ollama** under **Add a provider**, and
    click it to open its card.
 2. Click **Test connection**.
-3. On the **Models** tab, tick the model you pulled. Changes save on their own.
+3. On the **Models** tab, star the model you pulled. Changes save on their own.
 
 ## 3. Use it for everything
 
@@ -42,16 +42,18 @@ Memory search needs an embedding model. To keep that local too, pull one:
 ollama pull nomic-embed-text
 ```
 
-Add `ollama/nomic-embed-text` under **Custom Models** on the Ollama card, then
-assign it to the **Embedding** role. If you leave **Embedding** empty, Suzent
-still remembers facts about you, but memory search is turned off.
+On the Ollama card's **Models** tab, click **Fetch** (or type
+`ollama/nomic-embed-text` into **Add model ID…** and click **+**), then assign
+it to **Embedding** in **Settings → Model Roles**. If you leave **Embedding**
+empty, Suzent still remembers facts about you, but memory search is turned off.
 
 ## 4. Mind the tools that reach the internet
 
 The model is now local, but some tools still go online when the agent uses
-them, such as web search and the browser. If you want the agent fully offline,
-turn the **Web** group off in the chat's tool selector (see
-[Tools](../03-features/tools/README.md)).
+them, such as web search and the browser. Unchecking **Web** alone still lets
+the agent discover and load web tools mid-task. To stay fully offline, expand
+**Web** in the **Tools** panel and click **⊘** on each web tool to deny it
+outright (see [Tools](../03-features/tools/README.md)).
 
 ## Check it worked
 

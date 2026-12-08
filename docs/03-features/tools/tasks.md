@@ -31,17 +31,20 @@ with checked, struck-through completed steps kept visible. Status markers are
 updated by the agent. Goal details separate
 the execution turn budget from the number of completed steps.
 
-Select **Entire project** at the top of the task panel to follow work across chats.
-Select **This conversation** to focus on the current chat and its goal. Drag the
+Select **project** at the top of the task panel to follow work across chats.
+Select **chat** to focus on the current chat and its goal. Drag the
 panel wider for the full list, or drag it narrower to keep it beside
 the conversation. Resizing keeps your scope and expanded groups.
 The project list puts tasks needing your attention first, followed by work in
 progress, other waiting tasks, and to-dos. The same list adapts to the panel width.
 Completed tasks are collapsed in the project list; cancelled tasks are hidden in both scopes.
 
-Click a task to open its conversation. Waiting tasks explain what is needed
-next when the agent has recorded that information. Completed tasks can include
-an outcome summary. Open the conversation to review the full result.
+Click a task to open its conversation. When a task is waiting or finished, the
+agent can record structured details — what it is waiting on (`waiting_kind`,
+`waiting_reason`), the `next_action`, and when completed a `result_summary` or
+`result_path` — which the task panel displays. Tasks blocked on your input also
+surface to Regent so nothing stalls out of sight. Open the conversation to
+review the full result.
 
 To start new work, describe it in the conversation and send your message.
 Tasks without a linked conversation are shown as information only; clicking
@@ -65,7 +68,7 @@ check back in 15 minutes." It can run something:
 | Once, after a delay (at least 1 minute) | "in 20 minutes" |
 | Once, at a set time | "tomorrow at 9:00" |
 | Repeatedly, every 5 minutes or more | "every 30 minutes" |
-| On a cron expression, no more often than every 5 minutes | "weekdays at 9:00" |
+| On a cron expression, no more often than every 5 minutes (with an optional IANA `timezone`) | "weekdays at 9:00" |
 
 By default the follow-up runs in this conversation, so it sees the history,
 and it stays quiet if it has nothing to report. The agent can instead run it

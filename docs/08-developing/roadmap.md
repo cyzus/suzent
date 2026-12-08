@@ -20,18 +20,20 @@ Moving from Tauri to Electron (see [Desktop shell](architecture/desktop-shell.md
   CI smoke tests on all three platforms. Self-contained installers for
   Windows, macOS and Linux built with electron-builder around the bundled
   Python runtime (no git clone or uv sync on the user's machine), installed
-  and started in CI. Self-update through electron-updater (GitHub, or a mirror
-  feed), and an opt-in move for Git-checkout installs triggered by an
-  `installer-migration.json` release asset.
-- **Next:** an npmmirror route for the installers and update feed in mainland
-  China (npmmirror only serves single files of allow-listed packages); smaller
-  installers (the runtime is about 1.2 GB unpacked, mostly pyarrow, lancedb,
-  OpenCV and Playwright); then turning on the move for
+  and started in CI. Self-update through electron-updater (GitHub, or the
+  Cloudflare R2 update/download mirror at `https://dl.suzent.com/desktop`
+  published by `scripts/sync_r2_release.py` via the `publish-r2` job),
+  Microsoft Store MSIX packaging and publishing (`packaging/msix/`,
+  `.github/workflows/msix.yml`), and an opt-in move for Git-checkout installs
+  triggered by an `installer-migration.json` release asset. Electron icons
+  (`apps/desktop/icons/`) and the canonical desktop version source
+  (`apps/desktop/package.json`, referenced via `CANONICAL_VERSION_FILE` in
+  `scripts/bump_version.py` and `scripts/release_plan.py`) have also moved off
+  `src-tauri/`.
+- **Next:** smaller installers (the runtime is about 1.2 GB unpacked, mostly
+  pyarrow, lancedb, OpenCV and Playwright); then turning on the move for
   Git installs and, one or two releases later, removing `src-tauri/` and
-  `apps/suzent-installer/`. Before that removal, the Electron icons
-  (`apps/desktop/scripts/assets.mjs`) and the desktop version source
-  (`scripts/bump_version.py`, `scripts/release_plan.py`) still read from
-  `src-tauri/`. Developer checkouts already run the Electron shell.
+  `apps/suzent-installer/`. Developer checkouts already run the Electron shell.
 
 ## ACP integration
 
@@ -94,9 +96,6 @@ chat's JSONL log is authoritative and `chats.db` is rebuilt from the logs.
 
 Not done yet:
 
-- **Memory-extraction transcripts** (`transcripts/*.jsonl`) are still written
-  separately. They double as the extraction queue, with per-chat cursors, so
-  deriving them from the chat log means moving those cursors onto log `seq`s.
 - **Media and log compaction.** Nothing removes `.media/` files once no log
   refers to them, and a log never shrinks: compaction and rollbacks keep the
   replaced turns in earlier lines. A `suzent chats compact-log` would rewrite a
@@ -154,17 +153,15 @@ See [A2A](./protocols/a2a.md) for what exists today.
 
 One user-owned identity for all of a user's devices, shared with enoxian. See
 [Identity](./architecture/identity.md) for what exists: the device key, the
-user key and recovery phrase, attestation chains, and the signed roster.
+user key and recovery phrase, attestation chains, the signed roster, joining
+with a four-word code and six-digit confirmation via the relay pairing mailbox,
+and phones joining the identity (see [Native mobile clients](./architecture/mobile.md)).
 
 - [ ] Offer creating the identity as an optional step of the setup wizard.
 - [ ] A YubiKey that holds the user key also opens the recovery box: import
       the X25519 form of the same key into the OpenPGP decryption slot.
-- [ ] Joining with a four-word code and a six-digit confirmation, through a
-      pairing mailbox on the user's relay.
 - [ ] Peer requests authenticated by a signed challenge instead of bearer tokens;
       `node_identity` becomes the device key fingerprint.
-- [ ] Phones join the identity (Ed25519 device key wrapped by the Secure Enclave
-      or held in Android Keystore).
 - [ ] The relay and the memory hub accept roster members instead of shared keys.
 - [ ] Move `relay_identity.pem` into the OS keyring.
 
@@ -208,10 +205,9 @@ key.
 - [ ] Decide target exposure (tailnet-only vs untrusted networks) — drives B/C.
 - [ ] If B: add `wss://` support + fingerprint capture at pairing + pin on
       connect; surface the fingerprint in the Devices tab for out-of-band verify.
-- [ ] Consider splitting `agent` scope (which now also covers hardware
-      `peer-invoke` and the Suzent channel) into finer grants — e.g. `chat` (run
-      the agent) vs `device` (drive `speaker.speak`/`camera.snap`) — if those
-      should be separately consentable.
+- [ ] Consider splitting hardware `peer-invoke` / device actions (`speaker.speak`,
+      `camera.snap`) into a dedicated `device` scope separate from `agent` (finer
+      `read` and `chat` scopes already exist in `auth_boundary.py`).
 - [ ] Token rotation / expiry for `full` (host) tokens.
 - [ ] Unspoofable device identity (Option C): today `node_identity` is a
       plaintext label used only for matching — a signed-challenge/keypair would
@@ -222,20 +218,14 @@ key.
 
 ## Email
 
-The email plugin (`plugins/email/`) runs the himalaya CLI and signs in over
-IMAP/SMTP with app passwords. himalaya 2.2.1 also speaks the Gmail API and
-Microsoft Graph, so OAuth sign-in only needs Suzent to obtain and refresh the
-token and hand it over the same way as the password. Remaining work:
+The email plugin (`plugins/email/`) runs the himalaya CLI and supports
+IMAP/SMTP with app passwords as well as desktop loopback OAuth2 + PKCE sign-in
+and automatic token refresh for Google Workspace/Gmail and Microsoft
+365/Outlook (`plugins/email/oauth.py`). Remaining work:
 
-- Microsoft sign-in (device-code OAuth) for Outlook, Hotmail and Microsoft
-  365, which no longer accept passwords. Needs a registered Entra public-client
-  app.
-- Gmail sign-in. Gmail's read scopes are restricted, so a public app needs
-  Google verification plus a yearly CASA assessment; app passwords cover
-  personal Gmail meanwhile.
 - Saving attachments to the workspace (`himalaya attachment download`).
 - Email as a chat channel, gated on the sender's SPF/DKIM result so a forged
   From cannot command the agent.
-- While himalaya runs, the password is in its environment, which another
-  process of the same user can read on Linux. A pipe on an inherited file
-  descriptor would narrow that.
+- While himalaya runs, the password or token is in its environment, which
+  another process of the same user can read on Linux. A pipe on an inherited
+  file descriptor would narrow that.

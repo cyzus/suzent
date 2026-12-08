@@ -71,6 +71,10 @@ Everything the Memory panel does is available over HTTP, on the same port as the
 | `/memory/dream/status` | GET | Consolidation progress and pending work |
 | `/memory/consolidate` | POST | Run consolidation now |
 | `/memory/lint` | POST | Run the notebook audit now |
+| `/memory/notebook` | GET | Current vault folder path, detected sync provider, and migration/status metadata |
+| `/memory/notebook/inspect` | POST | Classify a candidate vault folder (`empty`, `suzent`, `obsidian`, `other`) before switching |
+| `/memory/notebook/location` | POST | Move/merge the memory vault to a new folder, update `local.yaml`, and reindex |
+| `/memory/notebook/open` | POST | Open the active vault folder in the host file manager |
 | `/memory/notebook/files` | GET | The vault's visible files (hidden folders such as `.state` left out), with conflict-copy and online-only flags |
 | `/memory/notebook/page?path=` | GET | One vault file: its text, each link it writes mapped to the file it opens, and the pages linking to it |
 | `/memory/notebook/search?q=` | GET | Vault files whose name, then whose text, holds the query |
@@ -99,10 +103,26 @@ a curated map, not a fact store — see
 | PUT | `/cron/jobs/{job_id}` | Update a job |
 | DELETE | `/cron/jobs/{job_id}` | Delete a job |
 | POST | `/cron/jobs/{job_id}/trigger` | Trigger immediate run |
+| POST | `/cron/presets/install` | Install built-in scheduled task presets |
+| GET | `/cron/jobs/{job_id}/runs` | List run history for one scheduled task |
 | GET | `/cron/status` | Scheduler health and job counts |
 | GET | `/cron/notifications` | Drain pending announce notifications |
 | POST | `/cron/jobs/{job_id}/webhook/regenerate` | Mint a new URL for a webhook task (`{"webhook_path": "/hooks/<token>"}`) |
 | POST | `/hooks/{token}` | Fire a webhook task with the request body as its input |
+
+### Mailbox
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| GET | `/mailbox/items` | List mailbox items with category/status filters |
+| GET / DELETE | `/mailbox/items/{item_id}` | Read or delete one mailbox item |
+| POST | `/mailbox/items/{item_id}/route` | Route or override routing for a mailbox item |
+| GET / POST | `/mailbox/unread` | Read unread counts or mark items unread |
+| POST | `/mailbox/read` | Mark one or more items (or all items) read |
+| GET | `/mailbox/rules` | List learned/configured routing rules |
+| PUT / DELETE | `/mailbox/rules/{rule_id}` | Update or delete a routing rule |
+| GET | `/mailbox/endpoint` | Read the inbound mailbox webhook endpoint |
+| POST | `/mailbox/endpoint/rotate` | Rotate the inbound mailbox webhook token |
 
 ### Webhooks
 
@@ -135,13 +155,17 @@ that request.
 | POST | `/heartbeat/trigger` | Trigger immediate tick |
 | GET | `/heartbeat/md` | Read HEARTBEAT.md content |
 | PUT | `/heartbeat/md` | Update HEARTBEAT.md content |
-| PUT | `/heartbeat/interval` | Set interval (`{"interval_minutes": N}`) |
+| PUT / POST | `/heartbeat/interval` | Set interval (`{"interval_minutes": N}`) |
+| GET / POST | `/heartbeat/config` | Read or update global heartbeat defaults |
 
 ### Focal Agent (Regent)
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | GET | `/focal` | Create the Focal chat if needed; return its presence status |
+| GET | `/focal/chats` | List tracked chat states (`waiting`, `running`, `resolved`, `idle`) with optional `?project_id=` or `?chat_id=` filter |
+| POST | `/chats/{chat_id}/resolved` | Mark a tracked chat resolved or reopen it (`{"resolved": bool}`) |
+| POST | `/presence` | Report which view the desktop user is currently looking at (`{"chatId": "<id>"}`, `"mailbox"`, or `null`) for notification gating |
 | GET | `/focal/panel` | Fixed tool list and scheduled wake-ups |
 | DELETE | `/focal/wakeups/{job_id}` | Cancel one of the Focal Agent's own wake-ups |
 
@@ -212,10 +236,10 @@ Both systems deliver notifications through a shared mechanism:
 
 #### Server Lifecycle
 
-Both systems start during server initialization (`init_background_services()`) and stop during shutdown:
+`SchedulerBrain` starts during server initialization (`init_background_services()`) and stops during shutdown:
 
-- **SchedulerBrain** — ticks every 30 seconds, checking for due jobs
-- **HeartbeatRunner** — sleeps for the configured interval (default 30 minutes)
+- **SchedulerBrain** — owns scheduling for both cron jobs and heartbeats on a single 30-second tick, checking due rows in `cron_jobs`
+- **HeartbeatRunner** — invoked by `SchedulerBrain` (or manual/frontend trigger) to execute bound turns inside a live conversation, rather than running an independent timer loop
 
 #### Model Resolution
 
