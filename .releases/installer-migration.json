@@ -1,0 +1,7 @@
+{
+  "schema": 1,
+  "exclude_china_mirror": true,
+  "platforms": {
+    "windows-x86_64": {"rollout_percent": 100}
+  }
+}
