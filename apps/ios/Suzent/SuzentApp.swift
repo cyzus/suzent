@@ -231,6 +231,8 @@ struct ContentView: View {
     @State private var preparedRows: [DisplayMessage] = []
     @State private var prependedAnchorID: String? = nil
     @State private var prependedAnchorVersion = 0
+    @State private var positionedOpenedVersion = -1
+    @State private var tailPositionVersion = 0
     @State private var showSettings = false
     @State private var repairScanner = false
     @State private var showConnectionHelp = false
@@ -1114,7 +1116,7 @@ struct ContentView: View {
                     }.suzentFont(PresentationTokens.typeLabel).padding(.horizontal, 16).padding(.vertical, 8)
                 }
             }
-            FollowingChatScrollView(openedVersion: model.openedVersion, sentVersion: model.sentVersion,
+            FollowingChatScrollView(openedVersion: tailPositionVersion, sentVersion: model.sentVersion,
                                    startsAtBottom: !chat.id.isEmpty, live: model.streaming || !model.liveParts.isEmpty,
                                    prependedVersion: prependedAnchorVersion, prependedAnchorID: prependedAnchorID,
                                    onReachTop: {
@@ -1236,6 +1238,10 @@ struct ContentView: View {
                     preparedRows = []
                     preparedChatID = id
                     preparedOffset = offset
+                    if model.openingChatID != id && positionedOpenedVersion != model.openedVersion {
+                        positionedOpenedVersion = model.openedVersion
+                        tailPositionVersion += 1
+                    }
                     return
                 }
                 let rows = await Task.detached(priority: .userInitiated) {
@@ -1248,6 +1254,15 @@ struct ContentView: View {
                 if previousChatID == id && offset < previousOffset, let anchor = previousFirstID {
                     prependedAnchorID = anchor
                     prependedAnchorVersion += 1
+                } else if previousChatID != id || positionedOpenedVersion != model.openedVersion {
+                    positionedOpenedVersion = model.openedVersion
+                    tailPositionVersion += 1
+                }
+            }
+            .onChange(of: model.openedVersion) { _, opened in
+                if preparedChatID == chat.id && !loadingHistory && positionedOpenedVersion != opened {
+                    positionedOpenedVersion = opened
+                    tailPositionVersion += 1
                 }
             }
             .task(id: "\(chat.id):\(model.openedVersion)") { await model.watchApprovals(chat.id) }

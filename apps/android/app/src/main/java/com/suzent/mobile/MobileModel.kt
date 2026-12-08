@@ -1068,12 +1068,12 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         val desktopId = cacheDesktopId
         val memCached = desktopId?.let { chatCache.getMemory(it, chat.id) }
         val instant = when {
-            selected?.id == chat.id && selected?.messages?.isNotEmpty() == true -> selected
             memCached != null -> memCached.chat.copy(
                 title = chat.title.ifEmpty { memCached.chat.title },
                 pinned = chat.pinned,
                 running = chat.running || memCached.chat.running,
             )
+            selected?.id == chat.id && selected?.messages?.isNotEmpty() == true -> selected
             else -> null
         }
         selected = instant ?: chat
@@ -1088,7 +1088,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             try {
                 val api = client ?: return@launch
                 val current = openingGeneration
-                var cachedEtag = memCached?.etag
+                var cachedEtag = if (memCached != null) memCached.etag else null
                 if (!hadCachedContent && desktopId != null) {
                     val diskCached = withContext(Dispatchers.IO) { chatCache.getDisk(desktopId, chat.id) }
                     if (current == generation && selected?.id == chat.id && diskCached != null) {

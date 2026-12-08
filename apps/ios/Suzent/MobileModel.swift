@@ -1170,13 +1170,15 @@ import SuzentCore
         let desktopID = cacheDesktopID
         let memCached = desktopID.flatMap { chatCache.getMemory(desktopID: $0, chatID: chat.id) }
         var instant: Chat?
-        if selected?.id == chat.id, !(selected?.messages ?? []).isEmpty {
-            instant = selected
-        } else if var cached = memCached?.chat {
+        var cachedEtag: String?
+        if var cached = memCached?.chat {
             if !chat.title.isEmpty { cached.title = chat.title }
             if let pinned = chat.pinned { cached.pinned = pinned }
             if chat.isRunning == true { cached.isRunning = true }
             instant = cached
+            cachedEtag = memCached?.etag
+        } else if selected?.id == chat.id, !(selected?.messages ?? []).isEmpty {
+            instant = selected
         }
         selected = instant ?? chat
         var hadCachedContent = instant != nil
@@ -1190,7 +1192,6 @@ import SuzentCore
         liveParts = []
         let current = generation
         let needsModelOptions = selectedModel != nil
-        var cachedEtag = memCached?.etag
         defer { if current == generation { openingChatID = nil; openingRequest = nil } }
         do {
             if !hadCachedContent, let desktopID {
