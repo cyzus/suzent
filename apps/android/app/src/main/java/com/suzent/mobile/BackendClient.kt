@@ -79,7 +79,9 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
     private suspend fun json(path: String, body: JSONObject? = null, readOnly: Boolean = body == null): JSONObject =
         execute(request(path, body), if (readOnly) reads else http)
 
-    private suspend fun execute(request: Request, transport: OkHttpClient): JSONObject = withContext(Dispatchers.IO) {
+    private data class RawResponse(val code: Int, val body: String?, val etag: String?)
+
+    private suspend fun executeRaw(request: Request, transport: OkHttpClient, allowNotModified: Boolean = false): RawResponse = withContext(Dispatchers.IO) {
         suspendCancellableCoroutine { continuation ->
             val call = transport.newCall(request)
             continuation.invokeOnCancellation {
@@ -92,14 +94,21 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
                 override fun onResponse(call: Call, response: Response) {
                     runCatching {
                         response.use {
-                            if (!it.isSuccessful) throw HttpFailure(it.code)
-                            JSONObject(it.body?.string() ?: throw IOException("Empty response"))
+                            if (allowNotModified && it.code == 304) {
+                                RawResponse(304, null, it.header("ETag"))
+                            } else {
+                                if (!it.isSuccessful) throw HttpFailure(it.code)
+                                RawResponse(it.code, it.body?.string() ?: throw IOException("Empty response"), it.header("ETag"))
+                            }
                         }
                     }.fold(continuation::resume, continuation::resumeWithException)
                 }
             })
         }
     }
+
+    private suspend fun execute(request: Request, transport: OkHttpClient): JSONObject =
+        JSONObject(requireNotNull(executeRaw(request, transport).body))
 
     class HttpFailure(val code: Int) : IOException("HTTP $code")
 
@@ -166,6 +175,8 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
     }
 
     private var supportsPagination = false
+    override var supportsMessagePagination = false
+        private set
 
     /** The relay route the desktop offered in its session, if it has a relay switched on. */
     var sessionRelay: RelayRoute? = null
@@ -179,6 +190,7 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
         supportsMailbox = value.optInt("mailbox") == 1
         supportsScheduledTasks = value.optInt("scheduled_tasks") == 1
         supportsPagination = value.optInt("chat_pagination") == 1
+        supportsMessagePagination = value.optInt("message_pagination") == 1
         supportsVoice = value.optInt("voice") == 1
         supportsVoiceNewChat = value.optInt("voice_new_chat") == 1
         supportsChatOverview = value.optInt("chat_overview") == 1
@@ -284,16 +296,35 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
         return ChatOverview.parse(json(ResourceRequests.overview(id)))
     }
     override suspend fun chat(id: String): Chat = chat(id, includeModels = true)
-    override suspend fun chat(id: String, includeModels: Boolean): Chat {
+    override suspend fun chat(id: String, includeModels: Boolean): Chat =
+        (fetchChat(id, includeModels = includeModels) as ChatFetch.Updated).chat
+
+    override suspend fun fetchChat(
+        id: String,
+        includeModels: Boolean,
+        limit: Int?,
+        before: Int?,
+        ifNoneMatch: String?,
+    ): ChatFetch {
         val started = System.nanoTime()
-        val body = json(ResourceRequests.chat(id, WireChatDetailQuery(if (includeModels) null else false)))
+        val query = WireChatDetailQuery(
+            includeModels = if (includeModels) null else false,
+            limit = if (supportsMessagePagination) limit else null,
+            before = if (supportsMessagePagination) before else null,
+        )
+        val built = request(ResourceRequests.chat(id, query)).let { req ->
+            if (ifNoneMatch != null) req.newBuilder().header("If-None-Match", ifNoneMatch).build() else req
+        }
+        val raw = executeRaw(built, reads, allowNotModified = ifNoneMatch != null)
+        if (raw.code == 304) return ChatFetch.NotModified
         val received = System.nanoTime()
-        val result = withContext(Dispatchers.Default) { Chat.parse(body) }
+        val rawJson = requireNotNull(raw.body)
+        val result = withContext(Dispatchers.Default) { Chat.parse(JSONObject(rawJson)) }
         if (BuildConfig.DEBUG) runCatching {
             android.util.Log.d("SuzentPerformance",
-                "chat fetch_ms=${(received - started) / 1_000_000} decode_ms=${(System.nanoTime() - received) / 1_000_000} messages=${result.messages.size}")
+                "chat fetch_ms=${(received - started) / 1_000_000} decode_ms=${(System.nanoTime() - received) / 1_000_000} bytes=${rawJson.length} messages=${result.messages.size}")
         }
-        return result
+        return ChatFetch.Updated(result, raw.etag, rawJson)
     }
     override suspend fun media(chatId: String, mediaId: String, destination: File) = withContext(Dispatchers.IO) {
         require(!chatId.contains('/') && chatId != "." && chatId != "..")

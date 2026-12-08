@@ -17,6 +17,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.currentCoroutineContext
@@ -68,6 +69,8 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     var sentVersion by mutableStateOf(0)
     var openedVersion by mutableStateOf(0)
     var openingChatId by mutableStateOf<String?>(null)
+        private set
+    var loadingOlderMessages by mutableStateOf(false)
         private set
     var pinnedVersion by mutableStateOf(0)
     var pairingVersion by mutableStateOf(0)
@@ -329,26 +332,63 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
 
     private var streamJob: Job? = null
     private var openChatJob: Job? = null
+    private var olderMessagesJob: Job? = null
     private var socket: WebSocket? = null
     private var foreground = false
     private var generation = 0
+    private val chatCache = ChatCache(application.cacheDir)
+    private val cacheDesktopId: String? get() = if (isDemo) null else desktops.activeId
 
-    // A long conversation's history runs to megabytes, so callers that want it at
-    // the same time share one download, and polls ask for status first.
-    private var detailFetch: Triple<String, Boolean, Deferred<Chat>>? = null
+    // Callers wanting the same conversation at the same time share one tail-window download,
+    // and revalidations send If-None-Match so unchanged chats return 304 with zero payload.
+    private var detailFetch: Triple<String, Boolean, Deferred<ChatFetch>>? = null
     private val detailFetchedAt = mutableMapOf<String, Long>()
 
-    private suspend fun fetchChat(api: MobileClient, id: String, includeModels: Boolean = true): Chat {
+    private suspend fun fetchChat(
+        api: MobileClient,
+        id: String,
+        includeModels: Boolean = false,
+        ifNoneMatch: String? = null,
+    ): ChatFetch {
         detailFetch?.let { (pending, withModels, job) ->
             if (pending == id && (withModels || !includeModels) && job.isActive) return job.await()
         }
-        val job = viewModelScope.async { api.chat(id, includeModels).also { detailFetchedAt[id] = SystemClock.elapsedRealtime() } }
+        val desktopId = cacheDesktopId
+        val etag = ifNoneMatch ?: desktopId?.let { chatCache.getMemory(it, id)?.etag }
+        val job = viewModelScope.async {
+            val result = api.fetchChat(
+                id,
+                includeModels = includeModels,
+                limit = INITIAL_MESSAGE_LIMIT,
+                ifNoneMatch = if (includeModels) null else etag,
+            )
+            detailFetchedAt[id] = SystemClock.elapsedRealtime()
+            if (result is ChatFetch.Updated && desktopId != null && result.rawJson != null) {
+                viewModelScope.launch(Dispatchers.IO) {
+                    chatCache.putDisk(desktopId, id, result.etag, result.rawJson)
+                }
+            }
+            result
+        }
         detailFetch = Triple(id, includeModels, job)
         return job.await()
     }
 
+    private fun applyFetchedChat(existing: Chat?, result: ChatFetch.Updated): Chat {
+        val merged = mergeChatWindow(existing, result.chat)
+        cacheDesktopId?.let { desktopId ->
+            chatCache.putMemory(desktopId, merged.id, merged, result.etag)
+        }
+        return merged
+    }
+
     private fun fetchedWithin(id: String, millis: Long): Boolean =
         detailFetchedAt[id]?.let { SystemClock.elapsedRealtime() - it < millis } == true
+
+    private companion object {
+        const val INITIAL_MESSAGE_LIMIT = 40
+        const val OLDER_MESSAGE_LIMIT = 40
+    }
 
     private fun text(id: Int, vararg args: Any): String = getApplication<Application>().getString(id, *args)
 
@@ -619,9 +659,12 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             val session = candidate.session()
             reconnectStage = 3
             reconnectStatus = text(R.string.reconnect_syncing)
-            val navigation = candidate.initialNavigation()
-            val taskList = candidate.scheduledTasks()
-            val initialChat = candidate.composer()
+            val (navigation, taskList, initialChat) = coroutineScope {
+                val nav = async { candidate.initialNavigation() }
+                val tasks = async { candidate.scheduledTasks() }
+                val comp = async { candidate.composer() }
+                Triple(nav.await(), tasks.await(), comp.await())
+            }
             currentCoroutineContext().ensureActive()
             if (desktops.desktop(id) == null) throw CancellationException("desktop forgotten")
             if (id != desktops.activeId || connected) resetSession()
@@ -844,10 +887,14 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             if (scopeChanged) { mailbox = MailboxPage(); mailboxLoading = false; mailboxOffset = 0; mailboxRevision++ }
             mailboxSupported = api.supportsMailbox
             if (!mailboxSupported) mailbox = MailboxPage()
-            refreshMailboxNow()
-            if (current != generation) return
-            refreshNavigation(api, poll && !scopeChanged)
-            val taskList = api.scheduledTasks()
+            val taskList = coroutineScope {
+                val mailboxJob = launch { refreshMailboxNow() }
+                val navJob = launch { refreshNavigation(api, poll && !scopeChanged) }
+                val tasksDeferred = async { api.scheduledTasks() }
+                mailboxJob.join()
+                navJob.join()
+                tasksDeferred.await()
+            }
             if (current != generation) return
             device = session
             desktops.activeId?.let { id ->
@@ -876,12 +923,22 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                         return
                     }
                 }
-                val chat = fetchChat(api, id, includeModels = !poll)
-                if (current == generation && selected?.id == id && !streaming) {
-                    selected = if (poll && chat.model != null && chat.models.isEmpty()) chat.copy(models = selected?.models.orEmpty()) else chat
-                    if (chatVisible && foreground) clearUnread(api, id)
-                    if (chat.isRegent && regentVisible && (chat.regent?.unread ?: 0) > 0) api.markRead(id)
-                    if (current == generation && selected?.id == id && chat.running && !streaming) observe(id)
+                when (val fetched = fetchChat(api, id, includeModels = !poll && shown?.models.isNullOrEmpty())) {
+                    ChatFetch.NotModified -> {
+                        if (current == generation && selected?.id == id && !streaming) {
+                            if (chatVisible && foreground) clearUnread(api, id)
+                            if (shown?.running == true) observe(id)
+                        }
+                    }
+                    is ChatFetch.Updated -> {
+                        val chat = applyFetchedChat(shown, fetched)
+                        if (current == generation && selected?.id == id && !streaming) {
+                            selected = chat
+                            if (chatVisible && foreground) clearUnread(api, id)
+                            if (chat.isRegent && regentVisible && (chat.regent?.unread ?: 0) > 0) api.markRead(id)
+                            if (current == generation && selected?.id == id && chat.running && !streaming) observe(id)
+                        }
+                    }
                 }
             }
         } catch (error: CancellationException) { throw error }
@@ -914,6 +971,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                 if (generation != current) return@launch
                 if (action == "delete") {
                     drafts.remove(chat.id)
+                    cacheDesktopId?.let { chatCache.remove(it, chat.id) }
                     queues.of(chat.id).flatMap { it.attachments }.forEach { it.file.delete() }
                     queues = queues.clear(chat.id)
                     chats = chats.filterNot { it.id == chat.id }
@@ -939,6 +997,8 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     fun open(chat: Chat) {
         if (busy) return
         openChatJob?.cancel()
+        olderMessagesJob?.cancel()
+        loadingOlderMessages = false
         voice.stop()
         selected?.id?.let { drafts[it] = draft }
         generation++
@@ -947,8 +1007,21 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         streaming = false
         pendingApprovals = emptyList()
         if (chat.id != selected?.id) discardAttachments()
-        selected = if (selected?.id == chat.id) selected else chat
-        openingChatId = chat.id
+        val desktopId = cacheDesktopId
+        val memCached = desktopId?.let { chatCache.getMemory(it, chat.id) }
+        val instant = when {
+            selected?.id == chat.id && selected?.messages?.isNotEmpty() == true -> selected
+            memCached != null -> memCached.chat.copy(
+                title = chat.title.ifEmpty { memCached.chat.title },
+                pinned = chat.pinned,
+                running = chat.running || memCached.chat.running,
+            )
+            else -> null
+        }
+        selected = instant ?: chat
+        var hadCachedContent = instant != null
+        openingChatId = if (hadCachedContent) null else chat.id
+        if (hadCachedContent) openedVersion++
         val openingGeneration = generation
         selectedModel = modelPreferences.getString("chatModel.$origin.${chat.id}", null)
         draft = drafts[chat.id].orEmpty()
@@ -957,19 +1030,82 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             try {
                 val api = client ?: return@launch
                 val current = openingGeneration
-                val saved = fetchChat(api, chat.id, includeModels = selectedModel != null)
-                if (current == generation && selected?.id == chat.id) {
-                    selected = saved
-                    restoreModel(saved)
-                    openedVersion++
-                    if (saved.running) observe(chat.id)
-                    if (saved.isRegent) api.markRead(saved.id) else clearUnread(api, saved.id)
-                    if (current != generation || selected?.id != saved.id) return@launch
-                    chats = chats.map { if (it.id == saved.id) saved.copy(messages = emptyList(), unread = 0) else it }
+                var cachedEtag = memCached?.etag
+                if (!hadCachedContent && desktopId != null) {
+                    val diskCached = withContext(Dispatchers.IO) { chatCache.getDisk(desktopId, chat.id) }
+                    if (current == generation && selected?.id == chat.id && diskCached != null) {
+                        cachedEtag = diskCached.etag
+                        selected = diskCached.chat.copy(
+                            title = chat.title.ifEmpty { diskCached.chat.title },
+                            pinned = chat.pinned,
+                            running = chat.running || diskCached.chat.running,
+                        )
+                        hadCachedContent = true
+                        openingChatId = null
+                        openedVersion++
+                    }
+                }
+                when (val fetched = fetchChat(api, chat.id, includeModels = selectedModel != null, ifNoneMatch = cachedEtag)) {
+                    ChatFetch.NotModified -> {
+                        if (current == generation && selected?.id == chat.id) {
+                            openingChatId = null
+                            val shown = selected ?: return@launch
+                            if (shown.running) observe(chat.id)
+                            if (shown.isRegent) api.markRead(shown.id) else clearUnread(api, shown.id)
+                            if (current != generation || selected?.id != shown.id) return@launch
+                            chats = chats.map { if (it.id == shown.id) shown.copy(messages = emptyList(), unread = 0) else it }
+                        }
+                    }
+                    is ChatFetch.Updated -> {
+                        if (current == generation && selected?.id == chat.id) {
+                            val saved = applyFetchedChat(selected, fetched)
+                            selected = saved
+                            restoreModel(saved)
+                            openingChatId = null
+                            if (!hadCachedContent) openedVersion++
+                            if (saved.running) observe(chat.id)
+                            if (saved.isRegent) api.markRead(saved.id) else clearUnread(api, saved.id)
+                            if (current != generation || selected?.id != saved.id) return@launch
+                            chats = chats.map { if (it.id == saved.id) saved.copy(messages = emptyList(), unread = 0) else it }
+                        }
+                    }
                 }
             } catch (failure: CancellationException) { throw failure }
             catch (failure: Exception) { if (openingGeneration == generation) handle(failure) }
             finally { if (openingGeneration == generation) openingChatId = null }
+        }
+    }
+
+    fun loadOlderMessages() {
+        val api = client ?: return
+        val currentChat = selected ?: return
+        if (currentChat.id.isEmpty() || !currentChat.hasOlderMessages || loadingOlderMessages || busy) return
+        val currentGeneration = generation
+        val requestedChatId = currentChat.id
+        val requestedBefore = currentChat.messageOffset
+        loadingOlderMessages = true
+        olderMessagesJob = viewModelScope.launch {
+            try {
+                val result = api.fetchChat(
+                    requestedChatId,
+                    includeModels = false,
+                    limit = OLDER_MESSAGE_LIMIT,
+                    before = requestedBefore,
+                )
+                if (result is ChatFetch.Updated && currentGeneration == generation) {
+                    val latest = selected
+                    if (latest != null && latest.id == requestedChatId && latest.messageOffset == requestedBefore) {
+                        val merged = prependOlderMessages(latest, result.chat)
+                        selected = merged
+                        cacheDesktopId?.let { desktopId ->
+                            val existingEtag = chatCache.getMemory(desktopId, requestedChatId)?.etag
+                            chatCache.putMemory(desktopId, requestedChatId, merged, existingEtag)
+                        }
+                    }
+                }
+            } catch (failure: CancellationException) { throw failure }
+            catch (failure: Exception) { if (currentGeneration == generation) handle(failure) }
+            finally { if (currentGeneration == generation) loadingOlderMessages = false }
         }
     }
 
@@ -981,7 +1117,9 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             try {
                 val target = api.messageAction(id, message.messageIndex, action, text, selectedModel)
-                val chat = api.chat(target)
+                cacheDesktopId?.let { chatCache.remove(it, target) }
+                val fetched = api.fetchChat(target, includeModels = false, limit = INITIAL_MESSAGE_LIMIT)
+                val chat = (fetched as? ChatFetch.Updated)?.let { applyFetchedChat(null, it) } ?: api.chat(target, includeModels = false)
                 busy = false
                 open(chat)
                 refreshNow()
@@ -1181,7 +1319,9 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                 val partial = if (previous != null) interruptedReply(liveParts, selectedModel ?: selected?.model) else null
                 liveParts = emptyList()
                 selected?.let { chat ->
-                    selected = chat.copy(running = true, messages = chat.messages + listOfNotNull(partial) + ChatMessage("user", message))
+                    val updated = chat.copy(running = true, messages = chat.messages + listOfNotNull(partial) + ChatMessage("user", message))
+                    selected = updated
+                    cacheDesktopId?.let { chatCache.putMemory(it, id, updated, etag = null) }
                 }
                 chats = chats.map { if (it.id == id) it.copy(running = true) else it }
                 if (foreground) observe(id)
@@ -1245,8 +1385,10 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                 attachments = attachments - outgoing.toSet()
                 sentVersion++
                 selected?.takeIf { it.id == id }?.let { chat ->
-                    selected = chat.copy(running = true, messages = chat.messages + ChatMessage("user", message,
+                    val updated = chat.copy(running = true, messages = chat.messages + ChatMessage("user", message,
                         files = outgoing.map { FileAttachment(it.name, it.mimeType) }))
+                    selected = updated
+                    cacheDesktopId?.let { chatCache.putMemory(it, id, updated, etag = null) }
                 }
                 chats = chats.map { if (it.id == id) it.copy(running = true) else it }
                 delivered = true
@@ -1290,11 +1432,18 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                 // Nothing to watch (the turn ended or has not registered yet): the poll that
                 // brought us here will notice the change, so don't re-download on every retry.
                 if (!received.get() && fetchedWithin(id, 10_000)) return@launch
-                val saved = fetchChat(api, id)
-                if (current == generation && selected?.id == id) {
-                    selected = saved
-                    chats = chats.map { if (it.id == saved.id) saved.copy(messages = emptyList(), unread = it.unread) else it }
-                    liveParts = emptyList()
+                when (val fetched = fetchChat(api, id, includeModels = false)) {
+                    ChatFetch.NotModified -> {
+                        if (current == generation && selected?.id == id) liveParts = emptyList()
+                    }
+                    is ChatFetch.Updated -> {
+                        if (current == generation && selected?.id == id) {
+                            val saved = applyFetchedChat(selected, fetched)
+                            selected = saved
+                            chats = chats.map { if (it.id == saved.id) saved.copy(messages = emptyList(), unread = it.unread) else it }
+                            liveParts = emptyList()
+                        }
+                    }
                 }
             } catch (error: CancellationException) { throw error }
             catch (failure: Exception) { if (current == generation && foreground) handle(failure, R.string.stream_error) }
@@ -1329,15 +1478,21 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                         // A turn this phone did not start (sent from the desktop, or a trigger): its prompt is already
                         // in the transcript, so load that before following the stream, as opening a running chat does.
                         if (!previousRunning && !fetchedWithin(id, 3_000)) {
-                            val saved = fetchChat(api, id)
+                            val fetched = fetchChat(api, id, includeModels = false)
                             if (selected?.id != id || generation != current) return
-                            if (!streaming) { selected = saved; liveParts = emptyList() }
+                            if (fetched is ChatFetch.Updated && !streaming) {
+                                selected = applyFetchedChat(selected, fetched)
+                                liveParts = emptyList()
+                            }
                         }
                         if (!streaming) observe(id)
                     }
                     if (!state.running && !streaming && (previousRunning || previousPending && state.pending.isEmpty()) && !fetchedWithin(id, 3_000)) {
-                        val saved = fetchChat(api, id)
-                        if (selected?.id == id && generation == current && !streaming) { selected = saved; liveParts = emptyList() }
+                        val fetched = fetchChat(api, id, includeModels = false)
+                        if (selected?.id == id && generation == current && !streaming) {
+                            if (fetched is ChatFetch.Updated) selected = applyFetchedChat(selected, fetched)
+                            liveParts = emptyList()
+                        }
                     }
                     previousRunning = state.running; previousPending = state.pending.isNotEmpty()
                 } catch (failure: CancellationException) { throw failure }
@@ -1545,6 +1700,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
 
     fun forgetDesktop(id: String) {
         if (isDemo) { exitDemo(); return }
+        chatCache.clearDesktop(id)
         identityStore.setMemberIdentity(id, null)
         identityMembers = identityMembers - id
         identityStore.setDesktopKey(id, null)
@@ -1594,6 +1750,8 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         nodeEnabled = false
         disconnectNode()
         openChatJob?.cancel(); openChatJob = null; openingChatId = null
+        olderMessagesJob?.cancel(); olderMessagesJob = null; loadingOlderMessages = false
+        detailFetch = null; detailFetchedAt.clear()
         streamJob?.cancel()
         client?.close()
         client = null

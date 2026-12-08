@@ -1173,11 +1173,50 @@ def _chat_payload(chat_id: str, include_runtime: bool) -> dict[str, Any] | None:
     """
     db = get_database()
 
-    chat = db.get_chat(chat_id, include_agent_state=include_runtime)
+    if not include_runtime:
+        try:
+            chat = db.get_chat(chat_id, include_agent_state=False, copy_messages=False)
+        except TypeError:
+            chat = db.get_chat(chat_id, include_agent_state=False)
+    else:
+        chat = db.get_chat(chat_id, include_agent_state=True)
     if not chat and chat_id == FOCAL_CHAT_ID:
         chat = get_or_create_focal_chat()
     if not chat:
         return None
+
+    if (
+        not include_runtime
+        and hasattr(chat, "id")
+        and hasattr(chat, "title")
+        and hasattr(chat, "messages")
+    ):
+        messages = list(chat.messages) if isinstance(chat.messages, list) else []
+        from suzent.core.display_log import recover_logged_run_timing
+
+        chat_log = getattr(db, "chat_log", None)
+        if chat_log is not None:
+            if messages:
+                messages = recover_logged_run_timing(
+                    messages,
+                    chat_log.events(chat_id, resolve_media=False),
+                )
+            from suzent.core.display_log import merge_streamed_message
+            from suzent.core.live_turn import get_live_turns
+
+            # The reply still streaming is held in memory, not in the row.
+            if live := get_live_turns().overlay(chat_id):
+                messages = merge_streamed_message(messages, live)
+        if messages:
+            from suzent.core.chat_processor import _preserve_citation_sources
+
+            messages = _preserve_citation_sources(messages, [])
+        return {
+            "id": chat.id,
+            "title": chat.title,
+            "messages": messages,
+            "isRunning": is_background_streaming(chat_id),
+        }
 
     response_chat = chat.model_dump(mode="json", by_alias=True, exclude={"agent_state"})
     response_chat["projectId"] = db.get_chat_project_id(chat_id)
@@ -1188,7 +1227,7 @@ def _chat_payload(chat_id: str, include_runtime: bool) -> dict[str, Any] | None:
         if chat_log is not None:
             response_chat["messages"] = recover_logged_run_timing(
                 response_chat["messages"],
-                chat_log.events(chat_id),
+                chat_log.events(chat_id, resolve_media=False),
             )
             from suzent.core.display_log import merge_streamed_message
             from suzent.core.live_turn import get_live_turns

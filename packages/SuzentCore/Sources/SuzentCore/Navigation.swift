@@ -67,9 +67,9 @@ public extension MobileClient {
         return try await chats().filter { allowed.contains($0.id) }
     }
     func initialNavigation() async throws -> InitialNavigation {
-        let metadata = try await navigationMetadata()
-        let recent = try await chatPage(ChatPageQuery(), offset: 0, limit: 30)
-        let pinned = try await chatPage(ChatPageQuery("pinned"), offset: 0, limit: 30)
-        return InitialNavigation(metadata: metadata, recent: recent, pinned: pinned)
+        async let metadata = navigationMetadata()
+        async let recent = chatPage(ChatPageQuery(), offset: 0, limit: 30)
+        async let pinned = chatPage(ChatPageQuery("pinned"), offset: 0, limit: 30)
+        return try await InitialNavigation(metadata: metadata, recent: recent, pinned: pinned)
     }
 }

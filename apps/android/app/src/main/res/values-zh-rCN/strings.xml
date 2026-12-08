@@ -458,4 +458,5 @@
     <string name="identity_not_paired_here">这台手机未配对</string>
     <string name="identity_desktops_footer">在任意一台电脑上修改名字、头像、恢复短语和设备权限。每台桌面各自保留对话和任务，在某一台上左滑可以忘记它。</string>
     <string name="identity_star_chart">%1$s 的星图</string>
+    <string name="load_earlier_messages">加载更早的消息</string>
 </resources>

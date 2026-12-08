@@ -25,6 +25,7 @@ import okio.Buffer
 import okio.BufferedSource
 import okio.ByteString
 import okio.ByteString.Companion.toByteString
+import okio.GzipSource
 import okio.Source
 import okio.Timeout
 import okio.buffer
@@ -214,6 +215,7 @@ class RelayTunnel(private val route: RelayRoute, private val transport: OkHttpCl
         val body = request.body?.let { body -> Buffer().also { body.writeTo(it) }.readByteArray() }
         val headers = JSONObject()
         request.headers.forEach { (name, value) -> headers.put(name.lowercase(), value) }
+        if (!headers.has("accept-encoding") && !headers.has("range")) headers.put("accept-encoding", "gzip")
         request.body?.contentType()?.let { headers.put("content-type", it.toString()) }
         if (body != null) headers.put("content-length", body.size.toString())
         val url = request.url
@@ -239,7 +241,7 @@ class RelayTunnel(private val route: RelayRoute, private val transport: OkHttpCl
             throw error
         }
         val head = exchange.awaitHead()
-        val responseHeaders = Headers.Builder().apply {
+        val rawHeaders = Headers.Builder().apply {
             val names = head.optJSONObject("headers") ?: JSONObject()
             names.keys().forEach { name ->
                 when (val value = names.get(name)) {
@@ -248,8 +250,13 @@ class RelayTunnel(private val route: RelayRoute, private val transport: OkHttpCl
                 }
             }
         }.build()
+        val gzipped = rawHeaders["content-encoding"]?.equals("gzip", ignoreCase = true) == true
+        val responseHeaders = if (gzipped) {
+            rawHeaders.newBuilder().removeAll("content-encoding").removeAll("content-length").build()
+        } else rawHeaders
         val contentType = responseHeaders["content-type"]?.toMediaTypeOrNull()
-        val source = exchange.source().buffer()
+        val rawSource = exchange.source()
+        val source = (if (gzipped) GzipSource(rawSource) else rawSource).buffer()
         return Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
             .code(head.getInt("status")).message("").headers(responseHeaders)
             .body(object : ResponseBody() {

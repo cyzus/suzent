@@ -516,7 +516,7 @@ class ChatEventLog:
 
     # Reading ---------------------------------------------------------------
 
-    def events(self, chat_id: str) -> Iterator[Event]:
+    def events(self, chat_id: str, *, resolve_media: bool = True) -> Iterator[Event]:
         """Yield the log's events, ignoring a torn final line from a crash."""
         path = self.path(chat_id)
         if not path.exists():
@@ -537,7 +537,8 @@ class ChatEventLog:
                 and "data" in event
             ):
                 raise ChatLogError(f"{path}:{number}: not a chat log event")
-            event["data"] = self._resolve(event["data"])
+            if resolve_media:
+                event["data"] = self._resolve(event["data"])
             yield event
 
     def fold(

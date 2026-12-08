@@ -21,6 +21,9 @@ export interface WireApiChat {
   acpAgentName?: string | null;
   forkedFromChatId?: string | null;
   forkedFromChatTitle?: string | null;
+  totalMessages?: number | null;
+  messageOffset?: number | null;
+  hasMoreMessages?: boolean | null;
   regent?: Record<string, unknown> | null;
   config?: Record<string, unknown> | null;
   [key: string]: unknown;
@@ -122,6 +125,8 @@ export interface WireApprovalChoice {
 
 export interface WireChatDetailQuery {
   include_models?: boolean;
+  limit?: number | null;
+  before?: number | null;
 }
 
 export interface WireChatPageRequest {

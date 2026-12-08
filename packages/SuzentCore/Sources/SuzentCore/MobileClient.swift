@@ -19,6 +19,7 @@ public protocol MobileClient: Sendable {
     func createChat(title: String, projectID: String?) async throws -> Chat
     func chat(_ id: String) async throws -> Chat
     func chat(_ id: String, includeModels: Bool) async throws -> Chat
+    func fetchChat(_ id: String, includeModels: Bool, limit: Int?, before: Int?, ifNoneMatch: String?) async throws -> ChatFetch
     func markRead(_ id: String) async throws
     func overview(_ id: String) async throws -> ChatOverview
     func manageChat(_ id: String, action: String, value: String?) async throws
@@ -46,8 +47,16 @@ public struct ToolDetail: Sendable, Equatable {
     public init(args: String, output: String, truncated: Bool = false) { self.args = args; self.output = output; self.truncated = truncated }
 }
 
+public enum ChatFetch: Sendable {
+    case updated(Chat, etag: String?, rawData: Data? = nil)
+    case notModified
+}
+
 public extension MobileClient {
     func chat(_ id: String, includeModels: Bool) async throws -> Chat { try await chat(id) }
+    func fetchChat(_ id: String, includeModels: Bool = true, limit: Int? = nil, before: Int? = nil, ifNoneMatch: String? = nil) async throws -> ChatFetch {
+        .updated(try await chat(id, includeModels: includeModels), etag: nil, rawData: nil)
+    }
     var resourceAPI: ResourceClient { ResourceClient { _ in throw ClientError.invalidResponse } }
     func modelCatalog(refresh: Bool) async throws -> ModelCatalog { throw ClientError.invalidResponse }
     func starModel(_ model: String, starred: Bool) async throws -> ModelCatalog { throw ClientError.invalidResponse }

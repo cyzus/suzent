@@ -1025,19 +1025,20 @@ private fun ColumnScope.Conversation(model: MobileModel) {
     @OptIn(ExperimentalLayoutApi::class) val keyboardVisible = WindowInsets.isImeVisible
     val expanded = keyboardVisible && !attachmentsExpanded
     val liveTools = model.liveParts.filter { it.type == "tool" }.map { it.toolCallId }.toSet()
-    val prepared by produceState<PreparedMessages?>(null, chat.id, chat.messages, liveTools) {
+    val prepared by produceState<PreparedMessages?>(null, chat.id, chat.messages, chat.messageOffset, liveTools) {
         val source = chat.messages
         val id = chat.id
+        val offset = chat.messageOffset
         value = withContext(Dispatchers.Default) {
             val started = System.nanoTime()
-            val rows = presentMessages(source, liveTools)
+            val rows = presentMessages(source, liveTools, offset)
             if (BuildConfig.DEBUG) android.util.Log.d("SuzentPerformance",
-                "chat prepare_ms=${(System.nanoTime() - started) / 1_000_000} messages=${source.size}")
-            PreparedMessages(id, source, rows)
+                "chat prepare_ms=${(System.nanoTime() - started) / 1_000_000} messages=${source.size} offset=$offset")
+            PreparedMessages(id, source, rows, offset)
         }
     }
     val savedMessages = prepared?.takeIf { it.chatId == chat.id }?.rows.orEmpty()
-    val preparingHistory = chat.messages.isNotEmpty() && savedMessages.isEmpty() && prepared?.source !== chat.messages
+    val preparingHistory = chat.messages.isNotEmpty() && savedMessages.isEmpty() && (prepared?.source !== chat.messages || prepared?.indexOffset != chat.messageOffset)
     val loadingHistory = (model.openingChatId == chat.id && chat.messages.isEmpty()) || preparingHistory
     val historyAlpha = animateFloatAsState(if (loadingHistory) 0f else 1f,
         animationSpec = tween(160, easing = FastOutSlowInEasing), label = "history reveal")
@@ -1134,7 +1135,9 @@ private fun ColumnScope.Conversation(model: MobileModel) {
     Column(Modifier.fillMaxSize()) {
     val messages = remember(savedMessages, chat.isRegent, model.liveParts) { if (chat.isRegent) regentMessages(savedMessages, model.liveParts) else savedMessages }
     val live = model.streaming || model.liveParts.isNotEmpty()
-    lastItem = (if (chat.id.isEmpty()) 1 else 0) + (if (chat.isRegent && messages.isEmpty() && !model.streaming) 1 else 0) +
+    lastItem = (if (chat.id.isEmpty()) 1 else 0) + (if (chat.hasOlderMessages && !loadingHistory) 1 else 0) +
+        (if (!loadingHistory && chat.isRegent && messages.isEmpty() && !model.streaming) 1 else 0) +
+        (if (chat.forkedFromId != null) 1 else 0) +
         messages.size + (if (live) 1 else 0) - 1
     var positionedVersion by remember(chat.id) { mutableIntStateOf(-1) }
     if (!loadingHistory && positionedVersion != model.openedVersion && lastItem >= 0) {
@@ -1143,8 +1146,39 @@ private fun ColumnScope.Conversation(model: MobileModel) {
             positionedVersion = model.openedVersion
         }
     }
+    val preparedOffset = prepared?.takeIf { it.chatId == chat.id }?.indexOffset ?: chat.messageOffset
+    var previousMessageOffset by remember(chat.id) { mutableIntStateOf(preparedOffset) }
+    var previousRowCount by remember(chat.id) { mutableIntStateOf(messages.size) }
+    if (!loadingHistory && preparedOffset < previousMessageOffset && messages.size > previousRowCount) {
+        val addedRows = messages.size - previousRowCount
+        val removedHeader = if (!chat.hasOlderMessages) 1 else 0
+        val anchorIndex = (scroll.firstVisibleItemIndex + addedRows - removedHeader).coerceAtLeast(0)
+        val anchorOffset = scroll.firstVisibleItemScrollOffset
+        SideEffect {
+            scroll.requestScrollToItem(anchorIndex, anchorOffset)
+            previousMessageOffset = preparedOffset
+            previousRowCount = messages.size
+        }
+    } else if (previousMessageOffset != preparedOffset || previousRowCount != messages.size) {
+        SideEffect {
+            previousMessageOffset = preparedOffset
+            previousRowCount = messages.size
+        }
+    }
+    LaunchedEffect(scroll, chat.id, chat.hasOlderMessages, positionedVersion, model.openedVersion) {
+        if (!chat.hasOlderMessages || positionedVersion != model.openedVersion) return@LaunchedEffect
+        snapshotFlow { scroll.firstVisibleItemIndex }.collect { topIndex ->
+            if (topIndex <= 2 && !following && !loadingHistory && !model.loadingOlderMessages && chat.hasOlderMessages) {
+                model.loadOlderMessages()
+            }
+        }
+    }
     // Follow a streaming reply, and the hand-off from the live turn to the saved message, while at the end.
     LaunchedEffect(model.liveParts, messages.size) { if (following && chat.id.isNotEmpty()) toEnd() }
+    val idle = !model.busy && !model.streaming && !chat.running
+    val lastUserLocal = remember(chat.messages) { chat.messages.indexOfLast { it.role == "user" } }
+    val lastUser = if (lastUserLocal >= 0) chat.messageOffset + lastUserLocal else -1
+    val canReplay = !chat.isRegent && idle && (chat.model != null || chat.models.isNotEmpty()) && lastUser >= 0 && model.device?.permissions?.send == true && model.device?.permissions?.manageChats == true
     LazyColumn(Modifier.weight(1f).fillMaxWidth().graphicsLayer {
         alpha = if (loadingHistory) 1f else historyAlpha.value
     }.pointerInput(Unit) {
@@ -1156,15 +1190,23 @@ private fun ColumnScope.Conversation(model: MobileModel) {
         if (loadingHistory) item(key = "loading-history") {
             HistoryLoadingIndicator()
         }
+        if (chat.hasOlderMessages && !loadingHistory) item(key = "older-messages") {
+            Box(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
+                if (model.loadingOlderMessages) {
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                } else {
+                    SuzentTextButton(onClick = model::loadOlderMessages) {
+                        Text(stringResource(R.string.load_earlier_messages), fontSize = PresentationTokens.typeLabel.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
         if (!loadingHistory && chat.isRegent && messages.isEmpty() && !model.streaming) item { RegentGreeting() }
         chat.forkedFromId?.let { source -> item(key = "fork-origin") { ForkOrigin(chat.forkedFromTitle.orEmpty()) {
             model.open(model.chats.firstOrNull { it.id == source } ?: Chat(source, chat.forkedFromTitle.orEmpty(), false, emptyList()))
         } } }
-        itemsIndexed(messages, key = { index, _ -> "message-$index" }) { index, message ->
-            val idle = !model.busy && !model.streaming && !chat.running
-            val lastUser = chat.messages.indexOfLast { it.role == "user" }
+        itemsIndexed(messages, key = { _, message -> "m-${message.messageIndex}" }) { index, message ->
             val newest = index == messages.lastIndex
-            val canReplay = !chat.isRegent && idle && (chat.model != null || chat.models.isNotEmpty()) && lastUser >= 0 && model.device?.permissions?.send == true && model.device?.permissions?.manageChats == true
             CompositionLocalProvider(LocalRailScope provides railScope(chat.id, "m${message.messageIndex}")) {
             // Its own layer: when the keyboard slides the list, a message moves without re-recording its content.
             Box(Modifier.graphicsLayer()) {
