@@ -136,8 +136,9 @@ export function createApp(deps: Deps) {
     try {
       result = await deps.providers[subscription.platform].deliver(subscription, body.notification_id);
     } catch (error) {
-      console.error(`Delivery threw: ${error instanceof Error ? error.message : String(error)}`);
-      result = "failed";
+      const detail = error instanceof Error ? error.message : String(error);
+      console.warn(`Delivery failed: ${detail}`);
+      return json({ error: "The push service refused the alert", detail }, 502);
     }
     switch (result) {
       case "delivered":
@@ -147,8 +148,6 @@ export function createApp(deps: Deps) {
         return json({ error: "The phone is no longer registered" }, 410);
       case "unavailable":
         return json({ error: "Push is not configured for this platform" }, 503);
-      case "failed":
-        return json({ error: "The push service refused the alert" }, 502);
     }
   }
 

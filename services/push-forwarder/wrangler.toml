@@ -10,7 +10,7 @@ ALLOWED_APPS = "com.suzent.mobile,com.suzent.mobile.dev"
 [[d1_databases]]
 binding = "DB"
 database_name = "push-forwarder"
-database_id = "REPLACE_WITH_D1_DATABASE_ID"
+database_id = "29c92e23-dbdb-42e5-83ba-7bc18281708c"
 migrations_dir = "migrations"
 
 [[ratelimits]]
@@ -41,7 +41,7 @@ ALLOWED_APPS = "com.suzent.mobile,com.suzent.mobile.dev"
 [[env.staging.d1_databases]]
 binding = "DB"
 database_name = "push-forwarder-staging"
-database_id = "REPLACE_WITH_STAGING_D1_DATABASE_ID"
+database_id = "4911f588-eea7-4052-982a-d71fd71458fa"
 migrations_dir = "migrations"
 
 [[env.staging.ratelimits]]

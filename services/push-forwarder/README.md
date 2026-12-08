@@ -36,7 +36,7 @@ Apple); test real pushes against the staging Worker.
 2. **Firebase**: create a project, add the Android apps `com.suzent.mobile`
    and `com.suzent.mobile.dev`, and create a service account with the
    *Firebase Cloud Messaging API Admin* role. Download its JSON key.
-3. **Cloudflare**: create the databases and put their ids in `wrangler.toml`:
+3. **Cloudflare**: the databases exist and their ids are in `wrangler.toml`. For a fresh account, create them and replace the ids:
    ```bash
    npx wrangler d1 create push-forwarder
    ```

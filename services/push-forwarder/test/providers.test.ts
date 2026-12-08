@@ -87,13 +87,19 @@ describe("APNs", () => {
   });
 
   it.each([
-    [410, "Unregistered", "gone"],
-    [400, "BadDeviceToken", "gone"],
-    [400, "BadCollapseId", "failed"],
-    [429, "TooManyRequests", "failed"],
-  ] as const)("maps %i %s to %s", async (status, reason, result) => {
+    [410, "Unregistered"],
+    [400, "BadDeviceToken"],
+  ] as const)("reports %i %s as gone", async (status, reason) => {
     const { fetcher } = fakeFetch([new Response(JSON.stringify({ reason }), { status })]);
-    expect(await new Apns(env, fetcher).deliver(iosSub, NID)).toBe(result);
+    expect(await new Apns(env, fetcher).deliver(iosSub, NID)).toBe("gone");
+  });
+
+  it.each([
+    [400, "BadCollapseId"],
+    [429, "TooManyRequests"],
+  ] as const)("refuses with %i %s as the detail", async (status, reason) => {
+    const { fetcher } = fakeFetch([new Response(JSON.stringify({ reason }), { status })]);
+    await expect(new Apns(env, fetcher).deliver(iosSub, NID)).rejects.toThrow(`APNs ${status} ${reason}`);
   });
 });
 
@@ -157,5 +163,24 @@ describe("FCM", () => {
 
   it("is unavailable without a service account", async () => {
     expect(await new Fcm({}, fakeFetch([]).fetcher).deliver(androidSub, NID)).toBe("unavailable");
+  });
+});
+
+describe("default fetch", () => {
+  it("is not called with the provider as this", async () => {
+    const original = globalThis.fetch;
+    let receiver: unknown = "unset";
+    globalThis.fetch = function (this: unknown) {
+      receiver = this;
+      return Promise.resolve(new Response(null, { status: 200 }));
+    } as typeof fetch;
+    try {
+      const keys = (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign"])) as CryptoKeyPair;
+      const apns = new Apns({ APNS_TEAM_ID: "T", APNS_KEY: await pem(keys.privateKey), APNS_KEY_ID: "K" });
+      expect(await apns.deliver(iosSub, NID)).toBe("delivered");
+      expect(receiver).not.toBeInstanceOf(Apns);
+    } finally {
+      globalThis.fetch = original;
+    }
   });
 });

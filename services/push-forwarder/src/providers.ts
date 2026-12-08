@@ -1,7 +1,10 @@
 import { importPrivateKey, signJwt } from "./jwt";
 import type { PushEnv, Subscription } from "./store";
 
-export type DeliveryResult = "delivered" | "gone" | "unavailable" | "failed";
+export type DeliveryResult = "delivered" | "gone" | "unavailable";
+
+/** The provider refused the alert for a reason other than a dead token. */
+export class ProviderRefused extends Error {}
 
 export interface Provider {
   deliver(subscription: Subscription, notificationId: string): Promise<DeliveryResult>;
@@ -19,6 +22,9 @@ export interface ProviderEnv {
 }
 
 type Fetch = typeof fetch;
+
+// Workers throw "Illegal invocation" when fetch is called as a method of another object.
+const defaultFetch: Fetch = (input, init) => fetch(input, init);
 
 const APNS_HOST: Record<PushEnv, string> = {
   sandbox: "https://api.sandbox.push.apple.com",
@@ -41,7 +47,7 @@ export class Apns implements Provider {
 
   constructor(
     private readonly env: ProviderEnv,
-    private readonly fetcher: Fetch = fetch,
+    private readonly fetcher: Fetch = defaultFetch,
   ) {}
 
   private credentials(pushEnv: PushEnv): { key: string; keyId: string } | null {
@@ -94,8 +100,7 @@ export class Apns implements Provider {
       .catch(() => "");
     if (response.status === 410 || (response.status === 400 && reason === "BadDeviceToken")) return "gone";
     if (response.status === 403) this.cache.delete(subscription.env);
-    console.warn(`APNs refused an alert: ${response.status} ${reason}`);
-    return "failed";
+    throw new ProviderRefused(`APNs ${response.status} ${reason}`.trim());
   }
 }
 
@@ -110,7 +115,7 @@ export class Fcm implements Provider {
 
   constructor(
     private readonly env: ProviderEnv,
-    private readonly fetcher: Fetch = fetch,
+    private readonly fetcher: Fetch = defaultFetch,
   ) {}
 
   private account(): ServiceAccount | null {
@@ -171,7 +176,6 @@ export class Fcm implements Provider {
     const body = await response.text();
     if (response.status === 404 || body.includes("UNREGISTERED")) return "gone";
     if (response.status === 401) this.cached = null;
-    console.warn(`FCM refused an alert: ${response.status}`);
-    return "failed";
+    throw new ProviderRefused(`FCM ${response.status}`);
   }
 }

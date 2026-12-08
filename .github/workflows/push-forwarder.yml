@@ -37,7 +37,7 @@ jobs:
 
   deploy:
     needs: test
-    # Set the repository variable PUSH_FORWARDER_DEPLOY=true once the D1 ids are in wrangler.toml.
+    # Deploys only after the repository variable PUSH_FORWARDER_DEPLOY is set to true.
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.PUSH_FORWARDER_DEPLOY == 'true'
     runs-on: ubuntu-latest
     concurrency:

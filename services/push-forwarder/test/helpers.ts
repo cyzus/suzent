@@ -28,11 +28,12 @@ export function sqliteD1(): D1Database {
 }
 
 export class FakeProvider implements Provider {
-  result: DeliveryResult = "delivered";
+  result: DeliveryResult | Error = "delivered";
   sent: { subscription: Subscription; notificationId: string }[] = [];
 
   async deliver(subscription: Subscription, notificationId: string): Promise<DeliveryResult> {
     this.sent.push({ subscription, notificationId });
+    if (this.result instanceof Error) throw this.result;
     return this.result;
   }
 }

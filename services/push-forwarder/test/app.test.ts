@@ -151,9 +151,9 @@ describe("alerts", () => {
   });
 
   it.each([
-    ["unavailable", 503],
-    ["failed", 502],
-  ] as const)("maps %s to %i and keeps the subscription", async (result, status) => {
+    ["unavailable" as const, 503],
+    [new Error("APNs 403 InvalidProviderToken"), 502],
+  ])("maps %s to %i and keeps the subscription", async (result, status) => {
     const { send_token } = await subscribe();
     ios.result = result;
     expect((await call("POST", "/v1/alerts", { notification_id: NID }, send_token)).status).toBe(status);
