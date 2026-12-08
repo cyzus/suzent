@@ -22,6 +22,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
@@ -36,6 +38,8 @@ class PushAlerts private constructor(private val context: Context) {
     private val subscriptions = PushSubscriptions(context)
     private val forwarder = PushForwarder()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    // One change at a time, so a delayed category sync can't undo a newer choice.
+    private val changes = Mutex()
 
     val available: Boolean get() = configure()
 
@@ -44,7 +48,7 @@ class PushAlerts private constructor(private val context: Context) {
     fun desktopFor(subscriptionId: String): String? = runCatching { subscriptions.desktopFor(subscriptionId) }.getOrNull()
 
     /** Registers with the forwarder and hands the desktop its send token; undone if the desktop refuses. */
-    suspend fun enable(desktopId: String, client: BackendClient) {
+    suspend fun enable(desktopId: String, client: BackendClient) = changes.withLock {
         check(configure())
         val messaging = FirebaseMessaging.getInstance()
         messaging.isAutoInitEnabled = true
@@ -65,7 +69,7 @@ class PushAlerts private constructor(private val context: Context) {
     }
 
     /** Sends the desktop the saved send token with the new choice, and keeps the choice only if it accepts. */
-    suspend fun setCategories(desktopId: String, client: BackendClient, replies: Boolean, inbox: Boolean) {
+    suspend fun setCategories(desktopId: String, client: BackendClient, replies: Boolean, inbox: Boolean) = changes.withLock {
         val current = checkNotNull(subscriptions.get(desktopId))
         val updated = current.copy(replies = replies, inbox = inbox)
         client.setPushSendToken(checkNotNull(current.sendToken), updated.events)
@@ -74,16 +78,18 @@ class PushAlerts private constructor(private val context: Context) {
 
     /** Repeats the saved choice so the desktop holds what the switches show; failures are only logged. */
     fun syncCategories(desktopId: String, client: BackendClient) {
-        val record = subscription(desktopId) ?: return
-        val sendToken = record.sendToken ?: return
         scope.launch {
-            try { client.setPushSendToken(sendToken, record.events) }
-            catch (failure: Exception) { android.util.Log.w("SuzentPush", "Category sync failed: ${failure.javaClass.simpleName}") }
+            changes.withLock {
+                val record = subscription(desktopId) ?: return@withLock
+                val sendToken = record.sendToken ?: return@withLock
+                try { client.setPushSendToken(sendToken, record.events) }
+                catch (failure: Exception) { android.util.Log.w("SuzentPush", "Category sync failed: ${failure.javaClass.simpleName}") }
+            }
         }
     }
 
     /** Best effort on both sides; the switch is off afterwards either way. */
-    suspend fun disable(desktopId: String, client: BackendClient?) {
+    suspend fun disable(desktopId: String, client: BackendClient?) = changes.withLock {
         try { client?.clearPushSendToken() } catch (failure: CancellationException) { throw failure } catch (_: Exception) { }
         withContext(NonCancellable) { remove(desktopId) }
     }

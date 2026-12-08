@@ -1685,9 +1685,12 @@ import UserNotifications
     }
 
     /// Brings a desktop that gained categories, or missed a change, in line with the saved choice.
+    /// Holds `alertsBusy` so a category change can't race it; a change already running sends the newest choice itself.
     private func resendAlertCategories(_ id: String, _ client: SuzentClient) {
-        guard !isDemo, let record = alertRecords[id], let sendToken = record.sendToken else { return }
+        guard !isDemo, !alertsBusy, let record = alertRecords[id], let sendToken = record.sendToken else { return }
+        alertsBusy = true
         Task {
+            defer { alertsBusy = false }
             do { try await client.setPushSendToken(sendToken, events: record.events) }
             catch { Self.log.warning("Couldn't resend alert categories: \(String(describing: error), privacy: .public)") }
         }
