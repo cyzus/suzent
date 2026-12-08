@@ -25,20 +25,21 @@ import okio.Buffer
 import okio.BufferedSource
 import okio.ByteString
 import okio.ByteString.Companion.toByteString
+import okio.GzipSource
 import okio.Source
 import okio.Timeout
 import okio.buffer
 import org.json.JSONObject
 
 /** How to reach a desktop through its owner's relay; carried by the pairing QR and the session. */
-data class RelayRoute(val url: String, val channel: String, val key: String) {
+data class RelayRoute(val url: String, val channel: String, val key: String, val e2e: Int = 1) {
     val staticKey: ByteArray get() = Base64.getUrlDecoder().decode(key)
 
     /** `wss://<relay>/c/<channel>/__suzent_e2e__`, as OkHttp spells it. */
     val socketUrl: HttpUrl get() = requireNotNull(url.toHttpUrlOrNull()).newBuilder()
         .addPathSegment("c").addPathSegment(channel).addPathSegment("__suzent_e2e__").build()
 
-    fun json(): JSONObject = JSONObject().put("version", 1).put("url", url).put("channel", channel).put("key", key)
+    fun json(): JSONObject = JSONObject().put("version", 1).put("url", url).put("channel", channel).put("key", key).put("e2e", e2e)
 
     companion object {
         /** The only origin a relay-backed client is given; requests to it never leave the tunnel. */
@@ -52,7 +53,7 @@ data class RelayRoute(val url: String, val channel: String, val key: String) {
                 require(url.username.isEmpty() && url.password.isEmpty() && url.query == null && url.fragment == null)
                 val channel = json.getString("channel")
                 require(channel.matches(Regex("[A-Za-z0-9_-]{16,128}")))
-                val route = RelayRoute(url.toString().removeSuffix("/"), channel, json.getString("key"))
+                val route = RelayRoute(url.toString().removeSuffix("/"), channel, json.getString("key"), json.optInt("e2e", 1))
                 RelayCrypto.decode(route.staticKey)
                 route
             }.getOrNull()
@@ -95,7 +96,7 @@ class RelayTunnel(private val route: RelayRoute, private val transport: OkHttpCl
         val http = ConcurrentHashMap<String, HttpExchange>()
         val sockets = ConcurrentHashMap<String, RelayWebSocket>()
         private val opened = CountDownLatch(1)
-        private val ephemeral = RelayCrypto.newEphemeral()
+        private val handshake = RelayCrypto.start(hybrid = route.e2e >= 2)
         private var socket: WebSocket? = null
         @Volatile private var session: RelaySession? = null
         @Volatile private var failure: IOException? = null
@@ -112,14 +113,14 @@ class RelayTunnel(private val route: RelayRoute, private val transport: OkHttpCl
         }
 
         override fun onOpen(webSocket: WebSocket, response: Response) {
-            webSocket.send(RelayCrypto.encode(ephemeral.public).toByteString())
+            webSocket.send(handshake.firstMessage.toByteString())
         }
 
         override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
             try {
                 val current = session
                 if (current == null) {
-                    session = RelayCrypto.finish(ephemeral, route.staticKey, route.channel, bytes.toByteArray())
+                    session = RelayCrypto.finish(handshake, route.staticKey, route.channel, bytes.toByteArray())
                     opened.countDown()
                     return
                 }
@@ -214,6 +215,7 @@ class RelayTunnel(private val route: RelayRoute, private val transport: OkHttpCl
         val body = request.body?.let { body -> Buffer().also { body.writeTo(it) }.readByteArray() }
         val headers = JSONObject()
         request.headers.forEach { (name, value) -> headers.put(name.lowercase(), value) }
+        if (!headers.has("accept-encoding") && !headers.has("range")) headers.put("accept-encoding", "gzip")
         request.body?.contentType()?.let { headers.put("content-type", it.toString()) }
         if (body != null) headers.put("content-length", body.size.toString())
         val url = request.url
@@ -239,7 +241,7 @@ class RelayTunnel(private val route: RelayRoute, private val transport: OkHttpCl
             throw error
         }
         val head = exchange.awaitHead()
-        val responseHeaders = Headers.Builder().apply {
+        val rawHeaders = Headers.Builder().apply {
             val names = head.optJSONObject("headers") ?: JSONObject()
             names.keys().forEach { name ->
                 when (val value = names.get(name)) {
@@ -248,8 +250,13 @@ class RelayTunnel(private val route: RelayRoute, private val transport: OkHttpCl
                 }
             }
         }.build()
+        val gzipped = rawHeaders["content-encoding"]?.equals("gzip", ignoreCase = true) == true
+        val responseHeaders = if (gzipped) {
+            rawHeaders.newBuilder().removeAll("content-encoding").removeAll("content-length").build()
+        } else rawHeaders
         val contentType = responseHeaders["content-type"]?.toMediaTypeOrNull()
-        val source = exchange.source().buffer()
+        val rawSource = exchange.source()
+        val source = (if (gzipped) GzipSource(rawSource) else rawSource).buffer()
         return Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
             .code(head.getInt("status")).message("").headers(responseHeaders)
             .body(object : ResponseBody() {

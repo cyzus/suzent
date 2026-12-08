@@ -1,5 +1,7 @@
 package com.suzent.mobile
 
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import org.json.JSONObject
 
 data class ChatPageQuery(val kind: String = "recent", val value: String = "")
@@ -33,5 +35,9 @@ fun localChatPage(chats: List<Chat>, query: ChatPageQuery, offset: Int, limit: I
     val next = offset + page.size
     return ChatPage(page, rows.size, next.takeIf { it < rows.size })
 }
-suspend fun MobileClient.initialNavigation(): InitialNavigation = InitialNavigation(
-    navigationMetadata(), chatPage(ChatPageQuery()), chatPage(ChatPageQuery("pinned")))
+suspend fun MobileClient.initialNavigation(): InitialNavigation = coroutineScope {
+    val metadata = async { navigationMetadata() }
+    val recent = async { chatPage(ChatPageQuery()) }
+    val pinned = async { chatPage(ChatPageQuery("pinned")) }
+    InitialNavigation(metadata.await(), recent.await(), pinned.await())
+}

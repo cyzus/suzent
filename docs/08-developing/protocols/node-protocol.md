@@ -184,7 +184,8 @@ pairing (`suzent.identity.peer_access`, see
   `POST`s it to the other's `/identity/access`. The answer is the token, sealed
   to that request. A computer the roster does not list gets nothing.
 - The token's scope follows the asking computer's roster preset: `full` →
-  `agent`, `chat` → `chat`, `read` → `read` (see
+  `full`, `chat` → `chat`, `read` → `read` (`SCOPES` in
+  `suzent.identity.peer_access`; see
   [Auth boundary](#auth-boundary-scoped-tokens)).
 - Roster changes apply at once: a removed computer's token is revoked, a new
   preset rescopes it, and the peer record of a computer that left is dropped.
@@ -281,17 +282,19 @@ enforces a loopback-trusted, **scope-gated** model:
   | Scope | Issued by | Remote access |
   |-------|-----------|---------------|
   | `node` | WS pairing (operator approval) | WS handshake only — **no HTTP routes** |
-  | `agent` | a control grant | **only** `/chat` + `/chat/stop` (trigger the agent) |
-  | `full` | an explicit **host token** | the entire API (operate the device remotely) |
+  | `read` | roster preset `read` | `/nodes` (read-only capability list), `/channels/suzent/whoami` |
+  | `chat` | roster preset `chat` | all `agent` routes except `/nodes/peer-invoke` |
+  | `agent` | a control grant | `/chat`, `/chat/stop`, `/nodes`, `/nodes/peer-invoke`, `/nodes/peer-files/*`, `/channels/suzent/inbound`, `/channels/suzent/inbox`, `/channels/suzent/session`, `/channels/suzent/stop`, `/channels/suzent/whoami`, `/a2a/v1` |
+  | `full` | roster preset `full` or an explicit **host token** | the entire API (operate the device remotely) |
 
   A valid token outside its scope gets **403**; no/invalid token gets **401**.
 
-- The **`/ws/node` handshake** and the **grant bootstrap** endpoints are exempt;
-  they self-authenticate (the handshake by device token/approval, the bootstrap
-  by an operator-approved, unguessable request id).
+- Exempt paths self-authenticate or serve public/bootstrap surfaces (`src/suzent/auth_boundary.py`):
+  - **WebSocket:** `/ws/node` (authenticates in the `connect` handshake).
+  - **HTTP prefixes:** `/channels/suzent/grant-changed`, `/nodes/peer-files/` (artifact-specific bearer or durable grant), `/.well-known/agent-card.json`, `/hooks/` (unguessable webhook token), `/pair/` (rate-limited sealed pairing mailbox slots).
+  - **Exact HTTP paths:** `/mobile/capabilities`, `/mobile/pairing/claim`, `/mobile/pairing/preview`, `/mobile/pairing/collect`, `/node`, `/identity/device`, `/identity/roster`, `/identity/roster/v2`, `/identity/keys`, `/identity/access`.
 
-> Identity model and the plan to harden it (bearer tokens today, TLS/key options
-> for untrusted networks) live in [Node security](./node-security.md).
+> Identity model and threat model live in [Node security](./node-security.md) and [Identity](../architecture/identity.md).
 
 So a granted peer can drive your agent and **nothing else** — it can't read your
 config or files. To use a device fully from afar, mint a **host token**

@@ -23,7 +23,13 @@ from suzent.identity.nearby import browse_joiners
 from suzent.identity.pairing import PairingError
 from suzent.identity.roster import RosterBody, RosterError, SignedRoster
 from suzent.identity.store import get_identity_store
-from suzent.identity.sync import MAX_ROSTER, hello_message
+from suzent.identity.sync import (
+    ENVELOPE_VERSION,
+    MAX_ROSTER,
+    hello_message,
+    roster_envelope,
+    take_envelope,
+)
 from suzent.logger import get_logger
 from suzent.tools.browser.extension.routes import local_setup_request
 
@@ -100,7 +106,11 @@ async def identity_device(request: Request) -> JSONResponse:
         return JSONResponse({"error": "A nonce is required"}, status_code=400)
     device = get_identity_store().device
     return JSONResponse(
-        {"device_key": device.public_hex, "sig": device.sign(hello_message(nonce))}
+        {
+            "device_key": device.public_hex,
+            "sig": device.sign(hello_message(nonce)),
+            "roster_swap": ENVELOPE_VERSION,
+        }
     )
 
 
@@ -119,13 +129,30 @@ async def identity_roster_swap(request: Request) -> JSONResponse:
         result = await asyncio.to_thread(store.receive, signed)
     except (RosterError, ValueError) as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
-    ours = store.roster()
+    ours = store.compat_roster()
     return JSONResponse(
         {
             "status": result,
             "roster": ours.model_dump(mode="json") if ours else None,
         }
     )
+
+
+async def identity_roster_swap_v2(request: Request) -> JSONResponse:
+    """Swap rosters as envelopes with a device that knows version 2 rosters.
+
+    Open to anyone, like ``identity_roster_swap``; the announced ML-DSA keys
+    each carry both of their device's signatures.
+    """
+    body = await request.body()
+    if len(body) > MAX_ROSTER:
+        return JSONResponse({"error": "Too large"}, status_code=413)
+    store = get_identity_store()
+    try:
+        result = await asyncio.to_thread(take_envelope, store, json.loads(body))
+    except (RosterError, ValueError) as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    return JSONResponse({"status": result, **(roster_envelope(store) or {})})
 
 
 async def identity_share_keys(request: Request) -> JSONResponse:

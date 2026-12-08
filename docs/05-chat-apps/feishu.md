@@ -1,5 +1,5 @@
 ---
-sidebar_position: 4
+sidebar_position: 6
 title: Feishu (Lark)
 description: Connect a Feishu (Lark) custom app so you can talk to your agent from Feishu.
 ---
@@ -22,10 +22,12 @@ description: Connect a Feishu (Lark) custom app so you can talk to your agent fr
    it. Feishu ignores changes until they are published, so publish again after
    any later change.
 5. Copy the **App ID** and **App Secret** from **Credentials & Basic Info**
-   into Suzent and enable Feishu.
+   into Suzent and enable Feishu. **Encryption key** and **Verification token**
+   can be left blank for Long Connection mode.
 6. To find your user ID, send the bot a message. It will be refused, and the
-   pending request (or Suzent's log) shows your **Open ID**, starting with
-   `ou_`. Add it to **Allowed users**.
+   pending request (or Suzent's log) shows your sender ID. Suzent checks your
+   **Union ID** (`on_`) first, then your **Open ID** (`ou_`); add the exact ID
+   shown in the pending request or log to **Allowed users**.
 
-Once it's connected, see [Chat apps](./README.md) for who can talk to the bot,
-which model it uses, and keeping it online.
+Once it's connected, see [Chat apps](./README.md) for who can talk to the bot
+and keeping it online.

@@ -4046,7 +4046,7 @@ wheels = [
 
 [[package]]
 name = "suzent"
-version = "0.30.1"
+version = "0.30.3"
 source = { editable = "." }
 dependencies = [
     { name = "audioop-lts", marker = "python_full_version >= '3.13'" },
@@ -4200,7 +4200,7 @@ requires-dist = [
     { name = "starlette", specifier = ">=1.0.0,<2.0.0" },
     { name = "suzent", extras = ["social", "camera", "dev"], marker = "extra == 'all'" },
     { name = "suzent", extras = ["telegram", "slack", "discord", "feishu"], marker = "extra == 'social'" },
-    { name = "suzent-identity", specifier = "==0.1.0" },
+    { name = "suzent-identity", specifier = "==0.3.0" },
     { name = "typer", specifier = ">=0.9.0" },
     { name = "uvicorn" },
     { name = "websockets", specifier = ">=15" },
@@ -4215,14 +4215,14 @@ provides-extras = ["telegram", "slack", "discord", "feishu", "camera", "wake", "
 
 [[package]]
 name = "suzent-identity"
-version = "0.1.0"
+version = "0.3.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "cryptography" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/1e/db/58a268bf5c82a70099fdd5df9b929b4cd318862275b05bd6bd3d4704b2c1/suzent_identity-0.1.0.tar.gz", hash = "sha256:6c0db827b520e544933d052ddf165c035f22e2bb1427cd1ecc15735781bd6428", size = 45530, upload-time = "2026-12-05T02:33:38.552Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/a1/ce/e30f3648a76f38c4422694887e0309a2fcb5a2751c31531f96f2557bebb7/suzent_identity-0.3.0.tar.gz", hash = "sha256:9d240a8cdb5206983b0c00a68a08f47d383016ca9300942d4007a663a9856786", size = 51773, upload-time = "2026-12-07T16:00:33.52Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/1c/90/4befd803d89f635a890faa4ea3d825ec3a54bee327321ce6f601c7b90b4e/suzent_identity-0.1.0-py3-none-any.whl", hash = "sha256:fd6e8391a67ea535ad32c9fdd579fb596bea883dca66b1508c04e19fd93b5888", size = 20053, upload-time = "2026-12-05T02:33:37.728Z" },
+    { url = "https://files.pythonhosted.org/packages/8c/15/6ead6623cc3162e8000fd35d531e20718ecdfbe50271a7614fdb8f2408e4/suzent_identity-0.3.0-py3-none-any.whl", hash = "sha256:5558087c3ecca83fc9896ed7eb49c8617dfb13b9e5b95786d3ac7f2e8869e57a", size = 25429, upload-time = "2026-12-07T16:00:32.797Z" },
 ]
 
 [[package]]

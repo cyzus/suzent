@@ -71,6 +71,8 @@ async def test_add_and_join_share_one_roster(tmp_path, boxes) -> None:
     adding.approve("Office desktop", "chat")
     await _until(adding, "done")
     await _until(joining, "done")
+    # The reply went out with ML-KEM mixed in.
+    assert adding._agreed.hybrid
 
     roster = desktop.roster().body
     assert roster == laptop.roster().body
@@ -87,6 +89,29 @@ async def test_add_and_join_share_one_roster(tmp_path, boxes) -> None:
         "chat",
         False,
     )
+
+
+@pytest.mark.parametrize("post_quantum", [False, True])
+async def test_joining_brings_the_ml_dsa_key(tmp_path, boxes, post_quantum) -> None:
+    laptop, desktop = _store(tmp_path, "a.json"), _store(tmp_path, "b.json")
+    laptop.create("Suzy", "Laptop", post_quantum=post_quantum)
+    adding = AddDevice(laptop, boxes)
+    joining = JoinIdentity(
+        desktop, Code.parse(adding.state()["code"]), _bases, _client(), "Desktop"
+    )
+    await _until(adding, "confirm")
+    adding.approve("Desktop", "full")
+    await _until(joining, "done")
+
+    me = desktop.device.public_hex
+    assert laptop.pq_keys()[me] == desktop.device.pq_public
+    signed = desktop.roster()
+    assert signed.body == laptop.roster().body
+    assert signed.body.is_v2 == post_quantum
+    if post_quantum:
+        member = signed.body.device(me)
+        assert member.pq_key == desktop.device.pq_public and member.can_link
+        assert desktop.compat_roster().body == signed.body.classical()
 
 
 def _relay(key: str, flaky_replies: int = 0) -> httpx.AsyncClient:

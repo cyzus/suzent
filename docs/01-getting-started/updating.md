@@ -21,11 +21,11 @@ Your data stays in `~/.suzent` across all installation types and updates.
 
 The standalone desktop packages—Windows (`Suzent-Setup-*.exe`), macOS Apple Silicon (`.dmg`), and Linux (`.AppImage` / `.deb`)—bundle the desktop shell and runtime together and update as a single unit through the app's built-in updater:
 
-1. Shortly after launch and every 6 hours, the app checks GitHub Releases for a newer version (or your configured update mirror).
+1. Shortly after launch and every 6 hours, the app checks GitHub Releases for a newer version—and automatically falls back to `https://dl.suzent.com/desktop` when GitHub Releases is unreachable.
 2. When an update is available, it downloads in the background while you keep working.
 3. The update installs automatically the next time you quit the app—or click the update icon in the title bar / **Settings → About** to restart into the new version right away.
 
-To turn automatic updates off, uncheck **Update automatically** in **Settings → About**, or set `SUZENT_AUTO_UPDATE=0` in your environment. To point the desktop updater at a mirror of the release downloads, set `SUZENT_UPDATE_MIRROR` or write the `https://` URL to `~/.suzent/desktop/update-mirror`.
+To turn automatic updates off, uncheck **Update automatically** in **Settings → About**, or set `SUZENT_AUTO_UPDATE=0` in your environment. To override the fallback mirror URL—or disable fallback completely by setting it to `off`—set `SUZENT_UPDATE_MIRROR` or write the value to `~/.suzent/desktop/update-mirror`.
 
 - **Why `suzent update` is disabled here:** because the desktop app ships a self-contained runtime, `suzent update`, `suzent upgrade`, and `suzent repair` refuse to run on bundled installs and direct you to **Settings → About** or the latest installer on the [downloads page](/downloads).
 - **Portable or headless Linux installs:** if you installed the portable copy on a Linux server without a desktop UI via `setup.sh`, re-run the terminal install command to update it.
@@ -40,7 +40,7 @@ suzent update
 
 - **Source checkouts:** `suzent update` updates the checkout and its environment (use `suzent update --dev` to follow `origin/main`).
 - **Older installer:** `suzent update` updates Suzent and its desktop app together and rolls back automatically on failure. If an update was interrupted by a crash or power loss, run `suzent repair`. You can control its background auto-updates with `suzent auto-update off` (`on` / `status`) or `SUZENT_AUTO_UPDATE=0`.
-- **Switching to the new desktop app:** if you are on the older installer on a supported platform, you can switch at any time by downloading the desktop package from the [downloads page](/downloads); your chats, memory, and settings in `~/.suzent` are preserved.
+- **Switching to the new desktop app:** if you are on a source install or the older installer on a supported platform, run `suzent migrate-to-desktop`. It stops running Suzent processes, installs the Electron desktop app, and migrates your background service and shortcuts while keeping all chats, memory, and settings in `~/.suzent`. (You can also download the package directly from the [downloads page](/downloads).)
 
 For what changed in each release, see the
 [changelog](https://github.com/cyzus/suzent/blob/main/CHANGELOG.md).
@@ -99,7 +99,9 @@ your memory for you to review, and changes nothing until you apply them.
 
 **Expect a large diff in your notebook after the first few dreams.** Suzent adds
 review dates and confirmation counts to existing pages. If your notebook is in
-Git or a sync folder, that churn is expected.
+Git or a sync folder, that churn is expected. Local memory vault version history
+lives outside the vault in `~/.suzent/notebook.git`, so cloud-synced folders
+(such as OneDrive, iCloud, or Dropbox) are not corrupted by Git metadata.
 
 **Search results may be ordered differently.** Facts you've confirmed often or
 written yourself now rank higher, and outdated ones lower. Nothing is removed.

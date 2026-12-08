@@ -4,11 +4,11 @@ sidebar_position: 5
 
 # Chat Post-Processing
 
-When an agent turn finishes, Suzent runs a series of background tasks — writing the transcript, updating memory, compressing context, and saving state. This page explains how that works and what to do when something goes wrong.
+When an agent turn finishes, Suzent runs a series of background tasks — persisting the final state and rebuilt display output, committing vault changes, and scheduling memory extraction. This page explains how that works and what to do when something goes wrong.
 
 ## Why it runs in the background
 
-Saving state after a turn involves several steps that can take a few seconds each (memory extraction, context compression). Rather than making you wait, Suzent closes the stream immediately and handles those steps in the background. You can send your next message right away.
+Saving state after a turn involves several steps (rebuilding display history, committing vault edits, and extracting memories). Rather than making you wait, Suzent closes the stream immediately and handles those steps in the background. You can send your next message right away.
 
 ## Two phases
 
@@ -23,16 +23,16 @@ drained first so an older checkpoint cannot overwrite the final context.
 
 ### Phase B: Background job
 
-In parallel, a background job runs through these steps in order:
+In parallel, a background job (`ChatProcessor._run_background_postprocess` in `src/suzent/core/chat_processor.py`) runs through these steps in order:
 
 | Step | What it does |
 |---|---|
-| **Transcript** | Appends the turn to a JSONL log file on disk |
-| **Memory** | Extracts and indexes any facts worth remembering |
-| **Compression** | Trims the context window if it's getting large |
-| **Persistence** | Writes the final conversation state to the database |
+| **Compression (`COMPRESS`)** | No-op marked `SUCCESS` immediately (context compaction now runs pre-turn and in-flight via the history processor rather than post-turn) |
+| **Persistence + Display (`PERSIST` / `DISPLAY`)** | Runs `_persist_state()` to rebuild display messages and write the final conversation state to the chat log and database. If a newer turn already superseded `expected_revision`, the job exits as `SKIPPED_STALE`. |
+| **Vault commit** | For non-system chats after persistence succeeds, calls `_commit_vault_changes(chat_id)` to commit any changes made to the memory vault |
+| **Memory (`MEMORY`)** | For non-suspended, non-system chats, registers an asynchronous background task (`memory_extract_<chat_id>_<job_id>`) that calls `ExtractionQueue.note_turn()` (or `skip_pending()` when `memory_enabled` is off) so extraction reads directly from the chat event log without blocking job completion. Suspended runs mark `MEMORY` as `SUCCESS` immediately and skip extraction. |
 
-Each step records whether it succeeded or failed, so it's easy to see exactly where something went wrong.
+There is no separate Transcript step — the chat event log written during persistence is the sole source of truth for both history and memory extraction. Each tracked step records whether it succeeded or failed, so it's easy to see exactly where something went wrong.
 
 ## Fast-follow turns
 
@@ -78,10 +78,8 @@ for job in db.list_postprocess_jobs("your-chat-id", limit=20):
 
 Common causes:
 
-- **Transcript step** — disk full or the transcript directory isn't writable
-- **Memory step** — embedding model unavailable; check that memory is enabled in config
-- **Compression step** — usually a malformed message in the conversation history
-- **Persistence step** — database write error; run `sqlite3 chats.db "PRAGMA integrity_check;"` to verify
+- **Persistence / Display step** — chat log or database write error; run `sqlite3 chats.db "PRAGMA integrity_check;"` to verify
+- **Memory step** — extraction model or embedding model unavailable; check that memory is enabled in config and inspect `ExtractionQueue` logs
 
 To queue eligible jobs for retry:
 

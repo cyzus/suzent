@@ -1,5 +1,5 @@
 ---
-sidebar_position: 7.6
+sidebar_position: 12
 title: Use Suzent from other agents
 description: Let Claude Code, Codex, Cursor and other AI apps on your computer use your Suzent memory and past chats, and notify you, with the permissions you choose.
 ---
@@ -93,8 +93,9 @@ print the skill and paste it wherever your app keeps its instructions.
 
 ## Other ways to connect
 
-- To use Suzent itself as the agent inside an editor such as Zed, see **Editor
-  connections** on the same settings page (`suzent acp`).
+- To use Suzent itself as the agent inside an editor such as Zed, see
+  [**Editor connections**](./nodes.md#use-suzent-from-your-editor-acp) on the
+  same settings page (`suzent acp`).
 - To let Suzent drive Claude Code or Codex for you, add them under
   **Settings → External Agents**.
 

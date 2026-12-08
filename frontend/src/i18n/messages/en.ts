@@ -2390,8 +2390,12 @@ export const en = {
       conflictNote:
         'A sync app left this copy when two computers changed the same page. The next tidy-up merges it into the page.',
       cannotShow: 'This file cannot be shown here.',
-      editHint:
-        'Read here; edit in Obsidian or any editor. Suzent sees your change the next time it reads the page.',
+      editNote: 'Edit Markdown',
+      discardDraft: 'Discard draft',
+      retrySave: 'Retry save',
+      editConflict:
+        'This note changed elsewhere. Copy any edits you want to keep before discarding the draft.',
+      saveFailed: 'Could not save this note. Your draft is still here.',
       modified: 'changed {when}',
       showOtherFiles: 'Show other files · {count}',
       hideOtherFiles: 'Show notes only',

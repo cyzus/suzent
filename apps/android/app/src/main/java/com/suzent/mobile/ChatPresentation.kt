@@ -1,6 +1,6 @@
 package com.suzent.mobile
 
-data class PreparedMessages(val chatId: String, val source: List<ChatMessage>, val rows: List<DisplayMessage>)
+data class PreparedMessages(val chatId: String, val source: List<ChatMessage>, val rows: List<DisplayMessage>, val indexOffset: Int = 0)
 
 data class CitationSource(
     val id: String, val type: String, val title: String, val url: String = "",
@@ -182,13 +182,14 @@ private fun citationSourceIds(text: String): Set<String> = citationPatterns.flat
     pattern.regex.findAll(text).flatMap(::citationIds).toList()
 }.toSet()
 
-fun presentMessages(messages: List<ChatMessage>, liveToolIds: Set<String> = emptySet()): List<DisplayMessage> {
+fun presentMessages(messages: List<ChatMessage>, liveToolIds: Set<String> = emptySet(), indexOffset: Int = 0): List<DisplayMessage> {
     val indexedSources = messages.flatMapIndexed { index, message ->
         message.parts.flatMap { part -> part.citationSources.map { index to it } }
     }
     val representedTools = messages.flatMap { it.parts }.filter { it.type == "tool" }
         .map { it.toolCallId }.filter { it.isNotEmpty() }.toSet()
     val rows = messages.mapIndexedNotNull { messageIndex, message ->
+        val absIndex = indexOffset + messageIndex
         if (PresentationTokens.compactionSummaryMarkers.any { message.content.contains(it) }) return@mapIndexedNotNull null
         if (message.role == "tool" && (message.toolCallId in representedTools || message.toolCallId in liveToolIds)) return@mapIndexedNotNull null
         val rawParts = when {
@@ -207,8 +208,8 @@ fun presentMessages(messages: List<ChatMessage>, liveToolIds: Set<String> = empt
                 indexedSources.filter { it.second.id == id }.minByOrNull { kotlin.math.abs(it.first - messageIndex) }?.second
             }
             val regentRequest = if (message.role in listOf("system_triggered", "trigger")) regentRequestText(message.content) else null
-            if (regentRequest != null) DisplayMessage("user", listOf(MessagePart("text", text = regentRequest)), emptyList(), message.model, message.timestamp, messageIndex, message.files, sentBy = REGENT_NAME)
-            else DisplayMessage(message.role, parts, (localSources + nearbySources).distinctBy { it.id }, message.model, message.timestamp, messageIndex, message.files,
+            if (regentRequest != null) DisplayMessage("user", listOf(MessagePart("text", text = regentRequest)), emptyList(), message.model, message.timestamp, absIndex, message.files, sentBy = REGENT_NAME)
+            else DisplayMessage(message.role, parts, (localSources + nearbySources).distinctBy { it.id }, message.model, message.timestamp, absIndex, message.files,
                 sentBy = message.sender, sentVia = message.channel, context = message.context)
         }
     }
@@ -218,7 +219,7 @@ fun presentMessages(messages: List<ChatMessage>, liveToolIds: Set<String> = empt
         // Only tool/reasoning tails continue a reply; text and rendered surfaces end it.
         if (previous != null && previous.role in listOf("assistant", "tool") && row.role in listOf("assistant", "tool") &&
             previous.parts.lastOrNull()?.type in listOf("tool", "reasoning") &&
-            messages.subList(previous.messageIndex + 1, row.messageIndex + 1).none { it.role in listOf("system_triggered", "trigger") }) {
+            messages.subList(previous.messageIndex - indexOffset + 1, row.messageIndex - indexOffset + 1).none { it.role in listOf("system_triggered", "trigger") }) {
             grouped[grouped.lastIndex] = DisplayMessage(
                 if (previous.role == "assistant" || row.role == "assistant") "assistant" else "tool",
                 normalizeParts(previous.parts + row.parts), (previous.citationSources + row.citationSources).distinctBy { it.id },
@@ -227,8 +228,10 @@ fun presentMessages(messages: List<ChatMessage>, liveToolIds: Set<String> = empt
     }
     val legacy = legacyWorkedSeconds(messages)
     return foldTriggers(grouped.map { row ->
-        val span = messages.subList(row.firstMessageIndex ?: row.messageIndex, row.messageIndex + 1)
-        if (row.role in listOf("assistant", "tool")) row.copy(workedSeconds = if (hasRecordedTiming(span)) recordedWorkedSeconds(span) else legacy[row.messageIndex]) else row
+        val localStart = (row.firstMessageIndex ?: row.messageIndex) - indexOffset
+        val localEnd = row.messageIndex - indexOffset
+        val span = messages.subList(localStart, localEnd + 1)
+        if (row.role in listOf("assistant", "tool")) row.copy(workedSeconds = if (hasRecordedTiming(span)) recordedWorkedSeconds(span) else legacy[localEnd]) else row
     })
 }
 

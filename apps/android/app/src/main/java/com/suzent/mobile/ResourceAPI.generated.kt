@@ -60,7 +60,7 @@ data class WireApiApprovals(val pending: List<Map<String, Any?>>, val isRunning:
     ) }
 }
 
-data class WireApiChat(val id: String, val title: String, val messages: List<Map<String, Any?>>? = null, val model: String? = null, val models: List<String>? = null, val isRunning: Boolean? = null, val projectId: String? = null, val projectName: String? = null, val pinned: Boolean? = null, val platform: String? = null, val unreadCount: Int? = null, val parentChatId: String? = null, val runtime: String? = null, val acpAgentName: String? = null, val forkedFromChatId: String? = null, val forkedFromChatTitle: String? = null, val regent: Map<String, Any?>? = null, val config: Map<String, Any?>? = null, val extraFields: Map<String, Any?> = emptyMap()) {
+data class WireApiChat(val id: String, val title: String, val messages: List<Map<String, Any?>>? = null, val model: String? = null, val models: List<String>? = null, val isRunning: Boolean? = null, val projectId: String? = null, val projectName: String? = null, val pinned: Boolean? = null, val platform: String? = null, val unreadCount: Int? = null, val parentChatId: String? = null, val runtime: String? = null, val acpAgentName: String? = null, val forkedFromChatId: String? = null, val forkedFromChatTitle: String? = null, val totalMessages: Int? = null, val messageOffset: Int? = null, val hasMoreMessages: Boolean? = null, val regent: Map<String, Any?>? = null, val config: Map<String, Any?>? = null, val extraFields: Map<String, Any?> = emptyMap()) {
     fun json(): JSONObject = JSONObject().apply {
         extraFields.forEach { (key, value) -> put(key, resourceEncodeValue(value)) }
         put("id", resourceEncodeValue(id))
@@ -79,6 +79,9 @@ data class WireApiChat(val id: String, val title: String, val messages: List<Map
         acpAgentName?.let { put("acpAgentName", resourceEncodeValue(it)) }
         forkedFromChatId?.let { put("forkedFromChatId", resourceEncodeValue(it)) }
         forkedFromChatTitle?.let { put("forkedFromChatTitle", resourceEncodeValue(it)) }
+        totalMessages?.let { put("totalMessages", resourceEncodeValue(it)) }
+        messageOffset?.let { put("messageOffset", resourceEncodeValue(it)) }
+        hasMoreMessages?.let { put("hasMoreMessages", resourceEncodeValue(it)) }
         regent?.let { put("regent", resourceEncodeValue(it)) }
         config?.let { put("config", resourceEncodeValue(it)) }
     }
@@ -99,9 +102,12 @@ data class WireApiChat(val id: String, val title: String, val messages: List<Map
         acpAgentName = if (value.has("acpAgentName") && !value.isNull("acpAgentName")) (value.get("acpAgentName") as String) else null,
         forkedFromChatId = if (value.has("forkedFromChatId") && !value.isNull("forkedFromChatId")) (value.get("forkedFromChatId") as String) else null,
         forkedFromChatTitle = if (value.has("forkedFromChatTitle") && !value.isNull("forkedFromChatTitle")) (value.get("forkedFromChatTitle") as String) else null,
+        totalMessages = if (value.has("totalMessages") && !value.isNull("totalMessages")) (value.get("totalMessages") as Number).toInt() else null,
+        messageOffset = if (value.has("messageOffset") && !value.isNull("messageOffset")) (value.get("messageOffset") as Number).toInt() else null,
+        hasMoreMessages = if (value.has("hasMoreMessages") && !value.isNull("hasMoreMessages")) (value.get("hasMoreMessages") as Boolean) else null,
         regent = if (value.has("regent") && !value.isNull("regent")) (value.get("regent") as JSONObject).let { obj0 -> obj0.keys().asSequence().associateWith { key0 -> resourceJsonValue(obj0.get(key0)) } } else null,
         config = if (value.has("config") && !value.isNull("config")) (value.get("config") as JSONObject).let { obj0 -> obj0.keys().asSequence().associateWith { key0 -> resourceJsonValue(obj0.get(key0)) } } else null,
-        extraFields = value.keys().asSequence().filter { it !in setOf("id", "title", "messages", "model", "models", "isRunning", "projectId", "projectName", "pinned", "platform", "unreadCount", "parentChatId", "runtime", "acpAgentName", "forkedFromChatId", "forkedFromChatTitle", "regent", "config") }.associateWith { resourceJsonValue(value.get(it)) },
+        extraFields = value.keys().asSequence().filter { it !in setOf("id", "title", "messages", "model", "models", "isRunning", "projectId", "projectName", "pinned", "platform", "unreadCount", "parentChatId", "runtime", "acpAgentName", "forkedFromChatId", "forkedFromChatTitle", "totalMessages", "messageOffset", "hasMoreMessages", "regent", "config") }.associateWith { resourceJsonValue(value.get(it)) },
     ) }
 }
 
@@ -308,12 +314,16 @@ data class WireApprovalChoice(val chatId: String, val requestId: String, val act
     ) }
 }
 
-data class WireChatDetailQuery(val includeModels: Boolean? = true) {
+data class WireChatDetailQuery(val includeModels: Boolean? = true, val limit: Int? = null, val before: Int? = null) {
     fun json(): JSONObject = JSONObject().apply {
         includeModels?.let { put("include_models", resourceEncodeValue(it)) }
+        limit?.let { put("limit", resourceEncodeValue(it)) }
+        before?.let { put("before", resourceEncodeValue(it)) }
     }
     companion object { fun fromJson(value: JSONObject): WireChatDetailQuery = WireChatDetailQuery(
         includeModels = if (value.has("include_models") && !value.isNull("include_models")) (value.get("include_models") as Boolean) else true,
+        limit = if (value.has("limit") && !value.isNull("limit")) (value.get("limit") as Number).toInt() else null,
+        before = if (value.has("before") && !value.isNull("before")) (value.get("before") as Number).toInt() else null,
     ) }
 }
 

@@ -16,6 +16,7 @@ import threading
 from pathlib import Path
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PrivateKey
 from cryptography.hazmat.primitives.serialization import (
     Encoding,
     NoEncryption,
@@ -33,6 +34,10 @@ DEVICE_KEY_SECRET = "SUZENT_IDENTITY::device_key"
 # The secret backends report a failed read as a missing value, so this public
 # record is what tells "never created" apart from "could not be read".
 PUBLIC_RECORD = USER_CONFIG_DIR / "device_key.pub"
+# The device's ML-DSA-65 key is derived from its Ed25519 seed, so it needs no
+# storage of its own. Breaking Ed25519 yields the signing scalar, not the
+# seed, so the derived key stays out of a quantum attacker's reach.
+PQ_KEY_INFO = b"suzent-device-ml-dsa-65-v1"
 
 
 class DeviceIdentity:
@@ -40,6 +45,8 @@ class DeviceIdentity:
         self._key = key
         self.public_hex = keys.encode_public_key(key.public_key())
         self.fingerprint = keys.fingerprint(self.public_hex)
+        self._pq = MLDSA65PrivateKey.from_seed_bytes(self.derive_secret(PQ_KEY_INFO))
+        self.pq_public = keys.encode_pq_key(self._pq.public_key())
 
     @classmethod
     def load_or_create(
@@ -83,6 +90,9 @@ class DeviceIdentity:
 
     def sign(self, message: bytes) -> str:
         return keys.sign(self._key, message)
+
+    def pq_sign(self, message: bytes) -> str:
+        return keys.pq_sign(self._pq, message)
 
     def derive_secret(self, info: bytes) -> bytes:
         """A 32-byte secret tied to this device key, one per ``info``."""

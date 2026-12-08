@@ -36,18 +36,18 @@ Components are plain JSON objects with a `"type"` field. They nest recursively v
 
 | Type | Description | Key fields |
 |------|-------------|------------|
-| `text` | Paragraph or heading | `content` ⚠️, `variant` (`body`/`heading`/`subheading`/`caption`/`code`) |
+| `text` | Paragraph or heading | `content` ⚠️ (`"text"` accepted as validation alias), `variant` (`body`/`heading`/`subheading`/`caption`/`code`), `markdown` (`bool`, default `false`) |
 | `badge` | Status chip | `label` ⚠️, `color` (`default`/`success`/`warning`/`error`/`info`) |
 | `button` | Clickable action | `label` ⚠️, `action` ⚠️, `variant` (`primary`/`secondary`/`danger`), `context`, `disabled` |
-| `table` | Data grid | `columns` (list of `{key, label}`), `rows` (list of dicts) |
-| `form` | Input form | `action` ⚠️, `submit_label`, `fields` (list of `{name, label, type, required, placeholder, options, default}`) |
+| `table` | Data grid | `columns` (list of `{key, label, width?}`), `rows` (list of dicts) |
+| `form` | Input form | `action` ⚠️, `submit_label`, `paged` (`bool`, default `false`), `fields` (list of `{name, label, type, required, placeholder, options, allow_free_text?, default}`) |
 | `list` | Bullet or numbered list | `items` (list of strings), `ordered` |
 | `progress` | Progress bar | `value` (0–100), `label` |
 | `divider` | Horizontal rule | — |
 | `html` | Free-form HTML in a sandboxed iframe | `html` ⚠️, `height` (optional, px) |
 
-> ⚠️ **Common mistake:** Do not use `"text"` as a field name — it is not valid for any component. Use:
-> - `"content"` for `text` components
+> ⚠️ **Field naming:** Prefer the canonical field names:
+> - `"content"` for `text` components (`A2UIText.content` accepts `"text"` as a compatibility `validation_alias`, though canonical schemas use `"content"`)
 > - `"label"` for `badge` and `button` components
 >
 > Always set `"action"` on buttons and forms so the agent can identify which interaction was triggered.
@@ -81,7 +81,7 @@ render_ui(
     surface_id="results",
     title="Search Results",
     component={...},
-    target="canvas",   # optional, default
+    target="inline",   # optional, default ("canvas" for side panel)
 )
 ```
 

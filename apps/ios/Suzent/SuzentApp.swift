@@ -215,10 +215,24 @@ private struct ChatSidebarRow: View {
     }
 }
 
+private struct TranscriptTaskKey: Equatable {
+    let chatID: String
+    let version: Int
+    let messageCount: Int
+    let offset: Int
+    let liveTools: Set<String>
+}
+
 struct ContentView: View {
     @Bindable var model: MobileModel
     @State private var path: [Route] = []
-    @State private var transcriptCache = ChatPresentationCache()
+    @State private var preparedChatID = ""
+    @State private var preparedOffset = 0
+    @State private var preparedRows: [DisplayMessage] = []
+    @State private var prependedAnchorID: String? = nil
+    @State private var prependedAnchorVersion = 0
+    @State private var positionedOpenedVersion = -1
+    @State private var tailPositionVersion = 0
     @State private var showSettings = false
     @State private var repairScanner = false
     @State private var showConnectionHelp = false
@@ -1072,7 +1086,17 @@ struct ContentView: View {
     }
 
     private func conversation(_ chat: Chat) -> some View {
-        let loadingHistory = model.openingChatID == chat.id && (chat.messages ?? []).isEmpty
+        let liveToolIDs = Set(model.liveParts.filter { $0.type == "tool" }.compactMap(\.toolCallId))
+        let taskKey = TranscriptTaskKey(
+            chatID: chat.id,
+            version: model.transcriptVersion,
+            messageCount: (chat.messages ?? []).count,
+            offset: chat.messageOffset ?? 0,
+            liveTools: liveToolIDs
+        )
+        let savedMessages = preparedChatID == chat.id ? preparedRows : []
+        let preparingHistory = !(chat.messages ?? []).isEmpty && preparedChatID != chat.id
+        let loadingHistory = (model.openingChatID == chat.id && (chat.messages ?? []).isEmpty) || preparingHistory
         return GeometryReader { viewport in
         ZStack(alignment: .bottom) {
         VStack(spacing: 0) {
@@ -1092,13 +1116,35 @@ struct ContentView: View {
                     }.suzentFont(PresentationTokens.typeLabel).padding(.horizontal, 16).padding(.vertical, 8)
                 }
             }
-            FollowingChatScrollView(openedVersion: model.openedVersion, sentVersion: model.sentVersion,
-                                   startsAtBottom: !chat.id.isEmpty, live: model.streaming || !model.liveParts.isEmpty, dismissKeyboard: { composing = false; attachmentsExpanded = false }) {
+            FollowingChatScrollView(openedVersion: tailPositionVersion, sentVersion: model.sentVersion,
+                                   startsAtBottom: !chat.id.isEmpty, live: model.streaming || !model.liveParts.isEmpty,
+                                   prependedVersion: prependedAnchorVersion, prependedAnchorID: prependedAnchorID,
+                                   onReachTop: {
+                                       if chat.hasOlderMessages && !loadingHistory && !model.loadingOlderMessages {
+                                           model.loadOlderMessages()
+                                       }
+                                   },
+                                   dismissKeyboard: { composing = false; attachmentsExpanded = false }) {
                     LazyVStack(alignment: .leading, spacing: PresentationTokens.spaceLarge) {
                         if chat.id.isEmpty { startPage(chat) }
-                        let savedMessages = transcriptCache.content(chat.messages ?? [], liveToolIDs: Set(model.liveParts.filter { $0.type == "tool" }.compactMap(\.toolCallId)))
                         let messages = chat.isRegent ? regentMessages(savedMessages, liveParts: model.liveParts) : savedMessages
                         if loadingHistory { HistoryLoadingIndicator() }
+                        if chat.hasOlderMessages && !loadingHistory {
+                            HStack {
+                                Spacer()
+                                if model.loadingOlderMessages {
+                                    ProgressView().controlSize(.small)
+                                } else {
+                                    Button("Load earlier messages") { model.loadOlderMessages() }
+                                        .buttonStyle(.plain)
+                                        .suzentFont(PresentationTokens.typeLabel, weight: .medium)
+                                        .foregroundStyle(Color.suzentMuted)
+                                        .frame(minHeight: 36)
+                                }
+                                Spacer()
+                            }
+                            .id("older-messages")
+                        }
                         if !loadingHistory && chat.isRegent && messages.isEmpty && !model.streaming { RegentGreeting() }
                         if let source = chat.forkedFromChatId {
                             // Desktop's "Continued from" marker: this conversation was branched from another one.
@@ -1116,15 +1162,17 @@ struct ContentView: View {
                         }
                         let hasLiveMessage = model.streaming || !model.liveParts.isEmpty
                         let idle = !model.busy && !hasLiveMessage && chat.isRunning != true
-                        let lastUser = (chat.messages ?? []).lastIndex { $0.role == "user" }
+                        let lastUserLocal = (chat.messages ?? []).lastIndex { $0.role == "user" }
+                        let lastUser = lastUserLocal.map { (chat.messageOffset ?? 0) + $0 }
                         let canReplay = !chat.isRegent && idle && (chat.model != nil || !(chat.models ?? []).isEmpty) && lastUser != nil && model.device?.permissions.send == true && model.device?.permissions.manageChats == true
-                        ForEach(Array(messages.enumerated()), id: \.offset) { index, message in
+                        ForEach(Array(messages.enumerated()), id: \.element.messageIndex) { index, message in
                             MessageView(message: message, regent: chat.isRegent, isLatest: !hasLiveMessage && index == messages.count - 1, fallbackModel: chat.model,
                                 canRetry: canReplay && (message.messageIndex == lastUser || (index == messages.count - 1 && message.role == "assistant")),
                                 canEdit: canReplay && message.role == "user" && message.messageIndex == lastUser,
                                 canFork: !chat.isRegent && idle && message.role == "assistant" && model.device?.permissions.createChats == true,
                                 onAction: { action, text in Task { await model.messageAction(message, action: action, text: text) } })
                                 .environment(\.railScope, railScope(chatId: chat.id, messageKey: "m\(message.messageIndex)"))
+                                .id("m-\(message.messageIndex)")
                         }
                         if hasLiveMessage {
                             VStack(alignment: .leading, spacing: 10) {
@@ -1177,6 +1225,45 @@ struct ContentView: View {
                 let step = nextStreamGeneration(streamGeneration, wasStreaming: sawStreaming, streaming: streaming)
                 streamGeneration = step.generation
                 sawStreaming = step.streaming
+            }
+            .task(id: taskKey) {
+                let source = chat.messages ?? []
+                let offset = chat.messageOffset ?? 0
+                let id = chat.id
+                let live = liveToolIDs
+                let previousChatID = preparedChatID
+                let previousOffset = preparedOffset
+                let previousFirstID = preparedRows.first.map { "m-\($0.messageIndex)" }
+                if source.isEmpty {
+                    preparedRows = []
+                    preparedChatID = id
+                    preparedOffset = offset
+                    if model.openingChatID != id && positionedOpenedVersion != model.openedVersion {
+                        positionedOpenedVersion = model.openedVersion
+                        tailPositionVersion += 1
+                    }
+                    return
+                }
+                let rows = await Task.detached(priority: .userInitiated) {
+                    presentMessages(source, liveToolIds: live, indexOffset: offset)
+                }.value
+                guard !Task.isCancelled else { return }
+                preparedRows = rows
+                preparedChatID = id
+                preparedOffset = offset
+                if previousChatID == id && offset < previousOffset, let anchor = previousFirstID {
+                    prependedAnchorID = anchor
+                    prependedAnchorVersion += 1
+                } else if previousChatID != id || positionedOpenedVersion != model.openedVersion {
+                    positionedOpenedVersion = model.openedVersion
+                    tailPositionVersion += 1
+                }
+            }
+            .onChange(of: model.openedVersion) { _, opened in
+                if preparedChatID == chat.id && !loadingHistory && positionedOpenedVersion != opened {
+                    positionedOpenedVersion = opened
+                    tailPositionVersion += 1
+                }
             }
             .task(id: "\(chat.id):\(model.openedVersion)") { await model.watchApprovals(chat.id) }
             .onDisappear { model.voice.stop() }

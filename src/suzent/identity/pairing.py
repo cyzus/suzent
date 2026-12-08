@@ -13,7 +13,13 @@ attacker who answers first ends up with a different X25519 secret and so a
 different number.
 
 Every constant, derivation and message shape matches enoxian's
-``src/pairing.rs`` so a Suzent and an enoxian can link each other. The EFF
+``src/pairing.rs`` so a Suzent and an enoxian can link each other.
+
+Suzent adds ML-KEM-768 on top (identity spec §11.8): the joining device puts an
+ML-KEM key in its offer, the existing device prepends a ciphertext to its reply,
+and the reply key mixes both shared secrets, so the roster and its sync key
+stay private against a future quantum computer. enoxian ignores the extra
+offer fields and answers the classical way, which the joining device accepts. The EFF
 short wordlist (CC BY 3.0 US) is vendored byte for byte (sha256
 36ecca49e4fa20ca84b176c32f2e9c82f98f446585190e75f9879a95c08247bf).
 """
@@ -25,13 +31,14 @@ import hmac
 import json
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cache
 from pathlib import Path
 from typing import Any
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric.mlkem import MLKEM768PrivateKey
 from cryptography.hazmat.primitives.asymmetric.x25519 import (
     X25519PrivateKey,
     X25519PublicKey,
@@ -40,6 +47,7 @@ from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from pydantic import BaseModel, ConfigDict, Field
 
+from suzent.identity import hybrid
 from suzent.identity.chain import ChainLink
 
 VERSION = 1
@@ -57,11 +65,20 @@ INFO_TRANSCRIPT = b"enoxian-pair-v1/transcript"
 # Suzent's addition: the offer's device key is otherwise sealed only with the
 # code, so whoever learns the code could swap it without changing the number.
 INFO_DEVICE_PROOF = b"suzent-pair-v1/device-proof"
+# Hybrid pairing. The proof stops someone who knows the code from swapping the
+# ML-KEM key; the reply key and transcript then cover both shared secrets.
+INFO_KEM_PROOF = b"suzent-pair-v2/kem-proof"
+INFO_REPLY_KEY_V2 = b"suzent-pair-v2/reply-key"
+INFO_TRANSCRIPT_V2 = b"suzent-pair-v2/transcript"
 # Nearby pairing announces the code on the network, so the code no longer
 # keeps a man in the middle out. The joining device commits to its X25519 key
 # in the announcement, before it sees the other side's key; without that, an
 # attacker could try keys until both screens showed the same number.
 COMMIT_DOMAIN = b"suzent-nearby-v1/commit"
+# Nearby, the code is public, so someone on the network could strip the ML-KEM
+# key from the offer and reseal it. The announcement therefore also commits to
+# the ML-KEM key, and an adding device that saw it insists on that key.
+KEM_COMMIT_DOMAIN = b"suzent-nearby-v2/kem-commit"
 
 _SEPARATORS = re.compile(r"[\s.,]+")
 
@@ -202,6 +219,22 @@ def commitment(ephemeral_public: bytes) -> str:
     return hashlib.sha256(COMMIT_DOMAIN + ephemeral_public).hexdigest()
 
 
+def kem_commitment(kem_public: bytes) -> str:
+    """What a joining device announces nearby about its ML-KEM key."""
+    return hashlib.sha256(KEM_COMMIT_DOMAIN + kem_public).hexdigest()
+
+
+def check_kem_commitment(offer: Offer, expected: str) -> None:
+    try:
+        public = hybrid.decode(offer.kem, hybrid.KEM_PUBLIC_BYTES)
+    except hybrid.HybridError:
+        public = b""
+    if not public or not hmac.compare_digest(kem_commitment(public), expected):
+        raise PairingError(
+            "Another computer answered instead of the one you picked; start again"
+        )
+
+
 def check_commitment(offer: Offer, expected: str) -> None:
     try:
         public = bytes.fromhex(offer.ephemeral_pubkey)
@@ -224,13 +257,19 @@ class Offer(BaseModel):
     device_pubkey_hex: str
     device_label: str = Field(max_length=100)
     device_proof: str | None = None
+    kem: str | None = None
+    kem_proof: str | None = None
+    # The device's ML-DSA key announcement (``IdentityStore.pq_announcement``).
+    pq: dict[str, str] | None = None
 
 
 class LinkPayload(BaseModel):
     """What the existing device sends back once the user has confirmed.
 
     The first six fields are enoxian's; ``roster`` is Suzent's signed device
-    roster, which enoxian ignores.
+    roster, which enoxian ignores. For a version 2 identity ``roster`` is its
+    version 1 copy, for devices that read only those, and ``roster_v2`` the
+    roster itself.
     """
 
     model_config = ConfigDict(extra="ignore")
@@ -242,15 +281,27 @@ class LinkPayload(BaseModel):
     attestation_chain: list[ChainLink] = Field(default_factory=list)
     invites: list[str] = Field(default_factory=list)
     roster: dict[str, Any] | None = None
+    roster_v2: dict[str, Any] | None = None
 
 
 class Session:
     """One side of the handshake, up to the shared secret."""
 
-    def __init__(self, code: Code, secret: X25519PrivateKey | None = None) -> None:
+    def __init__(
+        self,
+        code: Code,
+        secret: X25519PrivateKey | None = None,
+        kem: MLKEM768PrivateKey | None = None,
+    ) -> None:
+        """``kem`` is the joining device's ML-KEM key, when it offers one."""
         self.code = code
         self._secret = secret or X25519PrivateKey.generate()
         self.public = self._secret.public_key().public_bytes_raw()
+        self._kem = kem
+
+    @property
+    def kem_public(self) -> bytes | None:
+        return self._kem.public_key().public_bytes_raw() if self._kem else None
 
     def agree(self, peer_public: bytes, is_source: bool) -> Agreed:
         if len(peer_public) != 32:
@@ -267,7 +318,7 @@ class Session:
         source, target = (
             (self.public, peer_public) if is_source else (peer_public, self.public)
         )
-        return Agreed(self.code, shared, source, target)
+        return Agreed(self.code, shared, source, target, kem_key=self._kem)
 
 
 @dataclass(frozen=True)
@@ -276,9 +327,24 @@ class Agreed:
     shared: bytes
     source_public: bytes
     target_public: bytes
+    kem_key: MLKEM768PrivateKey | None = None
+    kem_public: bytes = b""
+    kem_ciphertext: bytes = b""
+    kem_shared: bytes = b""
 
     def _derive(self, info: bytes) -> bytes:
         return _hkdf(self.code.bytes, self.shared, info)
+
+    @property
+    def hybrid(self) -> bool:
+        return bool(self.kem_shared)
+
+    @property
+    def _reply_key(self) -> bytes:
+        if not self.hybrid:
+            return self._derive(INFO_REPLY_KEY)
+        ikm = hybrid.combine(self.shared, self.kem_shared)
+        return _hkdf(self.code.bytes, ikm, INFO_REPLY_KEY_V2)
 
     @property
     def confirmation_number(self) -> str:
@@ -289,7 +355,35 @@ class Agreed:
     @property
     def transcript_hash(self) -> str:
         transcript = self.source_public + self.target_public + self._derive(INFO_SAS)
-        return _hkdf(self.code.bytes, transcript, INFO_TRANSCRIPT).hex()
+        if not self.hybrid:
+            return _hkdf(self.code.bytes, transcript, INFO_TRANSCRIPT).hex()
+        transcript += self.kem_public + self.kem_ciphertext + self.kem_shared
+        return _hkdf(self.code.bytes, transcript, INFO_TRANSCRIPT_V2).hex()
+
+    def kem_proof(self, kem: str) -> str:
+        """Binds the joining device's ML-KEM key to this exchange's X25519 secret."""
+        key = self._derive(INFO_KEM_PROOF)
+        return hmac.new(key, kem.encode(), "sha256").hexdigest()
+
+    def accept_kem(self, offer: Offer) -> Agreed:
+        """The existing device's side: encapsulate to the offer's ML-KEM key, if any."""
+        if offer.kem is None:
+            return self
+        if offer.kem_proof is None or not hmac.compare_digest(
+            offer.kem_proof, self.kem_proof(offer.kem)
+        ):
+            raise PairingError(
+                "The joining device's key was not vouched for by this pairing; "
+                "start again"
+            )
+        try:
+            public = hybrid.decode(offer.kem, hybrid.KEM_PUBLIC_BYTES)
+            shared, ciphertext = hybrid.encapsulate(public)
+        except hybrid.HybridError as exc:
+            raise PairingError("The joining device's ML-KEM key is malformed") from exc
+        return replace(
+            self, kem_public=public, kem_ciphertext=ciphertext, kem_shared=shared
+        )
 
     def device_proof(self, device_pubkey_hex: str) -> str:
         """Binds the joining device's key to this exchange's X25519 secret."""
@@ -308,21 +402,44 @@ class Agreed:
 
     def seal_payload(self, payload: LinkPayload) -> bytes:
         body = payload.model_dump(mode="json", exclude_none=True)
-        return _seal(
-            self._derive(INFO_REPLY_KEY),
-            self.code.mailbox_id.encode(),
-            json.dumps(body).encode(),
+        sealed = _seal(
+            self._reply_key, self.code.mailbox_id.encode(), json.dumps(body).encode()
         )
+        return self.kem_ciphertext + sealed
+
+    def _with_ciphertext(self, sealed: bytes) -> tuple[Agreed, bytes] | None:
+        size = hybrid.KEM_CIPHERTEXT_BYTES
+        if self.kem_key is None or len(sealed) < size + 12 + 16:
+            return None
+        ciphertext = sealed[:size]
+        try:
+            shared = hybrid.decapsulate(self.kem_key, ciphertext)
+        except hybrid.HybridError:
+            return None
+        public = self.kem_key.public_key().public_bytes_raw()
+        return replace(
+            self, kem_public=public, kem_ciphertext=ciphertext, kem_shared=shared
+        ), sealed[size:]
 
     def open_payload(self, sealed: bytes) -> LinkPayload:
-        raw = _open(self._derive(INFO_REPLY_KEY), self.code.mailbox_id.encode(), sealed)
+        agreed, raw = self, None
+        if hybrid_reply := self._with_ciphertext(sealed):
+            candidate, rest = hybrid_reply
+            try:
+                raw = _open(candidate._reply_key, self.code.mailbox_id.encode(), rest)
+                agreed = candidate
+            except PairingError:
+                # An enoxian or an older Suzent ignored the ML-KEM key.
+                raw = None
+        if raw is None:
+            raw = _open(self._reply_key, self.code.mailbox_id.encode(), sealed)
         payload = LinkPayload.model_validate_json(raw)
         if payload.version != VERSION:
             raise PairingError(
                 f"The other device speaks pairing version {payload.version}; "
                 "update whichever is older"
             )
-        if not hmac.compare_digest(payload.transcript_hash, self.transcript_hash):
+        if not hmac.compare_digest(payload.transcript_hash, agreed.transcript_hash):
             raise PairingError(
                 "This pairing does not match what the other device confirmed; "
                 "start again"

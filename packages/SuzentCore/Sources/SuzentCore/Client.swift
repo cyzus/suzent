@@ -33,7 +33,11 @@ private final class RedirectBlocker: NSObject, URLSessionTaskDelegate, Sendable 
 
 private actor NavigationCapability {
     var enabled = false
-    func update(_ value: Bool) { enabled = value }
+    var messagePagination = false
+    func update(_ value: Bool, messagePagination: Bool = false) {
+        enabled = value
+        self.messagePagination = messagePagination
+    }
 }
 
 private final class ResourceRouting: @unchecked Sendable {
@@ -202,7 +206,7 @@ public final class SuzentClient: Sendable {
     public func clientSession() async throws -> ClientSession {
         let result = try mobileDecode(ClientSession.self, await data(ResourceRequests.session()))
         try result.validate()
-        await navigationCapability.update(result.chatPagination == 1)
+        await navigationCapability.update(result.chatPagination == 1, messagePagination: result.supportsMessagePagination)
         resourceRouting.update(result.resourceApi == 1)
         return result
     }
@@ -256,6 +260,17 @@ public final class SuzentClient: Sendable {
             "device_key": key.publicHex,
             "key_proof": try key.proof(purpose: "join", subject: deviceID),
         ]))
+    }
+
+    /// Tells this computer the phone's ML-DSA key, so the identity can sign the phone in with both keys.
+    @available(iOS 26, macOS 26, *)
+    public func announcePqKey(key: PhoneKey) async throws {
+        var request = try request("mobile/client/identity/pq-key")
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["pq": try key.pqAnnouncement()])
+        let (_, response) = try await session.data(for: request)
+        try validate(response)
     }
 
     public func confirmPairing() async throws {
@@ -370,7 +385,33 @@ public final class SuzentClient: Sendable {
     }
 
     public func chat(_ id: String, includeModels: Bool) async throws -> Chat {
-        try JSONDecoder().decode(Chat.self, from: await data(ResourceRequests.chat(chatId: id, query: .init(includeModels: includeModels ? nil : false))))
+        switch try await fetchChat(id, includeModels: includeModels, limit: nil, before: nil, ifNoneMatch: nil) {
+        case .updated(let chat, _, _): return chat
+        case .notModified: throw ClientError.invalidResponse
+        }
+    }
+
+    public func fetchChat(_ id: String, includeModels: Bool = true, limit: Int? = nil, before: Int? = nil, ifNoneMatch: String? = nil) async throws -> ChatFetch {
+        let supportsWindow = await navigationCapability.messagePagination
+        let call = try ResourceRequests.chat(
+            chatId: id,
+            query: .init(
+                includeModels: includeModels ? nil : false,
+                limit: supportsWindow ? limit : nil,
+                before: supportsWindow ? before : nil
+            )
+        )
+        var req = try request(call)
+        if let ifNoneMatch { req.setValue(ifNoneMatch, forHTTPHeaderField: "If-None-Match") }
+        let (data, response) = try await session.data(for: req)
+        guard let http = response as? HTTPURLResponse else { throw ClientError.invalidResponse }
+        if ifNoneMatch != nil && http.statusCode == 304 { return .notModified }
+        try validate(response)
+        let etag = http.value(forHTTPHeaderField: "ETag")
+        let chat = try await Task.detached(priority: .userInitiated) {
+            try JSONDecoder().decode(Chat.self, from: data)
+        }.value
+        return .updated(chat, etag: etag, rawData: data)
     }
 
     public func toolDetail(_ chatID: String, toolCallID: String) async throws -> ToolDetail {

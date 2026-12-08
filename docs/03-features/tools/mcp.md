@@ -1,5 +1,5 @@
 ---
-sidebar_position: 11
+sidebar_position: 12
 title: MCP servers
 description: Connect tools from any MCP server, by URL or by the command that starts it, and choose which conversations use them.
 ---
@@ -10,21 +10,28 @@ Suzent can use tools from any [MCP](https://modelcontextprotocol.io/) server,
 such as a database, an issue tracker, or a company API. A server is either a web
 address (URL) or a program on your computer that Suzent starts (stdio).
 
+For built-in hosted services (Google Calendar, GitHub, Notion, Linear,
+Cloudflare, and Stripe), see [Services](./services.md).
+
 ## Adding a server
 
-### From the registry
+### From the MCP Registry
 
-On **Settings → Services**, the **Discover MCP Registry** card searches public
-MCP server listings (the official registry and GitHub). Click **Browse**, search
-for a server such as `postgres`, and pick it. Suzent shows how it will start and
-asks for the values it needs, such as an API key, marked **required**. Click
-**Add MCP Server**; tick **Enable server after adding** to turn it on straight
-away. The **Plugins** page in the left sidebar offers the same search under
-**Browse**.
+You can browse and install servers from the **GitHub** and **Official** MCP
+registries without typing commands or URLs by hand:
 
-### By hand
+- Open the unified **Plugins** page, click **Browse → Connections** to search
+  the registries, and manage installed connections under **Plugins →
+  Connections**.
+- Or open **Settings → Services** and expand **Discover MCP Registry** under
+  **Custom MCP servers**.
 
-1. Open **Settings → Services** and, under **Custom MCP servers**, click **Add** on the **Add new server** card.
+Choose a server, pick its remote or package install option, fill in any
+required variables or headers, and add it.
+
+### Manually (URL or Stdio)
+
+1. Open **Settings → Services** and, under **Custom MCP servers**, click **Add** on the **Add new server** card (or click **Add → Custom connection** on the **Plugins** page).
 2. Choose **URL** or **Stdio** and, if you like, type a **Name (optional)**.
    Without one, Suzent uses the URL's host or the command.
 3. Fill in the details for that kind of server:
@@ -56,10 +63,13 @@ and Suzent tries it again on the next message.
 
 ## Choosing where a server is used
 
-The switch next to each server in **Settings → Services** turns it on or off.
-You can also flip servers from a chat: open the sidebar, choose the **Tools**
-tab, and find them under **Custom MCP**, below the built-in tools. Flipping a
-server there changes the same switch in Settings.
+The switch next to each server in **Settings → Services** (or **Plugins →
+Connections**) turns it on or off. You can also flip integrations from a chat:
+open the sidebar, choose the **Tools** tab, and look below the built-in tools
+— connected built-in services appear under **Services**, and servers you added
+appear under **Custom MCP**. Flipping a server there changes the same switch in
+Settings. Click the expand arrow on any service or server row to inspect its
+available tools.
 
 [Chat apps](../../05-chat-apps/README.md) can use a different set: in
 **Settings → Social Channels**, under **MCP Servers**, pick **Custom** instead of
@@ -68,8 +78,10 @@ server there changes the same switch in Settings.
 ## How the agent uses MCP tools
 
 Every tool from an enabled server is available to the agent, named after the
-server so you can tell where it came from. MCP tools don't appear as separate
-checkboxes in the tool picker.
+server so you can tell where it came from. Individual MCP tools don't have
+separate checkboxes in the tool picker — they follow their server's switch —
+though you can expand a server's row in the **Tools** tab to inspect what it
+offers.
 
 MCP tools go through the same [permission checks](./human-in-the-loop.md) as
 Suzent's own tools. A tool the server marks as read-only runs straight away.
@@ -80,5 +92,10 @@ calls read-only, so only add servers you trust.
 
 ## From the command line
 
-`suzent mcp` lists, adds, tests, enables, disables, and removes servers, using
-the same list as Settings. See [Command line](../../07-reference/cli.md#mcp-servers).
+`suzent mcp` lists, adds, tests, enables, disables, and removes custom servers,
+using the same list as Settings. You can also expose Suzent itself to other AI
+apps (such as Claude Code, Codex, or Cursor) with `suzent mcp serve`, and print
+or install the companion skill with `suzent mcp skill` (use `--dir` to install
+into an agent's skills folder). See
+[Use Suzent from other agents](../other-agents.md) and
+[Command line](../../07-reference/cli.md#mcp-servers).

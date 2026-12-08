@@ -1,5 +1,5 @@
 ---
-sidebar_position: 8
+sidebar_position: 11
 title: Devices & other agents
 description: Use your phone and other computers together, add screens and accessories, delegate to A2A agents, and use Suzent from your editor.
 ---
@@ -47,50 +47,15 @@ access**, with its own permissions for each phone. See
 
 ## Your other computers
 
-### Set up your identity
+To add another computer to your [identity](./identity.md), open **Settings →
+Identity → Join from another device** on the new computer and **Settings →
+Devices → Add device** on a computer already in your identity. On the same
+local network, the new computer appears automatically for nearby pairing; on
+Tailscale or across different networks, type the 4-word pairing code (and your
+[relay](./relay.md) address if needed) and verify the 6-digit confirmation
+number on both screens.
 
-Your computers and phones recognise each other through one identity that belongs
-to you, not to an account on any server. Open **Settings → Identity**, the first
-row of the settings sidebar, type your name and a name for this computer, and
-click **Create my identity**.
-
-Suzent then shows a 24-word recovery phrase. Write it on paper, in order, and
-keep it somewhere safe: it is the only way back if you lose every device, and
-anyone who has it can add devices as you. It is shown only this once and Suzent
-does not keep it; **Copy all words** copies it for a password manager and clears
-the clipboard after 30 seconds. To check your copy, Suzent asks you to type a
-few of the words back.
-
-If you already have a recovery phrase, from another Suzent or from enoxian,
-click **I already have a recovery phrase** instead and type it. A YubiKey can
-also hold your identity; see [Plugins](./plugins.md).
-
-### Add a computer
-
-On the new computer, open **Settings → Identity → Join from another device**.
-Then, on a computer that already has your identity, open **Settings → Devices**
-and click **Add device**:
-
-- **On the same network**, click **Wait for a computer nearby to pick this
-  one** on the new computer. It appears on the other computer under
-  **Computers nearby waiting to join**, with a number. Choose the access it
-  should get, check that both computers show the same number, and pick it.
-  Then click **Agree** on the new computer.
-- **Elsewhere**, the computer you add from shows 4 words. Type them on the new
-  computer as the **Pairing code**, and, when you use a [relay](./relay.md),
-  the relay address it shows. Check that both show the same number, then
-  click **Numbers match, add it**.
-
-Both steps ask for Touch ID or Windows Hello where the computer has it. Phones
-join by scanning a QR code; see [Mobile app](./mobile.md).
-
-To take a computer out, click **Remove** next to it in the list. It loses access
-for good, along with any device it added. On the computer itself, **Leave this
-identity** in **Settings → Identity** takes it out locally.
-
-### What each computer may do
-
-Computers in your identity, listed under **Settings → Devices → Your devices**,
+Computers in your identity under **Settings → Devices → Your devices**
 trust each other from then on. There is nothing else to pair or approve: each
 computer gets access to the others on its own, and what it may do follows the
 level you gave it in that list:
@@ -119,9 +84,8 @@ Sending files works when both computers are on the same network.
 
 ### Switch to another computer
 
-Click your name at the bottom of the sidebar to open the account menu, which
-lists your computers (the gear button beside your name opens **Settings**).
-Pick another computer and the whole app
+Click your name at the bottom of the sidebar to open the account menu. It lists
+your computers, then **Settings**. Pick another computer and the whole app
 switches to it: its projects, chats, memory and settings, as if you were sitting
 at it. The row under your name shows which computer you are using. Pick **This
 computer** to come back.
@@ -166,9 +130,9 @@ A computer's webcam is offered only once the **Camera**
 [A2A](https://a2a-protocol.org/) is an open standard that lets agents built by
 different people delegate work to each other.
 
-- **To delegate to an external agent,** add its address under **Settings →
-  Mesh → Agents in your mesh**. Your agent can then hand it tasks, and you can
-  follow them under **Delegated work**.
+- **To delegate to an external agent,** open **Settings → Mesh → Agents**,
+  expand **Add an external agent**, and add its address. Your agent can then
+  hand it tasks, and you can follow them under **Delegated work**.
 - **To let other agents find this device,** turn on **This device** in
   **Settings → Mesh**. That publishes a card describing your agent. Publishing
   is off by default, and it grants nothing: another agent still needs a grant
@@ -222,7 +186,10 @@ arguments.
 
 It also works the other way around: under **Settings → External Agents**,
 Suzent can use other coding agents, such as Claude Code or Codex, in its chats
-and as helpers.
+and as helpers. On the same **Settings → External Agents** page, you can also
+let Claude Code, Codex, Cursor, and other AI apps read your Suzent memory, past
+chats, and notifications over MCP; see
+[Use Suzent from other agents](./other-agents.md).
 
 The page lists agents under **Installed & Ready**, and more under **Available
 in Agent Registry**; type in the filter box to find one. Click **Enable** to set

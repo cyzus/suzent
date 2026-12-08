@@ -3,7 +3,7 @@ import asyncio
 import pytest
 
 from suzent.identity.link import AddDevice, JoinIdentity, LinkManager
-from suzent.identity.nearby import JoinAnnouncer, Joiner, _joiner
+from suzent.identity.nearby import JoinAnnouncer, Joiner, _joiner, unique
 from suzent.identity.pairing import Code, PairingError, Session, commitment
 from suzent.identity.store import IdentityStore
 
@@ -22,8 +22,12 @@ def boxes(monkeypatch) -> MailboxStore:
 
 
 class _Announcer:
-    def __init__(self, name: str, code: Code, commit: str) -> None:
-        self.joiner = Joiner(name=name, code=code.bytes.hex(), commit=commit)
+    def __init__(
+        self, name: str, code: Code, commit: str, kem_commit: str | None = None
+    ) -> None:
+        self.joiner = Joiner(
+            name=name, code=code.bytes.hex(), commit=commit, kem_commit=kem_commit
+        )
         self.started = self.stopped = False
 
     def start(self) -> None:
@@ -107,6 +111,37 @@ async def test_an_offer_without_the_announced_key_is_refused(tmp_path, boxes) ->
     joining.cancel()
 
 
+async def test_an_offer_stripped_of_its_ml_kem_key_is_refused(
+    tmp_path, boxes, monkeypatch
+) -> None:
+    laptop = _store(tmp_path, "a.json")
+    laptop.create("Suzy")
+    desktop, joining = _waiting(tmp_path)
+    real = await _announced(joining)
+    assert real.kem_commit
+    # Someone on the network knows the public code, so they can reseal the
+    # offer without the ML-KEM key; the announcement still commits to it.
+    seal = Code.seal_offer
+
+    def stripped(code: Code, offer):
+        return seal(code, offer.model_copy(update={"kem": None, "kem_proof": None}))
+
+    monkeypatch.setattr(Code, "seal_offer", stripped)
+    adding = AddDevice(laptop, boxes, nearby=real)
+    await _until(adding, "failed")
+    assert "instead of the one you picked" in adding.error
+    assert len(laptop.roster().body.devices) == 1
+    joining.cancel()
+
+
+def test_a_copy_without_the_ml_kem_commitment_does_not_win() -> None:
+    code = Code.generate().bytes.hex()
+    full = Joiner("Desktop", code, "ab" * 32, "cd" * 32)
+    copy = Joiner("Desktop", code, "ab" * 32)
+    assert unique([full, copy]) == [full]
+    assert unique([copy, full]) == [full]
+
+
 async def test_the_list_shows_the_number_and_picking_approves(
     tmp_path, boxes, monkeypatch
 ) -> None:
@@ -150,6 +185,10 @@ def test_announcements_are_parsed_strictly() -> None:
         b"commit": b"ab" * 32,
     }
     assert _joiner(good) == Joiner("Desktop", code, "ab" * 32)
+    assert _joiner({**good, b"kem": b"CD" * 32}) == Joiner(
+        "Desktop", code, "ab" * 32, "cd" * 32
+    )
+    assert _joiner({**good, b"kem": b"cd"}) is None
     assert _joiner({**good, b"v": b"2"}) is None
     assert _joiner({**good, b"code": b"zz" * 8}) is None
     assert _joiner({**good, b"name": b""}) is None

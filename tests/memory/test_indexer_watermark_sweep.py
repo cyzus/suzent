@@ -107,3 +107,27 @@ async def test_post_watermark_logs_are_untouched(store):
 
     # The log is indexed, not swept: it is still the live copy of that day.
     assert "archive:2026-07-01.md" not in indexer._swept
+
+
+async def test_watcher_reads_metadata_off_loop(
+    store: MarkdownMemoryStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from threading import get_ident
+
+    loop_thread = get_ident()
+    threads: list[int] = []
+
+    def read_tombstones() -> set[str]:
+        threads.append(get_ident())
+        return set()
+
+    def read_watermark() -> None:
+        threads.append(get_ident())
+
+    monkeypatch.setattr(store, "read_tombstones", read_tombstones)
+    monkeypatch.setattr(store, "read_watermark", read_watermark)
+    await CoreMemoryFileIndexer().check_and_update(
+        store, _FakeStore(), _FakeEmbeddings(), "u"
+    )
+    assert len(threads) == 2
+    assert loop_thread not in threads

@@ -1,0 +1,1 @@
+{"products": {"desktop": "patch"}, "summary": "Sub-agent and background-task results no longer stop reaching the agent after a brief database lock; delivery now resumes on its own."}

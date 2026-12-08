@@ -1,12 +1,15 @@
+import json
+
 import httpx
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from starlette.applications import Starlette
+from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from suzent.identity.device import DeviceIdentity
 from suzent.identity.roster import RosterError, SignedRoster
-from suzent.identity.store import IdentityStore
+from suzent.identity.store import IdentityStore, UpgradeBlocked
 from suzent.identity.sync import RosterSync
 from suzent.routes import identity_routes
 
@@ -165,18 +168,31 @@ def test_listeners_hear_about_changes(pair) -> None:
     assert heard == [1]
 
 
-def _serving(store: IdentityStore, monkeypatch) -> httpx.AsyncClient:
+def _serving(store: IdentityStore, monkeypatch, old: bool = False) -> httpx.AsyncClient:
+    """A device serving the swap routes; ``old`` knows only version 1."""
     monkeypatch.setattr(identity_routes, "get_identity_store", lambda: store)
-    app = Starlette(
-        routes=[
-            Route("/identity/device", identity_routes.identity_device),
-            Route(
-                "/identity/roster",
-                identity_routes.identity_roster_swap,
-                methods=["POST"],
-            ),
-        ]
-    )
+
+    async def device(request):
+        response = await identity_routes.identity_device(request)
+        if old and response.status_code == 200:
+            data = json.loads(response.body)
+            data.pop("roster_swap")
+            return JSONResponse(data)
+        return response
+
+    async def swap(request):
+        return await identity_routes.identity_roster_swap(request)
+
+    async def swap_v2(request):
+        return await identity_routes.identity_roster_swap_v2(request)
+
+    routes = [
+        Route("/identity/device", device),
+        Route("/identity/roster", swap, methods=["POST"]),
+    ]
+    if not old:
+        routes.append(Route("/identity/roster/v2", swap_v2, methods=["POST"]))
+    app = Starlette(routes=routes)
     return httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://desktop"
     )
@@ -216,13 +232,13 @@ async def test_sync_sends_nothing_to_a_device_outside_the_roster(
     stranger = _store(tmp_path, "s.json")
     stranger.create("Mallory")
     sent: list[str] = []
-    real = identity_routes.identity_roster_swap
+    real = identity_routes.identity_roster_swap_v2
 
     async def spy(request):
         sent.append("roster")
         return await real(request)
 
-    monkeypatch.setattr(identity_routes, "identity_roster_swap", spy)
+    monkeypatch.setattr(identity_routes, "identity_roster_swap_v2", spy)
     sync = RosterSync(laptop, _desktop, _serving(stranger, monkeypatch))
     assert await sync.sync_once() == 0
     assert sent == []
@@ -296,13 +312,22 @@ async def test_devices_on_different_networks_meet_on_the_relay(pair) -> None:
     client, boxes = _relay_box()
     laptop.link(_key(), "Tablet")
     await _via_relay(laptop, client).sync_once()
-    assert len(boxes) == 1
-    sealed = next(iter(boxes.values()))
-    assert b"Tablet" not in sealed and b"Suzy" not in sealed
+    # One box for every device, one with the envelope newer devices swap.
+    assert len(boxes) == 2
+    sealed = dict(boxes)
+    for box in sealed.values():
+        assert b"Tablet" not in box and b"Suzy" not in box
 
     await _via_relay(desktop, client).sync_once()
     assert "Tablet" in _names(desktop)
-    assert next(iter(boxes.values())) == sealed  # nothing new to write back
+    # The desktop adds only its ML-DSA key, which the laptop then learns.
+    assert sum(boxes[box] != sealed[box] for box in boxes) == 1
+    await _via_relay(laptop, client).sync_once()
+    assert laptop.pq_keys()[desktop.device.public_hex] == desktop.device.pq_public
+    settled = dict(boxes)
+    for store in (desktop, laptop):
+        await _via_relay(store, client).sync_once()
+    assert boxes == settled  # nothing new to write back
 
 
 async def test_changes_on_both_sides_merge_through_the_relay(pair) -> None:
@@ -375,3 +400,101 @@ def test_every_roster_gets_a_sync_key_and_old_ones_still_verify(pair) -> None:
     assert body.sync_key and len(body.sync_key) == 64
     legacy = body.model_copy(update={"sync_key": None})
     assert b"sync_key" not in legacy.signing_message()
+
+
+def _with_phrase(tmp_path) -> tuple[IdentityStore, IdentityStore, str]:
+    """A laptop and a desktop that has never announced its ML-DSA key."""
+    laptop, desktop = _store(tmp_path, "l.json"), _store(tmp_path, "d.json")
+    phrase = laptop.create("Suzy", "Laptop").phrase
+    desktop.accept(laptop.link(desktop.device.public_hex, "Desktop"))
+    return laptop, desktop, phrase
+
+
+async def test_a_swap_carries_ml_dsa_keys_for_the_upgrade(
+    tmp_path, monkeypatch
+) -> None:
+    laptop, desktop, phrase = _with_phrase(tmp_path)
+    with pytest.raises(UpgradeBlocked):
+        laptop.upgrade(phrase)
+    sync = RosterSync(laptop, _desktop, _serving(desktop, monkeypatch))
+    assert await sync.sync_once() == 1
+    assert laptop.pq_keys()[desktop.device.public_hex] == desktop.device.pq_public
+    assert desktop.pq_keys()[laptop.device.public_hex] == laptop.device.pq_public
+    body = laptop.upgrade(phrase).body
+    assert body.device(desktop.device.public_hex).pq_key == desktop.device.pq_public
+
+
+async def test_an_upgraded_roster_reaches_new_and_old_devices(
+    tmp_path, monkeypatch
+) -> None:
+    laptop, desktop, phrase = _with_phrase(tmp_path)
+    old = _store(tmp_path, "o.json")
+    old.accept(laptop.link(old.device.public_hex, "Old PC", can_link=False))
+    desktop.receive(laptop.roster())
+    await RosterSync(laptop, _desktop, _serving(desktop, monkeypatch)).sync_once()
+    upgraded = laptop.upgrade(phrase).body
+
+    await RosterSync(laptop, _desktop, _serving(desktop, monkeypatch)).sync_once()
+    assert desktop.roster().body == upgraded
+    assert desktop.compat_roster().body == upgraded.classical()
+
+    # A device on an older Suzent gets the version 1 copy, and what it sends
+    # back changes nothing here.
+    await RosterSync(laptop, _desktop, _serving(old, monkeypatch, old=True)).sync_once()
+    assert old.roster().body == upgraded.classical()
+    assert laptop.roster().body == upgraded
+
+
+async def test_an_upgraded_roster_crosses_the_relay(tmp_path) -> None:
+    laptop, desktop, phrase = _with_phrase(tmp_path)
+    client, _ = _relay_box()
+    for store in (desktop, laptop):
+        await _via_relay(store, client).sync_once()
+    upgraded = laptop.upgrade(phrase).body
+    await _via_relay(laptop, client).sync_once()
+    await _via_relay(desktop, client).sync_once()
+    assert desktop.roster().body == upgraded
+    assert desktop.compat_roster().body == upgraded.classical()
+
+
+async def test_the_old_swap_route_answers_with_the_copy(tmp_path, monkeypatch) -> None:
+    laptop, desktop, phrase = _with_phrase(tmp_path)
+    await RosterSync(laptop, _desktop, _serving(desktop, monkeypatch)).sync_once()
+    upgraded = laptop.upgrade(phrase).body
+    async with _serving(laptop, monkeypatch) as client:
+        response = await client.post(
+            "/identity/roster",
+            json=desktop.roster().model_dump(mode="json"),
+        )
+    assert response.status_code == 200
+    copy = SignedRoster.model_validate(response.json()["roster"])
+    assert copy.body == upgraded.classical()
+
+
+async def test_a_phone_key_learned_by_sync_signs_the_phone_in(
+    tmp_path, monkeypatch
+) -> None:
+    laptop, desktop = _store(tmp_path, "l.json"), _store(tmp_path, "d.json")
+    laptop.create("Suzy", "Laptop", post_quantum=True)
+    desktop.accept(
+        laptop.link(
+            desktop.device.public_hex,
+            "Desktop",
+            preset="chat",
+            can_link=False,
+            pq_announcement=desktop.pq_announcement(),
+        ),
+        laptop.compat_roster(),
+    )
+    phone = DeviceIdentity(Ed25519PrivateKey.generate())
+    laptop.link(phone.public_hex, "Phone", preset="chat", can_link=False)
+    desktop.receive(laptop.roster(), laptop.compat_roster())
+    phone_store = IdentityStore(phone, tmp_path / "p.json")
+    # The phone told only the desktop, which may not link.
+    desktop.learn_pq_key(phone.public_hex, phone_store.pq_announcement())
+    assert desktop.sign_in_pq_members() == 0
+
+    sync = RosterSync(laptop, _desktop, _serving(desktop, monkeypatch))
+    assert await sync.sync_once() == 1
+    member = laptop.roster().body.device(phone.public_hex)
+    assert member.pq_key == phone.pq_public

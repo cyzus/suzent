@@ -1,5 +1,5 @@
 ---
-sidebar_position: 11
+sidebar_position: 13
 title: Plugins
 ---
 
@@ -106,6 +106,13 @@ keyword spotter that uses it. `register()` serves `GET status` and
 `register_websocket`, so all three go away when the plugin is off. The voice
 settings it reads (`wake_word`, `wake_phrases`, `wake_sensitivity`) stay in
 core. It is the reference for `register_websocket`.
+
+Other built-in plugins follow the same patterns: `plugins/google-calendar`
+(`category: service`, `api_version: 2`) registers a Google Calendar integration;
+`plugins/security-key` (`extras: [security-key]`, alias `yubikey`) installs
+hardware security-key dependencies for identity backup on a YubiKey 5; and
+`plugins/camera` (`extras: [camera]`, alias `webcam`) installs webcam capture
+dependencies for local `camera.snap` node invocations.
 
 ## `PluginContext`
 

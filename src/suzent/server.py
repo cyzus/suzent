@@ -33,6 +33,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route, WebSocketRoute
 
 from suzent.auth_boundary import AuthBoundaryMiddleware
+from suzent.api.compression import SelectiveGZipMiddleware
 from suzent.webui import webui_routes
 from suzent.tools.browser.extension.routes import (
     extension_settings,
@@ -255,6 +256,7 @@ from suzent.routes.identity_routes import (
     identity_rename,
     identity_revoke_device,
     identity_roster_swap,
+    identity_roster_swap_v2,
     identity_peer_access,
     identity_share_keys,
     identity_set_preset,
@@ -263,6 +265,7 @@ from suzent.routes.identity_routes import (
 from suzent.routes.notebook_routes import (
     get_notebook_status,
     get_vault_page,
+    save_vault_page,
     get_vault_page_change,
     get_vault_page_history,
     inspect_notebook_folder,
@@ -1644,6 +1647,7 @@ app = Starlette(
         Route("/pair/{mailbox_id}/{slot}", pair_slot, methods=["GET", "POST"]),
         Route("/identity/device", identity_device, methods=["GET"]),
         Route("/identity/roster", identity_roster_swap, methods=["POST"]),
+        Route("/identity/roster/v2", identity_roster_swap_v2, methods=["POST"]),
         Route("/identity/keys", identity_share_keys, methods=["POST"]),
         Route("/identity/keys/status", identity_keys_status, methods=["GET"]),
         Route("/identity/keys/local", identity_keys_local, methods=["POST"]),
@@ -1690,6 +1694,7 @@ app = Starlette(
         Route("/memory/notebook/inspect", inspect_notebook_folder, methods=["POST"]),
         Route("/memory/notebook/location", set_notebook_location, methods=["POST"]),
         Route("/memory/notebook/open", open_notebook_folder, methods=["POST"]),
+        Route("/memory/notebook/page", save_vault_page, methods=["PUT"]),
         Route("/memory/notebook/files", list_vault_files, methods=["GET"]),
         Route("/memory/notebook/page", get_vault_page, methods=["GET"]),
         Route("/memory/notebook/search", search_vault, methods=["GET"]),
@@ -1954,6 +1959,7 @@ app = Starlette(
         # Loopback is trusted (local app); remote callers need a valid node
         # token. Keeps the API safe when node_lan_bind exposes it on the network.
         Middleware(AuthBoundaryMiddleware),
+        Middleware(SelectiveGZipMiddleware),
     ],
 )
 

@@ -1,5 +1,5 @@
 ---
-sidebar_position: 13
+sidebar_position: 16
 title: Identity
 ---
 
@@ -217,9 +217,30 @@ it.
 4. On the source the user picks the name and preset and confirms with
    `verify_user`. The source signs the key into the roster (`store.link`) and
    puts a sealed `reply` holding the transcript hash, the user key, the chain
-   and the signed roster (`roster`, a field enoxian ignores).
+   and the signed roster (`roster`, a field enoxian ignores). For a version 2
+   identity `roster` is the version 1 copy and `roster_v2` the roster, and
+   the chain is sent without its ML-DSA fields. The offer's `pq` field
+   carries the joining device's ML-DSA key announcement.
 5. The target checks the transcript hash, that the roster's user key matches,
    that it is a member, and its chain, then adopts the roster (`store.accept`).
+
+The roster carries the identity's `sync_key`, so Suzent adds ML-KEM-768 to keep
+a recorded pairing closed to a future quantum computer. The target's offer also
+carries `kem` (base64 ML-KEM-768 encapsulation key) and `kem_proof`, an HMAC of
+`kem` under a key from the X25519 secret (info `suzent-pair-v2/kem-proof`), so
+someone who knows the code cannot swap it. The source encapsulates to it and
+puts the 1088-byte ciphertext in front of the sealed reply. The reply key is
+HKDF over the ML-KEM secret followed by the X25519 secret, salted with the code
+(info `suzent-pair-v2/reply-key`), and the transcript hash adds the ML-KEM key,
+ciphertext and secret (info `suzent-pair-v2/transcript`). The confirmation
+number stays X25519-only, because the target shows it before the reply comes.
+An enoxian or older Suzent source ignores `kem` and replies the classical way,
+which the target still accepts; the payload's `version` stays 1. Nearby, the
+code is announced in the open, so someone on the network could reseal the offer
+without `kem`; the announcement therefore also carries `kem`, a SHA-256
+commitment to the ML-KEM key (domain `suzent-nearby-v2/kem-commit`), and a
+source that saw it refuses an offer whose key does not match. When the same
+commitment is announced twice, the copy with `kem` wins.
 
 Nothing secret is sent: no phrase and no private key. All sealing is
 ChaCha20-Poly1305 with the mailbox id as associated data.
@@ -227,7 +248,7 @@ ChaCha20-Poly1305 with the mailbox id as associated data.
 The mailbox (`suzent.identity.mailbox`) lives in the source's server at
 `/pair/{mailbox_id}/{hello|offer|reply}`. It needs no token, since a new device
 has none; the auth boundary exempts the prefix. Each slot is written once,
-a mailbox lasts 120 seconds, a slot holds at most 64 KiB, the server keeps at
+a mailbox lasts 120 seconds, a slot holds at most 256 KiB, the server keeps at
 most 1024 mailboxes, and a source address (an IPv6 /64) gets 60 requests per
 10 seconds. For another computer to reach it, the source must accept LAN
 connections (Settings → Mesh), or the user must have a relay.
@@ -333,7 +354,45 @@ and join the roster on the way (`suzent.mobile.identity`):
   request expires, and the phone asks again at most once a day.
 - `GET /mobile/client/identity` gives the phone `joined` with its roster and
   chain, `pending`, `declined`, `none`, or `unavailable` (no identity here).
-- `/mobile/capabilities` lists `identity: 1`.
+  The roster is always version 1: the version 1 copy of a version 2 roster.
+- A phone in the roster announces its ML-DSA-65 key once to each computer with
+  `POST /mobile/client/identity/pq-key` (`{"pq": announcement}`, the same
+  announcement computers make; vectors in
+  `packages/mobile-contract/phone-pq-key-vectors.json`). Android does this on
+  every version, iPhones from iOS 26. The computer keeps it and passes it on
+  with the roster; in a version 2 roster a computer that may link signs the
+  phone in again with a hybrid link (`store.sign_in_pq_members`, also run
+  when roster sync brings a new announcement). Linking a device again, as
+  re-pairing does, reuses the key it announced before.
+- `/mobile/capabilities` lists `identity: 1` and `pq_key: 1`.
+
+### Version 2 rosters
+
+Version 2 rosters (spec §11.7 in `suzent/identity`, verified by
+`suzent_identity.verify_any_roster`) add ML-DSA-65 next to every Ed25519
+signature. The body gains `user_pq_key`, each chain link gains
+`subject_pq_key` and `pq_sig`, and the roster carries `pq_sig`; both
+signatures cover `"suzent-roster-v2"` and the canonical body.
+
+- Each device's ML-DSA key comes from its device key seed
+  (`derive_secret("suzent-device-ml-dsa-65-v1")`), and the user's from the
+  phrase seed, so nothing new is stored.
+- A device proves its ML-DSA key with an announcement
+  (`store.pq_announcement`): the key plus Ed25519 and ML-DSA signatures over
+  `"suzent-device-pq-key-v1"`, the device key and the ML-DSA key. Devices keep
+  what they hear in `identity.pq-keys.json`.
+- `store.upgrade(phrase)` relinks every device one hop from the user key,
+  bumps the version and signs with both user keys. A device with no announced
+  ML-DSA key stays as a classical-only member (allowed until 2028, never
+  `can_link`); `UpgradeBlocked` stops the upgrade while a device that links
+  has not announced one.
+- Every version 2 roster is saved with a version 1 copy of the same version
+  (`identity.v1.json`, `store.compat_roster`), signed with Ed25519 only, for
+  devices and phones that read only version 1. Once a device holds version 2
+  it ignores version 1 rosters.
+- In a version 2 roster `link` makes a hybrid link when the new device sent
+  its announcement (the pairing offer's `pq` field), and a classical-only
+  member that may not link otherwise.
 
 ## Keeping the roster in sync
 
@@ -347,8 +406,16 @@ Before sending anything, a device asks the peer to prove who it is:
 over `"suzent-roster-hello-v1"` and the nonce. The roster goes only to devices
 listed in our own roster. `POST /identity/roster` takes a signed roster
 (at most 256 KiB), runs `store.receive` on it, and answers with the server's
-own roster, so one exchange updates both sides. The auth boundary exempts both
-routes, because the roster is signed and the challenge proves membership.
+own roster, so one exchange updates both sides. The auth boundary exempts
+these routes, because the roster is signed and the challenge proves membership.
+
+The hello also returns `roster_swap: 2` from devices that know version 2
+rosters. Those swap an envelope at `POST /identity/roster/v2`:
+`{"roster", "copy", "pq_keys"}`, the roster, its version 1 copy when it is
+version 2, and the announcements of devices whose ML-DSA key the roster does
+not hold yet. The answer is the same envelope plus `status`. A device only
+keeps announcements for devices in its own roster. Older devices still get
+`POST /identity/roster`, which now answers with the version 1 copy.
 
 Devices that never share a network use a box on the user's relay
 (`RelayBox`, suzent-relay 1.5 or later, `GET/PUT /roster/<id>` with the relay
@@ -358,7 +425,9 @@ HKDF-SHA256 of it with info `suzent-roster-box-v1/id`, and the box holds the
 signed roster sealed with ChaCha20-Poly1305 under info
 `suzent-roster-box-v1/seal`, with the id as associated data. On every sync a
 device reads the box, runs `store.receive` on it, and writes its own roster
-back unless the box already says the same. `sync_key` is never shown by
+back unless the box already says the same. A second box, with info
+`suzent-roster-box-v2/…`, holds the version 2 envelope; the first keeps the
+version 1 copy for older devices. `sync_key` is never shown by
 `GET /identity`; it travels only inside rosters, so a removed device still
 knows it and could read the list, but cannot change it. A roster without
 `sync_key` leaves the field out of what it signs, so rosters signed before it
@@ -495,8 +564,9 @@ gets the X25519-only exchange. Every hybrid signature covers `kem_ct`, so a
 hybrid answer cannot be cut down to X25519 alone; an older-style answer only
 comes from an older computer, because its signature binds the asker's fresh
 key. An active attacker on the path could still remove `kem` from a request
-so that a newer computer answers with X25519 alone; this closes once version 2
-rosters record each device's post-quantum key.
+so that a newer computer answers with X25519 alone; version 2 (ML-DSA-65)
+rosters have shipped, and closing this downgrade completely requires pinning
+each device's ML-KEM key in the roster and retiring the v1 X25519-only fallback.
 
 ### Telling the user
 

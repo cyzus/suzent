@@ -1,5 +1,45 @@
 import CryptoKit
 import Foundation
+import zlib
+
+enum RelayGzip {
+    static func decompress(_ data: Data, maxOutputBytes: Int = 64 * 1024 * 1024) throws -> Data {
+        guard !data.isEmpty else { return Data() }
+        var stream = z_stream()
+        let initStatus = inflateInit2_(&stream, MAX_WBITS + 32, ZLIB_VERSION, Int32(MemoryLayout<z_stream>.size))
+        guard initStatus == Z_OK else { throw URLError(.cannotDecodeContentData) }
+        defer { inflateEnd(&stream) }
+
+        var output = Data()
+        let chunkSize = 64 * 1024
+        var buffer = [UInt8](repeating: 0, count: chunkSize)
+
+        let status: Int32 = data.withUnsafeBytes { rawInput in
+            guard let baseAddress = rawInput.bindMemory(to: Bytef.self).baseAddress else { return Z_DATA_ERROR }
+            stream.next_in = UnsafeMutablePointer(mutating: baseAddress)
+            stream.avail_in = uInt(data.count)
+
+            while true {
+                let step: Int32 = buffer.withUnsafeMutableBytes { rawOutput in
+                    guard let outBase = rawOutput.bindMemory(to: Bytef.self).baseAddress else { return Z_BUF_ERROR }
+                    stream.next_out = outBase
+                    stream.avail_out = uInt(chunkSize)
+                    return inflate(&stream, Z_NO_FLUSH)
+                }
+                let produced = chunkSize - Int(stream.avail_out)
+                if produced > 0 {
+                    if output.count + produced > maxOutputBytes { return Z_MEM_ERROR }
+                    output.append(buffer, count: produced)
+                }
+                if step == Z_STREAM_END { return Z_STREAM_END }
+                if step != Z_OK { return step }
+                if stream.avail_in == 0 && produced == 0 { return Z_DATA_ERROR }
+            }
+        }
+        guard status == Z_STREAM_END else { throw URLError(.cannotDecodeContentData) }
+        return output
+    }
+}
 
 /// How to reach a desktop through its owner's relay; carried by the pairing QR code and the session.
 public struct RelayRoute: Codable, Sendable, Equatable {
@@ -7,12 +47,15 @@ public struct RelayRoute: Codable, Sendable, Equatable {
     public let url: String
     public let channel: String
     public let key: String
+    /// The newest `suzent-e2e/N` the desktop speaks; absent before version 2.
+    public var e2e: Int?
 
-    public init(url: String, channel: String, key: String) {
+    public init(url: String, channel: String, key: String, e2e: Int? = nil) {
         version = 1
         self.url = url
         self.channel = channel
         self.key = key
+        self.e2e = e2e
     }
 
     public var staticKey: Data? { Data(base64URL: key) }
@@ -34,7 +77,7 @@ public struct RelayRoute: Codable, Sendable, Equatable {
               parts.user == nil, parts.password == nil, parts.query == nil, parts.fragment == nil,
               channel.range(of: "^[A-Za-z0-9_-]{16,128}$", options: .regularExpression) != nil,
               let staticKey, (try? RelayCrypto.publicKey(staticKey)) != nil else { return nil }
-        return RelayRoute(url: url.hasSuffix("/") ? String(url.dropLast()) : url, channel: channel, key: key)
+        return RelayRoute(url: url.hasSuffix("/") ? String(url.dropLast()) : url, channel: channel, key: key, e2e: e2e)
     }
 }
 
@@ -192,6 +235,9 @@ public final class RelayTunnel: @unchecked Sendable {
         let id = nextID("h")
         let body = body.map { Data($0) }
         var headers = RelayFrame.headers(request)
+        if headers["accept-encoding"] == nil && headers["range"] == nil {
+            headers["accept-encoding"] = "gzip"
+        }
         if let body { headers["content-length"] = String(body.count) }
         var frame: [String: Any] = ["t": "hreq", "id": id, "method": request.httpMethod ?? "GET",
                                     "path": RelayFrame.target(request.url), "headers": headers]
@@ -239,7 +285,7 @@ private final class RelayRegistry: @unchecked Sendable {
 final class RelayLink: @unchecked Sendable {
     private let route: RelayRoute
     private let transport: RelayTransport
-    private let ephemeral = P256.KeyAgreement.PrivateKey()
+    private let handshake: RelayHandshake
     private let lock = NSLock()
     private var started = false
     private var session: RelaySession?
@@ -252,6 +298,7 @@ final class RelayLink: @unchecked Sendable {
     init(route: RelayRoute, transport: RelayTransport) {
         self.route = route
         self.transport = transport
+        handshake = .start(hybrid: (route.e2e ?? 1) >= 2)
     }
 
     var failed: Bool { lock.withLock { failure != nil } }
@@ -261,7 +308,7 @@ final class RelayLink: @unchecked Sendable {
             defer { started = true }
             return !started
         }) else { return }
-        transport.send(ephemeral.publicKey.x963Representation) { [weak self] error in
+        transport.send(handshake.firstMessage) { [weak self] error in
             if let error { self?.shutdown(error) }
         }
         Task { await self.receiveLoop() }
@@ -293,7 +340,7 @@ final class RelayLink: @unchecked Sendable {
     private func handle(_ data: Data) throws {
         guard let current = lock.withLock({ session }) else {
             guard let key = route.staticKey else { throw RelayCryptoError.invalidKey }
-            let opened = try RelayCrypto.finish(ephemeral: ephemeral, staticKey: key, channel: route.channel, reply: data)
+            let opened = try RelayCrypto.finish(handshake: handshake, staticKey: key, channel: route.channel, reply: data)
             let waiting: [CheckedContinuation<Void, Error>] = lock.withLock {
                 session = opened
                 defer { waiters = [] }
@@ -472,6 +519,8 @@ final class RelayURLProtocol: URLProtocol, RelayHTTPSink, @unchecked Sendable {
     private var exchange: (RelayLink, String)?
     private var responded = false
     private var finished = false
+    private var gzipped = false
+    private var compressedBody = Data()
 
     override class func canInit(with request: URLRequest) -> Bool {
         RelayTunnel.tunnel(for: request.url?.host) != nil
@@ -527,10 +576,15 @@ final class RelayURLProtocol: URLProtocol, RelayHTTPSink, @unchecked Sendable {
 
     func head(status: Int, headers: [String: String]) {
         touch()
+        let isGzipped = headers.first { $0.key.lowercased() == "content-encoding" }?.value.lowercased() == "gzip"
+        let cleanHeaders = isGzipped
+            ? headers.filter { let k = $0.key.lowercased(); return k != "content-encoding" && k != "content-length" }
+            : headers
         guard let url = request.url,
-              let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers),
+              let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: cleanHeaders),
               lock.withLock({ () -> Bool in
                   defer { responded = true }
+                  gzipped = isGzipped
                   return !finished && !responded
               }) else { return }
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
@@ -538,18 +592,34 @@ final class RelayURLProtocol: URLProtocol, RelayHTTPSink, @unchecked Sendable {
 
     func chunk(_ data: Data) {
         touch()
-        guard lock.withLock({ responded && !finished }) else { return }
-        client?.urlProtocol(self, didLoad: data)
+        let buffered: Bool? = lock.withLock {
+            guard responded && !finished else { return nil }
+            if gzipped {
+                compressedBody.append(data)
+                return true
+            }
+            return false
+        }
+        if buffered == false { client?.urlProtocol(self, didLoad: data) }
     }
 
     func end() {
-        let state: (Bool, Bool) = lock.withLock {
-            defer { finished = true }
-            return (finished, responded)
+        let state: (Bool, Bool, Bool, Data) = lock.withLock {
+            defer { finished = true; compressedBody = Data() }
+            return (finished, responded, gzipped, compressedBody)
         }
         guard !state.0 else { return }
-        if state.1 { client?.urlProtocolDidFinishLoading(self) }
-        else { client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse)) }
+        guard state.1 else { client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse)); return }
+        if state.2 && !state.3.isEmpty {
+            do {
+                let plain = try RelayGzip.decompress(state.3)
+                if !plain.isEmpty { client?.urlProtocol(self, didLoad: plain) }
+            } catch {
+                client?.urlProtocol(self, didFailWithError: error)
+                return
+            }
+        }
+        client?.urlProtocolDidFinishLoading(self)
     }
 
     func fail(_ error: Error) {

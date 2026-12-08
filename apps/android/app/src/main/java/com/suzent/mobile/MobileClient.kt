@@ -36,6 +36,14 @@ interface MobileClient {
     suspend fun create(title: String, projectId: String? = null): Chat
     suspend fun chat(id: String): Chat
     suspend fun chat(id: String, includeModels: Boolean): Chat = chat(id)
+    val supportsMessagePagination: Boolean get() = false
+    suspend fun fetchChat(
+        id: String,
+        includeModels: Boolean = true,
+        limit: Int? = null,
+        before: Int? = null,
+        ifNoneMatch: String? = null,
+    ): ChatFetch = ChatFetch.Updated(chat(id, includeModels), null)
     suspend fun markRead(id: String)
     suspend fun overview(id: String): ChatOverview
     suspend fun manageChat(id: String, action: String, value: String? = null)
@@ -58,3 +66,9 @@ interface MobileClient {
 
 /** A tool call's whole input and output, for one the history shortened. */
 data class ToolDetail(val args: String, val output: String, val truncated: Boolean = false)
+
+/** Result of a conditional or paginated chat fetch. */
+sealed interface ChatFetch {
+    data class Updated(val chat: Chat, val etag: String?, val rawJson: String? = null) : ChatFetch
+    data object NotModified : ChatFetch
+}

@@ -1,5 +1,5 @@
 ---
-sidebar_position: 10
+sidebar_position: 5
 title: Plugins
 description: Add chat apps, tools, slash commands and skills with plugins, and keep them across upgrades.
 ---
@@ -19,17 +19,25 @@ unless you turn it on.
 
 ## Install or remove a plugin
 
-Open **Settings → Plugins** and choose **Install** or **Remove**.
+Open **Plugins** in the main sidebar for the unified view of everything
+extending your agent: filter by **Skills**, **Connections** (MCP servers), and
+**Plugins**, click **Browse** to discover and install built-in or community
+items, or click **Add** to add a custom connection or reload a local skill.
+
+You can also manage plugins in **Settings → Plugins** (and install or configure
+connected services under **Settings → Services** and chat apps under **Settings
+→ Social Channels**).
 
 From a terminal, you can use a plugin's name or any of its other names. For
 example, `lark` means the Feishu / Lark plugin:
 
 ```bash
-suzent plugin list               # what's available, and what's on
-suzent plugin install telegram   # turn a plugin on and download what it needs
-suzent plugin remove slack       # turn it off
-suzent plugin status             # anything missing?
-suzent plugin sync               # download whatever enabled plugins are missing
+suzent plugin list                     # what's available, and what's on
+suzent plugin install telegram         # turn a plugin on and download what it needs
+suzent plugin install <name> --yes     # install without interactive confirmation prompts
+suzent plugin remove slack             # turn it off
+suzent plugin status                   # anything missing?
+suzent plugin sync                     # download whatever enabled plugins are missing
 ```
 
 Changes take effect straight away, with no restart, whether you use Settings
@@ -49,11 +57,12 @@ working.
 Removing a chat-app plugin also switches that app off under Social Channels.
 WeChat needs no extra packages, so it has no plugin and always works.
 
-## Notion, Linear, GitHub, Cloudflare and Stripe
+## Notion, Linear, GitHub, Cloudflare, Stripe, and Google Calendar
 
 These built-in plugins connect the agent to your account on each service.
-They are listed under **Settings → Services**, not on the Plugins page, and
-each one is off until you add it and connect your account.
+They are managed under **Settings → Services** (see
+[Services](./tools/services.md) for full setup and usage details), and each one
+is off until you add it and connect your account.
 
 | Plugin | What the agent can do |
 |---|---|
@@ -62,6 +71,7 @@ each one is off until you add it and connect your account.
 | GitHub | Work with repositories, issues and pull requests. |
 | Cloudflare | Look up and change anything in the Cloudflare API, such as DNS records, Workers, R2 buckets and analytics, plus search Cloudflare's docs. |
 | Stripe | Look up customers, payments, invoices and subscriptions, search Stripe's docs, and make changes such as creating a refund or a payment link. |
+| Google Calendar | Check your schedule, find free time, and create or update calendar events. |
 
 1. Open **Settings → Services** and choose **Add** on the service.
 2. Connect your account:
@@ -70,6 +80,7 @@ each one is off until you add it and connect your account.
    - **GitHub:** create a fine-grained personal access token (the **Create a
      token** link opens GitHub's page), paste it and choose **Save**. Give the
      token only the repositories and permissions you want the agent to have.
+   - **Google Calendar:** see [Google Calendar](#google-calendar) below.
 
 When you sign in to Cloudflare or Stripe, their own page asks which account
 and which permissions to give. With Stripe you can connect a sandbox instead
@@ -93,6 +104,18 @@ service marks as read-only run without asking. Your permission mode and
 If a sign-in expires or the service can't be reached, chats keep working
 without that service's tools, and the Services page shows **Sign in again**.
 Choose **Disconnect** to sign out and forget the token.
+
+### Google Calendar
+
+Google Calendar requires your own Google Cloud OAuth Desktop client (no app verification or consent-screen setup needed for personal use):
+
+1. Open Google's [personal-mode Desktop AI Agent quick setup wizard](https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=desktop&isAgent=true) (pre-selects **Desktop app**, **AI-powered agent**, and the Workspace MCP APIs) and select or create a project.
+2. Enter a name for the client, accept the policy, and click **Continue**.
+3. Copy the generated **Client ID** and **Client Secret**, open **Settings → Services → Google Calendar**, paste them in (or choose **Import JSON** if you downloaded the file), and click **Sign in**.
+
+Suzent keeps your OAuth client credentials and tokens in your system keychain, so you don't need to keep a JSON file or restart Suzent. (Power users can still point `SUZENT_GOOGLE_CALENDAR_CLIENT_FILE` at a Desktop OAuth JSON file as an optional fallback.)
+
+Enable the service for your chat. Try “Find a free half hour tomorrow afternoon” or “Add a personal event called Reading tomorrow from 3 to 3:30 pm.” This connection uses Google's personal-calendar toolset. Your organization's policies can limit available operations.
 ## Desktop apps
 
 The Desktop plugin lets the agent read and operate native apps on this
@@ -137,13 +160,19 @@ Windows and macOS; Linux is not supported yet.
 ## Plugins from other people
 
 Put the plugin's folder (the one holding `plugin.yaml`) in the `plugins` folder
-inside Suzent's data folder, then install it as above:
+inside Suzent's data folder (`~/.suzent/plugins` by default on macOS, Windows,
+and Linux), then install it as above:
 
-| System | Plugins folder |
+| System | Default plugins folder |
 |---|---|
-| macOS | `~/Library/Application Support/com.suzent.app/plugins` |
-| Windows | `%LOCALAPPDATA%\com.suzent.app\plugins` |
-| Linux | `~/.local/share/com.suzent.app/plugins` |
+| macOS | `~/.suzent/plugins` |
+| Windows | `%USERPROFILE%\.suzent\plugins` (`~/.suzent/plugins`) |
+| Linux | `~/.suzent/plugins` |
+
+If you set `SUZENT_DATA_DIR`, Suzent looks in `$SUZENT_DATA_DIR/plugins`
+instead. You can also point `SUZENT_PLUGINS_DIR` at one or more extra plugin
+folders (separated by your system's path separator) to load plugins in place
+during development.
 
 Plugins published as Python packages work too: install the package into the
 same environment as Suzent and it shows up in the list.
@@ -159,15 +188,3 @@ page and `suzent plugin list` show the error.
 
 See [Plugins](../08-developing/architecture/plugins.md) in the developer docs,
 and the example plugin in `examples/plugins/dice` in the repository.
-
-## Google Calendar
-
-Google Calendar requires your own Google Cloud OAuth Desktop client (no app verification or consent-screen setup needed for personal use):
-
-1. Open Google's [personal-mode Desktop AI Agent quick setup wizard](https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=desktop&isAgent=true) (pre-selects **Desktop app**, **AI-powered agent**, and the Workspace MCP APIs) and select or create a project.
-2. Enter a name for the client, accept the policy, and click **Continue**.
-3. Copy the generated **Client ID** and **Client Secret**, open **Settings → Services → Google Calendar**, paste them in (or choose **Import JSON** if you downloaded the file), and click **Sign in**.
-
-Suzent keeps your OAuth client credentials and tokens in your system keychain, so you don't need to keep a JSON file or restart Suzent. (Power users can still point `SUZENT_GOOGLE_CALENDAR_CLIENT_FILE` at a Desktop OAuth JSON file as an optional fallback.)
-
-Enable the service for your chat. Try “Find a free half hour tomorrow afternoon” or “Add a personal event called Reading tomorrow from 3 to 3:30 pm.” This connection uses Google's personal-calendar toolset. Your organization's policies can limit available operations.

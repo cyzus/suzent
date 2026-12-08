@@ -19,6 +19,7 @@ import SuzentCore
     let phoneKey = (try? PhoneIdentityStore.key())?.publicHex
     private var identityRevision = 0
     private var identitySupported = false
+    private var pqKeySupported = false
     private var identitySyncedAt = Date.distantPast
     var canReconnect = false
     var reconnecting = false
@@ -132,7 +133,9 @@ import SuzentCore
     var selectedModel: String?
     var sentVersion = 0
     var openedVersion = 0
+    private(set) var transcriptVersion = 0
     private(set) var openingChatID: String?
+    private(set) var loadingOlderMessages = false
     var pinnedVersion = 0
     var pairingVersion = 0
     @ObservationIgnored private var drafts: [String: String] = [:]
@@ -318,13 +321,123 @@ import SuzentCore
     // Previously captured clients may still serve polling requests or the device socket.
     private var retiredClients: [SuzentClient] = []
     private var streamTask: Task<Void, Never>?
-    private var openingRequest: Task<Chat, Error>?
+    private var openingRequest: Task<ChatFetch, Error>?
+    @ObservationIgnored private var olderMessagesTask: Task<Void, Never>?
     private var nodeTask: Task<Void, Never>?
     private var socket: (any MobileSocket)?
     /// None of the invitation's origins answered, so pairing goes through the desktop's relay.
     private var pairingViaRelay = false
     private var generation = UUID()
     private var foreground = true
+    @ObservationIgnored private let chatCache = ChatCache.default
+    @ObservationIgnored private var detailFetch: (id: String, includeModels: Bool, task: Task<ChatFetch, Error>)?
+    @ObservationIgnored private var detailFetchedAt: [String: Date] = [:]
+    @ObservationIgnored private var prefetchTask: Task<Void, Never>?
+    private var cacheDesktopID: String? { isDemo ? nil : store.activeId }
+    private static let initialMessageLimit = 40
+    private static let olderMessageLimit = 40
+    private static let prefetchChatCount = 6
+
+    private func prefetchRecentChats(_ client: any MobileClient, desktopID: String) {
+        prefetchTask?.cancel()
+        var ordered: [String] = []
+        if let regentID = chats.first(where: { $0.isRegent && !$0.id.isEmpty })?.id { ordered.append(regentID) }
+        for chat in chats where !chat.id.isEmpty && !chat.isRegent {
+            if !ordered.contains(chat.id) { ordered.append(chat.id) }
+            if ordered.count >= Self.prefetchChatCount + 1 { break }
+        }
+        let currentID = selected?.id
+        let ids = Array(ordered.filter { $0 != currentID }.prefix(Self.prefetchChatCount))
+        guard !ids.isEmpty else { return }
+        let cache = chatCache
+        let limit = Self.initialMessageLimit
+        prefetchTask = Task.detached(priority: .utility) {
+            for batchStart in stride(from: 0, to: ids.count, by: 2) {
+                if Task.isCancelled { break }
+                let batch = Array(ids[batchStart..<min(batchStart + 2, ids.count)])
+                await withTaskGroup(of: Void.self) { group in
+                    for id in batch {
+                        group.addTask {
+                            guard !Task.isCancelled else { return }
+                            if cache.getMemory(desktopID: desktopID, chatID: id) != nil { return }
+                            let disk = cache.getDisk(desktopID: desktopID, chatID: id)
+                            if let disk {
+                                cache.putMemory(desktopID: desktopID, chatID: id, chat: disk.chat, etag: disk.etag)
+                            }
+                            do {
+                                let result = try await client.fetchChat(
+                                    id,
+                                    includeModels: false,
+                                    limit: limit,
+                                    before: nil,
+                                    ifNoneMatch: disk?.etag
+                                )
+                                if case .updated(let chat, let etag, let rawData) = result {
+                                    cache.putMemory(desktopID: desktopID, chatID: id, chat: chat, etag: etag)
+                                    if let rawData {
+                                        cache.putDisk(desktopID: desktopID, chatID: id, etag: etag, rawData: rawData)
+                                    }
+                                }
+                            } catch {
+                                // Best-effort background warmup; never disturb the active screen.
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func fetchChat(
+        _ client: any MobileClient,
+        id: String,
+        includeModels: Bool = false,
+        ifNoneMatch: String? = nil
+    ) async throws -> ChatFetch {
+        if let pending = detailFetch,
+           pending.id == id,
+           pending.includeModels || !includeModels,
+           !pending.task.isCancelled {
+            return try await pending.task.value
+        }
+        let desktopID = cacheDesktopID
+        let cache = chatCache
+        let etag = ifNoneMatch ?? desktopID.flatMap { cache.getMemory(desktopID: $0, chatID: id)?.etag }
+        let limit = Self.initialMessageLimit
+        let task = Task<ChatFetch, Error> {
+            let result = try await client.fetchChat(
+                id,
+                includeModels: includeModels,
+                limit: limit,
+                before: nil,
+                ifNoneMatch: includeModels ? nil : etag
+            )
+            if case .updated(_, let newEtag, let rawData) = result, let desktopID, let rawData {
+                Task.detached(priority: .utility) {
+                    cache.putDisk(desktopID: desktopID, chatID: id, etag: newEtag, rawData: rawData)
+                }
+            }
+            return result
+        }
+        detailFetch = (id, includeModels, task)
+        defer { if detailFetch?.id == id && detailFetch?.includeModels == includeModels { detailFetch = nil } }
+        let result = try await task.value
+        detailFetchedAt[id] = Date()
+        return result
+    }
+
+    private func applyFetchedChat(existing: Chat?, chat: Chat, etag: String?) -> Chat {
+        let merged = mergeChatWindow(existing: existing, incoming: chat)
+        if let desktopID = cacheDesktopID {
+            chatCache.putMemory(desktopID: desktopID, chatID: merged.id, chat: merged, etag: etag)
+        }
+        return merged
+    }
+
+    private func fetchedWithin(_ id: String, seconds: TimeInterval) -> Bool {
+        guard let at = detailFetchedAt[id] else { return false }
+        return Date().timeIntervalSince(at) < seconds
+    }
 
     init() {
         AttachmentStaging.clear()
@@ -614,13 +727,16 @@ import SuzentCore
                 // must not succeed without it. Confirming a finalized grant is a no-op.
                 try await candidate.confirmPairing()
             }
-            let identitySupported = try await candidate.capabilities().identity == 1
+            let capabilities = try await candidate.capabilities()
+            let identitySupported = capabilities.identity == 1
+            let pqKeySupported = capabilities.pqKey == 1
             let session = try await candidate.clientSession()
             reconnectStage = 3
             reconnectStatus = String(localized: "Syncing desktop")
-            let navigation = try await candidate.initialNavigation()
-            let taskList = session.supportsScheduledTasks ? try await candidate.scheduledTasks() : []
-            let initialChat = try await candidate.composer()
+            async let navigationTask = candidate.initialNavigation()
+            async let taskListTask: [ScheduledTask] = session.supportsScheduledTasks ? candidate.scheduledTasks() : []
+            async let initialChatTask = candidate.composer()
+            let (navigation, taskList, initialChat) = try await (navigationTask, taskListTask, initialChatTask)
             try Task.checkCancellation()
             guard store.desktop(id) != nil else { throw CancellationError() }
             saved.relay = session.relay?.validated(allowHTTP: allowsHTTP)
@@ -655,7 +771,9 @@ import SuzentCore
             restoreModel(initialChat)
             connected = true
             self.identitySupported = identitySupported
+            self.pqKeySupported = pqKeySupported
             syncIdentity(candidate, desktopID: id, deviceID: session.device.deviceId)
+            prefetchRecentChats(candidate, desktopID: id)
             if throughRelay != nil { startDirectUpgrade(id, saved, candidate) }
         } catch { candidate.close(); throw error }
     }
@@ -673,6 +791,10 @@ import SuzentCore
             case "joined":
                 if let roster = status.roster { try? PhoneIdentityStore.saveRoster(roster) }
                 identity = PhoneIdentityStore.roster().flatMap(IdentityRoster.init(json:))
+                if #available(iOS 26, *), pqKeySupported, !PhoneIdentityStore.pqKeyAnnounced(desktopID),
+                   let key = try? PhoneIdentityStore.key(), (try? await client.announcePqKey(key: key)) != nil {
+                    PhoneIdentityStore.markPqKeyAnnounced(desktopID)
+                }
             case "none" where PhoneIdentityStore.shouldAskToJoin(desktopID):
                 guard let key = try? PhoneIdentityStore.key(),
                       let asked = try? await client.joinIdentity(key: key, deviceID: deviceID) else { break }
@@ -876,10 +998,12 @@ import SuzentCore
             if scopeChanged { mailbox = .empty; mailboxLoading = false; mailboxOffset = 0; mailboxRevision = UUID() }
             mailboxSupported = session.mailbox == 1
             if !mailboxSupported { mailbox = .empty }
-            await refreshMailbox()
-            guard current == generation else { return }
-            try await refreshNavigation(client, poll: poll && !scopeChanged)
-            let taskList = session.supportsScheduledTasks ? try await client.scheduledTasks() : []
+            async let mailboxSync: Void = refreshMailbox()
+            async let navSync: Void = refreshNavigation(client, poll: poll && !scopeChanged)
+            async let taskListSync: [ScheduledTask] = session.supportsScheduledTasks ? client.scheduledTasks() : []
+            _ = await mailboxSync
+            try await navSync
+            let taskList = try await taskListSync
             guard generation == current else { return }
             device = session.device
             attachmentsSupported = session.supportsAttachments
@@ -904,13 +1028,34 @@ import SuzentCore
                 if (try? CredentialStore.save(next)) != nil { store = next }
             }
             if let id = selected?.id, !id.isEmpty, !streaming {
-                var chat = try await client.chat(id, includeModels: !poll)
+                let shown = selected
+                let unseen = chats.contains { $0.id == id && ($0.unreadCount ?? 0) > 0 }
+                if poll, let shown, !shown.isRegent, !unseen, fetchedWithin(id, seconds: 60) {
+                    if let status = try await client.chatStatuses([id]).first, status.isRunning == shown.isRunning {
+                        guard generation == current, selected?.id == id, !streaming else { return }
+                        var updated = shown
+                        if !status.title.isEmpty { updated.title = status.title }
+                        updated.pinned = status.pinned
+                        selected = updated
+                        if chatVisible, foreground { await clearUnread(id, client: client) }
+                        if status.isRunning == true { observe(id, client: client) }
+                        return
+                    }
+                }
+                let fetched = try await fetchChat(client, id: id, includeModels: !poll && (shown?.models ?? []).isEmpty)
                 guard generation == current, selected?.id == id, !streaming else { return }
-                if chat.models == nil { chat.models = selected?.models }
-                selected = chat
-                if chatVisible, foreground { await clearUnread(id, client: client) }
-                if chat.isRegent && regentVisible && (chat.regent?.unread ?? 0) > 0 { try await client.markRead(id) }
-                if current == generation && selected?.id == id && chat.isRunning == true { observe(id, client: client) }
+                switch fetched {
+                case .notModified:
+                    if chatVisible, foreground { await clearUnread(id, client: client) }
+                    if shown?.isRunning == true { observe(id, client: client) }
+                case .updated(let rawChat, let etag, _):
+                    let chat = applyFetchedChat(existing: shown, chat: rawChat, etag: etag)
+                    selected = chat
+                    transcriptVersion += 1
+                    if chatVisible, foreground { await clearUnread(id, client: client) }
+                    if chat.isRegent && regentVisible && (chat.regent?.unread ?? 0) > 0 { try await client.markRead(id) }
+                    if current == generation && selected?.id == id && chat.isRunning == true { observe(id, client: client) }
+                }
             }
         } catch { if generation == current { handle(error) } }
     }
@@ -986,6 +1131,7 @@ import SuzentCore
             guard generation == current else { return }
             if action == "delete" {
                 drafts.removeValue(forKey: chat.id)
+                if let desktopID = cacheDesktopID { chatCache.remove(desktopID: desktopID, chatID: chat.id) }
                 queues.of(chat.id).flatMap(\.attachments).forEach { try? FileManager.default.removeItem(at: $0.url) }
                 queues.clear(chat.id)
                 chats.removeAll { $0.id == chat.id }
@@ -1012,6 +1158,8 @@ import SuzentCore
     func open(_ chat: Chat) async {
         guard let client, !busy else { return }
         openingRequest?.cancel()
+        olderMessagesTask?.cancel()
+        loadingOlderMessages = false
         voice.stop()
         if let id = selected?.id { drafts[id] = draft }
         generation = UUID()
@@ -1019,31 +1167,124 @@ import SuzentCore
         streaming = false
         pendingApprovals = []
         if chat.id != selected?.id { discardAttachments() }
-        if selected?.id != chat.id { selected = chat }
-        openingChatID = chat.id
+        let desktopID = cacheDesktopID
+        let memCached = desktopID.flatMap { chatCache.getMemory(desktopID: $0, chatID: chat.id) }
+        var instant: Chat?
+        var cachedEtag: String?
+        if var cached = memCached?.chat {
+            if !chat.title.isEmpty { cached.title = chat.title }
+            if let pinned = chat.pinned { cached.pinned = pinned }
+            if chat.isRunning == true { cached.isRunning = true }
+            instant = cached
+            cachedEtag = memCached?.etag
+        } else if selected?.id == chat.id, !(selected?.messages ?? []).isEmpty {
+            instant = selected
+        }
+        selected = instant ?? chat
+        var hadCachedContent = instant != nil
+        openingChatID = hadCachedContent ? nil : chat.id
+        if hadCachedContent {
+            transcriptVersion += 1
+            openedVersion += 1
+        }
         selectedModel = UserDefaults.standard.string(forKey: "suzent.chatModel.\(origin).\(chat.id)")
         draft = drafts[chat.id] ?? ""
         liveParts = []
         let current = generation
         let needsModelOptions = selectedModel != nil
-        let request = Task { try await client.chat(chat.id, includeModels: needsModelOptions) }
-        openingRequest = request
         defer { if current == generation { openingChatID = nil; openingRequest = nil } }
         do {
-            let saved = try await withTaskCancellationHandler {
+            if !hadCachedContent, let desktopID {
+                let cache = chatCache
+                let chatID = chat.id
+                let diskCached = await Task.detached(priority: .userInitiated) {
+                    cache.getDisk(desktopID: desktopID, chatID: chatID)
+                }.value
+                guard current == generation, selected?.id == chat.id, !Task.isCancelled else { return }
+                if let diskCached {
+                    var hydrated = diskCached.chat
+                    if !chat.title.isEmpty { hydrated.title = chat.title }
+                    if let pinned = chat.pinned { hydrated.pinned = pinned }
+                    if chat.isRunning == true { hydrated.isRunning = true }
+                    cachedEtag = diskCached.etag
+                    selected = hydrated
+                    hadCachedContent = true
+                    openingChatID = nil
+                    transcriptVersion += 1
+                    openedVersion += 1
+                }
+            }
+            let etagForRequest = cachedEtag
+            let request = Task<ChatFetch, Error> {
+                try await self.fetchChat(client, id: chat.id, includeModels: needsModelOptions, ifNoneMatch: etagForRequest)
+            }
+            openingRequest = request
+            let fetched = try await withTaskCancellationHandler {
                 try await request.value
             } onCancel: {
                 request.cancel()
             }
             guard current == generation, selected?.id == chat.id else { return }
-            selected = saved
-            restoreModel(saved)
-            openedVersion += 1
-            if saved.isRunning == true { observe(chat.id, client: client) }
-            if saved.isRegent { try await client.markRead(saved.id) } else { await clearUnread(saved.id, client: client) }
-            guard current == generation, selected?.id == saved.id else { return }
-            syncRunning(saved)
+            switch fetched {
+            case .notModified:
+                openingChatID = nil
+                guard let shown = selected else { return }
+                if shown.isRunning == true { observe(chat.id, client: client) }
+                if shown.isRegent { try await client.markRead(shown.id) } else { await clearUnread(shown.id, client: client) }
+                guard current == generation, selected?.id == shown.id else { return }
+                syncRunning(shown)
+            case .updated(let rawChat, let etag, _):
+                let saved = applyFetchedChat(existing: selected, chat: rawChat, etag: etag)
+                selected = saved
+                restoreModel(saved)
+                openingChatID = nil
+                transcriptVersion += 1
+                if !hadCachedContent { openedVersion += 1 }
+                if saved.isRunning == true { observe(chat.id, client: client) }
+                if saved.isRegent { try await client.markRead(saved.id) } else { await clearUnread(saved.id, client: client) }
+                guard current == generation, selected?.id == saved.id else { return }
+                syncRunning(saved)
+            }
         } catch { if current == generation { handle(error) } }
+    }
+
+    func loadOlderMessages() {
+        guard let client, let currentChat = selected, !currentChat.id.isEmpty,
+              currentChat.hasOlderMessages, !loadingOlderMessages, !busy else { return }
+        let currentGeneration = generation
+        let requestedChatID = currentChat.id
+        let requestedBefore = currentChat.messageOffset ?? 0
+        guard requestedBefore > 0 else { return }
+        loadingOlderMessages = true
+        olderMessagesTask = Task { [weak self] in
+            guard let self else { return }
+            defer { if self.generation == currentGeneration { self.loadingOlderMessages = false } }
+            do {
+                let result = try await client.fetchChat(
+                    requestedChatID,
+                    includeModels: false,
+                    limit: Self.olderMessageLimit,
+                    before: requestedBefore,
+                    ifNoneMatch: nil
+                )
+                guard !Task.isCancelled, self.generation == currentGeneration else { return }
+                if case .updated(let older, _, _) = result,
+                   let latest = self.selected,
+                   latest.id == requestedChatID,
+                   (latest.messageOffset ?? 0) == requestedBefore {
+                    let merged = prependOlderMessages(current: latest, older: older)
+                    self.selected = merged
+                    self.transcriptVersion += 1
+                    if let desktopID = self.cacheDesktopID {
+                        let existingEtag = self.chatCache.getMemory(desktopID: desktopID, chatID: requestedChatID)?.etag
+                        self.chatCache.putMemory(desktopID: desktopID, chatID: requestedChatID, chat: merged, etag: existingEtag)
+                    }
+                }
+            } catch is CancellationError {
+            } catch {
+                if self.generation == currentGeneration { self.handle(error) }
+            }
+        }
     }
 
     func messageAction(_ message: DisplayMessage, action: String, text: String? = nil) async {
@@ -1052,7 +1293,14 @@ import SuzentCore
         defer { busy = false }
         do {
             let target = try await client.messageAction(id, index: message.messageIndex, action: action, text: text, model: selectedModel)
-            let chat = try await client.chat(target)
+            if let desktopID = cacheDesktopID { chatCache.remove(desktopID: desktopID, chatID: target) }
+            let fetched = try await client.fetchChat(target, includeModels: false, limit: Self.initialMessageLimit, before: nil, ifNoneMatch: nil)
+            let chat: Chat
+            if case .updated(let updated, let etag, _) = fetched {
+                chat = applyFetchedChat(existing: nil, chat: updated, etag: etag)
+            } else {
+                chat = try await client.chat(target, includeModels: false)
+            }
             busy = false
             await open(chat)
             await refresh()
@@ -1255,6 +1503,8 @@ import SuzentCore
                 chat.messages = (chat.messages ?? []) + [partial].compactMap { $0 } + [ChatMessage(role: "user", content: text)]
                 chat.isRunning = true
                 selected = chat
+                transcriptVersion += 1
+                if let desktopID = cacheDesktopID { chatCache.putMemory(desktopID: desktopID, chatID: id, chat: chat, etag: nil) }
                 syncRunning(chat)
             }
             if foreground { observe(id, client: client) }
@@ -1313,6 +1563,8 @@ import SuzentCore
                     files: outgoing.map { FileAttachment(filename: $0.name, mimeType: $0.mimeType) })]
                 chat.isRunning = true
                 selected = chat
+                transcriptVersion += 1
+                if let desktopID = cacheDesktopID { chatCache.putMemory(desktopID: desktopID, chatID: id, chat: chat, etag: nil) }
                 syncRunning(chat)
             }
             if foreground { observe(id, client: client) }
@@ -1347,10 +1599,14 @@ import SuzentCore
                 publisher.cancel()
                 guard generation == current, !Task.isCancelled else { return }
                 await publishActivity(from: buffer, generation: current)
-                let saved = try await client.chat(id)
+                let fetched = try await fetchChat(client, id: id, includeModels: false)
                 guard generation == current, !Task.isCancelled, selected?.id == id else { return }
-                selected = saved
-                syncRunning(saved)
+                if case .updated(let rawChat, let etag, _) = fetched {
+                    let saved = applyFetchedChat(existing: selected, chat: rawChat, etag: etag)
+                    selected = saved
+                    transcriptVersion += 1
+                    syncRunning(saved)
+                }
                 liveParts = []
             } catch {
                 if !Task.isCancelled, generation == current {
@@ -1413,17 +1669,31 @@ import SuzentCore
                     if state.isRunning && !streaming {
                         // A turn this phone did not start (sent from the desktop, or a trigger): its prompt is already
                         // in the transcript, so load that before following the stream, as opening a running chat does.
-                        if !previousRunning {
-                            let saved = try await client.chat(id)
+                        if !previousRunning && !fetchedWithin(id, seconds: 3) {
+                            let fetched = try await fetchChat(client, id: id, includeModels: false)
                             guard !Task.isCancelled, selected?.id == id, generation == current else { return }
-                            if !streaming { selected = saved; syncRunning(saved); liveParts = [] }
+                            if case .updated(let rawChat, let etag, _) = fetched, !streaming {
+                                let saved = applyFetchedChat(existing: selected, chat: rawChat, etag: etag)
+                                selected = saved
+                                transcriptVersion += 1
+                                syncRunning(saved)
+                                liveParts = []
+                            }
                         }
                         if !streaming { observe(id, client: client) }
                     }
-                    if !state.isRunning && !streaming && (previousRunning || previousPending && state.pending.isEmpty) {
-                        let saved = try await client.chat(id)
+                    if !state.isRunning && !streaming && (previousRunning || previousPending && state.pending.isEmpty) && !fetchedWithin(id, seconds: 3) {
+                        let fetched = try await fetchChat(client, id: id, includeModels: false)
                         guard !Task.isCancelled, selected?.id == id, generation == current else { return }
-                        if !streaming { selected = saved; syncRunning(saved); liveParts = [] }
+                        if !streaming {
+                            if case .updated(let rawChat, let etag, _) = fetched {
+                                let saved = applyFetchedChat(existing: selected, chat: rawChat, etag: etag)
+                                selected = saved
+                                transcriptVersion += 1
+                                syncRunning(saved)
+                            }
+                            liveParts = []
+                        }
                     }
                     previousRunning = state.isRunning; previousPending = !state.pending.isEmpty
                 } catch {
@@ -1559,6 +1829,7 @@ import SuzentCore
     /// Removes only this phone's credential for the desktop; revoking it remotely happens on the desktop.
     func forgetDesktop(_ id: String, reconnectNext: Bool = true) {
         guard !isDemo, let desktop = store.desktop(id) else { return }
+        chatCache.clearDesktop(id)
         revokeOnDesktop(desktop.connection)
         // A switch still checking this desktop would otherwise activate an id that is no longer saved.
         if checkingDesktopId == id { reconnectTask?.cancel() }
@@ -1593,6 +1864,7 @@ import SuzentCore
         connectionUpgrade.cancel()
         identityStatus = nil
         identitySupported = false
+        pqKeySupported = false
         retiredClients.forEach { $0.close() }
         retiredClients = []
         voice.stop()
@@ -1608,6 +1880,10 @@ import SuzentCore
         nodeEnabled = false
         disconnectNode()
         openingRequest?.cancel(); openingRequest = nil; openingChatID = nil
+        olderMessagesTask?.cancel(); olderMessagesTask = nil; loadingOlderMessages = false
+        prefetchTask?.cancel(); prefetchTask = nil
+        detailFetch?.task.cancel(); detailFetch = nil; detailFetchedAt = [:]
+        transcriptVersion += 1
         streamTask?.cancel()
         streaming = false
         liveParts = []

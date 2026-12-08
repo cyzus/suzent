@@ -30,13 +30,13 @@ Documents are converted to text first, so the agent can read:
 
 - PDF files
 - Word documents (`.docx`)
-- Excel spreadsheets (`.xlsx`, `.xlsm`, and older `.xls`)
+- Excel spreadsheets (`.xlsx`, `.xlsm`, and older `.xls`), up to 5,000 rows
 - PowerPoint presentations (`.pptx`), including speaker notes and charts
 - Outlook emails (`.msg`)
 - Jupyter notebooks (`.ipynb`)
 - EPUB e-books
-- ZIP archives: the agent sees the list of files inside, and the text of any of
-  the documents above that the archive contains
+- ZIP archives (up to 200 entries): the agent sees the list of files inside, and
+  the text of any of the documents above that the archive contains
 
 Files larger than 50 MB can't be read, and other binary files (such as programs)
 are refused rather than read as garbled text. To understand what is
@@ -74,7 +74,8 @@ and files larger than 50 MB can't be written or edited.
 
 **Grep** searches the contents of files using a pattern. The agent can limit
 it to certain file types, ignore upper and lower case, and show a few lines
-around each match. Files over 2 MB are skipped.
+around each match. It stops after 50 matches or 5,000 scanned files, and skips
+files over 2 MB.
 
 Both skip folders that are usually noise, such as `.git`, `node_modules`,
 `.venv`, `build`, and `dist`.

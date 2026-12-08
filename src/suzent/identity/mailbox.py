@@ -24,7 +24,7 @@ from starlette.responses import Response
 
 from suzent.identity.pairing import SESSION_TIMEOUT_SECS
 
-MAX_SLOT = 64 * 1024
+MAX_SLOT = 256 * 1024
 MAX_MAILBOXES = 1024
 RATE_MAX = 60
 RATE_WINDOW = 10.0

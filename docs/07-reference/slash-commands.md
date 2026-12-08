@@ -27,12 +27,13 @@ message.
 |---|---|---|
 | `/help` (also `/h`, `/?`) | List the commands available here. | Everywhere |
 | `/status` (also `/stat`) | Show Suzent's health, plus this conversation's model, context use, tokens, and cost. | Everywhere |
-| `/model` | Show the model this conversation uses. | Everywhere |
-| `/model ls` | List your enabled models. | Everywhere |
+| `/model` | Show the model this conversation uses. On chat apps that support buttons, shows an interactive picker to switch models. | Everywhere |
+| `/model ls` | List your enabled models (with interactive picker buttons on chat apps that support them). | Everywhere |
 | `/model <model-id>` | Switch this conversation to another model. Part of a name is enough if it matches only one model. | Everywhere |
 | `/compact [focus]` | Summarize the conversation so far to free up context. Add text to say what the summary should focus on. | Everywhere |
 | `/clear` (also `/reset`) | Clear this conversation's history so new messages start fresh. | Desktop, Terminal |
 | `/fork` | Make an independent copy of this conversation. In a chat app, you are switched to the copy. | Everywhere |
+| `/exit` | Leave `suzent agent chat` (same as typing `exit` or pressing Ctrl+C). | Terminal |
 
 ## Skills
 
@@ -88,6 +89,7 @@ conversations or answering a permission request.
 | `/sess new [title]` | Same as `/new`. | Chat apps |
 | `/sess info` or `/sess` | Show the current conversation. | Chat apps |
 | `/sess reset` | Go back to the default conversation (Regent, if direct messages go to Regent). | Chat apps |
+| `/steer <message>` (also `/redirect <message>`) | Steer an in-progress reply with new instructions without waiting for it to finish. | Chat apps |
 
 In the desktop app and the terminal, you answer permission requests when they
 appear instead. See [Permissions & approvals](../03-features/tools/human-in-the-loop.md).
@@ -99,6 +101,6 @@ appear instead. See [Permissions & approvals](../03-features/tools/human-in-the-
 | `/node list` | List connected devices. | Desktop, Terminal |
 | `/node status` | Show device connectivity. | Desktop, Terminal |
 | `/node describe <device>` | Show what a device can do. | Desktop, Terminal |
-| `/node invoke <device> <command>` | Run one of a device's commands. | Desktop, Terminal |
+| `/node invoke <device> [command] [params]` | Run one of a device's commands (`command` defaults to `system.wake`), with optional JSON `params`. | Desktop, Terminal |
 
 See [Devices & other agents](../03-features/nodes.md).

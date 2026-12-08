@@ -1,7 +1,7 @@
 ---
-sidebar_position: 6
+sidebar_position: 2
 title: Access control & pairing
-description: Decide who can talk to your agent through a chat app, approve new people, and choose the model and tools chat apps use.
+description: Decide who can talk to your agent through a chat app, approve new people, and control the tools chat apps use.
 ---
 
 # Access control & pairing
@@ -42,10 +42,13 @@ With pairing turned off, only people already on an app's list can chat.
 
 ## Model and tools for chat apps
 
-On the same settings page, **Social Model** picks the model chat-app
-conversations use (or **Use Default System Model**), and **Agent Capabilities**
-chooses which tools, memory tools, and MCP servers they may use. Keep these
-tighter than your desktop chats if anyone other than you is on an allowed list.
+Chat-app conversations use your **Primary** [model role](../04-models/model-roles.md)
+by default. To use a different model in a specific conversation, switch it in
+chat with `/model <id>`.
+
+On the same settings page, **Agent Capabilities** chooses which tools, memory
+tools, and MCP servers chat apps may use. Keep these tighter than your desktop
+chats if anyone other than you is on an allowed list.
 
 Tool actions that need approval wait for `/approve` or `/deny` in the chat. See
 [Commands in a chat app](./README.md#commands-in-a-chat-app).

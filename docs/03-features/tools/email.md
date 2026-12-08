@@ -1,5 +1,5 @@
 ---
-sidebar_position: 12
+sidebar_position: 13
 title: Email
 description: Connect QQ Mail, NetEase 163, Gmail, iCloud and other mailboxes so the agent can search and read mail, save drafts, and send after you approve.
 ---
@@ -53,22 +53,23 @@ which to use ("check my work mail").
 
 | Tool | What it does |
 |---|---|
-| **Search Mail** | Find messages by words, sender, subject, date, or unread state, newest first. |
-| **Read Mail** | Open one message: its text and the names of its attachments. Reading never marks a message as read. |
+| **Search Mail** | Find messages by words, sender, subject, date, or unread state, newest first, or list your connected accounts and folders. |
+| **Read Mail** | Open one message: its text (truncated at 20,000 characters for very long messages) and the names of its attachments. Reading never marks a message as read. |
 | **Draft Mail** | Save a new message or a reply in your Drafts folder. You review and send it from your own mail app. Asks before saving; choose **Always allow** if you are happy for it to save drafts on its own. |
-| **Send Mail** | Send a message now. Off unless you allow it, and every message asks for your approval. |
+| **Send Mail** | Send a message now (supporting To, CC, and BCC). Off unless you allow it, and every message asks for a one-time approval (never offers **Always allow**). |
 
 The email tools are not on by default. Tick them in the **Tools** tab of a chat,
 or just ask, and the agent switches them on for that chat.
 
 ## Watching your inbox
 
-Switch on **Watch inbox** for a mailbox in **Settings → Services** and new mail
-goes to the [Mailbox](../mailbox.md) every few minutes, where a rule decides what
-happens to it: tell Regent, start a session in a project, just notify you, or
-only keep it. Mail from the same sender's domain to the same mailbox shares one
-rule. Mail that was already in your inbox when you switched it on isn't
-reported, and checking never marks anything as read.
+Switch on **Watch inbox** for a mailbox in **Settings → Services** and Suzent
+checks for new mail every 5 minutes (looking back up to 7 days, up to 20
+messages per check) and sends it to the [Mailbox](../mailbox.md), where a rule
+decides what happens to it: tell Regent, start a session in a project, just
+notify you, or only keep it. Mail from the same sender's domain to the same
+mailbox shares one rule. Mail that was already in your inbox when you switched
+it on isn't reported, and checking never marks anything as read.
 
 The first message from a new sender's domain is sorted the way other new kinds
 of events are. If Suzent can't decide, it only notifies you, since anyone can
@@ -78,11 +79,12 @@ send you mail.
 
 Each mailbox starts as **drafts only**: the agent can write mail but you do the
 sending. To let it send, switch on **Allow sending** for that mailbox in
-**Settings → Services**. Even then, each message waits for your approval, showing
-the recipients, subject, and text.
+**Settings → Services**. Even then, each message waits for a one-time approval,
+showing the recipients, subject, and text — Suzent never offers **Always allow**
+for sending email.
 
-After sending, Suzent files a copy in your Sent folder, except for Gmail, which
-does that itself.
+After sending, Suzent files a copy in your Sent folder, except for Gmail and
+Outlook / Microsoft 365, which save Sent copies automatically.
 
 ## Staying safe
 
