@@ -1,5 +1,5 @@
 ---
-sidebar_position: 7
+sidebar_position: 1
 title: Chat apps
 description: Talk to your agent from Telegram, Slack, Discord, Feishu (Lark), or WeChat.
 ---
@@ -12,10 +12,10 @@ with the same memory and files, whether you're at your desk or on your phone.
 | App | Supports |
 |---|---|
 | [Telegram](./telegram.md) | Text, photos, files |
-| [Slack](./slack.md) | Text, files, threads |
-| [Discord](./discord.md) | Text, files, DMs and channels |
-| [Feishu (Lark)](./feishu.md) | Text, files |
-| [WeChat](./wechat.md) | Text, images |
+| [Slack](./slack.md) | Text, threads, outgoing files |
+| [Discord](./discord.md) | Text, DMs and channels, outgoing files |
+| [Feishu (Lark)](./feishu.md) | Text, images, files |
+| [WeChat](./wechat.md) | Text, incoming images |
 
 ## How it works
 
@@ -24,20 +24,23 @@ with the same memory and files, whether you're at your desk or on your phone.
    bot's credentials on the **Connection** tab, and enable it.
 3. On the **Access control** tab, add your own user ID to **Allowed users**.
 
-Suzent keeps these settings in `config/social.json`, which you can also edit by
-hand. `config/social.example.json` shows every option.
+Suzent keeps these settings in `~/.suzent/config/social.json`, which you can
+also edit by hand. `config/social.example.json` shows every option.
 
 **Only people you allow can talk to your agent.** Messages from anyone not on
 the app's allowed list are refused. See [Access control & pairing](./access-control.md)
-for letting others in, and for choosing which model and tools chat apps use.
+for letting others in, and for choosing which tools chat apps may use.
 
 **Conversations persist.** Each chat becomes a regular Suzent conversation that
-remembers its history, even after a restart. Photos are read by the model if it
-supports images. Files you send are saved to the project library's
-`uploads` folder, where the agent can open them. Files the agent makes for you
-come back to the same conversation (see
+remembers its history, even after a restart. Receiving uploaded images and
+files works on Telegram and Feishu (images and files) and WeChat (images only):
+images are read by the model if it supports vision, and uploaded files are saved
+to the project library's `uploads` folder where the agent can open them.
+Receiving uploaded files on Slack and Discord is not yet supported. Files the
+agent sends you with `send_file` come back to the same conversation on Telegram,
+Slack, Discord, and Feishu (see
 [Receiving files](../03-features/tools/interaction.md#receiving-files)); WeChat
-can't receive them yet.
+can't receive outgoing files yet.
 
 **Message updates arrive as separate messages.** When the agent sends you a
 note while it works, it shows up in the chat app as its own message, and its
@@ -69,9 +72,13 @@ Send these as messages to the bot:
 | `/new [title]` | Start a fresh conversation. |
 | `/sess ls`, `/sess switch <id>`, `/sess info` | List your conversations, switch to another, or show the current one. Your choice is kept after a restart. |
 | `/sess reset` | Go back to the default conversation. |
-| `/retry` | Redo the agent's last answer. |
 | `/model [id]` | Show or change the model for this conversation. |
+| `/compact [focus]` | Summarize the conversation so far to free up context. |
+| `/fork` | Make an independent copy of this conversation and switch to it. |
+| `/skill [name [task]]` | List enabled skills, or run a task with a skill's instructions. |
 | `/goal <goal>` | Give the agent a [goal](../03-features/automation.md#goal-mode) to keep working on. |
+| `/subgoal <text>` | Add, list, or remove extra conditions on the current goal. |
+| `/steer <message>` | Interrupt an active run and redirect the agent with a new message. |
 | `/status` | Check that Suzent is healthy. |
 | `/help` | List every command. |
 

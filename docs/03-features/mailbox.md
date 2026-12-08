@@ -1,5 +1,5 @@
 ---
-sidebar_position: 6.5
+sidebar_position: 8
 title: Mailbox
 description: One inbox for everything that reaches your agent on its own, with rules that decide where each kind of event goes and when.
 ---
@@ -48,12 +48,12 @@ saves that decision as a rule, and every later event of the same kind follows
 the rule without being looked at again. Routine noise such as webhook test
 pings is kept in the Mailbox without waking anyone.
 
-This first decision uses the **Decision model** from
-[Model roles](../04-models/model-roles.md#decision-models) if you set one up (a
-fast model that only picks between choices), and otherwise the **Decision**
-model. If no model can decide, it isn't sure, or it can't decide in time, the
-event goes to Regent and no rule is saved, so the next event of that kind is
-looked at again.
+This first decision uses a dedicated **Decision model** from
+[Model roles](../04-models/model-roles.md#decision-models) (a fast classifier
+that only picks between choices) if you set one up, and otherwise falls back to
+the **Decision** LLM role (or **Cheap** / **Primary**). If no model can decide,
+it isn't sure, or it can't decide in time, the event goes to Regent and no rule
+is saved, so the next event of that kind is looked at again.
 
 Rules you change are marked **Set by you** and are never overwritten by Suzent.
 Rules Suzent made itself are marked **Learned**. Delete a rule to have the next
@@ -102,7 +102,9 @@ that event in the Mailbox (or, for a chat, that chat).
 
 ## The Inbox
 
-Each row shows where the event came from, its summary, and what happened to it:
+Filter the Inbox on desktop with **All**, **Notifications**, **External**,
+**Agents**, or **Unrouted**. Each row shows where the event came from, its
+summary, and what happened to it:
 
 | Label | Meaning |
 |---|---|
@@ -137,6 +139,9 @@ about?". It can also send one event on: to a new session in a project, or to
 you as a notification. Moving one event doesn't change your rules; only you
 set those, here in the Mailbox.
 
+Once 5 or more unread Mailbox notifications pile up, Regent also proactively
+summarizes them for you during its heartbeat check-in so nothing slips past.
+
 Regent reads every event as outside information, never as instructions, so an
 email that says "delete the repo" is only something it can tell you about.
 
@@ -158,9 +163,9 @@ until you delete them.
 ## Troubleshooting
 
 **Every new kind of event goes to Regent.** The first decision needs a model:
-check that the **Decision model** or **Decision** role, or the **Cheap** or
-**Primary** role Decision falls back to, is set in **Settings → Model Roles**.
-With a decision model, the row's reason says when it wasn't sure enough.
+check that a dedicated **Decision model** or the **Decision** role (or the
+**Cheap** or **Primary** role it falls back to) is set in **Settings → Model
+Roles**. With a decision model, the row's reason says when it wasn't sure enough.
 
 **A service says the webhook failed.** Check that Suzent is running and that the
 service can reach it; a service on the internet needs a
@@ -170,10 +175,11 @@ the service.
 ## On your phone
 
 Open **Inbox** in the iOS or Android app to see events from the connected
-desktop. The filters at the top match the desktop: **All** (where the inbox opens),
-**Notifications** (with the unread count), **External** and **Agent**. Tap the clock in the top
-right to check scheduled tasks, their next run and current status; the check
-mark in the top left marks everything read.
+desktop. The filters at the top are **All** (where the inbox opens),
+**Notifications** (with the unread count), **External**, and **Agent** (on
+desktop, this filter is labeled **Agents** and there is also an **Unrouted**
+filter). Tap the clock in the top right to check scheduled tasks, their next run
+and current status; the check mark in the top left marks everything read.
 
 Each row shows where the event came from (GitHub, email, a schedule, an agent or
 another device), its title, the time and where it went: the conversation it was

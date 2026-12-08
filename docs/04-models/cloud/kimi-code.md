@@ -16,8 +16,8 @@ Use the models in your Kimi Code subscription, Kimi's coding plan, with the API 
 3. On the **API keys** tab, pick your **Region** (see [region choices](#region-choices)),
    then paste the key and click **Save**.
 4. Click **Test connection**. Its models then show up in the chat's model
-   selector. Star the ones you use most on the **Models** tab to list them
-   first.
+   selector. Star the ones you use most on the **Models** tab to pin them under
+   **★ Starred** in the model selector.
 
 Changes save on their own, and Kimi Code then moves up to the providers you
 have set up.

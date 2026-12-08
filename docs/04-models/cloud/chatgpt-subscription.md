@@ -12,10 +12,12 @@ You sign in with your ChatGPT account; no API key is involved.
 ## Set up
 
 1. Open **Settings → Providers**. Under **Add a provider**, find **ChatGPT
-   Subscription** and click **Sign In** on its card.
+   Subscription**, click it to expand its card, and click **Sign In**.
 2. Open the link Suzent shows, enter the code, and approve.
-3. Back in Suzent, wait until the card says it is connected, then enable the
-   `chatgpt/...` models you want.
+3. Back in Suzent, wait until the card says it is connected. Default
+   `chatgpt/...` models are enabled automatically; use **Fetch** on the
+   **Models** tab to load others and star the ones you want to pin them under
+   **★ Starred**.
 
 ## Good to know
 

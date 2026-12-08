@@ -18,8 +18,8 @@ use it like any other provider.
 3. On the **API keys** tab, fill in **Base URL** and **Master Key**, clicking
    **Save** for each.
 4. Click **Test connection** to load the models your proxy
-   exposes, then star the ones you want on the **Models** tab. They show up
-   in the chat's model selector, starred ones first.
+   exposes. They show up in the chat's model selector; star the ones you want
+   on the **Models** tab to pin them under **★ Starred** in the model selector.
 
 Changes save on their own.
 
@@ -28,7 +28,7 @@ Changes save on their own.
 | Field | Environment variable | Notes |
 |---|---|---|
 | **Master Key** | `LITELLM_MASTER_KEY` | `LITELLM_PROXY_API_KEY` also works. |
-| **Base URL** | `LITELLM_BASE_URL` | For example `http://localhost:4000`. |
+| **Base URL** | `LITELLM_BASE_URL` | For example `http://localhost:4000`. `LITELLM_PROXY_API_BASE` also works. |
 
 You can set these environment variables before starting Suzent instead of typing the values in.
 Settings then marks the value **Environment**. A value you save in the app

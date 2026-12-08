@@ -50,22 +50,24 @@ The agent only sees what you give it.
 
 | You want it to use | Do this |
 |---|---|
-| A document or image you have | Attach it with **+ → Attach files**, or paste the image into the message. It's kept in the project's folder. |
+| A document or image you have | Attach it with **+ → Attach files**, or paste any file or image straight from your clipboard into the message box. It's kept in the project's folder. |
 | A file it can already reach | Type `@` and part of the file name to point at it exactly. You can also drag a file or folder from the **Files** panel into the chat, or right-click it and choose **Reference in chat**. |
-| Part of an earlier reply | Select the text in the conversation and click **Quote** (or right-click and choose **Quote in chat** in the desktop app). It sits above the message box until you send, and you can remove it with its **×**. |
+| Part of an earlier reply | Select the text in the conversation and click **Quote** (or right-click and choose **Quote in chat** in the desktop app). Quotes preserve rendered LaTeX math and can be stacked above the message box until you send; remove any quote with its **×**. |
 | Another conversation | Type `@`, choose **Chats**, and select a conversation. Suzent receives its title and reference, then reads its messages only when needed. |
 | A folder on your computer | Open it with **+ → Working Dir** for this chat. |
 | Something on the web | Just ask. It searches and reads pages on its own, and can use [a browser](../03-features/tools/browser.md). |
 
-See [Workspace & sandbox](../03-features/filesystem.md) for what the agent can
-reach and where its files go.
+The **+** menu in the composer toolbar also gives quick access to **Slash commands** and **Mention a file or chat**. See [Workspace & sandbox](../03-features/filesystem.md) for what the agent can reach and where its files go.
 
 ## Pick the model and effort for the job
 
 Each chat has its own model, so you can use a strong model for hard work and a
-fast, cheap one for quick questions. **Thinking** sets how long the model
-reasons first: more effort is slower but more careful, and models that can't
-reason ignore it.
+fast, cheap one for quick questions. The unified model/engine picker in the
+composer toolbar groups your **★ Starred** models, provider models, and
+**External agents**, with **Thinking** inside the same picker. **Thinking** sets
+how long the model reasons first (more effort is slower but more careful),
+adapts to what each model supports—hidden for non-reasoning models and shown as
+an on/off toggle for toggle-only models—and is remembered per model.
 
 Background work, such as titling chats and saving memories, uses the models you
 set in [Model roles](../04-models/model-roles.md), not the chat's model.
@@ -92,9 +94,11 @@ so far and continues with your correction.
 
 If it isn't a correction, just the next thing to do, press Cmd+Enter (Ctrl+Enter
 on Windows and Linux) instead. The message waits under **Queued messages** and
-is sent when the turn ends. You can cancel it, or click **Steer** to send it
-right away as a redirect. You can redirect or stop a single sub-agent the
-same way, from its box in the chat.
+is sent when the turn ends. You can drag queued messages—or use the Up/Down
+arrow keys on the handle—to reorder them, cancel a message, click **Cancel all**
+to clear the queue, or click **Send now** to send one right away as a redirect.
+You can redirect or stop a single sub-agent the same way, from its box in the
+chat.
 
 ## Find what it made
 
@@ -108,9 +112,10 @@ folder button shows it in Finder or File Explorer, and the clipboard button
 copies where it is saved on your computer.
 
 Ordinary edits, such as code or notes it changed while working, aren't listed
-here; the file tool blocks in the reply show them, and the Git status in the
-status bar counts them when the folder is a repository. The **Overview** shows how many
-artifacts there are and the latest few images.
+here; the file tool blocks in the reply show them, and Git status in the chat's
+right side panel under **Overview → Environment** counts them when the folder is
+a repository. The **Overview** shows how many artifacts there are and the latest
+few images.
 
 To see everything it has made across all your chats, click **Artifacts** in the
 left sidebar. Files are grouped by project, so pick a project on the left to see
@@ -168,19 +173,20 @@ Under **Settings → Voice & audio → Hands-free start**:
 | The model stopped responding or the connection dropped | Usually nothing: Suzent sends the request again by itself, up to three times, and says so in the reply. Work the agent already finished is kept. If it still fails, the message under the reply says why; fix that and press **Retry**. |
 
 Only the most recent turn can be retried or edited. If the chat's folder is a
-Git repository, the status bar at the bottom shows its branch and how many
-files have changed; click it to see which. See
+Git repository, the chat's right side panel under **Overview → Environment**
+shows its branch and how many files have changed; click it to see which. See
 [Retrying the last turn](../03-features/filesystem.md#undoing-the-last-turn-retry).
 
 ## Bring in another coding agent
 
 A chat can be answered by Claude Code, Codex, or another installed coding agent
-instead of one of your models: choose it under **External agents** in the model
-picker. In a new chat it simply takes over. In a chat that has already
-started, switching between your models and another agent (or between two
-agents) asks to **Create branch**: the original chat stays as it is, and a new
-branch carries the whole conversation over to the new one. The other agent
-picks its own model; where it offers settings of its own, such as its model or
-mode, they appear next to the message box. See [Devices & other agents](../03-features/nodes.md#use-suzent-from-your-editor-acp).
+instead of one of your models: choose it under **External agents** in the
+unified model/engine picker. In a new chat it simply takes over. In a chat that
+has already started, switching between your models and another agent (or between
+two agents) asks to **Create branch**: the original chat stays as it is, and a
+new branch carries the whole conversation over to the new one. When an external
+agent offers settings of its own, its model and effort controls sit inside the
+engine picker, while its mode selector sits next to **+** in the composer
+toolbar. See [Devices & other agents](../03-features/nodes.md#use-suzent-from-your-editor-acp).
 
 All typed commands are listed in [Slash commands](../07-reference/slash-commands.md).

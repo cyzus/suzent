@@ -1,5 +1,5 @@
 ---
-sidebar_position: 5
+sidebar_position: 6
 title: 工作区与沙盒
 description: 智能体能访问哪些文件夹、文件保存在哪里、如何在隔离沙盒中运行代码，以及如何重试一轮对话。
 ---
@@ -27,7 +27,7 @@ description: 智能体能访问哪些文件夹、文件保存在哪里、如何�
 | 文件夹 | 说明 | 沙盒路径 | 主机模式路径 |
 |---|---|---|---|
 | 项目库 | 项目的文件：项目上下文、笔记、交付物和上传的文件。 | `/workspace` | `$PROJECT_PATH` |
-| Scratch | 临时文件，比如辅助脚本和下载的文件。如果对话和所在项目都没有设置工作目录，它就是智能体的工作文件夹（项目的工作目录在项目设置里改）。它不算项目库的一部分，超过 `scratch_max_mb` 后会自动清理。 | `/workspace/scratch` | `$PROJECT_PATH/scratch` |
+| Scratch | 临时文件，比如辅助脚本和下载的文件。如果对话和所在项目都没有设置工作目录，它就是智能体的工作文件夹（见[项目设置](../02-using/projects.md#project-settings)）。它不算项目库的一部分，超过 `scratch_max_mb` 后会自动清理。 | `/workspace/scratch` | `$PROJECT_PATH/scratch` |
 | 上传文件 | 你在聊天中附加的文件，或从[聊天应用](../05-chat-apps/README.md)发来的文件。 | `/workspace/uploads` | `$PROJECT_PATH/uploads` |
 | 共享文件夹 | 所有项目共享。记忆也存放在这里。 | `/shared` | `$SHARED_PATH` |
 | 挂载的文件夹 | 你从电脑上挂载的文件夹（见下文）。 | 你设定的路径，例如 `/data` | 以该路径命名的变量，例如 `$DATA` |
@@ -62,7 +62,7 @@ description: 智能体能访问哪些文件夹、文件保存在哪里、如何�
 
 想让智能体处理你电脑上的某个文件夹，需要先挂载它。
 
-最快的方法是聊天输入框里的 **工作目录** 按钮：选择一个文件夹，或从 **最近使用** 中挑一个，它就会挂载到当前对话。再次点击可以查看或移除已挂载的文件夹。
+最快的方法是聊天输入框里的 **+** 菜单：打开 **工作目录（Working Dir）**，点击 **选择其他文件夹…** 选一个文件夹，或从 **最近使用** 中挑一个，它就会挂载到当前对话。已挂载的文件夹会以小标签显示在 **+** 旁边，点击它就能查看或移除已挂载的文件夹。
 
 要为所有对话挂载文件夹，在 `~/.suzent/config/local.yaml`（这个文件里的设置只留在本机）中为每个文件夹加一行，格式为 `"你电脑上的文件夹:智能体看到的路径"`：
 
@@ -74,6 +74,12 @@ sandbox_volumes:
 
 这样智能体就会把 `D:/datasets/file.csv` 看作 `/data/file.csv`。在主机模式下，Shell 命令通过以路径命名的变量访问同一个文件夹：`/data` 对应 `$DATA`，`/mnt/` 下的路径（如 `/mnt/notebook`）对应 `$MOUNT_NOTEBOOK`。
 
+## 自己阅读和编辑文件
+
+对话侧边栏的 **文件（Files）** 标签页列出了智能体能访问的所有文件。点击任意文本文件即可阅读。需要修改时，点击 **编辑（Edit）**，输入内容后点击 **保存（Save）**（或按 Ctrl+S，Mac 上为 ⌘S）；保存前会显示 **未保存（Unsaved）** 标记。对于 Markdown、Mermaid 图表和 HTML 文件，**预览（Preview）** 可以实时渲染你编辑后的效果。**自动换行（Wrap lines）** 可以折叠过长的单行。
+
+如果你还有未保存的改动，而磁盘上的文件同时发生了变化（比如智能体修改了它），Suzent 会保留你的草稿并给出提示。点击 **对比改动（Compare changes）** 可以并排查看两个版本，再选择 **保留我的草稿（Keep my draft）** 或 **使用磁盘版本（Use disk version）**。
+
 <a id="using-the-sandbox"></a>
 
 ## 使用沙盒
@@ -83,7 +89,7 @@ sandbox_volumes:
 
 就这么简单。每个对话第一次运行命令时会获得自己的容器。容器崩溃会自动重启，闲置 30 分钟后自动停止。你的文件保存在自己的电脑上，所以即使容器被停止或删除，文件也不会丢失。
 
-默认容器包含 Python 和 Shell，可以联网，内存上限 512 MB、使用 1 个 CPU。常见调整写在 `~/.suzent/config/default.yaml` 中：
+默认容器包含 Python 和 Shell，可以联网，内存上限 512 MB、使用 1 个 CPU。常见调整写在 `<vault>/sovereign-brain/config/default.yaml`（存在记忆库后共享配置会移入此处；仅对本机生效的设置如 `sandbox_volumes` 则写在 `~/.suzent/config/local.yaml`）中：
 
 ```yaml
 sandbox_network: none          # 让沙盒断网

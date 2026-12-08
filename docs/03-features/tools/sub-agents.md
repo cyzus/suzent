@@ -10,7 +10,10 @@ The agent can start a helper agent, a sub-agent, for a self-contained part of a
 task: searching a codebase, researching a question, running the tests. Several
 helpers can work at once, and their raw output stays out of your
 conversation. Sub-agents are in the **Orchestration** group of the tool picker
-and are on by default.
+and are on by default — the five orchestration tools are `agent` (start a
+helper), `agent_list` (list running or recent chats and helpers), `agent_read`
+(read recent messages), `agent_send` (send a follow-up or message), and
+`agent_stop` (stop a running helper or chat).
 
 ## Waiting or in the background
 
@@ -48,9 +51,12 @@ a ready-made profile, shown as a label on the helper in the chat:
 |---|---|
 | **EXPLORE** | Find, search, and read files |
 | **PLAN** | Read files and research the web |
-| **WRITE** | Read, create, and edit files |
-| **VERIFY** | Run commands, such as tests or a build |
+| **WRITE** | Find, search, read, create, and edit files |
+| **VERIFY** | Find, search, and read files, and run commands such as tests or a build |
 | **WEB** | Search the web and read pages |
+
+The agent can also customize a helper's tools with `tools_allowed` or
+`tools_denied` instead of relying only on a built-in profile.
 
 A helper:
 
@@ -70,10 +76,10 @@ A helper:
 
 A helper uses the same model as your chat, unless the agent picks another of
 your enabled models for it. A helper can also be a
-coding agent such as Claude Code or Codex, set up under **Settings → ACP
+coding agent such as Claude Code or Codex, set up under **Settings → External
 Agents** (see [Devices & other agents](../nodes.md#use-suzent-from-your-editor-acp)).
 
-To use an external helper, install and sign in to it under **Settings → ACP
+To use an external helper, install and sign in to it under **Settings → External
 Agents**, then ask Suzent, for example: “Use Codex to investigate the failing
 tests in this project.” Suzent can check which external agents are installed
 before starting one. An installation check does not confirm that sign-in is
@@ -109,7 +115,7 @@ The agent can also work with other agents, not just helpers it started:
 - **Conversations in the same project.** It can list the ones that are running
   or recent, read their latest messages, send one a message (which wakes it up
   to reply), or stop one that's running. It can't reach chats in other
-  projects.
+  projects, except that any conversation can send a message to Regent.
 - **Agents on other devices.** It can do the same with another Suzent you've
   allowed it to control, and hand work to A2A agents you've added. See
   [Devices & other agents](../nodes.md).

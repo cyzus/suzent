@@ -60,8 +60,10 @@ uv run python scripts/sync_model_capabilities.py --to-repo
 
 This explicitly enables `SUZENT_CAPABILITIES_TO_REPO=1` for that process.
 Review the generated diff before committing it. The scheduled
-**Update Model Capabilities** workflow uses this command to open or update a
-dedicated pull request.
+**Update Model Capabilities** workflow (`.github/workflows/update-model-capabilities.yml`)
+also runs `uv run python scripts/sync_model_defaults.py` to refresh
+`config/provider_defaults.json`, and opens or updates a dedicated pull request
+with both sets of changes.
 
 ## Adding a model by hand
 

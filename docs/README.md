@@ -1,3 +1,8 @@
+---
+sidebar_position: 0
+title: Documentation
+---
+
 # Documentation
 
 Suzent is a sovereign AI agent: an open-source, local-first agent whose identity,
@@ -21,9 +26,9 @@ five-question ownership test, see
 
 - [Overview](03-features/README.md)
 - [Memory](03-features/memory/README.md), [Notebook](03-features/memory/llm-wiki.md), [Advanced memory settings](03-features/memory/configuration.md)
-- [Tools](03-features/tools/README.md), [Permissions & approvals](03-features/tools/human-in-the-loop.md), [Browser](03-features/tools/browser.md)
-- [Skills](03-features/skills.md), [Workspace & sandbox](03-features/filesystem.md), [Automation](03-features/automation.md)
-- [Mobile app](03-features/mobile.md), [Your own relay](03-features/relay.md), [Devices & other agents](03-features/nodes.md), [Sync between computers](03-features/github-sync.md)
+- [Tools](03-features/tools/README.md) & [Permissions & approvals](03-features/tools/human-in-the-loop.md): [Files](03-features/tools/files.md), [Commands](03-features/tools/shell.md), [Web search & pages](03-features/tools/web.md), [Browser](03-features/tools/browser.md), [Images, video & speech](03-features/tools/media.md), [Tasks & planning](03-features/tools/tasks.md), [Sub-agents](03-features/tools/sub-agents.md), [Questions, canvas & messages](03-features/tools/interaction.md), [Desktop apps](03-features/tools/desktop.md), [Email](03-features/tools/email.md), [Services](03-features/tools/services.md), [MCP servers](03-features/tools/mcp.md), [Code mode](03-features/tools/code-mode.md)
+- [Skills](03-features/skills.md), [Plugins](03-features/plugins.md), [Workspace & sandbox](03-features/filesystem.md), [Automation](03-features/automation.md), [Mailbox](03-features/mailbox.md)
+- [Identity](03-features/identity.md), [Mobile app](03-features/mobile.md), [Your own relay](03-features/relay.md), [Devices & other agents](03-features/nodes.md), [Use Suzent from other agents](03-features/other-agents.md), [Sync between computers](03-features/github-sync.md)
 
 ## Models
 
@@ -54,8 +59,8 @@ For contributors working on Suzent's own code. You don't need any of this to use
 Pages here describe what exists today; planned work lives in the
 [Roadmap](./08-developing/roadmap.md).
 
-**Contributing**: [Development guide](./08-developing/contributing/development-guide.md), [Web UI](./08-developing/contributing/web-ui.md), [Docker services](./08-developing/contributing/docker-services.md), [Releasing](./08-developing/contributing/releasing.md), [Mobile releases](./08-developing/contributing/mobile-releases.md), [Updating model capabilities](./08-developing/contributing/model-capability-updates.md)
+**Contributing**: [Development guide](./08-developing/contributing/development-guide.md), [Web UI](./08-developing/contributing/web-ui.md), [Docker services](./08-developing/contributing/docker-services.md), [Releasing](./08-developing/contributing/releasing.md), [macOS release signing](./08-developing/contributing/macos-releases.md), [Mobile releases](./08-developing/contributing/mobile-releases.md), [Updating model capabilities](./08-developing/contributing/model-capability-updates.md)
 
-**Architecture**: [Tool system](./08-developing/architecture/tool-system.md), [Canvas (A2UI)](./08-developing/architecture/canvas.md), [Agent communication](./08-developing/architecture/agent-inbox.md), [System reminders](./08-developing/architecture/system-reminders.md), [Post-processing](./08-developing/architecture/postprocess.md), [Stream recovery](./08-developing/architecture/stream-recovery-protocol.md), [Memory architecture](./08-developing/architecture/memory-architecture.md), [Memory internals](./08-developing/architecture/memory-internals.md), [Model capabilities](./08-developing/architecture/model-capabilities.md), [Native mobile](./08-developing/architecture/mobile.md)
+**Architecture**: [Desktop shell](./08-developing/architecture/desktop-shell.md), [Chat storage](./08-developing/architecture/chat-storage.md), [Focal agent (Suzent Regent)](./08-developing/architecture/focal-agent.md), [Tool system](./08-developing/architecture/tool-system.md), [Plugins](./08-developing/architecture/plugins.md), [Canvas (A2UI)](./08-developing/architecture/canvas.md), [Agent communication](./08-developing/architecture/agent-inbox.md), [System reminders](./08-developing/architecture/system-reminders.md), [Post-processing](./08-developing/architecture/postprocess.md), [Stream recovery](./08-developing/architecture/stream-recovery-protocol.md), [Memory architecture](./08-developing/architecture/memory-architecture.md), [Memory internals](./08-developing/architecture/memory-internals.md), [Model capabilities](./08-developing/architecture/model-capabilities.md), [Identity](./08-developing/architecture/identity.md), [Shared resource API](./08-developing/architecture/resource-api.md), [Native mobile](./08-developing/architecture/mobile.md)
 
-**Protocols & APIs**: [HTTP API](./08-developing/protocols/http-api.md), [Node protocol](./08-developing/protocols/node-protocol.md), [Node security](./08-developing/protocols/node-security.md), [A2A](./08-developing/protocols/a2a.md), [ACP](./08-developing/protocols/acp.md)
+**Protocols & APIs**: [HTTP API](./08-developing/protocols/http-api.md), [Node protocol](./08-developing/protocols/node-protocol.md), [Node security](./08-developing/protocols/node-security.md), [Relay protocol](./08-developing/protocols/relay.md), [A2A](./08-developing/protocols/a2a.md), [ACP](./08-developing/protocols/acp.md), [Agent MCP server](./08-developing/protocols/agent-mcp.md)
