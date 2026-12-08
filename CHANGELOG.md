@@ -8,7 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [v0.30.4] - 2026-12-08
 
 ### Release notes
+- Suzent stays responsive while the memory indexer reads deletion records and archive watermarks from slow storage.
 - Speed up mobile conversation loading with local caching, message windowing, ETag revalidation, gzip compression, and parallel sync.
+- Edit Markdown notes directly in the wider Vault reader, with a stable layout when Memory sections expand.
+- Vault notes open without waiting for backlinks, which load when you open the Linked from panel.
 
 ## [v0.30.3] - 2026-12-07
 
