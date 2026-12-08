@@ -1396,8 +1396,7 @@ async def lifespan(app):
     from suzent.core import phone_devices
     from suzent.routes.mobile_routes import mobile_store_for
 
-    phone_devices.bind(lambda: mobile_store_for(app))
-    app.state.push_revocations = asyncio.create_task(phone_devices.flush_revocations())
+    phone_devices.bind(lambda: mobile_store_for(app), asyncio.get_running_loop())
     from suzent.core.run_resume import resume_interrupted_runs
 
     app.state.run_resume = asyncio.create_task(resume_interrupted_runs())

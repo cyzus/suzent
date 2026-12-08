@@ -40,10 +40,15 @@ SEND_TIMEOUT_SECONDS = 10.0
 # Revocations that keep failing are dropped eventually; the forwarder also
 # expires subscriptions the phone stops refreshing.
 MAX_REVOCATIONS = 64
+REVOCATION_RETRY_SECONDS = 600.0
 
 _lock = threading.Lock()
 _pairing: Callable[[], PairingStore] | None = None
 _transport: httpx.AsyncBaseTransport | None = None
+_loop: asyncio.AbstractEventLoop | None = None
+_flushing: asyncio.Task[None] | None = None
+_flush_again = False
+_retry: asyncio.TimerHandle | None = None
 
 
 class SendTokenError(ValueError):
@@ -56,10 +61,48 @@ class Recipient:
     send_token: str
 
 
-def bind(pairing: Callable[[], PairingStore]) -> None:
-    """Tell the module where paired phones' grants live."""
-    global _pairing
+def bind(pairing: Callable[[], PairingStore], loop: asyncio.AbstractEventLoop) -> None:
+    """Tell the module where paired phones' grants live, and start deleting
+    subscriptions left over from earlier runs."""
+    global _pairing, _loop
     _pairing = pairing
+    _loop = loop
+    _schedule_flush()
+
+
+def _schedule_flush() -> None:
+    """Delete queued subscriptions soon; safe to call from any thread."""
+    loop = _loop
+    if loop is None or loop.is_closed():
+        return
+    loop.call_soon_threadsafe(_start_flush)
+
+
+def _start_flush() -> None:
+    global _flushing, _flush_again, _retry
+    if _retry is not None:
+        _retry.cancel()
+        _retry = None
+    if _flushing is not None and not _flushing.done():
+        _flush_again = True
+        return
+    _flushing = asyncio.get_running_loop().create_task(_run_flush())
+
+
+async def _run_flush() -> None:
+    global _flush_again, _retry
+    while True:
+        _flush_again = False
+        try:
+            await flush_revocations()
+        except Exception as exc:
+            logger.warning("Could not delete push subscriptions: {}", exc)
+        if not _flush_again:
+            break
+    if await asyncio.to_thread(_read, REVOCATIONS_KEY, []):
+        _retry = asyncio.get_running_loop().call_later(
+            REVOCATION_RETRY_SECONDS, _start_flush
+        )
 
 
 def _read(key: str, default: Any) -> Any:
@@ -96,6 +139,7 @@ def _queue_revocation(tokens: list[str]) -> None:
     queued = [t for t in _read(REVOCATIONS_KEY, []) if isinstance(t, str)]
     queued.extend(t for t in tokens if t not in queued)
     _write(REVOCATIONS_KEY, queued[-MAX_REVOCATIONS:])
+    _schedule_flush()
 
 
 def salt() -> str:

@@ -276,3 +276,31 @@ def test_forgetting_the_pairing_drops_the_token(phone_client, secrets_store):
     client.put("/mobile/client/push", json={"send_token": TOKEN_A})
     client.post("/mobile/client/pairing/forget", json={})
     assert stored_devices(secrets_store) == {}
+
+
+async def _until(condition, timeout: float = 2.0) -> None:
+    deadline = asyncio.get_running_loop().time() + timeout
+    while not condition():
+        assert asyncio.get_running_loop().time() < deadline
+        await asyncio.sleep(0.01)
+
+
+async def test_removing_the_last_phone_deletes_its_subscription_at_once(
+    secrets_store, pairing, forwarder, monkeypatch
+):
+    monkeypatch.setattr(phone_devices, "_retry", None)
+    monkeypatch.setattr(phone_devices, "_flushing", None)
+    monkeypatch.setattr(phone_devices, "REVOCATION_RETRY_SECONDS", 0.05)
+    phone_devices.bind(lambda: pairing, asyncio.get_running_loop())
+    device = pair(pairing, all_chats=True)["device"]["device_id"]
+    phone_devices.subscribe(device, TOKEN_A)
+    forwarder.delete_status = 503
+
+    await asyncio.to_thread(phone_devices.unsubscribe, device)
+    await _until(lambda: forwarder.deleted == [TOKEN_A])
+    assert queued(secrets_store) == [TOKEN_A]
+
+    forwarder.delete_status = 204
+    await _until(lambda: queued(secrets_store) == [])
+    assert forwarder.deleted == [TOKEN_A, TOKEN_A]
+    monkeypatch.setattr(phone_devices, "_loop", None)
