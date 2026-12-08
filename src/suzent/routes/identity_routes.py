@@ -268,6 +268,7 @@ async def identity_local_attest(request: Request) -> JSONResponse:
             str(data.get("device_pubkey_hex", "")),
             str(data.get("label", "")),
             str(data.get("proof", "")),
+            data.get("roster") if isinstance(data.get("roster"), dict) else None,
         )
     except (LocalAttestError, ValueError) as exc:
         return JSONResponse({"status": "error", "error": str(exc)}, status_code=400)
@@ -275,6 +276,38 @@ async def identity_local_attest(request: Request) -> JSONResponse:
         logger.error("Answering enoxian failed: {}", traceback.format_exc())
         return JSONResponse({"status": "error", "error": "Failed"}, status_code=500)
     return JSONResponse(answer)
+
+
+async def identity_enoxian(request: Request) -> JSONResponse:
+    """The identity enoxian on this computer has, for Suzent to join."""
+    from suzent.identity.enoxian_local import EnoxianLocal
+
+    if denied := _local_only(request):
+        return denied
+    if get_identity_store().roster() is not None:
+        return JSONResponse({"identity": None})
+    return JSONResponse({"identity": await EnoxianLocal().identity()})
+
+
+async def identity_enoxian_join(request: Request) -> JSONResponse:
+    """Join enoxian's identity; the user approved it in the app."""
+    from suzent.identity.enoxian_local import EnoxianLocal, EnoxianLocalError
+
+    if denied := _local_only(request):
+        return denied
+    try:
+        data = await request.json()
+    except ValueError:
+        data = {}
+    name = str((data or {}).get("device_name") or "").strip() or default_device_name()
+    try:
+        await EnoxianLocal().join(get_identity_store(), name)
+    except (EnoxianLocalError, RosterError) as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    except Exception:
+        logger.error("Joining enoxian's identity failed: {}", traceback.format_exc())
+        return JSONResponse({"error": "Joining failed"}, status_code=500)
+    return JSONResponse(_state())
 
 
 async def identity_local_attest_requests(request: Request) -> JSONResponse:
@@ -562,7 +595,14 @@ async def identity_join(request: Request) -> JSONResponse:
                 base = f"http://{peer['host']}:{peer['port']}/pair"
                 names[base] = str(peer.get("name") or peer["host"])
                 nearby.append(base)
-        return [*nearby, own_relay[0]] if own_relay else nearby
+        from suzent.identity.link import public_mailbox
+
+        public = public_mailbox()
+        return [
+            *nearby,
+            *([own_relay[0]] if own_relay else []),
+            *([public] if public else []),
+        ]
 
     try:
         if address:

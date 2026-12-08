@@ -471,6 +471,14 @@ export const zhCN = {
     presetHint_full: '所有操作，包括添加设备',
     presetHint_chat: '查看和发送消息',
     presetHint_read: '只能查看',
+    enoxianJoinTitle: '这台电脑上的 enoxian 已经有身份',
+    enoxianJoinBody:
+      '加入 {name}（{fingerprint}），让 Suzent 和 enoxian 共用一个身份，而不是再创建一个。',
+    enoxianJoin: '加入这个身份',
+    enoxianJoining: '正在加入…',
+    enoxianJoinReason: '从 enoxian 加入 {name}',
+    enoxianJoinConfirm: '加入 {name}（{fingerprint}）？enoxian 会把这台设备以完全控制加入该身份。',
+    enoxianJoinRefused: '这台电脑上的 enoxian 无法添加设备：{reason}',
     localAttestTitle: '这台电脑上的 enoxian',
     localAttestAsks:
       '{label} 请求在 Circles 中证明它属于你。只有当指纹与 `enox identity show` 显示的一致时才允许。',

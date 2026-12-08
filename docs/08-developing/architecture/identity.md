@@ -151,13 +151,17 @@ Differences that remain:
   HKDF (salt `enoxian-device-v1`, info `circle/__device__`) from a seed in
   `~/.enoxian/identity.toml`; Suzent's lives in the OS keyring. On one computer
   they are two devices of the same user.
-- The roster, presets, revocations and profile are Suzent's; enoxian checks
-  only the chain.
+- Both keep the same roster and sign changes to it the same way (spec §4.4;
+  enoxian uses the `roster_edit` module of the suzent-identity crate, checked
+  against `vectors/roster-edit.json`, which Suzent's `merge_bodies` also
+  matches). enoxian reads and signs only version 1 rosters: for a version 2
+  identity it keeps the version 1 copy and changes nothing.
 - Neither stores the phrase.
 
-On a computer that runs both, enoxian asks Suzent to vouch for its device
-key, and once the user allows it, enoxian proves the same user key in circles.
-See [enoxian joining the identity](enoxian-link.md).
+Either program can stand alone with a fully verified identity, and either can
+add or remove devices. On a computer that runs both, whichever came first
+holds the identity: enoxian asks Suzent for a certificate, or Suzent joins
+enoxian's identity. See [enoxian joining the identity](enoxian-link.md).
 
 ## Settings page and API
 
@@ -210,8 +214,8 @@ it.
    comes from the code alone, so without this anyone who learned the code could
    reseal the offer with their own device key while keeping the ephemeral key,
    and both screens would still show the same number. The source refuses an
-   offer without a valid proof, so a Suzent can add enoxian devices only once
-   enoxian sends it too; enoxian ignores the field when a Suzent joins it.
+   offer without a valid proof. enoxian sends it too, and an enoxian source
+   checks it when present (older enoxian builds send none).
 3. Both derive the confirmation number (`ddd-ddd`) and a reply key from the
    X25519 secret, salted with the code. The user compares the numbers. An
    attacker who raced to the mailbox holds a different secret and so shows a
@@ -221,7 +225,9 @@ it.
 4. On the source the user picks the name and preset and confirms with
    `verify_user`. The source signs the key into the roster (`store.link`) and
    puts a sealed `reply` holding the transcript hash, the user key, the chain
-   and the signed roster (`roster`, a field enoxian ignores). For a version 2
+   and the signed roster (`roster`). An enoxian source signs the new device
+   into its roster the same way, so a Suzent can join from `enox link`, and an
+   enoxian target keeps the roster it receives. For a version 2
    identity `roster` is the version 1 copy and `roster_v2` the roster, and
    the chain is sent without its ML-DSA fields. The offer's `pq` field
    carries the joining device's ML-DSA key announcement.
@@ -267,6 +273,14 @@ device searches its own relay automatically, and its address field also takes
 a relay URL. The relay only sees the mailbox id and sealed bytes, and a relay
 that answers in the new device's place shows a different number. If the relay
 refuses or is too old, pairing nearby still works and the panel says why.
+
+The source also opens the mailbox on enoxian's public pairing server
+(`link.PUBLIC_MAILBOX`, `relay.enoxian.com:36521`, where `enox link` meets by
+default), best effort and without a token, and polls it for the offer; a new
+device searches it after the LAN and the relay. That is how the four words
+typed into `enox link`, or shown by it, find a Suzent. `SUZENT_PUBLIC_MAILBOX`
+names another server, or `off` leaves it out. Its slots hold at most 64 KiB,
+so a version 2 roster too big for that only pairs through the other places.
 
 ### Nearby pairing
 
@@ -398,6 +412,35 @@ signatures cover `"suzent-roster-v2"` and the canonical body.
   its announcement (the pairing offer's `pq` field), and a classical-only
   member that may not link otherwise.
 
+## Joining enoxian's identity
+
+When enoxian on this computer already has an identity and Suzent has none,
+the identity page offers to join it (`EnoxianJoinOffer.tsx`) instead of
+creating a second one. `suzent.identity.enoxian_local` talks to the enoxian
+daemon's loopback API (`ENOXIAN_API`, default `http://127.0.0.1:36521`) with
+the token in `~/.enoxian/api.token` (or `$ENOXIAN_HOME`). That token already
+lets any program of this user act as the daemon, as does the device seed next
+to it, so holding it is what shows the request comes from this computer.
+
+1. `GET /identity/enoxian` asks enoxian's `GET /api/identity` and returns the
+   identity's name, user key fingerprint, device count, and why enoxian may
+   not add devices, if it may not (it is not in its roster with `can_link`,
+   or the identity is version 2).
+2. The user confirms with `verifyUser`. `POST /identity/enoxian/join` takes a
+   fresh device key, as joining by code does, and posts
+   `{device_pubkey_hex, label, proof}` to enoxian's
+   `POST /api/identity/local-join`, `proof` signing
+   `framed("suzent-local-join-request-v1", device key bytes)`.
+3. enoxian extends its chain to the key, signs it into its roster as a `full`
+   device and answers `{status: "joined", handle, user_pubkey_hex,
+   attestation_chain, roster}`, the roster with `sync_key` when enoxian has
+   one. Suzent checks the roster's user key, that it lists this device and
+   the chain, then adopts it (`store.accept`). A roster without `sync_key`
+   gains one at the next change made here.
+
+enoxian then finds itself listed in Suzent's roster, so its local-attest
+requests are answered without asking the user.
+
 ## Agent certificates
 
 A program on one of the user's computers that keeps its own key, such as
@@ -457,7 +500,13 @@ existed still verify. Devices meet only if they use the same relay.
 `store.receive` checks the roster on its own and refuses another user's
 roster. It uses a roster only when the signer may change the roster according
 to our own copy (the user key or a device with `can_link`), so a restricted
-device cannot raise its own preset by signing a roster that says so. A
+device cannot raise its own preset by signing a roster that says so. A signer
+our copy does not list at all is also heard when its chain holds and passes
+through no key our copy revokes or lists without `can_link`
+(`roster.vouched_newcomer`, spec §4.4): that is a device added elsewhere, for
+example by enoxian, or an enoxian device linked before rosters that added
+itself. Its roster is never adopted as it is: this device merges it and signs
+the result, or keeps its own if it may not link. A
 roster that removes this device is adopted whatever else changed. When a
 device that may link adopts a roster signed by someone else, it signs the
 same body again itself, so devices that have not yet heard of the original

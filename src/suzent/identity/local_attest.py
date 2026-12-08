@@ -14,6 +14,12 @@ Answers (``status``): ``attested`` with the certificate and the public
 roster, ``pending`` until the user answers, ``denied``, ``not_allowed``
 (this device may not issue certificates), or ``no_identity``. Every answer
 names this device's key as the signer.
+
+The request may carry the public roster enoxian keeps, which is taken in
+here like a roster from sync: that is how a device enoxian added or removed
+reaches Suzent. A program whose key the roster lists (enoxian that this
+computer's Suzent joined, rather than the other way round) is one of the
+user's devices already and needs no approval.
 """
 
 from __future__ import annotations
@@ -30,6 +36,7 @@ from pydantic import BaseModel, Field
 from suzent.config import USER_CONFIG_DIR
 from suzent.identity import keys
 from suzent.identity import certs
+from suzent.identity.roster import RosterError, SignedRoster
 from suzent.identity.store import IdentityStore
 from suzent.logger import get_logger
 
@@ -86,7 +93,9 @@ class LocalAttest:
         tmp.write_text(json.dumps(saved.model_dump(mode="json"), indent=2), "utf-8")
         os.replace(tmp, self._path)
 
-    def request(self, device_key: str, label: str, proof: str) -> dict:
+    def request(
+        self, device_key: str, label: str, proof: str, roster: dict | None = None
+    ) -> dict:
         """Answer a program on this computer asking for a certificate."""
         try:
             subject = keys.decode_public_key_hex(device_key)
@@ -99,17 +108,37 @@ class LocalAttest:
         if subject == own:
             raise LocalAttestError("This device cannot vouch for itself")
         answer: dict = {"signer_pubkey_hex": own}
+        if roster is not None and self._store.roster() is not None:
+            self._take(roster)
 
         signed = self._store.roster()
         if signed is None:
             return {**answer, "status": "no_identity"}
         body = signed.body
+        answer["post_quantum"] = body.is_v2
+        if subject in body.revoked:
+            # The roster shows enoxian it was removed, so it leaves.
+            public = self._store.public_roster()
+            return {
+                **answer,
+                "status": "removed",
+                "roster": public.model_dump(mode="json") if public else None,
+            }
+        member = body.device(subject)
         with self._lock:
             saved = self._load()
             if subject in saved.denied:
                 return {**answer, "status": "denied"}
             allowed = saved.approved.get(subject)
-            if allowed is None or allowed.user_key not in (None, body.user_key):
+            if member is not None:
+                allowed = Asker(
+                    device_key=subject,
+                    fingerprint=keys.fingerprint(subject),
+                    label=member.name,
+                    at=time.time(),
+                    user_key=body.user_key,
+                )
+            elif allowed is None or allowed.user_key not in (None, body.user_key):
                 self._add_pending(subject, label)
                 return {**answer, "status": "pending"}
 
@@ -136,6 +165,15 @@ class LocalAttest:
             "cert": cert,
             "roster": public.model_dump(mode="json"),
         }
+
+    def _take(self, roster: dict) -> None:
+        try:
+            result = self._store.receive(SignedRoster.model_validate(roster))
+        except (RosterError, ValueError) as exc:
+            logger.debug("Ignored the roster enoxian sent: {}", exc)
+            return
+        if result != "same":
+            logger.info("Took in the roster from enoxian on this computer: {}", result)
 
     def _add_pending(self, subject: str, label: str) -> None:
         if subject not in self._pending:

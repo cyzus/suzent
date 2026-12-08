@@ -40,6 +40,7 @@ from suzent.identity.roster import (
     new_sync_key,
     same_content,
     verify_roster,
+    vouched_newcomer,
 )
 from suzent.identity.user import UserKey
 from suzent.logger import get_logger
@@ -383,7 +384,9 @@ class IdentityStore:
             # counts: a restricted member could otherwise raise its own
             # preset and have it merged and re-signed here. A removed device
             # is answered with our roster, so it still learns of its removal.
-            if not may_sign(ours, signer):
+            if not may_sign(ours, signer) and not vouched_newcomer(
+                ours, theirs, signer
+            ):
                 return "kept"
             if ours.is_v2 and not theirs.is_v2:
                 # A version 1 copy, or a device that has not upgraded: once
@@ -615,6 +618,12 @@ class IdentityStore:
                 for d in body.devices
                 if verify_chain(body.user_key, d.device_key, d.chain, revoked)
             ]
+            if not any(d.device_key == self.device.public_hex for d in devices):
+                # This device's chain passes through the target: the roster
+                # would drop the device signing it.
+                raise RosterError(
+                    "That device vouched for this one; remove it from another device"
+                )
             return body.next(devices=devices, revoked=revoked)
 
         return self._update(change)

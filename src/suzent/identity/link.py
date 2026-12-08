@@ -1,9 +1,11 @@
 """Running a pairing: one device adds another to the identity.
 
 ``AddDevice`` runs on a device already in the roster. It opens a mailbox here
-on this server, shows the code, waits for the new device's offer, and once the
+on this server, on the user's relay when there is one, and on enoxian's public
+pairing server, shows the code, waits for the new device's offer, and once the
 user has compared the confirmation number and picked a preset, signs the new
-key into the roster and sends back the chain and the roster.
+key into the roster and sends back the chain and the roster. The public
+mailbox is what lets ``enox link`` with the four words find this computer.
 
 ``JoinIdentity`` runs on a device with no identity yet. It looks for the
 mailbox on the addresses it was given or found on the network, sends its own
@@ -15,6 +17,7 @@ Each side keeps one session at a time; the UI polls ``state()``.
 from __future__ import annotations
 
 import asyncio
+import os
 import time
 import traceback
 from collections.abc import Awaitable, Callable, Iterable
@@ -55,6 +58,16 @@ MAX_REPLY = 256 * 1024
 # Waiting to be picked from the nearby list can take a while.
 NEARBY_TIMEOUT_SECS = 600
 MAX_NEARBY_EXCHANGES = 8
+# enoxian's pairing server, where ``enox link`` meets by default. It only
+# relays sealed bytes. SUZENT_PUBLIC_MAILBOX=off leaves it out.
+PUBLIC_MAILBOX = "http://relay.enoxian.com:36521/pair"
+
+
+def public_mailbox() -> str | None:
+    value = os.environ.get("SUZENT_PUBLIC_MAILBOX", PUBLIC_MAILBOX).strip()
+    if value.lower() in ("", "0", "off"):
+        return None
+    return value.rstrip("/")
 
 
 class Announcer(Protocol):
@@ -189,7 +202,23 @@ class AddDevice(_Run):
                 client or httpx.AsyncClient(timeout=RELAY_TIMEOUT, trust_env=False),
             )
             self.relay_status = "opening"
+        self._public: _RelayDrop | None = None
+        if not nearby and (public := public_mailbox()):
+            self._public = _RelayDrop(
+                public,
+                None,
+                self.code.mailbox_id,
+                client or httpx.AsyncClient(timeout=RELAY_TIMEOUT, trust_env=False),
+            )
         self.task = asyncio.create_task(_guard(self, self._run()))
+
+    async def _open_public(self) -> bool:
+        try:
+            await self._public.put(Slot.HELLO, self._session.public)
+        except _RelayRefused as exc:
+            logger.debug("The public pairing mailbox is unavailable: {}", exc)
+            return False
+        return True
 
     async def _open_relay(self) -> None:
         try:
@@ -203,6 +232,7 @@ class AddDevice(_Run):
 
     async def _offer(self) -> tuple[bytes, _RelayDrop | None]:
         opening = asyncio.create_task(self._open_relay()) if self._relay else None
+        public = asyncio.create_task(self._open_public()) if self._public else None
         try:
             while True:
                 if sealed := self._mailbox.get(self.code.mailbox_id, Slot.OFFER):
@@ -210,10 +240,18 @@ class AddDevice(_Run):
                 relay = self._relay if self.relay_status == "ready" else None
                 if relay and (sealed := await relay.get(Slot.OFFER)):
                     return sealed, relay
+                if (
+                    public
+                    and public.done()
+                    and public.result()
+                    and (sealed := await self._public.get(Slot.OFFER))
+                ):
+                    return sealed, self._public
                 await asyncio.sleep(POLL_INTERVAL)
         finally:
-            if opening and not opening.done():
-                opening.cancel()
+            for task in (opening, public):
+                if task and not task.done():
+                    task.cancel()
 
     async def _run(self) -> None:
         sealed, via = await self._offer()

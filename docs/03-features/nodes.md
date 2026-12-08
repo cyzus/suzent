@@ -99,6 +99,17 @@ as you. It isn't added as a separate device, and it gets no access to Suzent
 or your other computers. Click **Disconnect** to stop it: circles stop
 showing it as you within a day.
 
+If you set up enoxian first, Suzent offers to join enoxian's identity when
+you open **Settings → Identity**, instead of creating a second one. Click
+**Join this identity** and confirm.
+
+Your devices are one list, whichever program you use. A computer you add
+with `enox link` shows up here, and you can add a computer running enoxian
+from Suzent: run `enox link` there and type its four words into **Add
+device** here, or the other way round. Removing a device works from either
+side too (`enox identity remove-device` in enoxian), and the change reaches
+your other devices as they sync.
+
 Links made before your computers shared an identity, and host tokens, appear
 under **Other connections**. They keep working until you remove them. To
 operate a computer fully from elsewhere, create a host token in **Settings →

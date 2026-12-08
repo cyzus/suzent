@@ -49,7 +49,11 @@ def test_nothing_is_signed_until_the_user_allows_it(tmp_path) -> None:
     enox = Enoxian()
 
     answer = enox.ask(attest)
-    assert answer == {"status": "pending", "signer_pubkey_hex": store.device.public_hex}
+    assert answer == {
+        "status": "pending",
+        "signer_pubkey_hex": store.device.public_hex,
+        "post_quantum": False,
+    }
     [pending] = attest.requests()["pending"]
     assert pending["fingerprint"] == keys.fingerprint(enox.public_hex)
     assert pending["label"] == "macbook-pro"
@@ -262,3 +266,61 @@ def test_the_route_refuses_web_pages(route_client) -> None:
     assert refused.status_code == 403
     bad = route_client.post("/identity/local-attest", json={**body, "proof": "00" * 64})
     assert bad.status_code == 400
+
+
+def test_a_roster_member_needs_no_approval(tmp_path) -> None:
+    store = _store(tmp_path)
+    store.create("Suzy")
+    enox = Enoxian()
+    # enoxian here is one of the user's devices, listed in the roster.
+    store.link(enox.public_hex, "enoxian")
+    attest = LocalAttest(store, tmp_path / "local.json")
+
+    answer = enox.ask(attest)
+
+    assert answer["status"] == "attested"
+    assert _cert_body(answer)["name"] == "enoxian @ enoxian"
+    assert attest.requests()["pending"] == []
+
+
+def test_a_roster_enoxian_sends_is_taken_in(tmp_path) -> None:
+    laptop = _store(tmp_path, "laptop.json")
+    laptop.create("Suzy")
+    desktop = _store(tmp_path, "desktop.json")
+    desktop.accept(laptop.link(desktop.device.public_hex, "Desktop"))
+    # A device added elsewhere, which only enoxian has heard of so far.
+    laptop.link(_store(tmp_path, "tablet.json").device.public_hex, "Tablet")
+    roster = laptop.public_roster().model_dump(mode="json")
+    attest = LocalAttest(desktop, tmp_path / "local.json")
+    enox = Enoxian()
+
+    attest.request(enox.public_hex, "mac", enox.proof(), roster)
+
+    assert {d.name for d in desktop.roster().body.devices} == {
+        "Desktop",
+        laptop.roster().body.devices[0].name,
+        "Tablet",
+    }
+
+
+def test_the_answer_says_when_the_identity_is_post_quantum(tmp_path) -> None:
+    store = _store(tmp_path)
+    store.create("Suzy", post_quantum=True)
+    attest = LocalAttest(store, tmp_path / "local.json")
+    assert Enoxian().ask(attest)["post_quantum"] is True
+
+
+def test_a_removed_device_is_told_with_the_roster(tmp_path) -> None:
+    store = _store(tmp_path)
+    store.create("Suzy")
+    enox = Enoxian()
+    store.link(enox.public_hex, "enoxian")
+    store.revoke(enox.public_hex)
+    attest = LocalAttest(store, tmp_path / "local.json")
+
+    answer = enox.ask(attest)
+
+    assert answer["status"] == "removed"
+    body = verify_roster(SignedRoster.model_validate(answer["roster"]), None)
+    assert enox.public_hex in body.revoked
+    assert attest.requests()["pending"] == []

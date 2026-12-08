@@ -497,6 +497,15 @@ export const en = {
     presetHint_full: 'Everything, including adding devices',
     presetHint_chat: 'Read and send messages',
     presetHint_read: 'Read only',
+    enoxianJoinTitle: 'enoxian on this computer already has an identity',
+    enoxianJoinBody:
+      'Join {name} ({fingerprint}) so Suzent and enoxian share one identity, instead of creating a second one.',
+    enoxianJoin: 'Join this identity',
+    enoxianJoining: 'Joining…',
+    enoxianJoinReason: 'join {name} from enoxian',
+    enoxianJoinConfirm:
+      'Join {name} ({fingerprint})? enoxian adds this device to the identity with full control.',
+    enoxianJoinRefused: 'enoxian on this computer cannot add devices: {reason}',
     localAttestTitle: 'enoxian on this computer',
     localAttestAsks:
       '{label} asks to prove it is you in Circles. Allow it only if its fingerprint matches `enox identity show`.',

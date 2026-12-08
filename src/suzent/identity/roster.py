@@ -150,6 +150,30 @@ def may_sign(authority: RosterBody, signer: str) -> bool:
     return device is not None and device.can_link
 
 
+def vouched_newcomer(ours: RosterBody, theirs: RosterBody, signer: str) -> bool:
+    """Whether ``signer``, unknown to ``ours``, may still be heard from.
+
+    A device added on another computer, or one linked by an older enoxian
+    before rosters, signs rosters ``ours`` has never listed. Its chain shows
+    the user vouched for it; it must pass through no device ``ours`` revoked
+    or lists as unable to link, so a ``chat`` or ``read`` device cannot mint
+    itself a key that may link. Only merging is allowed on its word: the
+    result is signed here (spec §4.4).
+    """
+    if ours.device(signer) is not None or signer in ours.revoked:
+        return False
+    entry = theirs.device(signer)
+    if entry is None or not entry.can_link:
+        return False
+    if not verify_chain(ours.user_key, signer, entry.chain, ours.revoked):
+        return False
+    for link in entry.chain[1:]:
+        listed = ours.device(link.signer_pubkey_hex)
+        if listed is not None and not listed.can_link:
+            return False
+    return True
+
+
 def verify_roster(signed: SignedRoster, current: RosterBody | None) -> RosterBody:
     """The roster's body if it may replace ``current``; raises otherwise.
 

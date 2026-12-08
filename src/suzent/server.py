@@ -239,6 +239,8 @@ from suzent.routes.identity_routes import (
     identity_add_device_decide,
     identity_add_device_state,
     identity_create,
+    identity_enoxian,
+    identity_enoxian_join,
     identity_local_attest,
     identity_local_attest_decide,
     identity_local_attest_requests,
@@ -1628,6 +1630,8 @@ app = Starlette(
         Route("/identity", identity_create, methods=["POST"]),
         Route("/identity/profile", identity_rename, methods=["POST"]),
         Route("/identity/local-attest", identity_local_attest, methods=["POST"]),
+        Route("/identity/enoxian", identity_enoxian, methods=["GET"]),
+        Route("/identity/enoxian/join", identity_enoxian_join, methods=["POST"]),
         Route(
             "/identity/local-attest/requests",
             identity_local_attest_requests,

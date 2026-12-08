@@ -3297,6 +3297,25 @@ export function decideLocalAttest(deviceKey: string, allow: boolean): Promise<Lo
   return identityRequest('/local-attest/decide', 'POST', { device_key: deviceKey, allow });
 }
 
+/** The identity enoxian on this computer already has, which Suzent can join. */
+export interface LocalEnoxianIdentity {
+  name: string;
+  user_key: string;
+  fingerprint: string;
+  devices: number;
+  /** Why enoxian may not add this device, when it may not. */
+  refusal: string | null;
+}
+
+export async function fetchLocalEnoxianIdentity(): Promise<LocalEnoxianIdentity | null> {
+  const data = await identityRequest<{ identity: LocalEnoxianIdentity | null }>('/enoxian', 'GET');
+  return data.identity;
+}
+
+export function joinLocalEnoxianIdentity(deviceName?: string): Promise<IdentityState> {
+  return identityRequest('/enoxian/join', 'POST', { device_name: deviceName || null });
+}
+
 export interface SharedApiKey {
   name: string;
   provider: string;
