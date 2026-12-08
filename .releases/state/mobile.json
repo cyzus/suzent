@@ -1,5 +1,5 @@
 {
-  "version": "0.13.0",
+  "version": "0.13.1",
   "consumed": [
     ".releases/changes/activity-rail-streaming.json",
     ".releases/changes/anchor-long-press-menus.json",
@@ -87,6 +87,7 @@
     ".releases/changes/mobile-mailbox-event-cards.json",
     ".releases/changes/mobile-mailbox-read-sync.json",
     ".releases/changes/mobile-media-viewer-animation-rate.json",
+    ".releases/changes/mobile-message-loading-perf.json",
     ".releases/changes/mobile-model-memory.json",
     ".releases/changes/mobile-model-picker-favorites.json",
     ".releases/changes/mobile-model-picker-search.json",
