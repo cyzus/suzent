@@ -213,8 +213,11 @@ the fixed alert.
   own string resources instead of text: `title_loc_key: "alert_title"`,
   `body_loc_key` = `alert_body` / `alert_body_reply` / `alert_body_inbox`,
   `channel_id` = `alerts` (`inbox` for `inbox`), `tag` = `notification_id`.
-  Google Play services shows it even when the system has frozen the app
-  (HyperOS and other vendor ROMs drop data-only messages to frozen apps).
+  The Firebase SDK in the app shows it even when the app isn't running. A
+  vendor ROM that freezes battery-optimized apps (HyperOS freezes them about
+  15 s after they leave the screen) blocks delivery to a frozen app whatever
+  the payload, so while Alerts is on and the app is battery-optimized, its
+  settings show **Let Suzent run in the background**, which opens App info.
   `data = {"type": "attention" | "reply" | "inbox", "subscription_id": "sub_…", "notification_id": "…"}`
   comes back as the tap intent's extras. In the foreground the app gets the
   message itself and builds the same notification; an unknown `type` is shown

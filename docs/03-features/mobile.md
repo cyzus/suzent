@@ -292,6 +292,11 @@ from the chat leaves your computer. If you answer on the computer within about
 quiet. A phone that can only see some of your chats is only alerted about
 those, and only gets inbox alerts that belong to one of them.
 
+On some Android phones, Xiaomi in particular, battery saving puts Suzent to
+sleep soon after you leave it, and alerts stop arriving. If the app shows **Let
+Suzent run in the background** under **Alerts**, tap it and set **Battery** to
+**Unrestricted**; on Xiaomi also turn on **Autostart**.
+
 To check it works, click **Send test to phones** in the computer's
 **Settings → Notifications → Phone alerts**. To stop, turn **Alerts** off on the
 phone, or revoke the phone on the computer.
