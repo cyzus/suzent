@@ -1,5 +1,5 @@
 {
-  "version": "0.30.2",
+  "version": "0.30.3",
   "consumed": [
     ".releases/changes/3d-loading-redesign.json",
     ".releases/changes/about-install-identity.json",
@@ -204,6 +204,7 @@
     ".releases/changes/image-zoom-frame-updates.json",
     ".releases/changes/ime-safe-keyboard.json",
     ".releases/changes/inbound-webhooks.json",
+    ".releases/changes/inbox-dispatcher-survives-claim-errors.json",
     ".releases/changes/inbox-notifications-and-webhook-cards.json",
     ".releases/changes/inbox-open-lag.json",
     ".releases/changes/inchat-task-navigation.json",
