@@ -50,6 +50,9 @@ For Node.js support and pre-installed packages (numpy, pandas, requests, etc.):
 docker compose -f docker/sandbox-compose.yml build
 ```
 
+For local custom volume mounts, copy `docker/sandbox-compose.override.yml.example`
+to `docker/sandbox-compose.override.yml` and edit its `volumes` entries.
+
 Then in `config/default.yaml`:
 
 ```yaml

@@ -17,12 +17,16 @@ papers it read, tools it compared, projects it is tracking.
 
 ## Where it lives
 
-By default the notebook is a folder in your data directory. Point it at an existing
-Obsidian vault instead by mounting it — see
-[Configuration](./configuration.md#where-the-notebook-lives).
+By default the notebook is a folder in your data directory. To move it or use
+an existing Obsidian vault, open **Settings → Memory System → Change
+location…** (see [Keeping memory in a synced folder](./README.md#keeping-memory-in-a-synced-folder),
+or [Configuration](./configuration.md#where-the-notebook-lives) for manual
+config).
 
-Either way it is ordinary Markdown with `[[wikilinks]]`, so Obsidian, a text editor, or
-Git all work on it directly.
+Inside Suzent, open **Memory → Vault** to browse pages, follow `[[wikilinks]]`
+and backlinks, and inspect or restore per-page version history. Because the
+vault is ordinary Markdown on disk, Obsidian, any text editor, and Git all work
+on it directly too.
 
 ## How it's organised
 
@@ -30,10 +34,12 @@ Git all work on it directly.
 notebook/
   schema.md          # The rules of your vault — edit this to change how pages are filed
   index.md           # Catalog of pages the agent has written
+  sovereign-brain/   # What the agent carries into every conversation (MEMORY.md, user.md, persona.md, config/, skills/)
   0_Inbox/           # Raw material you dropped in, waiting to be processed
   1_Projects/        # Active work: roadmaps, meeting notes, TODOs
   2_Wiki/            # The knowledge layer
     Concepts/        #   evergreen ideas
+    Experience/      #   lessons learned from past work
     Literature/      #   one page per paper or article
     Syntheses/       #   comparisons and overviews
     Entities/        #   specific models, datasets, tools, people

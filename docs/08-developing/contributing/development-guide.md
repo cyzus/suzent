@@ -41,10 +41,12 @@ CLI development updates require a clean working tree and a configured upstream.
 Untracked files, unfinished Git operations, detached HEAD, or divergent history
 must be handled manually. Updates do not switch branches or stash your work.
 
-`uv sync --all-extras` installs every optional dependency group (chat apps,
-camera and `dev`; equivalent to the `all` extra). For a minimal runtime
-without dev tooling, use `uv sync`; chat apps and the camera install their
-packages when they are set up, as in a normal install.
+`uv sync --all-extras` installs every optional dependency group in
+`pyproject.toml` (chat apps via `social`, `camera`, `dev`, plus `wake` and
+`security-key` on non-Linux platforms). The `all` extra (`uv sync --extra all`)
+covers `social`, `camera`, and `dev` only, omitting `wake` and `security-key`.
+For a minimal runtime without dev tooling, use `uv sync`; chat apps and optional
+plugins install their packages when they are set up, as in a normal install.
 
 To set up a fresh developer checkout with the setup script instead, run it with
 `SUZENT_DEV_SETUP=1` and `--source`; it installs the npm dependencies and builds

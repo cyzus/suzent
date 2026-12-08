@@ -13,20 +13,21 @@ message through one of your chat apps.
 ## Questions
 
 When the agent needs a decision from you, it can ask instead of guessing. The
-question appears in the chat, and the agent pauses for your answer.
+question appears in the chat as a short paged form:
 
-- **One question with choices** shows one button per choice. Click one.
-- **Several questions** show as a short form, one question per page, with
-  **Next →**, **← Back**, and **Submit**.
-- A question can allow more than one choice (tick boxes), or offer
-  **Type something else…** so you can write your own answer.
+- Questions appear one page at a time with **Next →**, **← Back**, and
+  **Submit** (or **Skip** to pass without answering).
+- Choices can be single-select or multi-select (tick boxes), and you can pick
+  an option with number-key shortcuts or choose **Type something else…** to
+  write your own answer.
 
-Your answer goes straight back to the agent, and it waits as long as you need.
-Where nobody can click an answer (sub-agents, scheduled tasks, goals, and
-chats in a chat app), the agent asks in its reply instead, or carries on with
-an assumption it states. Asking a question needs no
-approval, and it is always on: the tool picker shows it ticked under
-**Interaction**, and it can't be switched off.
+In ordinary chats, the agent pauses and waits as long as you need until you
+answer. In Regent, asking a question is non-blocking: it ends the current turn
+and delivers your reply as the next message. Where nobody can click an answer
+(sub-agents, scheduled tasks, goals, and chats in a chat app), the agent asks
+in its reply instead, or carries on with an assumption it states. Asking a
+question needs no approval, and it is always on: the tool picker shows it
+ticked under **Interaction**, and it can't be switched off.
 
 ## The canvas: tables, forms, cards, and buttons
 
@@ -51,17 +52,19 @@ to the agent as a new message, and it responds. This tool is **Render UI** in
 the **Interaction** group of the tool picker. It's off by default, but the
 agent can switch it on when it needs it.
 
-To keep a panel, such as a chart or a table of results, click the download
-button in its header. It is saved as a web page in the project's
-`artifacts/canvas/` folder, named after the panel, and shows up on the
-**Artifacts** page. Buttons and forms are left out of the saved copy, since they
-only work inside the chat. Saving the same panel again replaces the file.
+To keep a panel, such as a chart or a table of results, click **Save as a file
+in artifacts/** (the download button in its header). It is saved as a web page
+in the project's `artifacts/canvas/` folder, named after the panel, and shows
+up on the **Artifacts** page. Buttons and forms are left out of the saved copy,
+since they only work inside the chat. Saving the same panel again replaces the
+file.
 
 ## Receiving files
 
 When the agent finishes something you should have, such as a report, a
 spreadsheet, a chart, a video or a recording, it hands it to you with **Send
-File**. Where it arrives depends on where you're talking to it:
+File** (up to 10 files per call, with an optional short caption). Where it
+arrives depends on where you're talking to it:
 
 - **On the computer**, the file appears under the reply. Images, videos and
   audio play right there; other files show as a card with a button that opens

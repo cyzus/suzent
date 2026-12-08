@@ -1,5 +1,5 @@
 ---
-sidebar_position: 1
+sidebar_position: 3
 title: Telegram
 description: Connect a Telegram bot so you can talk to your agent from Telegram.
 ---
@@ -18,5 +18,5 @@ To let the bot read every message in a group, not just mentions and commands,
 send `/mybots` to @BotFather, choose your bot, then **Bot Settings → Group
 Privacy → Turn off**, and add the bot to the group again.
 
-Once it's connected, see [Chat apps](./README.md) for who can talk to the bot,
-which model it uses, and keeping it online.
+Once it's connected, see [Chat apps](./README.md) for who can talk to the bot
+and keeping it online.

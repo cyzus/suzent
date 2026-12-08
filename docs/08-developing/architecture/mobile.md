@@ -17,9 +17,11 @@ grant does not authorize HTTP access. No Python runtime runs on the phone.
 
 ## Status
 
-The first increment is a developer preview, not a release-ready mobile product. What it
-covers is described under [Run](#run) and [Preview flow](#preview-flow); what it does not
-is under [Limits](#limits).
+Native iOS and Android apps are built and released via the **Release mobile**
+workflow (App Store Connect and Google Play; see
+[Mobile release distribution](../contributing/mobile-releases.md)). What they
+cover is described under [Run](#run) and [Preview flow](#preview-flow); current
+limits are under [Limits](#limits).
 
 Mobile uses a separate, revocable client credential issued after desktop approval.
 In desktop Settings → Devices → Mobile access, choose the shared conversations
@@ -29,8 +31,8 @@ and confirm the connection on the phone. There is no second desktop approval.
 Closing the QR cancels an unused invitation; issued device credentials can be
 revoked separately. Abrupt desktop termination or network loss falls back to the
 five-minute invitation expiry. Old invitations retain the code-comparison flow.
-Host and peer-agent tokens are not accepted as mobile credentials. Existing preview
-connections must pair again. See the [pairing contract](../../../packages/mobile-contract/pairing.md).
+Host and peer-agent tokens are not accepted as mobile credentials. See the
+[pairing contract](../../../packages/mobile-contract/pairing.md).
 
 Planned work is tracked in the [Roadmap](../roadmap.md#mobile-apps).
 
@@ -633,12 +635,13 @@ conflict removes its local connection credentials and requires pairing again.
 A fixed signing key is required before distributing upgradeable releases.
 
 iOS PR CI builds the simulator target without signing. The separate **Release
-mobile** workflow builds signed Android APK/AAB files and uploads an iOS device
-archive to App Store Connect after a `release/mobile` merge. It requires the
-`mobile-release` environment and signing credentials; see
-[Mobile release distribution](../contributing/mobile-releases.md) for setup, outputs, build-number
-ranges, retry behavior, and acceptance gates. Rolling `mobile-preview` releases
-and automatic Play Store submission remain future work.
+mobile** workflow builds signed Android APK/AAB files (with optional Google Play
+upload controlled by `publish_to_play` and `play_track`) and uploads an iOS
+device archive to App Store Connect after a `release/mobile` merge. It requires
+the `mobile-release` environment and signing credentials; see
+[Mobile release distribution](../contributing/mobile-releases.md) for setup,
+outputs, build-number ranges, retry behavior, and acceptance gates. Rolling
+`mobile-preview` releases remain future work.
 
 ## Conversation management
 
@@ -677,6 +680,23 @@ A new device identity is never accepted during reconnect. If the desktop's keys
 were intentionally replaced, scan a fresh QR to authorize it again. Public HTTPS,
 Tailscale and reverse proxies remain supported as optional connection methods;
 this local listener does not provide internet traversal or a relay service.
+
+### Unified identity and hybrid relay encryption
+
+Phones can join the user's unified identity (`src/suzent/mobile/identity.py`,
+advertised by session capability `identity: 1`):
+
+- **Device key and join:** During QR pairing, or afterwards via
+  `POST /mobile/client/identity/join`, the phone presents its Ed25519 device key
+  with a signature proof (`suzent-phone-key-v1`). Once approved on the desktop
+  with a preset (`full`, `chat`, or `read`), the desktop signs the phone into
+  the user's roster; from then on, changing its preset or removing it from the
+  roster on any computer updates or revokes its access here.
+- **Relay E2E encryption (`suzent-e2e/2`):** When connecting over the relay
+  (`src/suzent/relay/e2e.py`), clients negotiate `suzent-e2e/2` (hybrid P-256
+  ECDH + ML-KEM-768) so recorded relay traffic stays protected against future
+  quantum decryption while falling back cleanly only when talking to older
+  endpoints that do not offer ML-KEM.
 
 ### Updating paired-phone permissions
 

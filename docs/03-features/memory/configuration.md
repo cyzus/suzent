@@ -6,27 +6,31 @@ description: Tuning options for memory, consolidation, the notebook location, an
 
 # Advanced memory settings
 
-Most people never open this page. Memory is on out of the box, and the two settings you
-are most likely to want — whether it runs at all, and which models it uses — are in
-**Settings → Memory System** in the app.
+Most people never open this page. Memory is on out of the box: **Settings →
+Memory System** configures your vault location and Git remote sync, while all
+memory models (**Embedding**, **Memory Extraction**, and **Memory organizer**)
+are chosen in **Settings → Model Roles**.
 
-What follows is the tuning that has no UI. Put overrides in `~/.suzent/config/default.yaml`
-(machine-specific paths belong in `~/.suzent/config/local.yaml`); both are read after the
-shipped `config/default.example.yaml`, so anything you set there wins and survives an
-update. Keys are case-insensitive — `MEMORY_ENABLED` and `memory_enabled` are the same
-setting.
+What follows is the tuning that has no UI. Put shared overrides in
+`<vault>/sovereign-brain/config/default.yaml` (or `~/.suzent/config/default.yaml`
+before a vault exists) so they travel across your computers, and put
+machine-specific paths in `~/.suzent/config/local.yaml`. Both are read after the
+shipped `config/default.example.yaml`, so anything you set there wins and
+survives an update. Keys are case-insensitive — `MEMORY_ENABLED` and
+`memory_enabled` are the same setting.
 
 ## The basics
 
 ```yaml
-memory_enabled: true               # Also the toggle in Settings → Memory System
+memory_enabled: true               # Set to false to turn the memory system off
 markdown_memory_enabled: true      # Write facts to Markdown (daily logs in the notebook, one folder per computer)
 extraction_model: gemini/gemini-2.5-flash   # "" for heuristic extraction, no model call
 user_id: default-user
 ```
 
 The extraction model runs every few exchanges, so a small fast model is the right choice
-here. Leave it unset to use the default chat model.
+here. Choose it under **Settings → Model Roles** (**Memory Extraction**), or leave it
+unset to use the default chat model.
 
 These settings change *how* memory works. To change *what* Suzent remembers, tell
 it in a conversation or edit the notebook pages; see
@@ -66,13 +70,19 @@ memory_lint_min_days: 7
 
 ## Where the notebook lives
 
+The easiest way to move your notebook or point Suzent at an existing Obsidian
+vault is **Settings → Memory System → Change location…** (see
+[Keeping memory in a synced folder](./README.md#keeping-memory-in-a-synced-folder)).
+
+If you configure paths manually in `~/.suzent/config/local.yaml`:
+
 ```yaml
 notebook_dir: <data-dir>/notebook
 ```
 
-To use an existing Obsidian vault instead, mount it over `/mnt/notebook`, replacing the
-default entry. This takes precedence over `notebook_dir`, which keeps pointing at the
-default path. Being machine-specific, it belongs in `~/.suzent/config/local.yaml`:
+You can also mount an existing Obsidian vault over `/mnt/notebook`, which takes
+precedence over `notebook_dir`. Being machine-specific, it belongs in
+`~/.suzent/config/local.yaml`:
 
 ```yaml
 sandbox_volumes:
@@ -88,8 +98,9 @@ embedding_timeout: 30            # Seconds before a slow provider is given up on
 lancedb_uri: <data-dir>/memory
 ```
 
-Pick the embedding model in **Settings → Memory System** — the list is filtered to what your
-configured providers actually offer, so it stays correct as you add or remove keys.
+Pick the **Embedding** model in **Settings → Model Roles** — the list is
+filtered to what your configured providers actually offer, so it stays correct
+as you add or remove keys.
 
 Changing the embedding model means re-embedding everything you have stored: one call per
 chunk across your whole memory. It is not a free switch, and the dimension has to change
@@ -169,7 +180,20 @@ Other settings:
 
 ## Rebuilding the search index
 
-The Markdown files are the real memory; the search index is built from them. If
-search starts returning odd results, open the **Memory** panel, view
-`MEMORY.md`, and click **Reindex**. Nothing is lost, but a full rebuild
-re-embeds every file, so it takes a while and costs embedding calls.
+The Markdown files in your vault are the real memory; the LanceDB search index
+is derived from them and kept up to date automatically by a background watcher
+as files change, after each tidy-up, and whenever you switch vault locations.
+
+If you change to an embedding model with a different vector dimension, or if
+search starts returning odd results, you can force a full rebuild:
+
+- **Remove the index files and restart Suzent:** stop Suzent, delete the
+  LanceDB index folder (`~/.suzent/memory`, or the path in `lancedb_uri`) along
+  with `~/.suzent/runtime/memory/.index_state.json`, and start Suzent again.
+  The watcher re-embeds your vault files automatically on startup.
+- **Trigger a rebuild while running:** send `POST /memory/reindex` with
+  `{"clear_existing": true}` to wipe and rebuild the index from your Markdown
+  files.
+
+Nothing is lost when rebuilding, though a full rebuild re-embeds every file, so
+it takes a while and costs embedding calls.

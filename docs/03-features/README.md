@@ -28,6 +28,9 @@ on a computer you own: that is what makes it a
 | [Files](./tools/files.md) and [Commands](./tools/shell.md) | Reading, editing, and searching files; running commands, including in the background. |
 | [Web search & pages](./tools/web.md) and [Browser](./tools/browser.md) | Searching and reading the web, and browsing in its own browser or yours. |
 | [Desktop apps](./tools/desktop.md) | Optional control of native apps on this computer, through the accessibility tree. Off until you turn it on. |
+| [Email](./tools/email.md) | Searching and reading mailboxes, saving drafts, sending mail you approve, and watching your inbox. |
+| [Services](./tools/services.md) | Connecting Notion, Linear, GitHub, Cloudflare, Stripe, and Google Calendar. |
+| [Code mode](./tools/code-mode.md) | Letting the agent chain multiple tool calls in a single Python script. |
 | [Sub-agents](./tools/sub-agents.md) | Handing parts of a job to helpers, and working with your other chats. |
 | [Tasks & planning](./tools/tasks.md) | Tracking tasks on the project board and scheduling its own follow-ups. |
 | [Questions, canvas & messages](./tools/interaction.md) | Asking you questions, showing forms and buttons, and messaging you in chat apps. |
@@ -48,9 +51,11 @@ on a computer you own: that is what makes it a
 
 | Page | What you'll learn |
 |---|---|
+| [Identity](./identity.md) | One cryptographic identity across all your computers and phones, backed by a 24-word recovery phrase. |
 | [Mobile app](./mobile.md) | Chatting with your agent and answering its approvals from your phone. |
 | [Your own relay](./relay.md) | Reaching your agent from your phone on any network, and webhooks from the internet, through a relay you deploy. |
 | [Devices & other agents](./nodes.md) | Your phone and other computers, other Suzents, A2A agents, and your editor. |
+| [Use Suzent from other agents](./other-agents.md) | Letting Claude Code, Codex, Cursor, and other AI apps use your Suzent memory, chats, and notifications. |
 | [Sync between computers](./github-sync.md) | Carrying your agent's memory, skills, settings, and API keys to your other computers. |
 | [Chat apps](../05-chat-apps/README.md) | Telegram, Slack, Discord, Feishu, and WeChat. |
 | [Models](../04-models/README.md) | Any provider, cloud or local, and which model does which job. |

@@ -1,5 +1,5 @@
 ---
-sidebar_position: 5
+sidebar_position: 6
 title: Workspace & sandbox
 description: Which folders your agent can reach, where its files go, how to run code in an isolated sandbox, and how to retry a turn.
 ---
@@ -30,7 +30,7 @@ project's conversations, plus one folder shared by every project:
 | Folder | What it is | Sandbox path | Host-mode path |
 |---|---|---|---|
 | Project library | The project's files: its context note, notes, deliverables, and uploads. | `/workspace` | `$PROJECT_PATH` |
-| Scratch | Throwaway files such as helper scripts and downloads. The agent's working folder unless the chat or its project has a working directory (see [Project settings](../02-using/projects.md#project-settings)). Not part of the library, and trimmed once it passes `scratch_max_mb`. | `/workspace/scratch` | `$PROJECT_PATH/scratch` |
+| Scratch | Throwaway files such as helper scripts and downloads. The agent's working folder unless the chat or its project has a working directory (see [Project settings](../02-using/projects.md#project-settings)). Not part of the library, and trimmed once it passes `scratch_max_mb` (`2048` MB by default). | `/workspace/scratch` | `$PROJECT_PATH/scratch` |
 | Uploads | Files you attach in the chat or send from a [chat app](../05-chat-apps/README.md). | `/workspace/uploads` | `$PROJECT_PATH/uploads` |
 | Shared | Shared by all projects. Memory lives here. | `/shared` | `$SHARED_PATH` |
 | Mounted folders | Folders from your computer that you've mounted (see below). | the path you chose, e.g. `/data` | A variable named after that path, e.g. `$DATA` |
@@ -118,8 +118,11 @@ after 30 minutes of inactivity. Your files are kept on your computer, so they
 survive the container being stopped or removed.
 
 By default the container has Python and the shell, can use the internet, and
-is limited to 512 MB of memory and one CPU. Common changes, in
-`~/.suzent/config/default.yaml`:
+is limited to 512 MB of memory and one CPU. Put shared sandbox settings in
+`<vault>/sovereign-brain/config/default.yaml` (or `~/.suzent/config/default.yaml`
+before a vault exists) so they travel across your computers, and put
+machine-specific paths such as `sandbox_volumes`, `sandbox_data_path`, and
+`workspace_root` in `~/.suzent/config/local.yaml`:
 
 ```yaml
 sandbox_network: none          # cut the sandbox off from the internet

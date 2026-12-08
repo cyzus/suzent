@@ -15,7 +15,7 @@ tests, start a build or a dev server.
 | **Start command** | Starts a long-running command in the background |
 | **Check command** | Reads new output from a background command and whether it has finished |
 | **Stop command** | Stops a background command |
-| **Restart Suzent** | Restarts Suzent to load changes to its own code, then continues the same turn (see [Automation](../automation.md#letting-the-agent-restart-suzent)) |
+| **Restart Suzent** | Restarts Suzent to load changes to its own code, then continues the same turn (off by default; see [Automation](../automation.md#letting-the-agent-restart-suzent)) |
 
 ## Where commands run
 
@@ -81,13 +81,16 @@ points outside the folders the agent can reach, it asks first in host mode and
 is refused in the sandbox.
 
 **Check command** never asks. **Stop command** asks in **Ask** mode, goes to the
-reviewer in **Smart** mode, and runs in **Full Access**.
+reviewer in **Smart** mode, and runs in **Full Access**. **Restart Suzent**
+starts off by default and requires approval (or reviewer clearance in **Smart**
+mode) before restarting the app; direct shell commands that try to restart
+Suzent itself are refused in favor of `restart_suzent`.
 
 When you approve a command, you can remember the answer for this chat or for
 every chat. Suzent remembers a prefix where it can: approving
-`git log --oneline` offers **Yes, allow all git log … for this session**, which
-also covers `git log -5` but not `git push`. Commands joined with `&&` or `|` are
-remembered exactly as written.
+`git log --oneline` offers **Allow all git log … for session** and
+**Always allow all git log …**, which also cover `git log -5` but not
+`git push`. Commands joined with `&&` or `|` are remembered exactly as written.
 
 ## Undo
 

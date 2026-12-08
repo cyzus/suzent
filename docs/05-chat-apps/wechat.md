@@ -1,5 +1,5 @@
 ---
-sidebar_position: 5
+sidebar_position: 7
 title: WeChat
 description: Connect WeChat by scanning a QR code so you can talk to your agent from WeChat.
 ---
@@ -22,5 +22,5 @@ typing indicator.
 Current limits: Suzent can receive text and images and reply with text. It can
 only reply to conversations that have messaged it since Suzent last started.
 
-Once it's connected, see [Chat apps](./README.md) for who can talk to the bot,
-which model it uses, and keeping it online.
+Once it's connected, see [Chat apps](./README.md) for who can talk to the bot
+and keeping it online.
