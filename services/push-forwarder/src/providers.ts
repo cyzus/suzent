@@ -7,6 +7,13 @@ export const ALERT_KINDS = ["attention", "reply", "inbox"] as const;
 export type AlertKind = (typeof ALERT_KINDS)[number];
 
 /** The English text, which is also the iOS loc-key the app translates. */
+/** Android string resources the system notification is built from, so a frozen app still shows it. */
+export const ANDROID_TEXT: Record<AlertKind, { body: string; channel: string }> = {
+  attention: { body: "alert_body", channel: "alerts" },
+  reply: { body: "alert_body_reply", channel: "alerts" },
+  inbox: { body: "alert_body_inbox", channel: "inbox" },
+};
+
 export const ALERT_TEXT: Record<AlertKind, string> = {
   attention: "Something is waiting for you. Open Suzent to review it.",
   reply: "A reply is ready. Open Suzent to read it.",
@@ -175,7 +182,17 @@ export class Fcm implements Provider {
         body: JSON.stringify({
           message: {
             token: subscription.push_token,
-            android: { priority: kind === "inbox" ? "NORMAL" : "HIGH", ttl: `${ALERT_TTL_SECONDS}s` },
+            android: {
+              priority: kind === "inbox" ? "NORMAL" : "HIGH",
+              ttl: `${ALERT_TTL_SECONDS}s`,
+              notification: {
+                title_loc_key: "alert_title",
+                body_loc_key: ANDROID_TEXT[kind].body,
+                channel_id: ANDROID_TEXT[kind].channel,
+                tag: notificationId,
+                notification_priority: kind === "inbox" ? "PRIORITY_DEFAULT" : "PRIORITY_HIGH",
+              },
+            },
             data: { type: kind, subscription_id: subscription.id, notification_id: notificationId },
           },
         }),

@@ -686,7 +686,8 @@ tests every change, and Cloudflare Workers Builds deploys merges to `main`.
   notification taps) and the per-desktop **Alerts** toggle. Debug builds
   register with the APNs sandbox. Release signing needs a profile with Push
   Notifications; `scripts/mobile/ios-release.sh` checks for it.
-- **Android**: FCM data-only messages built into a local notification. Firebase
+- **Android**: FCM notification messages that name the app's string resources
+  (`body_loc_key`), so the system shows them even for a frozen app. Firebase
   is configured from `SUZENT_FIREBASE_*` build values rather than a committed
   `google-services.json`; builds without them hide the switch.
 

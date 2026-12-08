@@ -165,7 +165,7 @@ class PushAlerts private constructor(private val context: Context) {
 class SuzentApplication : Application() {
     override fun onCreate() {
         super.onCreate()
-        PushAlerts.get(this).available
+        if (PushAlerts.get(this).available) AlertNotifications.createChannels(this)
     }
 }
 
@@ -209,16 +209,22 @@ object AlertNotifications {
     const val CHANNEL_INBOX = "inbox"
     private val NOTIFICATION_ID = Regex("^[0-9a-f]{24}$")
 
+    /** Up front, because alerts the system shows for a frozen app need their channel to exist already. */
+    fun createChannels(context: Context) {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        manager.createNotificationChannels(listOf(
+            NotificationChannel(CHANNEL_ALERTS, context.getString(R.string.alerts_channel), NotificationManager.IMPORTANCE_HIGH)
+                .apply { description = context.getString(R.string.alerts_channel_description) },
+            NotificationChannel(CHANNEL_INBOX, context.getString(R.string.inbox_channel), NotificationManager.IMPORTANCE_DEFAULT)
+                .apply { description = context.getString(R.string.inbox_channel_description) },
+        ))
+    }
+
     fun show(context: Context, kind: AlertKind, subscriptionId: String?, notificationId: String?) {
         if (Build.VERSION.SDK_INT >= 33 &&
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
-        manager.createNotificationChannel(when (kind.channel) {
-            CHANNEL_INBOX -> NotificationChannel(CHANNEL_INBOX, context.getString(R.string.inbox_channel), NotificationManager.IMPORTANCE_DEFAULT)
-                .apply { description = context.getString(R.string.inbox_channel_description) }
-            else -> NotificationChannel(CHANNEL_ALERTS, context.getString(R.string.alerts_channel), NotificationManager.IMPORTANCE_HIGH)
-                .apply { description = context.getString(R.string.alerts_channel_description) }
-        })
+        createChannels(context)
         val tag = notificationId?.takeIf { it.matches(NOTIFICATION_ID) }
         val open = Intent(context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)

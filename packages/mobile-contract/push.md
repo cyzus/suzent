@@ -208,12 +208,19 @@ the fixed alert.
   `type` and `loc-key` follow `kind`. The keys are the English text, so a build
   without a translation shows English; `zh-Hans.lproj/Localizable.strings`
   translates them.
-- **Android**: a data-only FCM message, `android.priority: HIGH` (`NORMAL` for
-  `inbox`), `ttl: 21600s`,
-  `data = {"type": "attention" | "reply" | "inbox", "subscription_id": "sub_…", "notification_id": "…"}`.
-  An unknown `type` is shown as `attention`.
-  The app builds the notification from its string resources, with
-  `notification_id` as the tag, so a repeat replaces rather than stacks.
+- **Android**: an FCM message with `android.priority: HIGH` (`NORMAL` for
+  `inbox`), `ttl: 21600s`, and an `android.notification` that names the app's
+  own string resources instead of text: `title_loc_key: "alert_title"`,
+  `body_loc_key` = `alert_body` / `alert_body_reply` / `alert_body_inbox`,
+  `channel_id` = `alerts` (`inbox` for `inbox`), `tag` = `notification_id`.
+  Google Play services shows it even when the system has frozen the app
+  (HyperOS and other vendor ROMs drop data-only messages to frozen apps).
+  `data = {"type": "attention" | "reply" | "inbox", "subscription_id": "sub_…", "notification_id": "…"}`
+  comes back as the tap intent's extras. In the foreground the app gets the
+  message itself and builds the same notification; an unknown `type` is shown
+  as `attention`. The app creates both channels at start, since a system-built
+  notification needs its channel to exist. Either way the tag makes a repeat
+  replace rather than stack.
 
 Tapping the alert opens Suzent on the desktop whose subscription it came from
 (the phone keeps `subscription_id → desktop`). If that desktop is no longer

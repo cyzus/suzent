@@ -139,7 +139,7 @@ describe("FCM", () => {
 
   const token = () => new Response(JSON.stringify({ access_token: "ya29.token", expires_in: 3599 }));
 
-  it("exchanges a signed assertion and sends a data-only message", async () => {
+  it("exchanges a signed assertion and sends a notification built from app resources", async () => {
     const { calls, fetcher } = fakeFetch([token(), new Response("{}")]);
     expect(await new Fcm(env, fetcher).deliver(androidSub, NID, "attention")).toBe("delivered");
     const [exchange, send] = calls;
@@ -156,7 +156,17 @@ describe("FCM", () => {
     const message = JSON.parse(send?.init.body as string).message;
     expect(message).toEqual({
       token: androidSub.push_token,
-      android: { priority: "HIGH", ttl: "21600s" },
+      android: {
+        priority: "HIGH",
+        ttl: "21600s",
+        notification: {
+          title_loc_key: "alert_title",
+          body_loc_key: "alert_body",
+          channel_id: "alerts",
+          tag: NID,
+          notification_priority: "PRIORITY_HIGH",
+        },
+      },
       data: { type: "attention", subscription_id: "sub_abc", notification_id: NID },
     });
     expect(message.notification).toBeUndefined();
@@ -168,6 +178,14 @@ describe("FCM", () => {
     const message = JSON.parse(calls[1]?.init.body as string).message;
     expect(message.android.priority).toBe("NORMAL");
     expect(message.data.type).toBe("inbox");
+    expect(message.android.notification).toEqual({
+      title_loc_key: "alert_title",
+      body_loc_key: "alert_body_inbox",
+      channel_id: "inbox",
+      tag: NID,
+      notification_priority: "PRIORITY_DEFAULT",
+    });
+    expect(JSON.stringify(message)).not.toContain("Open Suzent");
   });
 
   it("caches the access token", async () => {
