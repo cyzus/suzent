@@ -187,13 +187,15 @@ as files change, after each tidy-up, and whenever you switch vault locations.
 If you change to an embedding model with a different vector dimension, or if
 search starts returning odd results, you can force a full rebuild:
 
-- **Remove the index files and restart Suzent:** stop Suzent, delete the
-  LanceDB index folder (`~/.suzent/memory`, or the path in `lancedb_uri`) along
-  with `~/.suzent/runtime/memory/.index_state.json`, and start Suzent again.
-  The watcher re-embeds your vault files automatically on startup.
-- **Trigger a rebuild while running:** send `POST /memory/reindex` with
-  `{"clear_existing": true}` to wipe and rebuild the index from your Markdown
-  files.
+- **Rebuild while Suzent is running:** send `POST /memory/reindex` with
+  `{"clear_existing": true}` to clear the index, reset the tracked file state,
+  and re-embed your core files, notebook pages, and unconsolidated daily logs.
+- **If the embedding dimension changed:** stop Suzent, delete only the LanceDB
+  index folder (`~/.suzent/memory`, or the path in `lancedb_uri`) so a fresh
+  table is created with the new vector dimension, start Suzent again, and then
+  send `POST /memory/reindex` with `{"clear_existing": true}`. (Do not delete
+  `.index_state.json` on its own — when that file is missing, startup snapshots
+  existing file timestamps without re-embedding them.)
 
 Nothing is lost when rebuilding, though a full rebuild re-embeds every file, so
 it takes a while and costs embedding calls.
