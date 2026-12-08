@@ -1,5 +1,5 @@
 {
-  "version": "0.30.3",
+  "version": "0.30.4",
   "consumed": [
     ".releases/changes/3d-loading-redesign.json",
     ".releases/changes/about-install-identity.json",
@@ -275,6 +275,7 @@
     ".releases/changes/mobile-lighter-chat-sync.json",
     ".releases/changes/mobile-local-https.json",
     ".releases/changes/mobile-mailbox-read-sync.json",
+    ".releases/changes/mobile-message-loading-perf.json",
     ".releases/changes/mobile-model-picker-favorites.json",
     ".releases/changes/mobile-multiple-desktops.json",
     ".releases/changes/mobile-native-polish.json",

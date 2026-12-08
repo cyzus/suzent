@@ -1,6 +1,6 @@
 [package]
 name = "suzent"
-version = "0.30.3"
+version = "0.30.4"
 edition = "2021"
 description = "SUZENT - Your Personal Agent"
 authors = ["SUZENT Team"]
