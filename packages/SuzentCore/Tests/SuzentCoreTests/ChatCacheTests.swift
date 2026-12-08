@@ -19,17 +19,18 @@ private func gzipCompress(_ input: Data) -> Data {
     defer { deflateEnd(&stream) }
 
     var output = Data()
-    var buffer = [UInt8](repeating: 0, count: 16 * 1024)
+    let chunkSize = 16 * 1024
+    var buffer = [UInt8](repeating: 0, count: chunkSize)
     input.withUnsafeBytes { rawIn in
         stream.next_in = UnsafeMutablePointer(mutating: rawIn.bindMemory(to: Bytef.self).baseAddress)
         stream.avail_in = uInt(input.count)
         while true {
             let status: Int32 = buffer.withUnsafeMutableBytes { rawOut in
                 stream.next_out = rawOut.bindMemory(to: Bytef.self).baseAddress
-                stream.avail_out = uInt(buffer.count)
+                stream.avail_out = uInt(chunkSize)
                 return deflate(&stream, Z_FINISH)
             }
-            let produced = buffer.count - Int(stream.avail_out)
+            let produced = chunkSize - Int(stream.avail_out)
             if produced > 0 { output.append(buffer, count: produced) }
             if status == Z_STREAM_END { break }
             precondition(status == Z_OK)
