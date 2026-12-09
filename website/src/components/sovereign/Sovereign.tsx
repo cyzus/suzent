@@ -5,6 +5,7 @@ import { localePath, type Locale } from "@/lib/locales";
 import { SiteNav } from "../site-nav";
 
 import styles from "./sovereign.module.css";
+import { PILLAR_ART, VehicleFigure } from "./SovereignFigures";
 
 type SovereignCopy = {
   metaTitle: string;
@@ -133,6 +134,7 @@ export default function Sovereign({ locale }: { locale: Locale }): ReactNode {
             <p className={styles.sectionLabel}>{copy.definitionLabel}</p>
             <h2 className={styles.definitionTitle}>{copy.definitionTitle}</h2>
             <p className={styles.definitionBody}>{copy.definition}</p>
+            <VehicleFigure locale={isZh ? "zh-Hans" : "en"} />
             <p className={styles.disambiguation}>{copy.disambiguation}</p>
           </div>
         </section>
@@ -141,14 +143,18 @@ export default function Sovereign({ locale }: { locale: Locale }): ReactNode {
           <div className={styles.container}>
             <p className={styles.sectionLabel}>{copy.pillarsLabel}</p>
             <div className={styles.pillarGrid}>
-              {copy.pillars.map((pillar) => (
+              {copy.pillars.map((pillar, i) => {
+                const Art = PILLAR_ART[i];
+                return (
                 <article className={styles.pillar} key={pillar.index}>
                   <span className={styles.index}>{pillar.index}</span>
+                  {Art && <Art locale={isZh ? "zh-Hans" : "en"} />}
                   <h2 className={styles.pillarTitle}>{pillar.title}</h2>
                   <p>{pillar.description}</p>
                   <code>{pillar.formula}</code>
                 </article>
-              ))}
+                );
+              })}
             </div>
           </div>
         </section>
