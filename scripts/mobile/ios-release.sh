@@ -35,6 +35,10 @@ if p['TeamIdentifier'][0] != team or p['Entitlements']['application-identifier']
     raise SystemExit('Provisioning profile must match the Apple team and com.suzent.mobile')
 if p['Entitlements'].get('get-task-allow') or p.get('ProvisionedDevices') or p.get('ProvisionsAllDevices'):
     raise SystemExit('An App Store distribution profile is required')
+if p['Entitlements'].get('aps-environment') != 'production':
+    raise SystemExit('Provisioning profile lacks Push Notifications (aps-environment = production). '
+                     'Enable Push Notifications for the com.suzent.mobile App ID in the Apple Developer portal, '
+                     'then regenerate the App Store profile and update IOS_PROFILE_BASE64.')
 options = {'method': 'app-store-connect', 'destination': 'upload', 'teamID': team,
            'signingStyle': 'manual', 'signingCertificate': 'Apple Distribution',
            'provisioningProfiles': {'com.suzent.mobile': p['UUID']},

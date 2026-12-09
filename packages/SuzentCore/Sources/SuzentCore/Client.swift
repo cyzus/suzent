@@ -145,11 +145,12 @@ public final class SuzentClient: Sendable {
         return task
     }
 
-    private func request(_ path: String, body: [String: String]? = nil) throws -> URLRequest {
+    private func request(_ path: String, method: String? = nil, body: [String: String]? = nil) throws -> URLRequest {
         var request = URLRequest(url: backend.endpoint(path))
         if !token.isEmpty { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        if let method { request.httpMethod = method }
         if let body {
-            request.httpMethod = "POST"
+            request.httpMethod = method ?? "POST"
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = try JSONEncoder().encode(body)
         }
@@ -161,8 +162,8 @@ public final class SuzentClient: Sendable {
         guard (200..<300).contains(http.statusCode) else { throw ClientError.http(http.statusCode) }
     }
 
-    private func data(_ path: String, body: [String: String]? = nil) async throws -> Data {
-        let (data, response) = try await session.data(for: request(path, body: body))
+    private func data(_ path: String, method: String? = nil, body: [String: String]? = nil) async throws -> Data {
+        let (data, response) = try await session.data(for: request(path, method: method, body: body))
         try validate(response)
         return data
     }
@@ -279,6 +280,15 @@ public final class SuzentClient: Sendable {
 
     public func forgetPairing() async throws {
         _ = try await data("mobile/client/pairing/forget", body: [:])
+    }
+
+    /// Lets this desktop alert the phone through the forwarder subscription `sendToken` names.
+    public func setPushSendToken(_ sendToken: String) async throws {
+        _ = try await data("mobile/client/push", method: "PUT", body: ["send_token": sendToken])
+    }
+
+    public func clearPushSendToken() async throws {
+        _ = try await data("mobile/client/push", method: "DELETE")
     }
 
     public func chatPage(_ query: ChatPageQuery, offset: Int = 0, limit: Int = 30) async throws -> ChatPage {

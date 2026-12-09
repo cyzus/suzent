@@ -121,6 +121,11 @@ def build_legacy_routes() -> list[BaseRoute]:
                 methods=["POST"],
             ),
             Route(
+                "/mobile/client/push",
+                handler("mobile_routes.client_push"),
+                methods=["PUT", "DELETE"],
+            ),
+            Route(
                 "/mobile/client/identity",
                 handler("mobile_routes.client_identity"),
                 methods=["GET"],

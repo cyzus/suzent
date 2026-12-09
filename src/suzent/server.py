@@ -1400,6 +1400,10 @@ async def _run_roster_sync(app) -> None:
 @asynccontextmanager
 async def lifespan(app):
     await startup()
+    from suzent.core import phone_devices
+    from suzent.routes.mobile_routes import mobile_store_for
+
+    phone_devices.bind(lambda: mobile_store_for(app), asyncio.get_running_loop())
     from suzent.core.run_resume import resume_interrupted_runs
 
     app.state.run_resume = asyncio.create_task(resume_interrupted_runs())
