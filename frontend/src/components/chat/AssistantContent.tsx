@@ -12,7 +12,8 @@ import { MarkdownRenderer } from './MarkdownRenderer';
 import { parseSubAgentArgs, SubAgentCallBlock, type SubAgentStatus } from './SubAgentCallBlock';
 import { parseSubAgentResult } from './subAgentResult';
 import { ToolCallBlock } from './ToolCallBlock';
-import { pickToolRunningSurfaceClass, ToolGroupIcon } from './toolGroupIcon';
+import { pickToolRunningSurface, runningSurfaceClass, ToolGroupIcon } from './toolGroupIcon';
+import { RunningEffect } from './RunningEffect';
 import type {
   PermissionPrompt,
   ToolPermissionDecision,
@@ -45,9 +46,7 @@ export const ToolSequenceGroup: React.FC<{
   const hasPending = tools.some((t) => t.approvalState === 'pending');
   const activeTool = isStreaming ? [...tools].reverse().find((t) => !t.output) : undefined;
   const isAnyRunning = Boolean(activeTool);
-  const runningSurfaceClass = activeTool
-    ? pickToolRunningSurfaceClass(activeTool.toolName)
-    : 'brutal-running-mono';
+  const runningSurfaceKind = activeTool ? pickToolRunningSurface(activeTool.toolName) : 'generic';
   const [expanded, setExpanded] = useState(hasPending);
 
   useEffect(() => {
@@ -97,10 +96,11 @@ export const ToolSequenceGroup: React.FC<{
           hasPending ? 'active-approval' : ''
         } ${
           isAnyRunning
-            ? `${runningSurfaceClass} border-2 !border-brutal-black dark:!border-white`
+            ? `${runningSurfaceClass(runningSurfaceKind)} border-2 !border-brutal-black dark:!border-white`
             : 'border-2 border-transparent'
         }`}
       >
+        {isAnyRunning && <RunningEffect kind={runningSurfaceKind} />}
         <div
           className={`flex items-center gap-2 w-full ${isAnyRunning ? 'text-brutal-black dark:text-white' : 'text-neutral-500 dark:text-neutral-400 group-hover/tools:text-brutal-black dark:group-hover/tools:text-white transition-colors'}`}
         >

@@ -210,17 +210,31 @@ fun activityToolAnimation(toolName: String, approval: String? = null, running: B
     }
 }
 
-/** Desktop's pickToolRunningSurfaceClass: the moving background a running tool block wears ("scan", "dots" or "mono"). */
+/** Desktop's pickToolRunningSurface: which act a running tool block plays out (see [runningScene]). */
 fun activityRunningSurface(toolName: String): String {
     val name = canonicalActivityTool(toolName)
     return when (name) {
-        "glob_search", "grep_search", "web_search", "memory_search", "session_search", "search_tools", "analyze_image", "analyze_visual", "list_tasks", "agent_list", "agent_read", "check_video_status" -> "scan"
-        "read_file", "write_file", "edit_file", "webpage_fetch", "browser_action", "render_ui", "ask_question", "generate_image", "edit_image", "generate_video", "speak", "social_message", "create_tasks", "update_task", "manage_goal", "agent_send", "agent_dispatch" -> "dots"
-        "run_command", "start_command", "check_command", "stop_command", "skill_execute", "schedule_cron", "agent", "agent_stop" -> "mono"
-        else -> when {
-            listOf("search", "grep", "glob", "memory", "session", "vision", "analyze").any { it in name } -> "scan"
-            listOf("read", "write", "edit", "file", "fetch", "browser", "image", "video", "speak", "message").any { it in name } -> "dots"
-            else -> "mono"
-        }
+        "run_command", "start_command", "run_code" -> "command"
+        "check_command", "stop_command" -> "commandWatch"
+        "agent", "agent_stop", "agent_dispatch", "agent_send" -> "delegate"
+        "skill_execute" -> "skill"
+        "schedule_cron" -> "schedule"
+        "read_file" -> "read"
+        "write_file", "edit_file" -> "edit"
+        "webpage_fetch", "browser_action" -> "browser"
+        "generate_image", "edit_image", "generate_video" -> "image"
+        "speak" -> "speech"
+        "social_message", "ask_question", "render_ui" -> "message"
+        "create_tasks", "update_task", "manage_goal" -> "tasks"
+        "grep_search", "glob_search", "search_tools" -> "grep"
+        "web_search" -> "web"
+        "memory_search", "session_search" -> "recall"
+        "analyze_image", "analyze_visual", "check_video_status" -> "vision"
+        "list_tasks", "agent_list", "agent_read" -> "list"
+        else -> listOf(
+            listOf("memory", "session") to "recall", listOf("search", "grep", "glob") to "grep", listOf("vision", "analyze") to "vision",
+            listOf("image", "video") to "image", listOf("write", "edit") to "edit", listOf("read", "file") to "read",
+            listOf("fetch", "browser") to "browser", listOf("speak") to "speech", listOf("message") to "message",
+        ).firstOrNull { (keys, _) -> keys.any { it in name } }?.second ?: "generic"
     }
 }

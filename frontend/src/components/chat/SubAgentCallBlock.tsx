@@ -7,6 +7,7 @@
  * a fallback for when the parent stream ended before the child did.
  */
 import React, { useEffect, useMemo, useState } from 'react';
+import { RunningEffect } from './RunningEffect';
 import { useI18n } from '../../i18n';
 import { AgentAvatar } from '../sidebar/subAgentDisplay';
 import { useSubAgentStatus, watchSubAgentTask } from '../../hooks/useSubAgentStatus';
@@ -176,7 +177,7 @@ const SubAgentCallBlockComponent: React.FC<SubAgentCallBlockProps> = ({
       ? 'bg-neutral-100 dark:bg-zinc-700 text-brutal-black dark:text-white'
       : 'bg-transparent text-neutral-500 dark:text-neutral-400 hover:text-brutal-black dark:hover:text-white',
     isRunning
-      ? 'brutal-running-mono !text-brutal-black dark:!text-white border-2 !border-brutal-black dark:!border-white !shadow-none dark:!shadow-none'
+      ? 'running-surface running-surface--delegate !text-brutal-black dark:!text-white border-2 !border-brutal-black dark:!border-white !shadow-none dark:!shadow-none'
       : 'border-2 border-transparent',
   ].join(' ');
 
@@ -206,6 +207,7 @@ const SubAgentCallBlockComponent: React.FC<SubAgentCallBlockProps> = ({
         </span>
 
         <span className="sr-only">{subAgentStatusLabel(status, t)}</span>
+        {isRunning && <RunningEffect kind="delegate" />}
 
         {/* Chevron: points right while collapsed and turns down to open, the
             way the activity rail's own disclosures already behave. It used to

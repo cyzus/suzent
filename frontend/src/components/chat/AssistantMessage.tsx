@@ -589,7 +589,7 @@ const AGUIPartsContent: React.FC<{
                 <summary
                   className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-mono font-bold tracking-wide uppercase border-2 rounded-sm transition-all select-none cursor-pointer max-w-full ${
                     isChunkStreaming
-                      ? 'brutal-running-mono !text-brutal-black dark:!text-white border-brutal-black dark:border-white !shadow-none'
+                      ? 'running-surface running-surface--generic !text-brutal-black dark:!text-white border-brutal-black dark:border-white !shadow-none'
                       : 'bg-transparent text-neutral-600 dark:text-neutral-400 border-neutral-400 dark:border-zinc-600 hover:border-brutal-black dark:hover:border-white hover:text-brutal-black dark:hover:text-white'
                   }`}
                 >
@@ -1528,7 +1528,7 @@ const AssistantMessageComponent: React.FC<AssistantMessageProps> = ({
                             <summary
                               className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-mono font-bold tracking-wide uppercase border-2 rounded-sm transition-all select-none cursor-pointer max-w-full ${
                                 isChunkStreaming
-                                  ? 'brutal-running-mono !text-brutal-black dark:!text-white border-brutal-black dark:border-white !shadow-none'
+                                  ? 'running-surface running-surface--generic !text-brutal-black dark:!text-white border-brutal-black dark:border-white !shadow-none'
                                   : 'bg-transparent text-neutral-600 dark:text-neutral-400 border-neutral-400 dark:border-zinc-600 hover:border-brutal-black dark:hover:border-white hover:text-brutal-black dark:hover:text-white'
                               }`}
                             >
