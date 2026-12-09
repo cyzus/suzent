@@ -23,7 +23,6 @@ import httpx
 
 from suzent.identity import keys
 from suzent.identity.chain import ChainLink, verify_chain
-from suzent.identity.device import renew_device_identity
 from suzent.identity.roster import RosterBody, RosterError, SignedRoster
 from suzent.identity.store import IdentityStore
 from suzent.logger import get_logger
@@ -119,7 +118,7 @@ class EnoxianLocal:
         if store.roster() is not None:
             raise EnoxianLocalError("This device already belongs to an identity")
         # A key that was removed from a roster can never come back.
-        store.renew_device_key(renew_device_identity)
+        store.renew_device_key()
         device_key = store.device.public_hex
         response = await self._request(
             "POST",
