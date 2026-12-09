@@ -184,6 +184,19 @@ def test_revocation_drops_dependents_and_is_permanent(tmp_path) -> None:
         laptop.revoke(laptop.device.public_hex)
 
 
+def test_a_device_cannot_revoke_the_device_that_vouched_for_it(tmp_path) -> None:
+    laptop = _store(tmp_path, name="laptop.json")
+    laptop.create("Suzy", "Laptop")
+    desktop = _store(tmp_path, name="desktop.json")
+    desktop.accept(laptop.link(desktop.device.public_hex, "Desktop"))
+    before = desktop.roster()
+
+    with pytest.raises(RosterError, match="vouched for this one"):
+        desktop.revoke(laptop.device.public_hex)
+
+    assert desktop.roster() == before
+
+
 def test_profile_and_avatar(tmp_path) -> None:
     store = _store(tmp_path)
     store.create("Suzy")

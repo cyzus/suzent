@@ -216,6 +216,20 @@ export function AddDeviceFlow(): React.ReactElement {
               {t('identity.addDeviceUnreachable')}
             </p>
           )}
+          {state.public_mailbox ? (
+            <p className="text-xs text-neutral-600 dark:text-neutral-300">
+              {t('identity.addDevicePublicOn')}
+            </p>
+          ) : (
+            <button
+              type="button"
+              className="text-xs underline opacity-70 hover:opacity-100"
+              disabled={busy}
+              onClick={() => void run(() => startAddDevice(true))}
+            >
+              {t('identity.addDevicePublicToggle')}
+            </button>
+          )}
         </>
       )}
 
