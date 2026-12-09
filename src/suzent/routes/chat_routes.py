@@ -1247,6 +1247,75 @@ def _collect_earlier_citation_sources(
     return sources
 
 
+_OUTLINE_TEXT_CHARS = 600
+
+
+def _outline_text(message: dict[str, Any]) -> str:
+    content = message.get("content")
+    if isinstance(content, str):
+        text = content
+    elif isinstance(content, list):
+        text = " ".join(
+            item.get("text", "")
+            for item in content
+            if isinstance(item, dict) and isinstance(item.get("text"), str)
+        )
+    else:
+        text = ""
+    if not text.strip() and isinstance(parts := message.get("parts"), list):
+        text = " ".join(
+            part.get("text", "")
+            for part in parts
+            if isinstance(part, dict)
+            and part.get("type") == "text"
+            and isinstance(part.get("text"), str)
+        )
+    return text.strip()[:_OUTLINE_TEXT_CHARS]
+
+
+def _build_earlier_outline(messages: list[Any]) -> list[dict[str, Any]]:
+    """One light entry per minimap tick for the turns before the loaded page.
+
+    The rail would otherwise only know the page it has, so anything older had
+    no tick to aim at. ``index`` is the raw end index the client keys messages
+    by, so a click can load history up to it and land there.
+    """
+    outline: list[dict[str, Any]] = []
+    current: dict[str, Any] | None = None
+    for position, message in enumerate(messages):
+        if not isinstance(message, dict):
+            continue
+        role = message.get("role")
+        text = _outline_text(message)
+        entry: dict[str, Any] = {"index": position + 1, "text": text}
+        if timestamp := message.get("timestamp"):
+            entry["timestamp"] = timestamp
+        if role == "user":
+            files = len(message.get("files") or [])
+            images = len(message.get("images") or [])
+            if not text and not files and not images:
+                continue
+            entry["role"] = "user"
+            if files:
+                entry["files"] = files
+            if images:
+                entry["images"] = images
+            outline.append(entry)
+            current = entry
+        elif role in ("system_triggered", "trigger", "notice"):
+            entry["role"] = "notice"
+            outline.append(entry)
+            current = None
+        elif role == "assistant" and text:
+            if current is None:
+                entry["role"] = "assistant"
+                outline.append(entry)
+                current = entry
+            elif current["role"] == "user":
+                current["reply"] = text
+    return outline
+
+
 def _fast_desktop_chat_etag(
     chat_id: str,
     *,
@@ -1365,6 +1434,7 @@ def _chat_payload(
             if paginated:
                 from suzent.mobile.compact import slice_messages_window
 
+                all_logged = messages
                 messages, offset, total, has_more = slice_messages_window(
                     messages, limit=message_limit, before=message_before
                 )
@@ -1373,6 +1443,10 @@ def _chat_payload(
                     "messageOffset": offset,
                     "hasMoreMessages": has_more,
                 }
+                if offset > 0 and message_before is None:
+                    window_meta["earlierOutline"] = _build_earlier_outline(
+                        all_logged[:offset]
+                    )
             if messages:
                 messages = chat_log.resolve_media(messages)
                 messages = recover_logged_run_timing(messages, run_ends=run_ends)
@@ -1439,6 +1513,10 @@ def _chat_payload(
             response_chat["hasMoreMessages"] = has_more
             if earlier_citations:
                 response_chat["earlierCitationSources"] = earlier_citations
+            if offset > 0 and message_before is None:
+                response_chat["earlierOutline"] = _build_earlier_outline(
+                    all_messages[:offset]
+                )
             response_chat["projectId"] = db.get_chat_project_id(chat_id)
             return _attach_desktop_runtime_fields(
                 db, chat_id, row, response_chat, has_messages=total > 0
@@ -1545,6 +1623,8 @@ def _chat_payload(
         response_chat["hasMoreMessages"] = has_more
         if earlier_citations:
             response_chat["earlierCitationSources"] = earlier_citations
+        if offset > 0 and message_before is None:
+            response_chat["earlierOutline"] = _build_earlier_outline(all_msgs[:offset])
     return _attach_desktop_runtime_fields(
         db, chat_id, chat, response_chat, has_messages=total_messages > 0
     )
