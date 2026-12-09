@@ -1,5 +1,5 @@
 {
-  "version": "0.30.4",
+  "version": "0.31.0",
   "consumed": [
     ".releases/changes/3d-loading-redesign.json",
     ".releases/changes/about-install-identity.json",
@@ -154,6 +154,7 @@
     ".releases/changes/email-oauth2.json",
     ".releases/changes/email-plugin.json",
     ".releases/changes/ember-theme.json",
+    ".releases/changes/enoxian-vouch.json",
     ".releases/changes/expanded-rail-tool-thumbnails.json",
     ".releases/changes/external-agents-registry-ux.json",
     ".releases/changes/fast-chat-delete.json",
