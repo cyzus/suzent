@@ -164,7 +164,12 @@ Regent keeps its replies short—using multiple short bubbles and emoji reaction
 on desktop as well as on your phone—and only brings you what needs you. When a
 session reports back or finishes and there is nothing for you to do, Regent
 notes it in the chat as **Nothing needed from you**, without a notification or
-an unread badge. Work that is blocked on you always notifies you.
+an unread badge. Work that is blocked on you always notifies you, and so does
+a session that stops to wait for you or fails while running in the background.
+
+Each notification arrives on its own. There's no popup for the chat or the
+Mailbox you already have on screen. When five or more Mailbox notifications pile
+up unread, Regent's next check-in sums them up for you.
 
 ## What it remembers about working with you
 
