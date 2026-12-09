@@ -418,6 +418,23 @@ signatures cover `"suzent-roster-v2"` and the canonical body.
 - In a version 2 roster `link` makes a hybrid link when the new device sent
   its announcement (the pairing offer's `pq` field), and a classical-only
   member that may not link otherwise.
+- A new identity (`POST /identity` without a phrase, `suzent identity
+  create`) starts as version 2. A restore from the phrase stays version 1,
+  because a fresh version 2 roster would replace the device lists that other
+  devices still hold; the user upgrades it afterwards.
+- `POST /identity/upgrade` (`{phrase}`, local desktop app only, like every
+  other change) calls `store.upgrade`. It answers 409 with
+  `{code: "blocked", devices}` on `UpgradeBlocked` and 400 for wrong words.
+  `suzent identity upgrade` does the same from the command line.
+- `GET /identity` adds `post_quantum`, `upgrade` (version 1 only:
+  `blocked`, linking devices without an announced key, and `classical`, the
+  ones that will stay classical-only) and `classical_only` per device. Its
+  `fingerprint` is the first 16 hex characters of `hybrid_id` for version 2;
+  `legacy_fingerprint` (the version 1 fingerprint) is set only while some
+  device has no ML-DSA key, and never after 2028-01-01.
+- The identity page shows an upgrade card (`PostQuantumCard.tsx`) that takes
+  the 24 words once, the old fingerprint in small text under the new one, and
+  a "Classic only" badge on such devices in My devices.
 
 ## Joining enoxian's identity
 
