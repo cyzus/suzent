@@ -131,8 +131,54 @@ private func forwarder(_ host: String) -> PushForwarder {
 }
 
 @Test func subscriptionRecordsRoundTrip() throws {
-    let records = ["desk": PushSubscriptionRecord(subscriptionId: "sub_1", phoneSecret: "szr_b", pushToken: "ab")]
+    let records = [
+        "desk": PushSubscriptionRecord(subscriptionId: "sub_1", phoneSecret: "szr_b", pushToken: "ab"),
+        "other": PushSubscriptionRecord(subscriptionId: "sub_2", phoneSecret: "szr_c", pushToken: nil,
+                                        sendToken: "szp_d", replies: false, inbox: true),
+    ]
     #expect(try PushSubscriptionRecord.decodeMap(PushSubscriptionRecord.encodeMap(records)) == records)
+}
+
+@Test func subscriptionRecordsSavedBeforeCategoriesGetTheDefaults() throws {
+    let records = try PushSubscriptionRecord.decodeMap(Data(#"{"desk":{"subscriptionId":"sub_1","phoneSecret":"szr_b","pushToken":"ab"}}"#.utf8))
+    let record = try #require(records["desk"])
+    #expect(record == PushSubscriptionRecord(subscriptionId: "sub_1", phoneSecret: "szr_b", pushToken: "ab"))
+    #expect(record.sendToken == nil)
+    #expect(record.replies)
+    #expect(!record.inbox)
+}
+
+@Test func subscriptionRecordsListTheChosenEvents() {
+    var record = PushSubscriptionRecord(subscriptionId: "sub_1", phoneSecret: "szr_b")
+    #expect(record.events == ["reply"])
+    record.inbox = true
+    #expect(record.events == ["reply", "inbox"])
+    record.replies = false
+    #expect(record.events == ["inbox"])
+    record.inbox = false
+    #expect(record.events == [])
+}
+
+@Test func recordsWithoutASendTokenShowNoCategories() {
+    let legacy = PushSubscriptionRecord(subscriptionId: "sub_1", phoneSecret: "szr_b", replies: true, inbox: true)
+    #expect(!legacy.desktopReplies)
+    #expect(!legacy.desktopInbox)
+    let current = PushSubscriptionRecord(subscriptionId: "sub_1", phoneSecret: "szr_b", sendToken: "szp_a", replies: true, inbox: false)
+    #expect(current.desktopReplies)
+    #expect(!current.desktopInbox)
+}
+
+@Test func pushSendTokenBodyListsEventsOnlyWhenGiven() throws {
+    func decoded(_ data: Data) throws -> [String: Any] {
+        try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+    }
+    let categories = try decoded(SuzentClient.pushSendTokenBody("szp_a", events: ["reply", "inbox"]))
+    #expect(categories["send_token"] as? String == "szp_a")
+    #expect(categories["events"] as? [String] == ["reply", "inbox"])
+    let none = try decoded(SuzentClient.pushSendTokenBody("szp_a", events: []))
+    #expect(none["events"] as? [String] == [])
+    let legacy = try decoded(SuzentClient.pushSendTokenBody("szp_a", events: nil))
+    #expect(legacy.keys.sorted() == ["send_token"])
 }
 
 @Test func capabilitiesAdvertisePushAlerts() throws {
@@ -140,6 +186,11 @@ private func forwarder(_ host: String) -> PushForwarder {
     decoder.keyDecodingStrategy = .convertFromSnakeCase
     let advertised = try decoder.decode(MobileCapabilities.self, from: Data(#"{"client_protocol":1,"pairing_protocol":1,"stream_protocols":[1],"push_alerts":1}"#.utf8))
     #expect(advertised.supportsPushAlerts)
+    #expect(!advertised.supportsAlertCategories)
+    let categories = try decoder.decode(MobileCapabilities.self, from: Data(#"{"client_protocol":1,"pairing_protocol":1,"stream_protocols":[1],"push_alerts":2}"#.utf8))
+    #expect(categories.supportsPushAlerts)
+    #expect(categories.supportsAlertCategories)
     let absent = try decoder.decode(MobileCapabilities.self, from: Data(#"{"client_protocol":1,"pairing_protocol":1,"stream_protocols":[1]}"#.utf8))
     #expect(!absent.supportsPushAlerts)
+    #expect(!absent.supportsAlertCategories)
 }

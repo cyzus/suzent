@@ -2086,12 +2086,17 @@ export const en = {
       },
       phone: {
         title: 'Phone alerts',
-        desc: 'Buzz your phone when a chat stops for your approval or answer, even when Suzent is closed on it.',
+        desc: 'Buzz your phone when a chat stops for your approval or answer, and, if you choose on the phone, when a reply is ready or something reaches your inbox.',
         app: {
           title: 'Suzent app',
           empty:
             'Open Settings in the Suzent app on your phone and turn on Alerts for this computer.',
           test: 'Send test to phones',
+          events: {
+            attention: 'Approvals and questions',
+            reply: 'replies',
+            inbox: 'inbox',
+          },
         },
         other: {
           title: 'Another push app',

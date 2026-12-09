@@ -37,7 +37,7 @@ def notify(
     extra: dict[str, Any] = {}
     if mailbox_item_id is not None:
         extra["mailbox_item_id"] = mailbox_item_id
-    return (db or get_database()).create_background_notification(
+    notification = (db or get_database()).create_background_notification(
         source=source,
         title=title,
         result=result,
@@ -45,3 +45,8 @@ def notify(
         job_id=job_id,
         **extra,
     )
+    if notification is not None:
+        from suzent.core import phone_alerts
+
+        phone_alerts.inbox_item(notification, chat_id)
+    return notification
