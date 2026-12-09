@@ -16,6 +16,8 @@ interface MobileClient {
     val supportsSteer: Boolean
     fun close()
     fun cancelLive()
+    /** Drops connections nothing is using, so the next request dials afresh. */
+    fun dropIdleConnections() {}
     suspend fun session(): ClientDevice
     suspend fun chats(): List<Chat>
     suspend fun chatPage(query: ChatPageQuery, offset: Int = 0, limit: Int = 30): ChatPage = localChatPage(chats(), query, offset, limit)

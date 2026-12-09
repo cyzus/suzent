@@ -25,7 +25,10 @@
     <string name="node_error">Disconnected — toggle to reconnect</string>
     <string name="secure_error">Could not access secure credentials.</string>
     <string name="connect_error">Could not connect. Check the backend origin, network and host token. HTTP is available only in debug builds.</string>
-    <string name="refresh_error">Could not refresh. Check the network and whether access was revoked.</string>
+    <string name="refresh_error">Could not refresh. Try again in a moment.</string>
+    <string name="refresh_forbidden">Could not refresh: this phone is no longer allowed to see some of it.</string>
+    <string name="refresh_unreachable">Can\'t reach your computer right now. Suzent keeps trying in the background.</string>
+    <string name="connection_retrying">Reconnecting…</string>
     <string name="request_error">The backend request failed. Refresh before trying again.</string>
     <string name="send_unknown">Send could not be confirmed. Check the conversation before trying again.</string>
     <string name="task_error">Task failed. Review the conversation on desktop.</string>

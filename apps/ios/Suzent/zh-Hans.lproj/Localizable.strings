@@ -525,3 +525,6 @@
 "Inbox messages, scheduled task results and Regent reports" = "收件箱消息、定时任务结果和 Regent 报告";
 "Turn Alerts off and on again to choose these." = "请先关闭再重新开启提醒，才能选择这些选项。";
 "Couldn't change alerts. Check your connection and try again." = "无法更改提醒。请检查网络连接后重试。";
+"Reconnecting…" = "正在重新连接…";
+"Can't reach your computer right now. Suzent keeps trying in the background." = "暂时连不上电脑，Suzent 会在后台继续重试。";
+"Couldn't refresh: this phone is no longer allowed to see some of it." = "刷新失败：这台手机已无权查看其中部分内容。";

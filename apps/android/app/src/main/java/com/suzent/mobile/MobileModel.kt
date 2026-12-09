@@ -170,6 +170,9 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     var approvalChoices by mutableStateOf<Map<String, String>>(emptyMap())
     var approvalBusy by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
+    /** The last refresh could not reach the computer; polling keeps trying and clears it. */
+    var connectionStalled by mutableStateOf(false)
+        private set
     var busy by mutableStateOf(false)
     /** Loading the demo keeps the welcome screen up instead of the pairing progress view. */
     var startingDemo by mutableStateOf(false)
@@ -754,6 +757,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             rememberDesktopKey(id, session)
             client?.close()
             client = candidate
+            connectionStalled = false
             mailboxSupported = candidate.supportsMailbox
             mailbox = MailboxPage(); mailboxLoading = false; mailboxOffset = 0; mailboxRevision++
             device = session
@@ -898,7 +902,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun refresh(): Job = viewModelScope.launch { refreshNow() }
+    fun refresh(): Job = viewModelScope.launch { refreshNow(quiet = false) }
 
     fun refreshMailbox(): Job = viewModelScope.launch { refreshMailboxNow() }
 
@@ -960,77 +964,108 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private suspend fun refreshNow(poll: Boolean = false) {
+    /**
+     * [poll] runs once and stays quiet; other refreshes retry a dropped connection twice, because
+     * right after the phone wakes the network or relay link often fails the first try. A dropped
+     * connection only shows on the desktop label unless [quiet] is false; refusals still raise an error.
+     */
+    private suspend fun refreshNow(poll: Boolean = false, quiet: Boolean = poll) {
         val api = client ?: return
         val current = generation
-        try {
-            val session = api.session()
-            val scopeChanged = device?.permissions?.allChats != session.permissions.allChats || device?.permissions?.chatIds != session.permissions.chatIds
-            if (current != generation) return
-            if (scopeChanged) { mailbox = MailboxPage(); mailboxLoading = false; mailboxOffset = 0; mailboxRevision++ }
-            mailboxSupported = api.supportsMailbox
-            if (!mailboxSupported) mailbox = MailboxPage()
-            val taskList = coroutineScope {
-                val mailboxJob = launch { refreshMailboxNow() }
-                val navJob = launch { refreshNavigation(api, poll && !scopeChanged) }
-                val tasksDeferred = async { api.scheduledTasks() }
-                mailboxJob.join()
-                navJob.join()
-                tasksDeferred.await()
+        val attempts = if (poll) 1 else 3
+        for (attempt in 0 until attempts) {
+            try {
+                refreshOnce(api, current, poll)
+                if (current == generation && client === api) connectionStalled = false
+                return
+            } catch (error: CancellationException) { throw error }
+            catch (failure: Exception) {
+                if (BuildConfig.DEBUG) {
+                    val status = failure.message?.takeIf { it.matches(Regex("HTTP [0-9]{3}")) }
+                    android.util.Log.d("SuzentNetwork", "Refresh failure: ${failure.javaClass.simpleName} / ${status ?: failure.cause?.javaClass?.simpleName ?: "transport"}")
+                }
+                if (current != generation || client !== api) return
+                if (!isDroppedConnection(failure)) {
+                    handle(failure, if ((failure as? BackendClient.HttpFailure)?.code == 403) R.string.refresh_forbidden else R.string.refresh_error)
+                    return
+                }
+                if (attempt == attempts - 1) {
+                    connectionStalled = true
+                    if (!quiet) error = text(R.string.refresh_unreachable)
+                    return
+                }
+                delay(1000L + 2000L * attempt)
             }
-            if (current != generation) return
-            device = session
-            desktops.activeId?.let { id ->
-                rememberDesktopKey(id, session)
-                // Picks up the computer's answer to a join request, and later name, device and permission changes.
-                val identityDue = !poll || identityStatus == "pending" || SystemClock.elapsedRealtime() - identitySyncedAt >= 60_000
-                (api as? BackendClient)?.takeIf { identityDue }?.let { syncIdentity(it, id, session.id) }
+        }
+    }
+
+    /** A failure that retrying can fix, as opposed to the computer refusing the request. */
+    private fun isDroppedConnection(failure: Exception): Boolean = when (failure) {
+        is BackendClient.HttpFailure -> failure.code >= 500 || failure.code == 408 || failure.code == 429
+        is RelayCryptoFailure, is javax.net.ssl.SSLPeerUnverifiedException -> false
+        else -> failure is java.io.IOException
+    }
+
+    private suspend fun refreshOnce(api: MobileClient, current: Int, poll: Boolean) {
+        val session = api.session()
+        val scopeChanged = device?.permissions?.allChats != session.permissions.allChats || device?.permissions?.chatIds != session.permissions.chatIds
+        if (current != generation) return
+        if (scopeChanged) { mailbox = MailboxPage(); mailboxLoading = false; mailboxOffset = 0; mailboxRevision++ }
+        mailboxSupported = api.supportsMailbox
+        if (!mailboxSupported) mailbox = MailboxPage()
+        val taskList = coroutineScope {
+            val mailboxJob = launch { refreshMailboxNow() }
+            val navJob = launch { refreshNavigation(api, poll && !scopeChanged) }
+            val tasksDeferred = async { api.scheduledTasks() }
+            mailboxJob.join()
+            navJob.join()
+            tasksDeferred.await()
+        }
+        if (current != generation) return
+        device = session
+        desktops.activeId?.let { id ->
+            rememberDesktopKey(id, session)
+            // Picks up the computer's answer to a join request, and later name, device and permission changes.
+            val identityDue = !poll || identityStatus == "pending" || SystemClock.elapsedRealtime() - identitySyncedAt >= 60_000
+            (api as? BackendClient)?.takeIf { identityDue }?.let { syncIdentity(it, id, session.id) }
+        }
+        attachmentsSupported = api.supportsAttachments
+        scheduledTasks = taskList
+        val id = selected?.id
+        if (!id.isNullOrEmpty() && !streaming) {
+            val shown = selected
+            // While a conversation stays idle or stays running, its history only changes through the
+            // live stream, so a poll checks its status and re-downloads it at most once a minute.
+            // Unread activity means a turn finished between polls: fetch it before clearing the count.
+            val unseen = chats.any { it.id == id && it.unread > 0 }
+            if (poll && shown != null && !shown.isRegent && !unseen && fetchedWithin(id, 60_000)) {
+                val status = api.chatStatuses(listOf(id)).firstOrNull()
+                if (status != null && status.running == shown.running) {
+                    if (current == generation && selected?.id == id && !streaming) {
+                        selected = shown.copy(title = status.title.ifEmpty { shown.title }, pinned = status.pinned)
+                        if (chatVisible && foreground) clearUnread(api, id)
+                        if (status.running) observe(id)
+                    }
+                    return
+                }
             }
-            attachmentsSupported = api.supportsAttachments
-            scheduledTasks = taskList
-            val id = selected?.id
-            if (!id.isNullOrEmpty() && !streaming) {
-                val shown = selected
-                // While a conversation stays idle or stays running, its history only changes through the
-                // live stream, so a poll checks its status and re-downloads it at most once a minute.
-                // Unread activity means a turn finished between polls: fetch it before clearing the count.
-                val unseen = chats.any { it.id == id && it.unread > 0 }
-                if (poll && shown != null && !shown.isRegent && !unseen && fetchedWithin(id, 60_000)) {
-                    val status = api.chatStatuses(listOf(id)).firstOrNull()
-                    if (status != null && status.running == shown.running) {
-                        if (current == generation && selected?.id == id && !streaming) {
-                            selected = shown.copy(title = status.title.ifEmpty { shown.title }, pinned = status.pinned)
-                            if (chatVisible && foreground) clearUnread(api, id)
-                            if (status.running) observe(id)
-                        }
-                        return
+            when (val fetched = fetchChat(api, id, includeModels = !poll && shown?.models.isNullOrEmpty())) {
+                ChatFetch.NotModified -> {
+                    if (current == generation && selected?.id == id && !streaming) {
+                        if (chatVisible && foreground) clearUnread(api, id)
+                        if (shown?.running == true) observe(id)
                     }
                 }
-                when (val fetched = fetchChat(api, id, includeModels = !poll && shown?.models.isNullOrEmpty())) {
-                    ChatFetch.NotModified -> {
-                        if (current == generation && selected?.id == id && !streaming) {
-                            if (chatVisible && foreground) clearUnread(api, id)
-                            if (shown?.running == true) observe(id)
-                        }
-                    }
-                    is ChatFetch.Updated -> {
-                        val chat = applyFetchedChat(shown, fetched)
-                        if (current == generation && selected?.id == id && !streaming) {
-                            selected = chat
-                            if (chatVisible && foreground) clearUnread(api, id)
-                            if (chat.isRegent && regentVisible && (chat.regent?.unread ?: 0) > 0) api.markRead(id)
-                            if (current == generation && selected?.id == id && chat.running && !streaming) observe(id)
-                        }
+                is ChatFetch.Updated -> {
+                    val chat = applyFetchedChat(shown, fetched)
+                    if (current == generation && selected?.id == id && !streaming) {
+                        selected = chat
+                        if (chatVisible && foreground) clearUnread(api, id)
+                        if (chat.isRegent && regentVisible && (chat.regent?.unread ?: 0) > 0) api.markRead(id)
+                        if (current == generation && selected?.id == id && chat.running && !streaming) observe(id)
                     }
                 }
             }
-        } catch (error: CancellationException) { throw error }
-        catch (failure: Exception) {
-            if (BuildConfig.DEBUG) {
-                val status = failure.message?.takeIf { it.matches(Regex("HTTP [0-9]{3}")) }
-                android.util.Log.d("SuzentNetwork", "Refresh failure: ${failure.javaClass.simpleName} / ${status ?: failure.cause?.javaClass?.simpleName ?: "transport"}")
-            }
-            if (current == generation) handle(failure, R.string.refresh_error)
         }
     }
 
@@ -1641,9 +1676,11 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             val saved = connection
             val id = desktops.activeId
             if (relayed?.relay != null && saved != null && id != null) startDirectUpgrade(id, saved, relayed)
+            // Sockets idle while the app slept may be dead without knowing it yet.
+            client?.dropIdleConnections()
             if (!connected && canReconnect) connect()
             viewModelScope.launch {
-                refreshNow()
+                refreshNow(quiet = true)
                 selected?.takeIf { it.running }?.let { chat -> observe(chat.id) }
                 if (nodeEnabled && foreground) startNode()
             }
@@ -1897,6 +1934,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         streamJob?.cancel()
         client?.close()
         client = null
+        connectionStalled = false
         connected = false
         selected = null
         chats = emptyList()
