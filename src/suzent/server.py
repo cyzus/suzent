@@ -132,6 +132,8 @@ from suzent.routes.config_routes import (
     save_role_models,
     get_role_suggestions,
     voice_settings,
+    phone_alert_settings,
+    send_test_phone_alert,
     save_custom_provider,
     delete_custom_provider,
     sync_capabilities,
@@ -1573,6 +1575,12 @@ app = Starlette(
         Route("/config/role-models", get_role_models, methods=["GET"]),
         Route("/config/role-models", save_role_models, methods=["POST"]),
         Route("/config/voice", voice_settings, methods=["GET", "POST"]),
+        Route(
+            "/config/phone-alerts",
+            phone_alert_settings,
+            methods=["GET", "PUT", "DELETE"],
+        ),
+        Route("/config/phone-alerts/test", send_test_phone_alert, methods=["POST"]),
         Route("/config/role-suggestions", get_role_suggestions, methods=["GET"]),
         Route("/config/role-recommendations", role_recommendations, methods=["POST"]),
         Route(

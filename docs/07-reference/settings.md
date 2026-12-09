@@ -27,7 +27,7 @@ footer (beside the account and computer switcher). Pages are grouped into
 | **External Agents** | Set up coding agents such as Claude Code or Codex to use in chats, and connect editors to Suzent. | [Working with your agent](../02-using/conversations.md#bring-in-another-coding-agent) |
 | **Devices** | Manage **My devices**, **Shared API keys**, **Relay**, **Screens and accessories**, and **Other links**. | [Devices & other agents](../03-features/nodes.md) |
 | **Mesh** | Make this computer reachable on your network, and work with other agents. | [Devices & other agents](../03-features/nodes.md) |
-| **Notifications** | Choose when a finished task notifies you (**Always**, **Only in background**, or **Never**) and which sound plays. Pop-up notifications only appear in the desktop app. | [Below](#notifications) |
+| **Notifications** | Choose when a finished task notifies you (**Always**, **Only in background**, or **Never**) and which sound plays, and set up **Phone alerts** for approvals and questions. Pop-up notifications only appear in the desktop app. | [Below](#notifications) |
 | **Appearance** | Theme, color scheme, language, fonts, chat text size and width, and motion. | [Making it yours](../02-using/make-it-yours.md#look-and-language) |
 | **Background Service** | Keep Suzent running after you quit, start it at sign-in, and choose what closing the window does. | [Automation](../03-features/automation.md#keep-suzent-running-in-the-background) |
 | **Security** | Turn the sandbox on for every chat, and create host tokens for remote administration. | [Workspace & sandbox](../03-features/filesystem.md), [Permissions & approvals](../03-features/tools/human-in-the-loop.md) |
@@ -66,3 +66,23 @@ example when it needs your approval or failed.
 
 Clicking a notification brings Suzent to the front. In a web browser only the
 sound plays.
+
+### Phone alerts
+
+**Phone alerts** make your phone buzz when a chat stops to wait for your
+approval or your answer, even when the Suzent app on the phone is closed.
+Alerts go through a push app you already use:
+
+- **ntfy**: install the ntfy app, subscribe to a long, random topic, then enter
+  the same topic here. Anyone who knows the topic can read the alerts, so don't
+  pick a guessable name. If you run your own ntfy server, change **Server** and
+  add its access token.
+- **Bark** (iPhone): install Bark, copy the device key it shows, and paste it
+  here.
+- **Webhook**: Suzent posts a small JSON message to the URL you enter, for your
+  own forwarding service.
+
+Click **Send test** to check the alert arrives. An alert only says that
+something is waiting; open Suzent to see it. Nothing from the chat leaves your
+computer. If you answer on the computer within about 20 seconds, or the chat is
+already on screen, the phone stays quiet. Click **Turn off** to stop alerts.

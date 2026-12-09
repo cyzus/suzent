@@ -15,6 +15,7 @@ import { BrutalIconButton } from '../BrutalButton';
 import { SectionCardHeader, SettingsCard, SettingsPage } from './SettingsCard';
 import { SettingsHeader } from './SettingsHeader';
 import { SettingsChoiceGroup } from './SettingsChoiceGroup';
+import { PhoneAlertsCard } from './PhoneAlertsCard';
 
 export function NotificationsTab(): React.ReactElement {
   const { t } = useI18n();
@@ -74,6 +75,8 @@ export function NotificationsTab(): React.ReactElement {
           </BrutalIconButton>
         </div>
       </SettingsCard>
+
+      <PhoneAlertsCard />
 
       {isWeb() && (
         <SettingsCard>
