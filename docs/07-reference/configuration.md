@@ -137,7 +137,7 @@ See [Memory](../03-features/memory/README.md). More tuning is on
 | `context_precompaction_trigger_tokens` | `350000` | Start preparing the summary at this many tokens if that comes before the share above. `0` uses only the share. |
 | `compaction_reuse_prompt_cache` | `true` | Write compaction summaries with the conversation's own model and prompt so the provider can serve history from its prompt cache. |
 | `anthropic_prompt_cache_ttl` | `"5m"` | How long Anthropic keeps cached prompts: `"5m"` or `"1h"`. `"1h"` survives longer pauses at a higher cache-write price. |
-| `resume_after_restart` | `true` | Resume interrupted chat runs from their last saved step after a restart, update, or crash. Also in **Settings → Automation** (saved in `local.yaml`). |
+| `resume_after_restart` | `true` | Resume interrupted chat runs from their last saved step after a restart, update, or crash. Also **Continue After Restart** in **Settings → Automation** (saved in `local.yaml`). |
 | `goals_max_turns` | `20` | How many turns [goal mode](../03-features/automation.md#goal-mode) runs before pausing. |
 | `session_daily_reset_hour` | `0` | UTC hour at which conversations reset each day. `0` turns it off. |
 | `session_idle_timeout_minutes` | `0` | Reset a conversation after this many idle minutes. `0` turns it off. |
