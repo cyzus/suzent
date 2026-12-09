@@ -470,6 +470,15 @@ class ChatOperationsMixin:
         if chat is None:
             return None
         with self.chat_log.lock(chat_id):
+            if not state:
+                raw_messages, _ = self.chat_log.logged_messages(chat_id)
+                if raw_messages is None:
+                    # A chat from before logs, not imported yet: the row still
+                    # holds its own messages.
+                    return chat
+                messages = self.chat_log.resolve_media(raw_messages)
+                set_committed_value(chat, "messages", messages)
+                return chat
             logged, _ = self.chat_log.logged(chat_id)
             if logged is None:
                 # A chat from before logs, not imported yet: the row still
@@ -485,6 +494,15 @@ class ChatOperationsMixin:
         if state:
             set_committed_value(chat, "agent_state", agent_state)
         return chat
+
+    def get_chat_row_metadata(self, chat_id: str) -> Optional[ChatModel]:
+        """Load a chat's SQLite metadata columns without reading messages or agent state."""
+        with self._session() as session:
+            return session.get(
+                ChatModel,
+                chat_id,
+                options=[defer(ChatModel.messages), defer(ChatModel.agent_state)],
+            )
 
     def get_chat_config(self, chat_id: str) -> Optional[Dict[str, Any]]:
         """The chat's config without its messages and state, or None when it is gone."""

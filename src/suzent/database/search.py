@@ -129,7 +129,9 @@ def _message_searchable_text(message: Dict[str, Any], include_tool: bool) -> str
                 continue
             ptype = part.get("type")
             if ptype == "text":
-                chunks.append(str(part.get("text", "")))
+                raw_text = part.get("text", "")
+                if isinstance(raw_text, str):
+                    chunks.append(raw_text)
             elif ptype == "tool" and include_tool:
                 name = part.get("toolName", "")
                 output = part.get("output", "")
@@ -263,11 +265,13 @@ class ChatSearchMixin:
     ) -> None:
         """Bring *chat_id*'s FTS rows in line with freshly extracted message text.
 
-        Indexes user + assistant text and tool output (so ``role_filter='tool'``
-        searches work). Must run inside the same transaction as the chat write.
-        Only rows whose text changed are deleted and inserted: trigram-indexing
-        a long chat whole on every appended message held SQLite's write lock
-        for up to a second.
+        Indexes user and assistant conversation text only (excluding tool
+        inputs/outputs, which can be megabytes of code or shell logs and would
+        bloat the trigram index). ``session_search`` read mode still reads full
+        tool outputs directly from the chat log when requested. Must run inside
+        the same transaction as the chat write. Only rows whose text changed
+        are deleted and inserted: trigram-indexing a long chat whole on every
+        appended message held SQLite's write lock for up to a second.
         """
         # Take the write lock before reading the chat's rows, so a concurrent
         # write to the same chat can't slip in between and leave duplicates.
@@ -285,9 +289,7 @@ class ChatSearchMixin:
                 indexed[index] = (rowid, role, digest)
         wanted = {
             r["index"]: (r["role"], r["text"], _text_digest(r["text"]))
-            for r in sanitize_messages(
-                messages, role_filter=("user", "assistant", "tool")
-            )
+            for r in sanitize_messages(messages, role_filter=DEFAULT_ROLE_FILTER)
         }
         inserts = []
         for index, (rowid, role, digest) in indexed.items():
@@ -423,7 +425,9 @@ class ChatSearchMixin:
                 break
             if chat_id == exclude_chat_id:
                 continue
-            chat = self.get_chat(chat_id)
+            chat = self.get_chat(
+                chat_id, include_agent_state=False, copy_messages=False
+            )
             if not chat:
                 continue
             if self._is_hidden_platform(chat):
@@ -465,7 +469,7 @@ class ChatSearchMixin:
         page_size: int = 20,
     ) -> Optional[Dict[str, Any]]:
         """Read sanitized messages as a summary or an explicit chronological page."""
-        chat = self.get_chat(chat_id)
+        chat = self.get_chat(chat_id, include_agent_state=False, copy_messages=False)
         if not chat:
             return None
         cleaned = sanitize_messages(chat.messages or [], role_filter=role_filter)
