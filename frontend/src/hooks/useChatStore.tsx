@@ -462,6 +462,12 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
   const saveTimeoutsRef = useRef<Record<string, NodeJS.Timeout>>({});
   const rollbackExpectedChatIdsRef = useRef<Set<string>>(new Set());
   const chatEtagsRef = useRef<Map<string, string>>(new Map());
+  const chatEtagVersionRef = useRef<Map<string, number>>(new Map());
+  const invalidateChatEtag = useCallback((chatId: string | null | undefined) => {
+    if (!chatId) return;
+    chatEtagsRef.current.delete(chatId);
+    chatEtagVersionRef.current.set(chatId, (chatEtagVersionRef.current.get(chatId) ?? 0) + 1);
+  }, []);
   const activeLoadControllerRef = useRef<AbortController | null>(null);
   const backgroundLoadControllersRef = useRef<Map<string, AbortController>>(new Map());
   const messagesByChatRef = useRef(messagesByChat);
@@ -591,7 +597,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
             ? (updater as (prev: Message[]) => Message[])(previous)
             : updater;
         if (next === previous) return prev;
-        if (chatId) chatEtagsRef.current.delete(chatId);
+        if (chatId) invalidateChatEtag(chatId);
 
         // Only update sidebar summary if we're not actively streaming for this chat
         // This prevents constant re-renders during streaming
@@ -1061,7 +1067,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
       setConfigState(resolved);
       setConfigByChat((prevConfigs) => ({ ...prevConfigs, [key]: resolved }));
       if (currentChatId && !configsEqual(previousConfig, resolved)) {
-        chatEtagsRef.current.delete(currentChatId);
+        invalidateChatEtag(currentChatId);
       }
 
       // Platform chats own model/tool settings independently (for example,
@@ -1128,7 +1134,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
 
   const setChatConfigForId = useCallback(async (chatId: string, nextConfig: ChatConfig) => {
     const key = keyForChat(chatId);
-    chatEtagsRef.current.delete(chatId);
+    invalidateChatEtag(chatId);
     setConfigByChat((prev) => ({ ...prev, [key]: nextConfig }));
     setConfigState(nextConfig);
     setChats((prev) =>
@@ -1157,7 +1163,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
       const previousConfig = configByChatRef.current[key];
       setConfigByChat((prev) => ({ ...prev, [key]: nextConfig }));
       if (!configsEqual(previousConfig, nextConfig)) {
-        chatEtagsRef.current.delete(chatId);
+        invalidateChatEtag(chatId);
         scheduleSave(chatId, 1500);
       }
     },
@@ -1245,7 +1251,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
 
   const resetChat = useCallback(() => {
     const key = keyForChat(currentChatId);
-    if (currentChatId) chatEtagsRef.current.delete(currentChatId);
+    if (currentChatId) invalidateChatEtag(currentChatId);
     const fallbackConfig = computeDefaultConfig();
     setMessagesByChat((prev) => ({ ...prev, [key]: [] }));
     setConfigByChat((prev) => ({ ...prev, [key]: fallbackConfig }));
@@ -1288,9 +1294,9 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
     (chatId: string | null = currentChatId) => {
       if (!chatId) return;
       rollbackExpectedChatIdsRef.current.add(chatId);
-      chatEtagsRef.current.delete(chatId);
+      invalidateChatEtag(chatId);
     },
-    [currentChatId]
+    [currentChatId, invalidateChatEtag]
   );
 
   const setStreamingState = useCallback(
@@ -1480,6 +1486,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
     ) => {
       const background = !!options?.background;
       const key = keyForChat(chatId);
+      const etagVersionAtStart = chatEtagVersionRef.current.get(chatId) ?? 0;
       const cachedEtag =
         key in messagesByChatRef.current &&
         key in configByChatRef.current &&
@@ -1563,18 +1570,30 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
       }
 
       try {
-        const res =
+        let res =
           validatedResponse ??
           (await fetch(`${getApiBase()}${resourcePaths.chat(chatId)}`, {
             signal: controller!.signal,
             ...(conditionalHeaders ? { headers: conditionalHeaders } : {}),
           }));
         if (res.status === 304) {
-          const refreshedEtag = res.headers?.get?.('ETag');
-          if (refreshedEtag) chatEtagsRef.current.set(chatId, refreshedEtag);
-          markChatLoad(chatId, false);
-          if (!background) setShouldResetNext(false);
-          return;
+          const invalidatedInFlight =
+            (chatEtagVersionRef.current.get(chatId) ?? 0) !== etagVersionAtStart ||
+            rollbackExpectedChatIdsRef.current.has(chatId) ||
+            !(key in messagesByChatRef.current) ||
+            !(key in configByChatRef.current);
+          if (!invalidatedInFlight) {
+            const refreshedEtag = res.headers?.get?.('ETag');
+            if (refreshedEtag) chatEtagsRef.current.set(chatId, refreshedEtag);
+            markChatLoad(chatId, false);
+            if (!background) setShouldResetNext(false);
+            return;
+          }
+          // Local state mutated while the conditional request was in flight:
+          // do not restore the stale ETag; refetch unconditionally to reconcile.
+          res = await fetch(`${getApiBase()}${resourcePaths.chat(chatId)}`, {
+            ...(controller ? { signal: controller.signal } : {}),
+          });
         }
         if (res.ok) {
           const responseEtag = res.headers?.get?.('ETag') ?? null;
@@ -1784,8 +1803,13 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
             }
             const acceptSnapshot = () => {
               rollbackExpectedChatIdsRef.current.delete(chatId);
-              if (responseEtag) chatEtagsRef.current.set(chatId, responseEtag);
-              else chatEtagsRef.current.delete(chatId);
+              const stillCurrentVersion =
+                (chatEtagVersionRef.current.get(chatId) ?? 0) === etagVersionAtStart;
+              if (responseEtag && (serverWins || stillCurrentVersion)) {
+                chatEtagsRef.current.set(chatId, responseEtag);
+              } else {
+                chatEtagsRef.current.delete(chatId);
+              }
               return { ...prev, [key]: mappedMessages };
             };
             const keepExisting = () => {
@@ -1977,7 +2001,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
           return !(parentId === chatId);
         });
       });
-      chatEtagsRef.current.delete(chatId);
+      invalidateChatEtag(chatId);
       setMessagesByChat((prev) => {
         const next = { ...prev };
         delete next[key];

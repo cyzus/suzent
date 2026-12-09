@@ -475,6 +475,10 @@ class ChatEventLog:
                 bytes,
             ],
         ] = OrderedDict()
+        # Last byte offset persisted to .cache/<stem>.messages.json per chat_id,
+        # so incremental refresh thresholds measure cumulative growth since the
+        # disk snapshot was written rather than just the latest read.
+        self._persisted_offsets: dict[str, int] = {}
         self._cache_lock = threading.Lock()
         self._chat_locks: dict[str, threading.Lock] = {}
 
@@ -732,6 +736,8 @@ class ChatEventLog:
         return self.cache_root / f"{self.path(chat_id).stem}.messages.json"
 
     def _drop_messages_disk_cache(self, chat_id: str) -> None:
+        with self._cache_lock:
+            self._persisted_offsets.pop(chat_id, None)
         try:
             self._messages_cache_path(chat_id).unlink(missing_ok=True)
         except OSError:
@@ -792,7 +798,7 @@ class ChatEventLog:
         complete_offset: int,
         head_bytes: bytes,
         tail_bytes: bytes,
-    ) -> None:
+    ) -> bool:
         try:
             self.cache_root.mkdir(parents=True, exist_ok=True)
             target = self._messages_cache_path(chat_id)
@@ -811,8 +817,11 @@ class ChatEventLog:
             ).encode("utf-8")
             partial.write_bytes(payload)
             os.replace(partial, target)
+            with self._cache_lock:
+                self._persisted_offsets[chat_id] = complete_offset
+            return True
         except OSError:
-            pass
+            return False
 
     def logged_messages(
         self, chat_id: str
@@ -832,6 +841,7 @@ class ChatEventLog:
             if cached is not None and cached[3] == file_stat:
                 self._messages_cache.move_to_end(chat_id)
                 return cached[0], cached[1]
+            persisted_offset = self._persisted_offsets.get(chat_id)
         if file_stat is None:
             self._remember_messages(chat_id, None, {}, 0, None, b"")
             return None, {}
@@ -840,7 +850,6 @@ class ChatEventLog:
         run_ends: dict[str, str] = {}
         start_offset = 0
         head_bytes = b""
-        disk_cached_offset: Optional[int] = None
         tail_bytes = b""
         try:
             with path.open("rb") as handle:
@@ -862,9 +871,12 @@ class ChatEventLog:
                     )
                     if disk_hit is not None:
                         messages, run_ends, start_offset = disk_hit
-                        disk_cached_offset = start_offset
+                        persisted_offset = start_offset
+                        with self._cache_lock:
+                            self._persisted_offsets[chat_id] = start_offset
                         handle.seek(start_offset)
                     else:
+                        persisted_offset = None
                         handle.seek(0)
                 complete_offset = start_offset
                 for line in handle:
@@ -876,19 +888,9 @@ class ChatEventLog:
                     messages is not None
                     and complete_offset >= self.PERSIST_CACHE_MIN_BYTES
                     and (
-                        (
-                            cached is None
-                            and (
-                                disk_cached_offset is None
-                                or complete_offset - disk_cached_offset
-                                >= self.PERSIST_CACHE_REFRESH_BYTES
-                            )
-                        )
-                        or (
-                            cached is not None
-                            and complete_offset - start_offset
-                            >= self.PERSIST_CACHE_REFRESH_BYTES
-                        )
+                        persisted_offset is None
+                        or complete_offset - persisted_offset
+                        >= self.PERSIST_CACHE_REFRESH_BYTES
                     )
                 )
                 if should_persist:
@@ -920,6 +922,7 @@ class ChatEventLog:
         with self._cache_lock:
             self._cache.pop(chat_id, None)
             self._messages_cache.pop(chat_id, None)
+            self._persisted_offsets.pop(chat_id, None)
 
     def is_cached(self, chat_id: str) -> bool:
         """Whether :meth:`logged` would answer without folding the log."""

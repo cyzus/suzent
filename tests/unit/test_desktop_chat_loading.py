@@ -247,6 +247,72 @@ def test_logged_messages_disk_cache_survives_restart_and_invalidates(tmp_path) -
     assert not cache_file.exists()
 
 
+def test_logged_messages_disk_cache_refreshes_across_small_incremental_reads(
+    tmp_path,
+) -> None:
+    from suzent.database.chat_log import ChatEventLog
+
+    log = ChatEventLog(tmp_path / "logs")
+    log.PERSIST_CACHE_MIN_BYTES = 128
+    log.PERSIST_CACHE_REFRESH_BYTES = 400
+    chat_id = "incremental-chat"
+    log_path = log.path(chat_id)
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+
+    initial_events = [
+        {
+            "v": 1,
+            "seq": 1,
+            "ts": "2026-12-08T00:00:00+00:00",
+            "type": "chat.created",
+            "data": {"messages": []},
+        },
+        {
+            "v": 1,
+            "seq": 2,
+            "ts": "2026-12-08T00:00:01+00:00",
+            "type": "message.append",
+            "data": {"role": "user", "content": "init " + ("x" * 150)},
+        },
+    ]
+    log_path.write_text(
+        "".join(json.dumps(e, separators=(",", ":")) + "\n" for e in initial_events),
+        encoding="utf-8",
+    )
+
+    log.logged_messages(chat_id)
+    cache_file = log._messages_cache_path(chat_id)
+    first_offset = json.loads(cache_file.read_bytes())["complete_offset"]
+
+    # Ten small appends (~110 B each, well below the 400 B refresh threshold per step),
+    # interleaved with warm logged_messages() reads. Cumulative growth > 1,000 B must
+    # refresh the persisted disk snapshot instead of staying stuck at first_offset.
+    for i in range(10):
+        with log_path.open("a", encoding="utf-8") as handle:
+            handle.write(
+                json.dumps(
+                    {
+                        "v": 1,
+                        "seq": 3 + i,
+                        "ts": "2026-12-08T00:01:00+00:00",
+                        "type": "message.append",
+                        "data": {
+                            "role": "assistant",
+                            "content": f"step-{i}-" + ("a" * 30),
+                        },
+                    },
+                    separators=(",", ":"),
+                )
+                + "\n"
+            )
+        msgs, _ = log.logged_messages(chat_id)
+        assert len(msgs or []) == 2 + i
+
+    refreshed_offset = json.loads(cache_file.read_bytes())["complete_offset"]
+    assert refreshed_offset > first_offset
+    assert log_path.stat().st_size - refreshed_offset < log.PERSIST_CACHE_REFRESH_BYTES
+
+
 def test_selective_gzip_skips_direct_loopback_but_compresses_remote_and_proxied() -> (
     None
 ):
