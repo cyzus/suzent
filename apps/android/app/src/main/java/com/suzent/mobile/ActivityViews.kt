@@ -503,10 +503,16 @@ private fun Modifier.runningSurface(kind: String?, ink: Color): Modifier {
     var seconds by remember { mutableDoubleStateOf(0.0) }
     LaunchedEffect(reduced, lifecycle) {
         if (!reduced) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            // Redraw at 30fps like iOS: a 120Hz panel would otherwise repaint the dot grid four times as often.
             var previous = 0L
+            var pending = 0.0
             while (true) withFrameNanos { now ->
-                if (previous != 0L) seconds += ((now - previous) / 1_000_000_000.0).coerceAtMost(.05)
+                if (previous != 0L) pending += ((now - previous) / 1_000_000_000.0).coerceAtMost(.05)
                 previous = now
+                if (pending >= 1.0 / 30) {
+                    seconds += pending
+                    pending = 0.0
+                }
             }
         }
     }

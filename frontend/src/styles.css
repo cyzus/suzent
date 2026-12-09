@@ -1000,6 +1000,21 @@ code {
     );
 }
 
+/* Overflow stays visible here for the bot mark, so this brief pre-tool state keeps the
+   background-position animation instead of the clipped pseudo-element layers. */
+@keyframes brutal-stripes-move {
+  0% {
+    background-position:
+      100% 0,
+      0 0;
+  }
+  100% {
+    background-position:
+      -100% 0,
+      12px 0;
+  }
+}
+
 .dark .activity-rail-header-pending {
   color: #f4f4f5;
   background: #27272a;
@@ -1945,164 +1960,145 @@ code {
 .animate-neo-scan {
   animation: neo-scan 2s linear infinite;
 }
-/* 1. Compute, Shell & Process Surface: Vertical precision tick ruler + horizontal clock wave */
-.brutal-running-mono {
-  background-image:
-    linear-gradient(
-      90deg,
-      transparent 0%,
-      rgba(0, 0, 0, 0.06) 35%,
-      rgba(0, 0, 0, 0.15) 50%,
-      rgba(0, 0, 0, 0.06) 65%,
-      transparent 100%
-    ),
-    repeating-linear-gradient(
-      90deg,
-      rgba(0, 0, 0, 0.06) 0px,
-      rgba(0, 0, 0, 0.06) 1px,
-      transparent 1px,
-      transparent 6px
-    );
-  background-size:
-    200% 100%,
-    6px 100%;
-  background-position:
-    100% 0,
-    0 0;
-  animation: brutal-stripes-move 1.35s linear infinite;
+/*
+ * Running tool surfaces. Each kind keeps its own look (1. compute: tick ruler, 2. I/O and file
+ * mutation: dot grid, 3. search and recall: scan sweep), but the motion lives on pseudo-element
+ * transforms so the compositor runs it: animating background-position repainted every frame.
+ * ::before carries the drifting texture, ::after the travelling wave.
+ */
+.brutal-running-mono,
+.brutal-running-dots,
+.brutal-running-scan {
+  --running-ink: 0, 0, 0;
+  --running-wave-edge: 0.06;
+  --running-wave-peak: 0.15;
+  --running-texture: 0.06;
+  --running-wave-duration: 1.35s;
   position: relative;
   overflow: hidden;
+  isolation: isolate;
+}
+
+.dark .brutal-running-mono,
+.dark .brutal-running-dots,
+.dark .brutal-running-scan {
+  --running-ink: 255, 255, 255;
 }
 
 .dark .brutal-running-mono {
-  background-image:
-    linear-gradient(
-      90deg,
-      transparent 0%,
-      rgba(255, 255, 255, 0.06) 35%,
-      rgba(255, 255, 255, 0.16) 50%,
-      rgba(255, 255, 255, 0.06) 65%,
-      transparent 100%
-    ),
-    repeating-linear-gradient(
-      90deg,
-      rgba(255, 255, 255, 0.07) 0px,
-      rgba(255, 255, 255, 0.07) 1px,
-      transparent 1px,
-      transparent 6px
-    );
+  --running-wave-peak: 0.16;
+  --running-texture: 0.07;
 }
 
-@keyframes brutal-stripes-move {
-  0% {
-    background-position:
-      100% 0,
-      0 0;
-  }
-  100% {
-    background-position:
-      -100% 0,
-      12px 0;
-  }
-}
-
-/* 2. I/O Transfer & File/Media Mutation Surface: Smooth data stream wave over subtle dot grid */
 .brutal-running-dots {
-  background-image:
-    linear-gradient(
-      90deg,
-      transparent 0%,
-      rgba(0, 0, 0, 0.08) 35%,
-      rgba(0, 0, 0, 0.16) 50%,
-      rgba(0, 0, 0, 0.08) 65%,
-      transparent 100%
-    ),
-    radial-gradient(rgba(0, 0, 0, 0.11) 1px, transparent 1px);
-  background-size:
-    200% 100%,
-    6px 6px;
-  background-position:
-    100% 0,
-    0 0;
-  animation: brutal-dots-flow 1.4s linear infinite;
-  position: relative;
-  overflow: hidden;
+  --running-wave-edge: 0.08;
+  --running-wave-peak: 0.16;
+  --running-texture: 0.11;
+  --running-wave-duration: 1.4s;
 }
 
 .dark .brutal-running-dots {
-  background-image:
-    linear-gradient(
-      90deg,
-      transparent 0%,
-      rgba(255, 255, 255, 0.08) 35%,
-      rgba(255, 255, 255, 0.16) 50%,
-      rgba(255, 255, 255, 0.08) 65%,
-      transparent 100%
-    ),
-    radial-gradient(rgba(255, 255, 255, 0.12) 1px, transparent 1px);
+  --running-texture: 0.12;
 }
 
-@keyframes brutal-dots-flow {
-  0% {
-    background-position:
-      100% 0,
-      0 0;
-  }
-  100% {
-    background-position:
-      -100% 0,
-      12px 0;
-  }
+.brutal-running-mono::before,
+.brutal-running-dots::before,
+.brutal-running-mono::after,
+.brutal-running-dots::after,
+.brutal-running-scan::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: -1;
+  pointer-events: none;
 }
 
-/* 3. Search, Recall & Observation Surface: Vertical laser scan sweep */
-.brutal-running-scan {
+/* Two texture tiles wider than the surface, so a 12px drift never uncovers an edge. */
+.brutal-running-mono::before,
+.brutal-running-dots::before {
+  left: -12px;
+  right: 0;
+  animation: brutal-running-drift var(--running-wave-duration) linear infinite;
+}
+
+.brutal-running-mono::before {
+  background-image: repeating-linear-gradient(
+    90deg,
+    rgba(var(--running-ink), var(--running-texture)) 0px,
+    rgba(var(--running-ink), var(--running-texture)) 1px,
+    transparent 1px,
+    transparent 6px
+  );
+}
+
+.brutal-running-dots::before {
+  background-image: radial-gradient(
+    rgba(var(--running-ink), var(--running-texture)) 1px,
+    transparent 1px
+  );
+  background-size: 6px 6px;
+}
+
+/* Four surface widths of two-width tiles: a ±1 width slide keeps the surface covered. */
+.brutal-running-mono::after,
+.brutal-running-dots::after,
+.brutal-running-scan::after {
+  left: -200%;
+  width: 400%;
+  background-image: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(var(--running-ink), var(--running-wave-edge)) 35%,
+    rgba(var(--running-ink), var(--running-wave-peak)) 50%,
+    rgba(var(--running-ink), var(--running-wave-edge)) 65%,
+    transparent 100%
+  );
+  background-size: 50% 100%;
+  animation: brutal-running-wave var(--running-wave-duration) linear infinite;
+}
+
+.brutal-running-scan::after {
   background-image: linear-gradient(
     90deg,
     transparent 0%,
     transparent 42%,
-    rgba(0, 0, 0, 0.09) 48%,
-    rgba(0, 0, 0, 0.28) 50%,
-    rgba(0, 0, 0, 0.09) 52%,
+    rgba(var(--running-ink), 0.09) 48%,
+    rgba(var(--running-ink), 0.28) 50%,
+    rgba(var(--running-ink), 0.09) 52%,
     transparent 58%,
     transparent 100%
   );
-  background-size: 200% 100%;
-  animation: brutal-scan-sweep 1.2s linear infinite;
-  position: relative;
-  overflow: hidden;
+  animation-duration: 1.2s;
 }
 
-.dark .brutal-running-scan {
-  background-image: linear-gradient(
-    90deg,
-    transparent 0%,
-    transparent 42%,
-    rgba(255, 255, 255, 0.09) 48%,
-    rgba(255, 255, 255, 0.28) 50%,
-    rgba(255, 255, 255, 0.09) 52%,
-    transparent 58%,
-    transparent 100%
-  );
-}
-
-@keyframes brutal-scan-sweep {
-  0% {
-    background-position: 100% 0;
+@keyframes brutal-running-drift {
+  from {
+    transform: translateX(0);
   }
-  100% {
-    background-position: -100% 0;
+  to {
+    transform: translateX(12px);
+  }
+}
+
+@keyframes brutal-running-wave {
+  from {
+    transform: translateX(-25%);
+  }
+  to {
+    transform: translateX(25%);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .brutal-running-mono,
-  .brutal-running-dots,
-  .brutal-running-scan {
+  .brutal-running-mono::before,
+  .brutal-running-dots::before,
+  .brutal-running-mono::after,
+  .brutal-running-dots::after,
+  .brutal-running-scan::after {
     animation: none !important;
   }
 }
-
 /* Keep placeholder text out of the inline flow so the empty caret stays at the start. */
 .mention-editor {
   position: relative;
@@ -2233,67 +2229,25 @@ code {
 }
 
 .activity-turn-tool.brutal-running-mono {
-  background-image:
-    linear-gradient(
-      90deg,
-      transparent 0%,
-      rgba(0, 0, 0, 0.05) 35%,
-      rgba(0, 0, 0, 0.12) 50%,
-      rgba(0, 0, 0, 0.05) 65%,
-      transparent 100%
-    ),
-    repeating-linear-gradient(
-      90deg,
-      rgba(0, 0, 0, 0.05) 0px,
-      rgba(0, 0, 0, 0.05) 1px,
-      transparent 1px,
-      transparent 6px
-    );
+  --running-wave-edge: 0.05;
+  --running-wave-peak: 0.12;
+  --running-texture: 0.05;
 }
 
 .dark .activity-turn-tool.brutal-running-mono {
-  background-image:
-    linear-gradient(
-      90deg,
-      transparent 0%,
-      rgba(255, 255, 255, 0.05) 35%,
-      rgba(255, 255, 255, 0.13) 50%,
-      rgba(255, 255, 255, 0.05) 65%,
-      transparent 100%
-    ),
-    repeating-linear-gradient(
-      90deg,
-      rgba(255, 255, 255, 0.06) 0px,
-      rgba(255, 255, 255, 0.06) 1px,
-      transparent 1px,
-      transparent 6px
-    );
+  --running-wave-peak: 0.13;
+  --running-texture: 0.06;
 }
 
 .activity-turn-tool.brutal-running-dots {
-  background-image:
-    linear-gradient(
-      90deg,
-      transparent 0%,
-      rgba(0, 0, 0, 0.06) 35%,
-      rgba(0, 0, 0, 0.13) 50%,
-      rgba(0, 0, 0, 0.06) 65%,
-      transparent 100%
-    ),
-    radial-gradient(rgba(0, 0, 0, 0.09) 1px, transparent 1px);
+  --running-wave-edge: 0.06;
+  --running-wave-peak: 0.13;
+  --running-texture: 0.09;
 }
 
 .dark .activity-turn-tool.brutal-running-dots {
-  background-image:
-    linear-gradient(
-      90deg,
-      transparent 0%,
-      rgba(255, 255, 255, 0.06) 35%,
-      rgba(255, 255, 255, 0.14) 50%,
-      rgba(255, 255, 255, 0.06) 65%,
-      transparent 100%
-    ),
-    radial-gradient(rgba(255, 255, 255, 0.1) 1px, transparent 1px);
+  --running-wave-peak: 0.14;
+  --running-texture: 0.1;
 }
 
 .activity-turn-tool:not(:disabled):hover,
