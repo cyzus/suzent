@@ -1,0 +1,6 @@
+{
+  "products": {
+    "desktop": "patch"
+  },
+  "summary": "Add desktop chat message pagination (tail-first loading with seamless scrollback) and sidebar hover prefetch."
+}
