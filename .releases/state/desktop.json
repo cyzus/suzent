@@ -198,6 +198,7 @@
     ".releases/changes/identity-roster-relay.json",
     ".releases/changes/identity-roster-sync.json",
     ".releases/changes/identity-roster.json",
+    ".releases/changes/identity-scoped-key-renewal.json",
     ".releases/changes/identity-settings-page.json",
     ".releases/changes/identity-star-chart-motion.json",
     ".releases/changes/identity-star-chart.json",
