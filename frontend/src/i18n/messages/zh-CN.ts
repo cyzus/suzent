@@ -547,6 +547,7 @@ export const zhCN = {
     securityKeyPin: 'YubiKey PIN',
     securityKeyRestoreHint:
       '新 YubiKey 是 123456。输完 PIN 后点「使用这个身份」，钥匙闪烁时再摸一下。',
+    securityKeyRestoreNeedsName: '先在上面填好「你的名字」。',
     securityKeyTouch: 'YubiKey 闪烁时摸一下…',
     securityKeyError_unavailable: '请先在 设置 → 插件 打开「安全密钥」插件。',
     securityKeyError_no_key:

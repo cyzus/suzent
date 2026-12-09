@@ -125,6 +125,9 @@ export function SecurityKeyRestore({
           {t('identity.restoreCancel')}
         </BrutalButton>
       </div>
+      {ready && !busy && !name.trim() && (
+        <p className="text-xs font-bold">{t('identity.securityKeyRestoreNeedsName')}</p>
+      )}
       {error && <p className="text-xs font-bold text-brutal-red">{error}</p>}
     </div>
   );
