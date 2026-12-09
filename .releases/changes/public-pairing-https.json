@@ -1,0 +1,1 @@
+{"products": {"desktop": "patch"}, "summary": "When you turn on the public pairing server for adding a device, Suzent reaches it over HTTPS, falling back to its old plain address."}

@@ -62,15 +62,22 @@ MAX_NEARBY_EXCHANGES = 8
 # relays sealed bytes, but it is not the user's own, so it is used only when
 # the user turns it on for one pairing. SUZENT_PUBLIC_MAILBOX names another
 # address, or off to never use one.
-PUBLIC_MAILBOX = "http://relay.enoxian.com:36521/pair"
+PUBLIC_MAILBOX = "https://relay.enoxian.com/pair"
+# The same mailboxes on the server's plain HTTP port, for a server not yet
+# serving them over HTTPS.
+PUBLIC_MAILBOX_HTTP = "http://relay.enoxian.com:36521/pair"
 
 
-def public_mailbox() -> str | None:
-    """The public pairing server's address, for when the user turns it on."""
-    value = os.environ.get("SUZENT_PUBLIC_MAILBOX", PUBLIC_MAILBOX).strip()
+def public_mailboxes() -> list[str]:
+    """The public pairing server's addresses, best first, for when the user
+    turns it on."""
+    configured = os.environ.get("SUZENT_PUBLIC_MAILBOX")
+    if configured is None:
+        return [PUBLIC_MAILBOX, PUBLIC_MAILBOX_HTTP]
+    value = configured.strip()
     if value.lower() in ("", "0", "off"):
-        return None
-    return value.rstrip("/")
+        return []
+    return [value.rstrip("/")]
 
 
 class Announcer(Protocol):
@@ -207,22 +214,32 @@ class AddDevice(_Run):
             )
             self.relay_status = "opening"
         self._public: _RelayDrop | None = None
-        if public and not nearby and (address := public_mailbox()):
-            self._public = _RelayDrop(
-                address,
-                None,
-                self.code.mailbox_id,
-                client or httpx.AsyncClient(timeout=RELAY_TIMEOUT, trust_env=False),
-            )
+        self._public_fallbacks: list[_RelayDrop] = []
+        if public and not nearby and (addresses := public_mailboxes()):
+            drops = [
+                _RelayDrop(
+                    address,
+                    None,
+                    self.code.mailbox_id,
+                    client or httpx.AsyncClient(timeout=RELAY_TIMEOUT, trust_env=False),
+                )
+                for address in addresses
+            ]
+            self._public, self._public_fallbacks = drops[0], drops[1:]
         self.task = asyncio.create_task(_guard(self, self._run()))
 
     async def _open_public(self) -> bool:
-        try:
-            await self._public.put(Slot.HELLO, self._session.public)
-        except _RelayRefused as exc:
-            logger.debug("The public pairing mailbox is unavailable: {}", exc)
-            return False
-        return True
+        for drop in [self._public, *self._public_fallbacks]:
+            try:
+                await drop.put(Slot.HELLO, self._session.public)
+            except _RelayRefused as exc:
+                logger.debug(
+                    "Public pairing mailbox {} unavailable: {}", drop.base, exc
+                )
+                continue
+            self._public = drop
+            return True
+        return False
 
     async def _open_relay(self) -> None:
         try:
