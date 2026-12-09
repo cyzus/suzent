@@ -137,6 +137,7 @@
     ".releases/changes/mobile-voice-controls-connections.json",
     ".releases/changes/mobile-voice-no-empty-chat.json",
     ".releases/changes/mobile-websocket-message-size.json",
+    ".releases/changes/phone-alerts.json",
     ".releases/changes/phone-ml-dsa-keys.json",
     ".releases/changes/phones-join-identity.json",
     ".releases/changes/pq-phone-relay-sessions.json",
