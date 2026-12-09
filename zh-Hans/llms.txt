@@ -89,6 +89,7 @@ Full documentation: https://suzent.com/zh-Hans/llms-full.txt
 - [Canvas (A2UI)](https://suzent.com/zh-Hans/docs/developing/architecture/canvas)
 - [Chat Storage](https://suzent.com/zh-Hans/docs/developing/architecture/chat-storage)
 - [Desktop shell](https://suzent.com/zh-Hans/docs/developing/architecture/desktop-shell)
+- [enoxian joining the identity](https://suzent.com/zh-Hans/docs/developing/architecture/enoxian-link)
 - [Focal Agent (Suzent Regent)](https://suzent.com/zh-Hans/docs/developing/architecture/focal-agent)
 - [Identity](https://suzent.com/zh-Hans/docs/developing/architecture/identity)
 - [Memory Architecture](https://suzent.com/zh-Hans/docs/developing/architecture/memory-architecture)
