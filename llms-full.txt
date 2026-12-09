@@ -1125,7 +1125,12 @@ Regent keeps its replies short—using multiple short bubbles and emoji reaction
 on desktop as well as on your phone—and only brings you what needs you. When a
 session reports back or finishes and there is nothing for you to do, Regent
 notes it in the chat as **Nothing needed from you**, without a notification or
-an unread badge. Work that is blocked on you always notifies you.
+an unread badge. Work that is blocked on you always notifies you, and so does
+a session that stops to wait for you or fails while running in the background.
+
+Each notification arrives on its own. There's no popup for the chat or the
+Mailbox you already have on screen. When five or more Mailbox notifications pile
+up unread, Regent's next check-in sums them up for you.
 
 ## What it remembers about working with you
 
@@ -5307,7 +5312,8 @@ stop button.
 
 When a background command finishes, the agent is told its exit code and the end
 of its output, and picks up where it left off, even if you have moved on. If you
-stop a command yourself, the agent isn't woken up for it.
+stop a command yourself, the agent isn't woken up for it. Clicking **Stop** on
+the chat also stops all of its background commands.
 
 While a command runs, the agent can use **Check command** to read new output,
 or **Stop command** to end it.
@@ -7998,7 +8004,7 @@ See [Memory](https://suzent.com/docs/features/memory). More tuning is on
 | `context_precompaction_trigger_tokens` | `350000` | Start preparing the summary at this many tokens if that comes before the share above. `0` uses only the share. |
 | `compaction_reuse_prompt_cache` | `true` | Write compaction summaries with the conversation's own model and prompt so the provider can serve history from its prompt cache. |
 | `anthropic_prompt_cache_ttl` | `"5m"` | How long Anthropic keeps cached prompts: `"5m"` or `"1h"`. `"1h"` survives longer pauses at a higher cache-write price. |
-| `resume_after_restart` | `true` | Resume interrupted chat runs from their last saved step after a restart, update, or crash. Also in **Settings → Automation** (saved in `local.yaml`). |
+| `resume_after_restart` | `true` | Resume interrupted chat runs from their last saved step after a restart, update, or crash. Also **Continue After Restart** in **Settings → Automation** (saved in `local.yaml`). |
 | `goals_max_turns` | `20` | How many turns [goal mode](https://suzent.com/docs/features/automation#goal-mode) runs before pausing. |
 | `session_daily_reset_hour` | `0` | UTC hour at which conversations reset each day. `0` turns it off. |
 | `session_idle_timeout_minutes` | `0` | Reset a conversation after this many idle minutes. `0` turns it off. |
@@ -8277,16 +8283,16 @@ footer (beside the account and computer switcher). Pages are grouped into
 |---|---|---|
 | **Identity** | Create or restore your identity, back it up on a YubiKey, manage linked devices, and change your display name. Shown at the top under **Account**. | [Identity](https://suzent.com/docs/features/identity) |
 | **Providers** | Add API keys, sign in to providers, and choose which models are available. | [Models & Providers](https://suzent.com/docs/models) |
-| **Model Roles** | Pick which model handles each kind of work (with backups), toggle **Input suggestions**, and turn on **Code mode**. | [Model roles](https://suzent.com/docs/models/model-roles) |
+| **Model Roles** | Pick which model handles each kind of work (with backups), toggle **Show input suggestions**, and turn on **Code mode**. | [Model roles](https://suzent.com/docs/models/model-roles) |
 | **Voice & audio** | Choose how the agent's speech sounds and plays, and the model and voice for voice mode. | [Speech](https://suzent.com/docs/features/tools/media#speech), [Voice mode](https://suzent.com/docs/using/conversations#talk-instead-of-typing) |
 | **Memory System** | Choose the memory vault folder location, check sync status and devices sharing the vault, open the vault in Obsidian, and set up Git remote sync. | [Memory](https://suzent.com/docs/features/memory) |
-| **Automation** | Create and manage scheduled tasks, toggle **Resume interrupted runs after restart**, and choose **Heartbeat Tool Approvals** (tools heartbeats may run without review). | [Automation](https://suzent.com/docs/features/automation) |
+| **Automation** | Create and manage scheduled tasks, toggle **Continue After Restart**, and choose **Heartbeat Tool Approvals** (tools heartbeats may run without review). | [Automation](https://suzent.com/docs/features/automation) |
 | **Social Channels** | Connect Telegram, Slack, Discord, Feishu, or WeChat, and control who may chat. | [Chat apps](https://suzent.com/docs/chat-apps) |
 | **Services** | Connect Google Calendar, Notion, Linear, GitHub, Cloudflare, Stripe, and your mailboxes, and add your own MCP servers. | [Services](https://suzent.com/docs/features/tools/services), [Email](https://suzent.com/docs/features/tools/email), [MCP servers](https://suzent.com/docs/features/tools/mcp) |
 | **Plugins** | Install or remove plugins such as Desktop control, Camera, Wake word, Security key, and third-party plugins. The main sidebar also has a unified **Plugins** view combining Skills, Connections, and Plugins. | [Plugins](https://suzent.com/docs/features/plugins) |
 | **Browser** | Choose how the agent connects to a browser. | [Browser](https://suzent.com/docs/features/tools/browser) |
 | **External Agents** | Set up coding agents such as Claude Code or Codex to use in chats, and connect editors to Suzent. | [Working with your agent](https://suzent.com/docs/using/conversations#bring-in-another-coding-agent) |
-| **Devices** | Manage **My devices**, **Shared API keys**, **Relay**, **Screens and accessories**, and **Other links**. | [Devices & other agents](https://suzent.com/docs/features/nodes) |
+| **Devices** | Manage **Your devices**, **API keys shared between your computers**, **Relay**, **Screens and accessories**, and **Other connections**. | [Devices & other agents](https://suzent.com/docs/features/nodes) |
 | **Mesh** | Make this computer reachable on your network, and work with other agents. | [Devices & other agents](https://suzent.com/docs/features/nodes) |
 | **Notifications** | Choose when a finished task notifies you (**Always**, **Only in background**, or **Never**) and which sound plays, and set up **Phone alerts** for approvals, questions, finished replies and the inbox. Pop-up notifications only appear in the desktop app. | [Below](#notifications) |
 | **Appearance** | Theme, color scheme, language, fonts, chat text size and width, and motion. | [Making it yours](https://suzent.com/docs/using/make-it-yours#look-and-language) |
