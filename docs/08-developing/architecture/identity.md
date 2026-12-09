@@ -276,8 +276,10 @@ refuses or is too old, pairing nearby still works and the panel says why.
 
 Only when the user turns it on for one pairing (`public_mailbox: true` on
 `POST /identity/link/add` or `/link/join`), the source also opens the mailbox
-on enoxian's public pairing server (`link.PUBLIC_MAILBOX`,
-`relay.enoxian.com:36521`, where `enox link` meets by default), best effort
+on enoxian's public pairing server (`link.public_mailboxes()`:
+`https://relay.enoxian.com/pair`, then the same mailboxes on its plain port
+`36521` for a server not yet serving HTTPS; where `enox link` meets by
+default), best effort
 and without a token, and polls it for the offer; a new device searches it
 after the LAN and the relay. It is off by default because it is not the
 user's own server: it sees IP addresses and timing, and the six-digit number
