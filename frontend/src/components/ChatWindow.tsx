@@ -525,6 +525,8 @@ const MessageList: React.FC<{
   liveTurnStatus?: React.ReactNode;
   streamingForCurrentChat: boolean;
   messageIndexOffset?: number;
+  /** Messages prepended from older pages since the chat opened; keeps row keys stable. */
+  messageKeyShift?: number;
   chatId?: string;
   onImageClick?: (src: string) => void;
   onFileClick?: (filePath: string, fileName: string, shiftKey?: boolean) => void;
@@ -561,6 +563,7 @@ const MessageList: React.FC<{
   liveTurnStatus,
   streamingForCurrentChat,
   messageIndexOffset = 0,
+  messageKeyShift = 0,
   chatId,
   onImageClick,
   onFileClick,
@@ -656,6 +659,7 @@ const MessageList: React.FC<{
         const live = liveTurn && idx === messages.length ? liveTurn : undefined;
 
         const globalIdx = messageIndexOffset + idx;
+        const rowKey = globalIdx - messageKeyShift;
         const timeLabel =
           chatId === FOCAL_CHAT_ID
             ? conversationTimeLabel(m.timestamp, previousTimestamp, locale, {
@@ -667,7 +671,7 @@ const MessageList: React.FC<{
           previousTimestamp = m.timestamp;
         }
         const withDate = (content: React.ReactNode): React.ReactNode => (
-          <React.Fragment key={globalIdx}>
+          <React.Fragment key={rowKey}>
             {timeLabel && (
               <div className="py-2 text-center text-xs text-neutral-400 dark:text-neutral-500">
                 <time dateTime={m.timestamp}>{timeLabel}</time>
@@ -701,7 +705,7 @@ const MessageList: React.FC<{
           };
           return withDate(
             <div
-              key={globalIdx}
+              key={rowKey}
               data-message-index={globalIdx}
               className="chat-msg-row chat-msg-row-assistant w-full flex flex-col group/message"
             >
@@ -738,7 +742,7 @@ const MessageList: React.FC<{
         if (m.role === 'canvas_action') {
           return withDate(
             <div
-              key={globalIdx}
+              key={rowKey}
               data-message-index={globalIdx}
               className="chat-msg-row chat-msg-row-compact w-full flex justify-start pl-2 pr-2 min-w-0"
             >
@@ -754,7 +758,7 @@ const MessageList: React.FC<{
         if (focalRequest) {
           return withDate(
             <div
-              key={globalIdx}
+              key={rowKey}
               data-message-index={globalIdx}
               className="chat-msg-row chat-msg-row-user w-full flex flex-col items-end group/message"
             >
@@ -774,7 +778,7 @@ const MessageList: React.FC<{
           if (!triggerRun) return null;
           return withDate(
             <div
-              key={globalIdx}
+              key={rowKey}
               data-message-index={globalIdx}
               className="chat-msg-row chat-msg-row-compact w-full flex justify-start"
             >
@@ -786,7 +790,7 @@ const MessageList: React.FC<{
         if (isNotice) {
           return withDate(
             <div
-              key={globalIdx}
+              key={rowKey}
               data-message-index={globalIdx}
               className="chat-msg-row chat-msg-row-compact w-full flex justify-start"
             >
@@ -799,7 +803,7 @@ const MessageList: React.FC<{
           forkOrigin && onOpenForkOrigin && m.raw_message_end_index === forkOrigin.messageIndex;
 
         return withDate(
-          <React.Fragment key={globalIdx}>
+          <React.Fragment key={rowKey}>
             <div
               data-message-index={globalIdx}
               className={`chat-msg-row ${
@@ -2190,6 +2194,30 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     messages: safeMessages,
     streaming: streamingForCurrentChat,
   });
+  // Rows are keyed by position, and a page of older history from the server
+  // shifts every position. Keyed raw, that remounted the whole transcript on
+  // each page: the scroll anchor died with its nodes and the reader was thrown
+  // to the last message. Counting what was prepended keeps each row's key.
+  const prependShiftRef = useRef<{
+    chatId: string | null;
+    firstEnd: number | undefined;
+    shift: number;
+  }>({ chatId: null, firstEnd: undefined, shift: 0 });
+  const messageKeyShift = useMemo(() => {
+    const state = prependShiftRef.current;
+    const firstEnd = safeMessages[0]?.raw_message_end_index;
+    if (state.chatId !== currentChatId) {
+      state.chatId = currentChatId;
+      state.shift = 0;
+    } else if (typeof state.firstEnd === 'number' && firstEnd !== state.firstEnd) {
+      const previousFirst = safeMessages.findIndex(
+        (m) => m.raw_message_end_index === state.firstEnd
+      );
+      if (previousFirst > 0) state.shift += previousFirst;
+    }
+    state.firstEnd = firstEnd;
+    return state.shift;
+  }, [currentChatId, safeMessages]);
   const visibleMessageStartIndex = Math.max(0, safeMessages.length - visibleMessageCount);
   const visibleMessages = useMemo(
     () => safeMessages.slice(visibleMessageStartIndex),
@@ -2666,9 +2694,11 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
       const el = scrollContainerRef.current;
       if (!el) return false;
 
+      // Held by node, not index: an older page landing mid-settle renumbers
+      // every row, and the index would then name some other message.
+      const row = el.querySelector<HTMLElement>(`[data-message-index="${index}"]`);
       const rowOffset = () => {
-        const row = el.querySelector<HTMLElement>(`[data-message-index="${index}"]`);
-        if (!row) return null;
+        if (!row || !row.isConnected) return null;
         return row.getBoundingClientRect().top - el.getBoundingClientRect().top - 24;
       };
       const offset = rowOffset();
@@ -4244,6 +4274,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                             streamingForCurrentChat={false}
                             chatCitationSources={chatCitationSources}
                             messageIndexOffset={visibleMessageStartIndex}
+                            messageKeyShift={messageKeyShift}
                             chatId={currentChatId ?? undefined}
                             onImageClick={setViewingImage}
                             onFileClick={handleFileClick}

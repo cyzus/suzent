@@ -596,11 +596,17 @@ export function useAutoScroll(dependencies: unknown[], options: UseAutoScrollOpt
 
   // For scrolls the app starts on the reader's behalf (jumping to a message).
   // They carry no wheel or pointer intent, so without this the scroll reads as
-  // a layout shift and the next resize pulls the reader back to the bottom.
+  // a layout shift: the next resize either pulled the reader back to the
+  // bottom or, the reading anchor not yet recaptured, back to where they were.
   const stopFollowing = useCallback(() => {
     autoScrollEnabledRef.current = false;
     autoScrollInProgress.current = false;
     setShowScrollButton(true);
+    userScrollIntentRef.current = true;
+    if (userScrollIntentTimeoutRef.current) clearTimeout(userScrollIntentTimeoutRef.current);
+    userScrollIntentTimeoutRef.current = setTimeout(() => {
+      userScrollIntentRef.current = false;
+    }, 250);
   }, []);
 
   return {
