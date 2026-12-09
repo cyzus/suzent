@@ -8,8 +8,10 @@ from starlette.requests import Request
 from starlette.responses import Response
 from starlette.routing import Route
 
+from suzent.identity import device as device_module
 from suzent.identity import link, mailbox
-from suzent.identity.device import DeviceIdentity
+from suzent.identity import store as store_module
+from suzent.identity.device import DeviceIdentity, renew_device_identity
 from suzent.identity.link import AddDevice, JoinIdentity
 from suzent.identity.mailbox import MailboxStore, Slot
 from suzent.identity.pairing import Code, PairingError
@@ -223,7 +225,7 @@ async def test_a_removed_device_joins_again_with_a_new_key(tmp_path, boxes) -> N
     assert "removed before" in adding.state()["error"]
     joining.cancel()
 
-    desktop.renew_device_key(lambda: DeviceIdentity(Ed25519PrivateKey.generate()))
+    desktop.renew_device_key()
     assert desktop.device.public_hex != old_key
     adding = AddDevice(laptop, boxes)
     joining = JoinIdentity(
@@ -235,11 +237,39 @@ async def test_a_removed_device_joins_again_with_a_new_key(tmp_path, boxes) -> N
     assert desktop.roster().body.device(desktop.device.public_hex) is not None
 
 
+def test_a_scratch_store_never_replaces_this_computers_key(
+    tmp_path, monkeypatch
+) -> None:
+    def touched() -> None:
+        raise AssertionError("the secret store was used")
+
+    monkeypatch.setattr(device_module, "get_secret_manager", touched)
+    monkeypatch.setattr(device_module, "PUBLIC_RECORD", tmp_path / "device_key.pub")
+    scratch = _store(tmp_path, "s.json")
+    old_key = scratch.device.public_hex
+
+    scratch.renew_device_key()
+
+    assert scratch.device.public_hex != old_key
+    assert not (tmp_path / "device_key.pub").exists()
+
+
+def test_this_computers_store_renews_the_stored_key(monkeypatch) -> None:
+    monkeypatch.setattr(store_module, "_store", None)
+    monkeypatch.setattr(
+        store_module,
+        "get_device_identity",
+        lambda: DeviceIdentity(Ed25519PrivateKey.generate()),
+    )
+
+    assert store_module.get_identity_store()._renew is renew_device_identity
+
+
 def test_a_device_in_an_identity_keeps_its_key(tmp_path) -> None:
     member = _store(tmp_path, "m.json")
     member.create("Suzy")
     with pytest.raises(RosterError):
-        member.renew_device_key(lambda: DeviceIdentity(Ed25519PrivateKey.generate()))
+        member.renew_device_key()
 
 
 def test_only_linking_devices_can_add_and_joined_devices_cannot_join(tmp_path):
