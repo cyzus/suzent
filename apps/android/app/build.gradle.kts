@@ -10,6 +10,13 @@ val mobileVersion = Properties().apply {
     rootProject.file("version.properties").inputStream().use { load(it) }
 }
 
+// Firebase options for Suzent app alerts. Without them the build still succeeds and alerts stay unavailable.
+fun firebaseOption(name: String): String {
+    val value = (providers.gradleProperty(name).orNull ?: System.getenv(name)).orEmpty().trim()
+    check(value.all { it.isLetterOrDigit() || it in ":-_." }) { "$name has unexpected characters" }
+    return "\"$value\""
+}
+
 android {
     namespace = "com.suzent.mobile"
     compileSdk = 36
@@ -20,6 +27,9 @@ android {
         targetSdk = 36
         versionCode = mobileVersion.getProperty("versionCode").toInt()
         versionName = mobileVersion.getProperty("versionName")
+        buildConfigField("String", "FIREBASE_PROJECT_ID", firebaseOption("SUZENT_FIREBASE_PROJECT_ID"))
+        buildConfigField("String", "FIREBASE_API_KEY", firebaseOption("SUZENT_FIREBASE_API_KEY"))
+        buildConfigField("String", "FIREBASE_SENDER_ID", firebaseOption("SUZENT_FIREBASE_SENDER_ID"))
     }
     signingConfigs {
         create("release") {
@@ -35,9 +45,11 @@ android {
         getByName("debug") {
             applicationIdSuffix = ".dev"
             versionNameSuffix = "-dev"
+            buildConfigField("String", "FIREBASE_APP_ID", firebaseOption("SUZENT_FIREBASE_APP_ID_DEBUG"))
         }
         getByName("release") {
             signingConfig = signingConfigs.getByName("release")
+            buildConfigField("String", "FIREBASE_APP_ID", firebaseOption("SUZENT_FIREBASE_APP_ID"))
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -67,6 +79,9 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.10.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.10.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.10.2")
+    implementation(platform("com.google.firebase:firebase-bom:35.2.0"))
+    implementation("com.google.firebase:firebase-messaging")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     implementation("io.noties.markwon:core:4.6.2")

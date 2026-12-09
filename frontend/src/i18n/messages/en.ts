@@ -2087,6 +2087,16 @@ export const en = {
       phone: {
         title: 'Phone alerts',
         desc: 'Buzz your phone when a chat stops for your approval or answer, even when Suzent is closed on it.',
+        app: {
+          title: 'Suzent app',
+          empty:
+            'Open Settings in the Suzent app on your phone and turn on Alerts for this computer.',
+          test: 'Send test to phones',
+        },
+        other: {
+          title: 'Another push app',
+          desc: 'Optional. Also send alerts through ntfy, Bark or your own webhook.',
+        },
         service: 'Service',
         kinds: {
           ntfy: 'ntfy',

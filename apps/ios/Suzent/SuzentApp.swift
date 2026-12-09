@@ -3,6 +3,7 @@ import SuzentCore
 import MarkdownUI
 
 @main struct SuzentApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var model = MobileModel()
     @Environment(\.scenePhase) private var phase
 
@@ -1009,11 +1010,26 @@ struct ContentView: View {
                             }
                         }
                     }.tint(Color.suzentYellow)
+                    if model.pushAlertsSupported {
+                        Toggle(isOn: Binding(get: { model.alertsEnabled }, set: { enabled in Task { await model.setAlerts(enabled) } })) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Alerts")
+                                if let notice = model.alertsNotice {
+                                    Text(notice).font(.caption).foregroundStyle(Color.suzentDanger)
+                                }
+                            }
+                        }.tint(Color.suzentYellow).disabled(model.alertsBusy || !model.connected)
+                    }
                     Button("Pair again") { model.beginPairing(repairActive: true); repairScanner = true }.disabled(model.busy || model.streaming)
                     Button("Forget this desktop", role: .destructive) { confirmForget = true }
                         .foregroundStyle(Color.suzentDanger).disabled(model.busy)
                 } header: { settingsHeader("This desktop") } footer: {
-                    Text("To revoke access, also remove its credentials on the desktop.").foregroundStyle(Color.suzentMuted)
+                    VStack(alignment: .leading, spacing: PresentationTokens.spaceSmall) {
+                        if model.pushAlertsSupported {
+                            Text("Alerts buzz this phone when a chat is waiting for your approval or answer.")
+                        }
+                        Text("To revoke access, also remove its credentials on the desktop.")
+                    }.foregroundStyle(Color.suzentMuted)
                 }
             }
             PreferencesSection(header: AnyView(settingsHeader("Preferences")))

@@ -1,14 +1,17 @@
-# Phone alert protocol (draft 1)
+# Phone alert protocol (1)
 
 A chat that stops on the user (a tool approval or an `ask_question`) can ping
 the user's phone while the Suzent app there is suspended. The alert carries no
 chat content: it only wakes the user, who opens Suzent and reads the item over
 the existing authenticated connection.
 
-Stage 1, implemented in `src/suzent/core/phone_alerts.py`, sends through a push
-service the user already has: ntfy, Bark or a webhook. Stage 2 adds an official
-forwarder for native APNs/FCM pushes behind the same `webhook` outlet. Nothing
-on the desktop changes for that step.
+The desktop (`src/suzent/core/phone_alerts.py`) can send through two kinds of
+outlet, both optional and both usable at once:
+
+- **The Suzent app itself**, through the official forwarder (below). This is the
+  default: the user turns alerts on in the phone app, nothing else to install.
+- **A push app the user already has**: ntfy, Bark or a webhook, set up on the
+  desktop.
 
 ## Events
 
@@ -25,8 +28,11 @@ planned for later and will use the same outlet.
 1. The event schedules a check after a grace period (`GRACE_SECONDS`, 20 s).
 2. No alert if the desktop reports that chat on screen (`core/presence.py`).
 3. No alert if the item was answered or cancelled during the grace period.
-4. No alert if phone alerts are not set up.
-5. `notification_id = sha256(desktop_hint ‖ kind ‖ item_id)[:24]`. An id that
+4. No alert if no phone has alerts on and no push app is set up. Phones only
+   get alerts for chats their grant can read.
+5. `notification_id = sha256(desktop_hint ‖ kind ‖ item_id)[:24]`, where
+   `desktop_hint` is the push app target's hint, or the desktop's
+   `SUZENT_PUSH::salt` when only phones are subscribed. An id that
    was already sent within `DEDUPE_SECONDS` (6 h) is not sent again, so a
    retried or resumed approval doesn't ping twice. A failed send releases the
    id, so a later retry can go out.
@@ -87,46 +93,172 @@ Host-only routes, not reachable with mobile client grants:
 | `GET /config/phone-alerts`       | `{configured, kind, server, topic (masked), hasToken, language}` |
 | `PUT /config/phone-alerts`       | Save. A blank `token` keeps the stored one for the same kind |
 | `DELETE /config/phone-alerts`    | Turn off and forget the target                             |
-| `POST /config/phone-alerts/test` | Send one alert now; `502` when the service refuses it      |
+| `POST /config/phone-alerts/test` | Send one alert now; `502` when the service refuses it. Body `{"to": "phones"}` tests subscribed phones instead |
+
+`GET`, `PUT` and `DELETE` also return `phones`: `[{device_id, name, platform}]`
+for paired phones that have alerts on.
 
 ## Revocation
 
 - **Turn off** on the desktop deletes the target. Suzent stops sending at once.
   Whether a Bark key or ntfy topic stops working on the service's side depends
   on that service.
-- Re-pairing a phone does not touch stage-1 targets, which belong to the
+- Re-pairing a phone does not touch push app targets, which belong to the
   desktop rather than to a pairing.
+- A phone that turns **Alerts** off, forgets the desktop or is revoked loses its
+  forwarder subscription (see below); its `send_token` is useless afterwards.
 
-## Stage 2: official forwarder (not implemented)
+## Suzent app alerts (official forwarder)
 
-Notes from the design discussion so the webhook outlet stays compatible:
+The Suzent app on the phone can receive alerts itself, with no other push app.
+Apple and Google only deliver to an app through a server that holds the app's
+push keys, so this goes through one forwarder that Suzent runs:
+`services/push-forwarder`, a Cloudflare Worker at `https://push.suzent.com`
+(desktop override: `SUZENT_PUSH_FORWARDER_URL`). Users never deploy it. The
+APNs key is Topic Specific to the Suzent bundle id and the FCM service account
+belongs to the Suzent Firebase project; both exist only as Worker secrets.
 
-- The phone registers its APNs/FCM token with the forwarder and gets one
-  `{send_token, revoke_secret}` pair **per desktop pairing**. It hands
-  `send_token` to the desktop over the paired connection. Revoking A never
-  affects B.
-- The forwarder binds `desktop_hint` at registration and fills it in on
-  delivery, so A's token can only alert as A. Either side can revoke: the
-  phone with `revoke_secret`, or the desktop with its own `send_token` when it
-  unpairs a lost phone. A desktop that is offline keeps the revocation and
-  retries it later.
-- After re-pairing, subscriptions under the old pairing stop delivering
-  immediately. The user turns alerts on again for the new pairing.
-- APNs keys are Topic Specific (Suzent bundle id only) and stored only as
-  Worker secrets, separately for Sandbox and Production. The phone reports
-  `env` at registration, and the forwarder picks the matching host and key.
-  `BadDeviceToken` deletes a subscription only when the environments match.
-- Android uses data-only FCM messages and builds the notification locally with
-  `notification_id` as its tag. FCM `collapse_key` only folds undelivered
-  messages, so it can't be relied on for de-duplication.
-- Tapping an alert should open the app on the desktop named by `desktop_hint`.
-  If that pairing is gone, the app says so. Neither app registers a
-  `suzent://` URL scheme yet, which is why stage-1 alerts carry no click URL.
+### Credentials
 
-## Acceptance (stage 1)
+| Name           | Format                         | Held by            | Allows                                    |
+|----------------|--------------------------------|--------------------|-------------------------------------------|
+| `send_token`   | `szp_` + 43 base64url chars    | one paired desktop | send an alert to that one subscription; delete it |
+| `phone_secret` | `szr_` + 43 base64url chars    | the phone          | update or delete its subscription         |
+
+Both carry 32 random bytes from a CSPRNG. The forwarder stores only their
+SHA-256 (hex) and compares by looking the hash up. They travel only in
+`Authorization: Bearer …`, never in a URL. One subscription is made **per
+desktop pairing**, so revoking one desktop never affects another.
+
+### Forwarder API (v1)
+
+All bodies are JSON. Unknown fields are rejected with `400`.
+
+`POST /v1/subscriptions` (no auth; rate limited per IP)
+
+```json
+{"platform": "ios", "env": "production", "app": "com.suzent.mobile", "push_token": "…"}
+```
+
+- `platform`: `ios` or `android`.
+- `env`: `sandbox` or `production` for iOS (Debug builds use `sandbox`);
+  always `production` for Android.
+- `app`: the bundle id or application id; must be on the forwarder's
+  allowlist. iOS uses it as `apns-topic`.
+- `push_token`: the APNs device token (hex) or FCM registration token.
+
+`201` → `{"subscription_id": "sub_…", "send_token": "szp_…", "phone_secret": "szr_…"}`.
+
+`PATCH /v1/subscriptions/self` (Bearer `phone_secret`), body
+`{"push_token": "…"}`: replaces the provider token after it rotates. `204`.
+An empty body `{}` is allowed and only marks the subscription as seen; phones
+call it at launch so idle subscriptions can expire.
+
+`DELETE /v1/subscriptions/self` (Bearer `phone_secret` or `send_token`): `204`,
+or `404` when it is already gone. Either side may revoke.
+
+`POST /v1/alerts` (Bearer `send_token`), body `{"notification_id": "<24 hex>"}`:
+
+| Status | Meaning                                         | Desktop does                 |
+|--------|-------------------------------------------------|------------------------------|
+| `202`  | handed to APNs/FCM                              | nothing                      |
+| `404`  | no such subscription                            | forgets the `send_token`     |
+| `410`  | the phone's push token is dead; subscription deleted | forgets the `send_token` |
+| `429`  | over the per-subscription limit                 | drops this alert             |
+| `502`/`503` | provider error or key missing             | may retry the alert later    |
+
+Any `401` (missing or malformed credential) counts toward a per-IP failure
+limit.
+
+### What the phone receives
+
+The desktop never chooses the text, and the forwarder sends none: the phone
+shows its own localized string, so a leaked `send_token` can only ever produce
+the fixed alert.
+
+- **iOS**: an `alert` push, `apns-priority: 10`, `apns-collapse-id` =
+  `notification_id`, `apns-expiration` = now + 6 h:
+  ```json
+  {"aps": {"alert": {"title-loc-key": "Suzent",
+                     "loc-key": "Something is waiting for you. Open Suzent to review it."},
+           "sound": "default", "thread-id": "suzent"},
+   "suzent": {"type": "attention", "subscription_id": "sub_…", "notification_id": "…"}}
+  ```
+  The keys are the English text, so a build without a translation shows
+  English; `zh-Hans.lproj/Localizable.strings` translates them.
+- **Android**: a data-only FCM message, `android.priority: HIGH`, `ttl: 21600s`,
+  `data = {"type": "attention", "subscription_id": "sub_…", "notification_id": "…"}`.
+  The app builds the notification from its string resources, with
+  `notification_id` as the tag, so a repeat replaces rather than stacks.
+
+Tapping the alert opens Suzent on the desktop whose subscription it came from
+(the phone keeps `subscription_id → desktop`). If that desktop is no longer
+paired, the app just opens.
+
+### Desktop API
+
+`/mobile/capabilities` advertises `"push_alerts": 1`. Phone-authenticated
+routes (any client grant):
+
+- `PUT /mobile/client/push`, body `{"send_token": "szp_…"}`: store it for this
+  device, replacing any earlier one. `200 {"ok": true}`.
+- `DELETE /mobile/client/push`: forget it. `200 {"ok": true}`.
+
+The desktop keeps `device_id → send_token` in the secret store under
+`SUZENT_PUSH::devices`, never in agent environments. When an item is still
+waiting after the grace period it sends one `POST /v1/alerts` per subscribed
+phone whose grant can read that chat, and to the stage-1 target if one is set.
+A device revoked on the desktop (or roster) is dropped at the next alert or
+start, with a best-effort `DELETE /v1/subscriptions/self` using its
+`send_token`; failed deletes stay queued under `SUZENT_PUSH::revocations` and
+are retried.
+
+### Phone flow
+
+1. The user turns on **Alerts** for a desktop in the app's settings.
+2. The app asks for notification permission, then gets its APNs or FCM token.
+3. It registers with the forwarder and saves `{subscription_id, phone_secret}`
+   for that desktop in secure storage (Keychain / Keystore-encrypted prefs).
+4. It sends `send_token` to the desktop with `PUT /mobile/client/push`. If that
+   fails it deletes the subscription again and leaves the switch off.
+5. When the provider token changes, and at each launch, it calls `PATCH` for
+   every saved subscription; a `401`/`404` there means the subscription is gone,
+   so the switch turns off.
+6. Turning the switch off or forgetting the desktop calls
+   `DELETE /mobile/client/push` (best effort) and `DELETE /v1/subscriptions/self`.
+   A desktop that does not advertise `push_alerts` hides the switch.
+
+### Abuse limits (forwarder)
+
+- Per subscription: at most 6 alerts in 10 minutes and 100 a day; more → `429`.
+- `POST /v1/subscriptions`: 10 a minute per IP (Workers rate limiting binding).
+- Bad credentials: 30 a minute per IP, then `429` for that IP.
+- `app` must be on the allowlist; `push_token` length and alphabet are checked.
+- APNs `410 Unregistered` / `400 BadDeviceToken` and FCM `UNREGISTERED`
+  delete the subscription. The subscription's own `env` picks the APNs host and
+  key, so a sandbox token is never judged against production.
+- Subscriptions not seen for 180 days are deleted by a daily cron.
+
+App Attest / Play Integrity are not required in v1; they can be added to
+`POST /v1/subscriptions` without changing the other calls.
+
+### Privacy
+
+The forwarder sees the phone's provider token, the desktop's and phone's IP
+addresses and when alerts happen. It never sees chats, chat ids, device names
+or which desktop is which beyond an opaque subscription. It keeps no request
+logs beyond Cloudflare's defaults.
+
+## Acceptance
 
 - Phone locked, approval raised at the desktop and left alone: one alert
   within about 30 s.
 - Approve on the desktop within the grace period: no alert.
 - The same approval resumed or retried: no second alert.
 - Turn off on the desktop, then raise an approval: no alert.
+- Suzent app, iOS and Android, phone locked: turn on **Alerts**, raise an
+  approval on the desktop and leave it: one alert from Suzent itself.
+- Tap the alert with two desktops paired: the app opens on the desktop that sent it.
+- A phone limited to one chat gets no alert for another chat.
+- Revoke the phone on the desktop, then raise an approval: no alert, and the
+  forwarder subscription is gone.

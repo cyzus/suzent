@@ -182,6 +182,14 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     var connected by mutableStateOf(false)
     var nodeEnabled by mutableStateOf(false)
     var nodeStatus by mutableStateOf(text(R.string.node_off))
+    private val pushAlerts = PushAlerts.get(application)
+    /** The connected desktop can send alerts and this build has Firebase options. */
+    var pushAlertsSupported by mutableStateOf(false)
+        private set
+    var pushAlertsOn by mutableStateOf(false)
+        private set
+    var pushAlertsBusy by mutableStateOf(false)
+        private set
     private val store = CredentialStore(application)
     private val identityStore = PhoneIdentityStore(application)
     /** The user's identity as the newest roster this phone keeps shows it. */
@@ -459,6 +467,9 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             origin = connection?.origin.orEmpty()
             canReconnect = connection?.clientProtocol == 1
         } catch (_: Exception) { error = text(R.string.secure_error) }
+        viewModelScope.launch {
+            if (desktops.activeId in pushAlerts.refresh()) pushAlertsOn = false
+        }
     }
 
     fun startDemo() {
@@ -737,6 +748,8 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             mailbox = MailboxPage(); mailboxLoading = false; mailboxOffset = 0; mailboxRevision++
             device = session
             attachmentsSupported = candidate.supportsAttachments
+            pushAlertsSupported = candidate.supportsPushAlerts && pushAlerts.available
+            pushAlertsOn = pushAlerts.isOn(id)
             applyNavigation(navigation)
             scheduledTasks = taskList
             selected = initialChat
@@ -1625,6 +1638,31 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** The caller has already asked for notification permission. */
+    fun setPushAlerts(enabled: Boolean) {
+        val api = client as? BackendClient ?: return
+        val id = desktops.activeId ?: return
+        if (isDemo || pushAlertsBusy || (enabled && !pushAlertsSupported)) return
+        pushAlertsBusy = true
+        error = null
+        viewModelScope.launch {
+            try {
+                if (enabled) pushAlerts.enable(id, api) else pushAlerts.disable(id, api)
+            } catch (failure: CancellationException) { throw failure }
+            catch (_: Exception) { error = text(R.string.push_alerts_error) }
+            finally {
+                if (desktops.activeId == id) pushAlertsOn = pushAlerts.isOn(id)
+                pushAlertsBusy = false
+            }
+        }
+    }
+
+    /** A tapped alert opens the desktop it came from, if that desktop is still paired. */
+    fun openAlert(subscriptionId: String) {
+        val id = pushAlerts.desktopFor(subscriptionId) ?: return
+        if (id != desktops.activeId) switchDesktop(id)
+    }
+
     fun toggleNode(enabled: Boolean) {
         if (isDemo) return
         nodeEnabled = enabled
@@ -1784,6 +1822,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun removeDesktop(id: String) {
+        pushAlerts.forget(id)
         try { persist(desktops.removing(id)) } catch (_: Exception) { error = text(R.string.secure_error) }
     }
 
@@ -1807,6 +1846,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         generation++
         nodeEnabled = false
         disconnectNode()
+        pushAlertsSupported = false; pushAlertsOn = false
         openChatJob?.cancel(); openChatJob = null; openingChatId = null
         olderMessagesJob?.cancel(); olderMessagesJob = null; loadingOlderMessages = false
         prefetchJob?.cancel(); prefetchJob = null

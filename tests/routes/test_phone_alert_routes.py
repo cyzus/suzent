@@ -40,7 +40,10 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
 
 
 def test_save_read_and_clear(client: TestClient):
-    assert client.get("/config/phone-alerts").json() == {"configured": False}
+    assert client.get("/config/phone-alerts").json() == {
+        "configured": False,
+        "phones": [],
+    }
     saved = client.put(
         "/config/phone-alerts",
         json={
@@ -53,7 +56,10 @@ def test_save_read_and_clear(client: TestClient):
     assert saved["configured"] is True
     assert "DEVICEKEY123" not in str(saved)
     assert client.get("/config/phone-alerts").json() == saved
-    assert client.delete("/config/phone-alerts").json() == {"configured": False}
+    assert client.delete("/config/phone-alerts").json() == {
+        "configured": False,
+        "phones": [],
+    }
 
 
 def test_invalid_target_is_refused(client: TestClient):
@@ -86,3 +92,19 @@ def test_send_test(client: TestClient, monkeypatch: pytest.MonkeyPatch):
 
     monkeypatch.setattr(phone_alerts, "deliver", accept)
     assert client.post("/config/phone-alerts/test").json() == {"sent": True}
+
+
+def test_send_test_to_phones(client: TestClient, monkeypatch: pytest.MonkeyPatch):
+    async def none() -> int:
+        return 0
+
+    monkeypatch.setattr(phone_alerts, "send_test_to_phones", none)
+    response = client.post("/config/phone-alerts/test", json={"to": "phones"})
+    assert response.status_code == 502
+
+    async def two() -> int:
+        return 2
+
+    monkeypatch.setattr(phone_alerts, "send_test_to_phones", two)
+    response = client.post("/config/phone-alerts/test", json={"to": "phones"})
+    assert response.json() == {"sent": True, "phones": 2}

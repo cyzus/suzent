@@ -40,8 +40,10 @@ targets:
       configs:
         Release:
           PROVISIONING_PROFILE_SPECIFIER: "$(SUZENT_PROVISIONING_PROFILE)"
+          CODE_SIGN_ENTITLEMENTS: Config/Release.entitlements
         Debug:
           INFOPLIST_FILE: Config/Debug.plist
+          CODE_SIGN_ENTITLEMENTS: Config/Debug.entitlements
 schemes:
   Suzent:
     build:
