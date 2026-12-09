@@ -1010,6 +1010,10 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     currentChatId,
     currentChatMessagesLoaded,
     currentChatLoadFailed,
+    currentChatHasMoreMessages,
+    currentChatLoadingOlderMessages,
+    currentChatEarlierCitations,
+    loadOlderMessages,
     createNewChat,
     beginNewChat,
     loadChat,
@@ -2204,6 +2208,9 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   const citationSourcesRef = useRef<CitationSourcesMap>(new Map());
   const chatCitationSources = useMemo<CitationSourcesMap>(() => {
     const map: CitationSourcesMap = new Map();
+    for (const s of currentChatEarlierCitations) {
+      if (!map.has(s.id)) map.set(s.id, s);
+    }
     const addParts = (parts?: AGUIPart[]) => {
       for (const p of parts || []) {
         if (p.type === 'citation-sources' && p.citationSources) {
@@ -2224,8 +2231,8 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     }
     citationSourcesRef.current = map;
     return map;
-  }, [messages, streamingParts, showTransientAssistant]);
-  const hasHiddenOlderMessages = visibleMessageStartIndex > 0;
+  }, [currentChatEarlierCitations, messages, streamingParts, showTransientAssistant]);
+  const hasHiddenOlderMessages = visibleMessageStartIndex > 0 || currentChatHasMoreMessages;
   const _prefs = backendConfig?.userPreferences;
   const _base = config || { model: '', agent: '', tools: [] as string[] };
   // Platform chats fall back to user preferences when they have no explicit
@@ -2613,6 +2620,9 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     prevHasPendingApprovalRef.current = hasPendingTransientApprovals;
   }, [hasPendingTransientApprovals, scrollToBottom]);
 
+  const activeChatIdForOlderRef = useRef(currentChatId);
+  activeChatIdForOlderRef.current = currentChatId;
+
   const loadOlderVisibleMessages = useCallback(() => {
     const el = scrollContainerRef.current;
     if (!el || !hasHiddenOlderMessages) return;
@@ -2622,9 +2632,32 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     // time, released once it has been committed and the scroll restored.
     if (prependScrollSnapshotRef.current) return;
 
-    prependScrollSnapshotRef.current = capturePrependScrollSnapshot(el);
-    setVisibleMessageCount((prev) => Math.min(safeMessages.length, prev + LOAD_MORE_MESSAGES));
-  }, [hasHiddenOlderMessages, safeMessages.length, scrollContainerRef]);
+    if (visibleMessageStartIndex > 0) {
+      prependScrollSnapshotRef.current = capturePrependScrollSnapshot(el);
+      setVisibleMessageCount((prev) => Math.min(safeMessages.length, prev + LOAD_MORE_MESSAGES));
+      return;
+    }
+
+    if (currentChatHasMoreMessages && !currentChatLoadingOlderMessages && currentChatId) {
+      const targetChatId = currentChatId;
+      void loadOlderMessages(targetChatId).then((added) => {
+        if (added <= 0 || activeChatIdForOlderRef.current !== targetChatId) return;
+        const currentEl = scrollContainerRef.current;
+        if (!currentEl || prependScrollSnapshotRef.current) return;
+        prependScrollSnapshotRef.current = capturePrependScrollSnapshot(currentEl);
+        setVisibleMessageCount((prev) => prev + Math.min(added, LOAD_MORE_MESSAGES));
+      });
+    }
+  }, [
+    currentChatHasMoreMessages,
+    currentChatId,
+    currentChatLoadingOlderMessages,
+    hasHiddenOlderMessages,
+    loadOlderMessages,
+    safeMessages.length,
+    scrollContainerRef,
+    visibleMessageStartIndex,
+  ]);
 
   const scrollToMessageIndex = useCallback(
     (index: number) => {
@@ -4171,6 +4204,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                         {/* Background rows (a reminder, a session report) arrive before
                       the user ever writes; keep Regent's briefing up until they do. */}
                         {currentChatId === FOCAL_CHAT_ID &&
+                          !currentChatHasMoreMessages &&
                           !safeMessages.some((message) => message.role === 'user') && (
                             <div className="flex justify-center pt-4 pb-2">
                               <FocalBriefing />
