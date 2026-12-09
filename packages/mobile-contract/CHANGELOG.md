@@ -1,9 +1,10 @@
 # Mobile changelog
 
-## [mobile-v0.13.1] - 2026-12-09
+## [mobile-v0.14.0] - 2026-12-09
 
 ### Release notes
 - Speed up mobile conversation loading with local caching, message windowing, ETag revalidation, gzip compression, and parallel sync.
+- The Suzent phone app can now show alerts itself when a chat waits for your approval or answer: turn on Alerts in the app's settings, no other push app needed.
 
 ## [mobile-v0.13.0] - 2026-12-07
 
