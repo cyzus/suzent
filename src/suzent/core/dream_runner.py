@@ -12,6 +12,7 @@ docs/03-features/memory/README.md for the user-facing behaviour.
 
 import asyncio
 import re
+import threading
 import time
 from datetime import datetime, timezone
 from typing import Any, Awaitable, List, Optional
@@ -44,6 +45,8 @@ DREAM_MERGE_CHAT_ID = "system-dream-merge"
 # A merge settles a few pages; it should not hold sync up for a whole tidy-up's time.
 MERGE_TIMEOUT_S = 600
 _MERGE_TOOLS = ["ReadFileTool", "WriteFileTool", "EditFileTool", "GlobTool", "GrepTool"]
+# Two worker threads must not merge the same conflict copies at once.
+_CONFLICTS_LOCK = threading.Lock()
 _REASONING_DETAILS_RE = re.compile(
     r"<details\s+data-reasoning=[\"']true[\"'][^>]*>.*?</details>\s*",
     re.IGNORECASE | re.DOTALL,
@@ -176,7 +179,8 @@ class DreamRunner(BaseBrain):
         from suzent.memory import sync_conflicts
 
         try:
-            return sync_conflicts.reconcile(mgr.markdown_store.notebook_dir)
+            with _CONFLICTS_LOCK:
+                return sync_conflicts.reconcile(mgr.markdown_store.notebook_dir)
         except Exception as e:
             logger.warning(f"[dream] could not check for sync conflict copies: {e}")
             return []
@@ -339,10 +343,12 @@ class DreamRunner(BaseBrain):
             return
         self._load_failures(mgr)
 
+        # The vault may sit in a cloud-synced folder, where reading an online-only
+        # file blocks until it downloads: every scan of it runs off the event loop.
         watermark = mgr.markdown_store.read_watermark()
-        pending = self._pending_dates(mgr, watermark)
+        pending = await asyncio.to_thread(self._pending_dates, mgr, watermark)
         if pending:
-            facts = self._count_fact_lines(mgr, pending)
+            facts = await asyncio.to_thread(self._count_fact_lines, mgr, pending)
             if facts == 0:
                 # Logs with no candidates leave nothing to judge; no model call.
                 async with self._lock:
@@ -369,7 +375,7 @@ class DreamRunner(BaseBrain):
 
         # Caught up on logs, but the queues the write path fills raise no pending date
         # of their own. Same backoff as steady-state ingest, so this stays occasional.
-        if self._queues_due(mgr):
+        if await asyncio.to_thread(self._queues_due, mgr):
             if (
                 time.time() - self._last_attempt_at
             ) >= CONFIG.memory_consolidation_min_hours * 3600:
@@ -387,7 +393,7 @@ class DreamRunner(BaseBrain):
         if not mgr or not mgr.markdown_store or not mgr.llm_client:
             return {"ran": False, "reason": "memory system unavailable"}
         watermark = mgr.markdown_store.read_watermark()
-        pending = self._pending_dates(mgr, watermark)
+        pending = await asyncio.to_thread(self._pending_dates, mgr, watermark)
         if not pending and not self._pending_confirmations(mgr):
             return {"ran": False, "reason": "nothing pending"}
         return await self._run_dream(mgr, watermark, pending)
@@ -546,7 +552,7 @@ class DreamRunner(BaseBrain):
                 return result
 
             start = watermark or "0000-00-00"
-            before = self._content_pages_state(mgr)
+            before = await asyncio.to_thread(self._content_pages_state, mgr)
             head_before = await self._history_head()
             # What the agent is about to be shown, in both senses that matter when the
             # sidecar is cleared: how long the file was (conversations keep appending
@@ -584,7 +590,7 @@ class DreamRunner(BaseBrain):
             # (silent data loss). On any failure we bump the retry counter and keep the
             # watermark put, so the batch is re-attempted from the same start (and
             # eventually retry-skipped if it stays un-consolidatable).
-            changed = self._content_pages_state(mgr) != before
+            changed = await asyncio.to_thread(self._content_pages_state, mgr) != before
             # A batch the dream judged and skipped in full changes no page but is
             # still worked: it commits its skips to the vault history.
             recorded = await self._made_own_commits(head_before)
@@ -616,7 +622,7 @@ class DreamRunner(BaseBrain):
                 self._save_failures(mgr)
                 await self._advance_watermark(mgr, w_new)
             # Deletes the conflict copies the agent emptied after merging them.
-            self._settle_sync_conflicts(mgr)
+            await asyncio.to_thread(self._settle_sync_conflicts, mgr)
             result_summary = summary or (
                 "Worked the confirmation and revisit queues."
                 if queues_only
@@ -792,7 +798,7 @@ class DreamRunner(BaseBrain):
             store_md.clear_superseded()
             return 0
 
-        dates = store_md.archive_dates_containing(kept)
+        dates = await asyncio.to_thread(store_md.archive_dates_containing, kept)
         for content in kept:
             try:
                 await store_md.append_tombstone(content)
@@ -919,7 +925,7 @@ class DreamRunner(BaseBrain):
             self._last_lint_attempt_at = time.time()
             self._last_started_at = datetime.now(timezone.utc).isoformat()
 
-            before = self._content_pages_state(mgr)
+            before = await asyncio.to_thread(self._content_pages_state, mgr)
             self._pause_watcher()
             agent_ok = False
             summary = ""
@@ -937,7 +943,7 @@ class DreamRunner(BaseBrain):
                 self._resume_watcher()
 
             self._phase = "finalizing"
-            changed = self._content_pages_state(mgr) != before
+            changed = await asyncio.to_thread(self._content_pages_state, mgr) != before
             # Lint may legitimately find nothing to fix, so unlike ingest a clean
             # no-change run is still "success" — we record the pass either way so the
             # weekly cadence advances. We only skip the log entry if the agent errored.
@@ -1096,8 +1102,10 @@ class DreamRunner(BaseBrain):
         conflicts = [
             f"{roots.notebook_root}/{store.notebook_rel(c.copy)} -> "
             f"{roots.notebook_root}/{store.notebook_rel(c.original)}"
-            for c in self._settle_sync_conflicts(mgr)
+            for c in await asyncio.to_thread(self._settle_sync_conflicts, mgr)
         ]
+        # Reads every page in the vault; see `_tick` for why it runs off the loop.
+        revisits = await asyncio.to_thread(self._due_revisits, mgr)
         git_env = self._git_shell_env()
         return await self._run_forked_agent(
             DREAM_CHAT_ID,
@@ -1107,7 +1115,7 @@ class DreamRunner(BaseBrain):
                 start=start,
                 end=end,
                 confirmations=memory_context.format_confirmations_block(confirmations),
-                revisits=memory_context.format_revisits_block(self._due_revisits(mgr)),
+                revisits=memory_context.format_revisits_block(revisits),
                 rejected=memory_context.format_lines_block(store.read_rejected()),
                 questions=memory_context.format_lines_block(store.read_review_queue()),
                 findings=await self._lint_findings_block(mgr),
