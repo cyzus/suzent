@@ -159,7 +159,8 @@
     ".releases/changes/shared-suzent-bot-core.json",
     ".releases/changes/shell-approval-risk-separation.json",
     ".releases/changes/ui-shadow-calm-pass.json",
-    ".releases/changes/windows-utf8-file-reads.json"
+    ".releases/changes/windows-utf8-file-reads.json",
+    ".releases/changes/withdraw-third-party-phone-alerts.json"
   ],
   "legacy_complete": true
 }
