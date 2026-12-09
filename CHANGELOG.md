@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Joining an identity can no longer replace this computer's device key from anywhere but its own identity store.
 - Suzent stays responsive while the memory indexer reads deletion records and archive watermarks from slow storage.
 - Clicking the chat minimap now jumps to the chosen turn instead of snapping back to the bottom or landing on the wrong message.
+- Clicking the topmost minimap ticks in a long chat now stays on the chosen turn while older messages load, instead of snapping to the bottom or back to where you were.
+- The chat minimap now shows every turn of a long chat right away, and clicking a turn that has not loaded yet loads it and jumps there.
 - Speed up mobile conversation loading with local caching, message windowing, ETag revalidation, gzip compression, and parallel sync.
 - Phone alerts can now also tell you when a reply is ready or something new reaches your inbox; choose which in the Suzent app's settings.
 - The Suzent phone app can now show alerts itself when a chat waits for your approval or answer: turn on Alerts in the app's settings, no other push app needed.
