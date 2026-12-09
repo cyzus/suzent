@@ -611,3 +611,14 @@ def test_invalid_supersedes_fail(repo: Path, supersedes: object) -> None:
     )
     with pytest.raises(ValueError):
         release.check(repo)
+
+
+def test_withdrawal_only_supersedes_for_its_own_products(repo: Path) -> None:
+    adopt(repo)
+    note(repo, "shared-feature", desktop="minor", mobile="minor")
+    withdraw(repo, "desktop-withdrawal", "shared-feature", desktop="none")
+    source = commit(repo)
+    assert release.plan(repo, "desktop", source)["releasable"] is False
+    mobile = release.plan(repo, "mobile", source)
+    assert mobile["version"] == "0.2.0"
+    assert mobile["superseded"] == []

@@ -72,7 +72,9 @@ that lists the old one under `supersedes`:
 ```
 
 The next release still consumes the superseded declaration, but leaves its
-summary out of the notes and its impact out of the version. Every listed path
+summary out of the notes and its impact out of the version. A withdrawal only
+applies to the products it lists, so list every product the old declaration
+affected. Every listed path
 must be an existing declaration. Superseding a declaration that a product has
 already released fails the plan for that product, because its notes are
 published.

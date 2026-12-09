@@ -238,7 +238,13 @@ def plan(root: Path, product: str, source: str) -> dict[str, Any]:
     }
     # A superseded declaration is still consumed, but neither bumps the version
     # nor appears in the notes: it records a change withdrawn before release.
-    superseded = {p for n in notes.values() for p in n.get("supersedes", [])}
+    # Only withdrawals that name this product supersede anything for it.
+    superseded = {
+        p
+        for n in notes.values()
+        if product in n["products"]
+        for p in n.get("supersedes", [])
+    }
     for path, item in pending.items():
         if shipped := consumed & set(item.get("supersedes", [])):
             raise ValueError(
