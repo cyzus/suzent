@@ -535,6 +535,8 @@ struct RunningSurface: View {
                                        with: .color(ink.opacity(alpha)), lineWidth: lineWidth)
                     case let .dot(x, y, radius, alpha):
                         context.fill(Path(ellipseIn: CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2)), with: .color(ink.opacity(alpha)))
+                    case let .ring(x, y, radius, alpha, lineWidth):
+                        context.stroke(Path(ellipseIn: CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2)), with: .color(ink.opacity(alpha)), lineWidth: lineWidth)
                     case let .line(x1, y1, x2, y2, alpha, width, dashed):
                         var path = Path()
                         path.move(to: CGPoint(x: x1, y: y1))

@@ -10,6 +10,7 @@ import type { RunningSurfaceKind } from './toolGroupIcon';
  */
 
 /** Placeholder line segments, as percentages of the effect area's width. */
+const SCENERY_RIDGE = 'M4,22 L40,22 L62,12 L76,17 L98,6 L124,20 L140,15 L156,22 L216,22';
 const OUTPUT_LINES: readonly (readonly number[])[] = [
   [30, 22],
   [18, 34, 12],
@@ -142,11 +143,13 @@ function Effect({ kind }: { kind: RunningSurfaceKind }): React.ReactElement | nu
       );
     case 'image':
       return (
-        <div className="rs-fx rs-image">
-          <span className="rs-canvas">
-            <i />
-            <b />
-          </span>
+        <div className="rs-fx rs-fade-l rs-scenery rs-paint">
+          <svg viewBox="0 0 220 28" aria-hidden="true">
+            <g className="rs-paint-all">
+              <path className="rs-ridge" d={SCENERY_RIDGE} />
+              <circle className="rs-sun" cx="180" cy="9" r="4" />
+            </g>
+          </svg>
         </div>
       );
     case 'speech':
@@ -238,10 +241,18 @@ function Effect({ kind }: { kind: RunningSurfaceKind }): React.ReactElement | nu
       );
     case 'vision':
       return (
-        <div className="rs-fx rs-vision">
-          <span className="rs-picture">
-            <i />
-          </span>
+        <div className="rs-fx rs-fade-l rs-scenery rs-look">
+          <svg viewBox="0 0 220 28" aria-hidden="true">
+            <path d={SCENERY_RIDGE} />
+            <circle cx="180" cy="9" r="4" />
+            <path className="rs-seen rs-seen-1" d="M88,11 L98,6 L108,11" />
+            <circle className="rs-seen rs-seen-2" cx="180" cy="9" r="4" />
+            <path className="rs-seen rs-seen-3" d="M52,16 L62,12 L72,15" />
+            <path className="rs-corner rs-corner-1" d="M0,4V0H5" />
+            <path className="rs-corner rs-corner-2" d="M-5,0H0V4" />
+            <path className="rs-corner rs-corner-3" d="M0,-4V0H-5" />
+            <path className="rs-corner rs-corner-4" d="M5,0H0V-4" />
+          </svg>
         </div>
       );
     case 'list':

@@ -531,6 +531,8 @@ private fun Modifier.runningSurface(kind: String?, ink: Color): Modifier {
                     style = Stroke(mark.lineWidth.toFloat() * px))
             }
             is RunningMark.Dot -> drawCircle(ink.copy(alpha = mark.alpha.toFloat()), mark.radius.toFloat() * px, Offset(mark.x.toFloat() * px, mark.y.toFloat() * px))
+            is RunningMark.Ring -> drawCircle(ink.copy(alpha = mark.alpha.toFloat()), mark.radius.toFloat() * px, Offset(mark.x.toFloat() * px, mark.y.toFloat() * px),
+                style = Stroke(mark.lineWidth.toFloat() * px))
             is RunningMark.Line -> drawLine(ink.copy(alpha = mark.alpha.toFloat()), Offset(mark.x1.toFloat() * px, mark.y1.toFloat() * px),
                 Offset(mark.x2.toFloat() * px, mark.y2.toFloat() * px), mark.width.toFloat() * px, StrokeCap.Round,
                 if (mark.dashed) PathEffect.dashPathEffect(floatArrayOf(2 * px, 3 * px)) else null)

@@ -13,6 +13,7 @@ internal sealed interface RunningMark {
     data class Rect(val x: Double, val y: Double, val width: Double, val height: Double, val alpha: Double, val radius: Double = 1.0) : RunningMark
     data class Frame(val x: Double, val y: Double, val width: Double, val height: Double, val alpha: Double, val lineWidth: Double, val radius: Double = 1.0) : RunningMark
     data class Dot(val x: Double, val y: Double, val radius: Double, val alpha: Double) : RunningMark
+    data class Ring(val x: Double, val y: Double, val radius: Double, val alpha: Double, val lineWidth: Double) : RunningMark
     data class Line(val x1: Double, val y1: Double, val x2: Double, val y2: Double, val alpha: Double, val width: Double, val dashed: Boolean = false) : RunningMark
     /** A horizontal gradient band: [stops] are positions across [x, x + width] and [alphas] their ink alpha. */
     data class Band(val x: Double, val y: Double, val width: Double, val height: Double, val stops: List<Double>, val alphas: List<Double>) : RunningMark
@@ -33,6 +34,21 @@ private val crawlLinks = listOf(
     CrawlLink(14.0, 15.0, 48.0, 6.0, .08, .18), CrawlLink(48.0, 6.0, 84.0, 23.0, .20, .30), CrawlLink(14.0, 15.0, 60.0, 27.0, .32, .42),
     CrawlLink(84.0, 23.0, 118.0, 8.0, .44, .54), CrawlLink(118.0, 8.0, 150.0, 20.0, .54, .64),
 )
+
+private val sceneryRidge = listOf(4.0 to 22.0, 40.0 to 22.0, 62.0 to 12.0, 76.0 to 17.0, 98.0 to 6.0, 124.0 to 20.0, 140.0 to 15.0, 156.0 to 22.0, 216.0 to 22.0)
+private val sceneryParts = listOf(listOf(88.0 to 11.0, 98.0 to 6.0, 108.0 to 11.0), emptyList(), listOf(52.0 to 16.0, 62.0 to 12.0, 72.0 to 15.0))
+private val sceneryTargets = listOf(listOf(90.0, 2.0, 16.0, 12.0), listOf(173.0, 2.0, 14.0, 14.0), listOf(54.0, 8.0, 16.0, 12.0))
+private val sceneryFocus = listOf(
+    listOf(0.0 to .6, .04 to .6, .10 to 1.0, .20 to 1.0, .30 to 0.0, .92 to 0.0, 1.0 to .6),
+    listOf(0.0 to 0.0, .33 to 0.0, .40 to 1.0, .53 to 1.0, .62 to 0.0, 1.0 to 0.0),
+    listOf(0.0 to 0.0, .66 to 0.0, .73 to 1.0, .86 to 1.0, .95 to 0.0, 1.0 to 0.0),
+)
+
+/** Linear keyframes: [frames] are (progress, value) pairs in order, starting at 0 and ending at 1. */
+private fun keyframes(u: Double, frames: List<Pair<Double, Double>>): Double {
+    for ((a, b) in frames.zipWithNext()) if (u <= b.first) return if (b.first == a.first) b.second else a.second + (b.second - a.second) * (u - a.first) / (b.first - a.first)
+    return frames.last().second
+}
 
 private fun clamp01(v: Double) = v.coerceIn(0.0, 1.0)
 private fun ramp(u: Double, a: Double, b: Double) = clamp01((u - a) / (b - a))
@@ -64,6 +80,21 @@ internal fun runningScene(kind: String, elapsed: Double, width: Double, height: 
     fun centredRows(count: Int, pitch: Double): List<Double> {
         val top = ay + (ah - (count * pitch - (pitch - 7))) / 2
         return (0 until count).map { top + it * pitch }
+    }
+    // The landscape is drawn in a 220×28 box, scaled to fit the effect area and centred in it.
+    val sceneryScale = min(aw / 220, ah / 28)
+    fun sceneryPoint(x: Double, y: Double) = (ax + (aw - 220 * sceneryScale) / 2 + x * sceneryScale) to (ay + (ah - 28 * sceneryScale) / 2 + y * sceneryScale)
+    fun scenery(points: List<Pair<Double, Double>>, alpha: Double, upTo: Double = Double.POSITIVE_INFINITY) {
+        var left = upTo
+        for ((a, b) in points.zipWithNext()) {
+            if (left <= 0) break
+            val span = hypot(b.first - a.first, b.second - a.second)
+            val part = min(1.0, left / span)
+            left -= span
+            val (x1, y1) = sceneryPoint(a.first, a.second)
+            val (x2, y2) = sceneryPoint(a.first + (b.first - a.first) * part, a.second + (b.second - a.second) * part)
+            marks += RunningMark.Line(x1, y1, x2, y2, alpha * fadeL((x1 + x2) / 2), 1.5)
+        }
     }
 
     when (kind) {
@@ -151,13 +182,16 @@ internal fun runningScene(kind: String, elapsed: Double, width: Double, height: 
             marks += RunningMark.Rect(0.0, 0.0, width * grow, 3.0, .85 * (if (u > .9) 1 - ramp(u, .9, 1.0) else 1.0), 0.0)
         }
         "image" -> {
-            val u = cycle(elapsed, 2.0)
-            val cx = ax
-            val cy = ay + ah / 2 - 11
-            marks += RunningMark.Frame(cx, cy, 44.0, 22.0, .6, 1.5, 2.0)
-            val rendered = floor(ramp(u, 0.0, .8) * 7) / 7
-            if (rendered > 0) marks += RunningMark.Rect(cx + 1.5, cy + 1.5, 41.0, 19 * rendered, .35, 0.0)
-            if (u < .8) marks += RunningMark.Rect(cx + 1.5, cy + 1.5 + 18 * rendered, 41.0, 2.0, .95, 0.0)
+            // A line-drawn landscape paints itself: the ridge draws left to right, then the sun pops in.
+            val u = cycle(elapsed, 2.4)
+            val fade = if (u > .88) 1 - ramp(u, .88, 1.0) else 1.0
+            scenery(sceneryRidge, .95 * fade, 260 * smooth(ramp(u, 0.0, .62)))
+            if (u >= .58) {
+                val grow = ramp(u, .58, .70)
+                val scale = if (u < .70) 1.25 * grow else 1.25 - .25 * ramp(u, .70, .76)
+                val (x, y) = sceneryPoint(180.0, 9.0)
+                marks += RunningMark.Ring(x, y, 4 * sceneryScale * scale, .95 * grow * fade * fadeL(x), 1.5)
+            }
         }
         "speech" -> {
             for ((amplitude, period, duration, alpha) in listOf(listOf(6.5, aw / 4, 1.2, .9), listOf(4.0, aw / 2, 1.9, .4))) {
@@ -230,20 +264,34 @@ internal fun runningScene(kind: String, elapsed: Double, width: Double, height: 
             }
         }
         "vision" -> {
+            // Corner brackets close in on one part of the landscape after another; the part being looked at brightens.
             val u = cycle(elapsed, 2.4)
-            val px = ax
-            val py = ay + ah / 2 - 11
-            marks += RunningMark.Band(px, py, 54.0, 22.0, listOf(0.0, 1.0), listOf(.3, .08))
-            val spots = listOf(3.0 to 2.0, 34.0 to 8.0, 17.0 to 1.0, 3.0 to 2.0)
-            val legs = listOf(.20 to .33, .53 to .66, .86 to 1.0)
-            var spot = spots[0]
-            legs.forEachIndexed { i, (from, to) ->
-                if (u >= from) {
-                    val t = smooth(ramp(u, from, to))
-                    spot = (spots[i].first + (spots[i + 1].first - spots[i].first) * t) to (spots[i].second + (spots[i + 1].second - spots[i].second) * t)
+            val (sunX, sunY) = sceneryPoint(180.0, 9.0)
+            scenery(sceneryRidge, .5)
+            marks += RunningMark.Ring(sunX, sunY, 4 * sceneryScale, .5 * fadeL(sunX), 1.5)
+            sceneryParts.forEachIndexed { index, part ->
+                val focus = keyframes(u, sceneryFocus[index])
+                if (focus > .01) {
+                    if (part.isEmpty()) {
+                        marks += RunningMark.Ring(sunX, sunY, 4 * sceneryScale, .95 * focus * fadeL(sunX), 1.5)
+                    } else {
+                        scenery(part, .95 * focus)
+                    }
                 }
             }
-            marks += RunningMark.Frame(px + spot.first, py + spot.second, 16.0, 12.0, .95, 1.5)
+            var box = sceneryTargets[0]
+            listOf(.20 to .33, .53 to .66, .86 to 1.0).forEachIndexed { i, (from, to) ->
+                if (u >= from) {
+                    val t = smooth(ramp(u, from, to))
+                    box = sceneryTargets[i].zip(sceneryTargets[(i + 1) % 3]) { a, b -> a + (b - a) * t }
+                }
+            }
+            val (bx, by, bw, bh) = box
+            for ((cx, cy, dx, dy) in listOf(listOf(bx, by, 1.0, 1.0), listOf(bx + bw, by, -1.0, 1.0), listOf(bx + bw, by + bh, -1.0, -1.0), listOf(bx, by + bh, 1.0, -1.0))) {
+                val (x, y) = sceneryPoint(cx, cy)
+                marks += RunningMark.Line(x, y, sceneryPoint(cx + 5 * dx, cy).first, y, .95, 1.5)
+                marks += RunningMark.Line(x, y, x, sceneryPoint(cx, cy + 4 * dy).second, .95, 1.5)
+            }
         }
         "list" -> {
             val current = (cycle(elapsed, 1.8) * 3).toInt()

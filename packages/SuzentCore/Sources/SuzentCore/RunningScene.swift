@@ -5,6 +5,7 @@ public enum RunningMark: Sendable, Equatable {
     case rect(x: Double, y: Double, width: Double, height: Double, alpha: Double, radius: Double = 1)
     case frame(x: Double, y: Double, width: Double, height: Double, alpha: Double, lineWidth: Double, radius: Double = 1)
     case dot(x: Double, y: Double, radius: Double, alpha: Double)
+    case ring(x: Double, y: Double, radius: Double, alpha: Double, lineWidth: Double)
     case line(x1: Double, y1: Double, x2: Double, y2: Double, alpha: Double, width: Double, dashed: Bool = false)
     /// A horizontal gradient band: `stops` are positions across [x, x + width] and `alphas` their ink alpha.
     case band(x: Double, y: Double, width: Double, height: Double, stops: [Double], alphas: [Double])
@@ -21,6 +22,23 @@ private let crawlNodes: [(x: Double, y: Double, r: Double, from: Double, to: Dou
 private let crawlLinks: [(x1: Double, y1: Double, x2: Double, y2: Double, from: Double, to: Double)] = [
     (14, 15, 48, 6, 0.08, 0.18), (48, 6, 84, 23, 0.20, 0.30), (14, 15, 60, 27, 0.32, 0.42), (84, 23, 118, 8, 0.44, 0.54), (118, 8, 150, 20, 0.54, 0.64),
 ]
+
+private let sceneryRidge: [(Double, Double)] = [(4, 22), (40, 22), (62, 12), (76, 17), (98, 6), (124, 20), (140, 15), (156, 22), (216, 22)]
+private let sceneryParts: [[(Double, Double)]] = [[(88, 11), (98, 6), (108, 11)], [], [(52, 16), (62, 12), (72, 15)]]
+private let sceneryTargets: [(x: Double, y: Double, w: Double, h: Double)] = [(90, 2, 16, 12), (173, 2, 14, 14), (54, 8, 16, 12)]
+private let sceneryFocus: [[(Double, Double)]] = [
+    [(0, 0.6), (0.04, 0.6), (0.10, 1), (0.20, 1), (0.30, 0), (0.92, 0), (1, 0.6)],
+    [(0, 0), (0.33, 0), (0.40, 1), (0.53, 1), (0.62, 0), (1, 0)],
+    [(0, 0), (0.66, 0), (0.73, 1), (0.86, 1), (0.95, 0), (1, 0)],
+]
+
+/// Linear keyframes: `frames` are (progress, value) pairs in order, starting at 0 and ending at 1.
+private func keyframes(_ u: Double, _ frames: [(Double, Double)]) -> Double {
+    for (a, b) in zip(frames, frames.dropFirst()) where u <= b.0 {
+        return b.0 == a.0 ? b.1 : a.1 + (b.1 - a.1) * (u - a.0) / (b.0 - a.0)
+    }
+    return frames.last?.1 ?? 0
+}
 
 private func clamp01(_ v: Double) -> Double { min(1, max(0, v)) }
 private func ramp(_ u: Double, _ a: Double, _ b: Double) -> Double { clamp01((u - a) / (b - a)) }
@@ -46,6 +64,20 @@ public func runningScene(_ kind: String, elapsed: Double, width: Double, height:
     func centredRows(_ count: Int, pitch: Double) -> [Double] {
         let top = ay + (ah - (Double(count) * pitch - (pitch - 7))) / 2
         return (0..<count).map { top + Double($0) * pitch }
+    }
+    // The landscape is drawn in a 220×28 box, scaled to fit the effect area and centred in it.
+    let sceneryScale = min(aw / 220, ah / 28)
+    func sceneryPoint(_ x: Double, _ y: Double) -> (Double, Double) {
+        (ax + (aw - 220 * sceneryScale) / 2 + x * sceneryScale, ay + (ah - 28 * sceneryScale) / 2 + y * sceneryScale)
+    }
+    func scenery(_ points: [(Double, Double)], alpha: Double, upTo length: Double = .infinity) {
+        var left = length
+        for (a, b) in zip(points, points.dropFirst()) where left > 0 {
+            let span = hypot(b.0 - a.0, b.1 - a.1), part = min(1, left / span)
+            left -= span
+            let (x1, y1) = sceneryPoint(a.0, a.1), (x2, y2) = sceneryPoint(a.0 + (b.0 - a.0) * part, a.1 + (b.1 - a.1) * part)
+            marks.append(.line(x1: x1, y1: y1, x2: x2, y2: y2, alpha: alpha * fadeL((x1 + x2) / 2), width: 1.5))
+        }
     }
 
     switch kind {
@@ -110,11 +142,14 @@ public func runningScene(_ kind: String, elapsed: Double, width: Double, height:
         let grow = u < 0.7 ? 0.85 * (1 - pow(1 - u / 0.7, 2)) : u < 0.9 ? 0.85 + 0.15 * ramp(u, 0.7, 0.9) : 1
         marks.append(.rect(x: 0, y: 0, width: width * grow, height: 3, alpha: 0.85 * (u > 0.9 ? 1 - ramp(u, 0.9, 1) : 1), radius: 0))
     case "image":
-        let u = cycle(elapsed, 2.0), cx = ax, cy = ay + ah / 2 - 11
-        marks.append(.frame(x: cx, y: cy, width: 44, height: 22, alpha: 0.6, lineWidth: 1.5, radius: 2))
-        let rendered = (ramp(u, 0, 0.8) * 7).rounded(.down) / 7
-        if rendered > 0 { marks.append(.rect(x: cx + 1.5, y: cy + 1.5, width: 41, height: 19 * rendered, alpha: 0.35, radius: 0)) }
-        if u < 0.8 { marks.append(.rect(x: cx + 1.5, y: cy + 1.5 + 18 * rendered, width: 41, height: 2, alpha: 0.95, radius: 0)) }
+        // A line-drawn landscape paints itself: the ridge draws left to right, then the sun pops in.
+        let u = cycle(elapsed, 2.4), fade = u > 0.88 ? 1 - ramp(u, 0.88, 1) : 1
+        scenery(sceneryRidge, alpha: 0.95 * fade, upTo: 260 * smooth(ramp(u, 0, 0.62)))
+        if u >= 0.58 {
+            let grow = ramp(u, 0.58, 0.70), scale = u < 0.70 ? 1.25 * grow : 1.25 - 0.25 * ramp(u, 0.70, 0.76)
+            let (x, y) = sceneryPoint(180, 9)
+            marks.append(.ring(x: x, y: y, radius: 4 * sceneryScale * scale, alpha: 0.95 * grow * fade * fadeL(x), lineWidth: 1.5))
+        }
     case "speech":
         for (amplitude, period, duration, alpha) in [(6.5, aw / 4, 1.2, 0.9), (4.0, aw / 2, 1.9, 0.4)] {
             let shift = cycle(elapsed, duration) * aw, mid = ay + ah / 2
@@ -175,16 +210,27 @@ public func runningScene(_ kind: String, elapsed: Double, width: Double, height:
             }
         }
     case "vision":
-        let u = cycle(elapsed, 2.4), px = ax, py = ay + ah / 2 - 11
-        marks.append(.band(x: px, y: py, width: 54, height: 22, stops: [0, 1], alphas: [0.3, 0.08]))
-        let spots: [(Double, Double)] = [(3, 2), (34, 8), (17, 1), (3, 2)]
-        let legs: [(Double, Double)] = [(0.20, 0.33), (0.53, 0.66), (0.86, 1.0)]
-        var spot = spots[0]
-        for (i, leg) in legs.enumerated() where u >= leg.0 {
-            let t = smooth(ramp(u, leg.0, leg.1))
-            spot = (spots[i].0 + (spots[i + 1].0 - spots[i].0) * t, spots[i].1 + (spots[i + 1].1 - spots[i].1) * t)
+        // Corner brackets close in on one part of the landscape after another; the part being looked at brightens.
+        let u = cycle(elapsed, 2.4), (sunX, sunY) = sceneryPoint(180, 9)
+        scenery(sceneryRidge, alpha: 0.5)
+        marks.append(.ring(x: sunX, y: sunY, radius: 4 * sceneryScale, alpha: 0.5 * fadeL(sunX), lineWidth: 1.5))
+        for (index, part) in sceneryParts.enumerated() {
+            let focus = keyframes(u, sceneryFocus[index])
+            guard focus > 0.01 else { continue }
+            if part.isEmpty { marks.append(.ring(x: sunX, y: sunY, radius: 4 * sceneryScale, alpha: 0.95 * focus * fadeL(sunX), lineWidth: 1.5)) }
+            else { scenery(part, alpha: 0.95 * focus) }
         }
-        marks.append(.frame(x: px + spot.0, y: py + spot.1, width: 16, height: 12, alpha: 0.95, lineWidth: 1.5))
+        let legs: [(Double, Double)] = [(0.20, 0.33), (0.53, 0.66), (0.86, 1.0)]
+        var box = sceneryTargets[0]
+        for (i, leg) in legs.enumerated() where u >= leg.0 {
+            let t = smooth(ramp(u, leg.0, leg.1)), from = sceneryTargets[i], to = sceneryTargets[(i + 1) % 3]
+            box = (from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t, from.w + (to.w - from.w) * t, from.h + (to.h - from.h) * t)
+        }
+        for (cx, cy, dx, dy) in [(box.x, box.y, 1.0, 1.0), (box.x + box.w, box.y, -1.0, 1.0), (box.x + box.w, box.y + box.h, -1.0, -1.0), (box.x, box.y + box.h, 1.0, -1.0)] {
+            let (x, y) = sceneryPoint(cx, cy), (hx, _) = sceneryPoint(cx + 5 * dx, cy), (_, vy) = sceneryPoint(cx, cy + 4 * dy)
+            marks.append(.line(x1: x, y1: y, x2: hx, y2: y, alpha: 0.95, width: 1.5))
+            marks.append(.line(x1: x, y1: y, x2: x, y2: vy, alpha: 0.95, width: 1.5))
+        }
     case "list":
         let current = Int(cycle(elapsed, 1.8) * 3), rows = centredRows(3, pitch: 9)
         for (i, y) in rows.enumerated() { segments(outputLines[i + 2], y: y + 2, alpha: 0.26) }
