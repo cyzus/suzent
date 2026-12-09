@@ -594,12 +594,22 @@ export function useAutoScroll(dependencies: unknown[], options: UseAutoScrollOpt
     performAutoScroll('auto', { force: true });
   }, [performAutoScroll]);
 
+  // For scrolls the app starts on the reader's behalf (jumping to a message).
+  // They carry no wheel or pointer intent, so without this the scroll reads as
+  // a layout shift and the next resize pulls the reader back to the bottom.
+  const stopFollowing = useCallback(() => {
+    autoScrollEnabledRef.current = false;
+    autoScrollInProgress.current = false;
+    setShowScrollButton(true);
+  }, []);
+
   return {
     scrollContainerRef,
     attachScrollContainer,
     bottomRef,
     showScrollButton,
     scrollToBottom,
+    stopFollowing,
     /** True only while a pointer drag is in progress inside the scroller. */
     isSelectionDragActive,
   };

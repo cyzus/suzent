@@ -41,6 +41,8 @@ interface ChatMinimapProps {
   messages: Message[];
   scrollContainerRef: React.RefObject<HTMLDivElement>;
   onJumpToMessage: (index: number) => void;
+  /** Called before the rail scrolls the chat, so it stops following the tail. */
+  onNavigate: () => void;
 }
 
 interface MinimapLabels {
@@ -221,6 +223,7 @@ const ChatMinimapComponent: React.FC<ChatMinimapProps> = ({
   messages,
   scrollContainerRef,
   onJumpToMessage,
+  onNavigate,
 }) => {
   const { t } = useI18n();
   const trackRef = useRef<HTMLDivElement | null>(null);
@@ -429,9 +432,10 @@ const ChatMinimapComponent: React.FC<ChatMinimapProps> = ({
       // the same place in the conversation however the rail is scrolled.
       const rect = track.getBoundingClientRect();
       const ratio = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
+      onNavigate();
       el.scrollTo({ top: ratio * (el.scrollHeight - el.clientHeight), behavior: 'smooth' });
     },
-    [scrollContainerRef]
+    [onNavigate, scrollContainerRef]
   );
 
   const updateHoverFromPointer = useCallback(
