@@ -1,7 +1,14 @@
 package com.suzent.mobile
 
+import android.Manifest
 import android.animation.ValueAnimator
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.activity.ComponentActivity
@@ -104,6 +111,13 @@ class MainActivity : ComponentActivity() {
                 SuzentTheme { MobileScreen(model) }
             }
         }
+        if (savedInstanceState == null) openAlert(intent)
+    }
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); openAlert(intent) }
+    private fun openAlert(intent: Intent?) {
+        val subscription = intent?.getStringExtra(AlertNotifications.EXTRA_SUBSCRIPTION) ?: return
+        intent.removeExtra(AlertNotifications.EXTRA_SUBSCRIPTION)
+        model.openAlert(subscription)
     }
     override fun onStart() { super.onStart(); model.setForeground(true) }
     override fun onStop() { model.setForeground(false); super.onStop() }
@@ -899,6 +913,10 @@ private fun SettingsView(model: MobileModel, openDesktops: () -> Unit) {
                     uncheckedBorderColor = Color.Transparent)) },
                 modifier = Modifier.toggleable(value = model.nodeEnabled, role = Role.Switch, onValueChange = model::toggleNode))
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            if (model.pushAlertsSupported) {
+                PushAlertsRow(model)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            }
             SettingsRow(stringResource(R.string.pair_again), { model.error = null; model.beginPairing(repairActive = true); repairScanner = true }, enabled = !model.busy && !model.streaming)
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             SettingsRow(stringResource(R.string.forget_this_desktop), { forgetting = true }, enabled = !model.busy, danger = true)
@@ -912,6 +930,38 @@ private fun SettingsView(model: MobileModel, openDesktops: () -> Unit) {
         }
         val uriHandler = LocalUriHandler.current
         SettingsRow(stringResource(R.string.privacy_policy), { uriHandler.openUri(PRIVACY_POLICY_URL) })
+    }
+}
+
+@Composable
+private fun PushAlertsRow(model: MobileModel) {
+    val context = LocalContext.current
+    var blocked by remember { mutableStateOf(false) }
+    val notificationsAllowed = { context.getSystemService(android.app.NotificationManager::class.java)?.areNotificationsEnabled() != false }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        blocked = !granted
+        if (granted) model.setPushAlerts(true)
+    }
+    ListItem(headlineContent = { Text(stringResource(R.string.push_alerts), fontWeight = FontWeight.SemiBold) },
+        supportingContent = { Text(stringResource(if (blocked) R.string.push_alerts_blocked else R.string.push_alerts_help)) },
+        trailingContent = { Switch(checked = model.pushAlertsOn, onCheckedChange = null, enabled = !model.pushAlertsBusy, colors = SwitchDefaults.colors(
+            checkedTrackColor = suzentYellow(), checkedThumbColor = Color.Black, checkedBorderColor = Color.Transparent,
+            uncheckedTrackColor = suzentLine, uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            uncheckedBorderColor = Color.Transparent)) },
+        modifier = Modifier.toggleable(value = model.pushAlertsOn, enabled = !model.pushAlertsBusy, role = Role.Switch) { on ->
+            when {
+                !on -> { blocked = false; model.setPushAlerts(false) }
+                Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED ->
+                    permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                !notificationsAllowed() -> blocked = true
+                else -> { blocked = false; model.setPushAlerts(true) }
+            }
+        })
+    if (blocked) {
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        SettingsRow(stringResource(R.string.push_alerts_open_settings), {
+            context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+        })
     }
 }
 

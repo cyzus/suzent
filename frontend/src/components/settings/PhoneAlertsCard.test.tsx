@@ -14,6 +14,9 @@ describe('PhoneAlertsCard', () => {
     );
 
     expect(html).toContain('Phone alerts');
+    expect(html).toContain('Suzent app');
+    expect(html).toContain('turn on Alerts for this computer');
+    expect(html).toContain('Another push app');
     expect(html).toContain('value="https://ntfy.sh"');
     expect(html).toContain('Topic');
     expect(html).toContain('Bark (iPhone)');

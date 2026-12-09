@@ -1,0 +1,32 @@
+name: Push forwarder
+
+# Tests only. Cloudflare Workers Builds deploys merges to main (see the README).
+
+on:
+  pull_request:
+    paths:
+      - 'services/push-forwarder/**'
+      - '.github/workflows/push-forwarder.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: services/push-forwarder
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: services/push-forwarder/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npx wrangler deploy --dry-run --env="" --outdir dist

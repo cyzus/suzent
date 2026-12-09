@@ -22,7 +22,7 @@ from urllib.parse import quote, urlparse
 import httpx
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from suzent.core import presence
+from suzent.core import phone_devices, presence
 from suzent.core.secrets import get_secret_manager
 from suzent.logger import get_logger
 
@@ -209,6 +209,14 @@ async def send_test(target: PushTarget) -> None:
     await deliver(target, notification_id(target.desktop_hint, "question", "test"))
 
 
+async def send_test_to_phones() -> int:
+    """Alert every phone with alerts on; returns how many took it."""
+    phones = await asyncio.to_thread(phone_devices.recipients, None)
+    salt = await asyncio.to_thread(phone_devices.salt)
+    nid = notification_id(salt, "question", secrets.token_hex(8))
+    return await phone_devices.deliver_all(phones, nid)
+
+
 # Sent alert id -> monotonic time, kept for ``DEDUPE_SECONDS``.
 _sent: dict[str, float] = {}
 _tasks: set[asyncio.Task[None]] = set()
@@ -237,21 +245,31 @@ async def _alert_later(
     if not await asyncio.to_thread(still_waiting):
         return
     target = await asyncio.to_thread(load_target)
-    if target is None:
+    phones = await asyncio.to_thread(phone_devices.recipients, chat_id)
+    if target is None and not phones:
         return
+    hint = (
+        target.desktop_hint if target else await asyncio.to_thread(phone_devices.salt)
+    )
     # Item ids are only unique within a chat (a question's surface id is a
     # slug of its text), so the chat is part of what makes an alert distinct.
-    nid = notification_id(target.desktop_hint, kind, f"{chat_id}\0{item_id}")
+    nid = notification_id(hint, kind, f"{chat_id}\0{item_id}")
     if not _claim(nid, time.monotonic()):
         return
-    try:
-        await deliver(target, nid)
-        logger.info("Sent a phone alert through {}", target.kind)
-    except httpx.HTTPError as exc:
+    sent = await phone_devices.deliver_all(phones, nid)
+    if target is not None:
+        try:
+            await deliver(target, nid)
+            sent += 1
+            logger.info("Sent a phone alert through {}", target.kind)
+        except httpx.HTTPError as exc:
+            logger.warning(
+                "Phone alert through {} failed: {}", target.kind, failure_reason(exc)
+            )
+    if sent:
+        logger.info("Sent {} phone alert(s) for chat {}", sent, chat_id)
+    else:
         _sent.pop(nid, None)
-        logger.warning(
-            "Phone alert through {} failed: {}", target.kind, failure_reason(exc)
-        )
 
 
 def alert(

@@ -270,6 +270,28 @@ picks up a reply where it left off. If it can't, **Connection help** has
 **Pair again**, **Forget connection**, and a way to switch to each other
 computer you've paired.
 
+## Get alerts on your phone
+
+Your phone can buzz when a chat stops to wait for your approval or your answer,
+even when the Suzent app is closed.
+
+1. On the phone, open **Settings** in the Suzent app.
+2. Under **This desktop**, turn on **Alerts** and allow notifications when the
+   phone asks.
+
+Alerts are set per computer: if you paired more than one, turn them on for each
+one you want to hear from. Tapping an alert opens Suzent on the computer that
+sent it.
+
+An alert only says that something is waiting; open Suzent to see it. Nothing
+from the chat leaves your computer. If you answer on the computer within about
+20 seconds, or the chat is already open there, the phone stays quiet. A phone
+that can only see some of your chats is only alerted about those.
+
+To check it works, click **Send test to phones** in the computer's
+**Settings → Notifications → Phone alerts**. To stop, turn **Alerts** off on the
+phone, or revoke the phone on the computer.
+
 ## Your phone as one of your devices
 
 If you've set up your [identity](./identity.md) (**Settings → Identity**), a
@@ -339,9 +361,6 @@ adding a second one.
 
 The mobile app doesn't yet have:
 
-- its own notifications. To have the phone buzz when a chat waits for your
-  approval or answer, set up [Phone alerts](../07-reference/settings.md#phone-alerts)
-  on the computer;
 - the computer's side panel for displays the agent keeps updating (they show in the reply instead);
 - memory, settings, or tool permissions, which stay on the computer;
 - offline access to your conversations.
