@@ -185,7 +185,7 @@ private let validKey = base64URL(P256.KeyAgreement.PrivateKey().publicKey.x963Re
 
 /// A desktop on the far side of the relay: answers the handshake, then `hreq` and `wopen` frames.
 private final class FakeDesktop: RelayTransport, @unchecked Sendable {
-    let staticKey = P256.KeyAgreement.PrivateKey()
+    let staticKey: P256.KeyAgreement.PrivateKey
     let channel = String(repeating: "d", count: 43)
     private let lock = NSLock()
     private var session: RelaySession?
@@ -196,7 +196,10 @@ private final class FakeDesktop: RelayTransport, @unchecked Sendable {
     private var bodies: [String: Data] = [:]
     let stall: Bool
 
-    init(stall: Bool = false) { self.stall = stall }
+    init(stall: Bool = false, staticKey: P256.KeyAgreement.PrivateKey = .init()) {
+        self.stall = stall
+        self.staticKey = staticKey
+    }
 
     func route(key: Data? = nil) -> RelayRoute {
         RelayRoute(url: "https://relay.example", channel: channel, key: base64URL(key ?? staticKey.publicKey.x963Representation))
@@ -315,7 +318,7 @@ private func relaySession() -> URLSession {
     let dials = Dials()
     let tunnel = try RelayTunnel(route: first.route()) {
         dials.lock.withLock { dials.count += 1 }
-        return FakeDesktop()
+        return FakeDesktop(staticKey: first.staticKey)
     }
     defer { tunnel.close() }
     let request = URLRequest(url: tunnel.backend.endpoint("mobile/echo"))
