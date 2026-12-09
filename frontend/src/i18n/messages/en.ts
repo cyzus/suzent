@@ -497,6 +497,26 @@ export const en = {
     presetHint_full: 'Everything, including adding devices',
     presetHint_chat: 'Read and send messages',
     presetHint_read: 'Read only',
+    enoxianJoinTitle: 'enoxian on this computer already has an identity',
+    enoxianJoinBody:
+      'Join {name} ({fingerprint}) so Suzent and enoxian share one identity, instead of creating a second one.',
+    enoxianJoin: 'Join this identity',
+    enoxianJoining: 'Joining…',
+    enoxianJoinReason: 'join {name} from enoxian',
+    enoxianJoinConfirm:
+      'Join {name} ({fingerprint})? enoxian adds this device to the identity with full control.',
+    enoxianJoinRefused: 'enoxian on this computer cannot add devices: {reason}',
+    localAttestTitle: 'enoxian on this computer',
+    localAttestAsks:
+      '{label} asks to prove it is you in Circles. Allow it only if its fingerprint matches `enox identity show`.',
+    localAttestAllowed: '{label} proves it is you in Circles.',
+    localAttestDenied: '{label} was refused.',
+    localAttestWaiting: 'Waiting for you',
+    localAttestAllow: 'Allow',
+    localAttestDeny: 'Refuse',
+    localAttestWithdraw: 'Disconnect',
+    localAttestReason: 'let {label} prove it is you',
+    localAttestConfirm: 'Let {label} ({fingerprint}) prove it is you in Circles?',
     revoke: 'Remove',
     revokeReason: 'remove {name} from your identity',
     revokeConfirm:
@@ -607,6 +627,10 @@ export const en = {
     relayError_refused: 'it refused the request',
     addDeviceUnreachable:
       'Network access is off on this computer, so other computers cannot find it. Allow LAN access in Settings → Mesh, or set up a relay further down this page.',
+    addDevicePublicToggle:
+      'Other device on another network with no relay? Use the public pairing server (relay.enoxian.com) with new words',
+    addDevicePublicOn:
+      "Also waiting on the public pairing server relay.enoxian.com. It only passes sealed data along, but it sees this computer's IP address. Compare the number carefully.",
     addDeviceCompare: 'Does the new device show the same number?',
     addDeviceWho: '"{name}" is asking to join, fingerprint {fingerprint}.',
     addDeviceReason: 'add {name} to your identity',
@@ -627,6 +651,8 @@ export const en = {
     joinWords: 'Pairing code',
     joinAddress: "The other device's address, or your relay's",
     joinAddressToggle: "Can't find the other device? Type its address or your relay's",
+    joinPublic:
+      "Also look on the public pairing server (relay.enoxian.com). Only when the other device turned it on too; it sees this computer's IP address.",
     joinStart: 'Join',
     joinSearching: 'Looking for your other device…',
     joinCompare: 'Check that the other device shows the same number, then approve it there.',

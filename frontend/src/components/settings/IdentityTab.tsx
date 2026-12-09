@@ -16,6 +16,7 @@ import { isDesktop, verifyUser } from '../../lib/desktop';
 import { useMemory } from '../../hooks/useMemory';
 import { BrutalButton } from '../BrutalButton';
 import { IdentityStarChart } from '../identity/IdentityStarChart';
+import { EnoxianJoinOffer } from '../identity/EnoxianJoinOffer';
 import { JoinIdentityFlow } from '../identity/JoinIdentityFlow';
 import { SecurityKeyCard } from '../identity/SecurityKeyCard';
 import { SecurityKeyRestore } from '../identity/SecurityKeyRestore';
@@ -232,115 +233,118 @@ function CreateIdentity({
           onBack={() => setJoining(false)}
         />
       ) : isDesktop() ? (
-        <form
-          className="space-y-3"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (name.trim() && !withKey) void submit();
-          }}
-        >
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="block space-y-1">
-              <span className="text-xs font-bold uppercase">{t('identity.name')}</span>
-              <input
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                placeholder={t('identity.namePlaceholder')}
-                maxLength={64}
-                className={inputClass}
+        <>
+          <EnoxianJoinOffer deviceName={deviceName} onJoined={(state) => onCreated(state, null)} />
+          <form
+            className="space-y-3"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (name.trim() && !withKey) void submit();
+            }}
+          >
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block space-y-1">
+                <span className="text-xs font-bold uppercase">{t('identity.name')}</span>
+                <input
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  placeholder={t('identity.namePlaceholder')}
+                  maxLength={64}
+                  className={inputClass}
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-xs font-bold uppercase">{t('identity.deviceName')}</span>
+                <input
+                  value={deviceName}
+                  onChange={(event) => setDeviceName(event.target.value)}
+                  placeholder={t('identity.deviceNamePlaceholder')}
+                  maxLength={64}
+                  className={inputClass}
+                />
+              </label>
+            </div>
+            {restoring && (
+              <label className="block space-y-1">
+                <span className="text-xs font-bold uppercase">{t('identity.restorePhrase')}</span>
+                <textarea
+                  value={words}
+                  onChange={(event) => setWords(event.target.value)}
+                  placeholder={t('identity.restorePlaceholder')}
+                  rows={3}
+                  className={`${inputClass} font-mono`}
+                  autoComplete="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                />
+                <span className="block text-[11px] text-neutral-600 dark:text-neutral-300">
+                  {t('identity.restoreHint')}
+                </span>
+              </label>
+            )}
+            {withKey && (
+              <SecurityKeyRestore
+                name={name}
+                deviceName={deviceName}
+                onRestored={(state) => onCreated(state, null)}
+                onCancel={() => setWithKey(false)}
               />
-            </label>
-            <label className="block space-y-1">
-              <span className="text-xs font-bold uppercase">{t('identity.deviceName')}</span>
-              <input
-                value={deviceName}
-                onChange={(event) => setDeviceName(event.target.value)}
-                placeholder={t('identity.deviceNamePlaceholder')}
-                maxLength={64}
-                className={inputClass}
-              />
-            </label>
-          </div>
-          {restoring && (
-            <label className="block space-y-1">
-              <span className="text-xs font-bold uppercase">{t('identity.restorePhrase')}</span>
-              <textarea
-                value={words}
-                onChange={(event) => setWords(event.target.value)}
-                placeholder={t('identity.restorePlaceholder')}
-                rows={3}
-                className={`${inputClass} font-mono`}
-                autoComplete="off"
-                autoCapitalize="none"
-                spellCheck={false}
-              />
-              <span className="block text-[11px] text-neutral-600 dark:text-neutral-300">
-                {t('identity.restoreHint')}
-              </span>
-            </label>
-          )}
-          {withKey && (
-            <SecurityKeyRestore
-              name={name}
-              deviceName={deviceName}
-              onRestored={(state) => onCreated(state, null)}
-              onCancel={() => setWithKey(false)}
-            />
-          )}
-          <div className={`flex flex-wrap items-center gap-2 ${withKey ? 'hidden' : ''}`}>
-            <BrutalButton
-              type="submit"
-              variant="primary"
-              size="sm"
-              disabled={busy || !name.trim() || (restoring && !words.trim())}
-            >
-              {busy
-                ? t('identity.creating')
-                : restoring
-                  ? t('identity.restore')
-                  : t('identity.create')}
-            </BrutalButton>
-            <BrutalButton
-              type="button"
-              size="sm"
-              surface="flat"
-              onClick={() => {
-                setRestoring((value) => !value);
-                setWords('');
-                setError(null);
-              }}
-            >
-              {restoring ? t('identity.restoreCancel') : t('identity.restoreToggle')}
-            </BrutalButton>
-            {keysAvailable && !restoring && (
+            )}
+            <div className={`flex flex-wrap items-center gap-2 ${withKey ? 'hidden' : ''}`}>
+              <BrutalButton
+                type="submit"
+                variant="primary"
+                size="sm"
+                disabled={busy || !name.trim() || (restoring && !words.trim())}
+              >
+                {busy
+                  ? t('identity.creating')
+                  : restoring
+                    ? t('identity.restore')
+                    : t('identity.create')}
+              </BrutalButton>
               <BrutalButton
                 type="button"
                 size="sm"
                 surface="flat"
                 onClick={() => {
-                  setWithKey(true);
+                  setRestoring((value) => !value);
+                  setWords('');
                   setError(null);
                 }}
               >
-                {t('identity.securityKeyRestoreToggle')}
+                {restoring ? t('identity.restoreCancel') : t('identity.restoreToggle')}
               </BrutalButton>
-            )}
-            {!restoring && (
-              <BrutalButton
-                type="button"
-                size="sm"
-                surface="flat"
-                onClick={() => {
-                  setJoining(true);
-                  setError(null);
-                }}
-              >
-                {t('identity.joinToggle')}
-              </BrutalButton>
-            )}
-          </div>
-          {error && !withKey && <p className="text-xs font-bold text-brutal-red">{error}</p>}
-        </form>
+              {keysAvailable && !restoring && (
+                <BrutalButton
+                  type="button"
+                  size="sm"
+                  surface="flat"
+                  onClick={() => {
+                    setWithKey(true);
+                    setError(null);
+                  }}
+                >
+                  {t('identity.securityKeyRestoreToggle')}
+                </BrutalButton>
+              )}
+              {!restoring && (
+                <BrutalButton
+                  type="button"
+                  size="sm"
+                  surface="flat"
+                  onClick={() => {
+                    setJoining(true);
+                    setError(null);
+                  }}
+                >
+                  {t('identity.joinToggle')}
+                </BrutalButton>
+              )}
+            </div>
+            {error && !withKey && <p className="text-xs font-bold text-brutal-red">{error}</p>}
+          </form>
+        </>
       ) : (
         <p className="text-sm text-neutral-600 dark:text-neutral-300">
           {t('identity.desktopOnly')}
