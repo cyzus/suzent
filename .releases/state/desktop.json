@@ -340,6 +340,7 @@
     ".releases/changes/persist-reminder-nonce.json",
     ".releases/changes/persistent-chat-canvas.json",
     ".releases/changes/phone-alert-categories.json",
+    ".releases/changes/phone-alerts-app-only.json",
     ".releases/changes/phone-alerts-suzent-app.json",
     ".releases/changes/phone-alerts.json",
     ".releases/changes/phone-ml-dsa-keys.json",
