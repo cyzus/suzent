@@ -1808,9 +1808,7 @@ export const ChatList: React.FC<ChatListProps> = ({
       <div
         key={chat.id}
         data-chat-row={compact ? undefined : chat.id}
-        onMouseEnter={() =>
-          schedulePrefetchChat(chat.id, isChatRunning(chat.id, chat.isRunning))
-        }
+        onMouseEnter={() => schedulePrefetchChat(chat.id, isChatRunning(chat.id, chat.isRunning))}
         onMouseLeave={cancelPrefetchChat}
         onClick={(e) => {
           cancelPrefetchChat();

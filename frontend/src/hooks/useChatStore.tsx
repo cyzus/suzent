@@ -111,6 +111,45 @@ interface ChatPaginationState {
   loadingOlder: boolean;
 }
 
+export function mergePaginatedTail(
+  existing: Message[],
+  tailMapped: Message[],
+  baseOffset: number,
+  prevPagination: { messageOffset: number; totalMessages: number } | undefined,
+  options: { rollbackExpected: boolean; serverTotal: number }
+): { messages: Message[]; effectiveOffset: number } {
+  const serverTruncated = !!prevPagination && options.serverTotal < prevPagination.totalMessages;
+  if (baseOffset <= 0 || options.rollbackExpected || serverTruncated) {
+    return { messages: tailMapped, effectiveOffset: baseOffset };
+  }
+  // Only preserve a cached prefix when the existing loaded window reaches the
+  // new tail boundary without a gap; otherwise discard the stale prefix and
+  // reset the pagination cursor so scrolling up can fetch the intervening range.
+  const maxCachedRawEnd = existing.reduce(
+    (max, m) =>
+      typeof m.raw_message_end_index === 'number' && m.raw_message_end_index > max
+        ? m.raw_message_end_index
+        : max,
+    0
+  );
+  const contiguousWithTail =
+    maxCachedRawEnd >= baseOffset ||
+    (!!prevPagination && prevPagination.totalMessages >= baseOffset && maxCachedRawEnd > 0);
+  if (!contiguousWithTail) {
+    return { messages: tailMapped, effectiveOffset: baseOffset };
+  }
+  const prefix = existing.filter(
+    (m) => typeof m.raw_message_end_index === 'number' && m.raw_message_end_index <= baseOffset
+  );
+  if (prefix.length === 0) {
+    return { messages: tailMapped, effectiveOffset: baseOffset };
+  }
+  const effectiveOffset = prevPagination
+    ? Math.min(prevPagination.messageOffset, baseOffset)
+    : baseOffset;
+  return { messages: [...prefix, ...tailMapped], effectiveOffset };
+}
+
 export function mapServerMessages(serverMessages: any[], baseOffset = 0): Message[] {
   // 100% Backend Authored: backend is ALWAYS the source of truth for ALL chats.
   // Map backend JSON (which includes strict tool_calls arrays and 'tool' roles)
@@ -1855,22 +1894,14 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
           const tailMapped = mapServerMessages(serverMessages, baseOffset);
           const prevPagination = paginationByChatRef.current[key];
           const rollbackExpectedBeforeSet = rollbackExpectedChatIdsRef.current.has(chatId);
-          const serverTruncated =
-            !!prevPagination && serverTotal < prevPagination.totalMessages;
-          const canPreservePrefix =
-            baseOffset > 0 && !rollbackExpectedBeforeSet && !serverTruncated;
           const existingBeforeSet = messagesByChatRef.current[key] || [];
-          const hadOlderPrefix =
-            canPreservePrefix &&
-            existingBeforeSet.some(
-              (m) =>
-                typeof m.raw_message_end_index === 'number' &&
-                m.raw_message_end_index <= baseOffset
-            );
-          const effectiveOffset =
-            hadOlderPrefix && prevPagination
-              ? Math.min(prevPagination.messageOffset, baseOffset)
-              : baseOffset;
+          const { effectiveOffset } = mergePaginatedTail(
+            existingBeforeSet,
+            tailMapped,
+            baseOffset,
+            prevPagination,
+            { rollbackExpected: rollbackExpectedBeforeSet, serverTotal }
+          );
 
           setPaginationByChat((prev) => ({
             ...prev,
@@ -1898,16 +1929,13 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
           setMessagesByChat((prev) => {
             const rollbackExpected = rollbackExpectedChatIdsRef.current.has(chatId);
             const existing = prev[key] || [];
-            const preservePrefixNow = baseOffset > 0 && !rollbackExpected && !serverTruncated;
-            const prefix = preservePrefixNow
-              ? existing.filter(
-                  (m) =>
-                    typeof m.raw_message_end_index === 'number' &&
-                    m.raw_message_end_index <= baseOffset
-                )
-              : [];
-            const mappedMessages: Message[] =
-              prefix.length > 0 ? [...prefix, ...tailMapped] : tailMapped;
+            const { messages: mappedMessages } = mergePaginatedTail(
+              existing,
+              tailMapped,
+              baseOffset,
+              prevPagination,
+              { rollbackExpected, serverTotal }
+            );
             const acceptSnapshot = () => {
               rollbackExpectedChatIdsRef.current.delete(chatId);
               const stillCurrentVersion =
@@ -2119,7 +2147,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
       const chat: Chat = await res.json();
       const baseOffset = typeof chat.messageOffset === 'number' ? chat.messageOffset : 0;
       const olderMapped = mapServerMessages(chat.messages || [], baseOffset).filter(
-        (m) => typeof m.raw_message_end_index !== 'number' || m.raw_message_end_index <= beforeOffset
+        (m) =>
+          typeof m.raw_message_end_index !== 'number' || m.raw_message_end_index <= beforeOffset
       );
 
       if (olderMapped.length > 0) {
@@ -2182,114 +2211,106 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
     }
   }, []);
 
-  const prefetchChat = useCallback(
-    (chatId: string) => {
-      if (!chatId || chatId === currentChatIdRef.current) return;
-      const key = keyForChat(chatId);
-      if (key in messagesByChatRef.current && key in configByChatRef.current) return;
-      if (backgroundLoadControllersRef.current.has(chatId)) return;
+  const prefetchChat = useCallback((chatId: string) => {
+    if (!chatId || chatId === currentChatIdRef.current) return;
+    const key = keyForChat(chatId);
+    if (key in messagesByChatRef.current && key in configByChatRef.current) return;
+    if (backgroundLoadControllersRef.current.has(chatId)) return;
 
-      const prevPrefetch = prefetchControllerRef.current;
-      if (prevPrefetch && prevPrefetch.chatId !== chatId) {
-        prevPrefetch.controller.abort();
-        prefetchControllerRef.current = null;
-      }
+    const prevPrefetch = prefetchControllerRef.current;
+    if (prevPrefetch && prevPrefetch.chatId !== chatId) {
+      prevPrefetch.controller.abort();
+      prefetchControllerRef.current = null;
+    }
 
-      const controller = new AbortController();
-      prefetchControllerRef.current = { chatId, controller };
+    const controller = new AbortController();
+    prefetchControllerRef.current = { chatId, controller };
 
-      void (async () => {
-        try {
-          const res = await fetch(
-            `${getApiBase()}${resourcePaths.chat(chatId)}?limit=${DESKTOP_INITIAL_MESSAGE_LIMIT}`,
-            { signal: controller.signal }
-          );
-          if (!res.ok || controller.signal.aborted) return;
-          // Do not overwrite if the chat was loaded or mutated in the meantime.
-          if (key in messagesByChatRef.current && key in configByChatRef.current) return;
-          const responseEtag = res.headers?.get?.('ETag');
-          const chat: Chat = await res.json();
-          if (controller.signal.aborted) return;
-          if (key in messagesByChatRef.current && key in configByChatRef.current) return;
+    void (async () => {
+      try {
+        const res = await fetch(
+          `${getApiBase()}${resourcePaths.chat(chatId)}?limit=${DESKTOP_INITIAL_MESSAGE_LIMIT}`,
+          { signal: controller.signal }
+        );
+        if (!res.ok || controller.signal.aborted) return;
+        // Do not overwrite if the chat was loaded or mutated in the meantime.
+        if (key in messagesByChatRef.current && key in configByChatRef.current) return;
+        const responseEtag = res.headers?.get?.('ETag');
+        const chat: Chat = await res.json();
+        if (controller.signal.aborted) return;
+        if (key in messagesByChatRef.current && key in configByChatRef.current) return;
 
-          const baseOffset = typeof chat.messageOffset === 'number' ? chat.messageOffset : 0;
-          const serverTotal =
-            typeof chat.totalMessages === 'number'
-              ? chat.totalMessages
-              : baseOffset + (chat.messages?.length ?? 0);
-          const mapped = mapServerMessages(chat.messages || [], baseOffset);
-          const rawConfig = chat.config || defaultConfig;
-          const loadedConfig: ChatConfig = stripDenyApprovalPolicies({
-            ...defaultConfig,
-            ...rawConfig,
-            permission_mode: normalizePermissionMode(rawConfig.permission_mode),
-            thinking: normalizeThinkingEffort(rawConfig.thinking),
-          });
-          if (responseEtag) {
-            chatEtagsRef.current.set(chatId, responseEtag);
-          }
-          setLoadedChatProjects((prev) => ({ ...prev, [chatId]: chat.projectId ?? null }));
-          setConfigByChat((prev) => (key in prev ? prev : { ...prev, [key]: loadedConfig }));
-          setMessagesByChat((prev) => (key in prev ? prev : { ...prev, [key]: mapped }));
-          setPaginationByChat((prev) =>
-            key in prev
-              ? prev
-              : {
-                  ...prev,
-                  [key]: {
-                    messageOffset: baseOffset,
-                    totalMessages: serverTotal,
-                    hasMoreMessages: baseOffset > 0,
-                    loadingOlder: false,
-                  },
-                }
-          );
-          if (
-            baseOffset > 0 &&
-            Array.isArray(chat.earlierCitationSources) &&
-            chat.earlierCitationSources.length > 0
-          ) {
-            setEarlierCitationsByChat((prev) =>
-              key in prev ? prev : { ...prev, [key]: chat.earlierCitationSources! }
-            );
-          }
-          if (chat.contextUsage || chat.contextTokens) {
-            const contextUsageStore = useContextUsageStore.getState();
-            const existingUsage = contextUsageStore.getUsageForChat(chatId);
-            const serverUsage = chat.contextUsage;
-            const contextTokens =
-              serverUsage?.context_tokens ??
-              chat.contextTokens ??
-              existingUsage?.context_tokens ??
-              0;
-            contextUsageStore.setUsageForChat(chatId, {
-              input_tokens:
-                serverUsage?.input_tokens ?? existingUsage?.input_tokens ?? contextTokens,
-              output_tokens: serverUsage?.output_tokens ?? existingUsage?.output_tokens ?? 0,
-              total_tokens:
-                serverUsage?.total_tokens ?? existingUsage?.total_tokens ?? contextTokens,
-              context_tokens: contextTokens,
-              context_limit: serverUsage?.context_limit ?? existingUsage?.context_limit ?? null,
-              cache_write_tokens:
-                serverUsage?.cache_write_tokens ?? existingUsage?.cache_write_tokens ?? 0,
-              cache_read_tokens:
-                serverUsage?.cache_read_tokens ?? existingUsage?.cache_read_tokens ?? 0,
-              requests: serverUsage?.requests ?? existingUsage?.requests ?? 0,
-              context_breakdown:
-                serverUsage?.context_breakdown ?? existingUsage?.context_breakdown ?? null,
-            });
-          }
-        } catch {
-          // Prefetch is best-effort; ignore abort/network errors silently.
-        } finally {
-          if (prefetchControllerRef.current?.controller === controller) {
-            prefetchControllerRef.current = null;
-          }
+        const baseOffset = typeof chat.messageOffset === 'number' ? chat.messageOffset : 0;
+        const serverTotal =
+          typeof chat.totalMessages === 'number'
+            ? chat.totalMessages
+            : baseOffset + (chat.messages?.length ?? 0);
+        const mapped = mapServerMessages(chat.messages || [], baseOffset);
+        const rawConfig = chat.config || defaultConfig;
+        const loadedConfig: ChatConfig = stripDenyApprovalPolicies({
+          ...defaultConfig,
+          ...rawConfig,
+          permission_mode: normalizePermissionMode(rawConfig.permission_mode),
+          thinking: normalizeThinkingEffort(rawConfig.thinking),
+        });
+        if (responseEtag) {
+          chatEtagsRef.current.set(chatId, responseEtag);
         }
-      })();
-    },
-    []
-  );
+        setLoadedChatProjects((prev) => ({ ...prev, [chatId]: chat.projectId ?? null }));
+        setConfigByChat((prev) => (key in prev ? prev : { ...prev, [key]: loadedConfig }));
+        setMessagesByChat((prev) => (key in prev ? prev : { ...prev, [key]: mapped }));
+        setPaginationByChat((prev) =>
+          key in prev
+            ? prev
+            : {
+                ...prev,
+                [key]: {
+                  messageOffset: baseOffset,
+                  totalMessages: serverTotal,
+                  hasMoreMessages: baseOffset > 0,
+                  loadingOlder: false,
+                },
+              }
+        );
+        if (
+          baseOffset > 0 &&
+          Array.isArray(chat.earlierCitationSources) &&
+          chat.earlierCitationSources.length > 0
+        ) {
+          setEarlierCitationsByChat((prev) =>
+            key in prev ? prev : { ...prev, [key]: chat.earlierCitationSources! }
+          );
+        }
+        if (chat.contextUsage || chat.contextTokens) {
+          const contextUsageStore = useContextUsageStore.getState();
+          const existingUsage = contextUsageStore.getUsageForChat(chatId);
+          const serverUsage = chat.contextUsage;
+          const contextTokens =
+            serverUsage?.context_tokens ?? chat.contextTokens ?? existingUsage?.context_tokens ?? 0;
+          contextUsageStore.setUsageForChat(chatId, {
+            input_tokens: serverUsage?.input_tokens ?? existingUsage?.input_tokens ?? contextTokens,
+            output_tokens: serverUsage?.output_tokens ?? existingUsage?.output_tokens ?? 0,
+            total_tokens: serverUsage?.total_tokens ?? existingUsage?.total_tokens ?? contextTokens,
+            context_tokens: contextTokens,
+            context_limit: serverUsage?.context_limit ?? existingUsage?.context_limit ?? null,
+            cache_write_tokens:
+              serverUsage?.cache_write_tokens ?? existingUsage?.cache_write_tokens ?? 0,
+            cache_read_tokens:
+              serverUsage?.cache_read_tokens ?? existingUsage?.cache_read_tokens ?? 0,
+            requests: serverUsage?.requests ?? existingUsage?.requests ?? 0,
+            context_breakdown:
+              serverUsage?.context_breakdown ?? existingUsage?.context_breakdown ?? null,
+          });
+        }
+      } catch {
+        // Prefetch is best-effort; ignore abort/network errors silently.
+      } finally {
+        if (prefetchControllerRef.current?.controller === controller) {
+          prefetchControllerRef.current = null;
+        }
+      }
+    })();
+  }, []);
 
   const deleteChat = useCallback(
     async (chatId: string, { cascade = false }: { cascade?: boolean } = {}) => {

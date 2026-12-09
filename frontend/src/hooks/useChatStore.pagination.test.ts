@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { mapServerMessages } from './useChatStore';
+import { mapServerMessages, mergePaginatedTail } from './useChatStore';
 
 describe('mapServerMessages pagination offsets', () => {
   it('assigns absolute raw_message_end_index using baseOffset', () => {
@@ -48,5 +48,48 @@ describe('mapServerMessages pagination offsets', () => {
     expect([...mappedPage0, ...mappedPage1].map((m) => m.content)).toEqual(
       mappedFull.map((m) => m.content)
     );
+  });
+});
+
+describe('mergePaginatedTail contiguous history guard', () => {
+  it('preserves cached older prefix when contiguous with the refreshed tail', () => {
+    const existing = [
+      { role: 'user' as const, content: 'm41', raw_message_end_index: 41 },
+      { role: 'assistant' as const, content: 'm42', raw_message_end_index: 42 },
+      { role: 'user' as const, content: 'm100', raw_message_end_index: 100 },
+    ];
+    const tail = [
+      { role: 'user' as const, content: 'm100', raw_message_end_index: 100 },
+      { role: 'assistant' as const, content: 'm102', raw_message_end_index: 102 },
+    ];
+    const res = mergePaginatedTail(
+      existing,
+      tail,
+      42,
+      { messageOffset: 40, totalMessages: 100 },
+      { rollbackExpected: false, serverTotal: 102 }
+    );
+    expect(res.effectiveOffset).toBe(40);
+    expect(res.messages.map((m) => m.raw_message_end_index)).toEqual([41, 42, 100, 102]);
+  });
+
+  it('discards stale prefix and resets cursor when background growth leaves a gap', () => {
+    const existing = [
+      { role: 'user' as const, content: 'm41', raw_message_end_index: 41 },
+      { role: 'assistant' as const, content: 'm100', raw_message_end_index: 100 },
+    ];
+    const tail = [
+      { role: 'user' as const, content: 'm121', raw_message_end_index: 121 },
+      { role: 'assistant' as const, content: 'm180', raw_message_end_index: 180 },
+    ];
+    const res = mergePaginatedTail(
+      existing,
+      tail,
+      120,
+      { messageOffset: 40, totalMessages: 100 },
+      { rollbackExpected: false, serverTotal: 180 }
+    );
+    expect(res.effectiveOffset).toBe(120);
+    expect(res.messages.map((m) => m.raw_message_end_index)).toEqual([121, 180]);
   });
 });
