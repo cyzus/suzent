@@ -1,0 +1,1 @@
+{"products": {"desktop": "patch"}, "summary": "Restoring or writing an identity with a YubiKey no longer gets stuck when the key is touched before choosing the button."}
