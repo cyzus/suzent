@@ -1671,8 +1671,12 @@ internal fun ActiveDesktopLabel(model: MobileModel, modifier: Modifier = Modifie
         horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Icon(painterResource(R.drawable.ic_desktop), contentDescription = null, modifier = Modifier.size(14.dp),
             tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(desktop.name, fontSize = PresentationTokens.typeLabel.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(desktop.name, Modifier.weight(1f, fill = false), fontSize = PresentationTokens.typeLabel.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (model.connectionStalled) {
+            Text("· " + stringResource(R.string.connection_retrying), fontSize = PresentationTokens.typeLabel.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        }
     }
 }
 

@@ -76,15 +76,22 @@ class RelayTunnel(private val route: RelayRoute, private val transport: OkHttpCl
     /**
      * Returns an open, handshaken link, dialling a new one if there is none or the last one
      * failed. A failed link never comes back: its counters can't be trusted, so a fresh
-     * handshake starts a fresh session.
+     * handshake starts a fresh session. [register] runs under the lock, before the handshake
+     * wait, so [dropIdleLink] never retires a link a caller is still waiting on.
      */
-    private fun connect(timeoutMillis: Long = 15_000): Link {
+    private fun connect(timeoutMillis: Long = 15_000, register: (Link) -> Unit): Link {
         val current = synchronized(lock) {
             if (closed) throw IOException("Relay connection closed")
-            link?.takeUnless { it.failed } ?: Link().also { link = it; it.dial() }
+            (link?.takeUnless { it.failed } ?: Link().also { link = it; it.dial() }).also(register)
         }
         current.await(timeoutMillis)
         return current
+    }
+
+    /** Retires the link while no request or socket runs on it, so the next request dials afresh. */
+    fun dropIdleLink() {
+        val idle = synchronized(lock) { link?.takeIf { it.http.isEmpty() && it.sockets.isEmpty() }?.also { link = null } }
+        idle?.shutdown(IOException("Relay link retired"))
     }
 
     fun close() {
@@ -208,10 +215,9 @@ class RelayTunnel(private val route: RelayRoute, private val transport: OkHttpCl
      * cancellation and, between messages from the desktop, [readTimeoutMillis] (0 waits forever).
      */
     fun execute(call: Call, request: Request, readTimeoutMillis: Long = 0): Response {
-        val link = connect()
         val id = "h${ids.incrementAndGet()}"
-        val exchange = HttpExchange(link, id, call, readTimeoutMillis)
-        link.http[id] = exchange
+        lateinit var exchange: HttpExchange
+        val link = connect { link -> exchange = HttpExchange(link, id, call, readTimeoutMillis).also { link.http[id] = it } }
         val body = request.body?.let { body -> Buffer().also { body.writeTo(it) }.readByteArray() }
         val headers = JSONObject()
         request.headers.forEach { (name, value) -> headers.put(name.lowercase(), value) }
@@ -272,9 +278,7 @@ class RelayTunnel(private val route: RelayRoute, private val transport: OkHttpCl
         val socket = RelayWebSocket(id, request, listener)
         Thread {
             try {
-                val link = connect()
-                socket.link = link
-                link.sockets[id] = socket
+                val link = connect { link -> socket.link = link; link.sockets[id] = socket }
                 val headers = JSONObject()
                 request.headers.forEach { (name, value) -> headers.put(name.lowercase(), value) }
                 val url = request.url

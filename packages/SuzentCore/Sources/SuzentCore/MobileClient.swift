@@ -4,6 +4,8 @@ import Foundation
 public protocol MobileClient: Sendable {
     var resourceAPI: ResourceClient { get }
     func close()
+    /// Drops connections nothing is using, so the next request dials afresh.
+    func dropIdleConnections()
     func clientSession() async throws -> ClientSession
     func chats() async throws -> [Chat]
     func chatPage(_ query: ChatPageQuery, offset: Int, limit: Int) async throws -> ChatPage
@@ -53,6 +55,7 @@ public enum ChatFetch: Sendable {
 }
 
 public extension MobileClient {
+    func dropIdleConnections() {}
     func chat(_ id: String, includeModels: Bool) async throws -> Chat { try await chat(id) }
     func fetchChat(_ id: String, includeModels: Bool = true, limit: Int? = nil, before: Int? = nil, ifNoneMatch: String? = nil) async throws -> ChatFetch {
         .updated(try await chat(id, includeModels: includeModels), etag: nil, rawData: nil)

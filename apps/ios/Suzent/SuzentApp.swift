@@ -1070,6 +1070,7 @@ struct ContentView: View {
         HStack(spacing: 6) {
             Image(systemName: "desktopcomputer").font(.system(size: 11, weight: .medium))
             Text(desktop.name).lineLimit(1).truncationMode(.tail)
+            if model.connectionStalled { Text("· \(String(localized: "Reconnecting…"))").lineLimit(1).fixedSize() }
         }.suzentFont(PresentationTokens.typeSidebarSection, weight: .semibold).foregroundStyle(Color.suzentMuted)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)

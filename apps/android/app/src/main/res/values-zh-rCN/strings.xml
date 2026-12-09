@@ -25,7 +25,10 @@
     <string name="node_error">已断开，请重新开启以连接</string>
     <string name="secure_error">无法访问安全凭证存储。</string>
     <string name="connect_error">连接失败，请检查后端地址、网络和主机令牌。仅调试版本支持 HTTP。</string>
-    <string name="refresh_error">刷新失败，请检查网络或访问权限是否已被撤销。</string>
+    <string name="refresh_error">刷新失败，请稍后再试。</string>
+    <string name="refresh_forbidden">刷新失败：这台手机已无权查看其中部分内容。</string>
+    <string name="refresh_unreachable">暂时连不上电脑，Suzent 会在后台继续重试。</string>
+    <string name="connection_retrying">正在重新连接…</string>
     <string name="request_error">后端请求失败，请刷新后再试。</string>
     <string name="send_unknown">无法确认消息是否已发送，请先检查会话记录，避免重复发送。</string>
     <string name="task_error">任务失败，请在桌面端查看对话。</string>
