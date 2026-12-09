@@ -1133,6 +1133,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   const [visibleMessageCount, setVisibleMessageCount] = useState(INITIAL_VISIBLE_MESSAGES);
   const prependScrollSnapshotRef = useRef<PrependScrollSnapshot | null>(null);
   const pendingMinimapJumpRef = useRef<number | null>(null);
+  const minimapJumpFrameRef = useRef<number | null>(null);
   const messagesRef = useRef<Message[]>(messages || []);
   const compactNoticeMessageRef = useRef<{ chatId: string; index: number } | null>(null);
   const {
@@ -2597,6 +2598,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     bottomRef,
     showScrollButton,
     scrollToBottom,
+    stopFollowing,
     isSelectionDragActive,
   } = useAutoScroll([safeMessages.length, isStreaming], {
     resetKey: `${currentChatId ?? 'new'}:${safeMessages.length > 0}`,
@@ -2631,11 +2633,32 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
       const el = scrollContainerRef.current;
       if (!el) return false;
 
-      const row = el.querySelector<HTMLElement>(`[data-message-index="${index}"]`);
-      if (!row) return false;
+      const rowOffset = () => {
+        const row = el.querySelector<HTMLElement>(`[data-message-index="${index}"]`);
+        if (!row) return null;
+        return row.getBoundingClientRect().top - el.getBoundingClientRect().top - 24;
+      };
+      const offset = rowOffset();
+      if (offset === null) return false;
 
-      const targetTop = row.offsetTop - 24;
-      el.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
+      // Rows off screen are skipped by content-visibility and laid out at an
+      // estimated height, so the first measurement can be thousands of pixels
+      // off. Jump, then re-measure for a few frames while the rows near the
+      // target render at their real size; a smooth scroll would aim at the
+      // stale estimate and land on the wrong turn.
+      if (minimapJumpFrameRef.current !== null) cancelAnimationFrame(minimapJumpFrameRef.current);
+      el.scrollTop += offset;
+      let settleFrames = 12;
+      const settle = () => {
+        minimapJumpFrameRef.current = null;
+        const drift = rowOffset();
+        if (drift === null || Math.abs(drift) < 1 || settleFrames-- <= 0) return;
+        const before = el.scrollTop;
+        el.scrollTop += drift;
+        if (el.scrollTop === before) return;
+        minimapJumpFrameRef.current = requestAnimationFrame(settle);
+      };
+      minimapJumpFrameRef.current = requestAnimationFrame(settle);
       return true;
     },
     [scrollContainerRef]
@@ -2643,6 +2666,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
 
   const jumpToMinimapMessage = useCallback(
     (index: number) => {
+      stopFollowing();
       if (scrollToMessageIndex(index)) return;
 
       pendingMinimapJumpRef.current = index;
@@ -2651,7 +2675,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
         Math.max(prev, Math.min(safeMessages.length, messagesNeeded))
       );
     },
-    [safeMessages.length, scrollToMessageIndex]
+    [safeMessages.length, scrollToMessageIndex, stopFollowing]
   );
 
   useEffect(() => {
@@ -4218,6 +4242,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                       messages={safeMessages}
                       scrollContainerRef={scrollContainerRef}
                       onJumpToMessage={jumpToMinimapMessage}
+                      onNavigate={stopFollowing}
                     />
                   )}
                   <SelectionQuoteButton containerRef={scrollContainerRef} />
