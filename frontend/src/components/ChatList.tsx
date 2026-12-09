@@ -168,6 +168,7 @@ export const ChatList: React.FC<ChatListProps> = ({
     loadingMoreChats,
     refreshingChats,
     currentChatId,
+    currentChatProjectId,
     searchQuery,
     setSearchQuery,
     loadChat,
@@ -347,6 +348,7 @@ export const ChatList: React.FC<ChatListProps> = ({
   const [locatedChatId, setLocatedChatId] = useState<string | null>(null);
   const [locatingChatId, setLocatingChatId] = useState<string | null>(null);
   const followedChatRef = useRef<string | null>(null);
+  const awaitingProjectFollowRef = useRef<string | null>(null);
   const pickedInSidebarRef = useRef<string | null>(null);
   const projectsRef = useRef(projects);
   projectsRef.current = projects;
@@ -363,10 +365,12 @@ export const ChatList: React.FC<ChatListProps> = ({
     if (!currentChatId || currentChatId === FOCAL_CHAT_ID) {
       // Leaving for Regent ends the visit, so reopening the same chat follows it again.
       followedChatRef.current = null;
+      awaitingProjectFollowRef.current = null;
       return;
     }
     if (followedChatRef.current === currentChatId) return;
     followedChatRef.current = currentChatId;
+    awaitingProjectFollowRef.current = null;
     // A chat picked in the sidebar is already where the user is looking.
     const picked = pickedInSidebarRef.current === currentChatId;
     pickedInSidebarRef.current = null;
@@ -385,11 +389,23 @@ export const ChatList: React.FC<ChatListProps> = ({
       openProject(known.projectId);
       return;
     }
-    void fetch(`${getApiBase()}${resourcePaths.chat(chatId)}`)
-      .then((response) => (response.ok ? response.json() : null))
-      .then((chat: { projectId?: string | null } | null) => openProject(chat?.projectId))
-      .catch(() => {});
-  }, [currentChatId, findChatRow, knownChats, organization, searchQuery]);
+    if (currentChatProjectId) {
+      openProject(currentChatProjectId);
+      return;
+    }
+    // Wait for the in-flight loadChat() call to populate currentChatProjectId
+    // instead of issuing a duplicate full-chat GET request.
+    awaitingProjectFollowRef.current = chatId;
+  }, [currentChatId, currentChatProjectId, findChatRow, knownChats, organization, searchQuery]);
+
+  useEffect(() => {
+    if (!currentChatId || awaitingProjectFollowRef.current !== currentChatId) return;
+    if (!currentChatProjectId) return;
+    awaitingProjectFollowRef.current = null;
+    if (projectsRef.current.some((project) => project.id === currentChatProjectId)) {
+      setFilterId(currentChatProjectId);
+    }
+  }, [currentChatId, currentChatProjectId]);
 
   useEffect(() => {
     if (!locatingChatId) return;

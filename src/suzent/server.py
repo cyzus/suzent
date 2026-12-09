@@ -1955,6 +1955,7 @@ app = Starlette(
             allow_origin_regex=_allowed_origin_regex(),
             allow_methods=["*"],
             allow_headers=["*"],
+            expose_headers=["ETag"],
         ),
         # Loopback is trusted (local app); remote callers need a valid node
         # token. Keeps the API safe when node_lan_bind exposes it on the network.
