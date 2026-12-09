@@ -1,0 +1,1 @@
+{"products": {"desktop": "patch"}, "summary": "`suzent serve` no longer starts a second backend while the desktop app's own backend is running, which hid running tasks from the phone."}

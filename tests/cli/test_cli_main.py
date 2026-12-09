@@ -661,6 +661,53 @@ def test_serve_ctrl_c_calls_graceful_terminator(monkeypatch):
     assert terminate_calls[0] is process
 
 
+def test_serve_refuses_when_desktop_backend_runs_on_another_port(monkeypatch, tmp_path):
+    """Regression: a desktop backend on a random port made `serve` start a second one."""
+    app = typer.Typer()
+    cli_main.register_commands(app)
+    (tmp_path / "server.port").write_text("60763", encoding="utf-8")
+    popen_calls = []
+
+    monkeypatch.setattr(cli_main, "RUNTIME_DIR", tmp_path)
+    monkeypatch.setattr(
+        cli_main,
+        "_is_suzent_server_running",
+        lambda host, port, **kwargs: port == 60763,
+    )
+    monkeypatch.setattr(
+        cli_main.subprocess, "Popen", lambda *a, **k: popen_calls.append(a)
+    )
+
+    result = runner.invoke(app, ["serve"])
+
+    assert result.exit_code == 1
+    assert popen_calls == []
+    assert "60763" in result.stdout
+    assert "no process was stopped" in result.stdout
+
+
+def test_serve_ignores_stale_port_file(monkeypatch, tmp_path):
+    app = typer.Typer()
+    cli_main.register_commands(app)
+    (tmp_path / "server.port").write_text("60763", encoding="utf-8")
+    popen_calls = []
+
+    def fake_popen(cmd, env=None, **kwargs):
+        popen_calls.append(cmd)
+        return _ServeProcessSuccess()
+
+    monkeypatch.setattr(cli_main, "RUNTIME_DIR", tmp_path)
+    monkeypatch.setattr(
+        cli_main, "_is_suzent_server_running", lambda *args, **kwargs: False
+    )
+    monkeypatch.setattr(cli_main.subprocess, "Popen", fake_popen)
+
+    result = runner.invoke(app, ["serve"])
+
+    assert result.exit_code == 0
+    assert len(popen_calls) == 1
+
+
 def test_update_ui_binary_records_release_version(monkeypatch):
     download_calls = []
     root = Path("C:/tmp/suzent-test-root")
