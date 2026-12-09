@@ -341,6 +341,21 @@ def _is_suzent_server_running(
     return False
 
 
+def _backend_on_other_port(port: int) -> int | None:
+    """Return the port of a live backend that ``server.port`` names, when it isn't ``port``.
+
+    The desktop app's own backend binds a random loopback port, so probing only
+    the default port misses it.
+    """
+    try:
+        recorded = int((RUNTIME_DIR / "server.port").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if recorded == port or not _is_suzent_server_running("127.0.0.1", recorded):
+        return None
+    return recorded
+
+
 def _platform_asset_name() -> str:
     machine = platform.machine().lower()
     if IS_WINDOWS:
@@ -2082,6 +2097,18 @@ def register_commands(app: typer.Typer):
                 "reusing it."
             )
             return
+
+        # Running state lives in each process's memory, so a second backend on the
+        # same data never sees the first one's turns.
+        other = _backend_on_other_port(port)
+        if other is not None:
+            typer.echo(
+                f"❌ Another Suzent backend (likely the desktop app's) is already "
+                f"running on http://127.0.0.1:{other} with the same data. A second "
+                "one would not see its running tasks. Quit it first, then rerun "
+                "`suzent serve`; no process was stopped."
+            )
+            raise typer.Exit(code=1)
 
         typer.echo(f"🚀 Starting Suzent Server on {host}:{port}...")
 
