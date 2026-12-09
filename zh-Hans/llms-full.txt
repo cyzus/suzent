@@ -2875,6 +2875,28 @@ picks up a reply where it left off. If it can't, **Connection help** has
 **Pair again**, **Forget connection**, and a way to switch to each other
 computer you've paired.
 
+## Get alerts on your phone
+
+Your phone can buzz when a chat stops to wait for your approval or your answer,
+even when the Suzent app is closed.
+
+1. On the phone, open **Settings** in the Suzent app.
+2. Under **This desktop**, turn on **Alerts** and allow notifications when the
+   phone asks.
+
+Alerts are set per computer: if you paired more than one, turn them on for each
+one you want to hear from. Tapping an alert opens Suzent on the computer that
+sent it.
+
+An alert only says that something is waiting; open Suzent to see it. Nothing
+from the chat leaves your computer. If you answer on the computer within about
+20 seconds, or the chat is already open there, the phone stays quiet. A phone
+that can only see some of your chats is only alerted about those.
+
+To check it works, click **Send test to phones** in the computer's
+**Settings → Notifications → Phone alerts**. To stop, turn **Alerts** off on the
+phone, or revoke the phone on the computer.
+
 ## Your phone as one of your devices
 
 If you've set up your [identity](https://suzent.com/zh-Hans/docs/features/identity) (**Settings → Identity**), a
@@ -2944,9 +2966,6 @@ adding a second one.
 
 The mobile app doesn't yet have:
 
-- its own notifications. To have the phone buzz when a chat waits for your
-  approval or answer, set up [Phone alerts](https://suzent.com/zh-Hans/docs/reference/settings#phone-alerts)
-  on the computer;
 - the computer's side panel for displays the agent keeps updating (they show in the reply instead);
 - memory, settings, or tool permissions, which stay on the computer;
 - offline access to your conversations.
@@ -7962,21 +7981,28 @@ sound plays.
 
 **Phone alerts** make your phone buzz when a chat stops to wait for your
 approval or your answer, even when the Suzent app on the phone is closed.
-Alerts go through a push app you already use:
 
-- **ntfy**: install the ntfy app, subscribe to a long, random topic, then enter
-  the same topic here. Anyone who knows the topic can read the alerts, so don't
-  pick a guessable name. If you run your own ntfy server, change **Server** and
-  add its access token.
-- **Bark** (iPhone): install Bark, copy the device key it shows, and paste it
-  here.
-- **Webhook**: Suzent posts a small JSON message to the URL you enter, for your
-  own forwarding service.
+- **Suzent app**: turn on **Alerts** in the Suzent app's settings on the phone
+  (see [Get alerts on your phone](https://suzent.com/zh-Hans/docs/features/mobile#get-alerts-on-your-phone)).
+  Phones that have alerts on are listed here; click **Send test to phones** to
+  check one arrives.
+- **Another push app** (optional): send alerts through a push app you already
+  use as well:
+  - **ntfy**: install the ntfy app, subscribe to a long, random topic, then
+    enter the same topic here. Anyone who knows the topic can read the alerts,
+    so don't pick a guessable name. If you run your own ntfy server, change
+    **Server** and add its access token.
+  - **Bark** (iPhone): install Bark, copy the device key it shows, and paste it
+    here.
+  - **Webhook**: Suzent posts a small JSON message to the URL you enter, for
+    your own forwarding service.
 
-Click **Send test** to check the alert arrives. An alert only says that
-something is waiting; open Suzent to see it. Nothing from the chat leaves your
-computer. If you answer on the computer within about 20 seconds, or the chat is
-already on screen, the phone stays quiet. Click **Turn off** to stop alerts.
+  Click **Send test** to check the alert arrives, and **Turn off** to stop
+  using that app.
+
+An alert only says that something is waiting; open Suzent to see it. Nothing
+from the chat leaves your computer. If you answer on the computer within about
+20 seconds, or the chat is already on screen, the phone stays quiet.
 
 
 ---
@@ -11947,6 +11973,28 @@ sessions without this field are treated as not authorized by both native clients
 Moving/deleting a running conversation is rejected; project moves may not affect
 descendants outside the device's shared scope. Mobile deletion never cascades to
 subagent conversations. Existing credentials remain valid across this upgrade.
+
+## Phone alerts
+
+Lock-screen alerts for approvals and `ask_question` follow
+[`packages/mobile-contract/push.md`](https://github.com/cyzus/suzent/blob/main/packages/mobile-contract/push.md).
+The desktop side is `core/phone_alerts.py` (grace period, presence, dedupe,
+push app outlets) and `core/phone_devices.py` (paired phones' `send_token`s and
+forwarder calls). Phones hand their token over with `PUT /mobile/client/push`.
+
+Native pushes go through `services/push-forwarder`, a Cloudflare Worker that
+Suzent runs at `push.suzent.com`; it holds the APNs key and the FCM service
+account and keeps only hashed credentials in D1. Its README covers the one-time
+Apple, Firebase and Cloudflare setup; `.github/workflows/push-forwarder.yml`
+tests every change, and Cloudflare Workers Builds deploys merges to `main`.
+
+- **iOS**: `PushForwarder` in SuzentCore, `PushAlerts.swift` (app delegate,
+  notification taps) and the per-desktop **Alerts** toggle. Debug builds
+  register with the APNs sandbox. Release signing needs a profile with Push
+  Notifications; `scripts/mobile/ios-release.sh` checks for it.
+- **Android**: FCM data-only messages built into a local notification. Firebase
+  is configured from `SUZENT_FIREBASE_*` build values rather than a committed
+  `google-services.json`; builds without them hide the switch.
 
 ## Encrypted local pairing
 
