@@ -158,6 +158,21 @@ class RelayTunnelTest {
         } finally { tunnel.close(); server.shutdown() }
     }
 
+    @Test(timeout = 10000) fun droppingAnIdleLinkDialsAFreshOne() {
+        val server = MockWebServer()
+        server.enqueue(MockResponse().withWebSocketUpgrade(Desktop()))
+        server.enqueue(MockResponse().withWebSocketUpgrade(Desktop()))
+        server.start()
+        val (tunnel, http) = tunnelClient(server)
+        val request = Request.Builder().url(RelayRoute.placeholder.resolve("mobile/client/session")!!).build()
+        try {
+            http.newCall(request).execute().use { assertEquals(200, it.code) }
+            tunnel.dropIdleLink()
+            http.newCall(request).execute().use { assertEquals(200, it.code) }
+            assertEquals(2, server.requestCount)
+        } finally { tunnel.close(); server.shutdown() }
+    }
+
     @Test(timeout = 30000) fun largeBodiesStreamPacedByTheDesktop() {
         val server = MockWebServer()
         val desktop = Desktop()

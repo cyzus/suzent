@@ -104,6 +104,11 @@ public final class SuzentClient: Sendable {
         tunnel?.close()
     }
 
+    public func dropIdleConnections() {
+        session.flush {}
+        tunnel?.dropIdleLink()
+    }
+
     public var resourceAPI: ResourceClient {
         ResourceClient { call in try await self.data(call) }
     }

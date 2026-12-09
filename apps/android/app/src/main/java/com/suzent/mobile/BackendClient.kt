@@ -451,6 +451,12 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
         val call = liveCall ?: return
         http.dispatcher.executorService.execute { call.cancel() }
     }
+    override fun dropIdleConnections() {
+        http.dispatcher.executorService.execute {
+            tunnel?.dropIdleLink()
+            reads.connectionPool.evictAll()
+        }
+    }
     override fun close() {
         // TLS shutdown can write close_notify, including when evicting an idle socket.
         http.dispatcher.executorService.execute {

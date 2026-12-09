@@ -300,6 +300,8 @@ import UserNotifications
     var approvalChoices: [String: String] = [:]
     var approvalBusy = false
     var error: String?
+    /// The last refresh could not reach the computer; polling keeps trying and clears it.
+    private(set) var connectionStalled = false
     var busy = false
     /// Loading the demo keeps the welcome screen up instead of the pairing progress view.
     private(set) var startingDemo = false
@@ -1009,76 +1011,112 @@ import UserNotifications
         }
     }
 
-    func refresh(poll: Bool = false) async {
+    /// A poll runs once and stays quiet; other refreshes retry a dropped connection twice, because
+    /// right after the app resumes the network or relay link often fails the first try. A dropped
+    /// connection only shows on the desktop line unless `quiet` is false; refusals still raise an error.
+    func refresh(poll: Bool = false, quiet: Bool? = nil) async {
         guard let client else { return }
         let current = generation
-        do {
-            let session = try await client.clientSession()
-            let scopeChanged = device?.permissions.allChats != session.device.permissions.allChats || device?.permissions.chatIds != session.device.permissions.chatIds
-            guard current == generation else { return }
-            if scopeChanged { mailbox = .empty; mailboxLoading = false; mailboxOffset = 0; mailboxRevision = UUID() }
-            mailboxSupported = session.mailbox == 1
-            if !mailboxSupported { mailbox = .empty }
-            async let mailboxSync: Void = refreshMailbox()
-            async let navSync: Void = refreshNavigation(client, poll: poll && !scopeChanged)
-            async let taskListSync: [ScheduledTask] = session.supportsScheduledTasks ? client.scheduledTasks() : []
-            _ = await mailboxSync
-            try await navSync
-            let taskList = try await taskListSync
-            guard generation == current else { return }
-            device = session.device
-            attachmentsSupported = session.supportsAttachments
-            voiceSupported = session.voice == 1
-            voiceNewChatSupported = session.supportsVoiceNewChat
-            overviewSupported = session.supportsChatOverview
-            surfacesSupported = session.supportsSurfaces
-            steerSupported = session.supportsSteer
-            toolDetailSupported = session.supportsToolDetail
-            scheduledTasks = taskList
-            if !isDemo, let id = store.activeId {
-                rememberDesktopKey(id, session)
-                // Picks up the computer's answer to a join request, and later name, device and permission changes.
-                let identityDue = !poll || identityStatus == "pending" || Date().timeIntervalSince(identitySyncedAt) >= 60
-                if identityDue, let client = client as? SuzentClient {
-                    syncIdentity(client, desktopID: id, deviceID: session.device.deviceId)
+        let attempts = poll ? 1 : 3
+        for attempt in 0..<attempts {
+            do {
+                try await refreshOnce(client, current: current, poll: poll)
+                if generation == current { connectionStalled = false }
+                return
+            } catch {
+                guard generation == current, !Task.isCancelled else { return }
+                guard Self.isDroppedConnection(error) else {
+                    if case ClientError.http(403) = error { self.error = String(localized: "Couldn't refresh: this phone is no longer allowed to see some of it.") }
+                    else { handle(error) }
+                    return
                 }
-            }
-            if !isDemo, let id = store.activeId, let name = session.desktopName, store.active?.name != name {
-                var next = store
-                next.rename(id, to: name)
-                if (try? CredentialStore.save(next)) != nil { store = next }
-            }
-            if let id = selected?.id, !id.isEmpty, !streaming {
-                let shown = selected
-                let unseen = chats.contains { $0.id == id && ($0.unreadCount ?? 0) > 0 }
-                if poll, let shown, !shown.isRegent, !unseen, fetchedWithin(id, seconds: 60) {
-                    if let status = try await client.chatStatuses([id]).first, status.isRunning == shown.isRunning {
-                        guard generation == current, selected?.id == id, !streaming else { return }
-                        var updated = shown
-                        if !status.title.isEmpty { updated.title = status.title }
-                        updated.pinned = status.pinned
-                        selected = updated
-                        if chatVisible, foreground { await clearUnread(id, client: client) }
-                        if status.isRunning == true { observe(id, client: client) }
-                        return
-                    }
+                if attempt == attempts - 1 {
+                    connectionStalled = true
+                    if !(quiet ?? poll) { self.error = String(localized: "Can't reach your computer right now. Suzent keeps trying in the background.") }
+                    return
                 }
-                let fetched = try await fetchChat(client, id: id, includeModels: !poll && (shown?.models ?? []).isEmpty)
-                guard generation == current, selected?.id == id, !streaming else { return }
-                switch fetched {
-                case .notModified:
+                do { try await Task.sleep(for: .seconds(1 + 2 * attempt)) } catch { return }
+            }
+        }
+    }
+
+    /// A failure that retrying can fix, as opposed to the computer refusing the request.
+    private static func isDroppedConnection(_ failure: Error) -> Bool {
+        switch failure {
+        case ClientError.http(let code): return code >= 500 || code == 408 || code == 429
+        case let failure as URLError:
+            return ![.serverCertificateUntrusted, .serverCertificateHasBadDate, .serverCertificateNotYetValid,
+                     .serverCertificateHasUnknownRoot, .clientCertificateRejected, .userCancelledAuthentication].contains(failure.code)
+        default: return false
+        }
+    }
+
+    private func refreshOnce(_ client: any MobileClient, current: UUID, poll: Bool) async throws {
+        let session = try await client.clientSession()
+        let scopeChanged = device?.permissions.allChats != session.device.permissions.allChats || device?.permissions.chatIds != session.device.permissions.chatIds
+        guard current == generation else { return }
+        if scopeChanged { mailbox = .empty; mailboxLoading = false; mailboxOffset = 0; mailboxRevision = UUID() }
+        mailboxSupported = session.mailbox == 1
+        if !mailboxSupported { mailbox = .empty }
+        async let mailboxSync: Void = refreshMailbox()
+        async let navSync: Void = refreshNavigation(client, poll: poll && !scopeChanged)
+        async let taskListSync: [ScheduledTask] = session.supportsScheduledTasks ? client.scheduledTasks() : []
+        _ = await mailboxSync
+        try await navSync
+        let taskList = try await taskListSync
+        guard generation == current else { return }
+        device = session.device
+        attachmentsSupported = session.supportsAttachments
+        voiceSupported = session.voice == 1
+        voiceNewChatSupported = session.supportsVoiceNewChat
+        overviewSupported = session.supportsChatOverview
+        surfacesSupported = session.supportsSurfaces
+        steerSupported = session.supportsSteer
+        toolDetailSupported = session.supportsToolDetail
+        scheduledTasks = taskList
+        if !isDemo, let id = store.activeId {
+            rememberDesktopKey(id, session)
+            // Picks up the computer's answer to a join request, and later name, device and permission changes.
+            let identityDue = !poll || identityStatus == "pending" || Date().timeIntervalSince(identitySyncedAt) >= 60
+            if identityDue, let client = client as? SuzentClient {
+                syncIdentity(client, desktopID: id, deviceID: session.device.deviceId)
+            }
+        }
+        if !isDemo, let id = store.activeId, let name = session.desktopName, store.active?.name != name {
+            var next = store
+            next.rename(id, to: name)
+            if (try? CredentialStore.save(next)) != nil { store = next }
+        }
+        if let id = selected?.id, !id.isEmpty, !streaming {
+            let shown = selected
+            let unseen = chats.contains { $0.id == id && ($0.unreadCount ?? 0) > 0 }
+            if poll, let shown, !shown.isRegent, !unseen, fetchedWithin(id, seconds: 60) {
+                if let status = try await client.chatStatuses([id]).first, status.isRunning == shown.isRunning {
+                    guard generation == current, selected?.id == id, !streaming else { return }
+                    var updated = shown
+                    if !status.title.isEmpty { updated.title = status.title }
+                    updated.pinned = status.pinned
+                    selected = updated
                     if chatVisible, foreground { await clearUnread(id, client: client) }
-                    if shown?.isRunning == true { observe(id, client: client) }
-                case .updated(let rawChat, let etag, _):
-                    let chat = applyFetchedChat(existing: shown, chat: rawChat, etag: etag)
-                    selected = chat
-                    transcriptVersion += 1
-                    if chatVisible, foreground { await clearUnread(id, client: client) }
-                    if chat.isRegent && regentVisible && (chat.regent?.unread ?? 0) > 0 { try await client.markRead(id) }
-                    if current == generation && selected?.id == id && chat.isRunning == true { observe(id, client: client) }
+                    if status.isRunning == true { observe(id, client: client) }
+                    return
                 }
             }
-        } catch { if generation == current { handle(error) } }
+            let fetched = try await fetchChat(client, id: id, includeModels: !poll && (shown?.models ?? []).isEmpty)
+            guard generation == current, selected?.id == id, !streaming else { return }
+            switch fetched {
+            case .notModified:
+                if chatVisible, foreground { await clearUnread(id, client: client) }
+                if shown?.isRunning == true { observe(id, client: client) }
+            case .updated(let rawChat, let etag, _):
+                let chat = applyFetchedChat(existing: shown, chat: rawChat, etag: etag)
+                selected = chat
+                transcriptVersion += 1
+                if chatVisible, foreground { await clearUnread(id, client: client) }
+                if chat.isRegent && regentVisible && (chat.regent?.unread ?? 0) > 0 { try await client.markRead(id) }
+                if current == generation && selected?.id == id && chat.isRunning == true { observe(id, client: client) }
+            }
+        }
     }
 
     func refreshMailbox(targetOffset: Int? = nil) async {
@@ -1773,8 +1811,10 @@ import UserNotifications
                let id = store.activeId, let saved = connection {
                 startDirectUpgrade(id, saved, relayed)
             }
+            // Connections idle while the app was suspended may be dead without knowing it yet.
+            client?.dropIdleConnections()
             if !connected && canReconnect { await connect() }
-            await refresh()
+            await refresh(quiet: true)
             if let chat = selected, chat.isRunning == true, let client {
                 observe(chat.id, client: client)
             }
