@@ -19,9 +19,22 @@ outlet, both optional and both usable at once:
 |------------|--------------------------------------------------------------|----------------|
 | `approval` | a tool call is persisted to the chat's `_pending_approvals`  | `toolCallId`   |
 | `question` | `ask_question` opens a pending surface                       | `surface_id`   |
+| `reply`    | a chat run ends normally (not stopped, no approval pending)  | `chat_id`      |
+| `inbox`    | a desktop notification is queued through `core/notify_gate.py` (Mailbox items, scheduled task results, Regent reports) | its notification id |
 
-Regent reports, failed scheduled tasks and high-priority Mailbox items are
-planned for later and will use the same outlet.
+On the phone these are three **categories**: `attention` (`approval` and
+`question`), `reply` and `inbox`. A phone chooses which it wants per desktop;
+`attention` is always on. Push app targets (ntfy, Bark, webhook) only get
+`attention`.
+
+`reply` and `inbox` skip the grace period and the "still waiting" check: they
+are sent at once unless the chat (or, for `inbox`, the Mailbox) is on screen on
+the desktop. A `reply` alert's id is per chat and is not de-duplicated, so a
+newer reply in the same chat replaces the older notification on the phone.
+Chats bound to a chat app (Telegram, Slack and so on) raise no `reply` alert;
+the answer already arrives there. The desktop cannot tell when the user is reading the
+chat on the phone, so the app drops a `reply` alert that arrives while it is in
+the foreground.
 
 ## When an alert is sent
 
@@ -157,7 +170,10 @@ call it at launch so idle subscriptions can expire.
 `DELETE /v1/subscriptions/self` (Bearer `phone_secret` or `send_token`): `204`,
 or `404` when it is already gone. Either side may revoke.
 
-`POST /v1/alerts` (Bearer `send_token`), body `{"notification_id": "<24 hex>"}`:
+`POST /v1/alerts` (Bearer `send_token`), body
+`{"notification_id": "<24 hex>", "kind": "approval" | "question" | "reply" | "inbox" | "attention"}`.
+`kind` defaults to `attention` (a generic text, used by the settings page's
+test); any other value is `400`.
 
 | Status | Meaning                                         | Desktop does                 |
 |--------|-------------------------------------------------|------------------------------|
@@ -176,20 +192,42 @@ The desktop never chooses the text, and the forwarder sends none: the phone
 shows its own localized string, so a leaked `send_token` can only ever produce
 the fixed alert.
 
-- **iOS**: an `alert` push, `apns-priority: 10`, `apns-collapse-id` =
-  `notification_id`, `apns-expiration` = now + 6 h:
+| `kind`      | English (also the iOS `loc-key`)                             | 中文                             |
+|-------------|--------------------------------------------------------------|----------------------------------|
+| `approval`  | Suzent needs your approval to continue.                      | Suzent 需要你批准才能继续。        |
+| `question`  | Suzent has a question for you.                               | Suzent 有问题要问你。              |
+| `attention` | Something is waiting for you. Open Suzent to review it.      | 有待处理事项，请打开 Suzent 查看。 |
+| `reply`     | A reply is ready. Open Suzent to read it.                    | 回复已完成，请打开 Suzent 查看。   |
+| `inbox`     | Something new is in your inbox. Open Suzent to see it.       | 收件箱有新消息，请打开 Suzent 查看。 |
+
+- **iOS**: an `alert` push, `apns-priority: 10` (`5` for `inbox`),
+  `apns-collapse-id` = `notification_id`, `apns-expiration` = now + 6 h:
   ```json
   {"aps": {"alert": {"title-loc-key": "Suzent",
                      "loc-key": "Something is waiting for you. Open Suzent to review it."},
            "sound": "default", "thread-id": "suzent"},
    "suzent": {"type": "attention", "subscription_id": "sub_…", "notification_id": "…"}}
   ```
-  The keys are the English text, so a build without a translation shows
-  English; `zh-Hans.lproj/Localizable.strings` translates them.
-- **Android**: a data-only FCM message, `android.priority: HIGH`, `ttl: 21600s`,
-  `data = {"type": "attention", "subscription_id": "sub_…", "notification_id": "…"}`.
-  The app builds the notification from its string resources, with
-  `notification_id` as the tag, so a repeat replaces rather than stacks.
+  `type` and `loc-key` follow `kind`. The keys are the English text, so a build
+  without a translation shows English; `zh-Hans.lproj/Localizable.strings`
+  translates them.
+- **Android**: an FCM message with `android.priority: HIGH` (`NORMAL` for
+  `inbox`), `ttl: 21600s`, and an `android.notification` that names the app's
+  own string resources instead of text: `title_loc_key: "alert_title"`,
+  `body_loc_key` = `alert_body_approval` / `alert_body_question` /
+  `alert_body_reply` / `alert_body_inbox` / `alert_body` (`attention`),
+  `channel_id` = `alerts` (`inbox` for `inbox`), `tag` = `notification_id`.
+  The Firebase SDK in the app shows it even when the app isn't running; on a
+  Pixel it arrives in deep Doze with no battery exemption. China-market ROMs
+  are different: HyperOS freezes a third-party app about 15 s after it leaves
+  the screen and then denies its FCM delivery whatever the payload. Reaching
+  those phones needs vendor push channels, which are not built yet.
+  `data = {"type": <kind>, "subscription_id": "sub_…", "notification_id": "…"}`
+  comes back as the tap intent's extras. In the foreground the app gets the
+  message itself and builds the same notification; an unknown `type` is shown
+  as `attention`. The app creates both channels at start, since a system-built
+  notification needs its channel to exist. Either way the tag makes a repeat
+  replace rather than stack.
 
 Tapping the alert opens Suzent on the desktop whose subscription it came from
 (the phone keeps `subscription_id → desktop`). If that desktop is no longer
@@ -197,17 +235,22 @@ paired, the app just opens.
 
 ### Desktop API
 
-`/mobile/capabilities` advertises `"push_alerts": 1`. Phone-authenticated
-routes (any client grant):
+`/mobile/capabilities` advertises `"push_alerts": 2` (`1` meant `attention`
+only, without `events`). Phone-authenticated routes (any client grant):
 
-- `PUT /mobile/client/push`, body `{"send_token": "szp_…"}`: store it for this
-  device, replacing any earlier one. `200 {"ok": true}`.
+- `PUT /mobile/client/push`, body
+  `{"send_token": "szp_…", "events": ["reply", "inbox"]}`: store it for this
+  device, replacing any earlier token and choice. `events` lists the optional
+  categories the phone wants; missing means none. Phones send it again with the
+  same token when the user changes a category. `200 {"ok": true}`.
 - `DELETE /mobile/client/push`: forget it. `200 {"ok": true}`.
 
 The desktop keeps `device_id → send_token` in the secret store under
 `SUZENT_PUSH::devices`, never in agent environments. When an item is still
 waiting after the grace period it sends one `POST /v1/alerts` per subscribed
-phone whose grant can read that chat, and to the stage-1 target if one is set.
+phone whose grant can read that chat and that chose the alert's category, and
+to the stage-1 target if one is set (`attention` only). An `inbox` alert with no
+chat only goes to phones whose grant has `all_chats`.
 A device revoked on the desktop (or roster) is dropped at the next alert or
 start, with a best-effort `DELETE /v1/subscriptions/self` using its
 `send_token`; failed deletes stay queued under `SUZENT_PUSH::revocations` and
@@ -217,7 +260,7 @@ are retried.
 
 1. The user turns on **Alerts** for a desktop in the app's settings.
 2. The app asks for notification permission, then gets its APNs or FCM token.
-3. It registers with the forwarder and saves `{subscription_id, phone_secret}`
+3. It registers with the forwarder and saves `{subscription_id, phone_secret, send_token}`
    for that desktop in secure storage (Keychain / Keystore-encrypted prefs).
 4. It sends `send_token` to the desktop with `PUT /mobile/client/push`. If that
    fails it deletes the subscription again and leaves the switch off.
@@ -227,10 +270,15 @@ are retried.
 6. Turning the switch off or forgetting the desktop calls
    `DELETE /mobile/client/push` (best effort) and `DELETE /v1/subscriptions/self`.
    A desktop that does not advertise `push_alerts` hides the switch.
+7. Under **Alerts**, two more switches choose the optional categories for that
+   desktop: **Replies** (on by default) and **Inbox** (off by default). Changing
+   one repeats `PUT /mobile/client/push` with the saved `send_token`, which the
+   phone keeps with the subscription for this. A desktop with `push_alerts: 1`
+   hides them.
 
 ### Abuse limits (forwarder)
 
-- Per subscription: at most 6 alerts in 10 minutes and 100 a day; more → `429`.
+- Per subscription: at most 20 alerts in 10 minutes and 300 a day; more → `429`.
 - `POST /v1/subscriptions`: 10 a minute per IP (Workers rate limiting binding).
 - Bad credentials: 30 a minute per IP, then `429` for that IP.
 - `app` must be on the allowlist; `push_token` length and alphabet are checked.

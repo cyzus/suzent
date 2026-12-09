@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
-import type { DeliveryResult, Provider } from "../src/providers";
+import type { AlertKind, DeliveryResult, Provider } from "../src/providers";
 import type { Subscription } from "../src/store";
 
 /** Just enough of D1 to run the real SQL against SQLite. */
@@ -29,10 +29,10 @@ export function sqliteD1(): D1Database {
 
 export class FakeProvider implements Provider {
   result: DeliveryResult | Error = "delivered";
-  sent: { subscription: Subscription; notificationId: string }[] = [];
+  sent: { subscription: Subscription; notificationId: string; kind: AlertKind }[] = [];
 
-  async deliver(subscription: Subscription, notificationId: string): Promise<DeliveryResult> {
-    this.sent.push({ subscription, notificationId });
+  async deliver(subscription: Subscription, notificationId: string, kind: AlertKind): Promise<DeliveryResult> {
+    this.sent.push({ subscription, notificationId, kind });
     if (this.result instanceof Error) throw this.result;
     return this.result;
   }

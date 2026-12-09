@@ -53,12 +53,32 @@ export function usePresence(viewInScreen: string | null): void {
       lastInputAt.current = Date.now();
       report();
     };
+    // Leaving the window must end "on screen" at once; otherwise the last
+    // report keeps phone and desktop alerts quiet for a couple of minutes.
+    const onLeave = (): void => {
+      if (document.visibilityState === 'visible' && document.hasFocus()) return;
+      if (sentChat.current === null) return;
+      sentChat.current = null;
+      lastSentAt.current = Date.now();
+      void fetch(`${getApiBase()}/presence`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ chatId: null }),
+        keepalive: true,
+      }).catch(() => undefined);
+    };
+    const onVisibility = (): void => {
+      if (document.visibilityState === 'visible') onInput();
+      else onLeave();
+    };
     const events = ['pointerdown', 'pointermove', 'keydown', 'wheel', 'focus'] as const;
     events.forEach((name) => window.addEventListener(name, onInput, { passive: true }));
-    document.addEventListener('visibilitychange', onInput);
+    window.addEventListener('blur', onLeave);
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
       events.forEach((name) => window.removeEventListener(name, onInput));
-      document.removeEventListener('visibilitychange', onInput);
+      window.removeEventListener('blur', onLeave);
+      document.removeEventListener('visibilitychange', onVisibility);
     };
   }, []);
 

@@ -101,13 +101,13 @@ class PushAlertsTest {
         server.start()
         val client = BackendClient(Backend.parse(server.url("/").toString(), true), "paired-token")
         try {
-            client.setPushSendToken(sendToken)
+            client.setPushSendToken(sendToken, listOf("reply"))
             client.clearPushSendToken()
             val put = server.takeRequest()
             assertEquals("PUT", put.method)
             assertEquals("/mobile/client/push", put.path)
             assertEquals("Bearer paired-token", put.getHeader("Authorization"))
-            assertEquals(sendToken, JSONObject(put.body.readUtf8()).getString("send_token"))
+            assertEquals("""{"send_token":"$sendToken"}""", put.body.readUtf8())
             val delete = server.takeRequest()
             assertEquals("DELETE", delete.method)
             assertEquals("/mobile/client/push", delete.path)
@@ -120,13 +120,69 @@ class PushAlertsTest {
         val base = JSONObject().put("client_protocol", 1).put("pairing_protocol", 1).put("stream_protocols", org.json.JSONArray().put(1))
         server.enqueue(MockResponse().setBody(base.toString()))
         server.enqueue(MockResponse().setBody(JSONObject(base.toString()).put("push_alerts", 1).toString()))
+        server.enqueue(MockResponse().setBody(JSONObject(base.toString()).put("push_alerts", 2).toString()))
         server.start()
         val client = BackendClient(Backend.parse(server.url("/").toString(), true), "")
         try {
             client.capabilities()
             assertFalse(client.supportsPushAlerts)
+            assertFalse(client.supportsAlertCategories)
             client.capabilities()
             assertTrue(client.supportsPushAlerts)
+            assertFalse(client.supportsAlertCategories)
+            client.capabilities()
+            assertTrue(client.supportsPushAlerts)
+            assertTrue(client.supportsAlertCategories)
         } finally { client.close(); server.shutdown() }
+    }
+
+    @Test(timeout = 5000) fun categoriesGoToDesktopThatSupportsThem() = runBlocking {
+        val server = MockWebServer()
+        val base = JSONObject().put("client_protocol", 1).put("pairing_protocol", 1).put("stream_protocols", org.json.JSONArray().put(1))
+        server.enqueue(MockResponse().setBody(base.put("push_alerts", 2).toString()))
+        repeat(2) { server.enqueue(MockResponse().setBody("""{"ok":true}""")) }
+        server.start()
+        val client = BackendClient(Backend.parse(server.url("/").toString(), true), "paired-token")
+        try {
+            client.capabilities()
+            client.setPushSendToken(sendToken, PushSubscription("sub_one", phoneSecret, sendToken, replies = true, inbox = true).events)
+            client.setPushSendToken(sendToken, emptyList())
+            server.takeRequest()
+            val both = JSONObject(server.takeRequest().body.readUtf8())
+            assertEquals(sendToken, both.getString("send_token"))
+            assertEquals(listOf("reply", "inbox"), List(both.getJSONArray("events").length()) { both.getJSONArray("events").getString(it) })
+            val none = JSONObject(server.takeRequest().body.readUtf8())
+            assertEquals(0, none.getJSONArray("events").length())
+        } finally { client.close(); server.shutdown() }
+    }
+
+    @Test fun oldSubscriptionRecordsGetDefaultCategories() {
+        val old = JSONObject().put("desktop-1", JSONObject().put("subscription_id", "sub_one").put("phone_secret", phoneSecret))
+        val record = PushSubscription.decode(old).getValue("desktop-1")
+        assertNull(record.sendToken)
+        assertTrue(record.replies)
+        assertFalse(record.inbox)
+        assertEquals(listOf("reply"), record.events)
+    }
+
+    @Test fun subscriptionCategoriesRoundTrip() {
+        val saved = mapOf("desktop-1" to PushSubscription("sub_one", phoneSecret, sendToken, replies = false, inbox = true))
+        assertEquals(saved, PushSubscription.decode(JSONObject(PushSubscription.encode(saved).toString())))
+        assertEquals(listOf("inbox"), saved.getValue("desktop-1").events)
+    }
+
+    @Test fun alertTypeChoosesChannelAndText() {
+        assertEquals(AlertKind.ATTENTION, AlertKind.of("attention"))
+        assertEquals(AlertKind.REPLY, AlertKind.of("reply"))
+        assertEquals(AlertKind.INBOX, AlertKind.of("inbox"))
+        assertEquals(AlertKind.APPROVAL, AlertKind.of("approval"))
+        assertEquals(AlertKind.QUESTION, AlertKind.of("question"))
+        assertEquals(AlertKind.ATTENTION, AlertKind.of("marketing"))
+        assertEquals(AlertKind.ATTENTION, AlertKind.of(null))
+        assertEquals(AlertNotifications.CHANNEL_ALERTS, AlertKind.REPLY.channel)
+        assertEquals(AlertNotifications.CHANNEL_INBOX, AlertKind.INBOX.channel)
+        assertEquals(R.string.alert_body, AlertKind.ATTENTION.body)
+        assertEquals(R.string.alert_body_reply, AlertKind.REPLY.body)
+        assertEquals(R.string.alert_body_inbox, AlertKind.INBOX.body)
     }
 }

@@ -1,8 +1,8 @@
-import type { DeliveryResult, Provider } from "./providers";
+import { ALERT_KINDS, type AlertKind, type DeliveryResult, type Provider } from "./providers";
 import type { Limits, Platform, PushEnv, Store, Subscription } from "./store";
 import { bearer, newSubscriptionId, newToken, sha256Hex, tokenKind } from "./tokens";
 
-export const ALERT_LIMITS: Limits = { windowSeconds: 600, perWindow: 6, perDay: 100 };
+export const ALERT_LIMITS: Limits = { windowSeconds: 600, perWindow: 20, perDay: 300 };
 export const UNSEEN_SECONDS = 180 * 86400;
 
 export interface Limiter {
@@ -127,14 +127,16 @@ export function createApp(deps: Deps) {
 
   async function alert(request: Request): Promise<Response> {
     const subscription = await authenticate(request, ["send"]);
-    const body = await readBody(request, ["notification_id"]);
+    const body = await readBody(request, ["notification_id", "kind"]);
     if (typeof body.notification_id !== "string" || !NOTIFICATION_ID.test(body.notification_id)) {
       throw new HttpError(400, "Invalid notification_id");
     }
+    const kind = body.kind ?? "attention";
+    if (!ALERT_KINDS.includes(kind as AlertKind)) throw new HttpError(400, "Unknown kind");
     if (!(await deps.store.consume(subscription.id, now(), ALERT_LIMITS))) throw new HttpError(429, "Too many alerts");
     let result: DeliveryResult;
     try {
-      result = await deps.providers[subscription.platform].deliver(subscription, body.notification_id);
+      result = await deps.providers[subscription.platform].deliver(subscription, body.notification_id, kind as AlertKind);
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
       console.warn(`Delivery failed: ${detail}`);

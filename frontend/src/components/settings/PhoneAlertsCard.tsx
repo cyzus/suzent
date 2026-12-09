@@ -13,6 +13,7 @@ interface SubscribedPhone {
   device_id: string;
   name: string;
   platform: 'ios' | 'android';
+  events?: ('reply' | 'inbox')[];
 }
 
 interface PhoneAlertStatus {
@@ -143,7 +144,15 @@ export function PhoneAlertsCard(): React.ReactElement {
               {phones.map((phone) => (
                 <li key={phone.device_id} className="flex items-center gap-2">
                   <DevicePhoneMobileIcon className="h-4 w-4" aria-hidden="true" />
-                  {phone.name}
+                  <span>{phone.name}</span>
+                  <span className="text-xs text-neutral-600 dark:text-neutral-400">
+                    {[
+                      t('settings.notifications.phone.app.events.attention'),
+                      ...(phone.events ?? []).map((event) =>
+                        t(`settings.notifications.phone.app.events.${event}`)
+                      ),
+                    ].join(' · ')}
+                  </span>
                 </li>
               ))}
             </ul>

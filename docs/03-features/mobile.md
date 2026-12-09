@@ -279,14 +279,31 @@ even when the Suzent app is closed.
 2. Under **This desktop**, turn on **Alerts** and allow notifications when the
    phone asks.
 
+Under **Alerts** you can also choose what else to hear about from that computer:
+
+- **Replies**: a chat finished its reply while you weren't looking at it on the
+  computer. On by default. If several replies finish in the same chat, the
+  phone keeps only the latest alert.
+- **Inbox**: something new arrived in the inbox, such as a scheduled task's
+  result or a Regent report. Off by default. On Android these use their own
+  notification category, so you can make them quieter than approvals.
+
+Chats with a chat app such as Telegram don't send reply alerts; the reply
+already arrives there.
+
 Alerts are set per computer: if you paired more than one, turn them on for each
 one you want to hear from. Tapping an alert opens Suzent on the computer that
 sent it.
 
-An alert only says that something is waiting; open Suzent to see it. Nothing
+An alert only says what kind of thing happened; open Suzent to see it. Nothing
 from the chat leaves your computer. If you answer on the computer within about
-20 seconds, or the chat is already open there, the phone stays quiet. A phone
-that can only see some of your chats is only alerted about those.
+20 seconds, or the chat (or the inbox) is already open there, the phone stays
+quiet. A phone that can only see some of your chats is only alerted about
+those, and only gets inbox alerts that belong to one of them.
+
+Android alerts use Google's push service. Phones sold in mainland China
+(Xiaomi, Huawei and others) may not deliver them once Suzent has been in the
+background for a short while.
 
 To check it works, click **Send test to phones** in the computer's
 **Settings → Notifications → Phone alerts**. To stop, turn **Alerts** off on the

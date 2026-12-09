@@ -2115,11 +2115,16 @@ export const zhCN = {
       },
       phone: {
         title: '手机提醒',
-        desc: '对话停下来等你批准或回答时，让手机响一下，即使手机上的 Suzent 没打开。',
+        desc: '对话停下来等你批准或回答时，让手机响一下；在手机上还可以选择回复完成或收件箱有新消息时提醒。',
         app: {
           title: 'Suzent 手机 App',
           empty: '在手机上的 Suzent App 里打开设置，为这台电脑开启提醒。',
           test: '向手机发送测试',
+          events: {
+            attention: '批准和提问',
+            reply: '回复完成',
+            inbox: '收件箱',
+          },
         },
         other: {
           title: '其他推送 App',

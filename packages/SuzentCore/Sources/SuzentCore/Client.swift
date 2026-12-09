@@ -283,8 +283,24 @@ public final class SuzentClient: Sendable {
     }
 
     /// Lets this desktop alert the phone through the forwarder subscription `sendToken` names.
-    public func setPushSendToken(_ sendToken: String) async throws {
-        _ = try await data("mobile/client/push", method: "PUT", body: ["send_token": sendToken])
+    /// `events` is `nil` for a desktop with `push_alerts: 1`, which does not accept it.
+    public func setPushSendToken(_ sendToken: String, events: [String]?) async throws {
+        var request = try request("mobile/client/push", method: "PUT")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try Self.pushSendTokenBody(sendToken, events: events)
+        let (_, response) = try await session.data(for: request)
+        try validate(response)
+    }
+
+    static func pushSendTokenBody(_ sendToken: String, events: [String]?) throws -> Data {
+        struct Body: Encodable {
+            let sendToken: String
+            let events: [String]?
+        }
+        let encoder = JSONEncoder()
+        encoder.keyEncodingStrategy = .convertToSnakeCase
+        encoder.outputFormatting = .sortedKeys
+        return try encoder.encode(Body(sendToken: sendToken, events: events))
     }
 
     public func clearPushSendToken() async throws {

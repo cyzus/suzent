@@ -61,8 +61,13 @@ Planned, in order:
 3. **Resilience** — durable event cursor/replay, idempotent send IDs in the backend, local
    outbox and transcript cache, endpoint migration, retry/backoff, device command
    deadlines and deduplication. Current sends are never retried automatically.
-4. **System integration** — share extensions/intents, opt-in APNs/FCM notification
-   delivery, platform-specific background work, accessibility and device QA.
+4. **System integration** — share extensions/intents, platform-specific background
+   work, accessibility and device QA. APNs/FCM phone alerts have shipped.
+5. **Vendor push for China-market Android** — HyperOS and similar ROMs freeze
+   third-party apps and drop their FCM pushes (verified on a Xiaomi 14 Ultra:
+   frozen about 15 s after leaving the screen). The forwarder would pick Xiaomi,
+   Huawei, OPPO or vivo push by device, which needs registered apps on those
+   platforms.
 
 ## Plugins
 
