@@ -259,6 +259,7 @@
     ".releases/changes/migration-notice-plain-warnings.json",
     ".releases/changes/migration-shortcut-warning.json",
     ".releases/changes/migration-wait-for-service.json",
+    ".releases/changes/minimap-jump-fix.json",
     ".releases/changes/mobile-activity-animation-parity.json",
     ".releases/changes/mobile-asc-version-diagnostics.json",
     ".releases/changes/mobile-attachments.json",

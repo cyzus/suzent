@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Memory tidy-ups no longer freeze the app while a vault in OneDrive or iCloud downloads an online-only note.
 - Suzent and enoxian now share one list of your devices: pair or remove a device from either one, let enoxian on the same computer join with one approval, or join the identity enoxian already has.
 - Suzent stays responsive while the memory indexer reads deletion records and archive watermarks from slow storage.
+- Clicking the chat minimap now jumps to the chosen turn instead of snapping back to the bottom or landing on the wrong message.
 - Speed up mobile conversation loading with local caching, message windowing, ETag revalidation, gzip compression, and parallel sync.
 - Edit Markdown notes directly in the wider Vault reader, with a stable layout when Memory sections expand.
 - Vault notes open without waiting for backlinks, which load when you open the Linked from panel.
