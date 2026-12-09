@@ -1,0 +1,1 @@
+{"products": {"desktop": "minor"}, "summary": "The chat minimap now shows every turn of a long chat right away, and clicking a turn that has not loaded yet loads it and jumps there."}

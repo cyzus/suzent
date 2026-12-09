@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { Message } from '../../types/api';
+import type { ChatOutlineEntry, Message } from '../../types/api';
 import {
   buildOrderByMessageIndex,
   isAtScrollEnd,
@@ -22,6 +22,10 @@ interface ChatMinimapMarker {
   title: string;
   snippet: string;
   meta: string[];
+  /** Set for a turn that is not loaded yet: its raw end index, to load and jump to. */
+  rawIndex?: number;
+  /** Position in the whole conversation, for the accessible label. */
+  number: number;
 }
 
 const MIN_MARKERS_TO_SHOW = 4;
@@ -43,6 +47,9 @@ interface ChatMinimapProps {
   onJumpToMessage: (index: number) => void;
   /** Called before the rail scrolls the chat, so it stops following the tail. */
   onNavigate: () => void;
+  /** Turns older than the loaded page, drawn ahead of the loaded ones. */
+  outline?: ChatOutlineEntry[];
+  onJumpToOutline?: (rawIndex: number) => void;
 }
 
 interface MinimapLabels {
@@ -139,6 +146,7 @@ function buildStandaloneMarker(
 
   return {
     id: `message-${index}`,
+    number: message.raw_message_end_index ?? index + 1,
     targetIndex: index,
     relatedIndices: [index],
     tone,
@@ -167,6 +175,7 @@ function buildTurnMarker(
 
   return {
     id: `turn-${userIndex}-${assistantIndex ?? 'pending'}`,
+    number: userMessage.raw_message_end_index ?? userIndex + 1,
     targetIndex: userIndex,
     relatedIndices: assistantIndex == null ? [userIndex] : [userIndex, assistantIndex],
     tone: 'user',
@@ -174,6 +183,38 @@ function buildTurnMarker(
     snippet: assistantSnippet || userSnippet,
     meta,
   };
+}
+
+// Loaded markers use message indices from 0 up; these count down from -1 so the
+// two never collide and the position mapping can still order them.
+function buildOutlineMarkers(
+  outline: ChatOutlineEntry[],
+  labels: MinimapLabels
+): ChatMinimapMarker[] {
+  return outline.map((entry, order) => {
+    const tone: ChatMinimapMessageTone = entry.role;
+    const fallback =
+      tone === 'user' ? labels.user : tone === 'assistant' ? labels.assistant : labels.notice;
+    const cleaned = cleanPreviewText(entry.text);
+    const title = titleFromCleaned(cleaned, fallback);
+    const reply = entry.reply ? cleanPreviewText(entry.reply) : '';
+    const targetIndex = order - outline.length;
+    return {
+      id: `outline-${entry.index}`,
+      targetIndex,
+      relatedIndices: [targetIndex],
+      tone,
+      title,
+      snippet: reply || (cleaned && cleaned !== title ? cleaned : ''),
+      meta: [
+        entry.timestamp ? formatMessageTime(entry.timestamp) : '',
+        entry.files ? labels.files(entry.files) : '',
+        entry.images ? labels.images(entry.images) : '',
+      ].filter(Boolean),
+      rawIndex: entry.index,
+      number: entry.index,
+    };
+  });
 }
 
 function buildMarkers(messages: Message[], labels: MinimapLabels): ChatMinimapMarker[] {
@@ -224,6 +265,8 @@ const ChatMinimapComponent: React.FC<ChatMinimapProps> = ({
   scrollContainerRef,
   onJumpToMessage,
   onNavigate,
+  outline,
+  onJumpToOutline,
 }) => {
   const { t } = useI18n();
   const trackRef = useRef<HTMLDivElement | null>(null);
@@ -249,7 +292,15 @@ const ChatMinimapComponent: React.FC<ChatMinimapProps> = ({
     [t]
   );
 
-  const markers = useMemo(() => buildMarkers(messages, labels), [messages, labels]);
+  const loadedMarkers = useMemo(() => buildMarkers(messages, labels), [messages, labels]);
+  const outlineMarkers = useMemo(
+    () => (outline && outline.length > 0 ? buildOutlineMarkers(outline, labels) : []),
+    [outline, labels]
+  );
+  const markers = useMemo(
+    () => (outlineMarkers.length > 0 ? [...outlineMarkers, ...loadedMarkers] : loadedMarkers),
+    [outlineMarkers, loadedMarkers]
+  );
 
   // The track holds every tick at full spacing; the viewport shows as much of
   // it as fits and scrolls for the rest.
@@ -555,10 +606,11 @@ const ChatMinimapComponent: React.FC<ChatMinimapProps> = ({
                   onBlur={clearHover}
                   onClick={(event) => {
                     event.stopPropagation();
-                    onJumpToMessage(marker.targetIndex);
+                    if (marker.rawIndex != null) onJumpToOutline?.(marker.rawIndex);
+                    else onJumpToMessage(marker.targetIndex);
                   }}
-                  title={t('chatWindow.jumpToMessage', { count: marker.targetIndex + 1 })}
-                  aria-label={t('chatWindow.jumpToMessage', { count: marker.targetIndex + 1 })}
+                  title={t('chatWindow.jumpToMessage', { count: marker.number })}
+                  aria-label={t('chatWindow.jumpToMessage', { count: marker.number })}
                 />
               );
             })}

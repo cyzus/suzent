@@ -26,7 +26,13 @@ import {
   mergeLiveToolContinuation,
   reconcileToolCallMessages,
 } from '../lib/toolCallReconciliation';
-import type { Message, FileAttachment, ImageAttachment, ThinkingEffort } from '../types/api';
+import type {
+  ChatOutlineEntry,
+  Message,
+  FileAttachment,
+  ImageAttachment,
+  ThinkingEffort,
+} from '../types/api';
 import { conversationTimeLabel, type ContentBlock } from '../lib/chatUtils';
 import { requestStopTurn } from '../lib/stopStream';
 import { buildMessageRenderPlan, buildTurnWorkedSeconds } from '../lib/messageRenderPlan';
@@ -121,6 +127,7 @@ import type {
 } from '../lib/streamEvents';
 
 const INITIAL_VISIBLE_MESSAGES = 30;
+const NO_OUTLINE: ChatOutlineEntry[] = [];
 // A page of older messages renders synchronously, so the batch size is a
 // direct main-thread stall. Small enough that one page stays inside a frame
 // or two, rather than one 60-message page freezing the window.
@@ -1017,6 +1024,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     currentChatHasMoreMessages,
     currentChatLoadingOlderMessages,
     currentChatEarlierCitations,
+    currentChatEarlierOutline,
     loadOlderMessages,
     createNewChat,
     beginNewChat,
@@ -2741,6 +2749,63 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     [safeMessages.length, scrollToMessageIndex, stopFollowing]
   );
 
+  // The rail draws the turns before the loaded page from a light outline. Only
+  // the ones still unloaded: once a page brings a turn in, its real tick wins.
+  const firstLoadedRawIndex = useMemo(
+    () =>
+      safeMessages.find((m) => typeof m.raw_message_end_index === 'number')?.raw_message_end_index,
+    [safeMessages]
+  );
+  const unloadedOutline = useMemo(
+    () =>
+      firstLoadedRawIndex === undefined
+        ? NO_OUTLINE
+        : currentChatEarlierOutline.filter((entry) => entry.index < firstLoadedRawIndex),
+    [currentChatEarlierOutline, firstLoadedRawIndex]
+  );
+
+  const pendingOutlineJumpRef = useRef<number | null>(null);
+  const safeMessagesRef = useRef(safeMessages);
+  safeMessagesRef.current = safeMessages;
+  const jumpToOutlineEntry = useCallback(
+    (rawIndex: number) => {
+      const chatId = currentChatId;
+      if (!chatId) return;
+      stopFollowing();
+      pendingOutlineJumpRef.current = rawIndex;
+      void (async () => {
+        // A scroll-triggered page can already be in flight, and the store runs
+        // one at a time; wait it out rather than drop the click.
+        for (let attempt = 0; attempt < 8; attempt += 1) {
+          if (pendingOutlineJumpRef.current !== rawIndex) return;
+          const first = safeMessagesRef.current.find(
+            (m) => typeof m.raw_message_end_index === 'number'
+          )?.raw_message_end_index;
+          if (first !== undefined && first <= rawIndex) return;
+          const added = await loadOlderMessages(chatId, rawIndex);
+          if (added === 0) await new Promise((resolve) => setTimeout(resolve, 150));
+        }
+      })();
+    },
+    [currentChatId, loadOlderMessages, stopFollowing]
+  );
+
+  useEffect(() => {
+    const rawIndex = pendingOutlineJumpRef.current;
+    if (rawIndex == null || firstLoadedRawIndex === undefined || firstLoadedRawIndex > rawIndex) {
+      return;
+    }
+    pendingOutlineJumpRef.current = null;
+    const index = safeMessages.findIndex(
+      (m) => typeof m.raw_message_end_index === 'number' && m.raw_message_end_index >= rawIndex
+    );
+    if (index >= 0) jumpToMinimapMessage(index);
+  }, [firstLoadedRawIndex, jumpToMinimapMessage, safeMessages]);
+
+  useEffect(() => {
+    pendingOutlineJumpRef.current = null;
+  }, [currentChatId]);
+
   useEffect(() => {
     const el = scrollContainerRef.current;
     if (!el || !hasHiddenOlderMessages) return;
@@ -4308,6 +4373,8 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                       scrollContainerRef={scrollContainerRef}
                       onJumpToMessage={jumpToMinimapMessage}
                       onNavigate={stopFollowing}
+                      outline={unloadedOutline}
+                      onJumpToOutline={jumpToOutlineEntry}
                     />
                   )}
                   <SelectionQuoteButton containerRef={scrollContainerRef} />
