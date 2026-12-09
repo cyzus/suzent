@@ -21,7 +21,7 @@
       {
         "index": "II",
         "title": "Sovereign Authority",
-        "description": "Autonomy operates under your law. Permissions, scoped rules, approval gates, sandboxes, and activity records make authority explicit and inspectable.",
+        "description": "Autonomy operates under your law. Low-risk work runs on its own; a separate reviewer model approves, blocks, or brings the rest to you. Your rules, sandboxes, and an audit log keep authority explicit and inspectable.",
         "formula": "action ⊆ your law"
       },
       {
@@ -47,11 +47,11 @@
       },
       {
         "question": "Can I replace the model without resetting its identity?",
-        "answer": "Identity lives in memory, skills, context, and workspace — not in the model. Switching between GPT, Claude, Gemini, DeepSeek, or a local model leaves the agent that knows your work intact."
+        "answer": "Identity lives in memory, skills, context, and workspace — not in the model. Suzent connects to 26 providers out of the box, from GPT, Claude, and Gemini to DeepSeek, Qwen, Kimi, and GLM, plus local models and any OpenAI-compatible endpoint. Switching between any of them leaves the agent that knows your work intact."
       },
       {
         "question": "Can I define, approve, and audit what it is allowed to do?",
-        "answer": "Tool calls pass through permission modes you set, with human approval gates and scoped rules governing which actions may cross from reasoning into execution."
+        "answer": "Every action that changes something passes a permission check. In Smart mode, clearly low-risk actions run on their own and a separate reviewer model approves, blocks, or asks you about the rest; your deny rules and safety checks always apply, and every decision is logged."
       },
       {
         "question": "Can I move its state without exporting my credentials?",
@@ -74,7 +74,7 @@
       },
       {
         "title": "Governed tool execution",
-        "description": "Human approval and scoped tool rules define which actions may cross the boundary from reasoning into execution.",
+        "description": "A reviewer model, your scoped rules, and your own approval decide which actions may cross the boundary from reasoning into execution.",
         "linkLabel": "Inspect approval controls",
         "to": "/docs/features/tools/human-in-the-loop"
       },
@@ -118,7 +118,7 @@
       {
         "index": "II",
         "title": "主权权力",
-        "description": "自主行动必须服从你的规则。权限、作用域、审批、沙箱和活动记录，让权力边界明确且可检查。",
+        "description": "自主行动必须服从你的规则。低风险的事直接做；其余的交给独立的审查模型，由它批准、拦下或交给你决定。你的规则、沙箱和审计日志，让权力边界明确且可检查。",
         "formula": "行动 ⊆ 你的规则"
       },
       {
@@ -144,11 +144,11 @@
       },
       {
         "question": "我能否更换模型，而不重置它的身份？",
-        "answer": "身份存在于记忆、技能、上下文和工作区中，而不在模型里。在 GPT、Claude、Gemini、DeepSeek 或本地模型之间切换，都不会影响这个了解你工作的智能体。"
+        "answer": "身份存在于记忆、技能、上下文和工作区中，而不在模型里。Suzent 内置 26 家模型服务商，从 GPT、Claude、Gemini 到 DeepSeek、通义千问、Kimi、智谱 GLM，还支持本地模型和任意 OpenAI 兼容接口。在它们之间任意切换，都不会影响这个了解你工作的智能体。"
       },
       {
         "question": "我能否定义、审批并审计它被允许执行的行动？",
-        "answer": "工具调用会经过你设定的权限模式，由人工审批和作用域规则决定哪些行动可以从推理跨越到真实执行。"
+        "answer": "每个会改变东西的行动都要先过权限检查。在智能模式下，明显低风险的行动直接执行，其余的由独立的审查模型批准、拦下或询问你；你的拒绝规则和安全检查始终生效，每次决定都有记录。"
       },
       {
         "question": "我能否迁移它的状态，而不导出自己的凭证？",
@@ -171,7 +171,7 @@
       },
       {
         "title": "受治理的工具执行",
-        "description": "人工审批和有作用域的工具规则，决定哪些行动可以从推理跨越到真实执行。",
+        "description": "审查模型、有作用域的规则和你本人的审批，共同决定哪些行动可以从推理跨越到真实执行。",
         "linkLabel": "查看审批控制",
         "to": "/docs/features/tools/human-in-the-loop"
       },

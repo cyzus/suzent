@@ -160,7 +160,7 @@
     "description": "Step title"
   },
   "homepage.howItWorks.configure.desc": {
-    "message": "打开 设置 → 提供商，添加你的模型 API 密钥。支持 GPT、Claude、Gemini 等任意兼容模型。",
+    "message": "打开 设置 → 提供商，添加你的模型 API 密钥。内置 26 家提供商，也支持本地模型和任意 OpenAI 兼容接口。",
     "description": "Step description"
   },
   "homepage.howItWorks.launch.title": {

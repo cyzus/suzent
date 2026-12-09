@@ -40,6 +40,7 @@ export const identity = {
       },
       featureList: [
         "Model-independent identity",
+        "26 built-in model providers, OpenRouter, local models, and any OpenAI-compatible endpoint",
         "User-owned memory and skills",
         "Permissioned and sandboxed actions",
         "Portable agent state",
