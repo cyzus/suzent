@@ -603,7 +603,8 @@ export const en = {
     securityKeyRestoreToggle: 'Restore with a security key',
     securityKeyPin: 'YubiKey PIN',
     securityKeyRestoreHint:
-      'A new YubiKey uses 123456. After the PIN, touch the YubiKey when it blinks.',
+      'A new YubiKey uses 123456. Enter the PIN and choose Use this identity, then touch the YubiKey when it blinks.',
+    securityKeyRestoreNeedsName: 'Fill in your name above first.',
     securityKeyTouch: 'Touch your YubiKey when it blinks…',
     securityKeyError_unavailable: 'Turn on the Security key plugin in Settings → Plugins first.',
     securityKeyError_no_key:
