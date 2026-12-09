@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Suzent stays responsive while the memory indexer reads deletion records and archive watermarks from slow storage.
 - Clicking the chat minimap now jumps to the chosen turn instead of snapping back to the bottom or landing on the wrong message.
 - Speed up mobile conversation loading with local caching, message windowing, ETag revalidation, gzip compression, and parallel sync.
+- Phone alerts can now also tell you when a reply is ready or something new reaches your inbox; choose which in the Suzent app's settings.
 - The Suzent phone app can now show alerts itself when a chat waits for your approval or answer: turn on Alerts in the app's settings, no other push app needed.
 - Add phone alerts: ntfy, Bark or a webhook can buzz your phone when a chat waits for your approval or answer, without sending any chat content.
 - Edit Markdown notes directly in the wider Vault reader, with a stable layout when Memory sections expand.
