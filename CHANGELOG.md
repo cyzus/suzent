@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Suzent stays responsive while the memory indexer reads deletion records and archive watermarks from slow storage.
 - Clicking the chat minimap now jumps to the chosen turn instead of snapping back to the bottom or landing on the wrong message.
 - Speed up mobile conversation loading with local caching, message windowing, ETag revalidation, gzip compression, and parallel sync.
+- Add phone alerts: ntfy, Bark or a webhook can buzz your phone when a chat waits for your approval or answer, without sending any chat content.
 - Edit Markdown notes directly in the wider Vault reader, with a stable layout when Memory sections expand.
 - Vault notes open without waiting for backlinks, which load when you open the Linked from panel.
 
