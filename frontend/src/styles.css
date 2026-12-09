@@ -2590,7 +2590,7 @@ code {
 .rs-image .rs-canvas {
   position: absolute;
   top: 50%;
-  right: 0;
+  left: 0;
   box-sizing: border-box;
   width: 44px;
   height: 22px;
@@ -3018,7 +3018,7 @@ code {
 .rs-vision .rs-picture {
   position: absolute;
   top: 50%;
-  right: 0;
+  left: 0;
   width: 54px;
   height: 22px;
   margin-top: -11px;

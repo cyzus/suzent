@@ -152,7 +152,7 @@ internal fun runningScene(kind: String, elapsed: Double, width: Double, height: 
         }
         "image" -> {
             val u = cycle(elapsed, 2.0)
-            val cx = ax + aw - 44
+            val cx = ax
             val cy = ay + ah / 2 - 11
             marks += RunningMark.Frame(cx, cy, 44.0, 22.0, .6, 1.5, 2.0)
             val rendered = floor(ramp(u, 0.0, .8) * 7) / 7
@@ -231,7 +231,7 @@ internal fun runningScene(kind: String, elapsed: Double, width: Double, height: 
         }
         "vision" -> {
             val u = cycle(elapsed, 2.4)
-            val px = ax + aw - 54
+            val px = ax
             val py = ay + ah / 2 - 11
             marks += RunningMark.Band(px, py, 54.0, 22.0, listOf(0.0, 1.0), listOf(.3, .08))
             val spots = listOf(3.0 to 2.0, 34.0 to 8.0, 17.0 to 1.0, 3.0 to 2.0)

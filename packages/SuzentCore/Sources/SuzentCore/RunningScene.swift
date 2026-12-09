@@ -110,7 +110,7 @@ public func runningScene(_ kind: String, elapsed: Double, width: Double, height:
         let grow = u < 0.7 ? 0.85 * (1 - pow(1 - u / 0.7, 2)) : u < 0.9 ? 0.85 + 0.15 * ramp(u, 0.7, 0.9) : 1
         marks.append(.rect(x: 0, y: 0, width: width * grow, height: 3, alpha: 0.85 * (u > 0.9 ? 1 - ramp(u, 0.9, 1) : 1), radius: 0))
     case "image":
-        let u = cycle(elapsed, 2.0), cx = ax + aw - 44, cy = ay + ah / 2 - 11
+        let u = cycle(elapsed, 2.0), cx = ax, cy = ay + ah / 2 - 11
         marks.append(.frame(x: cx, y: cy, width: 44, height: 22, alpha: 0.6, lineWidth: 1.5, radius: 2))
         let rendered = (ramp(u, 0, 0.8) * 7).rounded(.down) / 7
         if rendered > 0 { marks.append(.rect(x: cx + 1.5, y: cy + 1.5, width: 41, height: 19 * rendered, alpha: 0.35, radius: 0)) }
@@ -175,7 +175,7 @@ public func runningScene(_ kind: String, elapsed: Double, width: Double, height:
             }
         }
     case "vision":
-        let u = cycle(elapsed, 2.4), px = ax + aw - 54, py = ay + ah / 2 - 11
+        let u = cycle(elapsed, 2.4), px = ax, py = ay + ah / 2 - 11
         marks.append(.band(x: px, y: py, width: 54, height: 22, stops: [0, 1], alphas: [0.3, 0.08]))
         let spots: [(Double, Double)] = [(3, 2), (34, 8), (17, 1), (3, 2)]
         let legs: [(Double, Double)] = [(0.20, 0.33), (0.53, 0.66), (0.86, 1.0)]
