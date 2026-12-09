@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `suzent serve` no longer starts a second backend while the desktop app's own backend is running, which hid running tasks from the phone.
 - Edit Markdown notes directly in the wider Vault reader, with a stable layout when Memory sections expand.
 - Vault notes open without waiting for backlinks, which load when you open the Linked from panel.
+- Restoring or writing an identity with a YubiKey no longer gets stuck when the key is touched before choosing the button.
 
 ## [v0.30.3] - 2026-12-07
 

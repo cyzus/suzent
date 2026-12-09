@@ -570,7 +570,8 @@
     ".releases/changes/windows-utf8-file-reads.json",
     ".releases/changes/withdraw-third-party-phone-alerts.json",
     ".releases/changes/workspace-video-preview.json",
-    ".releases/changes/yubikey-identity.json"
+    ".releases/changes/yubikey-identity.json",
+    ".releases/changes/yubikey-touch-otp.json"
   ],
   "legacy_complete": true
 }
