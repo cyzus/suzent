@@ -158,9 +158,7 @@ export function PhoneAlertsCard(): React.ReactElement {
               type="password"
               value={topic}
               onChange={(event) => setTopic(event.target.value)}
-              placeholder={
-                status?.configured && status.kind === kind ? status.topic : topicLabel
-              }
+              placeholder={status?.configured && status.kind === kind ? status.topic : topicLabel}
               className={inputClass}
               autoComplete="off"
               spellCheck={false}

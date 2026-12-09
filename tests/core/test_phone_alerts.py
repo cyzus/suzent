@@ -201,3 +201,68 @@ async def test_answered_question_sends_nothing(secrets_store, sent, monkeypatch)
     pending.resolve("chat_a", "surface_a", {"ok": True})
     await _drain()
     assert sent == []
+
+
+async def test_same_question_in_two_chats_alerts_for_both(secrets_store, sent):
+    from suzent.a2ui import pending
+
+    phone_alerts.save_target(
+        PushTargetUpdate(kind="ntfy", server="https://ntfy.sh", topic="t")
+    )
+    pending.create("chat_1", "which-branch")
+    pending.create("chat_2", "which-branch")
+    await _drain()
+    assert len(sent) == 2
+    pending.cancel("chat_1", "which-branch")
+    pending.cancel("chat_2", "which-branch")
+
+
+async def test_a_question_asked_again_alerts_again(secrets_store, sent):
+    from suzent.a2ui import pending
+
+    phone_alerts.save_target(
+        PushTargetUpdate(kind="ntfy", server="https://ntfy.sh", topic="t")
+    )
+    pending.create("chat_1", "which-branch")
+    await _drain()
+    pending.cancel("chat_1", "which-branch")
+    pending.create("chat_1", "which-branch")
+    await _drain()
+    assert len(sent) == 2
+    pending.cancel("chat_1", "which-branch")
+
+
+async def test_failure_log_leaves_out_the_secret_url(
+    secrets_store, monkeypatch, caplog
+):
+    from suzent.logger import get_logger
+
+    loguru_logger = get_logger(__name__)
+
+    monkeypatch.setattr(phone_alerts, "GRACE_SECONDS", 0)
+    phone_alerts._sent.clear()
+    presence.reset()
+    secret = "my-secret-topic-9f2"
+
+    async def refused(target: PushTarget, nid: str) -> None:
+        request = phone_alerts.build_request(target, nid)
+        raise httpx.HTTPStatusError(
+            "Client error '403 Forbidden' for url " + str(request.url),
+            request=request,
+            response=httpx.Response(403, request=request),
+        )
+
+    monkeypatch.setattr(phone_alerts, "deliver", refused)
+    phone_alerts.save_target(
+        PushTargetUpdate(kind="ntfy", server="https://ntfy.sh", topic=secret)
+    )
+    messages: list[str] = []
+    sink = loguru_logger.add(lambda m: messages.append(str(m)), level="WARNING")
+    try:
+        phone_alerts.alert("approval", "chat1", "call_1", lambda: True)
+        await _drain()
+    finally:
+        loguru_logger.remove(sink)
+    assert any("HTTP 403" in m for m in messages)
+    assert not any(secret in m for m in messages)
+    phone_alerts._sent.clear()

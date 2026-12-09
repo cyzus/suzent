@@ -1716,7 +1716,7 @@ async def send_test_phone_alert(request: Request) -> JSONResponse:
     try:
         await phone_alerts.send_test(target)
     except httpx.HTTPError as exc:
-        logger.warning("Test phone alert failed: {}", exc)
+        logger.warning("Test phone alert failed: {}", phone_alerts.failure_reason(exc))
         return JSONResponse(
             {"error": f"The {target.kind} server did not accept the alert"},
             status_code=502,

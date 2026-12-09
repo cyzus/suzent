@@ -190,6 +190,14 @@ def build_request(target: PushTarget, nid: str) -> httpx.Request:
             )
 
 
+def failure_reason(exc: httpx.HTTPError) -> str:
+    """What went wrong, without the request URL: ntfy topics, Bark keys and
+    webhook URLs are credentials."""
+    if isinstance(exc, httpx.HTTPStatusError):
+        return f"HTTP {exc.response.status_code}"
+    return type(exc).__name__
+
+
 async def deliver(target: PushTarget, nid: str) -> None:
     """Send one alert. Raises ``httpx.HTTPError`` when the service refuses it."""
     async with httpx.AsyncClient(timeout=SEND_TIMEOUT_SECONDS) as client:
@@ -231,7 +239,9 @@ async def _alert_later(
     target = await asyncio.to_thread(load_target)
     if target is None:
         return
-    nid = notification_id(target.desktop_hint, kind, item_id)
+    # Item ids are only unique within a chat (a question's surface id is a
+    # slug of its text), so the chat is part of what makes an alert distinct.
+    nid = notification_id(target.desktop_hint, kind, f"{chat_id}\0{item_id}")
     if not _claim(nid, time.monotonic()):
         return
     try:
@@ -239,7 +249,9 @@ async def _alert_later(
         logger.info("Sent a phone alert through {}", target.kind)
     except httpx.HTTPError as exc:
         _sent.pop(nid, None)
-        logger.warning("Phone alert through {} failed: {}", target.kind, exc)
+        logger.warning(
+            "Phone alert through {} failed: {}", target.kind, failure_reason(exc)
+        )
 
 
 def alert(
