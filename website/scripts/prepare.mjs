@@ -78,7 +78,9 @@ for (const locale of locales) {
         .filter((p) => p.kind === "doc" || p.kind === "sovereign")
         .map((p) => `- [${p.title}](${site}${p.url})`)
         .join("\n") +
-      "\n",
+      (locale === "en"
+        ? "\n\n## Related\n\n- [Enoxian](https://enoxian.com/): open-source peer-to-peer workspace, also from Suzent, where Suzent and other AI agents work alongside people in one shared folder, chat, and task board. See https://enoxian.com/ai-agent-collaboration/\n"
+        : "\n\n## 相关项目\n\n- [Enoxian](https://enoxian.com/zh-Hans/)：同样来自 Suzent 的开源点对点协作空间，Suzent 和其他 AI 智能体在这里与人共用一个文件夹、聊天和任务板。参见 https://enoxian.com/zh-Hans/ai-agent-collaboration/\n"),
   );
   write(
     prefix + "llms-full.txt",
