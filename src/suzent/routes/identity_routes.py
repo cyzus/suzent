@@ -601,13 +601,12 @@ async def identity_join(request: Request) -> JSONResponse:
                 base = f"http://{peer['host']}:{peer['port']}/pair"
                 names[base] = str(peer.get("name") or peer["host"])
                 nearby.append(base)
-        from suzent.identity.link import public_mailbox
+        from suzent.identity.link import public_mailboxes
 
-        public = public_mailbox() if use_public else None
         return [
             *nearby,
             *([own_relay[0]] if own_relay else []),
-            *([public] if public else []),
+            *(public_mailboxes() if use_public else []),
         ]
 
     try:

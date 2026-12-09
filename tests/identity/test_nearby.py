@@ -218,3 +218,13 @@ async def test_the_public_pairing_server_is_used_only_when_turned_on(
     public = AddDevice(laptop, boxes, public=True)
     assert public.state()["public_mailbox"] == "http://127.0.0.1:9/pair"
     public.cancel()
+
+
+def test_the_public_pairing_server_is_tried_over_https_first(monkeypatch) -> None:
+    monkeypatch.delenv("SUZENT_PUBLIC_MAILBOX")
+    assert link.public_mailboxes() == [
+        "https://relay.enoxian.com/pair",
+        "http://relay.enoxian.com:36521/pair",
+    ]
+    monkeypatch.setenv("SUZENT_PUBLIC_MAILBOX", "off")
+    assert link.public_mailboxes() == []
