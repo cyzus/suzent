@@ -87,6 +87,12 @@ class RelayTunnel(private val route: RelayRoute, private val transport: OkHttpCl
         return current
     }
 
+    /** Retires the link while no request or socket runs on it, so the next request dials afresh. */
+    fun dropIdleLink() {
+        val idle = synchronized(lock) { link?.takeIf { it.http.isEmpty() && it.sockets.isEmpty() }?.also { link = null } }
+        idle?.shutdown(IOException("Relay link retired"))
+    }
+
     fun close() {
         val current = synchronized(lock) { closed = true; link.also { link = null } }
         current?.shutdown(IOException("Relay connection closed"))
