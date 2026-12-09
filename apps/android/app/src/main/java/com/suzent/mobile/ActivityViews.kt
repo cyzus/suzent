@@ -48,12 +48,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
@@ -217,12 +220,12 @@ fun ActivityRail(parts: List<MessagePart>, live: Boolean, current: Boolean, expa
     }
     val expandedLabel = stringResource(if (expanded) R.string.reminder_expanded else R.string.reminder_collapsed)
     Column(Modifier.fillMaxWidth()) {
-        // Desktop's collapsed current header: a running tool's surface, or the plain moving ruler before any tool.
+        // Desktop's collapsed current header: a running tool's surface, or the soft sweep before any tool.
         val runningTool = parts.lastOrNull { it.type == "tool" && it.state == "running" && it.output.isEmpty() }
         val headerSurface = when {
             !live || !current || expanded || waiting || parts.lastOrNull()?.type == "reasoning" -> null
             runningTool != null -> activityRunningSurface(runningTool.toolName)
-            parts.none { it.type == "tool" } -> "mono"
+            parts.none { it.type == "tool" } -> "generic"
             else -> null
         }
         SuzentTextButton(onClick = {
@@ -494,16 +497,16 @@ private fun ToolGlyph(tool: String, animation: String, color: Color, reduced: Bo
     Canvas(Modifier.size(18.dp)) { frame.value?.let { drawSuzentBot(it, color) } }
 }
 
-/** Desktop's brutal-running-* background: a sliding grid (ruler ticks for "mono", dots for "dots") under a sweeping wave. */
+/** Desktop's running surface: the tool acts out what it is doing (see [runningScene]), timed from when it started. */
 @Composable
 private fun Modifier.runningSurface(kind: String?, ink: Color): Modifier {
     if (kind == null) return this
     val reduced = !ValueAnimator.areAnimatorsEnabled()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    var seconds by remember { mutableDoubleStateOf(0.0) }
-    LaunchedEffect(reduced, lifecycle) {
+    var seconds by remember(kind) { mutableDoubleStateOf(if (reduced) 1.2 else 0.0) }
+    LaunchedEffect(kind, reduced, lifecycle) {
         if (!reduced) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            // Redraw at 30fps like iOS: a 120Hz panel would otherwise repaint the dot grid four times as often.
+            // Redraw at 30fps like iOS: a 120Hz panel would otherwise repaint four times as often.
             var previous = 0L
             var pending = 0.0
             while (true) withFrameNanos { now ->
@@ -517,30 +520,26 @@ private fun Modifier.runningSurface(kind: String?, ink: Color): Modifier {
         }
     }
     return clipToBounds().drawBehind {
-        val frame = runningSurfaceFrame(kind, seconds)
         val px = 1.dp.toPx()
-        val shift = (frame.gridShift % 6).toFloat() * px
-        when (kind) {
-            "mono" -> {
-                var x = shift - 6 * px
-                while (x < size.width) { drawRect(ink.copy(alpha = .05f), Offset(x, 0f), Size(px, size.height)); x += 6 * px }
+        for (mark in runningScene(kind, seconds, size.width / px.toDouble(), size.height / px.toDouble())) when (mark) {
+            is RunningMark.Rect -> drawRoundRect(ink.copy(alpha = mark.alpha.toFloat()), Offset(mark.x.toFloat() * px, mark.y.toFloat() * px),
+                Size(mark.width.toFloat() * px, mark.height.toFloat() * px), CornerRadius(mark.radius.toFloat() * px))
+            is RunningMark.Frame -> {
+                val inset = mark.lineWidth.toFloat() * px / 2
+                drawRoundRect(ink.copy(alpha = mark.alpha.toFloat()), Offset(mark.x.toFloat() * px + inset, mark.y.toFloat() * px + inset),
+                    Size((mark.width - mark.lineWidth).toFloat() * px, (mark.height - mark.lineWidth).toFloat() * px), CornerRadius(mark.radius.toFloat() * px),
+                    style = Stroke(mark.lineWidth.toFloat() * px))
             }
-            "dots" -> {
-                var x = shift - 3 * px
-                while (x < size.width) {
-                    var y = 3 * px
-                    while (y < size.height) { drawCircle(ink.copy(alpha = .09f), px, Offset(x, y)); y += 6 * px }
-                    x += 6 * px
-                }
+            is RunningMark.Dot -> drawCircle(ink.copy(alpha = mark.alpha.toFloat()), mark.radius.toFloat() * px, Offset(mark.x.toFloat() * px, mark.y.toFloat() * px))
+            is RunningMark.Line -> drawLine(ink.copy(alpha = mark.alpha.toFloat()), Offset(mark.x1.toFloat() * px, mark.y1.toFloat() * px),
+                Offset(mark.x2.toFloat() * px, mark.y2.toFloat() * px), mark.width.toFloat() * px, StrokeCap.Round,
+                if (mark.dashed) PathEffect.dashPathEffect(floatArrayOf(2 * px, 3 * px)) else null)
+            is RunningMark.Band -> {
+                val start = mark.x.toFloat() * px
+                val stops = mark.stops.zip(mark.alphas).map { (stop, alpha) -> stop.toFloat() to ink.copy(alpha = alpha.toFloat()) }.toTypedArray()
+                drawRect(Brush.horizontalGradient(*stops, startX = start, endX = start + mark.width.toFloat() * px),
+                    Offset(start, mark.y.toFloat() * px), Size(mark.width.toFloat() * px, mark.height.toFloat() * px))
             }
-        }
-        // The wave is twice the block's width and tiles, so its peak crosses the block every other half cycle.
-        val span = size.width * 2
-        val peak = frame.wave.toFloat() * span
-        val stops = frame.stops.zip(frame.alphas).map { (stop, alpha) -> stop.toFloat() to ink.copy(alpha = alpha.toFloat()) }.toTypedArray()
-        for (center in listOf(peak, peak - span)) {
-            val start = center - size.width
-            drawRect(Brush.horizontalGradient(*stops, startX = start, endX = start + span), Offset(start, 0f), Size(span, size.height))
         }
     }
 }
