@@ -23,7 +23,7 @@ Suzent 是一个**主权 AI 智能体**：一个身份、记忆、技能、工�
 
 | | |
 |---|---|
-| **使用任何模型** | GPT、Claude、Gemini、DeepSeek，通过 Ollama 运行的本地模型等，随时切换。 |
+| **使用任何模型** | 内置 26 家提供商，从 OpenAI、Anthropic、Gemini 到 DeepSeek、通义千问、Kimi、智谱 GLM、MiniMax；通过 OpenRouter 还能用上数百个模型；也支持用 Ollama、vLLM、SGLang 运行的本地模型，以及任意 OpenAI 兼容接口。随时切换。 |
 | **记住你** | 跨对话记住你的偏好和项目，以你拥有的 Markdown 文件保存。 |
 | **把事办成** | 搜索网页、处理文件、运行代码、操作浏览器，遇到有风险的步骤会先征求你的同意。 |
 | **替你盯进度** | Suzent Regent 关注你所有的项目，把工作交给对应项目，有需要你决定的事就告诉你。 |

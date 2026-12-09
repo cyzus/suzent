@@ -1,7 +1,7 @@
 ---
 sidebar_position: 1
 title: Models & Providers
-description: Connect OpenAI, Anthropic, Gemini, Ollama, and other model providers, or models you run yourself.
+description: Connect any of 26 built-in model providers, from OpenAI, Anthropic, and Gemini to DeepSeek, Qwen, Kimi, and GLM, hundreds more through OpenRouter, models you run yourself, or any OpenAI-compatible endpoint.
 ---
 
 # Models & Providers
@@ -11,8 +11,9 @@ lives in its memory, skills, and workspace, so you can switch providers, or run
 several at once, without starting over. See
 [what makes an agent sovereign](https://suzent.com/sovereign).
 
-Suzent works with every major model provider, and with models you run
-yourself. Add as many as you like and pick a model per conversation from the
+Suzent ships with 26 providers built in, reaches hundreds more models
+through OpenRouter, and works with models you run yourself and any
+OpenAI-compatible endpoint. Add as many as you like and pick a model per conversation from the
 model selector in the chat window.
 
 ## Add a provider
