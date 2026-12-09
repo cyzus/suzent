@@ -1505,7 +1505,8 @@ async def get_chat(request: Request, *, include_runtime: bool = True) -> Respons
     """Return a specific chat by ID (excluding binary agent_state)."""
     try:
         chat_id = request.path_params["chat_id"]
-        if_none_match = request.headers.get("if-none-match")
+        headers = getattr(request, "headers", None)
+        if_none_match = headers.get("if-none-match") if headers else None
         fast_etag = await asyncio.to_thread(
             _fast_desktop_chat_etag, chat_id, include_runtime=include_runtime
         )
