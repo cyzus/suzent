@@ -90,7 +90,8 @@ export function Blog({ page }: { page: Page }) {
                     name: authors[id]?.name,
                     url: authors[id]?.url,
                   })),
-                  mainEntityOfPage: "https://suzent.com" + page.url,
+                  publisher: { "@id": "https://suzent.com/#organization" },
+                  mainEntityOfPage: "https://suzent.com" + page.url + "/",
                   image: "https://suzent.com/img/suzent-social-card.png",
                 }).replace(/</g, "\u003c"),
               }}

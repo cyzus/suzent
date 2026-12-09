@@ -328,3 +328,66 @@
   font-size: 0.95rem;
   line-height: 1.65;
 }
+
+/* Diagrams (SovereignFigures.tsx) */
+.figure {
+  margin: 3.5rem 0 2.5rem;
+  border: 1px solid var(--sovereign-line);
+  color: var(--ifm-font-color-base);
+}
+
+.figureCanvas {
+  overflow-x: auto;
+}
+
+.figure svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  padding: 0.5rem;
+}
+
+.pillar .index {
+  margin-bottom: 1.25rem;
+}
+
+/* The formula is pinned to the card's bottom; keep text clear of it now that
+   the diagram makes cards taller than their min-height. */
+.pillar {
+  padding-bottom: 4.5rem;
+}
+
+.pillarArt {
+  margin: 0 0 1.75rem;
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--sovereign-line);
+  border-bottom: 1px solid var(--sovereign-line);
+}
+
+.pillarArt svg {
+  display: block;
+  width: 100%;
+  max-width: 420px;
+  height: auto;
+}
+
+.still {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .motion {
+    display: none;
+  }
+  .still {
+    display: inline;
+  }
+}
+
+@media screen and (max-width: 760px) {
+  /* Keep labels legible: scroll the wide figure rather than shrink it. */
+  .figure svg {
+    width: 680px;
+    max-width: none;
+  }
+}
