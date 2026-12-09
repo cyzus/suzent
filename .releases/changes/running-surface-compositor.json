@@ -1,1 +1,1 @@
-{"products": {"desktop": "patch", "mobile": "patch"}, "summary": "Animated backgrounds on running tools now use far less CPU: the desktop runs them on the GPU and Android redraws them at 30fps, with the same look."}
+{"products": {"desktop": "patch", "mobile": "patch"}, "summary": "Running tools now act out what they are doing (a command types out and prints output, files get highlighted or written, searches crawl, speech ripples) instead of a dotted texture, and these animations use far less CPU."}

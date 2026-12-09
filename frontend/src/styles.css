@@ -1961,127 +1961,102 @@ code {
   animation: neo-scan 2s linear infinite;
 }
 /*
- * Running tool surfaces. Each kind keeps its own look (1. compute: tick ruler, 2. I/O and file
- * mutation: dot grid, 3. search and recall: scan sweep), but the motion lives on pseudo-element
- * transforms so the compositor runs it: animating background-position repainted every frame.
- * ::before carries the drifting texture, ::after the travelling wave.
+ * Running tool surfaces (RunningEffect.tsx). Each tool kind acts out its work on a placeholder
+ * sketch behind the header. Motion is transform/opacity (plus a few tiny SVG strokes) so the
+ * compositor carries it; animating background-position used to repaint every frame.
  */
-.brutal-running-mono,
-.brutal-running-dots,
-.brutal-running-scan {
-  --running-ink: 0, 0, 0;
-  --running-wave-edge: 0.06;
-  --running-wave-peak: 0.15;
-  --running-texture: 0.06;
-  --running-wave-duration: 1.35s;
+.running-surface {
+  --rs-ink: 0, 0, 0;
+  --rs-type: 0ms;
+  --rs-chars: 1;
+  --rs-enter: calc(var(--rs-type) + 250ms);
   position: relative;
   overflow: hidden;
   isolation: isolate;
 }
 
-.dark .brutal-running-mono,
-.dark .brutal-running-dots,
-.dark .brutal-running-scan {
-  --running-ink: 255, 255, 255;
+.dark .running-surface {
+  --rs-ink: 255, 255, 255;
 }
 
-.dark .brutal-running-mono {
-  --running-wave-peak: 0.16;
-  --running-texture: 0.07;
-}
-
-.brutal-running-dots {
-  --running-wave-edge: 0.08;
-  --running-wave-peak: 0.16;
-  --running-texture: 0.11;
-  --running-wave-duration: 1.4s;
-}
-
-.dark .brutal-running-dots {
-  --running-texture: 0.12;
-}
-
-.brutal-running-mono::before,
-.brutal-running-dots::before,
-.brutal-running-mono::after,
-.brutal-running-dots::after,
-.brutal-running-scan::after {
-  content: '';
+.rs-layer {
   position: absolute;
-  top: 0;
-  bottom: 0;
+  inset: 0;
   z-index: -1;
   pointer-events: none;
 }
 
-/* Two texture tiles wider than the surface, so a 12px drift never uncovers an edge. */
-.brutal-running-mono::before,
-.brutal-running-dots::before {
-  left: -12px;
-  right: 0;
-  animation: brutal-running-drift var(--running-wave-duration) linear infinite;
+.rs-fx {
+  position: absolute;
+  top: 2px;
+  right: 8px;
+  bottom: 2px;
+  width: 42%;
+  max-width: 220px;
+  overflow: hidden;
 }
 
-.brutal-running-mono::before {
-  background-image: repeating-linear-gradient(
-    90deg,
-    rgba(var(--running-ink), var(--running-texture)) 0px,
-    rgba(var(--running-ink), var(--running-texture)) 1px,
-    transparent 1px,
-    transparent 6px
-  );
+.rs-fade-l {
+  mask-image: linear-gradient(90deg, transparent, #000 22%);
 }
 
-.brutal-running-dots::before {
-  background-image: radial-gradient(
-    rgba(var(--running-ink), var(--running-texture)) 1px,
-    transparent 1px
-  );
-  background-size: 6px 6px;
+.rs-fade-v {
+  mask-image:
+    linear-gradient(90deg, transparent, #000 22%),
+    linear-gradient(180deg, transparent, #000 30%, #000 75%, transparent);
+  mask-composite: intersect;
 }
 
-/* Four surface widths of two-width tiles: a ±1 width slide keeps the surface covered. */
-.brutal-running-mono::after,
-.brutal-running-dots::after,
-.brutal-running-scan::after {
+.rs-ln {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 7px;
+}
+
+.rs-ln b {
+  display: block;
+  height: 3px;
+  border-radius: 1px;
+  background: rgba(var(--rs-ink), 0.26);
+}
+
+.rs-loop {
+  animation: rs-loop 2.4s steps(8) infinite;
+}
+
+@keyframes rs-loop {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(-50%);
+  }
+}
+
+/* Generic: a soft wave sweeping across. */
+.running-surface--generic::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
   left: -200%;
+  z-index: -1;
   width: 400%;
   background-image: linear-gradient(
     90deg,
     transparent 0%,
-    rgba(var(--running-ink), var(--running-wave-edge)) 35%,
-    rgba(var(--running-ink), var(--running-wave-peak)) 50%,
-    rgba(var(--running-ink), var(--running-wave-edge)) 65%,
+    rgba(var(--rs-ink), 0.06) 35%,
+    rgba(var(--rs-ink), 0.15) 50%,
+    rgba(var(--rs-ink), 0.06) 65%,
     transparent 100%
   );
   background-size: 50% 100%;
-  animation: brutal-running-wave var(--running-wave-duration) linear infinite;
+  pointer-events: none;
+  animation: rs-wave 1.4s linear infinite;
 }
 
-.brutal-running-scan::after {
-  background-image: linear-gradient(
-    90deg,
-    transparent 0%,
-    transparent 42%,
-    rgba(var(--running-ink), 0.09) 48%,
-    rgba(var(--running-ink), 0.28) 50%,
-    rgba(var(--running-ink), 0.09) 52%,
-    transparent 58%,
-    transparent 100%
-  );
-  animation-duration: 1.2s;
-}
-
-@keyframes brutal-running-drift {
-  from {
-    transform: translateX(0);
-  }
-  to {
-    transform: translateX(12px);
-  }
-}
-
-@keyframes brutal-running-wave {
+@keyframes rs-wave {
   from {
     transform: translateX(-25%);
   }
@@ -2090,15 +2065,1036 @@ code {
   }
 }
 
+/* Command: the label types out, Enter flashes, output scrolls up on the right. */
+.running-surface .rs-type {
+  position: relative;
+  animation: rs-type var(--rs-type) steps(var(--rs-chars), end) both;
+}
+
+.running-surface .rs-type::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 100%;
+  height: 1.1em;
+  margin-top: -0.55em;
+  background: linear-gradient(rgba(var(--rs-ink), 0.9), rgba(var(--rs-ink), 0.9)) 0 0 / 0.6em 100%
+    no-repeat;
+  pointer-events: none;
+  animation:
+    rs-caret var(--rs-type) steps(var(--rs-chars), end) both,
+    rs-hide 1ms linear var(--rs-enter) forwards;
+}
+
+@keyframes rs-type {
+  from {
+    clip-path: inset(-2px calc(100% - 0.6em) -2px 0);
+  }
+  to {
+    clip-path: inset(-2px -0.6em -2px 0);
+  }
+}
+
+@keyframes rs-caret {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes rs-hide {
+  to {
+    opacity: 0;
+  }
+}
+
+.rs-flash {
+  position: absolute;
+  inset: 0;
+  background: rgba(var(--rs-ink), 0.14);
+  opacity: 0;
+  animation: rs-flash 260ms ease-out var(--rs-enter) both;
+}
+
+@keyframes rs-flash {
+  25% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.running-surface--command .rs-enter {
+  animation: rs-enter 220ms ease-out var(--rs-enter) both;
+}
+
+.running-surface--command .rs-loop {
+  animation-delay: calc(var(--rs-enter) + 220ms);
+}
+
+.running-surface--commandWatch .rs-loop {
+  animation-duration: 4.8s;
+}
+
+@keyframes rs-enter {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+/* Delegate: a message travels to the other agent, which lights up on arrival. */
+.rs-delegate .rs-node {
+  position: absolute;
+  top: 50%;
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
+  margin-top: -6px;
+  border: 1.5px solid rgba(var(--rs-ink), 0.8);
+  border-radius: 3px;
+}
+
+.rs-delegate .rs-node-from {
+  left: 0;
+  background: rgba(var(--rs-ink), 0.85);
+}
+
+.rs-delegate .rs-node-to {
+  right: 0;
+}
+
+.rs-delegate .rs-node-to::after {
+  content: '';
+  position: absolute;
+  inset: 2px;
+  background: rgba(var(--rs-ink), 0.9);
+  animation: rs-receive 1.6s infinite;
+}
+
+@keyframes rs-receive {
+  0%,
+  70% {
+    opacity: 0;
+  }
+  78%,
+  92% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.rs-delegate .rs-wire {
+  position: absolute;
+  top: 50%;
+  right: 18px;
+  left: 18px;
+  height: 6px;
+  margin-top: -3px;
+}
+
+.rs-delegate .rs-wire::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  right: 0;
+  left: 0;
+  border-top: 1px dashed rgba(var(--rs-ink), 0.3);
+}
+
+.rs-delegate .rs-wire i {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 6px;
+  background: linear-gradient(rgba(var(--rs-ink), 0.85), rgba(var(--rs-ink), 0.85)) 0 0 / 20px 6px
+    no-repeat;
+  animation: rs-message 1.6s ease-in-out infinite;
+}
+
+@keyframes rs-message {
+  0% {
+    transform: translateX(0);
+    opacity: 0;
+  }
+  10% {
+    opacity: 1;
+  }
+  70% {
+    transform: translateX(calc(100% - 20px));
+    opacity: 1;
+  }
+  78%,
+  100% {
+    transform: translateX(calc(100% - 20px));
+    opacity: 0;
+  }
+}
+
+/* Skill: numbered steps light up in turn. */
+.rs-steps {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+}
+
+.rs-steps .rs-ln {
+  height: 8px;
+}
+
+.rs-steps .rs-ln u {
+  flex: none;
+  box-sizing: border-box;
+  width: 8px;
+  height: 8px;
+  border: 1px solid rgba(var(--rs-ink), 0.5);
+  border-radius: 1px;
+  font-size: 6px;
+  line-height: 6px;
+  text-align: center;
+  text-decoration: none;
+}
+
+.rs-steps .rs-ln:nth-child(1) b {
+  animation: rs-step-1 2.4s steps(1) infinite;
+}
+
+.rs-steps .rs-ln:nth-child(2) b {
+  animation: rs-step-2 2.4s steps(1) infinite;
+}
+
+.rs-steps .rs-ln:nth-child(3) b {
+  animation: rs-step-3 2.4s steps(1) infinite;
+}
+
+.rs-steps .rs-step-mark {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 8px;
+  height: 8px;
+  margin-top: -13px;
+  border-radius: 1px;
+  background: rgba(var(--rs-ink), 0.9);
+  animation: rs-step-mark 2.4s steps(1) infinite;
+}
+
+@keyframes rs-step-mark {
+  0% {
+    transform: translateY(0);
+  }
+  33% {
+    transform: translateY(9px);
+  }
+  66% {
+    transform: translateY(18px);
+  }
+}
+
+@keyframes rs-step-1 {
+  0% {
+    background: rgba(var(--rs-ink), 0.75);
+  }
+  33% {
+    background: rgba(var(--rs-ink), 0.26);
+  }
+}
+
+@keyframes rs-step-2 {
+  0% {
+    background: rgba(var(--rs-ink), 0.26);
+  }
+  33% {
+    background: rgba(var(--rs-ink), 0.75);
+  }
+  66% {
+    background: rgba(var(--rs-ink), 0.26);
+  }
+}
+
+@keyframes rs-step-3 {
+  0% {
+    background: rgba(var(--rs-ink), 0.26);
+  }
+  66% {
+    background: rgba(var(--rs-ink), 0.75);
+  }
+}
+
+/* Schedule: a pin slides along a timeline and drops into place. */
+.rs-timeline .rs-axis {
+  position: absolute;
+  right: 0;
+  bottom: 4px;
+  left: 0;
+  height: 5px;
+  border-bottom: 1.5px solid rgba(var(--rs-ink), 0.6);
+  background: repeating-linear-gradient(
+    90deg,
+    rgba(var(--rs-ink), 0.5) 0 1px,
+    transparent 1px 12px
+  );
+}
+
+.rs-timeline .rs-pin {
+  position: absolute;
+  bottom: 4px;
+  left: 0;
+  width: 100%;
+  height: 16px;
+  animation: rs-pin-slide 2.4s cubic-bezier(0.5, 0, 0.3, 1) infinite;
+}
+
+.rs-timeline .rs-pin i {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 7px;
+  height: 16px;
+}
+
+.rs-timeline .rs-pin i::before {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: 2.5px;
+  width: 2px;
+  height: 11px;
+  background: rgba(var(--rs-ink), 0.9);
+}
+
+.rs-timeline .rs-pin i::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgba(var(--rs-ink), 0.9);
+  animation: rs-pin-drop 2.4s infinite;
+}
+
+@keyframes rs-pin-slide {
+  0% {
+    transform: translateX(5%);
+  }
+  45%,
+  100% {
+    transform: translateX(58%);
+  }
+}
+
+@keyframes rs-pin-drop {
+  0%,
+  45% {
+    transform: translateY(0);
+  }
+  52% {
+    transform: translateY(-4px);
+  }
+  60%,
+  100% {
+    transform: translateY(0);
+  }
+}
+
+/* Read: a highlighter passes over each line. */
+.rs-read,
+.rs-edit,
+.rs-tasks,
+.rs-recall,
+.rs-list {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+}
+
+.rs-read .rs-ln {
+  position: relative;
+}
+
+.rs-read .rs-ln::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: rgba(var(--rs-ink), 0.16);
+  transform: scaleX(0);
+  transform-origin: left;
+}
+
+.rs-read .rs-ln:nth-child(1)::after {
+  animation: rs-read-1 2.4s linear infinite;
+}
+
+.rs-read .rs-ln:nth-child(2)::after {
+  animation: rs-read-2 2.4s linear infinite;
+}
+
+.rs-read .rs-ln:nth-child(3)::after {
+  animation: rs-read-3 2.4s linear infinite;
+}
+
+@keyframes rs-read-1 {
+  0% {
+    transform: scaleX(0);
+  }
+  25%,
+  85% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+  100% {
+    transform: scaleX(1);
+    opacity: 0;
+  }
+}
+
+@keyframes rs-read-2 {
+  0%,
+  25% {
+    transform: scaleX(0);
+  }
+  50%,
+  85% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+  100% {
+    transform: scaleX(1);
+    opacity: 0;
+  }
+}
+
+@keyframes rs-read-3 {
+  0%,
+  50% {
+    transform: scaleX(0);
+  }
+  75%,
+  85% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+  100% {
+    transform: scaleX(1);
+    opacity: 0;
+  }
+}
+
+/* Edit: the old line fades, a new one is typed in with a caret. */
+.rs-edit .rs-old b {
+  background: rgba(var(--rs-ink), 0.3);
+  animation: rs-edit-old 2.4s infinite;
+}
+
+@keyframes rs-edit-old {
+  0%,
+  15% {
+    opacity: 1;
+  }
+  35%,
+  100% {
+    opacity: 0.12;
+  }
+}
+
+.rs-edit .rs-new {
+  position: relative;
+}
+
+.rs-edit .rs-new b {
+  width: 100px;
+  background: rgba(var(--rs-ink), 0.7);
+  transform-origin: left;
+  animation: rs-edit-write 2.4s steps(10, end) infinite;
+}
+
+.rs-edit .rs-caret {
+  position: absolute;
+  top: -2px;
+  left: 0;
+  width: 2px;
+  height: 11px;
+  background: rgba(var(--rs-ink), 0.95);
+  animation: rs-edit-caret 2.4s steps(10, end) infinite;
+}
+
+@keyframes rs-edit-write {
+  0%,
+  35% {
+    transform: scaleX(0);
+  }
+  80%,
+  100% {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes rs-edit-caret {
+  0%,
+  35% {
+    transform: translateX(0);
+  }
+  80%,
+  100% {
+    transform: translateX(102px);
+  }
+}
+
+/* Browser: a loading bar along the top edge. */
+.running-surface--browser::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 3px;
+  background: rgba(var(--rs-ink), 0.85);
+  transform-origin: left;
+  pointer-events: none;
+  animation: rs-load 1.8s cubic-bezier(0.2, 0.7, 0.3, 1) infinite;
+}
+
+@keyframes rs-load {
+  0% {
+    transform: scaleX(0);
+    opacity: 1;
+  }
+  70% {
+    transform: scaleX(0.85);
+    opacity: 1;
+  }
+  90% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+  100% {
+    transform: scaleX(1);
+    opacity: 0;
+  }
+}
+
+/* Image: a picture renders top to bottom. */
+.rs-image .rs-canvas {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  box-sizing: border-box;
+  width: 44px;
+  height: 22px;
+  margin-top: -11px;
+  overflow: hidden;
+  border: 1.5px solid rgba(var(--rs-ink), 0.6);
+  border-radius: 2px;
+}
+
+.rs-image .rs-canvas i {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(160deg, rgba(var(--rs-ink), 0.55), rgba(var(--rs-ink), 0.15));
+  transform-origin: top;
+  animation: rs-render 2s steps(7, end) infinite;
+}
+
+.rs-image .rs-canvas b {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 2px;
+  background: rgba(var(--rs-ink), 0.95);
+  animation: rs-render-line 2s steps(7, end) infinite;
+}
+
+@keyframes rs-render {
+  0% {
+    transform: scaleY(0);
+  }
+  80%,
+  100% {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes rs-render-line {
+  0% {
+    transform: translateY(0);
+    opacity: 1;
+  }
+  80% {
+    transform: translateY(18px);
+    opacity: 1;
+  }
+  81%,
+  100% {
+    opacity: 0;
+  }
+}
+
+/* Speech: a sine wave flows like ripples on water. */
+.rs-wave {
+  mask-image: linear-gradient(90deg, transparent, #000 25%, #000 85%, transparent);
+}
+
+.rs-wave svg {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 200%;
+  height: 20px;
+  margin-top: -10px;
+  overflow: visible;
+  animation: rs-sine 1.2s linear infinite;
+}
+
+.rs-wave path {
+  fill: none;
+  stroke: rgba(var(--rs-ink), 0.9);
+  stroke-width: 1.6;
+  vector-effect: non-scaling-stroke;
+}
+
+.rs-wave .rs-wave-slow {
+  opacity: 0.45;
+  animation-duration: 1.9s;
+}
+
+@keyframes rs-sine {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+/* Message: chat bubbles pile up. */
+.rs-chat .rs-loop {
+  animation-duration: 3s;
+  animation-timing-function: steps(6);
+}
+
+.rs-chat .rs-ln {
+  height: 7px;
+}
+
+.rs-chat .rs-ln b {
+  height: 4px;
+  border-radius: 2px;
+}
+
+.rs-chat .rs-mine {
+  justify-content: flex-end;
+}
+
+.rs-chat .rs-mine b {
+  background: rgba(var(--rs-ink), 0.6);
+}
+
+/* Tasks: a checklist ticks off in order. */
+.rs-tasks .rs-ln {
+  gap: 6px;
+}
+
+.rs-tasks .rs-ln i {
+  position: relative;
+  flex: none;
+  box-sizing: border-box;
+  width: 7px;
+  height: 7px;
+  border: 1.5px solid rgba(var(--rs-ink), 0.6);
+  border-radius: 1px;
+}
+
+.rs-tasks .rs-ln i::after {
+  content: '';
+  position: absolute;
+  inset: 1px;
+  background: rgba(var(--rs-ink), 0.95);
+  transform: scale(0);
+}
+
+.rs-tasks .rs-ln:nth-child(1) i::after {
+  animation: rs-tick-1 2.4s infinite;
+}
+
+.rs-tasks .rs-ln:nth-child(2) i::after {
+  animation: rs-tick-2 2.4s infinite;
+}
+
+.rs-tasks .rs-ln:nth-child(3) i::after {
+  animation: rs-tick-3 2.4s infinite;
+}
+
+@keyframes rs-tick-1 {
+  0%,
+  10% {
+    transform: scale(0);
+  }
+  18%,
+  88% {
+    transform: scale(1);
+  }
+  100% {
+    transform: scale(0);
+  }
+}
+
+@keyframes rs-tick-2 {
+  0%,
+  28% {
+    transform: scale(0);
+  }
+  36%,
+  88% {
+    transform: scale(1);
+  }
+  100% {
+    transform: scale(0);
+  }
+}
+
+@keyframes rs-tick-3 {
+  0%,
+  46% {
+    transform: scale(0);
+  }
+  54%,
+  88% {
+    transform: scale(1);
+  }
+  100% {
+    transform: scale(0);
+  }
+}
+
+/* Grep: code scrolls past slowly with matches highlighted. */
+.rs-grep .rs-loop {
+  animation-duration: 6s;
+}
+
+.rs-grep .rs-ln b.rs-match {
+  background: rgba(var(--rs-ink), 0.95);
+  box-shadow: 0 0 0 1.5px rgba(var(--rs-ink), 0.25);
+}
+
+/* Web search: a crawl graph grows node by node, drifts, fades and regrows. */
+.rs-crawl svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.rs-crawl .rs-crawl-all {
+  animation: rs-crawl-fade 3.6s ease-in-out infinite;
+}
+
+.rs-crawl line {
+  stroke: rgba(var(--rs-ink), 0.55);
+  stroke-width: 1.2;
+  stroke-linecap: round;
+  stroke-dasharray: 60;
+  stroke-dashoffset: 60;
+}
+
+.rs-crawl circle {
+  fill: rgba(var(--rs-ink), 0.8);
+  transform: scale(0);
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.rs-crawl .rs-n1 {
+  fill: rgba(var(--rs-ink), 0.95);
+  animation: rs-node-1 3.6s cubic-bezier(0.3, 1.6, 0.5, 1) infinite;
+}
+
+.rs-crawl .rs-n2 {
+  animation: rs-node-2 3.6s cubic-bezier(0.3, 1.6, 0.5, 1) infinite;
+}
+
+.rs-crawl .rs-n3 {
+  animation: rs-node-3 3.6s cubic-bezier(0.3, 1.6, 0.5, 1) infinite;
+}
+
+.rs-crawl .rs-n4 {
+  animation: rs-node-4 3.6s cubic-bezier(0.3, 1.6, 0.5, 1) infinite;
+}
+
+.rs-crawl .rs-n5 {
+  animation: rs-node-5 3.6s cubic-bezier(0.3, 1.6, 0.5, 1) infinite;
+}
+
+.rs-crawl .rs-n6 {
+  animation: rs-node-6 3.6s cubic-bezier(0.3, 1.6, 0.5, 1) infinite;
+}
+
+.rs-crawl .rs-l2 {
+  animation: rs-link-2 3.6s ease-out infinite;
+}
+
+.rs-crawl .rs-l3 {
+  animation: rs-link-3 3.6s ease-out infinite;
+}
+
+.rs-crawl .rs-l4 {
+  animation: rs-link-4 3.6s ease-out infinite;
+}
+
+.rs-crawl .rs-l5 {
+  animation: rs-link-5 3.6s ease-out infinite;
+}
+
+.rs-crawl .rs-l6 {
+  animation: rs-link-6 3.6s ease-out infinite;
+}
+
+@keyframes rs-crawl-fade {
+  0% {
+    opacity: 0;
+    transform: translateX(4px);
+  }
+  6%,
+  86% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(-6px);
+  }
+}
+
+@keyframes rs-node-1 {
+  0%,
+  2% {
+    transform: scale(0);
+  }
+  10%,
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes rs-node-2 {
+  0%,
+  16% {
+    transform: scale(0);
+  }
+  24%,
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes rs-node-3 {
+  0%,
+  28% {
+    transform: scale(0);
+  }
+  36%,
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes rs-node-4 {
+  0%,
+  40% {
+    transform: scale(0);
+  }
+  48%,
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes rs-node-5 {
+  0%,
+  52% {
+    transform: scale(0);
+  }
+  60%,
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes rs-node-6 {
+  0%,
+  62% {
+    transform: scale(0);
+  }
+  70%,
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes rs-link-2 {
+  0%,
+  8% {
+    stroke-dashoffset: 60;
+  }
+  18%,
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes rs-link-3 {
+  0%,
+  20% {
+    stroke-dashoffset: 60;
+  }
+  30%,
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes rs-link-4 {
+  0%,
+  32% {
+    stroke-dashoffset: 60;
+  }
+  42%,
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes rs-link-5 {
+  0%,
+  44% {
+    stroke-dashoffset: 60;
+  }
+  54%,
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes rs-link-6 {
+  0%,
+  54% {
+    stroke-dashoffset: 60;
+  }
+  64%,
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* Recall: fragments of notes light up one by one. */
+.rs-recall .rs-ln b {
+  background: rgba(var(--rs-ink), 0.85);
+  animation: rs-recall 2.2s ease-in-out infinite;
+}
+
+@keyframes rs-recall {
+  0%,
+  100% {
+    opacity: 0.26;
+  }
+  45%,
+  55% {
+    opacity: 1;
+  }
+}
+
+/* Vision: a focus box hops around a picture. */
+.rs-vision .rs-picture {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  width: 54px;
+  height: 22px;
+  margin-top: -11px;
+  border-radius: 2px;
+  background: linear-gradient(160deg, rgba(var(--rs-ink), 0.3), rgba(var(--rs-ink), 0.08));
+}
+
+.rs-vision .rs-picture i {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  width: 16px;
+  height: 12px;
+  border: 1.5px solid rgba(var(--rs-ink), 0.95);
+  border-radius: 1px;
+  animation: rs-focus 2.4s cubic-bezier(0.6, 0, 0.3, 1) infinite;
+}
+
+@keyframes rs-focus {
+  0%,
+  20% {
+    transform: translate(3px, 2px);
+  }
+  33%,
+  53% {
+    transform: translate(34px, 8px);
+  }
+  66%,
+  86% {
+    transform: translate(17px, 1px);
+  }
+  100% {
+    transform: translate(3px, 2px);
+  }
+}
+
+/* List: a selection bar steps down the rows. */
+.rs-list {
+  overflow: visible;
+}
+
+.rs-list .rs-select {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  left: 0;
+  height: 7px;
+  margin-top: -12.5px;
+  border-left: 3px solid rgba(var(--rs-ink), 0.85);
+  border-radius: 2px;
+  background: rgba(var(--rs-ink), 0.16);
+  animation: rs-select 1.8s steps(1) infinite;
+}
+
+@keyframes rs-select {
+  0% {
+    transform: translateY(0);
+  }
+  33% {
+    transform: translateY(9px);
+  }
+  66% {
+    transform: translateY(18px);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .brutal-running-mono::before,
-  .brutal-running-dots::before,
-  .brutal-running-mono::after,
-  .brutal-running-dots::after,
-  .brutal-running-scan::after {
+  .running-surface *,
+  .running-surface *::before,
+  .running-surface *::after,
+  .running-surface::after {
     animation: none !important;
   }
 }
+
 /* Keep placeholder text out of the inline flow so the empty caret stays at the start. */
 .mention-editor {
   position: relative;
@@ -2226,28 +3222,6 @@ code {
   transition:
     color 150ms,
     background-color 150ms;
-}
-
-.activity-turn-tool.brutal-running-mono {
-  --running-wave-edge: 0.05;
-  --running-wave-peak: 0.12;
-  --running-texture: 0.05;
-}
-
-.dark .activity-turn-tool.brutal-running-mono {
-  --running-wave-peak: 0.13;
-  --running-texture: 0.06;
-}
-
-.activity-turn-tool.brutal-running-dots {
-  --running-wave-edge: 0.06;
-  --running-wave-peak: 0.13;
-  --running-texture: 0.09;
-}
-
-.dark .activity-turn-tool.brutal-running-dots {
-  --running-wave-peak: 0.14;
-  --running-texture: 0.1;
 }
 
 .activity-turn-tool:not(:disabled):hover,
