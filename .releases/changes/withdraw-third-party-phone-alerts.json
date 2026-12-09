@@ -1,0 +1,6 @@
+{
+  "products": {"desktop": "none", "mobile": "none"},
+  "summary": "Drop the unreleased ntfy, Bark and webhook phone alerts from the release notes.",
+  "reason": "Withdraws a change that was removed before it shipped; no application code changes.",
+  "supersedes": [".releases/changes/phone-alerts.json"]
+}

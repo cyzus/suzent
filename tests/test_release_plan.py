@@ -544,3 +544,70 @@ def test_first_mobile_changelog_has_single_terminal_newline(repo: Path) -> None:
     release.check(repo, source, "mobile")
     release.git(repo, "add", ".")
     release.git(repo, "diff", "--cached", "--check")
+
+
+def withdraw(root: Path, name: str, *targets: str, **products: str) -> None:
+    release.write(
+        root,
+        f".releases/changes/{name}.json",
+        {
+            "products": products,
+            "summary": name,
+            "reason": "Tested withdrawal",
+            "supersedes": [f".releases/changes/{t}.json" for t in targets],
+        },
+    )
+
+
+def test_superseded_change_leaves_notes_and_version(repo: Path) -> None:
+    adopt(repo)
+    note(repo, "kept-fix", desktop="patch")
+    note(repo, "withdrawn-feature", desktop="minor")
+    withdraw(repo, "withdraw-feature", "withdrawn-feature", desktop="none")
+    source = commit(repo)
+    data = release.apply(repo, "desktop", source)
+    assert data["version"] == "0.14.1"
+    assert data["superseded"] == [".releases/changes/withdrawn-feature.json"]
+    assert ".releases/changes/withdrawn-feature.json" in data["state"]["consumed"]
+    notes = (repo / "CHANGELOG.md").read_text()
+    assert "- kept-fix" in notes
+    assert "withdrawn-feature" not in notes
+    assert "withdraw-feature" not in notes
+    commit(repo)
+    release.check(repo, base=source, release_product="desktop")
+
+
+def test_superseding_a_released_change_fails(repo: Path) -> None:
+    adopt(repo)
+    note(repo, "shipped-feature", desktop="minor")
+    release.apply(repo, "desktop", commit(repo))
+    commit(repo)
+    withdraw(repo, "too-late", "shipped-feature", desktop="none")
+    source = commit(repo)
+    with pytest.raises(ValueError, match="already released"):
+        release.plan(repo, "desktop", source)
+
+
+@pytest.mark.parametrize(
+    "supersedes",
+    [
+        ".releases/changes/missing.json",
+        [".releases/changes/missing.json"],
+        [".releases/changes/self.json"],
+        [1],
+    ],
+)
+def test_invalid_supersedes_fail(repo: Path, supersedes: object) -> None:
+    adopt(repo)
+    release.write(
+        repo,
+        ".releases/changes/self.json",
+        {
+            "products": {"desktop": "none"},
+            "summary": "x",
+            "reason": "x",
+            "supersedes": supersedes,
+        },
+    )
+    with pytest.raises(ValueError):
+        release.check(repo)
