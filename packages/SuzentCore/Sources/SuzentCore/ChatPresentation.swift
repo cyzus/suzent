@@ -249,13 +249,14 @@ public func foldTriggers(_ rows: [DisplayMessage]) -> [DisplayMessage] {
     return result
 }
 
-public func presentMessages(_ messages: [ChatMessage], liveToolIds: Set<String> = []) -> [DisplayMessage] {
+public func presentMessages(_ messages: [ChatMessage], liveToolIds: Set<String> = [], indexOffset: Int = 0) -> [DisplayMessage] {
     let indexedSources = messages.enumerated().flatMap { index, message in
         message.parts.flatMap { part in (part.citationSources ?? []).map { (index, $0) } }
     }
     let represented = Set(messages.flatMap { $0.parts }.filter { $0.type == "tool" }
         .compactMap(\.toolCallId).filter { !$0.isEmpty })
     let rows: [DisplayMessage] = messages.enumerated().compactMap { messageIndex, message in
+        let absIndex = indexOffset + messageIndex
         if PresentationTokens.compactionSummaryMarkers.contains(where: { message.content.contains($0) }) { return nil }
         if message.role == "tool", let id = message.toolCallId, (represented.contains(id) || liveToolIds.contains(id)) { return nil }
         let rawParts: [MessagePart]
@@ -282,9 +283,9 @@ public func presentMessages(_ messages: [ChatMessage], liveToolIds: Set<String> 
             if !sources.contains(where: { $0.id == source.id }) { sources.append(source) }
         }
         if ["system_triggered", "trigger"].contains(message.role), let request = regentRequestText(message.content) {
-            return DisplayMessage(role: "user", parts: [MessagePart(type: "text", text: request)], citationSources: [], model: message.model, timestamp: message.timestamp, messageIndex: messageIndex, files: message.files, sentBy: regentName)
+            return DisplayMessage(role: "user", parts: [MessagePart(type: "text", text: request)], citationSources: [], model: message.model, timestamp: message.timestamp, messageIndex: absIndex, files: message.files, sentBy: regentName)
         }
-        return parts.isEmpty && message.files.isEmpty ? nil : DisplayMessage(role: message.role, parts: parts, citationSources: sources, model: message.model, timestamp: message.timestamp, messageIndex: messageIndex, files: message.files,
+        return parts.isEmpty && message.files.isEmpty ? nil : DisplayMessage(role: message.role, parts: parts, citationSources: sources, model: message.model, timestamp: message.timestamp, messageIndex: absIndex, files: message.files,
             sentBy: message.sender, sentVia: message.channel, context: message.context)
     }
     var grouped: [DisplayMessage] = []
@@ -292,7 +293,7 @@ public func presentMessages(_ messages: [ChatMessage], liveToolIds: Set<String> 
         // Only tool/reasoning tails continue a reply; text and rendered surfaces end it.
         if let previous = grouped.last,
            ["assistant", "tool"].contains(previous.role), ["assistant", "tool"].contains(row.role), ["tool", "reasoning"].contains(previous.parts.last?.type ?? ""),
-           !messages[(previous.messageIndex + 1)...row.messageIndex].contains(where: { ["system_triggered", "trigger"].contains($0.role) }) {
+           !messages[(previous.messageIndex - indexOffset + 1)...(row.messageIndex - indexOffset)].contains(where: { ["system_triggered", "trigger"].contains($0.role) }) {
             grouped[grouped.count - 1] = DisplayMessage(
                 role: previous.role == "assistant" || row.role == "assistant" ? "assistant" : "tool",
                 parts: normalizeParts(previous.parts + row.parts),
@@ -306,8 +307,10 @@ public func presentMessages(_ messages: [ChatMessage], liveToolIds: Set<String> 
     return foldTriggers(grouped.map { row in
         var result = row
         if row.role == "assistant" || row.role == "tool" {
-            let span = Array(messages[(row.firstMessageIndex ?? row.messageIndex)...row.messageIndex])
-            result.workedSeconds = hasRecordedTiming(span) ? recordedWorkedSeconds(span) : legacy[row.messageIndex]
+            let localStart = (row.firstMessageIndex ?? row.messageIndex) - indexOffset
+            let localEnd = row.messageIndex - indexOffset
+            let span = Array(messages[localStart...localEnd])
+            result.workedSeconds = hasRecordedTiming(span) ? recordedWorkedSeconds(span) : legacy[localEnd]
         }
         return result
     })

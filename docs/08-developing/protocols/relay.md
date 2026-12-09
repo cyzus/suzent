@@ -81,6 +81,21 @@ lifespan as `app.state.relay` and owns the user's relay settings:
   `PathGate(http_prefixes=("/hooks/",))`. Its public URL for a webhook is
   `<relay>/c/<channel token>/hooks/<webhook token>`; the cron routes return it
   as `webhook_relay_url` next to `webhook_path` whenever they mint a webhook.
+- The **peers channel** (`PEER_CHANNEL_SECRET`, `SUZENT_RELAY::peer_channel`)
+  is a third `RelayAgent` wrapped in `E2EEndpoint` over `PEER_PATHS = ("/",)` so
+  the user's other computers can reach this computer's HTTP API off-network
+  through `suzent.relay.peer_client`. Inside the E2E tunnel, `AuthBoundaryMiddleware`
+  still enforces the peer's scoped access token (only a `full` token reaches
+  routes beyond `agent`/`chat`/`read`).
+- **Pairing mailbox (`/pair/*`) and roster boxes (`/roster/<id>`):** the relay
+  also hosts unauthenticated dead-drop slots used by the unified identity layer:
+  - `/pair/{id}/{slot}` (`hello`, `offer`, `reply` — write-once, rate-limited,
+    2-minute TTL, sealed bytes) lets a new device join with a 4-word code and
+    6-digit confirmation without sharing a LAN (`src/suzent/identity/mailbox.py`).
+  - `/roster/<id>` boxes (`RelayBox` in `src/suzent/identity/sync.py`, keyed and
+    sealed from the roster's `sync_key`) let computers that never share a
+    network exchange signed v1/v2 rosters and sealed key-share offers without
+    the relay learning the contents or owner.
 - Resetting deletes the channel tokens, so new ones are minted and every old
   relay URL stops resolving.
 
@@ -160,8 +175,10 @@ through the relay use version 2 whenever the peer's contact advertises it.
 
 Android uses Bouncy Castle's ML-KEM. iOS uses CryptoKit's `MLKEM768`, which needs
 iOS 26; older iOS versions keep using version 1. The P-256 half still
-authenticates the desktop, since ML-KEM does not sign anything; moving that to a
-post-quantum signature waits for the identity roster v2.
+authenticates the desktop, since ML-KEM does not sign anything; version 2
+(ML-DSA-65) identity rosters have shipped, and binding the relay endpoint's
+handshake authentication directly to a post-quantum device signature remains
+future work.
 
 ### Messages
 

@@ -217,6 +217,15 @@ enum PhoneIdentityStore {
         UserDefaults.standard.set(key, forKey: "identity.desktopKey.\(desktopID)")
     }
 
+    /// Whether this computer has this phone's ML-DSA key; each computer is told once.
+    static func pqKeyAnnounced(_ desktopID: String) -> Bool {
+        UserDefaults.standard.bool(forKey: "identity.pqAnnounced.\(desktopID)")
+    }
+
+    static func markPqKeyAnnounced(_ desktopID: String) {
+        UserDefaults.standard.set(true, forKey: "identity.pqAnnounced.\(desktopID)")
+    }
+
     /// A computer forgets an unanswered request after a while, so the phone asks again a day later;
     /// a computer where the user said no answers "declined" and is not asked again.
     static func shouldAskToJoin(_ desktopID: String, now: Date = Date()) -> Bool {

@@ -1,5 +1,5 @@
 ---
-sidebar_position: 5.5
+sidebar_position: 6
 ---
 
 # Agent MCP server — Suzent's tools in other agents

@@ -41,6 +41,8 @@ interface ChatMinimapProps {
   messages: Message[];
   scrollContainerRef: React.RefObject<HTMLDivElement>;
   onJumpToMessage: (index: number) => void;
+  /** Called before the rail scrolls the chat, so it stops following the tail. */
+  onNavigate: () => void;
 }
 
 interface MinimapLabels {
@@ -66,27 +68,49 @@ function getMessageTone(message: Message): ChatMinimapMessageTone {
   return 'activity';
 }
 
+const PREVIEW_MAX_CHARS = 320;
+
 function cleanPreviewText(content: string): string {
-  return content
-    .replace(/<details[\s\S]*?<\/details>/g, ' ')
-    .replace(/<div\s+data-a2ui="[^"]*"><\/div>/g, ' ')
-    .replace(/```[\s\S]*?```/g, ' ')
+  if (!content) return '';
+  let text = content;
+  if (text.includes('<details')) {
+    text = text.replace(/<details[\s\S]*?<\/details>/g, ' ');
+  }
+  if (text.includes('data-a2ui=')) {
+    text = text.replace(/<div\s+data-a2ui="[^"]*"><\/div>/g, ' ');
+  }
+  if (text.includes('```')) {
+    text = text.replace(/```[\s\S]*?```/g, ' ');
+  }
+  return text
+    .slice(0, 2000)
     .replace(/!\[[^\]]*]\([^)]+\)/g, ' ')
     .replace(/\[([^\]]+)]\([^)]+\)/g, '$1')
     .replace(/[*_`>#-]/g, ' ')
     .replace(/\s+/g, ' ')
-    .trim();
+    .trim()
+    .slice(0, PREVIEW_MAX_CHARS);
 }
 
-function previewTitle(content: string, fallback: string): string {
-  const text = cleanPreviewText(content);
-  const firstSentence = text.match(/^(.{1,72}?)(?:[.!?]\s|$)/)?.[1]?.trim();
+function extractCleanPreview(message: Message): string {
+  const parts = message.parts;
+  if (Array.isArray(parts) && parts.length > 0) {
+    let joined = '';
+    for (const part of parts) {
+      if (part.type === 'text' && part.text) {
+        joined += (joined ? ' ' : '') + part.text;
+        if (joined.length >= 600) break;
+      }
+    }
+    return cleanPreviewText(joined);
+  }
+  return cleanPreviewText(message.content || '');
+}
+
+function titleFromCleaned(cleaned: string, fallback: string): string {
+  if (!cleaned) return fallback;
+  const firstSentence = cleaned.match(/^(.{1,72}?)(?:[.!?]\s|$)/)?.[1]?.trim();
   return firstSentence || fallback;
-}
-
-function previewSnippet(content: string, title: string): string {
-  const text = cleanPreviewText(content);
-  return text && text !== title ? text : '';
 }
 
 function buildStandaloneMarker(
@@ -104,8 +128,9 @@ function buildStandaloneMarker(
           ? labels.notice
           : labels.activity;
 
-  const title = previewTitle(message.content || '', fallbackTitle);
-  const snippet = previewSnippet(message.content || '', title);
+  const cleaned = extractCleanPreview(message);
+  const title = titleFromCleaned(cleaned, fallbackTitle);
+  const snippet = cleaned && cleaned !== title ? cleaned : '';
   const meta = [
     message.timestamp ? formatMessageTime(message.timestamp) : '',
     message.files?.length ? labels.files(message.files.length) : '',
@@ -130,11 +155,10 @@ function buildTurnMarker(
   assistantIndex: number | null,
   labels: MinimapLabels
 ): ChatMinimapMarker {
-  const title = previewTitle(userMessage.content || '', labels.user);
-  const assistantSnippet = assistantMessage
-    ? previewSnippet(assistantMessage.content || '', '')
-    : '';
-  const userSnippet = previewSnippet(userMessage.content || '', title);
+  const userCleaned = extractCleanPreview(userMessage);
+  const title = titleFromCleaned(userCleaned, labels.user);
+  const assistantSnippet = assistantMessage ? extractCleanPreview(assistantMessage) : '';
+  const userSnippet = userCleaned && userCleaned !== title ? userCleaned : '';
   const meta = [
     userMessage.timestamp ? formatMessageTime(userMessage.timestamp) : '',
     userMessage.files?.length ? labels.files(userMessage.files.length) : '',
@@ -199,6 +223,7 @@ const ChatMinimapComponent: React.FC<ChatMinimapProps> = ({
   messages,
   scrollContainerRef,
   onJumpToMessage,
+  onNavigate,
 }) => {
   const { t } = useI18n();
   const trackRef = useRef<HTMLDivElement | null>(null);
@@ -407,9 +432,10 @@ const ChatMinimapComponent: React.FC<ChatMinimapProps> = ({
       // the same place in the conversation however the rail is scrolled.
       const rect = track.getBoundingClientRect();
       const ratio = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
+      onNavigate();
       el.scrollTo({ top: ratio * (el.scrollHeight - el.clientHeight), behavior: 'smooth' });
     },
-    [scrollContainerRef]
+    [onNavigate, scrollContainerRef]
   );
 
   const updateHoverFromPointer = useCallback(

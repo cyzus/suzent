@@ -135,6 +135,11 @@ def build_legacy_routes() -> list[BaseRoute]:
                 handler("mobile_routes.client_identity_join"),
                 methods=["POST"],
             ),
+            Route(
+                "/mobile/client/identity/pq-key",
+                handler("mobile_routes.client_identity_pq_key"),
+                methods=["POST"],
+            ),
         ]
     )
     return routes

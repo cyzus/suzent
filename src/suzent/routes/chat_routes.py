@@ -9,6 +9,7 @@ This module handles all chat endpoints including:
 
 import asyncio
 from collections.abc import AsyncGenerator
+import hashlib
 import json
 import traceback
 import uuid
@@ -24,7 +25,7 @@ from pydantic import (
     ValidationError,
 )
 from starlette.requests import Request
-from starlette.responses import JSONResponse, StreamingResponse
+from starlette.responses import JSONResponse, Response, StreamingResponse
 
 from suzent.config import CONFIG
 from suzent.core.focal_agent import (
@@ -1164,20 +1165,327 @@ async def get_chats(request: Request) -> JSONResponse:
         return JSONResponse({"error": str(e)}, status_code=500)
 
 
-def _chat_payload(chat_id: str, include_runtime: bool) -> dict[str, Any] | None:
+def _get_chat_compat(
+    db: Any,
+    chat_id: str,
+    *,
+    include_agent_state: bool,
+    copy_messages: bool = True,
+) -> Any:
+    """Call ``db.get_chat`` while tolerating simpler test doubles."""
+    try:
+        return db.get_chat(
+            chat_id,
+            include_agent_state=include_agent_state,
+            copy_messages=copy_messages,
+        )
+    except TypeError:
+        try:
+            return db.get_chat(chat_id, include_agent_state=include_agent_state)
+        except TypeError:
+            return db.get_chat(chat_id)
+
+
+def _etag_matches(header_value: str | None, etag: str) -> bool:
+    if not header_value:
+        return False
+    target = etag.removeprefix("W/").strip()
+    for candidate in header_value.split(","):
+        token = candidate.strip()
+        if token == "*" or token.removeprefix("W/").strip() == target:
+            return True
+    return False
+
+
+def _parse_chat_pagination(
+    request: Request,
+) -> tuple[int | None, int | None]:
+    """Parse optional ``limit`` and ``before`` query parameters for chat reads."""
+    query_params = getattr(request, "query_params", None)
+    if not query_params:
+        return None, None
+    raw_limit = query_params.get("limit")
+    raw_before = query_params.get("before")
+    limit: int | None = None
+    before: int | None = None
+    if raw_limit is not None and raw_limit != "":
+        limit = int(raw_limit)
+        if limit < 1 or limit > 500:
+            raise ValueError("limit must be between 1 and 500")
+    if raw_before is not None and raw_before != "":
+        before = int(raw_before)
+        if before < 0:
+            raise ValueError("before must be >= 0")
+    return limit, before
+
+
+def _collect_earlier_citation_sources(
+    messages: list[Any],
+) -> list[dict[str, Any]]:
+    """Collect deduplicated citation sources from messages before the current page."""
+    seen: set[str] = set()
+    sources: list[dict[str, Any]] = []
+    for msg in messages:
+        if not isinstance(msg, dict):
+            continue
+        parts = msg.get("parts")
+        if not isinstance(parts, list):
+            continue
+        for part in parts:
+            if not isinstance(part, dict) or part.get("type") != "citation-sources":
+                continue
+            items = part.get("citationSources")
+            if not isinstance(items, list):
+                continue
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                sid = item.get("id")
+                if isinstance(sid, str) and sid and sid not in seen:
+                    seen.add(sid)
+                    sources.append(item)
+    return sources
+
+
+def _fast_desktop_chat_etag(
+    chat_id: str,
+    *,
+    include_runtime: bool = True,
+    message_limit: int | None = None,
+    message_before: int | None = None,
+) -> str | None:
+    """Deterministic weak ETag from log stat + row metadata, skipping transcript reads on 304."""
+    db = get_database()
+    chat_log = getattr(db, "chat_log", None)
+    if chat_log is None or not hasattr(db, "get_chat_row_metadata"):
+        return None
+
+    from suzent.core.live_turn import get_live_turns
+
+    if get_live_turns().overlay(chat_id) is not None:
+        return None
+
+    log_stat = chat_log.stat(chat_id)
+    if log_stat is None:
+        return None
+
+    row = db.get_chat_row_metadata(chat_id)
+    if row is None:
+        return None
+
+    meta = row.model_dump(
+        mode="json", by_alias=True, exclude={"messages", "agent_state"}
+    )
+    hb_stat: tuple[int, int] | None = None
+    context_limit: int | None = None
+    if include_runtime:
+        try:
+            hb_path = db.get_project_dir(chat_id) / "heartbeat.md"
+            st = hb_path.stat()
+            hb_stat = (st.st_size, st.st_mtime_ns)
+        except OSError:
+            hb_stat = None
+        try:
+            from suzent.core.context_compressor import resolve_context_limit
+            from suzent.core.providers import get_default_chat_model
+
+            chat_model = (row.config or {}).get("model") or get_default_chat_model()
+            context_limit = resolve_context_limit(chat_model)
+        except Exception:
+            context_limit = None
+
+    fingerprint = json.dumps(
+        [
+            "desktop-v1",
+            include_runtime,
+            chat_id,
+            log_stat[0],
+            log_stat[1],
+            hb_stat,
+            context_limit,
+            is_background_streaming(chat_id),
+            message_limit,
+            message_before,
+            meta,
+        ],
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        default=str,
+    )
+    digest = hashlib.sha256(fingerprint.encode("utf-8")).hexdigest()[:16]
+    return f'W/"{digest}"'
+
+
+def _chat_payload(
+    chat_id: str,
+    include_runtime: bool,
+    *,
+    message_limit: int | None = None,
+    message_before: int | None = None,
+) -> dict[str, Any] | None:
     """Build the GET /chats/{id} body, or None when the chat does not exist.
 
     Synchronous on purpose: folding the chat log and estimating runtime tokens
     must not block the event loop while other chats are streaming. Transcript
-    reads skip the unused agent state.
+    reads skip the unused agent state and ``history.*`` log events, and when a
+    pagination window is requested they slice before resolving ``$media`` blobs.
     """
     db = get_database()
+    chat_log = getattr(db, "chat_log", None)
+    paginated = message_limit is not None or message_before is not None
 
-    chat = db.get_chat(chat_id, include_agent_state=include_runtime)
+    if (
+        not include_runtime
+        and chat_log is not None
+        and hasattr(chat_log, "logged_messages")
+        and hasattr(db, "get_chat_titles")
+    ):
+        title = db.get_chat_titles([chat_id]).get(chat_id)
+        if title is None and chat_id == FOCAL_CHAT_ID:
+            focal = get_or_create_focal_chat()
+            title = getattr(focal, "title", None)
+        if title is None:
+            return None
+        with chat_log.lock(chat_id):
+            raw_messages, run_ends = chat_log.logged_messages(chat_id)
+        if raw_messages is not None:
+            messages: list[Any] = list(raw_messages)
+            from suzent.core.display_log import (
+                merge_streamed_message,
+                recover_logged_run_timing,
+            )
+            from suzent.core.live_turn import get_live_turns
+
+            # The reply still streaming is held in memory, not in the row.
+            if live := get_live_turns().overlay(chat_id):
+                messages = merge_streamed_message(messages, live)
+
+            window_meta: dict[str, Any] = {}
+            if paginated:
+                from suzent.mobile.compact import slice_messages_window
+
+                messages, offset, total, has_more = slice_messages_window(
+                    messages, limit=message_limit, before=message_before
+                )
+                window_meta = {
+                    "totalMessages": total,
+                    "messageOffset": offset,
+                    "hasMoreMessages": has_more,
+                }
+            if messages:
+                messages = chat_log.resolve_media(messages)
+                messages = recover_logged_run_timing(messages, run_ends=run_ends)
+                from suzent.core.chat_processor import _preserve_citation_sources
+
+                messages = _preserve_citation_sources(messages, [])
+            return {
+                "id": chat_id,
+                "title": title,
+                "messages": messages,
+                "isRunning": is_background_streaming(chat_id),
+                **window_meta,
+            }
+
+    # Fast paginated runtime path: read row metadata + unresolved log messages,
+    # slice the requested window BEFORE resolving externalized $media blobs.
+    if (
+        include_runtime
+        and paginated
+        and chat_log is not None
+        and hasattr(chat_log, "logged_messages")
+        and hasattr(db, "get_chat_row_metadata")
+    ):
+        row = db.get_chat_row_metadata(chat_id)
+        if row is None and chat_id == FOCAL_CHAT_ID:
+            row = get_or_create_focal_chat()
+        if row is None:
+            return None
+        with chat_log.lock(chat_id):
+            raw_messages, run_ends = chat_log.logged_messages(chat_id)
+        if raw_messages is not None:
+            all_messages: list[Any] = list(raw_messages)
+            from suzent.core.display_log import (
+                merge_streamed_message,
+                recover_logged_run_timing,
+            )
+            from suzent.core.live_turn import get_live_turns
+            from suzent.mobile.compact import slice_messages_window
+
+            if live := get_live_turns().overlay(chat_id):
+                all_messages = merge_streamed_message(all_messages, live)
+
+            window, offset, total, has_more = slice_messages_window(
+                all_messages, limit=message_limit, before=message_before
+            )
+            earlier_citations = (
+                _collect_earlier_citation_sources(all_messages[:offset])
+                if offset > 0 and message_before is None
+                else []
+            )
+            if window:
+                window = chat_log.resolve_media(window)
+                window = recover_logged_run_timing(window, run_ends=run_ends)
+                from suzent.core.chat_processor import _preserve_citation_sources
+
+                window = _preserve_citation_sources(window, [])
+
+            response_chat = row.model_dump(
+                mode="json", by_alias=True, exclude={"messages", "agent_state"}
+            )
+            response_chat["messages"] = window
+            response_chat["totalMessages"] = total
+            response_chat["messageOffset"] = offset
+            response_chat["hasMoreMessages"] = has_more
+            if earlier_citations:
+                response_chat["earlierCitationSources"] = earlier_citations
+            response_chat["projectId"] = db.get_chat_project_id(chat_id)
+            return _attach_desktop_runtime_fields(
+                db, chat_id, row, response_chat, has_messages=total > 0
+            )
+
+    chat = _get_chat_compat(db, chat_id, include_agent_state=False, copy_messages=False)
     if not chat and chat_id == FOCAL_CHAT_ID:
         chat = get_or_create_focal_chat()
     if not chat:
         return None
+
+    if (
+        not include_runtime
+        and hasattr(chat, "id")
+        and hasattr(chat, "title")
+        and hasattr(chat, "messages")
+    ):
+        messages = list(chat.messages) if isinstance(chat.messages, list) else []
+        from suzent.core.display_log import recover_logged_run_timing
+
+        if chat_log is not None:
+            if messages:
+                if hasattr(chat_log, "logged_messages"):
+                    with chat_log.lock(chat_id):
+                        _, run_ends = chat_log.logged_messages(chat_id)
+                    messages = recover_logged_run_timing(messages, run_ends=run_ends)
+                else:
+                    messages = recover_logged_run_timing(
+                        messages,
+                        chat_log.events(chat_id, resolve_media=False),
+                    )
+            from suzent.core.display_log import merge_streamed_message
+            from suzent.core.live_turn import get_live_turns
+
+            # The reply still streaming is held in memory, not in the row.
+            if live := get_live_turns().overlay(chat_id):
+                messages = merge_streamed_message(messages, live)
+        if messages:
+            from suzent.core.chat_processor import _preserve_citation_sources
+
+            messages = _preserve_citation_sources(messages, [])
+        return {
+            "id": chat.id,
+            "title": chat.title,
+            "messages": messages,
+            "isRunning": is_background_streaming(chat_id),
+        }
 
     response_chat = chat.model_dump(mode="json", by_alias=True, exclude={"agent_state"})
     response_chat["projectId"] = db.get_chat_project_id(chat_id)
@@ -1186,10 +1494,18 @@ def _chat_payload(chat_id: str, include_runtime: bool) -> dict[str, Any] | None:
 
         chat_log = getattr(db, "chat_log", None)
         if chat_log is not None:
-            response_chat["messages"] = recover_logged_run_timing(
-                response_chat["messages"],
-                chat_log.events(chat_id),
-            )
+            if hasattr(chat_log, "logged_messages"):
+                with chat_log.lock(chat_id):
+                    _, run_ends = chat_log.logged_messages(chat_id)
+                response_chat["messages"] = recover_logged_run_timing(
+                    response_chat["messages"],
+                    run_ends=run_ends,
+                )
+            else:
+                response_chat["messages"] = recover_logged_run_timing(
+                    response_chat["messages"],
+                    chat_log.events(chat_id, resolve_media=False),
+                )
             from suzent.core.display_log import merge_streamed_message
             from suzent.core.live_turn import get_live_turns
 
@@ -1210,26 +1526,79 @@ def _chat_payload(chat_id: str, include_runtime: bool) -> dict[str, Any] | None:
             "messages": response_chat.get("messages", []),
             "isRunning": is_background_streaming(chat_id),
         }
+    total_messages = len(response_chat.get("messages") or [])
+    if paginated and isinstance(response_chat.get("messages"), list):
+        from suzent.mobile.compact import slice_messages_window
+
+        all_msgs = response_chat["messages"]
+        window, offset, total, has_more = slice_messages_window(
+            all_msgs, limit=message_limit, before=message_before
+        )
+        earlier_citations = (
+            _collect_earlier_citation_sources(all_msgs[:offset])
+            if offset > 0 and message_before is None
+            else []
+        )
+        response_chat["messages"] = window
+        response_chat["totalMessages"] = total
+        response_chat["messageOffset"] = offset
+        response_chat["hasMoreMessages"] = has_more
+        if earlier_citations:
+            response_chat["earlierCitationSources"] = earlier_citations
+    return _attach_desktop_runtime_fields(
+        db, chat_id, chat, response_chat, has_messages=total_messages > 0
+    )
+
+
+def _attach_desktop_runtime_fields(
+    db: Any,
+    chat_id: str,
+    chat: Any,
+    response_chat: dict[str, Any],
+    *,
+    has_messages: bool,
+) -> dict[str, Any]:
+    """Attach desktop runtime fields (contextUsage, heartbeat_instructions) to a chat response."""
     context_usage = dict(chat.context_usage or {})
 
-    if chat.agent_state and context_usage.get("context_tokens") is None:
-        try:
-            from suzent.core.agent_serializer import deserialize_state
-            from suzent.core.context_compressor import (
-                estimate_tokens,
-                resolve_context_limit,
+    is_native_runtime = (
+        str((chat.config or {}).get("runtime", "native")).lower() != "acp"
+    )
+    if (
+        context_usage.get("context_tokens") is None
+        and is_native_runtime
+        and has_messages
+    ):
+        agent_state = (
+            chat.__dict__.get("agent_state")
+            if hasattr(chat, "__dict__")
+            else getattr(chat, "agent_state", None)
+        )
+        if agent_state is None and (
+            not hasattr(chat, "__dict__") or "agent_state" not in chat.__dict__
+        ):
+            full_chat = _get_chat_compat(
+                db, chat_id, include_agent_state=True, copy_messages=False
             )
-
-            state = deserialize_state(chat.agent_state)
-            if state and state.get("message_history"):
-                budget = estimate_tokens(
-                    state["message_history"],
-                    resolve_context_limit(state.get("model_id")),
+            agent_state = getattr(full_chat, "agent_state", None) if full_chat else None
+        if agent_state:
+            try:
+                from suzent.core.agent_serializer import deserialize_state
+                from suzent.core.context_compressor import (
+                    estimate_tokens,
+                    resolve_context_limit,
                 )
-                response_chat["contextTokens"] = budget.estimated_tokens
-                context_usage["context_tokens"] = budget.estimated_tokens
-        except Exception:
-            pass
+
+                state = deserialize_state(agent_state)
+                if state and state.get("message_history"):
+                    budget = estimate_tokens(
+                        state["message_history"],
+                        resolve_context_limit(state.get("model_id")),
+                    )
+                    response_chat["contextTokens"] = budget.estimated_tokens
+                    context_usage["context_tokens"] = budget.estimated_tokens
+            except Exception:
+                pass
 
     # Every load reports the budget of the model this chat runs on, even when
     # the usage counters are older than the model it now uses: a stored limit
@@ -1248,7 +1617,7 @@ def _chat_payload(chat_id: str, include_runtime: bool) -> dict[str, Any] | None:
     if context_usage:
         response_chat["contextUsage"] = context_usage
 
-    hb_path = get_database().get_project_dir(chat_id) / "heartbeat.md"
+    hb_path = db.get_project_dir(chat_id) / "heartbeat.md"
     if hb_path.exists():
         try:
             if "config" not in response_chat:
@@ -1263,19 +1632,61 @@ def _chat_payload(chat_id: str, include_runtime: bool) -> dict[str, Any] | None:
 
 
 async def load_chat_payload(
-    chat_id: str, *, include_runtime: bool = True
+    chat_id: str,
+    *,
+    include_runtime: bool = True,
+    message_limit: int | None = None,
+    message_before: int | None = None,
 ) -> dict[str, Any] | None:
-    return await asyncio.to_thread(_chat_payload, chat_id, include_runtime)
+    return await asyncio.to_thread(
+        _chat_payload,
+        chat_id,
+        include_runtime,
+        message_limit=message_limit,
+        message_before=message_before,
+    )
 
 
-async def get_chat(request: Request, *, include_runtime: bool = True) -> JSONResponse:
+async def get_chat(request: Request, *, include_runtime: bool = True) -> Response:
     """Return a specific chat by ID (excluding binary agent_state)."""
     try:
         chat_id = request.path_params["chat_id"]
-        payload = await load_chat_payload(chat_id, include_runtime=include_runtime)
+        try:
+            message_limit, message_before = _parse_chat_pagination(request)
+        except ValueError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        headers = getattr(request, "headers", None)
+        if_none_match = headers.get("if-none-match") if headers else None
+        fast_etag = await asyncio.to_thread(
+            _fast_desktop_chat_etag,
+            chat_id,
+            include_runtime=include_runtime,
+            message_limit=message_limit,
+            message_before=message_before,
+        )
+        if fast_etag and _etag_matches(if_none_match, fast_etag):
+            return Response(
+                status_code=304,
+                headers={"ETag": fast_etag, "Cache-Control": "no-store"},
+            )
+        payload = await load_chat_payload(
+            chat_id,
+            include_runtime=include_runtime,
+            message_limit=message_limit,
+            message_before=message_before,
+        )
         if payload is None:
             return JSONResponse({"error": "Chat not found"}, status_code=404)
-        return await asyncio.to_thread(JSONResponse, payload)
+        response = await asyncio.to_thread(JSONResponse, payload)
+        etag = fast_etag or f'W/"{hashlib.sha256(response.body).hexdigest()[:16]}"'
+        if _etag_matches(if_none_match, etag):
+            return Response(
+                status_code=304,
+                headers={"ETag": etag, "Cache-Control": "no-store"},
+            )
+        response.headers["ETag"] = etag
+        response.headers["Cache-Control"] = "no-store"
+        return response
     except Exception as e:
         logger.error(f"Error in get_chat: {e}")
         traceback.print_exc()

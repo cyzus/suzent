@@ -1,0 +1,6 @@
+{
+  "products": {
+    "desktop": "patch"
+  },
+  "summary": "Speed up desktop chat loading with fast transcript reads, persistent message cache, ETag/304 revalidation, loopback gzip skip, and slimmed FTS5 indexing."
+}

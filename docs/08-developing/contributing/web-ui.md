@@ -4,8 +4,8 @@ sidebar_position: 2
 
 # Running the web UI
 
-Suzent normally runs as a desktop app: a Tauri shell that starts the Python
-backend and loads the frontend inside a webview. The same frontend bundle also
+Suzent normally runs as a desktop app: an Electron shell (`apps/desktop/`) that starts the Python
+backend and loads the frontend inside a Chromium window (the legacy Tauri shell in `src-tauri/` uses the same frontend). The same frontend bundle also
 runs in an ordinary browser, served by the backend itself.
 
 ```bash
@@ -59,8 +59,7 @@ them.
 
 ## Operations over HTTP
 
-The desktop app manages the background service through Tauri commands that
-shell out to `suzent service`. A browser has no such bridge, and the browser is
+The desktop app manages the background service through the desktop bridge (`frontend/src/lib/desktop.ts`), which calls `suzent service` (or the Microsoft Store `StartupTask` helper in MSIX builds). A browser has no such bridge, and the browser is
 exactly the client that needs one -- running a headless host from elsewhere is
 mostly "is it up, why did it stop, restart it".
 
@@ -212,7 +211,7 @@ VITE_SUZENT_BACKEND=http://127.0.0.1:9000 npm run dev
 ## Desktop-only features
 
 The frontend detects its host with `isDesktop()` / `isWeb()` in
-`frontend/src/lib/runtime.ts`. A browser has no Tauri internals, so these are
+`frontend/src/lib/runtime.ts`. A browser has no desktop shell bridge (`window.suzentDesktop` under Electron, or legacy Tauri internals), so these are
 gated:
 
 | Feature | In a browser |
@@ -224,9 +223,10 @@ gated:
 | Native drag-and-drop of files | Falls back to the ordinary HTML5 drop handlers |
 | Restart after a network-binding change | You restart the backend yourself |
 
-Never call a `@tauri-apps/*` API without a guard: `invoke` throws
-*synchronously* when the Tauri internals are absent, so a `.catch()` on its
-promise does not contain the error.
+Always go through `frontend/src/lib/desktop.ts` gated on `isDesktop()`, and
+never import or call `@tauri-apps/*` APIs directly from components: the bridge
+handles Electron (`window.suzentDesktop`), legacy Tauri fallback, and browser
+guards in one place.
 
 ## Serving it somewhere other than loopback
 
@@ -245,8 +245,10 @@ it makes still needs one.
 
 The frontend consumes the token, strips it from the address bar, and stores it
 in `localStorage`. From then on every `fetch` carries it as a bearer header.
-The two SSE endpoints (`/events/stream`, `/subagents/stream`) accept it as a
-query parameter instead, because `EventSource` cannot set request headers.
+Browser streaming and WebSocket endpoints that cannot set custom request headers
+— `/events/stream`, `/subagents/stream`, `/background-tasks/stream`, `/ws/voice`,
+`/plugins/<id>/ws/<path>`, and the corresponding proxied peer routes under
+`/computers/<peer_id>/...` — accept it as a `token` query parameter instead.
 
 ### Environment variables
 

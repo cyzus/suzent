@@ -3523,10 +3523,16 @@ def _preserve_citation_sources(rebuilt: list, existing: list | None) -> list:
             turn = last_turn
         sources_for_message.setdefault(turn, []).append(source)
 
+    result = list(rebuilt)
     for turn, matched in sources_for_message.items():
-        message = rebuilt[assistant_positions[turn]]
-        parts = message.setdefault("parts", [])
-        if not isinstance(parts, list):
+        pos = assistant_positions[turn]
+        message = result[pos]
+        raw_parts = message.get("parts")
+        if raw_parts is None:
+            parts: list = []
+        elif isinstance(raw_parts, list):
+            parts = list(raw_parts)
+        else:
             continue
 
         existing_idx = next(
@@ -3539,6 +3545,7 @@ def _preserve_citation_sources(rebuilt: list, existing: list | None) -> list:
         )
         if existing_idx is None:
             parts.append({"type": "citation-sources", "citationSources": matched})
+            result[pos] = {**message, "parts": parts}
             continue
 
         part = parts[existing_idx]
@@ -3552,9 +3559,10 @@ def _preserve_citation_sources(rebuilt: list, existing: list | None) -> list:
         }
         for source in matched:
             merged[str(source["id"])] = dict(source)
-        part["citationSources"] = list(merged.values())
+        parts[existing_idx] = {**part, "citationSources": list(merged.values())}
+        result[pos] = {**message, "parts": parts}
 
-    return rebuilt
+    return result
 
 
 def collect_citation_sources(messages: list) -> list[dict]:

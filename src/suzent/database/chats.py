@@ -441,14 +441,28 @@ class ChatOperationsMixin:
         return chat_id
 
     def get_chat(
-        self, chat_id: str, *, include_agent_state: bool = True
+        self,
+        chat_id: str,
+        *,
+        include_agent_state: bool = True,
+        copy_messages: bool = True,
     ) -> Optional[ChatModel]:
         """Get a chat, optionally excluding the agent state for transcript reads."""
         with self._session() as session:
-            return self._load_chat(session, chat_id, state=include_agent_state)
+            return self._load_chat(
+                session,
+                chat_id,
+                state=include_agent_state,
+                copy_messages=copy_messages,
+            )
 
     def _load_chat(
-        self, session: Session, chat_id: str, *, state: bool = True
+        self,
+        session: Session,
+        chat_id: str,
+        *,
+        state: bool = True,
+        copy_messages: bool = True,
     ) -> Optional[ChatModel]:
         """Load a chat with its messages (and state) read from its log."""
         options = [] if state else [defer(ChatModel.agent_state)]
@@ -456,17 +470,39 @@ class ChatOperationsMixin:
         if chat is None:
             return None
         with self.chat_log.lock(chat_id):
+            if not state:
+                raw_messages, _ = self.chat_log.logged_messages(chat_id)
+                if raw_messages is None:
+                    # A chat from before logs, not imported yet: the row still
+                    # holds its own messages.
+                    return chat
+                messages = self.chat_log.resolve_media(raw_messages)
+                set_committed_value(chat, "messages", messages)
+                return chat
             logged, _ = self.chat_log.logged(chat_id)
             if logged is None:
                 # A chat from before logs, not imported yet: the row still
                 # holds its own messages and state.
                 return chat
-            messages = normalize_json(logged["messages"])
+            messages = (
+                normalize_json(logged["messages"])
+                if copy_messages
+                else list(logged["messages"])
+            )
             agent_state = state_bytes(logged["state"]) if state else None
         set_committed_value(chat, "messages", messages)
         if state:
             set_committed_value(chat, "agent_state", agent_state)
         return chat
+
+    def get_chat_row_metadata(self, chat_id: str) -> Optional[ChatModel]:
+        """Load a chat's SQLite metadata columns without reading messages or agent state."""
+        with self._session() as session:
+            return session.get(
+                ChatModel,
+                chat_id,
+                options=[defer(ChatModel.messages), defer(ChatModel.agent_state)],
+            )
 
     def get_chat_config(self, chat_id: str) -> Optional[Dict[str, Any]]:
         """The chat's config without its messages and state, or None when it is gone."""

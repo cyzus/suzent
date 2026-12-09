@@ -460,6 +460,7 @@
     <string name="identity_not_paired_here">Not paired here</string>
     <string name="identity_desktops_footer">Change your name, avatar, recovery phrase and device permissions on one of your computers. Each desktop keeps its own chats and tasks. Swipe left on a desktop to forget it.</string>
     <string name="identity_star_chart">%1$s’s star chart</string>
+    <string name="load_earlier_messages">Load earlier messages</string>
     <string name="push_alerts">Alerts</string>
     <string name="push_alerts_help">Notifies this phone when something on this desktop waits for you, such as an approval or a question.</string>
     <string name="push_alerts_blocked">Notifications are off for Suzent. Turn them on in system settings, then try again.</string>

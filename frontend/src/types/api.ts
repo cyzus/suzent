@@ -1,4 +1,5 @@
 import type { AGUIPart } from './agui';
+import type { CitationSource } from '../lib/streamEvents';
 
 export interface ImageAttachment {
   id: string;
@@ -129,6 +130,10 @@ export interface Chat {
   createdAt: string;
   updatedAt: string;
   messages: Message[];
+  totalMessages?: number;
+  messageOffset?: number;
+  hasMoreMessages?: boolean;
+  earlierCitationSources?: CitationSource[];
   config: ChatConfig;
   contextTokens?: number;
   contextUsage?: {

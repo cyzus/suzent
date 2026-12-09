@@ -33,6 +33,7 @@ export function JoinIdentityFlow({
   const [deviceName, setDeviceName] = useState(suggestedDeviceName ?? '');
   const [address, setAddress] = useState('');
   const [showAddress, setShowAddress] = useState(false);
+  const [usePublic, setUsePublic] = useState(false);
   const [state, setState] = useState<JoinState | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -162,7 +163,9 @@ export function JoinIdentityFlow({
       onSubmit={(event) => {
         event.preventDefault();
         if (words.trim()) {
-          void run(() => startJoinIdentity(words.trim(), deviceName.trim(), address.trim()));
+          void run(() =>
+            startJoinIdentity(words.trim(), deviceName.trim(), address.trim(), usePublic)
+          );
         }
       }}
     >
@@ -212,6 +215,15 @@ export function JoinIdentityFlow({
           {t('identity.joinAddressToggle')}
         </button>
       )}
+      <label className="flex items-start gap-2 text-xs">
+        <input
+          type="checkbox"
+          checked={usePublic}
+          onChange={(event) => setUsePublic(event.target.checked)}
+          className="mt-0.5 h-4 w-4"
+        />
+        <span>{t('identity.joinPublic')}</span>
+      </label>
       {status === 'failed' && state?.error && (
         <p className="text-xs font-bold text-brutal-red">{state.error}</p>
       )}

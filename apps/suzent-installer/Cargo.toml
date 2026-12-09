@@ -1,6 +1,6 @@
 [package]
 name = "suzent-installer"
-version = "0.30.1"
+version = "0.30.3"
 edition = "2021"
 description = "Suzent Desktop Installer"
 build = "build.rs"

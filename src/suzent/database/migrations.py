@@ -899,6 +899,47 @@ class DatabaseMigrationMixin:
                 return chat.id
         return None
 
+    _FTS_NO_TOOLS_FLAG = "chat_fts_no_tools_v1"
+
+    @staticmethod
+    def _resolve_searchable_messages(
+        chat_log: Any, raw_messages: List[dict]
+    ) -> List[dict]:
+        """Resolve ``$media`` refs only in user/assistant text fields for FTS indexing.
+
+        Preserves the original message list indices so ``message_index`` in FTS
+        matches incremental reindexing on subsequent writes, while avoiding
+        disk reads for externalized tool-output blobs in ``.media/``.
+        """
+        resolved: List[dict] = []
+        for msg in raw_messages:
+            if not isinstance(msg, dict):
+                resolved.append({})
+                continue
+            role = msg.get("role", "")
+            if role == "tool":
+                resolved.append({})
+                continue
+            parts = msg.get("parts")
+            if isinstance(parts, list) and parts:
+                new_parts = []
+                for part in parts:
+                    if isinstance(part, dict) and part.get("type") == "text":
+                        text_val = part.get("text")
+                        if isinstance(text_val, dict):
+                            text_val = chat_log.resolve_media(text_val)
+                        new_parts.append({"type": "text", "text": text_val})
+                resolved.append({"role": role, "parts": new_parts} if new_parts else {})
+                continue
+            if role == "assistant":
+                resolved.append({})
+                continue
+            content = msg.get("content")
+            if isinstance(content, dict):
+                content = chat_log.resolve_media(content)
+            resolved.append({"role": role, "content": content})
+        return resolved
+
     def _init_chat_search(self) -> None:
         """Create the FTS5 chat-message index and backfill any unindexed chats.
 
@@ -909,13 +950,42 @@ class DatabaseMigrationMixin:
         block startup.
         """
         from suzent.logger import logger
-        from suzent.database.search import FTS_ROWS_TABLE
+        from suzent.database.search import FTS_ROWS_TABLE, FTS_TABLE
 
         try:
             if not self._ensure_fts_table():
                 return  # FTS5 unavailable; chat search falls back to LIKE.
         except Exception as exc:
             logger.warning("Failed to create chat FTS index: {}", exc)
+            return
+
+        needs_vacuum = False
+        try:
+            if self._get_schema_meta(self._FTS_NO_TOOLS_FLAG) != "1":
+                with self.engine.connect() as conn:
+                    has_existing = (
+                        conn.exec_driver_sql(
+                            f"SELECT 1 FROM {FTS_ROWS_TABLE} LIMIT 1"
+                        ).first()
+                        is not None
+                    )
+                    if has_existing:
+                        # DROP TABLE drops the B-trees in milliseconds instead of
+                        # deleting millions of trigram postings row-by-row.
+                        conn.exec_driver_sql(f"DROP TABLE IF EXISTS {FTS_TABLE}")
+                        conn.exec_driver_sql(f"DROP TABLE IF EXISTS {FTS_ROWS_TABLE}")
+                        conn.commit()
+                        needs_vacuum = True
+                        logger.info(
+                            "Rebuilding chat FTS index without tool inputs/outputs"
+                        )
+                if needs_vacuum:
+                    self._fts_available_cache = None
+                    if not self._ensure_fts_table():
+                        return
+                self._set_schema_meta(self._FTS_NO_TOOLS_FLAG, "1")
+        except Exception as exc:
+            logger.warning("Failed to reset chat FTS index for slimming: {}", exc)
             return
 
         try:
@@ -931,15 +1001,28 @@ class DatabaseMigrationMixin:
             return
 
         backfilled = 0
+        chat_log = getattr(self, "chat_log", None)
         try:
             with self._session() as session:
-                chat_ids = [c.id for c in session.exec(select(ChatModel)).all()]
+                chat_ids = list(session.exec(select(ChatModel.id)).all())
             for chat_id in chat_ids:
                 if chat_id in indexed_ids:
                     continue  # Already indexed; resume only the rest.
-                chat = self.get_chat(chat_id)
-                if chat and chat.messages:
-                    self.reindex_chat(chat_id, chat.messages)
+                messages = None
+                if chat_log is not None and hasattr(chat_log, "logged_messages"):
+                    with chat_log.lock(chat_id):
+                        raw_messages, _ = chat_log.logged_messages(chat_id)
+                    if raw_messages is not None:
+                        messages = self._resolve_searchable_messages(
+                            chat_log, raw_messages
+                        )
+                if messages is None:
+                    chat = self.get_chat(
+                        chat_id, include_agent_state=False, copy_messages=False
+                    )
+                    messages = chat.messages if chat else None
+                if messages:
+                    self.reindex_chat(chat_id, messages)
                     backfilled += 1
         except Exception as exc:
             logger.warning("Chat FTS backfill failed: {}", exc)
@@ -947,6 +1030,16 @@ class DatabaseMigrationMixin:
 
         if backfilled:
             logger.info("Backfilled chat FTS index for {} chat(s)", backfilled)
+
+        if needs_vacuum:
+            try:
+                with self.engine.connect().execution_options(
+                    isolation_level="AUTOCOMMIT"
+                ) as conn:
+                    conn.exec_driver_sql("VACUUM")
+                logger.info("Compacted chats.db after FTS index rebuild")
+            except Exception as exc:
+                logger.warning("VACUUM after FTS rebuild skipped: {}", exc)
 
     _SUMMARY_REPAIR_FLAG = "chat_summary_repaired_v1"
 

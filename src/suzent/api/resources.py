@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import json
 import socket
 import traceback
@@ -44,7 +45,12 @@ from suzent.logger import get_logger
 from suzent.database import get_database
 from suzent.core.mailbox_threads import mailbox_presentation
 from suzent.mobile.attachments import attachment_registry
-from suzent.mobile.compact import compact_for_phone, find_tool_part
+from suzent.mobile.compact import (
+    COMPACT_VERSION,
+    compact_for_phone,
+    find_tool_part,
+    slice_messages_window,
+)
 from suzent.mobile.media import find_media, with_media
 from suzent.mobile.pairing import PairingStore
 from suzent.routes.mobile_routes import get_mobile_store, reply
@@ -160,6 +166,7 @@ async def session(request: Request) -> JSONResponse:
             "scheduled_tasks": 1,
             "mailbox": 1,
             "chat_pagination": 1,
+            "message_pagination": 1,
             "chat_overview": 1,
             "surfaces": 1,
             "voice": 1,
@@ -326,47 +333,89 @@ async def mark_read(request: Request) -> JSONResponse:
     return reply({"ok": True})
 
 
-async def chat(request: Request) -> JSONResponse:
+def _etag_matches(header_value: str | None, etag: str) -> bool:
+    if not header_value:
+        return False
+    target = etag.removeprefix("W/").strip()
+    for candidate in header_value.split(","):
+        token = candidate.strip()
+        if token == "*" or token.removeprefix("W/").strip() == target:
+            return True
+    return False
+
+
+def _fast_chat_etag(
+    chat_id: str,
+    *,
+    log_stat: tuple[int, int] | None,
+    title: str | None,
+    is_running: bool,
+    meta: dict[str, object],
+    query: ChatDetailQuery,
+) -> str | None:
+    """Deterministic weak ETag from log stat + metadata, avoiding transcript reads on 304."""
+    if log_stat is None or title is None or query.include_models:
+        return None
+    fingerprint = json.dumps(
+        [
+            COMPACT_VERSION,
+            chat_id,
+            log_stat[0],
+            log_stat[1],
+            title,
+            is_running,
+            meta.get("projectId"),
+            meta.get("projectName"),
+            meta.get("pinned"),
+            meta.get("platform"),
+            meta.get("parentChatId"),
+            meta.get("runtime"),
+            meta.get("acpAgentName"),
+            meta.get("forkedFromChatId"),
+            meta.get("forkedFromChatTitle"),
+            meta.get("model"),
+            query.limit,
+            query.before,
+        ],
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    digest = hashlib.sha256(fingerprint.encode("utf-8")).hexdigest()[:16]
+    return f'W/"{digest}"'
+
+
+async def chat(request: Request) -> Response:
     chat_id = request.path_params["chat_id"]
     grant = authorize(request, chat_id)
     from suzent.routes.chat_routes import get_chat, load_chat_payload
 
     if is_host(request):
         return await get_chat(request)
-    data = await load_chat_payload(chat_id, include_runtime=False)
-    if data is None:
-        raise HTTPException(404, "Conversation unavailable")
-    from suzent.core.providers import get_default_chat_model
 
-    db = get_database()
-    config = db.get_chat_config(chat_id)
-    if config is None:
-        raise HTTPException(404, "Conversation unavailable")
-    # Configuration is used for routing only and never returned to paired clients.
-    regent = chat_id == FOCAL_CHAT_ID
-    native = str(config.get("runtime", "native")).lower() != "acp"
-    metadata = get_database().get_chat_projects([chat_id]).get(chat_id, (None, None))
-    include_models = ChatDetailQuery.model_validate(
-        dict(request.query_params)
-    ).include_models
-    catalog = (
-        await asyncio.to_thread(get_model_catalog, request.app.state)
-        if native and include_models
-        else None
-    )
-    messages = await asyncio.to_thread(
-        lambda: compact_for_phone(with_media(data.get("messages") or []))
-    )
-    grant = authorize(request, chat_id)
-    response = await asyncio.to_thread(
-        reply,
-        {
-            **{key: data[key] for key in ("id", "title", "isRunning") if key in data},
-            "messages": messages,
+    query = ChatDetailQuery.model_validate(dict(request.query_params))
+    paginated = query.limit is not None or query.before is not None
+    if_none_match = request.headers.get("if-none-match")
+
+    from suzent.core.live_turn import get_live_turns
+    from suzent.core.providers import get_default_chat_model
+    from suzent.core.stream_registry import is_background_streaming
+
+    def _load_meta() -> tuple[
+        dict[str, object] | None, tuple[int, int] | None, str | None
+    ]:
+        db = get_database()
+        config = db.get_chat_config(chat_id)
+        if config is None:
+            return None, None, None
+        regent = chat_id == FOCAL_CHAT_ID
+        native = str(config.get("runtime", "native")).lower() != "acp"
+        project = db.get_chat_projects([chat_id]).get(chat_id, (None, None))
+        pinned = chat_id in db.get_pinned_chat_ids([chat_id])
+        meta: dict[str, object] = {
             **({"regent": regent_summary()["regent"]} if regent else {}),
-            "projectId": None if regent else metadata[0],
-            "projectName": None if regent else metadata[1],
-            "pinned": chat_id in get_database().get_pinned_chat_ids([chat_id]),
+            "projectId": None if regent else project[0],
+            "projectName": None if regent else project[1],
+            "pinned": pinned,
             "platform": config.get("platform"),
             "parentChatId": (
                 parent_id
@@ -399,19 +448,117 @@ async def chat(request: Request) -> JSONResponse:
             )
             if native
             else None,
-            **(
-                {"models": list(catalog.models)}
-                if catalog
-                else {"models": []}
-                if not native
-                else {}
-            ),
-        },
+        }
+        chat_log = getattr(db, "chat_log", None)
+        log_stat = (
+            chat_log.stat(chat_id)
+            if chat_log is not None and get_live_turns().overlay(chat_id) is None
+            else None
+        )
+        title = None
+        if log_stat is not None and hasattr(db, "get_chat_titles"):
+            title = db.get_chat_titles([chat_id]).get(chat_id)
+        return meta, log_stat, title
+
+    meta, log_stat, fast_title = await asyncio.to_thread(_load_meta)
+    fast_etag: str | None = None
+    if meta is not None and log_stat is not None and fast_title is not None:
+        fast_etag = _fast_chat_etag(
+            chat_id,
+            log_stat=log_stat,
+            title=fast_title,
+            is_running=is_background_streaming(chat_id),
+            meta=meta,
+            query=query,
+        )
+        if fast_etag and _etag_matches(if_none_match, fast_etag):
+            latest = authorize(request, chat_id)
+            if latest.permissions != grant.permissions:
+                raise HTTPException(409, "Conversation permissions changed; retry")
+            return Response(
+                status_code=304,
+                headers={"ETag": fast_etag, "Cache-Control": "no-store"},
+            )
+
+    try:
+        data = await load_chat_payload(
+            chat_id,
+            include_runtime=False,
+            message_limit=query.limit,
+            message_before=query.before,
+        )
+    except TypeError:
+        data = await load_chat_payload(chat_id, include_runtime=False)
+    if data is None:
+        raise HTTPException(404, "Conversation unavailable")
+    if meta is None:
+        # Regent may have been created on demand inside load_chat_payload.
+        meta, log_stat, fast_title = await asyncio.to_thread(_load_meta)
+    if meta is None:
+        raise HTTPException(404, "Conversation unavailable")
+
+    native = meta["runtime"] == "native"
+    catalog = (
+        await asyncio.to_thread(get_model_catalog, request.app.state)
+        if native and query.include_models
+        else None
     )
+
+    def _prepare_messages() -> tuple[list, int, int, bool]:
+        all_messages = data.get("messages") or []
+        if paginated and "totalMessages" in data and "messageOffset" in data:
+            return (
+                compact_for_phone(with_media(all_messages)),
+                int(data["messageOffset"]),
+                int(data["totalMessages"]),
+                bool(data.get("hasMoreMessages", False)),
+            )
+        window, offset, total, has_more = slice_messages_window(
+            all_messages, limit=query.limit, before=query.before
+        )
+        return compact_for_phone(with_media(window)), offset, total, has_more
+
+    messages, offset, total, has_more = await asyncio.to_thread(_prepare_messages)
+    mid = authorize(request, chat_id)
+    if mid.permissions != grant.permissions:
+        raise HTTPException(409, "Conversation permissions changed; retry")
+    payload: dict[str, object] = {
+        **{key: data[key] for key in ("id", "title", "isRunning") if key in data},
+        "messages": messages,
+        **(
+            {
+                "totalMessages": total,
+                "messageOffset": offset,
+                "hasMoreMessages": has_more,
+            }
+            if paginated
+            else {}
+        ),
+        **meta,
+        **(
+            {"models": list(catalog.models)}
+            if catalog
+            else {"models": []}
+            if not native
+            else {}
+        ),
+    }
+    response = await asyncio.to_thread(reply, payload)
 
     latest = authorize(request, chat_id)
     if latest.permissions != grant.permissions:
         raise HTTPException(409, "Conversation permissions changed; retry")
+
+    etag = fast_etag
+    if etag is None:
+        body_bytes = bytes(getattr(response, "body", b"") or b"")
+        etag = f'W/"{hashlib.sha256(body_bytes).hexdigest()[:16]}"'
+    if _etag_matches(if_none_match, etag):
+        return Response(
+            status_code=304,
+            headers={"ETag": etag, "Cache-Control": "no-store"},
+        )
+    response.headers["ETag"] = etag
     return response
 
 

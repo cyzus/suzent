@@ -6,7 +6,7 @@ sidebar_position: 3
 
 Suzent treats every agent-backed conversation as an addressable session. The
 stable `agent_id` is its chat ID; `kind` describes how the session originated:
-`interactive`, `subagent`, `cron`, or `social`.
+`interactive`, `subagent`, `cron`, `social`, `remote`, or `focal`.
 
 ## Tools
 
@@ -17,6 +17,7 @@ stable `agent_id` is its chat ID; `kind` describes how the session originated:
 | `agent_read` | `agent_id` | Reads a bounded, visible transcript |
 | `agent_send` | `agent_id`, `message`, `wait` | Queues a durable message and wakes the target; `wait=True` runs the target's turn now and returns its reply |
 | `agent_stop` | `agent_id` | Cooperatively stops an active target |
+| `regent_send` | `message` | Fixed-target send to the Focal Agent (`RegentSendTool`, equipped explicitly on background runs like dream rather than user-picked) |
 
 The project is the authorization boundary. Hidden internal sessions (dream and
 legacy wakeup chats) are not addressable. Sending to the current session is
@@ -53,12 +54,19 @@ backend no longer discards a completed child's parent notification.
 Task results (`subagent_result` and `background_task_result`) for one chat are
 batched. After claiming one, the dispatcher waits a short window (2 seconds),
 then leases every other pending task result for the same target with
-`claim_agent_messages_for_target` and delivers them all as one turn. The
-combined reminder leads with the extra rows' delivery markers and clips each
-result to its share of the reminder budget, so the budget cannot drop the last
-ones. Each row is still acknowledged or retried on its own. Agent messages are
-never batched. Each result says how long the task ran (`Elapsed:`), so the agent
-can plan how long to wait next time.
+`claim_agent_messages_for_target` and delivers them all as one turn. Regent
+notices (`_REGENT_NOTICE_KINDS`: replies, finishes, failures, waits, blocked
+tasks, and user-word notices) are also batched when multiple notices are already
+queued for `focal-suzent`, though they do not wait for a coalescing window
+before claiming. The combined reminder leads with the extra rows' delivery
+markers and clips each result to its share of the reminder budget, so the budget
+cannot drop the last ones. Each row is still acknowledged or retried on its own.
+Ordinary `agent_message` rows are never batched. Each result says how long the
+task ran (`Elapsed:`), so the agent can plan how long to wait next time.
+
+The dispatcher delivers up to 8 different chats concurrently
+(`_MAX_CONCURRENT_DELIVERIES = 8`), while serializing deliveries per target chat
+so two turns never race on the same session.
 
 ## Following Up With a Sub-agent
 
@@ -79,12 +87,11 @@ already in the transcript, rebuilds the reply from its last answer, and queues
 it under the same idempotent ID.
 A message that joins a turn already in flight produces no separate reply.
 
-`wait=True` skips the queue: the dispatcher delivers one message at a time, so a
-parent waiting from inside a turn the dispatcher is running would wait on
-itself. The tool runs the target turn directly and returns the reply, and the
-stream layer gives the call no tool timeout, as with a blocking `agent` call.
-If the wait is cancelled, the turn keeps running and a sub-agent's reply is
-routed back through the inbox. Waited messages are not durable.
+`wait=True` skips the queue: when a parent waits from inside a turn already
+running for that chat, the tool runs the target turn directly and returns the
+reply, and the stream layer gives the call no tool timeout, as with a blocking
+`agent` call. If the wait is cancelled, the turn keeps running and a sub-agent's
+reply is routed back through the inbox. Waited messages are not durable.
 
 ## Cron and Social Boundaries
 

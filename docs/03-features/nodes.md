@@ -1,5 +1,5 @@
 ---
-sidebar_position: 8
+sidebar_position: 11
 title: Devices & other agents
 description: Use your phone and other computers together, add screens and accessories, delegate to A2A agents, and use Suzent from your editor.
 ---
@@ -47,7 +47,15 @@ access**, with its own permissions for each phone. See
 
 ## Your other computers
 
-Computers you add to your identity under **Settings → Devices → Your devices**
+To add another computer to your [identity](./identity.md), open **Settings →
+Identity → Join from another device** on the new computer and **Settings →
+Devices → Add device** on a computer already in your identity. On the same
+local network, the new computer appears automatically for nearby pairing; on
+Tailscale or across different networks, type the 4-word pairing code (and your
+[relay](./relay.md) address if needed) and verify the 6-digit confirmation
+number on both screens.
+
+Computers in your identity under **Settings → Devices → Your devices**
 trust each other from then on. There is nothing else to pair or approve: each
 computer gets access to the others on its own, and what it may do follows the
 level you gave it in that list:
@@ -55,7 +63,7 @@ level you gave it in that list:
 - **Full control**: everything, including switching to the other computer
   from the account menu (see below), talking to its agent and using its
   hardware, such as its speaker or screen.
-- **Chat**: talk to the other computer's agent.
+- **Chat only**: talk to the other computer's agent.
 - **Read only**: see what the other computer offers.
 
 Each computer in the list shows how it is reached right now: **Same network**,
@@ -90,6 +98,32 @@ Changing a computer's level, or removing it from the list, takes effect on
 every computer at the next sync, which happens right away on the same network
 and within a few minutes through the relay.
 
+### enoxian on the same computer
+
+If enoxian also runs on this computer, it asks to join your identity, and a
+request appears under **Your devices**. Check that its code matches the one
+`enox identity show` prints, then click **Allow**. Circles then show enoxian
+as you. It isn't added as a separate device, and it gets no access to Suzent
+or your other computers. Click **Disconnect** to stop it: circles stop
+showing it as you within a day.
+
+If you set up enoxian first, Suzent offers to join enoxian's identity when
+you open **Settings → Identity**, instead of creating a second one. Click
+**Join this identity** and confirm.
+
+Your devices are one list, whichever program you use. A computer you add
+with `enox link` shows up here, and you can add a computer running enoxian
+from Suzent: run `enox link` there and type its four words into **Add
+device** here, or the other way round. `enox link` waits on enoxian's public
+pairing server (relay.enoxian.com) by default, while Suzent uses only your own
+network and relay. When the two are on different networks with no relay,
+choose **Use the public pairing server** under the words on the computer
+showing them, or tick it when typing them in. The server only passes sealed
+data along, but it sees your IP address, so compare the six-digit number
+carefully. Removing a device works from either side too (`enox identity
+remove-device` in enoxian), and the change reaches your other devices as they
+sync.
+
 Links made before your computers shared an identity, and host tokens, appear
 under **Other connections**. They keep working until you remove them. To
 operate a computer fully from elsewhere, create a host token in **Settings →
@@ -122,9 +156,9 @@ A computer's webcam is offered only once the **Camera**
 [A2A](https://a2a-protocol.org/) is an open standard that lets agents built by
 different people delegate work to each other.
 
-- **To delegate to an external agent,** add its address under **Settings →
-  Mesh → Agents in your mesh**. Your agent can then hand it tasks, and you can
-  follow them under **Delegated work**.
+- **To delegate to an external agent,** open **Settings → Mesh → Agents**,
+  expand **Add an external agent**, and add its address. Your agent can then
+  hand it tasks, and you can follow them under **Delegated work**.
 - **To let other agents find this device,** turn on **This device** in
   **Settings → Mesh**. That publishes a card describing your agent. Publishing
   is off by default, and it grants nothing: another agent still needs a grant
@@ -178,7 +212,10 @@ arguments.
 
 It also works the other way around: under **Settings → External Agents**,
 Suzent can use other coding agents, such as Claude Code or Codex, in its chats
-and as helpers.
+and as helpers. On the same **Settings → External Agents** page, you can also
+let Claude Code, Codex, Cursor, and other AI apps read your Suzent memory, past
+chats, and notifications over MCP; see
+[Use Suzent from other agents](./other-agents.md).
 
 The page lists agents under **Installed & Ready**, and more under **Available
 in Agent Registry**; type in the filter box to find one. Click **Enable** to set

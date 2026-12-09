@@ -10,7 +10,7 @@ fragment. Clients reject redirects to keep credentials bound to the selected hos
 | --- | --- | --- |
 | List | GET /mobile/client/chats | `{chats: [{id,title,isRunning}]}` |
 | Create | POST /mobile/client/chats | `{title}` → `{id,title,messages}` |
-| Load | GET /mobile/client/chats/{id} | `{id,title,messages:[{role,content}]}` |
+| Load | GET /mobile/client/chats/{id} | `{id,title,messages:[{role,content}]}`; optional `limit` (1–500) and `before` (0+) query params return a turn-aligned window plus `{totalMessages, messageOffset, hasMoreMessages}` when `message_pagination: 1` is advertised in `/session`; supports `ETag` / `If-None-Match` (`304 Not Modified`) and gzip response compression |
 | Mailbox page | POST /mobile/client/mailbox/page | `{category:"notifications", "all", "external" or "agent",offset:0,limit:50}` → `{items,unread,hasMore}`; each item carries `sourceKind` (`webhook`, `email`, `schedule`, `peer`, `agent_inbox`) and `status` (`routed`, `notified`, `queued`, `unrouted`, `error`; a failed agent hand-off reads as `error`); requires session capability `mailbox: 1` |
 | Mailbox read | POST /mobile/client/mailbox/read | `{ids:[positive integer]}` or `{all:true}` → `{marked,unread}`; same visibility scope as the page |
 | Scheduled tasks | GET /mobile/client/scheduled-tasks | `{tasks:[{id,name,chatId,active,isRunning,nextRunAt,lastRunAt,hasError}]}`; requires session capability `scheduled_tasks: 1` |

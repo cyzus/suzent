@@ -1,5 +1,5 @@
 ---
-sidebar_position: 12
+sidebar_position: 14
 title: Desktop apps
 description: Let the agent read and operate native apps on your computer, using the accessibility tree. Off until you turn it on.
 ---
@@ -19,9 +19,9 @@ the background when the agent tries to use the tool.
 
 ## Turn it on
 
-1. In Suzent, open **Settings → Plugins** and install **Desktop**. From a
-   terminal, `suzent plugin install desktop` does the same thing. Removing
-   the plugin turns desktop control off.
+1. In Suzent, open **Plugins** (**Browse → Plugins**) or **Settings → Plugins**
+   and install **Desktop**. From a terminal, `suzent plugin install desktop`
+   does the same thing. Removing the plugin turns desktop control off.
 
 2. The plugin card then shows **Install agent-desktop**. Suzent asks before
    it downloads the **agent-desktop** release pinned in the plugin, the same package npm publishes,
@@ -131,6 +131,9 @@ screen. Treat them as private.
   guessing at a different command set.
 - **Time limit.** One desktop command is stopped after three minutes, even if
   the CLI would have waited longer.
+- **Unsupported commands.** Held-input and recording commands from
+  agent-desktop (`key-down`, `mouse-down`, `trace`, and `cursor-overlay`)
+  aren't exposed to the agent.
 
 If the tool reports that agent-desktop is missing, install it yourself and
 start the next message. Suzent will not run the installer in the background.

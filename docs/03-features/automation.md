@@ -1,5 +1,5 @@
 ---
-sidebar_position: 6
+sidebar_position: 7
 title: Automation
 description: Scheduled tasks, webhooks, reminders, heartbeat check-ins, goal mode, and keeping Suzent running in the background.
 ---
@@ -40,19 +40,20 @@ Each task answers two questions.
 | **Its own chat** (default) | Self-contained jobs such as a daily report. The task sees only its own past runs, so write the prompt to stand alone. This keeps each run cheap. |
 | **An existing conversation** | Following up on something you were just discussing, like "has CI finished on that PR?" The task sees the whole conversation, which costs more tokens as the chat grows. |
 
-A task in an existing conversation can be set to **quiet**: if it has nothing
-to report, it leaves the conversation untouched. When it does find something,
-the answer appears in the chat under a "Scheduled Task" header.
+A task in an existing conversation can have **Skip empty reports** switched on:
+if it has nothing to report, it leaves the conversation untouched. When it does
+find something, the answer appears in the chat under a "Scheduled Task" header.
 
 You can also choose:
 
-- **Notifications:** show the result in the app's status bar (**announce**), or
-  just keep it in the task's history (**none**).
-- **Time zone**, so "9:00" stays 9:00 wherever your computer is.
+- **Delivery:** show the result in the app's status bar (**Announce**), or
+  just keep it in the task's history (**Silent**).
+- **Timezone**, so "9:00" stays 9:00 wherever your computer is.
 - **Jitter**, a small random delay so many tasks don't fire at the same second.
-- **Catch-up:** what to do about runs missed while your computer was asleep.
-  By default they're skipped; choose "run once" to make up a single run.
-  One-time reminders always run, however late.
+- **After downtime:** what to do about runs missed while your computer was asleep.
+  By default they're skipped (**Skip missed runs**); choose **Make up one run**
+  to run once when your computer wakes up. One-time reminders always run,
+  however late.
 
 ### Tasks the agent schedules for itself
 
@@ -191,6 +192,10 @@ check-in is removed from the chat, so your history doesn't fill up with
 "all clear" messages. When something does need attention, it shows up in the
 chat and the status bar.
 
+- **Pre-approved tools:** choose which tools may run without asking for
+  approval during heartbeats under **Settings → Automation → Heartbeat Tool
+  Approvals**.
+
 ## Goal mode
 
 Goal mode keeps the agent working toward an objective across many turns,
@@ -222,7 +227,8 @@ and Clear buttons. You can also use these commands:
 | `/subgoal remove <N>` / `/subgoal clear` | Remove one or all extra conditions |
 
 Change the 20-turn limit with `goals_max_turns` in
-`~/.suzent/config/default.yaml`.
+`<vault>/sovereign-brain/config/default.yaml` (or `~/.suzent/config/default.yaml`
+before a vault exists).
 
 ## Keep Suzent running in the background
 

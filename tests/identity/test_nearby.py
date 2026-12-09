@@ -204,3 +204,17 @@ def test_a_stop_during_start_still_withdraws_the_announcement(monkeypatch) -> No
     announcer.stop()
     announcer.start()
     assert calls == ["unregister"]
+
+
+async def test_the_public_pairing_server_is_used_only_when_turned_on(
+    tmp_path, boxes, monkeypatch
+) -> None:
+    monkeypatch.setenv("SUZENT_PUBLIC_MAILBOX", "http://127.0.0.1:9/pair")
+    laptop = _store(tmp_path, "a.json")
+    laptop.create("Suzy", "Laptop")
+    plain = AddDevice(laptop, boxes)
+    assert plain.state()["public_mailbox"] is None
+    plain.cancel()
+    public = AddDevice(laptop, boxes, public=True)
+    assert public.state()["public_mailbox"] == "http://127.0.0.1:9/pair"
+    public.cancel()

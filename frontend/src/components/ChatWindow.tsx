@@ -1010,6 +1010,10 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     currentChatId,
     currentChatMessagesLoaded,
     currentChatLoadFailed,
+    currentChatHasMoreMessages,
+    currentChatLoadingOlderMessages,
+    currentChatEarlierCitations,
+    loadOlderMessages,
     createNewChat,
     beginNewChat,
     loadChat,
@@ -1133,6 +1137,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   const [visibleMessageCount, setVisibleMessageCount] = useState(INITIAL_VISIBLE_MESSAGES);
   const prependScrollSnapshotRef = useRef<PrependScrollSnapshot | null>(null);
   const pendingMinimapJumpRef = useRef<number | null>(null);
+  const minimapJumpFrameRef = useRef<number | null>(null);
   const messagesRef = useRef<Message[]>(messages || []);
   const compactNoticeMessageRef = useRef<{ chatId: string; index: number } | null>(null);
   const {
@@ -2204,6 +2209,9 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   const citationSourcesRef = useRef<CitationSourcesMap>(new Map());
   const chatCitationSources = useMemo<CitationSourcesMap>(() => {
     const map: CitationSourcesMap = new Map();
+    for (const s of currentChatEarlierCitations) {
+      if (!map.has(s.id)) map.set(s.id, s);
+    }
     const addParts = (parts?: AGUIPart[]) => {
       for (const p of parts || []) {
         if (p.type === 'citation-sources' && p.citationSources) {
@@ -2224,8 +2232,8 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     }
     citationSourcesRef.current = map;
     return map;
-  }, [messages, streamingParts, showTransientAssistant]);
-  const hasHiddenOlderMessages = visibleMessageStartIndex > 0;
+  }, [currentChatEarlierCitations, messages, streamingParts, showTransientAssistant]);
+  const hasHiddenOlderMessages = visibleMessageStartIndex > 0 || currentChatHasMoreMessages;
   const _prefs = backendConfig?.userPreferences;
   const _base = config || { model: '', agent: '', tools: [] as string[] };
   // Platform chats fall back to user preferences when they have no explicit
@@ -2597,6 +2605,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     bottomRef,
     showScrollButton,
     scrollToBottom,
+    stopFollowing,
     isSelectionDragActive,
   } = useAutoScroll([safeMessages.length, isStreaming], {
     resetKey: `${currentChatId ?? 'new'}:${safeMessages.length > 0}`,
@@ -2613,6 +2622,9 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     prevHasPendingApprovalRef.current = hasPendingTransientApprovals;
   }, [hasPendingTransientApprovals, scrollToBottom]);
 
+  const activeChatIdForOlderRef = useRef(currentChatId);
+  activeChatIdForOlderRef.current = currentChatId;
+
   const loadOlderVisibleMessages = useCallback(() => {
     const el = scrollContainerRef.current;
     if (!el || !hasHiddenOlderMessages) return;
@@ -2622,20 +2634,64 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     // time, released once it has been committed and the scroll restored.
     if (prependScrollSnapshotRef.current) return;
 
-    prependScrollSnapshotRef.current = capturePrependScrollSnapshot(el);
-    setVisibleMessageCount((prev) => Math.min(safeMessages.length, prev + LOAD_MORE_MESSAGES));
-  }, [hasHiddenOlderMessages, safeMessages.length, scrollContainerRef]);
+    if (visibleMessageStartIndex > 0) {
+      prependScrollSnapshotRef.current = capturePrependScrollSnapshot(el);
+      setVisibleMessageCount((prev) => Math.min(safeMessages.length, prev + LOAD_MORE_MESSAGES));
+      return;
+    }
+
+    if (currentChatHasMoreMessages && !currentChatLoadingOlderMessages && currentChatId) {
+      const targetChatId = currentChatId;
+      void loadOlderMessages(targetChatId).then((added) => {
+        if (added <= 0 || activeChatIdForOlderRef.current !== targetChatId) return;
+        const currentEl = scrollContainerRef.current;
+        if (!currentEl || prependScrollSnapshotRef.current) return;
+        prependScrollSnapshotRef.current = capturePrependScrollSnapshot(currentEl);
+        setVisibleMessageCount((prev) => prev + Math.min(added, LOAD_MORE_MESSAGES));
+      });
+    }
+  }, [
+    currentChatHasMoreMessages,
+    currentChatId,
+    currentChatLoadingOlderMessages,
+    hasHiddenOlderMessages,
+    loadOlderMessages,
+    safeMessages.length,
+    scrollContainerRef,
+    visibleMessageStartIndex,
+  ]);
 
   const scrollToMessageIndex = useCallback(
     (index: number) => {
       const el = scrollContainerRef.current;
       if (!el) return false;
 
-      const row = el.querySelector<HTMLElement>(`[data-message-index="${index}"]`);
-      if (!row) return false;
+      const rowOffset = () => {
+        const row = el.querySelector<HTMLElement>(`[data-message-index="${index}"]`);
+        if (!row) return null;
+        return row.getBoundingClientRect().top - el.getBoundingClientRect().top - 24;
+      };
+      const offset = rowOffset();
+      if (offset === null) return false;
 
-      const targetTop = row.offsetTop - 24;
-      el.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
+      // Rows off screen are skipped by content-visibility and laid out at an
+      // estimated height, so the first measurement can be thousands of pixels
+      // off. Jump, then re-measure for a few frames while the rows near the
+      // target render at their real size; a smooth scroll would aim at the
+      // stale estimate and land on the wrong turn.
+      if (minimapJumpFrameRef.current !== null) cancelAnimationFrame(minimapJumpFrameRef.current);
+      el.scrollTop += offset;
+      let settleFrames = 12;
+      const settle = () => {
+        minimapJumpFrameRef.current = null;
+        const drift = rowOffset();
+        if (drift === null || Math.abs(drift) < 1 || settleFrames-- <= 0) return;
+        const before = el.scrollTop;
+        el.scrollTop += drift;
+        if (el.scrollTop === before) return;
+        minimapJumpFrameRef.current = requestAnimationFrame(settle);
+      };
+      minimapJumpFrameRef.current = requestAnimationFrame(settle);
       return true;
     },
     [scrollContainerRef]
@@ -2643,6 +2699,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
 
   const jumpToMinimapMessage = useCallback(
     (index: number) => {
+      stopFollowing();
       if (scrollToMessageIndex(index)) return;
 
       pendingMinimapJumpRef.current = index;
@@ -2651,7 +2708,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
         Math.max(prev, Math.min(safeMessages.length, messagesNeeded))
       );
     },
-    [safeMessages.length, scrollToMessageIndex]
+    [safeMessages.length, scrollToMessageIndex, stopFollowing]
   );
 
   useEffect(() => {
@@ -4171,6 +4228,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                         {/* Background rows (a reminder, a session report) arrive before
                       the user ever writes; keep Regent's briefing up until they do. */}
                         {currentChatId === FOCAL_CHAT_ID &&
+                          !currentChatHasMoreMessages &&
                           !safeMessages.some((message) => message.role === 'user') && (
                             <div className="flex justify-center pt-4 pb-2">
                               <FocalBriefing />
@@ -4218,6 +4276,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                       messages={safeMessages}
                       scrollContainerRef={scrollContainerRef}
                       onJumpToMessage={jumpToMinimapMessage}
+                      onNavigate={stopFollowing}
                     />
                   )}
                   <SelectionQuoteButton containerRef={scrollContainerRef} />

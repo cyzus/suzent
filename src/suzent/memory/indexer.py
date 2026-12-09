@@ -293,8 +293,8 @@ class CoreMemoryFileIndexer:
             entries.append((page, "notebook", markdown_store.notebook_rel(page)))
 
         # Watermark (archives ≤ W are consolidated → dropped) + tombstones (skip deleted facts)
-        watermark = markdown_store.read_watermark()
-        tombstones = markdown_store.read_tombstones()
+        watermark = await asyncio.to_thread(markdown_store.read_watermark)
+        tombstones = await asyncio.to_thread(markdown_store.read_tombstones)
 
         state_dirty = False
 
@@ -409,7 +409,7 @@ class CoreMemoryFileIndexer:
                 lancedb_store=lancedb_store,
                 embedding_gen=embedding_gen,
                 user_id=user_id,
-                tombstones=markdown_store.read_tombstones(),
+                tombstones=await asyncio.to_thread(markdown_store.read_tombstones),
                 mtime=file_mtime,
                 birthtime=file_birthtime,
             )

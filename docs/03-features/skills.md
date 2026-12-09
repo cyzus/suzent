@@ -126,13 +126,14 @@ their source.
 ## Where Suzent finds skills
 
 - **Bundled** skills that ship with Suzent.
+- **Plugin** skills brought in by enabled [plugins](./plugins.md).
 - **User** skills in your memory vault's `sovereign-brain/skills/` folder.
 - **This computer** skills in `~/.suzent/skills/`, used on this computer only.
 - **Repository** skills in the project you are working in: a `skills/` folder,
   or `.claude/skills/`, `.agents/skills/`, `.codex/skills/`, or `.grok/skills/`.
   Skills written for other agents that use the same `SKILL.md` format work as
   they are.
-- **Personal** skills in the same folders under your home folder, for example
+- **Home** skills in the same folders under your home folder, for example
   `~/.claude/skills/`. These start switched off.
 - **Custom** folders listed in the `SKILLS_DIR` environment variable.
 
@@ -144,7 +145,8 @@ and its parent folders, the same way other coding agents do. The chat sidebar's
 
 **A skill doesn't appear.** Check that the file is named exactly `SKILL.md`,
 that the header has both `name` and `description` between `---` lines, then
-click **Reload from disk**.
+click the refresh button on the **Plugins** page (or choose **Add → Local
+skill**).
 
 **The agent never uses a skill.** Make sure it is enabled, and make the
 `description` more specific about when it applies.

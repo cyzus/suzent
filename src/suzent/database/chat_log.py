@@ -78,6 +78,27 @@ _META_EVENT_TYPE = re.compile(
     rb'"type"\s*:\s*"(?:chat\.created|chat\.imported|chat\.deleted|meta\.set'
     rb'|config\.merge)"'
 )
+# Event types that never affect display messages or legacy run-end timestamps.
+# Checked against the leading bytes of a JSONL line so transcript reads can skip
+# multi-hundred-megabyte history.* (agent state) lines without JSON-parsing them.
+_NON_MESSAGE_TYPE_MARKERS = (
+    b'"type":"history.splice"',
+    b'"type": "history.splice"',
+    b'"type":"history.append"',
+    b'"type": "history.append"',
+    b'"type":"state.set"',
+    b'"type": "state.set"',
+    b'"type":"meta.set"',
+    b'"type": "meta.set"',
+    b'"type":"config.merge"',
+    b'"type": "config.merge"',
+    b'"type":"checkpoint.set"',
+    b'"type": "checkpoint.set"',
+    b'"type":"checkpoint.update"',
+    b'"type": "checkpoint.update"',
+)
+_MESSAGE_CACHE_HEAD_BYTES = 64
+_MESSAGE_DISK_CACHE_VERSION = 1
 
 MEDIA_THRESHOLD = 64 * 1024
 MEDIA_KEY = "$media"
@@ -431,13 +452,33 @@ class ChatEventLog:
     """Reads, folds and appends the per-chat JSONL logs under one directory."""
 
     CACHE_SIZE = 64
+    PERSIST_CACHE_MIN_BYTES = 1024 * 1024
+    PERSIST_CACHE_REFRESH_BYTES = 512 * 1024
 
     def __init__(self, root: Path) -> None:
         self.root = Path(root)
         self.media_root = self.root / ".media"
+        self.cache_root = self.root / ".cache"
         self._cache: OrderedDict[
             str, tuple[Optional[Projection], int, Optional[tuple[int, int]]]
         ] = OrderedDict()
+        # Lightweight transcript-only cache: (raw_unresolved_messages_or_None, run_ends,
+        # complete_byte_offset, file_stat, head_bytes). Skips history.* (agent state)
+        # lines and supports incremental tail reads when new events are appended.
+        self._messages_cache: OrderedDict[
+            str,
+            tuple[
+                Optional[list[dict[str, Any]]],
+                dict[str, str],
+                int,
+                Optional[tuple[int, int]],
+                bytes,
+            ],
+        ] = OrderedDict()
+        # Last byte offset persisted to .cache/<stem>.messages.json per chat_id,
+        # so incremental refresh thresholds measure cumulative growth since the
+        # disk snapshot was written rather than just the latest read.
+        self._persisted_offsets: dict[str, int] = {}
         self._cache_lock = threading.Lock()
         self._chat_locks: dict[str, threading.Lock] = {}
 
@@ -516,7 +557,7 @@ class ChatEventLog:
 
     # Reading ---------------------------------------------------------------
 
-    def events(self, chat_id: str) -> Iterator[Event]:
+    def events(self, chat_id: str, *, resolve_media: bool = True) -> Iterator[Event]:
         """Yield the log's events, ignoring a torn final line from a crash."""
         path = self.path(chat_id)
         if not path.exists():
@@ -537,7 +578,8 @@ class ChatEventLog:
                 and "data" in event
             ):
                 raise ChatLogError(f"{path}:{number}: not a chat log event")
-            event["data"] = self._resolve(event["data"])
+            if resolve_media:
+                event["data"] = self._resolve(event["data"])
             yield event
 
     def fold(
@@ -599,9 +641,288 @@ class ChatEventLog:
             while len(self._cache) > self.CACHE_SIZE:
                 self._cache.popitem(last=False)
 
+    def resolve_media(self, value: Any) -> Any:
+        """Resolve any externalized ``$media`` references inside *value*."""
+        return self._resolve(value)
+
+    @staticmethod
+    def _record_run_ends(
+        event_type: str, data: Any, ts: Any, run_ends: dict[str, str]
+    ) -> None:
+        if not ts or not isinstance(data, dict):
+            return
+        if event_type == "message.append":
+            rows = [data]
+        elif event_type == "messages.splice":
+            rows = data.get("insert") or []
+        else:
+            return
+        for row in rows:
+            if (
+                isinstance(row, dict)
+                and row.get("_streaming_run_id")
+                and not row.get("_streaming_draft")
+            ):
+                run_ends.setdefault(row["_streaming_run_id"], ts)
+
+    @classmethod
+    def _apply_message_line(
+        cls,
+        line: bytes,
+        messages: Optional[list[dict[str, Any]]],
+        run_ends: dict[str, str],
+    ) -> Optional[list[dict[str, Any]]]:
+        if not line.strip():
+            return messages
+        head = line[:200]
+        if any(marker in head for marker in _NON_MESSAGE_TYPE_MARKERS):
+            return messages
+        event = json.loads(line)
+        if not (
+            isinstance(event, dict)
+            and isinstance(event.get("seq"), int)
+            and isinstance(event.get("type"), str)
+            and "data" in event
+        ):
+            raise ChatLogError("not a chat log event")
+        kind = event["type"]
+        data = event["data"]
+        if kind in ("chat.created", "chat.imported"):
+            raw_msgs = data.get("messages") if isinstance(data, dict) else []
+            run_ends.clear()
+            return list(raw_msgs) if isinstance(raw_msgs, list) else []
+        if kind == "chat.deleted":
+            run_ends.clear()
+            return None
+        if kind == "message.append":
+            if messages is None:
+                raise ChatLogError("message.append before chat exists")
+            messages.append(data)
+            cls._record_run_ends(kind, data, event.get("ts"), run_ends)
+            return messages
+        if kind == "messages.splice":
+            if messages is None:
+                raise ChatLogError("messages.splice before chat exists")
+            start = data["start"]
+            delete = data["delete"]
+            insert = data.get("insert") or []
+            messages[start : start + delete] = insert
+            cls._record_run_ends(kind, data, event.get("ts"), run_ends)
+            return messages
+        return messages
+
+    def _remember_messages(
+        self,
+        chat_id: str,
+        messages: Optional[list[dict[str, Any]]],
+        run_ends: dict[str, str],
+        complete_offset: int,
+        file_stat: Optional[tuple[int, int]],
+        head_bytes: bytes,
+    ) -> None:
+        with self._cache_lock:
+            self._messages_cache[chat_id] = (
+                messages,
+                run_ends,
+                complete_offset,
+                file_stat,
+                head_bytes,
+            )
+            self._messages_cache.move_to_end(chat_id)
+            while len(self._messages_cache) > self.CACHE_SIZE:
+                self._messages_cache.popitem(last=False)
+
+    def _messages_cache_path(self, chat_id: str) -> Path:
+        return self.cache_root / f"{self.path(chat_id).stem}.messages.json"
+
+    def _drop_messages_disk_cache(self, chat_id: str) -> None:
+        with self._cache_lock:
+            self._persisted_offsets.pop(chat_id, None)
+        try:
+            self._messages_cache_path(chat_id).unlink(missing_ok=True)
+        except OSError:
+            pass
+
+    @staticmethod
+    def _read_tail_marker(handle: Any, offset: int) -> bytes:
+        if offset <= 0:
+            return b""
+        start = max(0, offset - _MESSAGE_CACHE_HEAD_BYTES)
+        handle.seek(start)
+        return handle.read(offset - start)
+
+    def _load_messages_disk_cache(
+        self,
+        chat_id: str,
+        handle: Any,
+        file_size: int,
+        head_bytes: bytes,
+    ) -> Optional[tuple[list[dict[str, Any]], dict[str, str], int]]:
+        cache_path = self._messages_cache_path(chat_id)
+        try:
+            raw = json.loads(cache_path.read_bytes())
+        except (OSError, ValueError):
+            return None
+        if not isinstance(raw, dict) or raw.get("v") != _MESSAGE_DISK_CACHE_VERSION:
+            return None
+        complete_offset = raw.get("complete_offset")
+        head_b64 = raw.get("head_b64")
+        tail_b64 = raw.get("tail_b64")
+        messages = raw.get("messages")
+        run_ends = raw.get("run_ends")
+        if not (
+            isinstance(complete_offset, int)
+            and 0 < complete_offset <= file_size
+            and isinstance(head_b64, str)
+            and isinstance(tail_b64, str)
+            and isinstance(messages, list)
+            and isinstance(run_ends, dict)
+        ):
+            return None
+        try:
+            if base64.b64decode(head_b64) != head_bytes:
+                return None
+            if base64.b64decode(tail_b64) != self._read_tail_marker(
+                handle, complete_offset
+            ):
+                return None
+        except Exception:
+            return None
+        return messages, run_ends, complete_offset
+
+    def _save_messages_disk_cache(
+        self,
+        chat_id: str,
+        messages: list[dict[str, Any]],
+        run_ends: dict[str, str],
+        complete_offset: int,
+        head_bytes: bytes,
+        tail_bytes: bytes,
+    ) -> bool:
+        try:
+            self.cache_root.mkdir(parents=True, exist_ok=True)
+            target = self._messages_cache_path(chat_id)
+            partial = target.with_name(f"{target.name}.{os.getpid()}.tmp")
+            payload = json.dumps(
+                {
+                    "v": _MESSAGE_DISK_CACHE_VERSION,
+                    "complete_offset": complete_offset,
+                    "head_b64": base64.b64encode(head_bytes).decode("ascii"),
+                    "tail_b64": base64.b64encode(tail_bytes).decode("ascii"),
+                    "run_ends": run_ends,
+                    "messages": messages,
+                },
+                ensure_ascii=False,
+                separators=(",", ":"),
+            ).encode("utf-8")
+            partial.write_bytes(payload)
+            os.replace(partial, target)
+            with self._cache_lock:
+                self._persisted_offsets[chat_id] = complete_offset
+            return True
+        except OSError:
+            return False
+
+    def logged_messages(
+        self, chat_id: str
+    ) -> tuple[Optional[list[dict[str, Any]]], dict[str, str]]:
+        """Return unresolved display messages and legacy run-end timestamps.
+
+        Skips ``history.*`` (model agent state), ``meta.set``, ``config.merge``,
+        and ``checkpoint.*`` lines without JSON-parsing them, and performs an
+        incremental tail seek when new events have been appended to a cached log.
+        For large logs, persists a disposable message cache under ``.cache/`` so
+        cold reads after a restart skip scanning historical ``history.*`` bytes.
+        Hold :meth:`lock` while calling.
+        """
+        file_stat = self.stat(chat_id)
+        with self._cache_lock:
+            cached = self._messages_cache.get(chat_id)
+            if cached is not None and cached[3] == file_stat:
+                self._messages_cache.move_to_end(chat_id)
+                return cached[0], cached[1]
+            persisted_offset = self._persisted_offsets.get(chat_id)
+        if file_stat is None:
+            self._remember_messages(chat_id, None, {}, 0, None, b"")
+            return None, {}
+        path = self.path(chat_id)
+        messages: Optional[list[dict[str, Any]]] = None
+        run_ends: dict[str, str] = {}
+        start_offset = 0
+        head_bytes = b""
+        tail_bytes = b""
+        try:
+            with path.open("rb") as handle:
+                head_bytes = handle.read(_MESSAGE_CACHE_HEAD_BYTES)
+                if (
+                    cached is not None
+                    and cached[0] is not None
+                    and cached[2] > 0
+                    and cached[2] <= file_stat[0]
+                    and cached[4] == head_bytes
+                ):
+                    messages = list(cached[0])
+                    run_ends = dict(cached[1])
+                    start_offset = cached[2]
+                    handle.seek(start_offset)
+                else:
+                    disk_hit = self._load_messages_disk_cache(
+                        chat_id, handle, file_stat[0], head_bytes
+                    )
+                    if disk_hit is not None:
+                        messages, run_ends, start_offset = disk_hit
+                        persisted_offset = start_offset
+                        with self._cache_lock:
+                            self._persisted_offsets[chat_id] = start_offset
+                        handle.seek(start_offset)
+                    else:
+                        persisted_offset = None
+                        handle.seek(0)
+                complete_offset = start_offset
+                for line in handle:
+                    if not line.endswith(b"\n"):
+                        break
+                    messages = self._apply_message_line(line, messages, run_ends)
+                    complete_offset += len(line)
+                should_persist = (
+                    messages is not None
+                    and complete_offset >= self.PERSIST_CACHE_MIN_BYTES
+                    and (
+                        persisted_offset is None
+                        or complete_offset - persisted_offset
+                        >= self.PERSIST_CACHE_REFRESH_BYTES
+                    )
+                )
+                if should_persist:
+                    tail_bytes = self._read_tail_marker(handle, complete_offset)
+        except (
+            ChatLogError,
+            OSError,
+            ValueError,
+            KeyError,
+            TypeError,
+            AttributeError,
+        ):
+            # Fall back to the full fold path, which handles corrupt-file recovery.
+            self._drop_messages_disk_cache(chat_id)
+            projection, _ = self.logged(chat_id)
+            if projection is None:
+                return None, {}
+            return list(projection["messages"]), {}
+        if should_persist and messages is not None:
+            self._save_messages_disk_cache(
+                chat_id, messages, run_ends, complete_offset, head_bytes, tail_bytes
+            )
+        self._remember_messages(
+            chat_id, messages, run_ends, complete_offset, self.stat(chat_id), head_bytes
+        )
+        return messages, run_ends
+
     def forget(self, chat_id: str) -> None:
         with self._cache_lock:
             self._cache.pop(chat_id, None)
+            self._messages_cache.pop(chat_id, None)
+            self._persisted_offsets.pop(chat_id, None)
 
     def is_cached(self, chat_id: str) -> bool:
         """Whether :meth:`logged` would answer without folding the log."""
@@ -815,7 +1136,8 @@ class ChatEventLog:
     def confirm(self, pending: PendingAppend) -> None:
         """SQLite committed: cache the new projection, retire a deleted log."""
         if pending.partial:
-            self.forget(pending.chat_id)
+            with self._cache_lock:
+                self._cache.pop(pending.chat_id, None)
             return
         if pending.projection is None:
             self.retire(pending.chat_id)
@@ -830,6 +1152,7 @@ class ChatEventLog:
     def undo(self, pending: PendingAppend) -> None:
         """SQLite did not commit: take the appended events back out."""
         self._truncate(self.path(pending.chat_id), pending.size_before)
+        self._drop_messages_disk_cache(pending.chat_id)
         self.forget(pending.chat_id)
 
     def _truncate(self, path: Path, size: int) -> None:
@@ -845,7 +1168,10 @@ class ChatEventLog:
         path = self.path(chat_id)
         if path.exists():
             self._move_aside(path, ".trash")
+        self._drop_messages_disk_cache(chat_id)
         self._remember(chat_id, None, 0, None)
+        with self._cache_lock:
+            self._messages_cache.pop(chat_id, None)
 
     def _move_aside(self, path: Path, folder: str) -> Path:
         target_dir = self.root / folder

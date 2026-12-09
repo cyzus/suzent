@@ -33,8 +33,11 @@ data class Chat(val id: String, val title: String, val running: Boolean, val mes
     /** The external agent an ACP chat runs on; null for Suzent's own runtime. */
     val acpAgent: String? = null,
     /** The conversation this one was branched from, when this phone may open it. */
-    val forkedFromId: String? = null, val forkedFromTitle: String? = null) {
+    val forkedFromId: String? = null, val forkedFromTitle: String? = null,
+    /** Message window metadata when the desktop supports paginated transcripts. */
+    val totalMessages: Int? = null, val messageOffset: Int = 0, val hasMoreMessages: Boolean = false) {
     val isRegent: Boolean get() = platform == "focal"
+    val hasOlderMessages: Boolean get() = hasMoreMessages && messageOffset > 0
     companion object {
         fun parse(json: JSONObject): Chat {
             val messages = json.optJSONArray("messages") ?: JSONArray()
@@ -78,7 +81,10 @@ data class Chat(val id: String, val title: String, val running: Boolean, val mes
                 pinned = json.optBoolean("pinned"), unread = json.optInt("unreadCount"), model = json.opt("model") as? String, models = json.optJSONArray("models")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList(),
                 acpAgent = (json.opt("acpAgentName") as? String)?.takeIf { json.optString("runtime") == "acp" && it.isNotBlank() },
                 forkedFromId = (json.opt("forkedFromChatId") as? String)?.takeIf(String::isNotBlank),
-                forkedFromTitle = json.opt("forkedFromChatTitle") as? String)
+                forkedFromTitle = json.opt("forkedFromChatTitle") as? String,
+                totalMessages = if (json.has("totalMessages") && !json.isNull("totalMessages")) json.optInt("totalMessages") else null,
+                messageOffset = json.optInt("messageOffset", 0),
+                hasMoreMessages = json.optBoolean("hasMoreMessages", false))
         }
     }
 }
