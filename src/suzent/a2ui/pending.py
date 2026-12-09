@@ -7,6 +7,7 @@ ask_question_tool can block waiting for a user response, and the
 """
 
 import asyncio
+import secrets
 
 from suzent.core import phone_alerts
 from suzent.core.chat_status import notify_chat_status_changed
@@ -27,9 +28,10 @@ def create(chat_id: str, surface_id: str) -> "asyncio.Future[dict]":
             notify_chat_status_changed(chat_id)
 
     future.add_done_callback(discard_if_current)
-    phone_alerts.alert(
-        "question", chat_id, surface_id, lambda: _PENDING.get(key) is future
-    )
+    # The same question can be asked again once answered; each asking is its
+    # own alert, while this one id keeps retries of it from alerting twice.
+    asking = f"{surface_id}\0{secrets.token_hex(8)}"
+    phone_alerts.alert("question", chat_id, asking, lambda: _PENDING.get(key) is future)
     return future
 
 

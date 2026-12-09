@@ -196,7 +196,7 @@ async def test_waiting_item_alerts_a_subscribed_phone(
     token, body = forwarder.alerts[0]
     assert token == TOKEN_A
     assert body["notification_id"] == phone_alerts.notification_id(
-        phone_devices.salt(), "approval", "call-1"
+        phone_devices.salt(), "approval", "chat-1\0call-1"
     )
     phone_alerts._sent.clear()
 
