@@ -145,6 +145,7 @@
     ".releases/changes/device-identity-key.json",
     ".releases/changes/doc-convert-parity.json",
     ".releases/changes/dream-regent-send.json",
+    ".releases/changes/dream-scan-off-event-loop.json",
     ".releases/changes/drop-intel-mac-release-and-fix-rust-cache.json",
     ".releases/changes/drop-markitdown.json",
     ".releases/changes/edit-workspace-files.json",

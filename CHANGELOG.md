@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Release notes
 - Speed up desktop chat loading with fast transcript reads, persistent message cache, ETag/304 revalidation, loopback gzip skip, and slimmed FTS5 indexing.
+- Memory tidy-ups no longer freeze the app while a vault in OneDrive or iCloud downloads an online-only note.
 - Suzent stays responsive while the memory indexer reads deletion records and archive watermarks from slow storage.
 - Speed up mobile conversation loading with local caching, message windowing, ETag revalidation, gzip compression, and parallel sync.
 - Edit Markdown notes directly in the wider Vault reader, with a stable layout when Memory sections expand.
