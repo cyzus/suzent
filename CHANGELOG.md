@@ -21,7 +21,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Speed up mobile conversation loading with local caching, message windowing, ETag revalidation, gzip compression, and parallel sync.
 - Phone alerts can now also tell you when a reply is ready or something new reaches your inbox; choose which in the Suzent app's settings.
 - The Suzent phone app can now show alerts itself when a chat waits for your approval or answer: turn on Alerts in the app's settings, no other push app needed.
-- Add phone alerts: ntfy, Bark or a webhook can buzz your phone when a chat waits for your approval or answer, without sending any chat content.
 - When you turn on the public pairing server for adding a device, Suzent reaches it over HTTPS, falling back to its old plain address.
 - Edit Markdown notes directly in the wider Vault reader, with a stable layout when Memory sections expand.
 - Vault notes open without waiting for backlinks, which load when you open the Linked from panel.
