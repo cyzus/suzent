@@ -571,6 +571,29 @@ export const en = {
     securityKeyNext: 'Next',
     securityKeyBack: 'Back',
     securityKeyWordCount: '{count} / {total} words',
+    pqTitle: 'Post-quantum signatures',
+    pqDescription:
+      "Sign your device list with a post-quantum signature as well, so a future quantum computer can't forge it to add a device as you.",
+    pqDoneDescription:
+      'Your device list carries a classic and a post-quantum signature. Both must hold.',
+    pqDone: 'Your identity is post-quantum.',
+    pqClassicalAfter: "Classic signatures only: {names}. They keep working but can't add devices.",
+    pqClassicalBefore:
+      "These devices have no post-quantum key yet and will keep classic signatures only, so they can't add devices: {names}.",
+    pqBlocked: 'Update Suzent on these devices and open it once, then upgrade: {names}.',
+    pqStart: 'Upgrade',
+    pqPhraseIntro:
+      "Enter your 24-word recovery phrase. It is used once to sign the new list and isn't kept. Your fingerprint changes afterwards.",
+    pqUpgrade: 'Upgrade',
+    pqUpgrading: 'Upgrading…',
+    pqWrongWords: "These words don't match this identity. Check them and try again.",
+    pqFailed: "The upgrade didn't finish. Try again.",
+    legacyFingerprint: 'Old: {fingerprint}',
+    legacyFingerprintHint:
+      "Your fingerprint before the post-quantum upgrade, for devices that haven't updated yet. Hidden once they have, and after 2027.",
+    classicalOnly: 'Classic only',
+    classicalOnlyHint:
+      "Signed in with a classic signature only. It works as before but can't add devices.",
     securityKeyOccupiedTitle: 'This YubiKey already holds another signing key.',
     securityKeySpareHint:
       'Plug in a spare YubiKey to put your identity on it too, and keep it somewhere safe.',

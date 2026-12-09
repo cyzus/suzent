@@ -101,6 +101,11 @@ function DeviceRow({
               <span className="truncate text-sm font-bold">{device.name}</span>
               {device.this_device && <Badge tone="blue">{t('identity.thisDevice')}</Badge>}
               {computer && <Badge tone={ROUTE_TONE[route]}>{t(`identity.route_${route}`)}</Badge>}
+              {device.classical_only && (
+                <Badge tone="amber" title={t('identity.classicalOnlyHint')}>
+                  {t('identity.classicalOnly')}
+                </Badge>
+              )}
             </div>
             <div className="text-[11px] text-neutral-500">
               <span className="font-mono">{device.fingerprint}</span> · {origin}
