@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { CheckIcon, ExclamationTriangleIcon, KeyIcon } from '@heroicons/react/24/outline';
 
 import { useI18n } from '../../i18n';
@@ -7,6 +7,8 @@ import { BrutalButton } from '../BrutalButton';
 import { SectionCardHeader, SettingsCard } from '../settings/SettingsCard';
 import { securityKeyMessage } from './securityKeyMessage';
 import { useSecurityKeys } from './useSecurityKeys';
+import { isImeComposing } from '../../lib/ime';
+import { OtpFilter } from './yubikeyOtp';
 
 const inputClass =
   'w-full border-2 border-brutal-black bg-white px-3 py-2 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-brutal-blue dark:bg-zinc-800 dark:text-white';
@@ -93,6 +95,7 @@ function WriteFlow({
   const [step, setStep] = useState<1 | 2>(1);
   const [words, setWords] = useState('');
   const [adminPin, setAdminPin] = useState('');
+  const otp = useRef(new OtpFilter());
   const [overwrite, setOverwrite] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -197,7 +200,11 @@ function WriteFlow({
             <input
               type="password"
               value={adminPin}
-              onChange={(event) => setAdminPin(event.target.value)}
+              onChange={(event) => setAdminPin(otp.current.accept(event.target.value).pin)}
+              onKeyDown={(event) => {
+                if (isImeComposing(event)) return;
+                if (event.key === 'Enter' && otp.current.swallowEnter()) event.preventDefault();
+              }}
               autoComplete="off"
               autoFocus
               className={`${inputClass} block sm:max-w-xs`}
