@@ -1,0 +1,1 @@
+{"products": {"desktop": "patch"}, "summary": "Clicking the topmost minimap ticks in a long chat now stays on the chosen turn while older messages load, instead of snapping to the bottom or back to where you were."}
