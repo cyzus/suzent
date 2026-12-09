@@ -16,7 +16,7 @@ model ≠ identity
 
 ## Sovereign Authority
 
-Autonomy operates under your law. Permissions, scoped rules, approval gates, sandboxes, and activity records make authority explicit and inspectable.
+Autonomy operates under your law. Low-risk work runs on its own; a separate reviewer model approves, blocks, or brings the rest to you. Your rules, sandboxes, and an audit log keep authority explicit and inspectable.
 
 action ⊆ your law
 
@@ -38,11 +38,11 @@ In Suzent, memory is append-only Markdown on your own disk. You can open it in a
 
 ## Can I replace the model without resetting its identity?
 
-Identity lives in memory, skills, context, and workspace — not in the model. Switching between GPT, Claude, Gemini, DeepSeek, or a local model leaves the agent that knows your work intact.
+Identity lives in memory, skills, context, and workspace — not in the model. Suzent connects to 26 providers out of the box, from GPT, Claude, and Gemini to DeepSeek, Qwen, Kimi, and GLM, plus local models and any OpenAI-compatible endpoint. Switching between any of them leaves the agent that knows your work intact.
 
 ## Can I define, approve, and audit what it is allowed to do?
 
-Tool calls pass through permission modes you set, with human approval gates and scoped rules governing which actions may cross from reasoning into execution.
+Every action that changes something passes a permission check. In Smart mode, clearly low-risk actions run on their own and a separate reviewer model approves, blocks, or asks you about the rest; your deny rules and safety checks always apply, and every decision is logged.
 
 ## Can I move its state without exporting my credentials?
 
@@ -90,7 +90,7 @@ definition, with a five-question test for any agent, is at
 
 | | |
 |---|---|
-| **Use any model** | GPT, Claude, Gemini, DeepSeek, local models through Ollama, and more. Switch any time. |
+| **Use any model** | 26 built-in providers, from OpenAI, Anthropic, and Gemini to DeepSeek, Qwen, Kimi, GLM, and MiniMax; OpenRouter for hundreds more; local models through Ollama, vLLM, or SGLang; and any OpenAI-compatible endpoint. Switch any time. |
 | **Remember you** | Learns your preferences and projects across conversations, stored as Markdown you own. |
 | **Get things done** | Searches the web, works with your files, runs code, and drives a browser, asking first before risky steps. |
 | **Keep track for you** | Suzent Regent watches all your projects, hands work to them, and tells you when something needs you. |
@@ -6878,8 +6878,9 @@ lives in its memory, skills, and workspace, so you can switch providers, or run
 several at once, without starting over. See
 [what makes an agent sovereign](https://suzent.com/sovereign).
 
-Suzent works with every major model provider, and with models you run
-yourself. Add as many as you like and pick a model per conversation from the
+Suzent ships with 26 providers built in, reaches hundreds more models
+through OpenRouter, and works with models you run yourself and any
+OpenAI-compatible endpoint. Add as many as you like and pick a model per conversation from the
 model selector in the chat window.
 
 ## Add a provider
