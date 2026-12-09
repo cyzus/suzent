@@ -124,6 +124,7 @@
     ".releases/changes/deps-urllib3-2-8-0.json",
     ".releases/changes/desktop-assembly-scene.json",
     ".releases/changes/desktop-chat-load-and-fts-slim.json",
+    ".releases/changes/desktop-chat-pagination-prefetch.json",
     ".releases/changes/desktop-composer-height.json",
     ".releases/changes/desktop-computer-use.json",
     ".releases/changes/desktop-faster-install.json",

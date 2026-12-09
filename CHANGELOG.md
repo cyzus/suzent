@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Release notes
 - Speed up desktop chat loading with fast transcript reads, persistent message cache, ETag/304 revalidation, loopback gzip skip, and slimmed FTS5 indexing.
+- Add desktop chat message pagination (tail-first loading with seamless scrollback) and sidebar hover prefetch.
 - Memory tidy-ups no longer freeze the app while a vault in OneDrive or iCloud downloads an online-only note.
 - Suzent and enoxian now share one list of your devices: pair or remove a device from either one, let enoxian on the same computer join with one approval, or join the identity enoxian already has.
 - Suzent stays responsive while the memory indexer reads deletion records and archive watermarks from slow storage.
