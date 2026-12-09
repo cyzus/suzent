@@ -445,6 +445,7 @@
     ".releases/changes/sequential-desktop-approvals.json",
     ".releases/changes/serialize-parallel-file-edits.json",
     ".releases/changes/serialize-sqlite-writers.json",
+    ".releases/changes/serve-detect-desktop-backend.json",
     ".releases/changes/service-memory-guard-baseline.json",
     ".releases/changes/settings-button-borders.json",
     ".releases/changes/settings-services-page.json",
