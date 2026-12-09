@@ -5,13 +5,9 @@ the user's phone while the Suzent app there is suspended. The alert carries no
 chat content: it only wakes the user, who opens Suzent and reads the item over
 the existing authenticated connection.
 
-The desktop (`src/suzent/core/phone_alerts.py`) can send through two kinds of
-outlet, both optional and both usable at once:
-
-- **The Suzent app itself**, through the official forwarder (below). This is the
-  default: the user turns alerts on in the phone app, nothing else to install.
-- **A push app the user already has**: ntfy, Bark or a webhook, set up on the
-  desktop.
+The desktop (`src/suzent/core/phone_alerts.py`) sends alerts to the Suzent app
+itself, through the official forwarder (below): the user turns alerts on in the
+phone app, with nothing else to install or set up on the desktop.
 
 ## Events
 
@@ -24,8 +20,7 @@ outlet, both optional and both usable at once:
 
 On the phone these are three **categories**: `attention` (`approval` and
 `question`), `reply` and `inbox`. A phone chooses which it wants per desktop;
-`attention` is always on. Push app targets (ntfy, Bark, webhook) only get
-`attention`.
+`attention` is always on.
 
 `reply` and `inbox` skip the grace period and the "still waiting" check: they
 are sent at once unless the chat (or, for `inbox`, the Mailbox) is on screen on
@@ -41,11 +36,10 @@ the foreground.
 1. The event schedules a check after a grace period (`GRACE_SECONDS`, 20 s).
 2. No alert if the desktop reports that chat on screen (`core/presence.py`).
 3. No alert if the item was answered or cancelled during the grace period.
-4. No alert if no phone has alerts on and no push app is set up. Phones only
-   get alerts for chats their grant can read.
-5. `notification_id = sha256(desktop_hint ‖ kind ‖ item_id)[:24]`, where
-   `desktop_hint` is the push app target's hint, or the desktop's
-   `SUZENT_PUSH::salt` when only phones are subscribed. An id that
+4. No alert if no phone has alerts on. Phones only get alerts for chats their
+   grant can read.
+5. `notification_id = sha256(salt ‖ kind ‖ item_id)[:24]`, where `salt` is the
+   desktop's `SUZENT_PUSH::salt`. An id that
    was already sent within `DEDUPE_SECONDS` (6 h) is not sent again, so a
    retried or resumed approval doesn't ping twice. A failed send releases the
    id, so a later retry can go out.
@@ -53,77 +47,23 @@ the foreground.
 The dedupe table is in memory: a desktop restart can alert again for an item
 that is still waiting. That is acceptable for stage 1.
 
-## Payload
-
-All outlets send the same fixed text in the user's UI language
-(`en`: “Something is waiting for you. Open Suzent to review it.”, `zh`:
-“有待处理事项，请打开 Suzent 查看。”). They never include chat titles, message
-text, tool names, arguments or the event kind.
-
-### ntfy
-
-`POST {server}/{topic}`: body is the alert text, headers `Title: Suzent`,
-`Priority: high`, `Tags: bell`, plus `Authorization: Bearer {token}` when set.
-The topic is the credential for the public ntfy server.
-
-### Bark
-
-`POST {server}/push` with JSON
-`{"device_key", "title", "body", "group": "Suzent", "level": "timeSensitive"}`.
-
-### Webhook
-
-`POST {server}` with JSON:
-
-```json
-{
-  "type": "attention",
-  "desktop_hint": "Yq3…",
-  "notification_id": "9f1c…",
-  "title": "Suzent",
-  "body": "Something is waiting for you. Open Suzent to review it."
-}
-```
-
-`Authorization: Bearer {token}` is sent when a token is set. A 2xx response
-counts as delivered.
-
-`desktop_hint` is a random id made once per desktop and kept when the target is
-edited. A phone paired with several desktops uses it to open the right one. It
-reveals nothing about the desktop.
-
-## Storage and settings
-
-The whole target (kind, server, topic or device key, token, language, hint) is
-one JSON value in the secret store under `SUZENT_PUSH::target`. That prefix is
-private: the value is never exported to the environment that agent commands
-inherit.
+## Settings routes
 
 Host-only routes, not reachable with mobile client grants:
 
 | Route                            | Purpose                                                    |
 |----------------------------------|------------------------------------------------------------|
-| `GET /config/phone-alerts`       | `{configured, kind, server, topic (masked), hasToken, language}` |
-| `PUT /config/phone-alerts`       | Save. A blank `token` keeps the stored one for the same kind |
-| `DELETE /config/phone-alerts`    | Turn off and forget the target                             |
-| `POST /config/phone-alerts/test` | Send one alert now; `502` when the service refuses it. Body `{"to": "phones"}` tests subscribed phones instead |
-
-`GET`, `PUT` and `DELETE` also return `phones`: `[{device_id, name, platform}]`
-for paired phones that have alerts on.
+| `GET /config/phone-alerts`       | `{phones: [{device_id, name, platform, events}]}` for paired phones that have alerts on |
+| `POST /config/phone-alerts/test` | Send one alert to those phones now; `502` when none took it |
 
 ## Revocation
 
-- **Turn off** on the desktop deletes the target. Suzent stops sending at once.
-  Whether a Bark key or ntfy topic stops working on the service's side depends
-  on that service.
-- Re-pairing a phone does not touch push app targets, which belong to the
-  desktop rather than to a pairing.
 - A phone that turns **Alerts** off, forgets the desktop or is revoked loses its
   forwarder subscription (see below); its `send_token` is useless afterwards.
 
 ## Suzent app alerts (official forwarder)
 
-The Suzent app on the phone can receive alerts itself, with no other push app.
+The Suzent app on the phone receives alerts itself, with no other push app.
 Apple and Google only deliver to an app through a server that holds the app's
 push keys, so this goes through one forwarder that Suzent runs:
 `services/push-forwarder`, a Cloudflare Worker at `https://push.suzent.com`

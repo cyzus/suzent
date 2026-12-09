@@ -664,8 +664,7 @@ subagent conversations. Existing credentials remain valid across this upgrade.
 
 Lock-screen alerts follow
 [`packages/mobile-contract/push.md`](https://github.com/cyzus/suzent/blob/main/packages/mobile-contract/push.md).
-The desktop side is `core/phone_alerts.py` (grace period, presence, dedupe,
-push app outlets) and `core/phone_devices.py` (paired phones' `send_token`s and
+The desktop side is `core/phone_alerts.py` (grace period, presence, dedupe) and `core/phone_devices.py` (paired phones' `send_token`s and
 forwarder calls). Phones hand their token over with `PUT /mobile/client/push`,
 along with the optional categories they want (`reply`, `inbox`).
 
@@ -676,8 +675,6 @@ along with the optional categories they want (`reply`, `inbox`).
   `phone_alerts.reply_ready`.
 - `inbox` rides on `core/notify_gate.notify`, so every desktop notification
   that survives the presence check also reaches phones that chose it.
-
-Only `attention` goes to push app targets.
 
 Native pushes go through `services/push-forwarder`, a Cloudflare Worker that
 Suzent runs at `push.suzent.com`; it holds the APNs key and the FCM service
