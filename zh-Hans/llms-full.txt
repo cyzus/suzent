@@ -2884,14 +2884,31 @@ even when the Suzent app is closed.
 2. Under **This desktop**, turn on **Alerts** and allow notifications when the
    phone asks.
 
+Under **Alerts** you can also choose what else to hear about from that computer:
+
+- **Replies**: a chat finished its reply while you weren't looking at it on the
+  computer. On by default. If several replies finish in the same chat, the
+  phone keeps only the latest alert.
+- **Inbox**: something new arrived in the inbox, such as a scheduled task's
+  result or a Regent report. Off by default. On Android these use their own
+  notification category, so you can make them quieter than approvals.
+
+Chats with a chat app such as Telegram don't send reply alerts; the reply
+already arrives there.
+
 Alerts are set per computer: if you paired more than one, turn them on for each
 one you want to hear from. Tapping an alert opens Suzent on the computer that
 sent it.
 
-An alert only says that something is waiting; open Suzent to see it. Nothing
+An alert only says what kind of thing happened; open Suzent to see it. Nothing
 from the chat leaves your computer. If you answer on the computer within about
-20 seconds, or the chat is already open there, the phone stays quiet. A phone
-that can only see some of your chats is only alerted about those.
+20 seconds, or the chat (or the inbox) is already open there, the phone stays
+quiet. A phone that can only see some of your chats is only alerted about
+those, and only gets inbox alerts that belong to one of them.
+
+Android alerts use Google's push service. Phones sold in mainland China
+(Xiaomi, Huawei and others) may not deliver them once Suzent has been in the
+background for a short while.
 
 To check it works, click **Send test to phones** in the computer's
 **Settings → Notifications → Phone alerts**. To stop, turn **Alerts** off on the
@@ -7937,7 +7954,7 @@ footer (beside the account and computer switcher). Pages are grouped into
 | **External Agents** | Set up coding agents such as Claude Code or Codex to use in chats, and connect editors to Suzent. | [Working with your agent](https://suzent.com/zh-Hans/docs/using/conversations#bring-in-another-coding-agent) |
 | **Devices** | Manage **My devices**, **Shared API keys**, **Relay**, **Screens and accessories**, and **Other links**. | [Devices & other agents](https://suzent.com/zh-Hans/docs/features/nodes) |
 | **Mesh** | Make this computer reachable on your network, and work with other agents. | [Devices & other agents](https://suzent.com/zh-Hans/docs/features/nodes) |
-| **Notifications** | Choose when a finished task notifies you (**Always**, **Only in background**, or **Never**) and which sound plays, and set up **Phone alerts** for approvals and questions. Pop-up notifications only appear in the desktop app. | [Below](#notifications) |
+| **Notifications** | Choose when a finished task notifies you (**Always**, **Only in background**, or **Never**) and which sound plays, and set up **Phone alerts** for approvals, questions, finished replies and the inbox. Pop-up notifications only appear in the desktop app. | [Below](#notifications) |
 | **Appearance** | Theme, color scheme, language, fonts, chat text size and width, and motion. | [Making it yours](https://suzent.com/zh-Hans/docs/using/make-it-yours#look-and-language) |
 | **Background Service** | Keep Suzent running after you quit, start it at sign-in, and choose what closing the window does. | [Automation](https://suzent.com/zh-Hans/docs/features/automation#keep-suzent-running-in-the-background) |
 | **Security** | Turn the sandbox on for every chat, and create host tokens for remote administration. | [Workspace & sandbox](https://suzent.com/zh-Hans/docs/features/filesystem), [Permissions & approvals](https://suzent.com/zh-Hans/docs/features/tools/human-in-the-loop) |
@@ -7980,11 +7997,13 @@ sound plays.
 ### Phone alerts
 
 **Phone alerts** make your phone buzz when a chat stops to wait for your
-approval or your answer, even when the Suzent app on the phone is closed.
+approval or your answer, even when the Suzent app on the phone is closed. In
+the Suzent app you can also turn on alerts for finished replies and new inbox
+items.
 
 - **Suzent app**: turn on **Alerts** in the Suzent app's settings on the phone
   (see [Get alerts on your phone](https://suzent.com/zh-Hans/docs/features/mobile#get-alerts-on-your-phone)).
-  Phones that have alerts on are listed here; click **Send test to phones** to
+  Phones that have alerts on are listed here with what each one chose; click **Send test to phones** to
   check one arrives.
 - **Another push app** (optional): send alerts through a push app you already
   use as well:
@@ -11976,11 +11995,22 @@ subagent conversations. Existing credentials remain valid across this upgrade.
 
 ## Phone alerts
 
-Lock-screen alerts for approvals and `ask_question` follow
+Lock-screen alerts follow
 [`packages/mobile-contract/push.md`](https://github.com/cyzus/suzent/blob/main/packages/mobile-contract/push.md).
 The desktop side is `core/phone_alerts.py` (grace period, presence, dedupe,
 push app outlets) and `core/phone_devices.py` (paired phones' `send_token`s and
-forwarder calls). Phones hand their token over with `PUT /mobile/client/push`.
+forwarder calls). Phones hand their token over with `PUT /mobile/client/push`,
+along with the optional categories they want (`reply`, `inbox`).
+
+- `attention` (approvals, `ask_question`) waits out the grace period in
+  `phone_alerts.alert`.
+- `reply` is raised by `chat_processor` after a turn that ended normally, for
+  chats `chat_status.is_tracked_chat` counts (not Regent or chat apps), through
+  `phone_alerts.reply_ready`.
+- `inbox` rides on `core/notify_gate.notify`, so every desktop notification
+  that survives the presence check also reaches phones that chose it.
+
+Only `attention` goes to push app targets.
 
 Native pushes go through `services/push-forwarder`, a Cloudflare Worker that
 Suzent runs at `push.suzent.com`; it holds the APNs key and the FCM service
@@ -11992,7 +12022,11 @@ tests every change, and Cloudflare Workers Builds deploys merges to `main`.
   notification taps) and the per-desktop **Alerts** toggle. Debug builds
   register with the APNs sandbox. Release signing needs a profile with Push
   Notifications; `scripts/mobile/ios-release.sh` checks for it.
-- **Android**: FCM data-only messages built into a local notification. Firebase
+- **Android**: FCM notification messages that name the app's string resources
+  (`body_loc_key`), shown by the Firebase SDK even when the app isn't running.
+  China-market ROMs such as HyperOS freeze background apps and drop their FCM
+  pushes; those phones need vendor push channels (see `roadmap.md`).
+  Firebase
   is configured from `SUZENT_FIREBASE_*` build values rather than a committed
   `google-services.json`; builds without them hide the switch.
 
@@ -17441,8 +17475,13 @@ Planned, in order:
 3. **Resilience** — durable event cursor/replay, idempotent send IDs in the backend, local
    outbox and transcript cache, endpoint migration, retry/backoff, device command
    deadlines and deduplication. Current sends are never retried automatically.
-4. **System integration** — share extensions/intents, opt-in APNs/FCM notification
-   delivery, platform-specific background work, accessibility and device QA.
+4. **System integration** — share extensions/intents, platform-specific background
+   work, accessibility and device QA. APNs/FCM phone alerts have shipped.
+5. **Vendor push for China-market Android** — HyperOS and similar ROMs freeze
+   third-party apps and drop their FCM pushes (verified on a Xiaomi 14 Ultra:
+   frozen about 15 s after leaving the screen). The forwarder would pick Xiaomi,
+   Huawei, OPPO or vivo push by device, which needs registered apps on those
+   platforms.
 
 ## Plugins
 
