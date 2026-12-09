@@ -37,7 +37,7 @@ function identity(extra: Partial<UserIdentity>): UserIdentity {
 function render(value: UserIdentity): string {
   return renderToStaticMarkup(
     <I18nProvider>
-      <PostQuantumCard identity={value} onUpgraded={() => {}} />
+      <PostQuantumCard identity={value} onUpgraded={() => {}} onRefreshed={() => {}} />
     </I18nProvider>
   );
 }

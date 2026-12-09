@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { CheckIcon, ExclamationTriangleIcon, ShieldCheckIcon } from '@heroicons/react/24/outline';
 
 import { useI18n } from '../../i18n';
 import {
+  fetchIdentity,
   IdentityUpgradeError,
   upgradeIdentity,
   type IdentityState,
@@ -17,14 +18,17 @@ const inputClass =
   'w-full border-2 border-brutal-black bg-white px-3 py-2 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-brutal-blue dark:bg-zinc-800 dark:text-white';
 
 const PHRASE_WORDS = 24;
+const RECHECK_MS = 10_000;
 
 /** Moving the identity to post-quantum signatures, and where it stands once moved. */
 export function PostQuantumCard({
   identity,
   onUpgraded,
+  onRefreshed,
 }: {
   identity: UserIdentity;
   onUpgraded: (state: IdentityState) => void;
+  onRefreshed: (state: IdentityState) => void;
 }): React.ReactElement | null {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
@@ -32,6 +36,18 @@ export function PostQuantumCard({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const count = words.trim() ? words.trim().split(/\s+/).length : 0;
+  const waiting = !identity.post_quantum && (identity.upgrade?.blocked.length ?? 0) > 0;
+
+  // Blocking devices clear once they update and announce their keys, which this page would not otherwise see.
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = window.setInterval(() => {
+      fetchIdentity()
+        .then(onRefreshed)
+        .catch(() => {});
+    }, RECHECK_MS);
+    return () => window.clearInterval(timer);
+  }, [waiting, onRefreshed]);
 
   if (identity.post_quantum) {
     const classical = identity.devices.filter((d) => d.classical_only).map((d) => d.name);
@@ -73,6 +89,9 @@ export function PostQuantumCard({
     } catch (err) {
       if (err instanceof IdentityUpgradeError && err.status === 409) {
         setError(t('identity.pqBlocked', { names: err.devices.join(', ') }));
+        fetchIdentity()
+          .then(onRefreshed)
+          .catch(() => {});
       } else if (err instanceof IdentityUpgradeError && err.status === 400) {
         setError(t('identity.pqWrongWords'));
       } else {

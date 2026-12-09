@@ -502,6 +502,7 @@ export function IdentityTab({ onOpenDevices }: { onOpenDevices?: () => void }): 
           setState(next);
           notifyIdentityChanged();
         }}
+        onRefreshed={setState}
       />
 
       <KnownAboutYou />
