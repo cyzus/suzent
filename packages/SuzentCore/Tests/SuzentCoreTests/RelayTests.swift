@@ -309,6 +309,23 @@ private func relaySession() -> URLSession {
     #expect((sent?["headers"] as? [String: String])?["authorization"] == "Bearer t")
 }
 
+@Test func droppingAnIdleLinkDialsAFreshOne() async throws {
+    let first = FakeDesktop()
+    final class Dials: @unchecked Sendable { let lock = NSLock(); var count = 0 }
+    let dials = Dials()
+    let tunnel = try RelayTunnel(route: first.route()) {
+        dials.lock.withLock { dials.count += 1 }
+        return FakeDesktop()
+    }
+    defer { tunnel.close() }
+    let request = URLRequest(url: tunnel.backend.endpoint("mobile/echo"))
+    _ = try await relaySession().data(for: request)
+    tunnel.dropIdleLink()
+    let (_, response) = try await relaySession().data(for: request)
+    #expect((response as? HTTPURLResponse)?.statusCode == 201)
+    #expect(dials.lock.withLock { dials.count } == 2)
+}
+
 @Test func largeBodiesStreamPacedByTheDesktop() async throws {
     let desktop = FakeDesktop()
     let tunnel = try RelayTunnel(route: desktop.route()) { desktop }

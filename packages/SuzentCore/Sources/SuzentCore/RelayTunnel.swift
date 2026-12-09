@@ -212,18 +212,34 @@ public final class RelayTunnel: @unchecked Sendable {
         }
     }
 
+    /// Retires the link while nothing uses it, so the next request dials afresh: a link left open
+    /// while the app was suspended may be dead without knowing it yet.
+    public func dropIdleLink() {
+        let idle: RelayLink? = lock.withLock {
+            guard let current = link, current.idle else { return nil }
+            link = nil
+            return current
+        }
+        idle?.shutdown(URLError(.networkConnectionLost))
+    }
+
     /// An open, handshaken link, dialling a new one if there is none or the last one failed. A failed
     /// link never comes back: its counters can't be trusted, so a fresh handshake starts a fresh session.
+    /// The link comes reserved so `dropIdleLink` leaves it alone; call `release()` once the caller has
+    /// registered its exchange or socket on it.
     func connect() async throws -> RelayLink {
         let current: RelayLink = try lock.withLock {
             if closed { throw URLError(.cancelled) }
-            if let link, !link.failed { return link }
-            let next = RelayLink(route: route, transport: dialer())
-            link = next
-            return next
+            let chosen: RelayLink
+            if let link, !link.failed { chosen = link } else {
+                chosen = RelayLink(route: route, transport: dialer())
+                link = chosen
+            }
+            chosen.reserve()
+            return chosen
         }
         current.start()
-        try await current.ready()
+        do { try await current.ready() } catch { current.release(); throw error }
         return current
     }
 
@@ -232,6 +248,7 @@ public final class RelayTunnel: @unchecked Sendable {
     func send(_ request: URLRequest, body: Data?, sink: RelayHTTPSink,
               onStart: @Sendable (RelayLink, String) -> Void, onProgress: @Sendable () -> Void) async throws {
         let link = try await connect()
+        defer { link.release() }
         let id = nextID("h")
         let body = body.map { Data($0) }
         var headers = RelayFrame.headers(request)
@@ -294,6 +311,7 @@ final class RelayLink: @unchecked Sendable {
     private var exchanges: [String: RelayHTTPSink] = [:]
     private var windows: [String: RelayBodyWindow] = [:]
     private var sockets: [String: RelayWebSocket] = [:]
+    private var users = 0
 
     init(route: RelayRoute, transport: RelayTransport) {
         self.route = route
@@ -302,6 +320,9 @@ final class RelayLink: @unchecked Sendable {
     }
 
     var failed: Bool { lock.withLock { failure != nil } }
+    var idle: Bool { lock.withLock { users == 0 && exchanges.isEmpty && sockets.isEmpty } }
+    func reserve() { lock.withLock { users += 1 } }
+    func release() { lock.withLock { users -= 1 } }
 
     func start() {
         guard lock.withLock({ () -> Bool in
@@ -677,6 +698,7 @@ final class RelayWebSocket: MobileSocket, @unchecked Sendable {
         Task {
             do {
                 let link = try await tunnel.connect()
+                defer { link.release() }
                 try lock.withLock {
                     if let failure { throw failure }
                     self.link = link

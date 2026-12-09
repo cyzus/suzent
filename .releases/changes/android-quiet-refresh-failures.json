@@ -1,1 +1,1 @@
-{"products": {"mobile": "patch"}, "summary": "Android: reopening the app no longer flashes a red \"could not refresh\" error; it retries a dropped connection and shows a quiet \"Reconnecting…\" next to the computer name, while revoked access is still reported clearly."}
+{"products": {"mobile": "patch"}, "summary": "Reopening the app no longer flashes a \"could not refresh\" error: it retries a dropped connection and shows a quiet \"Reconnecting…\" next to the computer name, while revoked access is still reported clearly."}
