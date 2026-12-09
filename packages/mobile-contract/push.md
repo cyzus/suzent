@@ -217,7 +217,10 @@ the fixed alert.
   vendor ROM that freezes battery-optimized apps (HyperOS freezes them about
   15 s after they leave the screen) blocks delivery to a frozen app whatever
   the payload, so while Alerts is on and the app is battery-optimized, its
-  settings show **Let Suzent run in the background**, which opens App info.
+  settings show **Let Suzent run in the background**, which opens the system
+  dialog for `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` (App info where that is
+  missing). Vendor battery pages such as HyperOS "Battery saver: No
+  restrictions" do not lift the freeze on their own.
   `data = {"type": "attention" | "reply" | "inbox", "subscription_id": "sub_…", "notification_id": "…"}`
   comes back as the tap intent's extras. In the foreground the app gets the
   message itself and builds the same notification; an unknown `type` is shown

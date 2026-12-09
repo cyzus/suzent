@@ -987,7 +987,10 @@ private fun PushAlertsRow(model: MobileModel) {
         ListItem(headlineContent = { Text(stringResource(R.string.push_alerts_background)) },
             supportingContent = { Text(stringResource(R.string.push_alerts_background_help)) },
             modifier = Modifier.clickable {
-                context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", context.packageName, null)))
+                val app = android.net.Uri.fromParts("package", context.packageName, null)
+                val ask = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, app)
+                context.startActivity(if (ask.resolveActivity(context.packageManager) != null) ask
+                    else Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app))
             })
     }
 }

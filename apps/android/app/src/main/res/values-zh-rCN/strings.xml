@@ -476,5 +476,5 @@
     <string name="push_alerts_categories_reenable">关闭再打开“提醒”后即可选择。</string>
     <string name="push_alerts_inbox_help">收件箱消息、定时任务结果和 Regent 报告</string>
     <string name="push_alerts_background">允许 Suzent 在后台运行</string>
-    <string name="push_alerts_background_help">部分手机会拦截已休眠应用的提醒。请在应用信息里把省电策略设为“无限制”（小米手机还需开启“自启动”）。</string>
+    <string name="push_alerts_background_help">部分手机会拦截已休眠应用的提醒。点按此处，允许 Suzent 不受电池优化限制。</string>
 </resources>
