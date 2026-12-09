@@ -29,6 +29,7 @@ def _client(monkeypatch, local: bool = True) -> TestClient:
             Route("/identity", routes.identity_state, methods=["GET"]),
             Route("/identity", routes.identity_create, methods=["POST"]),
             Route("/identity/profile", routes.identity_rename, methods=["POST"]),
+            Route("/identity/upgrade", routes.identity_upgrade, methods=["POST"]),
             Route(
                 "/identity/devices/{device_key}/preset",
                 routes.identity_set_preset,
@@ -227,3 +228,63 @@ def test_leaving_can_forget_received_keys(monkeypatch, store, tmp_path) -> None:
     assert left.json()["forgot_keys"] == 1
     assert secrets.get_backend_only("ANTHROPIC_API_KEY") is None
     assert secrets.get_backend_only("OPENAI_API_KEY") == "sk-own"
+
+
+def test_a_new_identity_is_post_quantum_and_a_restored_one_is_not(
+    monkeypatch, store, tmp_path
+) -> None:
+    client = _client(monkeypatch)
+    created = client.post("/identity", json={"name": "Suzy"}, headers=LOCAL).json()
+    identity = created["identity"]
+    assert identity["post_quantum"] is True
+    assert identity["fingerprint"] == store.roster().body.hybrid_id[:16]
+    assert identity["legacy_fingerprint"] is None
+    assert identity["upgrade"] is None
+
+    other = IdentityStore(
+        DeviceIdentity(Ed25519PrivateKey.generate()), tmp_path / "other.json"
+    )
+    monkeypatch.setattr(routes, "get_identity_store", lambda: other)
+    restored = client.post(
+        "/identity",
+        json={"name": "Suzy", "phrase": created["phrase"]},
+        headers=LOCAL,
+    ).json()["identity"]
+    assert restored["post_quantum"] is False
+    assert restored["user_key"] == identity["user_key"]
+    assert restored["fingerprint"] != identity["fingerprint"]
+    assert restored["upgrade"] == {"blocked": [], "classical": []}
+
+
+def test_upgrade_from_the_phrase(monkeypatch, store) -> None:
+    from suzent.identity import keys
+
+    client = _client(monkeypatch)
+    phrase = store.create("Suzy", "Laptop").phrase
+    waiting = DeviceIdentity(Ed25519PrivateKey.generate())
+    phone = DeviceIdentity(Ed25519PrivateKey.generate())
+    store.link(waiting.public_hex, "Work PC")
+    store.link(phone.public_hex, "Old iPhone", "chat", can_link=False, platform="ios")
+
+    state = client.get("/identity").json()["identity"]
+    assert state["post_quantum"] is False
+    assert state["upgrade"] == {"blocked": ["Work PC"], "classical": ["Old iPhone"]}
+    blocked = client.post("/identity/upgrade", json={"phrase": phrase}, headers=LOCAL)
+    assert blocked.status_code == 409
+    assert blocked.json()["devices"] == ["Work PC"]
+
+    peer = IdentityStore(waiting, store._path.parent / "peer.json")
+    store.learn_pq_key(waiting.public_hex, peer.pq_announcement())
+    wrong = client.post(
+        "/identity/upgrade", json={"phrase": "abandon " * 23 + "art"}, headers=LOCAL
+    )
+    assert wrong.status_code == 400
+
+    upgraded = client.post(
+        "/identity/upgrade", json={"phrase": phrase}, headers=LOCAL
+    ).json()["identity"]
+    assert upgraded["post_quantum"] is True
+    assert upgraded["upgrade"] is None
+    assert upgraded["legacy_fingerprint"] == keys.fingerprint(upgraded["user_key"])
+    flags = {d["name"]: d["classical_only"] for d in upgraded["devices"]}
+    assert flags == {"Laptop": False, "Work PC": False, "Old iPhone": True}

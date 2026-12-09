@@ -3208,6 +3208,8 @@ export interface IdentityDevice {
   this_device: boolean;
   /** Set for phones. */
   platform: 'ios' | 'android' | null;
+  /** In a post-quantum identity, a device signed in with a classic signature only. */
+  classical_only?: boolean;
 }
 
 export interface IdentityProfile {
@@ -3217,7 +3219,13 @@ export interface IdentityProfile {
 
 export interface UserIdentity {
   user_key: string;
+  /** The post-quantum fingerprint once the identity has one, else the classic one. */
   fingerprint: string;
+  post_quantum?: boolean;
+  /** The classic fingerprint, shown smaller while some devices may still compare it. */
+  legacy_fingerprint?: string | null;
+  /** Before the upgrade: devices that must update first, and ones that stay classic. */
+  upgrade?: { blocked: string[]; classical: string[] } | null;
   version: number;
   profile: IdentityProfile;
   devices: IdentityDevice[];
@@ -3256,6 +3264,34 @@ export function createIdentity(
     device_name: deviceName || null,
     phrase: phrase || null,
   });
+}
+
+export class IdentityUpgradeError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly devices: string[] = []
+  ) {
+    super(message);
+  }
+}
+
+/** Sign the device list with post-quantum signatures too, from the recovery phrase. */
+export async function upgradeIdentity(phrase: string): Promise<IdentityState> {
+  const res = await fetch(`${getApiBase()}/identity/upgrade`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-suzent-identity': '1' },
+    body: JSON.stringify({ phrase }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new IdentityUpgradeError(
+      data.error || `Upgrade failed (${res.status})`,
+      res.status,
+      Array.isArray(data.devices) ? data.devices : []
+    );
+  }
+  return data as IdentityState;
 }
 
 export function renameIdentity(name: string): Promise<IdentityState> {

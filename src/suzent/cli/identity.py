@@ -59,15 +59,24 @@ def show() -> None:
         typer.echo("  identity   : none yet (run `suzent identity create`)")
         return
     body = signed.body
+    hybrid = body.hybrid_id
+    shown = hybrid[:16] if hybrid else keys.fingerprint(body.user_key)
+    typer.echo(f"  identity   : {body.profile.name} ({shown})")
+    if hybrid:
+        typer.echo(f"  old id     : {keys.fingerprint(body.user_key)}")
     typer.echo(
-        f"  identity   : {body.profile.name} ({keys.fingerprint(body.user_key)})"
+        f"  roster     : version {body.version}{', post-quantum' if body.is_v2 else ''}"
     )
-    typer.echo(f"  roster     : version {body.version}")
     for member in body.devices:
         marker = "*" if member.device_key == device.public_hex else " "
+        notes = [member.preset]
+        if member.can_link:
+            notes.append("can link")
+        if body.is_v2 and member.pq_key is None:
+            notes.append("classical only")
         typer.echo(
             f"   {marker} {keys.fingerprint(member.device_key)}  {member.name}"
-            f"  [{member.preset}{', can link' if member.can_link else ''}]"
+            f"  [{', '.join(notes)}]"
         )
 
 
@@ -81,7 +90,7 @@ def create(
     from suzent.identity.store import get_identity_store
 
     try:
-        user = get_identity_store().create(name, device_name)
+        user = get_identity_store().create(name, device_name, post_quantum=True)
     except RosterError as exc:
         _fail(str(exc))
     typer.echo("Your recovery phrase. Write it down and keep it offline:\n")
@@ -110,6 +119,36 @@ def restore(
     except (RosterError, ValueError) as exc:
         _fail(str(exc))
     typer.echo(f"This device now belongs to {name} ({user.fingerprint})")
+
+
+@identity_app.command("upgrade")
+def upgrade() -> None:
+    """Sign your device list with post-quantum signatures too.
+
+    Needs your 24-word recovery phrase once. Devices that add others must run
+    a Suzent that knows post-quantum keys first.
+    """
+    from suzent.identity.roster import RosterError
+    from suzent.identity.store import UpgradeBlocked, get_identity_store
+
+    words = typer.prompt("Recovery phrase", hide_input=True)
+    try:
+        signed = get_identity_store().upgrade(words)
+    except UpgradeBlocked as exc:
+        _fail(
+            "Update Suzent on these devices first, then open it once: "
+            + ", ".join(exc.names)
+        )
+    except (RosterError, ValueError) as exc:
+        _fail(str(exc))
+    body = signed.body
+    typer.echo(f"Your identity is now post-quantum ({body.hybrid_id[:16]}).")
+    classical = [d.name for d in body.devices if d.pq_key is None]
+    if classical:
+        typer.echo(
+            "These devices keep classic signatures only and cannot add devices: "
+            + ", ".join(classical)
+        )
 
 
 key_app = typer.Typer(help="Keep your identity on a YubiKey")

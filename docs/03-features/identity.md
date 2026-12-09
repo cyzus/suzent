@@ -64,6 +64,22 @@ Once your identity is set up, **Settings → Identity** shows your star chart
 - Below the star chart, **What Suzent knows about you** shows and edits
   `user.md` from your memory vault, which Suzent reads in every chat.
 
+### Upgrade to post-quantum signatures
+
+New identities are protected against future quantum computers from the start.
+An identity created with an older version, or restored from its phrase, shows
+a **Post-quantum signatures** card on **Settings → Identity**:
+
+1. Update Suzent on your other computers first and open it on each, so every
+   device can take part. The card names any computer that still needs this.
+2. Click **Upgrade**, enter your 24 words once, and confirm.
+
+Your fingerprint changes. For a while the old one is shown in small text under
+the new one, so you can still match it on devices you set up before. Phones
+that can't use the new signatures yet (iPhones before iOS 26) keep working and
+show a **Classic only** badge in My devices; they can't add other
+devices.
+
 ## Add another computer
 
 Any computer in your identity with **Full control** can add another computer.
@@ -199,6 +215,7 @@ suzent identity show                                  # device key, fingerprint,
 suzent identity create --name "Alex"                  # create an identity and print the 24-word phrase
 suzent identity restore --name "Alex"                 # restore from a 24-word phrase (Suzent or enoxian)
 suzent identity rename "Alex Chen"                    # change your display name
+suzent identity upgrade                               # upgrade to post-quantum signatures (asks for the phrase)
 suzent identity preset <fingerprint> <full|chat|read> # change a device's access level
 suzent identity revoke <fingerprint>                  # remove a device (--yes skips confirmation)
 

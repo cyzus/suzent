@@ -18,6 +18,7 @@ import { BrutalButton } from '../BrutalButton';
 import { IdentityStarChart } from '../identity/IdentityStarChart';
 import { EnoxianJoinOffer } from '../identity/EnoxianJoinOffer';
 import { JoinIdentityFlow } from '../identity/JoinIdentityFlow';
+import { PostQuantumCard } from '../identity/PostQuantumCard';
 import { SecurityKeyCard } from '../identity/SecurityKeyCard';
 import { SecurityKeyRestore } from '../identity/SecurityKeyRestore';
 import { CoreMemoryBlock } from '../memory/CoreMemoryBlock';
@@ -494,6 +495,14 @@ export function IdentityTab({ onOpenDevices }: { onOpenDevices?: () => void }): 
         />
         {error && <p className="text-xs font-bold text-brutal-red">{error}</p>}
       </div>
+
+      <PostQuantumCard
+        identity={identity}
+        onUpgraded={(next) => {
+          setState(next);
+          notifyIdentityChanged();
+        }}
+      />
 
       <KnownAboutYou />
 
