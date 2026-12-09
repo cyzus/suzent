@@ -473,3 +473,74 @@ def test_an_index_from_before_the_row_table_is_mirrored_on_start(db):
     assert _fts_row_count(db, cid) == (4, 4)
     db.delete_chat(cid)
     assert _fts_row_count(db, cid) == (0, 0)
+
+
+def test_fts_excludes_tool_outputs_while_read_still_returns_them(db):
+    cid = db.create_chat(
+        "ToolHeavy",
+        {},
+        [
+            {"role": "user", "content": "please inspect configfile"},
+            _assistant(
+                "summary answer here", tool=("read_file", "UNIQUE_TOOL_PAYLOAD_999")
+            ),
+            {"role": "tool", "name": "read_file", "content": "LEGACY_TOOL_ROW_888"},
+        ],
+    )
+    assert cid in (db.fts_match_chat_ids("configfile") or [])
+    assert cid in (db.fts_match_chat_ids("summary answer") or [])
+    assert not db.fts_match_chat_ids("UNIQUE_TOOL_PAYLOAD_999")
+    assert not db.fts_match_chat_ids("LEGACY_TOOL_ROW_888")
+
+    # Reading the session with tool role still surfaces full tool output from the log.
+    session = db.read_chat_session(cid, role_filter=("user", "assistant", "tool"))
+    assert session is not None
+    joined = " ".join(m["text"] for m in session["messages"])
+    assert "UNIQUE_TOOL_PAYLOAD_999" in joined
+    assert "LEGACY_TOOL_ROW_888" in joined
+
+
+def test_fts_no_tools_migration_rebuilds_and_preserves_indices(db):
+    from sqlalchemy import text
+
+    cid = db.create_chat(
+        "Migrated",
+        {},
+        [
+            {"role": "user", "content": "first question"},
+            {"role": "tool", "name": "bash", "content": "huge tool dump"},
+            _assistant(
+                "final conclusion", tool=("run_command", "OLD_BLOATED_TOOL_OUTPUT")
+            ),
+        ],
+    )
+    # Simulate a pre-migration DB whose FTS rows still contain tool output and lack the flag.
+    with db.engine.connect() as conn:
+        conn.execute(text("DELETE FROM schema_meta WHERE key = 'chat_fts_no_tools_v1'"))
+        conn.execute(
+            text(
+                "INSERT INTO chat_messages_fts (rowid, chat_id, message_index, role, text) "
+                "VALUES (99999, :cid, 1, 'tool', 'OLD_BLOATED_TOOL_OUTPUT')"
+            ),
+            {"cid": cid},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO chat_messages_fts_rows (id, chat_id, message_index, role, digest) "
+                "VALUES (99999, :cid, 1, 'tool', 'stale')"
+            ),
+            {"cid": cid},
+        )
+        conn.commit()
+
+    assert cid in (db.fts_match_chat_ids("OLD_BLOATED_TOOL_OUTPUT") or [])
+
+    db._init_chat_search()
+
+    assert not db.fts_match_chat_ids("OLD_BLOATED_TOOL_OUTPUT")
+    assert cid in (db.fts_match_chat_ids("first question") or [])
+    assert cid in (db.fts_match_chat_ids("final conclusion") or [])
+    rows = _fts_rows(db, cid)
+    # Index 0 (user) and index 2 (assistant) preserved despite skipped tool row at index 1.
+    assert sorted(rows) == [0, 2]
+    assert db._get_schema_meta("chat_fts_no_tools_v1") == "1"
