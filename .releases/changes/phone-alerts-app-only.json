@@ -1,0 +1,5 @@
+{
+  "products": {"desktop": "none", "mobile": "none"},
+  "summary": "Phone alerts come only through the Suzent phone app; the ntfy, Bark and webhook options are removed from the desktop settings.",
+  "reason": "Removes options that never shipped in a release; the phone apps are unchanged."
+}

@@ -1678,67 +1678,22 @@ async def voice_settings(request: Request) -> JSONResponse:
         return JSONResponse({"error": str(exc)}, status_code=400)
 
 
-async def _phone_alert_view(target) -> JSONResponse:
-    from suzent.core import phone_alerts, phone_devices
+async def phone_alert_settings(request: Request) -> JSONResponse:
+    """The paired phones that have Suzent app alerts on."""
+    from suzent.core import phone_devices
 
     phones = await asyncio.to_thread(phone_devices.subscribed_phones)
-    return JSONResponse({**phone_alerts.public_view(target), "phones": phones})
-
-
-async def phone_alert_settings(request: Request) -> JSONResponse:
-    """Where lock-screen alerts go: read, save (PUT) or turn off (DELETE)."""
-    from pydantic import ValidationError
-
-    from suzent.core import phone_alerts
-
-    if request.method == "DELETE":
-        await asyncio.to_thread(phone_alerts.clear_target)
-        return await _phone_alert_view(None)
-    if request.method == "PUT":
-        try:
-            update = phone_alerts.PushTargetUpdate.model_validate(await request.json())
-            target = await asyncio.to_thread(phone_alerts.save_target, update)
-        except (ValidationError, ValueError) as exc:
-            errors = exc.errors() if isinstance(exc, ValidationError) else None
-            message = (
-                str(errors[0].get("ctx", {}).get("error") or errors[0]["msg"])
-                if errors
-                else str(exc)
-            )
-            return JSONResponse({"error": message}, status_code=400)
-        return await _phone_alert_view(target)
-    target = await asyncio.to_thread(phone_alerts.load_target)
-    return await _phone_alert_view(target)
+    return JSONResponse({"phones": phones})
 
 
 async def send_test_phone_alert(request: Request) -> JSONResponse:
-    """Send one alert now so the user can check it reaches the phone.
-
-    Body ``{"to": "phones"}`` tests the Suzent app on paired phones; otherwise
-    the push app set up on this page.
-    """
-    import httpx
-
+    """Send one alert now so the user can check it reaches their phones."""
     from suzent.core import phone_alerts
 
-    body = await request.json() if await request.body() else {}
-    if isinstance(body, dict) and body.get("to") == "phones":
-        sent = await phone_alerts.send_test_to_phones()
-        if not sent:
-            return JSONResponse(
-                {"error": "No phone with alerts on took the test alert"},
-                status_code=502,
-            )
-        return JSONResponse({"sent": True, "phones": sent})
-    target = await asyncio.to_thread(phone_alerts.load_target)
-    if target is None:
-        return JSONResponse({"error": "Phone alerts are not set up"}, status_code=409)
-    try:
-        await phone_alerts.send_test(target)
-    except httpx.HTTPError as exc:
-        logger.warning("Test phone alert failed: {}", phone_alerts.failure_reason(exc))
+    sent = await phone_alerts.send_test_to_phones()
+    if not sent:
         return JSONResponse(
-            {"error": f"The {target.kind} server did not accept the alert"},
+            {"error": "No phone with alerts on took the test alert"},
             status_code=502,
         )
-    return JSONResponse({"sent": True})
+    return JSONResponse({"sent": True, "phones": sent})
