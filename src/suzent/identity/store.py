@@ -22,10 +22,13 @@ from suzent_identity.pq import b64url_decode
 from suzent.config import USER_CONFIG_DIR
 from suzent.identity import keys
 from suzent.identity.chain import ChainLink, extend_chain, verify_chain
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
 from suzent.identity.device import (
     DeviceIdentity,
     default_device_name,
     get_device_identity,
+    renew_device_identity,
 )
 from suzent.identity.roster import (
     Avatar,
@@ -85,9 +88,13 @@ class IdentityStore:
         self,
         device: DeviceIdentity,
         path: Path = STATE_FILE,
+        renew: Callable[[], DeviceIdentity] | None = None,
     ) -> None:
         self.device = device
         self._path = path
+        # Only the store for this computer's own key may replace the key in the
+        # secret store; any other store, such as a test's, renews in memory.
+        self._renew = renew or (lambda: DeviceIdentity(Ed25519PrivateKey.generate()))
         self._lock = threading.Lock()
         self._listeners: list[Callable[[], None]] = []
 
@@ -138,12 +145,12 @@ class IdentityStore:
             self.dismiss_removed()
         self._changed()
 
-    def renew_device_key(self, renew: Callable[[], DeviceIdentity]) -> None:
+    def renew_device_key(self) -> None:
         """Take a new device key before joining, while outside any identity."""
         with self._lock:
             if self._path.exists():
                 raise RosterError("This device already belongs to an identity")
-            self.device = renew()
+            self.device = self._renew()
 
     def roster(self) -> SignedRoster | None:
         if not self._path.exists():
@@ -729,5 +736,5 @@ def get_identity_store() -> IdentityStore:
     global _store
     with _store_lock:
         if _store is None:
-            _store = IdentityStore(get_device_identity())
+            _store = IdentityStore(get_device_identity(), renew=renew_device_identity)
         return _store
