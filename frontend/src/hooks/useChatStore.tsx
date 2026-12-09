@@ -461,6 +461,9 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
   const chatCreationPromiseRef = useRef<Promise<string | null> | null>(null);
   const saveTimeoutsRef = useRef<Record<string, NodeJS.Timeout>>({});
   const rollbackExpectedChatIdsRef = useRef<Set<string>>(new Set());
+  const chatEtagsRef = useRef<Map<string, string>>(new Map());
+  const activeLoadControllerRef = useRef<AbortController | null>(null);
+  const backgroundLoadControllersRef = useRef<Map<string, AbortController>>(new Map());
   const messagesByChatRef = useRef(messagesByChat);
   const configByChatRef = useRef(configByChat);
   const viewSwitcherRef = useRef<((view: 'chat' | 'memory') => void) | null>(null);
@@ -588,6 +591,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
             ? (updater as (prev: Message[]) => Message[])(previous)
             : updater;
         if (next === previous) return prev;
+        if (chatId) chatEtagsRef.current.delete(chatId);
 
         // Only update sidebar summary if we're not actively streaming for this chat
         // This prevents constant re-renders during streaming
@@ -1056,6 +1060,9 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
       const previousConfig = configByChat[key];
       setConfigState(resolved);
       setConfigByChat((prevConfigs) => ({ ...prevConfigs, [key]: resolved }));
+      if (currentChatId && !configsEqual(previousConfig, resolved)) {
+        chatEtagsRef.current.delete(currentChatId);
+      }
 
       // Platform chats own model/tool settings independently (for example,
       // social chat config and cron model_override). Do not let editing one
@@ -1121,6 +1128,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
 
   const setChatConfigForId = useCallback(async (chatId: string, nextConfig: ChatConfig) => {
     const key = keyForChat(chatId);
+    chatEtagsRef.current.delete(chatId);
     setConfigByChat((prev) => ({ ...prev, [key]: nextConfig }));
     setConfigState(nextConfig);
     setChats((prev) =>
@@ -1148,7 +1156,10 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
       const key = keyForChat(chatId);
       const previousConfig = configByChatRef.current[key];
       setConfigByChat((prev) => ({ ...prev, [key]: nextConfig }));
-      if (!configsEqual(previousConfig, nextConfig)) scheduleSave(chatId, 1500);
+      if (!configsEqual(previousConfig, nextConfig)) {
+        chatEtagsRef.current.delete(chatId);
+        scheduleSave(chatId, 1500);
+      }
     },
     [scheduleSave]
   );
@@ -1234,6 +1245,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
 
   const resetChat = useCallback(() => {
     const key = keyForChat(currentChatId);
+    if (currentChatId) chatEtagsRef.current.delete(currentChatId);
     const fallbackConfig = computeDefaultConfig();
     setMessagesByChat((prev) => ({ ...prev, [key]: [] }));
     setConfigByChat((prev) => ({ ...prev, [key]: fallbackConfig }));
@@ -1276,6 +1288,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
     (chatId: string | null = currentChatId) => {
       if (!chatId) return;
       rollbackExpectedChatIdsRef.current.add(chatId);
+      chatEtagsRef.current.delete(chatId);
     },
     [currentChatId]
   );
@@ -1466,11 +1479,22 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
       }
     ) => {
       const background = !!options?.background;
+      const key = keyForChat(chatId);
+      const cachedEtag =
+        key in messagesByChatRef.current &&
+        key in configByChatRef.current &&
+        !rollbackExpectedChatIdsRef.current.has(chatId)
+          ? chatEtagsRef.current.get(chatId)
+          : undefined;
+      const conditionalHeaders = cachedEtag ? { 'If-None-Match': cachedEtag } : undefined;
       // Task links can outlive their chat. Validate before changing the active conversation.
       let validatedResponse: Response | undefined;
       if (options?.validateBeforeSwitch) {
-        validatedResponse = await fetch(`${getApiBase()}${resourcePaths.chat(chatId)}`);
-        if (!validatedResponse.ok)
+        validatedResponse = await fetch(
+          `${getApiBase()}${resourcePaths.chat(chatId)}`,
+          conditionalHeaders ? { headers: conditionalHeaders } : undefined
+        );
+        if (!validatedResponse.ok && validatedResponse.status !== 304)
           throw new Error(`Failed to load chat: HTTP ${validatedResponse.status}`);
       }
       const force =
@@ -1498,9 +1522,10 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
         clearScheduledSave(chatId);
       }
 
-      const key = keyForChat(chatId);
       const cachedMessages = messagesByChatRef.current[key];
       if (!background) {
+        activeLoadControllerRef.current?.abort();
+        activeLoadControllerRef.current = null;
         currentChatIdRef.current = chatId;
         setCurrentChatId(chatId);
         setShouldResetNext(false);
@@ -1526,11 +1551,35 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
         return;
       }
 
+      let controller: AbortController | null = null;
+      if (!validatedResponse) {
+        controller = new AbortController();
+        if (background) {
+          backgroundLoadControllersRef.current.get(chatId)?.abort();
+          backgroundLoadControllersRef.current.set(chatId, controller);
+        } else {
+          activeLoadControllerRef.current = controller;
+        }
+      }
+
       try {
         const res =
-          validatedResponse ?? (await fetch(`${getApiBase()}${resourcePaths.chat(chatId)}`));
+          validatedResponse ??
+          (await fetch(`${getApiBase()}${resourcePaths.chat(chatId)}`, {
+            signal: controller!.signal,
+            ...(conditionalHeaders ? { headers: conditionalHeaders } : {}),
+          }));
+        if (res.status === 304) {
+          const refreshedEtag = res.headers?.get?.('ETag');
+          if (refreshedEtag) chatEtagsRef.current.set(chatId, refreshedEtag);
+          markChatLoad(chatId, false);
+          if (!background) setShouldResetNext(false);
+          return;
+        }
         if (res.ok) {
+          const responseEtag = res.headers?.get?.('ETag') ?? null;
           const chat: Chat = await res.json();
+          if (controller?.signal.aborted) return;
           const ownsActiveChat = !background && currentChatIdRef.current === chatId;
           markChatLoad(chatId, false);
           setLoadedChatProjects((previous) => ({ ...previous, [chatId]: chat.projectId ?? null }));
@@ -1733,9 +1782,18 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
             if (currentAssistant) {
               mappedMessages.push(currentAssistant as Message);
             }
-            if (serverWins) {
+            const acceptSnapshot = () => {
               rollbackExpectedChatIdsRef.current.delete(chatId);
+              if (responseEtag) chatEtagsRef.current.set(chatId, responseEtag);
+              else chatEtagsRef.current.delete(chatId);
               return { ...prev, [key]: mappedMessages };
+            };
+            const keepExisting = () => {
+              chatEtagsRef.current.delete(chatId);
+              return prev;
+            };
+            if (serverWins) {
+              return acceptSnapshot();
             }
 
             // Prevent UI flicker: if local store has more messages (e.g. optimistic append right after stream),
@@ -1746,7 +1804,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
               existing.length > 0 &&
               mappedMessages.length > existing.length
             ) {
-              return prev;
+              return keepExisting();
             }
             // Guard (edit flow): an edit optimistically replaces the last user
             // message with new text, then the backend rolls history back and
@@ -1767,25 +1825,25 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
                   (typeof lastServerUser.content === 'string' &&
                     lastServerUser.content.trim() !== lastLocalUser.content.trim()))
               ) {
-                return prev;
+                return keepExisting();
               }
             }
             if (existing.length > mappedMessages.length && !rollbackExpected) {
-              return prev;
+              return keepExisting();
             }
             // Guard: a force reload can arrive after the frontend optimistically
             // appended the user's message but before the backend display log has
             // caught up. Keep the local user bubble visible while the agent stream
             // continues, then let the next fresh server snapshot replace it.
             if (!rollbackExpected && shouldKeepOptimisticUserMessage(existing, mappedMessages)) {
-              return prev;
+              return keepExisting();
             }
             // Guard: keep optimistic local content when server is still mid-postprocess.
             // Covers both equal-count and server-has-more cases: if local last assistant has
             // real text and server last assistant is tool-only (intermediate), backend hasn't
             // finished writing the final reply yet.
             if (!rollbackExpected && shouldKeepLocalAssistantContent(existing, mappedMessages)) {
-              return prev;
+              return keepExisting();
             }
             // Guard against replacing locally-resolved content with a stale pending-approval
             // DB state. This race occurs when loadChat is called immediately after a resume
@@ -1813,7 +1871,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
             const localLastAssistantHasNoPending =
               turnAssistants.local != null && !msgHasPendingApproval(turnAssistants.local);
             if (!rollbackExpected && serverHasPendingApproval && localLastAssistantHasNoPending) {
-              return prev;
+              return keepExisting();
             }
             // Guard: local has completed tool outputs (📦) that the server hasn't persisted yet.
             // Count output blocks — if local has more, server is still catching up.
@@ -1831,7 +1889,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
               existing.length > 0 &&
               countOutputs(existing) > countOutputs(mappedMessages)
             ) {
-              return prev;
+              return keepExisting();
             }
 
             // Guard: prevent stale backend snapshots from replacing richer local assistant
@@ -1859,7 +1917,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
                 countOutputs(existing) === countOutputs(mappedMessages) &&
                 serverContent.length + 40 < localContent.length
               ) {
-                return prev;
+                return keepExisting();
               }
 
               if (
@@ -1867,11 +1925,10 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
                 serverContent.length === 0 &&
                 existing.length === mappedMessages.length
               ) {
-                return prev;
+                return keepExisting();
               }
             }
-            rollbackExpectedChatIdsRef.current.delete(chatId);
-            return { ...prev, [key]: mappedMessages };
+            return acceptSnapshot();
           });
           if (!background) setShouldResetNext(false);
         } else {
@@ -1880,9 +1937,22 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
           if (options?.throwOnError) throw new Error(`Failed to load chat: HTTP ${res.status}`);
         }
       } catch (error) {
+        if (controller?.signal.aborted || (error as { name?: string })?.name === 'AbortError') {
+          return;
+        }
         console.error('Error loading chat:', error);
         markChatLoad(chatId, true);
         if (options?.throwOnError) throw error;
+      } finally {
+        if (controller) {
+          if (background) {
+            if (backgroundLoadControllersRef.current.get(chatId) === controller) {
+              backgroundLoadControllersRef.current.delete(chatId);
+            }
+          } else if (activeLoadControllerRef.current === controller) {
+            activeLoadControllerRef.current = null;
+          }
+        }
       }
     },
     [chats, configByChat, currentChatId, clearScheduledSave, markChatLoad]
@@ -1907,6 +1977,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
           return !(parentId === chatId);
         });
       });
+      chatEtagsRef.current.delete(chatId);
       setMessagesByChat((prev) => {
         const next = { ...prev };
         delete next[key];

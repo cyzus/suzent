@@ -25,6 +25,19 @@ COMPRESSIBLE_PREFIXES = (
 ASYNC_COMPRESS_THRESHOLD = 32 * 1024
 
 
+_LOOPBACK_HOSTS = frozenset(("127.0.0.1", "::1", "::ffff:127.0.0.1"))
+
+
+def _is_direct_loopback(scope: Scope, headers: Headers) -> bool:
+    """True when the request comes straight from loopback with no proxy forwarding."""
+    if "x-forwarded-for" in headers or "forwarded" in headers:
+        return False
+    client = scope.get("client")
+    if not client:
+        return False
+    return client[0] in _LOOPBACK_HOSTS
+
+
 class SelectiveGZipMiddleware:
     """Compress eligible single-body HTTP responses when the caller accepts gzip."""
 
@@ -34,10 +47,12 @@ class SelectiveGZipMiddleware:
         *,
         minimum_size: int = 512,
         compresslevel: int = 5,
+        skip_loopback: bool = True,
     ) -> None:
         self.app = app
         self.minimum_size = minimum_size
         self.compresslevel = compresslevel
+        self.skip_loopback = skip_loopback
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -46,7 +61,11 @@ class SelectiveGZipMiddleware:
 
         request_headers = Headers(scope=scope)
         accept_encoding = request_headers.get("accept-encoding", "").lower()
-        if "gzip" not in accept_encoding or "range" in request_headers:
+        if (
+            "gzip" not in accept_encoding
+            or "range" in request_headers
+            or (self.skip_loopback and _is_direct_loopback(scope, request_headers))
+        ):
             await self.app(scope, receive, send)
             return
 

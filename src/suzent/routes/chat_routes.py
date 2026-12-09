@@ -9,6 +9,7 @@ This module handles all chat endpoints including:
 
 import asyncio
 from collections.abc import AsyncGenerator
+import hashlib
 import json
 import traceback
 import uuid
@@ -24,7 +25,7 @@ from pydantic import (
     ValidationError,
 )
 from starlette.requests import Request
-from starlette.responses import JSONResponse, StreamingResponse
+from starlette.responses import JSONResponse, Response, StreamingResponse
 
 from suzent.config import CONFIG
 from suzent.core.focal_agent import (
@@ -1164,6 +1165,102 @@ async def get_chats(request: Request) -> JSONResponse:
         return JSONResponse({"error": str(e)}, status_code=500)
 
 
+def _get_chat_compat(
+    db: Any,
+    chat_id: str,
+    *,
+    include_agent_state: bool,
+    copy_messages: bool = True,
+) -> Any:
+    """Call ``db.get_chat`` while tolerating simpler test doubles."""
+    try:
+        return db.get_chat(
+            chat_id,
+            include_agent_state=include_agent_state,
+            copy_messages=copy_messages,
+        )
+    except TypeError:
+        try:
+            return db.get_chat(chat_id, include_agent_state=include_agent_state)
+        except TypeError:
+            return db.get_chat(chat_id)
+
+
+def _etag_matches(header_value: str | None, etag: str) -> bool:
+    if not header_value:
+        return False
+    target = etag.removeprefix("W/").strip()
+    for candidate in header_value.split(","):
+        token = candidate.strip()
+        if token == "*" or token.removeprefix("W/").strip() == target:
+            return True
+    return False
+
+
+def _fast_desktop_chat_etag(
+    chat_id: str, *, include_runtime: bool = True
+) -> str | None:
+    """Deterministic weak ETag from log stat + row metadata, skipping transcript reads on 304."""
+    db = get_database()
+    chat_log = getattr(db, "chat_log", None)
+    if chat_log is None or not hasattr(db, "get_chat_row_metadata"):
+        return None
+
+    from suzent.core.live_turn import get_live_turns
+
+    if get_live_turns().overlay(chat_id) is not None:
+        return None
+
+    log_stat = chat_log.stat(chat_id)
+    if log_stat is None:
+        return None
+
+    row = db.get_chat_row_metadata(chat_id)
+    if row is None:
+        return None
+
+    meta = row.model_dump(
+        mode="json", by_alias=True, exclude={"messages", "agent_state"}
+    )
+    hb_stat: tuple[int, int] | None = None
+    context_limit: int | None = None
+    if include_runtime:
+        try:
+            hb_path = db.get_project_dir(chat_id) / "heartbeat.md"
+            st = hb_path.stat()
+            hb_stat = (st.st_size, st.st_mtime_ns)
+        except OSError:
+            hb_stat = None
+        try:
+            from suzent.core.context_compressor import resolve_context_limit
+            from suzent.core.providers import get_default_chat_model
+
+            chat_model = (row.config or {}).get("model") or get_default_chat_model()
+            context_limit = resolve_context_limit(chat_model)
+        except Exception:
+            context_limit = None
+
+    fingerprint = json.dumps(
+        [
+            "desktop-v1",
+            include_runtime,
+            chat_id,
+            log_stat[0],
+            log_stat[1],
+            hb_stat,
+            context_limit,
+            is_background_streaming(chat_id),
+            meta,
+        ],
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        default=str,
+    )
+    digest = hashlib.sha256(fingerprint.encode("utf-8")).hexdigest()[:16]
+    return f'W/"{digest}"'
+
+
 def _chat_payload(
     chat_id: str,
     include_runtime: bool,
@@ -1234,13 +1331,7 @@ def _chat_payload(
                 **window_meta,
             }
 
-    if not include_runtime:
-        try:
-            chat = db.get_chat(chat_id, include_agent_state=False, copy_messages=False)
-        except TypeError:
-            chat = db.get_chat(chat_id, include_agent_state=False)
-    else:
-        chat = db.get_chat(chat_id, include_agent_state=True)
+    chat = _get_chat_compat(db, chat_id, include_agent_state=False, copy_messages=False)
     if not chat and chat_id == FOCAL_CHAT_ID:
         chat = get_or_create_focal_chat()
     if not chat:
@@ -1257,10 +1348,15 @@ def _chat_payload(
 
         if chat_log is not None:
             if messages:
-                messages = recover_logged_run_timing(
-                    messages,
-                    chat_log.events(chat_id, resolve_media=False),
-                )
+                if hasattr(chat_log, "logged_messages"):
+                    with chat_log.lock(chat_id):
+                        _, run_ends = chat_log.logged_messages(chat_id)
+                    messages = recover_logged_run_timing(messages, run_ends=run_ends)
+                else:
+                    messages = recover_logged_run_timing(
+                        messages,
+                        chat_log.events(chat_id, resolve_media=False),
+                    )
             from suzent.core.display_log import merge_streamed_message
             from suzent.core.live_turn import get_live_turns
 
@@ -1285,10 +1381,18 @@ def _chat_payload(
 
         chat_log = getattr(db, "chat_log", None)
         if chat_log is not None:
-            response_chat["messages"] = recover_logged_run_timing(
-                response_chat["messages"],
-                chat_log.events(chat_id, resolve_media=False),
-            )
+            if hasattr(chat_log, "logged_messages"):
+                with chat_log.lock(chat_id):
+                    _, run_ends = chat_log.logged_messages(chat_id)
+                response_chat["messages"] = recover_logged_run_timing(
+                    response_chat["messages"],
+                    run_ends=run_ends,
+                )
+            else:
+                response_chat["messages"] = recover_logged_run_timing(
+                    response_chat["messages"],
+                    chat_log.events(chat_id, resolve_media=False),
+                )
             from suzent.core.display_log import merge_streamed_message
             from suzent.core.live_turn import get_live_turns
 
@@ -1311,24 +1415,44 @@ def _chat_payload(
         }
     context_usage = dict(chat.context_usage or {})
 
-    if chat.agent_state and context_usage.get("context_tokens") is None:
-        try:
-            from suzent.core.agent_serializer import deserialize_state
-            from suzent.core.context_compressor import (
-                estimate_tokens,
-                resolve_context_limit,
+    is_native_runtime = (
+        str((chat.config or {}).get("runtime", "native")).lower() != "acp"
+    )
+    if (
+        context_usage.get("context_tokens") is None
+        and is_native_runtime
+        and response_chat.get("messages")
+    ):
+        agent_state = (
+            chat.__dict__.get("agent_state")
+            if hasattr(chat, "__dict__")
+            else getattr(chat, "agent_state", None)
+        )
+        if agent_state is None and (
+            not hasattr(chat, "__dict__") or "agent_state" not in chat.__dict__
+        ):
+            full_chat = _get_chat_compat(
+                db, chat_id, include_agent_state=True, copy_messages=False
             )
-
-            state = deserialize_state(chat.agent_state)
-            if state and state.get("message_history"):
-                budget = estimate_tokens(
-                    state["message_history"],
-                    resolve_context_limit(state.get("model_id")),
+            agent_state = getattr(full_chat, "agent_state", None) if full_chat else None
+        if agent_state:
+            try:
+                from suzent.core.agent_serializer import deserialize_state
+                from suzent.core.context_compressor import (
+                    estimate_tokens,
+                    resolve_context_limit,
                 )
-                response_chat["contextTokens"] = budget.estimated_tokens
-                context_usage["context_tokens"] = budget.estimated_tokens
-        except Exception:
-            pass
+
+                state = deserialize_state(agent_state)
+                if state and state.get("message_history"):
+                    budget = estimate_tokens(
+                        state["message_history"],
+                        resolve_context_limit(state.get("model_id")),
+                    )
+                    response_chat["contextTokens"] = budget.estimated_tokens
+                    context_usage["context_tokens"] = budget.estimated_tokens
+            except Exception:
+                pass
 
     # Every load reports the budget of the model this chat runs on, even when
     # the usage counters are older than the model it now uses: a stored limit
@@ -1377,14 +1501,32 @@ async def load_chat_payload(
     )
 
 
-async def get_chat(request: Request, *, include_runtime: bool = True) -> JSONResponse:
+async def get_chat(request: Request, *, include_runtime: bool = True) -> Response:
     """Return a specific chat by ID (excluding binary agent_state)."""
     try:
         chat_id = request.path_params["chat_id"]
+        if_none_match = request.headers.get("if-none-match")
+        fast_etag = await asyncio.to_thread(
+            _fast_desktop_chat_etag, chat_id, include_runtime=include_runtime
+        )
+        if fast_etag and _etag_matches(if_none_match, fast_etag):
+            return Response(
+                status_code=304,
+                headers={"ETag": fast_etag, "Cache-Control": "no-store"},
+            )
         payload = await load_chat_payload(chat_id, include_runtime=include_runtime)
         if payload is None:
             return JSONResponse({"error": "Chat not found"}, status_code=404)
-        return await asyncio.to_thread(JSONResponse, payload)
+        response = await asyncio.to_thread(JSONResponse, payload)
+        etag = fast_etag or f'W/"{hashlib.sha256(response.body).hexdigest()[:16]}"'
+        if _etag_matches(if_none_match, etag):
+            return Response(
+                status_code=304,
+                headers={"ETag": etag, "Cache-Control": "no-store"},
+            )
+        response.headers["ETag"] = etag
+        response.headers["Cache-Control"] = "no-store"
+        return response
     except Exception as e:
         logger.error(f"Error in get_chat: {e}")
         traceback.print_exc()
