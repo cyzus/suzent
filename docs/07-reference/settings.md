@@ -16,16 +16,16 @@ footer (beside the account and computer switcher). Pages are grouped into
 |---|---|---|
 | **Identity** | Create or restore your identity, back it up on a YubiKey, manage linked devices, and change your display name. Shown at the top under **Account**. | [Identity](../03-features/identity.md) |
 | **Providers** | Add API keys, sign in to providers, and choose which models are available. | [Models & Providers](../04-models/README.md) |
-| **Model Roles** | Pick which model handles each kind of work (with backups), toggle **Input suggestions**, and turn on **Code mode**. | [Model roles](../04-models/model-roles.md) |
+| **Model Roles** | Pick which model handles each kind of work (with backups), toggle **Show input suggestions**, and turn on **Code mode**. | [Model roles](../04-models/model-roles.md) |
 | **Voice & audio** | Choose how the agent's speech sounds and plays, and the model and voice for voice mode. | [Speech](../03-features/tools/media.md#speech), [Voice mode](../02-using/conversations.md#talk-instead-of-typing) |
 | **Memory System** | Choose the memory vault folder location, check sync status and devices sharing the vault, open the vault in Obsidian, and set up Git remote sync. | [Memory](../03-features/memory/README.md) |
-| **Automation** | Create and manage scheduled tasks, toggle **Resume interrupted runs after restart**, and choose **Heartbeat Tool Approvals** (tools heartbeats may run without review). | [Automation](../03-features/automation.md) |
+| **Automation** | Create and manage scheduled tasks, toggle **Continue After Restart**, and choose **Heartbeat Tool Approvals** (tools heartbeats may run without review). | [Automation](../03-features/automation.md) |
 | **Social Channels** | Connect Telegram, Slack, Discord, Feishu, or WeChat, and control who may chat. | [Chat apps](../05-chat-apps/README.md) |
 | **Services** | Connect Google Calendar, Notion, Linear, GitHub, Cloudflare, Stripe, and your mailboxes, and add your own MCP servers. | [Services](../03-features/tools/services.md), [Email](../03-features/tools/email.md), [MCP servers](../03-features/tools/mcp.md) |
 | **Plugins** | Install or remove plugins such as Desktop control, Camera, Wake word, Security key, and third-party plugins. The main sidebar also has a unified **Plugins** view combining Skills, Connections, and Plugins. | [Plugins](../03-features/plugins.md) |
 | **Browser** | Choose how the agent connects to a browser. | [Browser](../03-features/tools/browser.md) |
 | **External Agents** | Set up coding agents such as Claude Code or Codex to use in chats, and connect editors to Suzent. | [Working with your agent](../02-using/conversations.md#bring-in-another-coding-agent) |
-| **Devices** | Manage **My devices**, **Shared API keys**, **Relay**, **Screens and accessories**, and **Other links**. | [Devices & other agents](../03-features/nodes.md) |
+| **Devices** | Manage **Your devices**, **API keys shared between your computers**, **Relay**, **Screens and accessories**, and **Other connections**. | [Devices & other agents](../03-features/nodes.md) |
 | **Mesh** | Make this computer reachable on your network, and work with other agents. | [Devices & other agents](../03-features/nodes.md) |
 | **Notifications** | Choose when a finished task notifies you (**Always**, **Only in background**, or **Never**) and which sound plays, and set up **Phone alerts** for approvals, questions, finished replies and the inbox. Pop-up notifications only appear in the desktop app. | [Below](#notifications) |
 | **Appearance** | Theme, color scheme, language, fonts, chat text size and width, and motion. | [Making it yours](../02-using/make-it-yours.md#look-and-language) |

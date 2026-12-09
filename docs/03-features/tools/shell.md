@@ -53,7 +53,8 @@ stop button.
 
 When a background command finishes, the agent is told its exit code and the end
 of its output, and picks up where it left off, even if you have moved on. If you
-stop a command yourself, the agent isn't woken up for it.
+stop a command yourself, the agent isn't woken up for it. Clicking **Stop** on
+the chat also stops all of its background commands.
 
 While a command runs, the agent can use **Check command** to read new output,
 or **Stop command** to end it.
