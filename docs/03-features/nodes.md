@@ -98,6 +98,32 @@ Changing a computer's level, or removing it from the list, takes effect on
 every computer at the next sync, which happens right away on the same network
 and within a few minutes through the relay.
 
+### enoxian on the same computer
+
+If enoxian also runs on this computer, it asks to join your identity, and a
+request appears under **Your devices**. Check that its code matches the one
+`enox identity show` prints, then click **Allow**. Circles then show enoxian
+as you. It isn't added as a separate device, and it gets no access to Suzent
+or your other computers. Click **Disconnect** to stop it: circles stop
+showing it as you within a day.
+
+If you set up enoxian first, Suzent offers to join enoxian's identity when
+you open **Settings → Identity**, instead of creating a second one. Click
+**Join this identity** and confirm.
+
+Your devices are one list, whichever program you use. A computer you add
+with `enox link` shows up here, and you can add a computer running enoxian
+from Suzent: run `enox link` there and type its four words into **Add
+device** here, or the other way round. `enox link` waits on enoxian's public
+pairing server (relay.enoxian.com) by default, while Suzent uses only your own
+network and relay. When the two are on different networks with no relay,
+choose **Use the public pairing server** under the words on the computer
+showing them, or tick it when typing them in. The server only passes sealed
+data along, but it sees your IP address, so compare the six-digit number
+carefully. Removing a device works from either side too (`enox identity
+remove-device` in enoxian), and the change reaches your other devices as they
+sync.
+
 Links made before your computers shared an identity, and host tokens, appear
 under **Other connections**. They keep working until you remove them. To
 operate a computer fully from elsewhere, create a host token in **Settings →

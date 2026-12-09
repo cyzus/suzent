@@ -40,6 +40,7 @@ from suzent.identity.roster import (
     new_sync_key,
     same_content,
     verify_roster,
+    vouched_newcomer,
 )
 from suzent.identity.user import UserKey
 from suzent.logger import get_logger
@@ -383,7 +384,9 @@ class IdentityStore:
             # counts: a restricted member could otherwise raise its own
             # preset and have it merged and re-signed here. A removed device
             # is answered with our roster, so it still learns of its removal.
-            if not may_sign(ours, signer):
+            if not may_sign(ours, signer) and not vouched_newcomer(
+                ours, theirs, signer
+            ):
                 return "kept"
             if ours.is_v2 and not theirs.is_v2:
                 # A version 1 copy, or a device that has not upgraded: once
@@ -561,6 +564,41 @@ class IdentityStore:
 
         return self._update(change)
 
+    def public_roster(self) -> SignedRoster | None:
+        """The roster without ``sync_key``, signed by this device (spec §4.3).
+
+        For others to check, so it must never carry the owner's relay
+        secret. Only a device that may sign rosters can make one; the
+        signature is deterministic, so asking again gives the same bytes.
+        For a version 2 roster this is its version 1 copy, the form enoxian
+        reads until it verifies hybrid rosters.
+        """
+        signed = self.roster()
+        if signed is None:
+            return None
+        body = signed.body.model_copy(update={"sync_key": None})
+        me = body.device(self.device.public_hex)
+        if me is None or not me.can_link:
+            return None
+        public, copy = self._signed(body)
+        public = copy or public
+        verify_roster(public, None)
+        return public
+
+    def public_roster_v2(self) -> SignedRoster | None:
+        """The version 2 roster without ``sync_key``, for a reader that
+        verifies hybrid rosters; None while the identity is version 1."""
+        signed = self.roster()
+        if signed is None or not signed.body.is_v2:
+            return None
+        body = signed.body.model_copy(update={"sync_key": None})
+        me = body.device(self.device.public_hex)
+        if me is None or not me.can_link:
+            return None
+        public, _ = self._signed(body)
+        verify_roster(public, None)
+        return public
+
     def set_preset(self, device_key: str, preset: Preset) -> SignedRoster:
         def change(body: RosterBody) -> RosterBody:
             target = keys.decode_public_key_hex(device_key)
@@ -594,6 +632,12 @@ class IdentityStore:
                 for d in body.devices
                 if verify_chain(body.user_key, d.device_key, d.chain, revoked)
             ]
+            if not any(d.device_key == self.device.public_hex for d in devices):
+                # This device's chain passes through the target: the roster
+                # would drop the device signing it.
+                raise RosterError(
+                    "That device vouched for this one; remove it from another device"
+                )
             return body.next(devices=devices, revoked=revoked)
 
         return self._update(change)

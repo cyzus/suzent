@@ -471,6 +471,25 @@ export const zhCN = {
     presetHint_full: '所有操作，包括添加设备',
     presetHint_chat: '查看和发送消息',
     presetHint_read: '只能查看',
+    enoxianJoinTitle: '这台电脑上的 enoxian 已经有身份',
+    enoxianJoinBody:
+      '加入 {name}（{fingerprint}），让 Suzent 和 enoxian 共用一个身份，而不是再创建一个。',
+    enoxianJoin: '加入这个身份',
+    enoxianJoining: '正在加入…',
+    enoxianJoinReason: '从 enoxian 加入 {name}',
+    enoxianJoinConfirm: '加入 {name}（{fingerprint}）？enoxian 会把这台设备以完全控制加入该身份。',
+    enoxianJoinRefused: '这台电脑上的 enoxian 无法添加设备：{reason}',
+    localAttestTitle: '这台电脑上的 enoxian',
+    localAttestAsks:
+      '{label} 请求在 Circles 中证明它属于你。只有当指纹与 `enox identity show` 显示的一致时才允许。',
+    localAttestAllowed: '{label} 在 Circles 中证明它属于你。',
+    localAttestDenied: '已拒绝 {label}。',
+    localAttestWaiting: '等你确认',
+    localAttestAllow: '允许',
+    localAttestDeny: '拒绝',
+    localAttestWithdraw: '断开',
+    localAttestReason: '允许 {label} 证明它属于你',
+    localAttestConfirm: '允许 {label}（{fingerprint}）在 Circles 中证明它属于你？',
     revoke: '移除',
     revokeReason: '从你的身份中移除 {name}',
     revokeConfirm: '永久移除 {name}？它以及它添加的设备都会失去权限，无法撤销。',
@@ -566,6 +585,10 @@ export const zhCN = {
     relayError_refused: '中继拒绝了请求',
     addDeviceUnreachable:
       '这台电脑还没打开网络访问，其他电脑找不到它。请在 设置 → 智能体网格 里允许局域网访问，或者在本页下方设置中继。',
+    addDevicePublicToggle:
+      '另一台设备在别的网络、又没有中继？换一组新词，改用公共配对服务器（relay.enoxian.com）',
+    addDevicePublicOn:
+      '也在公共配对服务器 relay.enoxian.com 上等待。它只转发加密后的数据，但能看到这台电脑的 IP 地址。请仔细核对数字。',
     addDeviceCompare: '新设备上显示的数字和这里一样吗？',
     addDeviceWho: '请求加入的是“{name}”，指纹 {fingerprint}。',
     addDeviceReason: '把 {name} 加入你的身份',
@@ -585,6 +608,8 @@ export const zhCN = {
     joinWords: '配对码',
     joinAddress: '另一台设备的地址，或中继地址',
     joinAddressToggle: '找不到另一台设备？手动填地址或中继地址',
+    joinPublic:
+      '也在公共配对服务器（relay.enoxian.com）上找。只有另一台设备也打开了它才有用；它能看到这台电脑的 IP 地址。',
     joinStart: '加入',
     joinSearching: '正在寻找你的另一台设备…',
     joinCompare: '看看另一台设备上的数字是不是和这里一样，然后在那台设备上批准。',
