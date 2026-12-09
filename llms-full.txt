@@ -15523,6 +15523,28 @@ Before merging, edit the declaration freely. After merging, declarations are
 immutable and retained as an audit record; an incorrect *pending version decision*
 can be corrected through a release override. Do not delete old declarations.
 
+### Withdrawing an unreleased change
+
+When a merged change is removed again before it ships, add a new declaration
+that lists the old one under `supersedes`:
+
+```json
+{
+  "products": {"desktop": "none"},
+  "summary": "Drop the unreleased feature from the release notes.",
+  "reason": "Withdraws a change that was removed before it shipped.",
+  "supersedes": [".releases/changes/old-feature.json"]
+}
+```
+
+The next release still consumes the superseded declaration, but leaves its
+summary out of the notes and its impact out of the version. A withdrawal only
+applies to the products it lists, so list every product the old declaration
+affected. Every listed path
+must be an existing declaration. Superseding a declaration that a product has
+already released fails the plan for that product, because its notes are
+published.
+
 Conventional Commit titles remain useful development history, but new titles no
 longer control product versions.
 
