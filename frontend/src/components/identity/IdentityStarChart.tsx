@@ -913,6 +913,18 @@ export function IdentityStarChart({
             >
               {displayFingerprint ?? formattedFingerprint}
             </div>
+            {identity.legacy_fingerprint && (
+              <div
+                className="font-mono text-[10px] opacity-50"
+                title={t('identity.legacyFingerprintHint')}
+              >
+                {t('identity.legacyFingerprint', {
+                  fingerprint:
+                    identity.legacy_fingerprint.match(/.{1,4}/g)?.join(' ') ??
+                    identity.legacy_fingerprint,
+                })}
+              </div>
+            )}
           </div>
 
           <div className="space-y-3 border-t border-neutral-300 pt-4 dark:border-zinc-600">

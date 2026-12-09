@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 import traceback
 from urllib.parse import urlsplit
 
@@ -22,7 +23,7 @@ from suzent.identity.link import get_link_manager
 from suzent.identity.nearby import browse_joiners
 from suzent.identity.pairing import PairingError
 from suzent.identity.roster import RosterBody, RosterError, SignedRoster
-from suzent.identity.store import get_identity_store
+from suzent.identity.store import UpgradeBlocked, get_identity_store
 from suzent.identity.sync import (
     ENVELOPE_VERSION,
     MAX_ROSTER,
@@ -53,12 +54,41 @@ def _added_by(body: RosterBody, chain: list) -> str | None:
     return None if signer == body.user_key else signer
 
 
-def _identity_json(body: RosterBody, this_device: str) -> dict:
+# After this, only the post-quantum fingerprint is shown (spec §11.11).
+LEGACY_FINGERPRINT_UNTIL = 1830297600  # 2028-01-01T00:00:00Z
+
+
+def _identity_json(
+    body: RosterBody, this_device: str, pq_keys: dict[str, str] | None = None
+) -> dict:
     by_phrase = [d for d in body.devices if _added_by(body, d.chain) is None]
     first = min(by_phrase, key=lambda d: d.added_at).device_key if by_phrase else None
+    hybrid = body.hybrid_id
+    legacy = keys.fingerprint(body.user_key)
+    classical = [d for d in body.devices if d.pq_key is None]
+    known = pq_keys or {}
     return {
         "user_key": body.user_key,
-        "fingerprint": keys.fingerprint(body.user_key),
+        # The post-quantum fingerprint, once the identity has one.
+        "fingerprint": hybrid[:16] if hybrid else legacy,
+        "post_quantum": body.is_v2,
+        # Shown smaller while devices may still compare the old one.
+        "legacy_fingerprint": legacy
+        if hybrid and classical and time.time() < LEGACY_FINGERPRINT_UNTIL
+        else None,
+        # Who stops an upgrade, and who would stay classical-only after it.
+        "upgrade": None
+        if body.is_v2
+        else {
+            "blocked": [
+                d.name for d in body.devices if d.can_link and d.device_key not in known
+            ],
+            "classical": [
+                d.name
+                for d in body.devices
+                if not d.can_link and d.device_key not in known
+            ],
+        },
         "version": body.version,
         "profile": body.profile.model_dump(mode="json"),
         "devices": [
@@ -74,6 +104,7 @@ def _identity_json(body: RosterBody, this_device: str) -> dict:
                 "first": d.device_key == first,
                 "this_device": d.device_key == this_device,
                 "platform": d.platform,
+                "classical_only": body.is_v2 and d.pq_key is None,
             }
             for d in body.devices
         ],
@@ -90,7 +121,9 @@ def _state() -> dict:
             "fingerprint": device.fingerprint,
             "name": default_device_name(),
         },
-        "identity": _identity_json(signed.body, device.public_hex) if signed else None,
+        "identity": _identity_json(signed.body, device.public_hex, store.pq_keys())
+        if signed
+        else None,
         "removed": signed is None and store.removed() is not None,
     }
 
@@ -343,11 +376,35 @@ async def identity_create(request: Request) -> JSONResponse:
             str(data.get("name", "")).strip(),
             str(data.get("device_name") or "").strip() or None,
             phrase,
+            # A restored identity may already have a device list elsewhere,
+            # which a version 2 roster here would replace; it upgrades later.
+            post_quantum=phrase is None,
         )
         # A restored identity's words are already written down somewhere.
         return {"phrase": None if phrase else user.phrase, **_state()}
 
     return await _run(request, action)
+
+
+async def identity_upgrade(request: Request) -> JSONResponse:
+    """Move the identity to post-quantum signatures with its recovery phrase."""
+    data = await request.json()
+    if denied := _local_only(request):
+        return denied
+    store = get_identity_store()
+    try:
+        await asyncio.to_thread(store.upgrade, str(data.get("phrase") or "").strip())
+    except UpgradeBlocked as exc:
+        return JSONResponse(
+            {"error": str(exc), "code": "blocked", "devices": exc.names},
+            status_code=409,
+        )
+    except (RosterError, ValueError) as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    except Exception:
+        logger.error("Upgrading the identity failed: {}", traceback.format_exc())
+        return JSONResponse({"error": "Upgrade failed"}, status_code=500)
+    return JSONResponse(await asyncio.to_thread(_state))
 
 
 async def identity_rename(request: Request) -> JSONResponse:
