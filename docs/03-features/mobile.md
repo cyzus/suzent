@@ -339,7 +339,9 @@ adding a second one.
 
 The mobile app doesn't yet have:
 
-- notifications, so the phone stays quiet until you open the app;
+- its own notifications. To have the phone buzz when a chat waits for your
+  approval or answer, set up [Phone alerts](../07-reference/settings.md#phone-alerts)
+  on the computer;
 - the computer's side panel for displays the agent keeps updating (they show in the reply instead);
 - memory, settings, or tool permissions, which stay on the computer;
 - offline access to your conversations.

@@ -1676,3 +1676,49 @@ async def voice_settings(request: Request) -> JSONResponse:
         )
     except ValueError as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
+
+
+async def phone_alert_settings(request: Request) -> JSONResponse:
+    """Where lock-screen alerts go: read, save (PUT) or turn off (DELETE)."""
+    from pydantic import ValidationError
+
+    from suzent.core import phone_alerts
+
+    if request.method == "DELETE":
+        await asyncio.to_thread(phone_alerts.clear_target)
+        return JSONResponse(phone_alerts.public_view(None))
+    if request.method == "PUT":
+        try:
+            update = phone_alerts.PushTargetUpdate.model_validate(await request.json())
+            target = await asyncio.to_thread(phone_alerts.save_target, update)
+        except (ValidationError, ValueError) as exc:
+            errors = exc.errors() if isinstance(exc, ValidationError) else None
+            message = (
+                str(errors[0].get("ctx", {}).get("error") or errors[0]["msg"])
+                if errors
+                else str(exc)
+            )
+            return JSONResponse({"error": message}, status_code=400)
+        return JSONResponse(phone_alerts.public_view(target))
+    target = await asyncio.to_thread(phone_alerts.load_target)
+    return JSONResponse(phone_alerts.public_view(target))
+
+
+async def send_test_phone_alert(request: Request) -> JSONResponse:
+    """Send one alert now so the user can check it reaches the phone."""
+    import httpx
+
+    from suzent.core import phone_alerts
+
+    target = await asyncio.to_thread(phone_alerts.load_target)
+    if target is None:
+        return JSONResponse({"error": "Phone alerts are not set up"}, status_code=409)
+    try:
+        await phone_alerts.send_test(target)
+    except httpx.HTTPError as exc:
+        logger.warning("Test phone alert failed: {}", phone_alerts.failure_reason(exc))
+        return JSONResponse(
+            {"error": f"The {target.kind} server did not accept the alert"},
+            status_code=502,
+        )
+    return JSONResponse({"sent": True})

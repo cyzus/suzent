@@ -2084,6 +2084,33 @@ export const en = {
         resonance: 'Resonance',
         success: 'Success',
       },
+      phone: {
+        title: 'Phone alerts',
+        desc: 'Buzz your phone when a chat stops for your approval or answer, even when Suzent is closed on it.',
+        service: 'Service',
+        kinds: {
+          ntfy: 'ntfy',
+          bark: 'Bark (iPhone)',
+          webhook: 'Webhook',
+        },
+        server: 'Server',
+        topic: {
+          ntfy: 'Topic',
+          bark: 'Device key',
+          webhook: 'Topic',
+        },
+        token: 'Access token',
+        tokenOptional: 'Optional',
+        tokenSaved: 'Saved; leave blank to keep it',
+        save: 'Save',
+        test: 'Send test',
+        turnOff: 'Turn off',
+        saved: 'Phone alerts are on.',
+        testSent: 'Test alert sent. Check your phone.',
+        turnedOff: 'Phone alerts are off.',
+        privacy:
+          'Alerts only say that something is waiting. Chat text, tool names and arguments stay on this computer. Pick a long, random ntfy topic: anyone who knows it can read the alerts.',
+      },
       desktopNoteTitle: 'Desktop only',
       desktopNoteDesc:
         'Native notifications only appear in the desktop app. Sounds still play here.',
