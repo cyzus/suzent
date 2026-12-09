@@ -1,4 +1,5 @@
 import Foundation
+import os
 import SwiftUI
 import SuzentCore
 import UserNotifications
@@ -310,11 +311,14 @@ import UserNotifications
     var nodeEnabled = false
     var nodeStatus = String(localized: "Off")
     var pushAlertsSupported = false
-    private(set) var alertDesktopIDs = Set(PushStore.load().keys)
+    var alertCategoriesSupported = false
+    private(set) var alertRecords = PushStore.load()
     private(set) var alertsBusy = false
     var alertsNotice: String?
-    var alertsEnabled: Bool { activeDesktopId.map(alertDesktopIDs.contains) ?? false }
+    var activeAlertRecord: PushSubscriptionRecord? { activeDesktopId.flatMap { alertRecords[$0] } }
+    var alertsEnabled: Bool { activeAlertRecord != nil }
     @ObservationIgnored private let forwarder = PushForwarder()
+    private static let log = Logger(subsystem: "com.suzent.mobile", category: "alerts")
     private var store = SavedDesktops()
     var desktops: [SavedDesktop] { store.desktops }
     var activeDesktopId: String? { store.activeId }
@@ -786,7 +790,9 @@ import UserNotifications
             self.identitySupported = identitySupported
             self.pqKeySupported = pqKeySupported
             pushAlertsSupported = capabilities.supportsPushAlerts
+            alertCategoriesSupported = capabilities.supportsAlertCategories
             alertsNotice = nil
+            if alertCategoriesSupported { resendAlertCategories(id, candidate) }
             syncIdentity(candidate, desktopID: id, deviceID: session.device.deviceId)
             prefetchRecentChats(candidate, desktopID: id)
             if throughRelay != nil { startDirectUpgrade(id, saved, candidate) }
@@ -1897,17 +1903,19 @@ import UserNotifications
                                                             app: Bundle.main.bundleIdentifier ?? "com.suzent.mobile",
                                                             pushToken: token)
             let record = PushSubscriptionRecord(subscriptionId: subscription.subscriptionId,
-                                                phoneSecret: subscription.phoneSecret, pushToken: token)
+                                                phoneSecret: subscription.phoneSecret, pushToken: token,
+                                                sendToken: subscription.sendToken)
             do {
                 try PushStore.set(id, record)
-                try await client.setPushSendToken(subscription.sendToken)
+                try await client.setPushSendToken(subscription.sendToken,
+                                                  events: alertCategoriesSupported ? record.events : nil)
                 guard store.desktop(id) != nil else { throw CancellationError() }
             } catch {
                 try? PushStore.set(id, nil)
                 try? await forwarder.delete(phoneSecret: subscription.phoneSecret)
                 throw error
             }
-            alertDesktopIDs.insert(id)
+            alertRecords[id] = record
         } catch is CancellationError {
         } catch {
             alertsNotice = String(localized: "Couldn't turn on alerts. Check your connection and try again.")
@@ -1917,16 +1925,53 @@ import UserNotifications
     private func disableAlerts(_ id: String, _ client: SuzentClient) async {
         let record = PushStore.load()[id]
         try? PushStore.set(id, nil)
-        alertDesktopIDs.remove(id)
+        alertRecords[id] = nil
         try? await client.clearPushSendToken()
         if let record { try? await forwarder.delete(phoneSecret: record.phoneSecret) }
+    }
+
+    /// Repeats `PUT mobile/client/push` with the saved send token; a refused change keeps the old choice.
+    func setAlertCategories(replies: Bool, inbox: Bool) async {
+        guard !isDemo, alertCategoriesSupported, !alertsBusy, let id = store.activeId,
+              let client = client as? SuzentClient, let previous = alertRecords[id],
+              let sendToken = previous.sendToken else { return }
+        alertsBusy = true
+        alertsNotice = nil
+        defer { alertsBusy = false }
+        var chosen = previous
+        chosen.replies = replies
+        chosen.inbox = inbox
+        alertRecords[id] = chosen
+        do {
+            try await client.setPushSendToken(sendToken, events: chosen.events)
+            guard var current = PushStore.load()[id], current.subscriptionId == previous.subscriptionId else { return }
+            current.replies = replies
+            current.inbox = inbox
+            try? PushStore.set(id, current)
+            alertRecords[id] = current
+        } catch {
+            if alertRecords[id]?.subscriptionId == previous.subscriptionId { alertRecords[id] = previous }
+            alertsNotice = String(localized: "Couldn't change alerts. Check your connection and try again.")
+        }
+    }
+
+    /// Brings a desktop that gained categories, or missed a change, in line with the saved choice.
+    /// Holds `alertsBusy` so a category change can't race it; a change already running sends the newest choice itself.
+    private func resendAlertCategories(_ id: String, _ client: SuzentClient) {
+        guard !isDemo, !alertsBusy, let record = alertRecords[id], let sendToken = record.sendToken else { return }
+        alertsBusy = true
+        Task {
+            defer { alertsBusy = false }
+            do { try await client.setPushSendToken(sendToken, events: record.events) }
+            catch { Self.log.warning("Couldn't resend alert categories: \(String(describing: error), privacy: .public)") }
+        }
     }
 
     /// Best effort: a forgotten desktop's grant is revoked, so only the forwarder subscription is left.
     private func dropAlertSubscription(_ id: String) {
         guard let record = PushStore.load()[id] else { return }
         try? PushStore.set(id, nil)
-        alertDesktopIDs.remove(id)
+        alertRecords[id] = nil
         let forwarder = forwarder
         Task { try? await forwarder.delete(phoneSecret: record.phoneSecret) }
     }
@@ -1942,10 +1987,11 @@ import UserNotifications
                 guard changed, var current = PushStore.load()[id], current.subscriptionId == record.subscriptionId else { continue }
                 current.pushToken = token
                 try? PushStore.set(id, current)
+                alertRecords[id] = current
             } catch PushForwarderError.gone {
                 if PushStore.load()[id]?.subscriptionId == record.subscriptionId {
                     try? PushStore.set(id, nil)
-                    alertDesktopIDs.remove(id)
+                    alertRecords[id] = nil
                 }
             } catch {}
         }
@@ -1971,6 +2017,7 @@ import UserNotifications
         identitySupported = false
         pqKeySupported = false
         pushAlertsSupported = false
+        alertCategoriesSupported = false
         alertsNotice = nil
         retiredClients.forEach { $0.close() }
         retiredClients = []

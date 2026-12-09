@@ -190,6 +190,16 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         private set
     var pushAlertsBusy by mutableStateOf(false)
         private set
+    /** The connected desktop lets this phone choose the optional reply and inbox alerts. */
+    var pushCategoriesSupported by mutableStateOf(false)
+        private set
+    /** False for a subscription saved before categories existed: it has no send token to repeat, and the desktop holds no categories for it. */
+    var pushCategoriesEditable by mutableStateOf(false)
+        private set
+    var pushRepliesOn by mutableStateOf(true)
+        private set
+    var pushInboxOn by mutableStateOf(false)
+        private set
     private val store = CredentialStore(application)
     private val identityStore = PhoneIdentityStore(application)
     /** The user's identity as the newest roster this phone keeps shows it. */
@@ -468,7 +478,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             canReconnect = connection?.clientProtocol == 1
         } catch (_: Exception) { error = text(R.string.secure_error) }
         viewModelScope.launch {
-            if (desktops.activeId in pushAlerts.refresh()) pushAlertsOn = false
+            if (desktops.activeId in pushAlerts.refresh()) desktops.activeId?.let(::showPushAlerts)
         }
     }
 
@@ -749,7 +759,9 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             device = session
             attachmentsSupported = candidate.supportsAttachments
             pushAlertsSupported = candidate.supportsPushAlerts && pushAlerts.available
-            pushAlertsOn = pushAlerts.isOn(id)
+            pushCategoriesSupported = candidate.supportsAlertCategories
+            showPushAlerts(id)
+            if (candidate.supportsAlertCategories) pushAlerts.syncCategories(id, candidate)
             applyNavigation(navigation)
             scheduledTasks = taskList
             selected = initialChat
@@ -1651,10 +1663,40 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             } catch (failure: CancellationException) { throw failure }
             catch (_: Exception) { error = text(R.string.push_alerts_error) }
             finally {
-                if (desktops.activeId == id) pushAlertsOn = pushAlerts.isOn(id)
+                if (desktops.activeId == id) showPushAlerts(id)
                 pushAlertsBusy = false
             }
         }
+    }
+
+    fun setPushReplies(enabled: Boolean) { setPushCategories(enabled, pushInboxOn) }
+
+    fun setPushInbox(enabled: Boolean) { setPushCategories(pushRepliesOn, enabled) }
+
+    private fun setPushCategories(replies: Boolean, inbox: Boolean) {
+        val api = client as? BackendClient ?: return
+        val id = desktops.activeId ?: return
+        if (isDemo || pushAlertsBusy || !pushAlertsOn || !pushCategoriesSupported || !pushCategoriesEditable) return
+        pushAlertsBusy = true
+        error = null
+        pushRepliesOn = replies; pushInboxOn = inbox
+        viewModelScope.launch {
+            try { pushAlerts.setCategories(id, api, replies, inbox) }
+            catch (failure: CancellationException) { throw failure }
+            catch (_: Exception) { error = text(R.string.push_alerts_error) }
+            finally {
+                if (desktops.activeId == id) showPushAlerts(id)
+                pushAlertsBusy = false
+            }
+        }
+    }
+
+    private fun showPushAlerts(desktopId: String) {
+        val subscription = pushAlerts.subscription(desktopId)
+        pushAlertsOn = subscription != null
+        pushCategoriesEditable = subscription?.sendToken != null
+        pushRepliesOn = pushCategoriesEditable && subscription?.replies == true
+        pushInboxOn = pushCategoriesEditable && subscription?.inbox == true
     }
 
     /** A tapped alert opens the desktop it came from, if that desktop is still paired. */
@@ -1846,7 +1888,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         generation++
         nodeEnabled = false
         disconnectNode()
-        pushAlertsSupported = false; pushAlertsOn = false
+        pushAlertsSupported = false; pushAlertsOn = false; pushCategoriesSupported = false; pushCategoriesEditable = false
         openChatJob?.cancel(); openChatJob = null; openingChatId = null
         olderMessagesJob?.cancel(); olderMessagesJob = null; loadingOlderMessages = false
         prefetchJob?.cancel(); prefetchJob = null

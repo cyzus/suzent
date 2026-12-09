@@ -28,6 +28,7 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import okio.buffer
 import okio.sink
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -124,6 +125,9 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
         private set
     var supportsPushAlerts = false
         private set
+    /** `push_alerts: 2`: the phone picks the optional `reply` and `inbox` categories. */
+    var supportsAlertCategories = false
+        private set
 
     suspend fun capabilities() {
         try {
@@ -133,7 +137,8 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
             supportsInstallationId = value.optInt("installation_id") == 1
             supportsIdentity = value.optInt("identity") == 1
             supportsPqKey = value.optInt("pq_key") == 1
-            supportsPushAlerts = value.optInt("push_alerts") == 1
+            supportsPushAlerts = value.optInt("push_alerts") >= 1
+            supportsAlertCategories = value.optInt("push_alerts") >= 2
         }
         catch (failure: HttpFailure) {
             if (failure.code == 404 || failure.code == 405) throw PairingFailure(PairingFailure.Reason.INCOMPATIBLE)
@@ -222,7 +227,12 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
 
     suspend fun confirmPairing() { json("mobile/client/pairing/confirm", JSONObject()) }
     suspend fun forgetPairing() { json("mobile/client/pairing/forget", JSONObject()) }
-    suspend fun setPushSendToken(sendToken: String) { json("PUT", "mobile/client/push", JSONObject().put("send_token", sendToken)) }
+    /** [events] is only sent to a desktop that understands categories; an older one would reject it. */
+    suspend fun setPushSendToken(sendToken: String, events: List<String>) {
+        val body = JSONObject().put("send_token", sendToken)
+        if (supportsAlertCategories) body.put("events", JSONArray(events))
+        json("PUT", "mobile/client/push", body)
+    }
     suspend fun clearPushSendToken() { json("DELETE", "mobile/client/push") }
     suspend fun identity(): IdentityStatus = IdentityStatus.parse(json("mobile/client/identity"))
     suspend fun joinIdentity(key: PhoneKey, deviceId: String): IdentityStatus = IdentityStatus.parse(json("mobile/client/identity/join",

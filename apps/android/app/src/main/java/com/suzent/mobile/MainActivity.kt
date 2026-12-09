@@ -916,6 +916,16 @@ private fun SettingsView(model: MobileModel, openDesktops: () -> Unit) {
             if (model.pushAlertsSupported) {
                 PushAlertsRow(model)
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                if (model.pushAlertsOn && model.pushCategoriesSupported) {
+                    val enabled = !model.pushAlertsBusy && model.pushCategoriesEditable
+                    PushCategoryRow(stringResource(R.string.push_alerts_replies), stringResource(R.string.push_alerts_replies_help),
+                        model.pushRepliesOn, enabled, model::setPushReplies)
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    PushCategoryRow(stringResource(R.string.push_alerts_inbox), stringResource(R.string.push_alerts_inbox_help),
+                        model.pushInboxOn, enabled, model::setPushInbox)
+                    if (!model.pushCategoriesEditable) SettingsFooter(stringResource(R.string.push_alerts_categories_reenable))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                }
             }
             SettingsRow(stringResource(R.string.pair_again), { model.error = null; model.beginPairing(repairActive = true); repairScanner = true }, enabled = !model.busy && !model.streaming)
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -963,6 +973,18 @@ private fun PushAlertsRow(model: MobileModel) {
             context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
         })
     }
+}
+
+@Composable
+private fun PushCategoryRow(title: String, help: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+    ListItem(headlineContent = { Text(title) },
+        supportingContent = { Text(help) },
+        trailingContent = { Switch(checked = checked, onCheckedChange = null, enabled = enabled, colors = SwitchDefaults.colors(
+            checkedTrackColor = suzentYellow(), checkedThumbColor = Color.Black, checkedBorderColor = Color.Transparent,
+            uncheckedTrackColor = suzentLine, uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            uncheckedBorderColor = Color.Transparent)) },
+        modifier = Modifier.toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
+            .padding(start = PresentationTokens.spacePage.dp))
 }
 
 @Composable

@@ -27,7 +27,7 @@ footer (beside the account and computer switcher). Pages are grouped into
 | **External Agents** | Set up coding agents such as Claude Code or Codex to use in chats, and connect editors to Suzent. | [Working with your agent](../02-using/conversations.md#bring-in-another-coding-agent) |
 | **Devices** | Manage **My devices**, **Shared API keys**, **Relay**, **Screens and accessories**, and **Other links**. | [Devices & other agents](../03-features/nodes.md) |
 | **Mesh** | Make this computer reachable on your network, and work with other agents. | [Devices & other agents](../03-features/nodes.md) |
-| **Notifications** | Choose when a finished task notifies you (**Always**, **Only in background**, or **Never**) and which sound plays, and set up **Phone alerts** for approvals and questions. Pop-up notifications only appear in the desktop app. | [Below](#notifications) |
+| **Notifications** | Choose when a finished task notifies you (**Always**, **Only in background**, or **Never**) and which sound plays, and set up **Phone alerts** for approvals, questions, finished replies and the inbox. Pop-up notifications only appear in the desktop app. | [Below](#notifications) |
 | **Appearance** | Theme, color scheme, language, fonts, chat text size and width, and motion. | [Making it yours](../02-using/make-it-yours.md#look-and-language) |
 | **Background Service** | Keep Suzent running after you quit, start it at sign-in, and choose what closing the window does. | [Automation](../03-features/automation.md#keep-suzent-running-in-the-background) |
 | **Security** | Turn the sandbox on for every chat, and create host tokens for remote administration. | [Workspace & sandbox](../03-features/filesystem.md), [Permissions & approvals](../03-features/tools/human-in-the-loop.md) |
@@ -70,11 +70,13 @@ sound plays.
 ### Phone alerts
 
 **Phone alerts** make your phone buzz when a chat stops to wait for your
-approval or your answer, even when the Suzent app on the phone is closed.
+approval or your answer, even when the Suzent app on the phone is closed. In
+the Suzent app you can also turn on alerts for finished replies and new inbox
+items.
 
 - **Suzent app**: turn on **Alerts** in the Suzent app's settings on the phone
   (see [Get alerts on your phone](../03-features/mobile.md#get-alerts-on-your-phone)).
-  Phones that have alerts on are listed here; click **Send test to phones** to
+  Phones that have alerts on are listed here with what each one chose; click **Send test to phones** to
   check one arrives.
 - **Another push app** (optional): send alerts through a push app you already
   use as well:

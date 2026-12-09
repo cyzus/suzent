@@ -117,6 +117,9 @@ class JoinDecision(BaseModel):
 class PushRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     send_token: str
+    events: list[phone_devices.OptionalCategory] = Field(
+        default_factory=list, max_length=2
+    )
 
 
 class ManagementRequest(BaseModel):
@@ -168,7 +171,7 @@ async def capabilities(request: Request) -> JSONResponse:
             "local_tls": 1,
             "identity": 1,
             "pq_key": 1,
-            "push_alerts": 1,
+            "push_alerts": 2,
         }
     )
 
@@ -427,7 +430,7 @@ async def client_push(request: Request) -> JSONResponse:
         return reply({"ok": True})
     try:
         body = PushRequest.model_validate(await request.json())
-        phone_devices.subscribe(grant.device_id, body.send_token)
+        phone_devices.subscribe(grant.device_id, body.send_token, body.events)
     except (ValidationError, ValueError) as exc:
         return reply({"error": str(exc) or "Invalid request"}, 400)
     return reply({"ok": True})

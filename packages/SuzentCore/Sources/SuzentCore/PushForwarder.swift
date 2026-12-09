@@ -13,11 +13,38 @@ public struct PushSubscriptionRecord: Codable, Sendable, Equatable {
     public let phoneSecret: String
     /// The provider token the forwarder last accepted, so an unchanged token is only marked as seen.
     public var pushToken: String?
+    /// Kept so a category change can repeat `PUT mobile/client/push`; records saved before categories have none.
+    public var sendToken: String?
+    public var replies: Bool
+    public var inbox: Bool
 
-    public init(subscriptionId: String, phoneSecret: String, pushToken: String? = nil) {
+    /// The optional categories `PUT mobile/client/push` lists in `events`.
+    public var events: [String] {
+        (replies ? ["reply"] : []) + (inbox ? ["inbox"] : [])
+    }
+
+    /// What the desktop holds: a record saved without a send token never sent `events`, so it has none.
+    public var desktopReplies: Bool { sendToken != nil && replies }
+    public var desktopInbox: Bool { sendToken != nil && inbox }
+
+    public init(subscriptionId: String, phoneSecret: String, pushToken: String? = nil,
+                sendToken: String? = nil, replies: Bool = true, inbox: Bool = false) {
         self.subscriptionId = subscriptionId
         self.phoneSecret = phoneSecret
         self.pushToken = pushToken
+        self.sendToken = sendToken
+        self.replies = replies
+        self.inbox = inbox
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        subscriptionId = try container.decode(String.self, forKey: .subscriptionId)
+        phoneSecret = try container.decode(String.self, forKey: .phoneSecret)
+        pushToken = try container.decodeIfPresent(String.self, forKey: .pushToken)
+        sendToken = try container.decodeIfPresent(String.self, forKey: .sendToken)
+        replies = try container.decodeIfPresent(Bool.self, forKey: .replies) ?? true
+        inbox = try container.decodeIfPresent(Bool.self, forKey: .inbox) ?? false
     }
 
     public static func decodeMap(_ data: Data) throws -> [String: PushSubscriptionRecord] {

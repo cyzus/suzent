@@ -97,8 +97,19 @@ describe("alerts", () => {
       {
         subscription: { id: subscription_id, platform: "android", env: "production", app: "com.suzent.mobile", push_token: ANDROID_TOKEN },
         notificationId: NID,
+        kind: "attention",
       },
     ]);
+  });
+
+  it("passes the alert kind through and rejects unknown kinds", async () => {
+    const { send_token } = await subscribe();
+    expect((await call("POST", "/v1/alerts", { notification_id: NID, kind: "reply" }, send_token)).status).toBe(202);
+    expect(ios.sent[0]?.kind).toBe("reply");
+    expect((await call("POST", "/v1/alerts", { notification_id: NID, kind: "approval" }, send_token)).status).toBe(202);
+    expect(ios.sent[1]?.kind).toBe("approval");
+    expect((await call("POST", "/v1/alerts", { notification_id: NID, kind: "marketing" }, send_token)).status).toBe(400);
+    expect(ios.sent).toHaveLength(2);
   });
 
   it("refuses text from the desktop", async () => {
