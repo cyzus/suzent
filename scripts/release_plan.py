@@ -109,7 +109,12 @@ def declarations(root: Path, source: str | None = None) -> dict[str, dict[str, A
         if not re.fullmatch(r"\.releases/changes/[a-z0-9][a-z0-9-]*\.json", path):
             raise ValueError(f"Invalid declaration filename: {path}")
         item = load(root, path, source)
-        if not isinstance(item, dict) or set(item) - {"products", "summary", "reason"}:
+        if not isinstance(item, dict) or set(item) - {
+            "products",
+            "summary",
+            "reason",
+            "supersedes",
+        }:
             raise ValueError(f"Invalid declaration fields: {path}")
         products = item.get("products")
         if (
@@ -126,7 +131,20 @@ def declarations(root: Path, source: str | None = None) -> dict[str, dict[str, A
             not isinstance(item.get("reason"), str) or not item["reason"].strip()
         ):
             raise ValueError(f"A reason is required for none: {path}")
+        supersedes = item.get("supersedes", [])
+        if (
+            not isinstance(supersedes, list)
+            or not all(isinstance(p, str) for p in supersedes)
+            or len(set(supersedes)) != len(supersedes)
+            or path in supersedes
+        ):
+            raise ValueError(f"Invalid supersedes: {path}")
         result[path] = item
+    for path, item in result.items():
+        if missing := set(item.get("supersedes", [])) - result.keys():
+            raise ValueError(
+                f"{path} supersedes unknown declarations: {sorted(missing)}"
+            )
     return result
 
 
@@ -218,8 +236,25 @@ def plan(root: Path, product: str, source: str) -> dict[str, Any]:
     pending = {
         p: n for p, n in notes.items() if p not in consumed and product in n["products"]
     }
+    # A superseded declaration is still consumed, but neither bumps the version
+    # nor appears in the notes: it records a change withdrawn before release.
+    # Only withdrawals that name this product supersede anything for it.
+    superseded = {
+        p
+        for n in notes.values()
+        if product in n["products"]
+        for p in n.get("supersedes", [])
+    }
+    for path, item in pending.items():
+        if shipped := consumed & set(item.get("supersedes", [])):
+            raise ValueError(
+                f"{path} supersedes declarations already released for {product}: "
+                f"{sorted(shipped)}"
+            )
     impact = max(
-        (n["products"][product] for n in pending.values()), key=RANK.get, default="none"
+        (n["products"][product] for p, n in pending.items() if p not in superseded),
+        key=RANK.get,
+        default="none",
     )
     legacy = (
         legacy_commits(root, source)
@@ -253,6 +288,7 @@ def plan(root: Path, product: str, source: str) -> dict[str, Any]:
         "releasable": version != baseline,
         "impact": impact,
         "pending": pending,
+        "superseded": sorted(superseded & pending.keys()),
         "legacy": legacy,
         "state": {
             "version": version,
@@ -280,8 +316,8 @@ def render_notes(root: Path, data: dict[str, Any], source: str) -> str:
     )
     summaries = [
         n["summary"].strip()
-        for n in data["pending"].values()
-        if n["products"][product] != "none"
+        for p, n in data["pending"].items()
+        if n["products"][product] != "none" and p not in data["superseded"]
     ]
     if summaries:
         draft += "\n### Release notes\n" + "\n".join(f"- {s}" for s in summaries) + "\n"
