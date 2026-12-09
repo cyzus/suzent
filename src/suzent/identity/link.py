@@ -29,7 +29,7 @@ from cryptography.hazmat.primitives.asymmetric.mlkem import MLKEM768PrivateKey
 
 from suzent.identity import hybrid, keys
 from suzent.identity.chain import verify_chain
-from suzent.identity.device import default_device_name, renew_device_identity
+from suzent.identity.device import default_device_name
 from suzent.identity.mailbox import MailboxStore, Slot, get_mailbox_store
 from suzent.identity.nearby import JoinAnnouncer, Joiner, unique
 from suzent.identity.pairing import (
@@ -603,7 +603,7 @@ class LinkManager:
         store = get_identity_store()
         if store.roster() is None:
             # A key that was removed from the roster can never come back.
-            store.renew_device_key(renew_device_identity)
+            store.renew_device_key()
         self.joining = JoinIdentity(store, code, bases, label=label)
         return self.joining
 
