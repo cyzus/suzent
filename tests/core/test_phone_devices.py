@@ -62,7 +62,6 @@ def pair(store: PairingStore, name: str = "Phone", **permissions) -> dict:
 def secrets_store(monkeypatch: pytest.MonkeyPatch) -> FakeSecrets:
     store = FakeSecrets()
     monkeypatch.setattr(phone_devices, "get_secret_manager", lambda: store)
-    monkeypatch.setattr(phone_alerts, "get_secret_manager", lambda: store)
     return store
 
 
