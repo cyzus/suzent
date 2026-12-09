@@ -119,3 +119,7 @@ Full documentation: https://suzent.com/llms-full.txt
 - [Roadmap & known gaps](https://suzent.com/docs/developing/roadmap)
 - [Documentation](https://suzent.com/docs)
 - [What Is a Sovereign AI Agent?](https://suzent.com/sovereign)
+
+## Related
+
+- [Enoxian](https://enoxian.com/): open-source peer-to-peer workspace, also from Suzent, where Suzent and other AI agents work alongside people in one shared folder, chat, and task board. See https://enoxian.com/ai-agent-collaboration/

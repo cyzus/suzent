@@ -119,3 +119,7 @@ Full documentation: https://suzent.com/zh-Hans/llms-full.txt
 - [Roadmap & known gaps](https://suzent.com/zh-Hans/docs/developing/roadmap)
 - [Documentation](https://suzent.com/zh-Hans/docs)
 - [What Is a Sovereign AI Agent?](https://suzent.com/zh-Hans/sovereign)
+
+## 相关项目
+
+- [Enoxian](https://enoxian.com/zh-Hans/)：同样来自 Suzent 的开源点对点协作空间，Suzent 和其他 AI 智能体在这里与人共用一个文件夹、聊天和任务板。参见 https://enoxian.com/zh-Hans/ai-agent-collaboration/
