@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, type CSSProperties } from 'react';
 import type { ApprovalState } from './ToolCallBlock';
 import { normalizeToolName } from './toolSummary';
 import {
@@ -64,8 +64,26 @@ export type ToolIconAnimationKind =
   | 'snap'
   | 'cursor';
 
-export type ToolRunningSurfaceClass =
-  'brutal-running-mono' | 'brutal-running-dots' | 'brutal-running-scan';
+/** What a running tool's header acts out while it works; see RunningEffect. */
+export type RunningSurfaceKind =
+  | 'command'
+  | 'commandWatch'
+  | 'delegate'
+  | 'skill'
+  | 'schedule'
+  | 'generic'
+  | 'read'
+  | 'edit'
+  | 'browser'
+  | 'image'
+  | 'speech'
+  | 'message'
+  | 'tasks'
+  | 'grep'
+  | 'web'
+  | 'recall'
+  | 'vision'
+  | 'list';
 
 const EXACT_TOOL_ICONS = {
   // Filesystem
@@ -247,89 +265,80 @@ export function pickToolAnimationKind(
   return 'terminal';
 }
 
-export function pickToolRunningSurfaceClass(toolName: string): ToolRunningSurfaceClass {
+const EXACT_RUNNING_SURFACES: Record<string, RunningSurfaceKind> = {
+  run_command: 'command',
+  start_command: 'command',
+  run_code: 'command',
+  check_command: 'commandWatch',
+  stop_command: 'commandWatch',
+  agent: 'delegate',
+  agent_stop: 'delegate',
+  agent_dispatch: 'delegate',
+  agent_send: 'delegate',
+  skill_execute: 'skill',
+  schedule_cron: 'schedule',
+  read_file: 'read',
+  write_file: 'edit',
+  edit_file: 'edit',
+  webpage_fetch: 'browser',
+  browser_action: 'browser',
+  generate_image: 'image',
+  edit_image: 'image',
+  generate_video: 'image',
+  speak: 'speech',
+  social_message: 'message',
+  ask_question: 'message',
+  render_ui: 'message',
+  create_tasks: 'tasks',
+  update_task: 'tasks',
+  manage_goal: 'tasks',
+  grep_search: 'grep',
+  glob_search: 'grep',
+  search_tools: 'grep',
+  web_search: 'web',
+  memory_search: 'recall',
+  session_search: 'recall',
+  analyze_image: 'vision',
+  analyze_visual: 'vision',
+  check_video_status: 'vision',
+  list_tasks: 'list',
+  agent_list: 'list',
+  agent_read: 'list',
+};
+
+export function pickToolRunningSurface(toolName: string): RunningSurfaceKind {
   const canonical = normalizeToolName(toolName);
+  const exact = EXACT_RUNNING_SURFACES[canonical];
+  if (exact) return exact;
 
-  switch (canonical) {
-    // 1. Search, Recall & Observation -> Vertical laser scan beam
-    case 'glob_search':
-    case 'grep_search':
-    case 'web_search':
-    case 'memory_search':
-    case 'session_search':
-    case 'search_tools':
-    case 'analyze_image':
-    case 'analyze_visual':
-    case 'list_tasks':
-    case 'agent_list':
-    case 'agent_read':
-    case 'check_video_status':
-      return 'brutal-running-scan';
+  if (canonical.includes('memory') || canonical.includes('session')) return 'recall';
+  if (canonical.includes('search') || canonical.includes('grep') || canonical.includes('glob'))
+    return 'grep';
+  if (canonical.includes('vision') || canonical.includes('analyze')) return 'vision';
+  if (canonical.includes('image') || canonical.includes('video')) return 'image';
+  if (canonical.includes('write') || canonical.includes('edit')) return 'edit';
+  if (canonical.includes('read') || canonical.includes('file')) return 'read';
+  if (canonical.includes('fetch') || canonical.includes('browser')) return 'browser';
+  if (canonical.includes('speak')) return 'speech';
+  if (canonical.includes('message')) return 'message';
+  return 'generic';
+}
 
-    // 2. I/O Transfer, File Mutation, Network & Media -> Punched-tape data dot matrix
-    case 'read_file':
-    case 'write_file':
-    case 'edit_file':
-    case 'webpage_fetch':
-    case 'browser_action':
-    case 'render_ui':
-    case 'ask_question':
-    case 'generate_image':
-    case 'edit_image':
-    case 'generate_video':
-    case 'speak':
-    case 'social_message':
-    case 'create_tasks':
-    case 'update_task':
-    case 'manage_goal':
-    case 'agent_send':
-    case 'agent_dispatch':
-      return 'brutal-running-dots';
+export function runningSurfaceClass(kind: RunningSurfaceKind): string {
+  return `running-surface running-surface--${kind}`;
+}
 
-    // 3. Compute, Shell Processes, Delegation & Automation -> 45-deg hazard stripes
-    case 'run_command':
-    case 'start_command':
-    case 'check_command':
-    case 'stop_command':
-    case 'run_code':
-    case 'skill_execute':
-    case 'schedule_cron':
-    case 'agent':
-    case 'agent_stop':
-      return 'brutal-running-mono';
+export function pickToolRunningSurfaceClass(toolName: string): string {
+  return runningSurfaceClass(pickToolRunningSurface(toolName));
+}
 
-    default:
-      break;
-  }
-
-  if (
-    canonical.includes('search') ||
-    canonical.includes('grep') ||
-    canonical.includes('glob') ||
-    canonical.includes('memory') ||
-    canonical.includes('session') ||
-    canonical.includes('vision') ||
-    canonical.includes('analyze')
-  ) {
-    return 'brutal-running-scan';
-  }
-
-  if (
-    canonical.includes('read') ||
-    canonical.includes('write') ||
-    canonical.includes('edit') ||
-    canonical.includes('file') ||
-    canonical.includes('fetch') ||
-    canonical.includes('browser') ||
-    canonical.includes('image') ||
-    canonical.includes('video') ||
-    canonical.includes('speak') ||
-    canonical.includes('message')
-  ) {
-    return 'brutal-running-dots';
-  }
-
-  return 'brutal-running-mono';
+/**
+ * Typing timing for a command label: --n characters typed at 45ms each, then the Enter flash.
+ * Long commands are capped so the output starts within ~1.2s.
+ */
+export function commandTypingStyle(text: string): CSSProperties {
+  const chars = Math.max(1, Math.min(text.length, 26));
+  return { '--rs-chars': chars, '--rs-type': `${chars * 45}ms` } as CSSProperties;
 }
 
 /** Shared mechanical glyph choreography; native clients draw the same scene. */

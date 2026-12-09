@@ -306,16 +306,33 @@ public func activityToolAnimation(_ toolName: String, approval: String? = nil, r
     }
 }
 
-/// Desktop's pickToolRunningSurfaceClass: the moving background a running tool block wears ("scan", "dots" or "mono").
+/// Desktop's pickToolRunningSurface: which act a running tool block plays out (see runningScene).
 public func activityRunningSurface(_ toolName: String) -> String {
     let name = canonicalActivityTool(toolName)
     switch name {
-    case "glob_search", "grep_search", "web_search", "memory_search", "session_search", "search_tools", "analyze_image", "analyze_visual", "list_tasks", "agent_list", "agent_read", "check_video_status": return "scan"
-    case "read_file", "write_file", "edit_file", "webpage_fetch", "browser_action", "render_ui", "ask_question", "generate_image", "edit_image", "generate_video", "speak", "social_message", "create_tasks", "update_task", "manage_goal", "agent_send", "agent_dispatch": return "dots"
-    case "run_command", "start_command", "check_command", "stop_command", "skill_execute", "schedule_cron", "agent", "agent_stop": return "mono"
+    case "run_command", "start_command", "run_code": return "command"
+    case "check_command", "stop_command": return "commandWatch"
+    case "agent", "agent_stop", "agent_dispatch", "agent_send": return "delegate"
+    case "skill_execute": return "skill"
+    case "schedule_cron": return "schedule"
+    case "read_file": return "read"
+    case "write_file", "edit_file": return "edit"
+    case "webpage_fetch", "browser_action": return "browser"
+    case "generate_image", "edit_image", "generate_video": return "image"
+    case "speak": return "speech"
+    case "social_message", "ask_question", "render_ui": return "message"
+    case "create_tasks", "update_task", "manage_goal": return "tasks"
+    case "grep_search", "glob_search", "search_tools": return "grep"
+    case "web_search": return "web"
+    case "memory_search", "session_search": return "recall"
+    case "analyze_image", "analyze_visual", "check_video_status": return "vision"
+    case "list_tasks", "agent_list", "agent_read": return "list"
     default:
-        if ["search", "grep", "glob", "memory", "session", "vision", "analyze"].contains(where: name.contains) { return "scan" }
-        if ["read", "write", "edit", "file", "fetch", "browser", "image", "video", "speak", "message"].contains(where: name.contains) { return "dots" }
-        return "mono"
+        let fallbacks: [([String], String)] = [
+            (["memory", "session"], "recall"), (["search", "grep", "glob"], "grep"), (["vision", "analyze"], "vision"),
+            (["image", "video"], "image"), (["write", "edit"], "edit"), (["read", "file"], "read"),
+            (["fetch", "browser"], "browser"), (["speak"], "speech"), (["message"], "message"),
+        ]
+        return fallbacks.first { $0.0.contains(where: name.contains) }?.1 ?? "generic"
     }
 }

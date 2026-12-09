@@ -33,7 +33,13 @@ import {
 } from '@heroicons/react/24/outline';
 import { describe, expect, it } from 'vitest';
 
-import { pickToolAnimationKind, pickToolIcon, pickToolRunningSurfaceClass } from './toolGroupIcon';
+import {
+  pickToolAnimationKind,
+  pickToolIcon,
+  pickToolRunningSurface,
+  pickToolRunningSurfaceClass,
+  type RunningSurfaceKind,
+} from './toolGroupIcon';
 import { getToolIcon, getToolIconClassName } from './toolIcon';
 
 describe('tool icon helpers', () => {
@@ -138,29 +144,35 @@ describe('ToolGroupIcon semantic icon & animation mapping', () => {
     expect(pickToolAnimationKind('browser_action', undefined, true, false)).toBe('cursor');
   });
 
-  it('assigns semantic running surface backgrounds by tool physical nature', () => {
-    // 1. Compute / Shell / Delegation -> 45-deg hazard stripes
-    expect(pickToolRunningSurfaceClass('run_command')).toBe('brutal-running-mono');
-    expect(pickToolRunningSurfaceClass('start_command')).toBe('brutal-running-mono');
-    expect(pickToolRunningSurfaceClass('skill_execute')).toBe('brutal-running-mono');
-    expect(pickToolRunningSurfaceClass('agent')).toBe('brutal-running-mono');
-
-    // 2. I/O Transfer / File & Media Mutation -> Punched-tape data dot matrix
-    expect(pickToolRunningSurfaceClass('read_file')).toBe('brutal-running-dots');
-    expect(pickToolRunningSurfaceClass('write_file')).toBe('brutal-running-dots');
-    expect(pickToolRunningSurfaceClass('edit_file')).toBe('brutal-running-dots');
-    expect(pickToolRunningSurfaceClass('webpage_fetch')).toBe('brutal-running-dots');
-    expect(pickToolRunningSurfaceClass('browser_action')).toBe('brutal-running-dots');
-    expect(pickToolRunningSurfaceClass('render_ui')).toBe('brutal-running-dots');
-    expect(pickToolRunningSurfaceClass('generate_image')).toBe('brutal-running-dots');
-    expect(pickToolRunningSurfaceClass('social_message')).toBe('brutal-running-dots');
-
-    // 3. Search / Recall / Vision -> Vertical laser scan beam
-    expect(pickToolRunningSurfaceClass('glob_search')).toBe('brutal-running-scan');
-    expect(pickToolRunningSurfaceClass('grep_search')).toBe('brutal-running-scan');
-    expect(pickToolRunningSurfaceClass('web_search')).toBe('brutal-running-scan');
-    expect(pickToolRunningSurfaceClass('memory_search')).toBe('brutal-running-scan');
-    expect(pickToolRunningSurfaceClass('session_search')).toBe('brutal-running-scan');
-    expect(pickToolRunningSurfaceClass('analyze_image')).toBe('brutal-running-scan');
+  it('picks a running surface that acts out what each tool does', () => {
+    const cases: Array<[string, RunningSurfaceKind]> = [
+      ['run_command', 'command'],
+      ['start_command', 'command'],
+      ['run_code', 'command'],
+      ['check_command', 'commandWatch'],
+      ['agent', 'delegate'],
+      ['agent_dispatch', 'delegate'],
+      ['skill_execute', 'skill'],
+      ['schedule_cron', 'schedule'],
+      ['read_file', 'read'],
+      ['write_file', 'edit'],
+      ['edit_file', 'edit'],
+      ['webpage_fetch', 'browser'],
+      ['browser_action', 'browser'],
+      ['generate_image', 'image'],
+      ['speak', 'speech'],
+      ['social_message', 'message'],
+      ['create_tasks', 'tasks'],
+      ['grep_search', 'grep'],
+      ['glob_search', 'grep'],
+      ['web_search', 'web'],
+      ['memory_search', 'recall'],
+      ['session_search', 'recall'],
+      ['analyze_image', 'vision'],
+      ['list_tasks', 'list'],
+      ['some_plugin_tool', 'generic'],
+    ];
+    for (const [tool, kind] of cases) expect(pickToolRunningSurface(tool)).toBe(kind);
+    expect(pickToolRunningSurfaceClass('read_file')).toBe('running-surface running-surface--read');
   });
 });

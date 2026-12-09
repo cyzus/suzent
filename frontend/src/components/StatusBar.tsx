@@ -346,7 +346,7 @@ function SubAgentWidget() {
 
   return (
     <div
-      className="flex items-center gap-1.5 flex-shrink-0 ml-3 brutal-running-mono !shadow-none dark:!shadow-none px-1.5 py-0.5 border-2 border-brutal-black dark:border-white text-brutal-black dark:text-white font-bold"
+      className="flex items-center gap-1.5 flex-shrink-0 ml-3 running-surface running-surface--generic !shadow-none dark:!shadow-none px-1.5 py-0.5 border-2 border-brutal-black dark:border-white text-brutal-black dark:text-white font-bold"
       title={t('backgroundTasks.running', { count: activeTasks.length })}
     >
       <span className="text-[10px]">🤖</span>

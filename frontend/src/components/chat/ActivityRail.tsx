@@ -1,5 +1,11 @@
 import { RailImageThumbnails } from './RailImageThumbnails';
-import { ToolGroupIcon, pickToolRunningSurfaceClass } from './toolGroupIcon';
+import {
+  ToolGroupIcon,
+  commandTypingStyle,
+  pickToolRunningSurface,
+  runningSurfaceClass,
+} from './toolGroupIcon';
+import { RunningEffect } from './RunningEffect';
 import { summarizeActivity, type ActivitySummaryTool } from './activitySummary';
 import React, { useEffect, useState } from 'react';
 import type { AGUIPart } from '../../hooks/useAGUI';
@@ -625,6 +631,7 @@ export const ActivityRail: React.FC<{
       ? latestTool?.toolName
       : undefined;
   const runningTool = !visible ? activeTool : undefined;
+  const runningKind = runningTool ? pickToolRunningSurface(runningTool) : undefined;
   const headerLabel =
     (isCurrent && !visible ? currentLabel : summary) ?? currentLabel ?? t('activityRail.activity');
 
@@ -646,13 +653,15 @@ export const ActivityRail: React.FC<{
                 ? thinking
                   ? ''
                   : runningTool
-                    ? `activity-turn-tool ${pickToolRunningSurfaceClass(runningTool)}`
+                    ? `activity-turn-tool ${runningSurfaceClass(runningKind ?? 'generic')}`
                     : latestTool
                       ? ''
                       : 'activity-rail-header-active'
                 : ''
           }`}
+          style={runningKind === 'command' ? commandTypingStyle(headerLabel) : undefined}
         >
+          {runningKind && <RunningEffect kind={runningKind} />}
           {showSuzentBot && isCurrent && (!visible || hasPending) ? (
             <SuzentBotMark
               isThinking={thinking}
@@ -677,7 +686,9 @@ export const ActivityRail: React.FC<{
             />
           ) : null}
           <span
-            className={`truncate min-w-0 ${thinking && !visible ? 'reasoning-thinking-label' : ''}`}
+            className={`truncate min-w-0 ${thinking && !visible ? 'reasoning-thinking-label' : ''}${
+              runningKind === 'command' ? ' rs-type' : ''
+            }`}
             title={headerLabel}
           >
             {hasPending ? (currentLabel ?? t('activityRail.approvalNeeded')) : headerLabel}

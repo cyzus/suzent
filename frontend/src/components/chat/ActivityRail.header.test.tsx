@@ -347,10 +347,10 @@ it('preserves the specific tool animation while the rail is collapsed', () => {
     summaryTools: [{ toolName: 'edit_file', running: true }],
   };
   const collapsed = renderRail(props);
-  expect(collapsed).toContain('brutal-running-dots');
+  expect(collapsed).toContain('running-surface--edit');
   expect(collapsed).toContain('Editing main.ts');
-  expect(renderRail({ ...props, defaultExpanded: true })).not.toContain('brutal-running-dots');
-  expect(renderRail({ ...props, isCurrent: false })).not.toContain('brutal-running-dots');
+  expect(renderRail({ ...props, defaultExpanded: true })).not.toContain('running-surface--edit');
+  expect(renderRail({ ...props, isCurrent: false })).not.toContain('running-surface--edit');
 });
 
 it('keeps the memory icon after completion without suggesting the call is still running', () => {
@@ -395,4 +395,16 @@ it('keeps streaming content in the same container when the final-answer boundary
       </TurnActivity>
     );
   expect(render(2)).toBe(render(0));
+});
+
+it('types out a running command and draws its output behind the header', () => {
+  const markup = renderRail({
+    isCurrent: true,
+    currentLabel: 'uv run pytest -q',
+    summaryTools: [{ toolName: 'run_command', running: true }],
+  });
+  expect(markup).toContain('running-surface--command');
+  expect(markup).toContain('rs-type');
+  expect(markup).toContain('--rs-chars:16');
+  expect(markup).toContain('rs-loop');
 });
