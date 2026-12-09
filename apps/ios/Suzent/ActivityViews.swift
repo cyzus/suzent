@@ -194,11 +194,11 @@ struct ActivityRail: View {
     private var expanded: Bool { railSheet == nil && railExpanded(choice: choice, live: live, current: current, waiting: waiting) }
     private var running: Bool { live && current && parts.contains { $0.state == "running" || $0.type == "reasoning" } }
     private var accent: Color { activityToneColor(activityHeaderTone(parts, live: live, current: current)) }
-    /// Desktop's collapsed current header: a running tool's surface, or the plain moving ruler before any tool.
+    /// Desktop's collapsed current header: a running tool's surface, or the soft sweep before any tool.
     private var headerSurface: String? {
         guard live, current, !expanded, !waiting, parts.last?.type != "reasoning" else { return nil }
         if let tool = parts.last(where: { $0.type == "tool" && $0.state == "running" && ($0.output ?? "").isEmpty }) { return activityRunningSurface(tool.toolName ?? "") }
-        return parts.contains { $0.type == "tool" } ? nil : "mono"
+        return parts.contains { $0.type == "tool" } ? nil : "generic"
     }
     private var totals: String { railTotals(parts, live: live) }
     private var summary: String {
@@ -506,44 +506,52 @@ struct ActivityToolIcon: View {
     }
 }
 
-/// Desktop's brutal-running-* background: a sliding grid (ruler ticks for "mono", dots for "dots") under a sweeping wave.
+/// Desktop's running surface: the tool acts out what it is doing (see runningScene), timed from when it started.
 struct RunningSurface: View {
     let kind: String?
+    @State private var start = Date()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        if let kind {
-            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion || scenePhase != .active)) { timeline in
-                Canvas { context, size in
-                    let frame = runningSurfaceFrame(kind, seconds: reduceMotion ? 0 : timeline.date.timeIntervalSinceReferenceDate)
-                    let ink = Color.suzentText
-                    let shift = frame.gridShift.truncatingRemainder(dividingBy: 6)
-                    if kind == "mono" {
-                        for x in stride(from: shift - 6, to: size.width, by: 6) {
-                            context.fill(Path(CGRect(x: x, y: 0, width: 1, height: size.height)), with: .color(ink.opacity(0.05)))
-                        }
-                    } else if kind == "dots" {
-                        for x in stride(from: shift - 3, to: size.width, by: 6) {
-                            for y in stride(from: 3.0, to: size.height, by: 6) {
-                                context.fill(Path(ellipseIn: CGRect(x: x - 1, y: y - 1, width: 2, height: 2)), with: .color(ink.opacity(0.09)))
-                            }
-                        }
-                    }
-                    // The wave is twice the block's width and tiles, so its peak crosses the block every other half cycle.
-                    let span = size.width * 2
-                    let peak = frame.wave * span
-                    let gradient = Gradient(stops: zip(frame.stops, frame.alphas).map { .init(color: ink.opacity($1), location: $0) })
-                    for center in [peak, peak - span] {
-                        let start = center - size.width
-                        context.fill(Path(CGRect(x: start, y: 0, width: span, height: size.height)),
-                                     with: .linearGradient(gradient, startPoint: CGPoint(x: start, y: 0), endPoint: CGPoint(x: start + span, y: 0)))
+        Group {
+            if let kind { scene(kind) }
+        }
+        .onChange(of: kind) { _, _ in start = Date() }
+    }
+
+    private func scene(_ kind: String) -> some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion || scenePhase != .active)) { timeline in
+            Canvas { context, size in
+                let elapsed = reduceMotion ? 1.2 : timeline.date.timeIntervalSince(start)
+                let ink = Color.suzentText
+                for mark in runningScene(kind, elapsed: elapsed, width: size.width, height: size.height) {
+                    switch mark {
+                    case let .rect(x, y, width, height, alpha, radius):
+                        context.fill(Path(roundedRect: CGRect(x: x, y: y, width: width, height: height), cornerRadius: radius), with: .color(ink.opacity(alpha)))
+                    case let .frame(x, y, width, height, alpha, lineWidth, radius):
+                        let inset = lineWidth / 2
+                        context.stroke(Path(roundedRect: CGRect(x: x + inset, y: y + inset, width: width - lineWidth, height: height - lineWidth), cornerRadius: radius),
+                                       with: .color(ink.opacity(alpha)), lineWidth: lineWidth)
+                    case let .dot(x, y, radius, alpha):
+                        context.fill(Path(ellipseIn: CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2)), with: .color(ink.opacity(alpha)))
+                    case let .ring(x, y, radius, alpha, lineWidth):
+                        context.stroke(Path(ellipseIn: CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2)), with: .color(ink.opacity(alpha)), lineWidth: lineWidth)
+                    case let .line(x1, y1, x2, y2, alpha, width, dashed):
+                        var path = Path()
+                        path.move(to: CGPoint(x: x1, y: y1))
+                        path.addLine(to: CGPoint(x: x2, y: y2))
+                        context.stroke(path, with: .color(ink.opacity(alpha)), style: StrokeStyle(lineWidth: width, lineCap: .round, dash: dashed ? [2, 3] : []))
+                    case let .band(x, y, width, height, stops, alphas):
+                        let gradient = Gradient(stops: zip(stops, alphas).map { .init(color: ink.opacity($1), location: $0) })
+                        context.fill(Path(CGRect(x: x, y: y, width: width, height: height)),
+                                     with: .linearGradient(gradient, startPoint: CGPoint(x: x, y: 0), endPoint: CGPoint(x: x + width, y: 0)))
                     }
                 }
             }
-            .clipped()
-            .accessibilityHidden(true)
         }
+        .clipped()
+        .accessibilityHidden(true)
     }
 }
 

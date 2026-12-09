@@ -4,7 +4,13 @@ import { MarkdownRenderer } from './MarkdownRenderer';
 import { useDisclosureBody } from '../../hooks/useDisclosureBody';
 import { WebSearchRenderer } from './WebSearchRenderer';
 import { ToolArgsRenderer } from './ToolArgsRenderer';
-import { pickToolRunningSurfaceClass, ToolGroupIcon } from './toolGroupIcon';
+import {
+  commandTypingStyle,
+  pickToolRunningSurface,
+  runningSurfaceClass,
+  ToolGroupIcon,
+} from './toolGroupIcon';
+import { RunningEffect } from './RunningEffect';
 import { getToolSummary, normalizeToolName, toolCallFailed } from './toolSummary';
 import type { ToolTense } from './toolSummary';
 import { FileDiffViewer } from './FileDiffViewer';
@@ -595,6 +601,10 @@ const ToolCallBlockComponent: React.FC<ToolCallBlockProps> = ({
         }).filter((path) => !/\.(mp4|mov|webm|avi|mkv)$/i.test(path))
       : [];
 
+  const isRunningSurface = isStreaming && !hasOutput && !(isPending && inActivityRail);
+  const runningKind = pickToolRunningSurface(toolName);
+  const typesCommand = isRunningSurface && runningKind === 'command';
+
   const headerClassName = [
     'group/tool-header hover-tint-text items-center gap-1.5 px-2.5 py-1 text-[11px] font-mono font-bold uppercase tracking-wide rounded-sm transition-colors select-none max-w-full min-w-0',
     inActivityRail ? 'flex w-full' : 'inline-flex',
@@ -604,8 +614,8 @@ const ToolCallBlockComponent: React.FC<ToolCallBlockProps> = ({
       : 'bg-transparent text-neutral-500 dark:text-neutral-400 hover:text-brutal-black dark:hover:text-white',
     isPending && inActivityRail
       ? 'tool-call-header-pending'
-      : isStreaming && !hasOutput
-        ? `${pickToolRunningSurfaceClass(toolName)} !text-brutal-black dark:!text-white border-2 !border-brutal-black dark:!border-white !shadow-none dark:!shadow-none`
+      : isRunningSurface
+        ? `${runningSurfaceClass(runningKind)} !text-brutal-black dark:!text-white border-2 !border-brutal-black dark:!border-white !shadow-none dark:!shadow-none`
         : 'border-2 border-transparent',
   ].join(' ');
 
@@ -652,8 +662,14 @@ const ToolCallBlockComponent: React.FC<ToolCallBlockProps> = ({
             }
           }}
           className={headerClassName}
+          style={
+            typesCommand
+              ? commandTypingStyle(`${summary.verb} ${headerDetail ?? ''}`.trim())
+              : undefined
+          }
           title={summary.title ?? undefined}
         >
+          {isRunningSurface && <RunningEffect kind={runningKind} />}
           {/* Icon */}
           <ToolGroupIcon
             toolName={toolName}
@@ -667,7 +683,7 @@ const ToolCallBlockComponent: React.FC<ToolCallBlockProps> = ({
             to be able to give ground — it used to be shrink-0 and by itself
             overflowed the rail. The detail yields first (shrink-[3]) so the
             action stays readable longest. */}
-          <span className="flex min-w-0 items-center gap-1.5">
+          <span className={`flex min-w-0 items-center gap-1.5${typesCommand ? ' rs-type' : ''}`}>
             <span className="truncate min-w-0">{summary.verb}</span>
             {headerDetail &&
               (linkedChat ? (
