@@ -106,9 +106,15 @@ you open **Settings → Identity**, instead of creating a second one. Click
 Your devices are one list, whichever program you use. A computer you add
 with `enox link` shows up here, and you can add a computer running enoxian
 from Suzent: run `enox link` there and type its four words into **Add
-device** here, or the other way round. Removing a device works from either
-side too (`enox identity remove-device` in enoxian), and the change reaches
-your other devices as they sync.
+device** here, or the other way round. `enox link` waits on enoxian's public
+pairing server (relay.enoxian.com) by default, while Suzent uses only your own
+network and relay. When the two are on different networks with no relay,
+choose **Use the public pairing server** under the words on the computer
+showing them, or tick it when typing them in. The server only passes sealed
+data along, but it sees your IP address, so compare the six-digit number
+carefully. Removing a device works from either side too (`enox identity
+remove-device` in enoxian), and the change reaches your other devices as they
+sync.
 
 Links made before your computers shared an identity, and host tokens, appear
 under **Other connections**. They keep working until you remove them. To

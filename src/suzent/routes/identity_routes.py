@@ -496,7 +496,9 @@ async def identity_add_device(request: Request) -> JSONResponse:
     nearby = data.get("nearby")
     try:
         run = get_link_manager().start_add(
-            _relay_pairing(request), str(nearby) if nearby else None
+            _relay_pairing(request),
+            str(nearby) if nearby else None,
+            public=data.get("public_mailbox") is True,
         )
         if nearby:
             # Picking a computer by its number is the approval.
@@ -581,6 +583,8 @@ async def identity_join(request: Request) -> JSONResponse:
     data = await request.json()
     address = str(data.get("address") or "").strip()
     self_port = request.url.port or 0
+    # The public pairing server only when the user turned it on for this join.
+    use_public = data.get("public_mailbox") is True
 
     own_relay = _relay_pairing(request)
     names: dict[str, str] = {}
@@ -599,7 +603,7 @@ async def identity_join(request: Request) -> JSONResponse:
                 nearby.append(base)
         from suzent.identity.link import public_mailbox
 
-        public = public_mailbox()
+        public = public_mailbox() if use_public else None
         return [
             *nearby,
             *([own_relay[0]] if own_relay else []),

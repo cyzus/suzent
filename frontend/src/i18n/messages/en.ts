@@ -627,6 +627,10 @@ export const en = {
     relayError_refused: 'it refused the request',
     addDeviceUnreachable:
       'Network access is off on this computer, so other computers cannot find it. Allow LAN access in Settings → Mesh, or set up a relay further down this page.',
+    addDevicePublicToggle:
+      'Other device on another network with no relay? Use the public pairing server (relay.enoxian.com) with new words',
+    addDevicePublicOn:
+      "Also waiting on the public pairing server relay.enoxian.com. It only passes sealed data along, but it sees this computer's IP address. Compare the number carefully.",
     addDeviceCompare: 'Does the new device show the same number?',
     addDeviceWho: '"{name}" is asking to join, fingerprint {fingerprint}.',
     addDeviceReason: 'add {name} to your identity',
@@ -647,6 +651,8 @@ export const en = {
     joinWords: 'Pairing code',
     joinAddress: "The other device's address, or your relay's",
     joinAddressToggle: "Can't find the other device? Type its address or your relay's",
+    joinPublic:
+      "Also look on the public pairing server (relay.enoxian.com). Only when the other device turned it on too; it sees this computer's IP address.",
     joinStart: 'Join',
     joinSearching: 'Looking for your other device…',
     joinCompare: 'Check that the other device shows the same number, then approve it there.',

@@ -3354,6 +3354,8 @@ export interface AddDeviceState {
   relay?: string | null;
   relay_status?: 'off' | 'opening' | 'ready' | 'failed';
   relay_error?: 'unreachable' | 'key' | 'old' | 'refused' | null;
+  /** The public pairing server, when the user turned it on for this code. */
+  public_mailbox?: string | null;
 }
 
 export interface JoinState extends Partial<IdentityState> {
@@ -3386,8 +3388,8 @@ export async function fetchNearbyComputers(): Promise<NearbyComputer[]> {
 }
 
 /** Start adding a device by the four words. */
-export function startAddDevice(): Promise<AddDeviceState> {
-  return identityRequest('/link/add', 'POST');
+export function startAddDevice(publicMailbox = false): Promise<AddDeviceState> {
+  return identityRequest('/link/add', 'POST', { public_mailbox: publicMailbox });
 }
 
 /** Add the nearby computer picked by its number; picking it is the approval. */
@@ -3410,12 +3412,14 @@ export function decideAddDevice(
 export function startJoinIdentity(
   words: string,
   deviceName?: string,
-  address?: string
+  address?: string,
+  publicMailbox = false
 ): Promise<JoinState> {
   return identityRequest('/link/join', 'POST', {
     words,
     device_name: deviceName || null,
     address: address || null,
+    public_mailbox: publicMailbox,
   });
 }
 

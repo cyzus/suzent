@@ -274,12 +274,17 @@ a relay URL. The relay only sees the mailbox id and sealed bytes, and a relay
 that answers in the new device's place shows a different number. If the relay
 refuses or is too old, pairing nearby still works and the panel says why.
 
-The source also opens the mailbox on enoxian's public pairing server
-(`link.PUBLIC_MAILBOX`, `relay.enoxian.com:36521`, where `enox link` meets by
-default), best effort and without a token, and polls it for the offer; a new
-device searches it after the LAN and the relay. That is how the four words
-typed into `enox link`, or shown by it, find a Suzent. `SUZENT_PUBLIC_MAILBOX`
-names another server, or `off` leaves it out. Its slots hold at most 64 KiB,
+Only when the user turns it on for one pairing (`public_mailbox: true` on
+`POST /identity/link/add` or `/link/join`), the source also opens the mailbox
+on enoxian's public pairing server (`link.PUBLIC_MAILBOX`,
+`relay.enoxian.com:36521`, where `enox link` meets by default), best effort
+and without a token, and polls it for the offer; a new device searches it
+after the LAN and the relay. It is off by default because it is not the
+user's own server: it sees IP addresses and timing, and the six-digit number
+is what stops it from answering in the other device's place. That is how the
+four words typed into `enox link`, or shown by it, find a Suzent on another
+network. `SUZENT_PUBLIC_MAILBOX` names another server, or `off` never uses
+one. Its slots hold at most 64 KiB,
 so a version 2 roster too big for that only pairs through the other places.
 
 ### Nearby pairing

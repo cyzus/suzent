@@ -59,11 +59,14 @@ MAX_REPLY = 256 * 1024
 NEARBY_TIMEOUT_SECS = 600
 MAX_NEARBY_EXCHANGES = 8
 # enoxian's pairing server, where ``enox link`` meets by default. It only
-# relays sealed bytes. SUZENT_PUBLIC_MAILBOX=off leaves it out.
+# relays sealed bytes, but it is not the user's own, so it is used only when
+# the user turns it on for one pairing. SUZENT_PUBLIC_MAILBOX names another
+# address, or off to never use one.
 PUBLIC_MAILBOX = "http://relay.enoxian.com:36521/pair"
 
 
 def public_mailbox() -> str | None:
+    """The public pairing server's address, for when the user turns it on."""
     value = os.environ.get("SUZENT_PUBLIC_MAILBOX", PUBLIC_MAILBOX).strip()
     if value.lower() in ("", "0", "off"):
         return None
@@ -171,6 +174,7 @@ class AddDevice(_Run):
         relay: tuple[str, str | None] | None = None,
         client: httpx.AsyncClient | None = None,
         nearby: Joiner | None = None,
+        public: bool = False,
     ) -> None:
         super().__init__()
         signed = store.roster()
@@ -203,9 +207,9 @@ class AddDevice(_Run):
             )
             self.relay_status = "opening"
         self._public: _RelayDrop | None = None
-        if not nearby and (public := public_mailbox()):
+        if public and not nearby and (address := public_mailbox()):
             self._public = _RelayDrop(
-                public,
+                address,
                 None,
                 self.code.mailbox_id,
                 client or httpx.AsyncClient(timeout=RELAY_TIMEOUT, trust_env=False),
@@ -344,6 +348,7 @@ class AddDevice(_Run):
             else None,
             "relay_status": self.relay_status,
             "relay_error": self.relay_error,
+            "public_mailbox": self._public.base if self._public else None,
         }
         if self.offer and self._agreed:
             state.update(
@@ -568,6 +573,7 @@ class LinkManager:
         self,
         relay: tuple[str, str | None] | None = None,
         nearby_id: str | None = None,
+        public: bool = False,
     ) -> AddDevice:
         if nearby_id is not None:
             run = self._exchanges.get(nearby_id)
@@ -579,7 +585,9 @@ class LinkManager:
             return run
         if self.adding:
             self.adding.cancel()
-        self.adding = AddDevice(get_identity_store(), get_mailbox_store(), relay)
+        self.adding = AddDevice(
+            get_identity_store(), get_mailbox_store(), relay, public=public
+        )
         return self.adding
 
     def start_join(
