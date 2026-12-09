@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { KeyIcon } from '@heroicons/react/24/outline';
 
 import { useI18n } from '../../i18n';
@@ -8,6 +8,7 @@ import { BrutalButton } from '../BrutalButton';
 import { SecurityKeyRow } from './SecurityKeyCard';
 import { securityKeyMessage } from './securityKeyMessage';
 import { groupFingerprint, useSecurityKeys } from './useSecurityKeys';
+import { OtpFilter } from './yubikeyOtp';
 
 const inputClass =
   'w-full border-2 border-brutal-black bg-white px-3 py-2 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-brutal-blue dark:bg-zinc-800 dark:text-white';
@@ -26,18 +27,19 @@ export function SecurityKeyRestore({
 }): React.ReactElement {
   const { t } = useI18n();
   const [pin, setPin] = useState('');
+  const otp = useRef(new OtpFilter());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { keys } = useSecurityKeys(!busy);
   const card = keys.length === 1 ? keys[0] : null;
   const ready = card !== null && card.fingerprint !== null;
 
-  const submit = async (): Promise<void> => {
+  const submit = async (value: string = pin): Promise<void> => {
     if (!card) return;
     setBusy(true);
     setError(null);
     try {
-      onRestored(await restoreWithSecurityKey(name.trim(), deviceName.trim(), pin, card.serial));
+      onRestored(await restoreWithSecurityKey(name.trim(), deviceName.trim(), value, card.serial));
     } catch (err) {
       setError(securityKeyMessage(t, err));
     } finally {
@@ -84,10 +86,20 @@ export function SecurityKeyRestore({
             <input
               type="password"
               value={pin}
-              onChange={(event) => setPin(event.target.value)}
+              onChange={(event) => {
+                const typed = otp.current.accept(event.target.value);
+                setPin(typed.pin);
+                // A touch before Restore types an OTP here; take it as Restore, then the key asks again.
+                if (typed.touched && typed.pin && name.trim()) void submit(typed.pin);
+              }}
               onKeyDown={(event) => {
                 if (isImeComposing(event)) return;
-                if (event.key === 'Enter' && pin && name.trim()) void submit();
+                if (event.key !== 'Enter') return;
+                if (otp.current.swallowEnter()) {
+                  event.preventDefault();
+                  return;
+                }
+                if (pin && name.trim()) void submit();
               }}
               autoComplete="off"
               autoFocus
@@ -113,6 +125,9 @@ export function SecurityKeyRestore({
           {t('identity.restoreCancel')}
         </BrutalButton>
       </div>
+      {ready && !busy && !name.trim() && (
+        <p className="text-xs font-bold">{t('identity.securityKeyRestoreNeedsName')}</p>
+      )}
       {error && <p className="text-xs font-bold text-brutal-red">{error}</p>}
     </div>
   );
