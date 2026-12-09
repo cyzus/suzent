@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Memory tidy-ups no longer freeze the app while a vault in OneDrive or iCloud downloads an online-only note.
 - Joining the identity Enoxian already has works again instead of failing with an error.
 - Suzent and enoxian now share one list of your devices: pair or remove a device from either one, let enoxian on the same computer join with one approval, or join the identity enoxian already has.
+- Upgrade your identity to post-quantum signatures from Settings → Identity with your 24 words; new identities are post-quantum from the start and get a new fingerprint.
 - Joining an identity can no longer replace this computer's device key from anywhere but its own identity store.
 - Suzent stays responsive while the memory indexer reads deletion records and archive watermarks from slow storage.
 - Clicking the chat minimap now jumps to the chosen turn instead of snapping back to the bottom or landing on the wrong message.
