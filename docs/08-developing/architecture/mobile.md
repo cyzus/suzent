@@ -688,8 +688,8 @@ tests every change, and Cloudflare Workers Builds deploys merges to `main`.
   Notifications; `scripts/mobile/ios-release.sh` checks for it.
 - **Android**: FCM notification messages that name the app's string resources
   (`body_loc_key`), shown by the Firebase SDK even when the app isn't running.
-  HyperOS and similar ROMs freeze battery-optimized apps and then drop their
-  pushes, so the settings ask to lift battery optimization while Alerts is on.
+  China-market ROMs such as HyperOS freeze background apps and drop their FCM
+  pushes; those phones need vendor push channels (see `roadmap.md`).
   Firebase
   is configured from `SUZENT_FIREBASE_*` build values rather than a committed
   `google-services.json`; builds without them hide the switch.

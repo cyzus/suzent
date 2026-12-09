@@ -105,6 +105,8 @@ describe("APNs", () => {
 
 describe("alert kinds", () => {
   it.each([
+    ["approval", "Suzent needs your approval to continue.", "10"],
+    ["question", "Suzent has a question for you.", "10"],
     ["reply", "A reply is ready. Open Suzent to read it.", "10"],
     ["inbox", "Something new is in your inbox. Open Suzent to see it.", "5"],
   ] as const)("APNs %s uses its own loc-key and priority", async (kind, text, priority) => {

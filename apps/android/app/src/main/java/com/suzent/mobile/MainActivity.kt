@@ -89,7 +89,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
@@ -973,25 +972,6 @@ private fun PushAlertsRow(model: MobileModel) {
         SettingsRow(stringResource(R.string.push_alerts_open_settings), {
             context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
         })
-    }
-    // Vendor ROMs such as HyperOS freeze battery-optimized apps soon after they leave
-    // the screen, and a frozen app never receives its push.
-    var optimized by remember { mutableStateOf(false) }
-    LifecycleResumeEffect(Unit) {
-        optimized = context.getSystemService(android.os.PowerManager::class.java)
-            ?.isIgnoringBatteryOptimizations(context.packageName) == false
-        onPauseOrDispose { }
-    }
-    if (model.pushAlertsOn && optimized) {
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        ListItem(headlineContent = { Text(stringResource(R.string.push_alerts_background)) },
-            supportingContent = { Text(stringResource(R.string.push_alerts_background_help)) },
-            modifier = Modifier.clickable {
-                val app = android.net.Uri.fromParts("package", context.packageName, null)
-                val ask = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, app)
-                context.startActivity(if (ask.resolveActivity(context.packageManager) != null) ask
-                    else Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app))
-            })
     }
 }
 

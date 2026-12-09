@@ -190,12 +190,16 @@ class PushMessagingService : FirebaseMessagingService() {
 /** What a data message's `type` shows; inbox has its own channel so it can be silenced on its own. */
 enum class AlertKind(val channel: String, val body: Int, val showsInForeground: Boolean = true) {
     ATTENTION(AlertNotifications.CHANNEL_ALERTS, R.string.alert_body),
+    APPROVAL(AlertNotifications.CHANNEL_ALERTS, R.string.alert_body_approval),
+    QUESTION(AlertNotifications.CHANNEL_ALERTS, R.string.alert_body_question),
     // A reply alert is about what the user is already looking at in the app.
     REPLY(AlertNotifications.CHANNEL_ALERTS, R.string.alert_body_reply, showsInForeground = false),
     INBOX(AlertNotifications.CHANNEL_INBOX, R.string.alert_body_inbox);
 
     companion object {
         fun of(type: String?): AlertKind = when (type) {
+            "approval" -> APPROVAL
+            "question" -> QUESTION
             "reply" -> REPLY
             "inbox" -> INBOX
             else -> ATTENTION
@@ -237,7 +241,7 @@ object AlertNotifications {
             .setContentTitle(context.getString(R.string.alert_title))
             .setContentText(body)
             .setStyle(Notification.BigTextStyle().bigText(body))
-            .setCategory(if (kind == AlertKind.ATTENTION) Notification.CATEGORY_REMINDER else Notification.CATEGORY_MESSAGE)
+            .setCategory(if (kind.channel == CHANNEL_ALERTS && kind != AlertKind.REPLY) Notification.CATEGORY_REMINDER else Notification.CATEGORY_MESSAGE)
             .setContentIntent(pending)
             .setAutoCancel(true)
             .build()

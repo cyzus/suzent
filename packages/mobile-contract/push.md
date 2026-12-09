@@ -171,8 +171,9 @@ call it at launch so idle subscriptions can expire.
 or `404` when it is already gone. Either side may revoke.
 
 `POST /v1/alerts` (Bearer `send_token`), body
-`{"notification_id": "<24 hex>", "kind": "attention" | "reply" | "inbox"}`.
-`kind` defaults to `attention`; any other value is `400`.
+`{"notification_id": "<24 hex>", "kind": "approval" | "question" | "reply" | "inbox" | "attention"}`.
+`kind` defaults to `attention` (a generic text, used by the settings page's
+test); any other value is `400`.
 
 | Status | Meaning                                         | Desktop does                 |
 |--------|-------------------------------------------------|------------------------------|
@@ -193,6 +194,8 @@ the fixed alert.
 
 | `kind`      | English (also the iOS `loc-key`)                             | 中文                             |
 |-------------|--------------------------------------------------------------|----------------------------------|
+| `approval`  | Suzent needs your approval to continue.                      | Suzent 需要你批准才能继续。        |
+| `question`  | Suzent has a question for you.                               | Suzent 有问题要问你。              |
 | `attention` | Something is waiting for you. Open Suzent to review it.      | 有待处理事项，请打开 Suzent 查看。 |
 | `reply`     | A reply is ready. Open Suzent to read it.                    | 回复已完成，请打开 Suzent 查看。   |
 | `inbox`     | Something new is in your inbox. Open Suzent to see it.       | 收件箱有新消息，请打开 Suzent 查看。 |
@@ -211,17 +214,15 @@ the fixed alert.
 - **Android**: an FCM message with `android.priority: HIGH` (`NORMAL` for
   `inbox`), `ttl: 21600s`, and an `android.notification` that names the app's
   own string resources instead of text: `title_loc_key: "alert_title"`,
-  `body_loc_key` = `alert_body` / `alert_body_reply` / `alert_body_inbox`,
+  `body_loc_key` = `alert_body_approval` / `alert_body_question` /
+  `alert_body_reply` / `alert_body_inbox` / `alert_body` (`attention`),
   `channel_id` = `alerts` (`inbox` for `inbox`), `tag` = `notification_id`.
-  The Firebase SDK in the app shows it even when the app isn't running. A
-  vendor ROM that freezes battery-optimized apps (HyperOS freezes them about
-  15 s after they leave the screen) blocks delivery to a frozen app whatever
-  the payload, so while Alerts is on and the app is battery-optimized, its
-  settings show **Let Suzent run in the background**, which opens the system
-  dialog for `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` (App info where that is
-  missing). Vendor battery pages such as HyperOS "Battery saver: No
-  restrictions" do not lift the freeze on their own.
-  `data = {"type": "attention" | "reply" | "inbox", "subscription_id": "sub_…", "notification_id": "…"}`
+  The Firebase SDK in the app shows it even when the app isn't running; on a
+  Pixel it arrives in deep Doze with no battery exemption. China-market ROMs
+  are different: HyperOS freezes a third-party app about 15 s after it leaves
+  the screen and then denies its FCM delivery whatever the payload. Reaching
+  those phones needs vendor push channels, which are not built yet.
+  `data = {"type": <kind>, "subscription_id": "sub_…", "notification_id": "…"}`
   comes back as the tap intent's extras. In the foreground the app gets the
   message itself and builds the same notification; an unknown `type` is shown
   as `attention`. The app creates both channels at start, since a system-built

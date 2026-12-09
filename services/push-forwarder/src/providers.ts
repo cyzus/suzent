@@ -3,19 +3,23 @@ import type { PushEnv, Subscription } from "./store";
 
 export type DeliveryResult = "delivered" | "gone" | "unavailable";
 
-export const ALERT_KINDS = ["attention", "reply", "inbox"] as const;
+export const ALERT_KINDS = ["attention", "approval", "question", "reply", "inbox"] as const;
 export type AlertKind = (typeof ALERT_KINDS)[number];
 
 /** The English text, which is also the iOS loc-key the app translates. */
 /** Android string resources the system notification is built from, so a frozen app still shows it. */
 export const ANDROID_TEXT: Record<AlertKind, { body: string; channel: string }> = {
   attention: { body: "alert_body", channel: "alerts" },
+  approval: { body: "alert_body_approval", channel: "alerts" },
+  question: { body: "alert_body_question", channel: "alerts" },
   reply: { body: "alert_body_reply", channel: "alerts" },
   inbox: { body: "alert_body_inbox", channel: "inbox" },
 };
 
 export const ALERT_TEXT: Record<AlertKind, string> = {
   attention: "Something is waiting for you. Open Suzent to review it.",
+  approval: "Suzent needs your approval to continue.",
+  question: "Suzent has a question for you.",
   reply: "A reply is ready. Open Suzent to read it.",
   inbox: "Something new is in your inbox. Open Suzent to see it.",
 };

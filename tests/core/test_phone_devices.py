@@ -227,6 +227,7 @@ async def test_waiting_item_alerts_a_subscribed_phone(
     assert body["notification_id"] == phone_alerts.notification_id(
         phone_devices.salt(), "approval", "call-1"
     )
+    assert body["kind"] == "approval"
     phone_alerts._sent.clear()
 
 

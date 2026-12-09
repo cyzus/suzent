@@ -44,6 +44,9 @@ REVOCATION_RETRY_SECONDS = 600.0
 
 type AlertCategory = Literal["attention", "reply", "inbox"]
 type OptionalCategory = Literal["reply", "inbox"]
+# What the forwarder is told, which picks the phone's text; approvals and
+# questions both belong to the attention category.
+type AlertKind = Literal["attention", "approval", "question", "reply", "inbox"]
 OPTIONAL_CATEGORIES: tuple[OptionalCategory, ...] = ("reply", "inbox")
 
 _lock = threading.Lock()
@@ -308,13 +311,13 @@ async def deliver(
     client: httpx.AsyncClient,
     recipient: Recipient,
     nid: str,
-    category: AlertCategory = "attention",
+    kind: AlertKind = "attention",
 ) -> bool:
     """Send one alert. False when the forwarder did not take it."""
     try:
         response = await client.post(
             f"{FORWARDER_URL}/v1/alerts",
-            json={"notification_id": nid, "kind": category},
+            json={"notification_id": nid, "kind": kind},
             headers={"Authorization": f"Bearer {recipient.send_token}"},
         )
     except httpx.HTTPError as exc:
@@ -334,14 +337,14 @@ async def deliver(
 
 
 async def deliver_all(
-    recipients_: list[Recipient], nid: str, category: AlertCategory = "attention"
+    recipients_: list[Recipient], nid: str, kind: AlertKind = "attention"
 ) -> int:
     """Alert every recipient; returns how many alerts went out."""
     if not recipients_:
         return 0
     async with _client() as client:
         results = await asyncio.gather(
-            *(deliver(client, recipient, nid, category) for recipient in recipients_)
+            *(deliver(client, recipient, nid, kind) for recipient in recipients_)
         )
         await flush_revocations(client)
     return sum(results)

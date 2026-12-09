@@ -515,6 +515,8 @@
 "Alerts buzz this phone when a chat is waiting for your approval or answer." = "当对话等待你批准或回答时，提醒会通知这部手机。";
 "Notifications are off for Suzent. Turn them on in iOS Settings → Notifications → Suzent." = "Suzent 的通知已关闭。请在 iOS「设置 → 通知 → Suzent」中开启。";
 "Couldn't turn on alerts. Check your connection and try again." = "无法开启提醒。请检查网络连接后重试。";
+"Suzent needs your approval to continue." = "Suzent 需要你批准才能继续。";
+"Suzent has a question for you." = "Suzent 有问题要问你。";
 "A reply is ready. Open Suzent to read it." = "回复已完成，请打开 Suzent 查看。";
 "Something new is in your inbox. Open Suzent to see it." = "收件箱有新消息，请打开 Suzent 查看。";
 "Replies" = "回复完成";

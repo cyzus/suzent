@@ -246,7 +246,7 @@ async def _alert_later(
     nid = notification_id(hint, kind, item_id)
     if not _claim(nid, time.monotonic()):
         return
-    sent = await phone_devices.deliver_all(phones, nid)
+    sent = await phone_devices.deliver_all(phones, nid, kind)
     if target is not None:
         try:
             await deliver(target, nid)

@@ -468,9 +468,9 @@
     <string name="alerts_channel">Alerts</string>
     <string name="alerts_channel_description">When something on a desktop waits for you or a reply is ready</string>
     <string name="alert_title" translatable="false">Suzent</string>
-    <string name="push_alerts_background">Let Suzent run in the background</string>
-    <string name="push_alerts_background_help">Some phones block alerts to apps they put to sleep. Tap to let Suzent skip battery optimization.</string>
     <string name="alert_body">Something is waiting for you. Open Suzent to review it.</string>
+    <string name="alert_body_approval">Suzent needs your approval to continue.</string>
+    <string name="alert_body_question">Suzent has a question for you.</string>
     <string name="alert_body_reply">A reply is ready. Open Suzent to read it.</string>
     <string name="alert_body_inbox">Something new is in your inbox. Open Suzent to see it.</string>
     <string name="inbox_channel">Inbox</string>
