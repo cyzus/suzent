@@ -20,6 +20,7 @@ import {
   type ThinkingEffort,
 } from '../types/api';
 import { getApiBase } from '../lib/api';
+import type { CitationSource } from '../lib/streamEvents';
 import { hideStreamingDrafts, isStreamingDraftMessage } from '../lib/streamingDrafts';
 import { collectRunTimings } from '../lib/runTiming';
 import { hasToolContinuation } from '../lib/toolContinuation';
@@ -99,6 +100,193 @@ function shouldKeepOptimisticUserMessage(
   return localCount - serverCount >= 1;
 }
 
+const DESKTOP_INITIAL_MESSAGE_LIMIT = 60;
+const DESKTOP_OLDER_MESSAGE_LIMIT = 60;
+const NO_CITATIONS: CitationSource[] = [];
+
+interface ChatPaginationState {
+  messageOffset: number;
+  totalMessages: number;
+  hasMoreMessages: boolean;
+  loadingOlder: boolean;
+}
+
+export function mergePaginatedTail(
+  existing: Message[],
+  tailMapped: Message[],
+  baseOffset: number,
+  prevPagination: { messageOffset: number; totalMessages: number } | undefined,
+  options: { rollbackExpected: boolean; serverTotal: number }
+): { messages: Message[]; effectiveOffset: number } {
+  const serverTruncated = !!prevPagination && options.serverTotal < prevPagination.totalMessages;
+  if (baseOffset <= 0 || options.rollbackExpected || serverTruncated) {
+    return { messages: tailMapped, effectiveOffset: baseOffset };
+  }
+  // Only preserve a cached prefix when the existing loaded window reaches the
+  // new tail boundary without a gap; otherwise discard the stale prefix and
+  // reset the pagination cursor so scrolling up can fetch the intervening range.
+  const maxCachedRawEnd = existing.reduce(
+    (max, m) =>
+      typeof m.raw_message_end_index === 'number' && m.raw_message_end_index > max
+        ? m.raw_message_end_index
+        : max,
+    0
+  );
+  const contiguousWithTail =
+    maxCachedRawEnd >= baseOffset ||
+    (!!prevPagination && prevPagination.totalMessages >= baseOffset && maxCachedRawEnd > 0);
+  if (!contiguousWithTail) {
+    return { messages: tailMapped, effectiveOffset: baseOffset };
+  }
+  const prefix = existing.filter(
+    (m) => typeof m.raw_message_end_index === 'number' && m.raw_message_end_index <= baseOffset
+  );
+  if (prefix.length === 0) {
+    return { messages: tailMapped, effectiveOffset: baseOffset };
+  }
+  const effectiveOffset = prevPagination
+    ? Math.min(prevPagination.messageOffset, baseOffset)
+    : baseOffset;
+  return { messages: [...prefix, ...tailMapped], effectiveOffset };
+}
+
+export function mapServerMessages(serverMessages: any[], baseOffset = 0): Message[] {
+  // 100% Backend Authored: backend is ALWAYS the source of truth for ALL chats.
+  // Map backend JSON (which includes strict tool_calls arrays and 'tool' roles)
+  // into the legacy HTML `<details>` string blocks that the UI parser expects.
+  // Match recovery drafts before tool continuations change the response content.
+  // Keep the original array indices (+ baseOffset) for forks and file-change references.
+  const visibleServerMessages = new Set(hideStreamingDrafts(serverMessages, false));
+  const mappedMessages: Message[] = [];
+
+  let currentAssistant: Partial<Message> | null = null;
+  // True while the currentAssistant had tool_calls but hasn't yet received
+  // a follow-up assistant message (the final-text continuation of that turn).
+  // Reset to false once the continuation arrives so the NEXT assistant is a
+  // new independent bubble (e.g. a wakeup turn).
+  let awaitingToolContinuation = false;
+
+  for (const [serverMessageIndex, msg] of serverMessages.entries()) {
+    if (!visibleServerMessages.has(msg)) continue;
+    const rawEndIndex = baseOffset + serverMessageIndex + 1;
+    if (msg.role === 'user') {
+      // Empty user rows are tool-resume continuations (system-reminder injected
+      // by the backend, then stripped to empty). Drop them — they don't represent
+      // a real turn and must not flush the assistant buffer or act as boundaries.
+      if (!(msg.content || '').trim() && !msg.images?.length && !msg.files?.length) {
+        continue;
+      }
+      if (currentAssistant) {
+        mappedMessages.push(currentAssistant as Message);
+        currentAssistant = null;
+      }
+      awaitingToolContinuation = false;
+      mappedMessages.push({
+        ...msg,
+        raw_message_end_index: rawEndIndex,
+      });
+    } else if (msg.role === 'system_triggered' || msg.role === 'trigger') {
+      // 'trigger' is the legacy name; normalize to 'system_triggered' so the
+      // rest of the render pipeline only needs to handle one role.
+      if (currentAssistant) {
+        mappedMessages.push(currentAssistant as Message);
+        currentAssistant = null;
+      }
+      awaitingToolContinuation = false;
+      mappedMessages.push({
+        ...msg,
+        role: 'system_triggered',
+        raw_message_end_index: rawEndIndex,
+      } as Message);
+    } else if (msg.role === 'assistant') {
+      if (!currentAssistant) {
+        currentAssistant = {
+          ...msg,
+          content: msg.content || '',
+          raw_message_end_index: rawEndIndex,
+        };
+        awaitingToolContinuation = false;
+      } else if (
+        // The live rail replaces a draft independently of settled history.
+        !isStreamingDraftMessage(msg) &&
+        (awaitingToolContinuation ||
+          currentAssistant.parts?.some(
+            (part) =>
+              part.type === 'tool' &&
+              part.toolCallId &&
+              msg._resumed_tool_call_ids?.includes(part.toolCallId)
+          ))
+      ) {
+        // This assistant message is the final-text continuation of the
+        // preceding tool-call turn — merge it into the same bubble.
+        if (msg.content) {
+          currentAssistant.content =
+            (currentAssistant.content ? currentAssistant.content + '\n\n' : '') + msg.content;
+        }
+        if (Array.isArray(msg.parts) && msg.parts.length > 0) {
+          currentAssistant.parts = [
+            ...((currentAssistant.parts as any[] | undefined) || []),
+            ...msg.parts,
+          ];
+        }
+        currentAssistant.raw_message_end_index = rawEndIndex;
+        awaitingToolContinuation = false;
+      } else {
+        // Independent assistant turn (e.g. wakeup) — new bubble.
+        mappedMessages.push(currentAssistant as Message);
+        currentAssistant = {
+          ...msg,
+          content: msg.content || '',
+          raw_message_end_index: rawEndIndex,
+        };
+        awaitingToolContinuation = false;
+      }
+      noteTurnActivity(currentAssistant!, msg.timestamp, msg);
+      awaitingToolContinuation = hasToolContinuation(msg);
+      if (msg.tool_calls && Array.isArray(msg.tool_calls)) {
+        msg.tool_calls.forEach((tc: any) => {
+          const args = escapeHtml(
+            typeof tc.function.arguments === 'string'
+              ? tc.function.arguments
+              : JSON.stringify(tc.function.arguments)
+          );
+          const stateAttr =
+            tc.state === 'approval-requested' ? ' data-approval-state="pending"' : '';
+          const idAttr = tc.id ? ` data-approval-id="${escapeHtml(tc.id)}"` : '';
+          currentAssistant!.content += `\n<details data-tool-call-id="${escapeHtml(tc.id ?? '')}"${idAttr}${stateAttr}><summary>🔧 ${escapeHtml(tc.function.name)}</summary>\n<pre><code class="language-json">${args}</code></pre>\n</details>\n`;
+        });
+        awaitingToolContinuation = true;
+      }
+    } else if (msg.role === 'tool') {
+      if (!currentAssistant) {
+        currentAssistant = {
+          role: 'assistant',
+          content: '',
+          raw_message_end_index: rawEndIndex,
+        };
+      }
+      currentAssistant.content += `\n<details data-tool-call-id="${escapeHtml(msg.tool_call_id ?? '')}"><summary>📦 ${escapeHtml(msg.name ?? '')}</summary>\n<pre><code class="language-text">${escapeHtml(msg.content ?? '')}</code></pre>\n</details>\n`;
+      currentAssistant.raw_message_end_index = rawEndIndex;
+      noteTurnActivity(currentAssistant!, msg.timestamp, msg);
+      awaitingToolContinuation = true;
+    } else {
+      if (currentAssistant) {
+        mappedMessages.push(currentAssistant as Message);
+        currentAssistant = null;
+      }
+      awaitingToolContinuation = false;
+      mappedMessages.push({
+        ...msg,
+        raw_message_end_index: rawEndIndex,
+      });
+    }
+  }
+  if (currentAssistant) {
+    mappedMessages.push(currentAssistant as Message);
+  }
+  return mappedMessages;
+}
+
 interface ChatStreamingContextValue {
   messages: Message[];
   isStreaming: boolean;
@@ -107,6 +295,8 @@ interface ChatStreamingContextValue {
   messagesByChat: Record<string, Message[]>;
   configByChat: Record<string, ChatConfig>;
   failedChatLoads: ReadonlySet<string>;
+  paginationByChat: Record<string, ChatPaginationState>;
+  earlierCitationsByChat: Record<string, CitationSource[]>;
 }
 
 interface ChatCoreContextValue {
@@ -131,6 +321,16 @@ interface ChatCoreContextValue {
   currentChatMessagesLoaded: boolean;
   /** True when the last attempt to fetch the current chat's messages failed. */
   currentChatLoadFailed: boolean;
+  /** True when older server-side messages exist before the currently loaded window. */
+  currentChatHasMoreMessages: boolean;
+  /** True while fetching an older page of messages from the server. */
+  currentChatLoadingOlderMessages: boolean;
+  /** Citation sources from turns older than the currently loaded page. */
+  currentChatEarlierCitations: CitationSource[];
+  /** Fetch the next older page of messages from the server and prepend it. */
+  loadOlderMessages: (chatId?: string | null) => Promise<number>;
+  /** Warm up an uncached chat in the background (e.g. on sidebar row hover). */
+  prefetchChat: (chatId: string) => void;
   chats: ChatSummary[];
   pinnedChats: ChatSummary[];
   /** Archived chats are left out of `chats`; this counts them for the sidebar. */
@@ -412,6 +612,16 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
   const [configByChat, setConfigByChat] = useState<Record<string, ChatConfig>>({
     [UNSAVED_CHAT_KEY]: defaultConfig,
   });
+  const [paginationByChat, setPaginationByChat] = useState<Record<string, ChatPaginationState>>({});
+  const paginationByChatRef = useRef<Record<string, ChatPaginationState>>(paginationByChat);
+  paginationByChatRef.current = paginationByChat;
+  const [earlierCitationsByChat, setEarlierCitationsByChat] = useState<
+    Record<string, CitationSource[]>
+  >({});
+  const olderLoadInFlightRef = useRef<Set<string>>(new Set());
+  const prefetchControllerRef = useRef<{ chatId: string; controller: AbortController } | null>(
+    null
+  );
   const [config, setConfigState] = useState<ChatConfig>(defaultConfig);
   const [backendConfig, setBackendConfig] = useState<ConfigOptions | null>(null);
   // Read from callbacks that must not be rebuilt whenever the listing changes.
@@ -635,6 +845,11 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
     [getMessagesForChat, currentChatId]
   );
   const currentChatMessagesLoaded = keyForChat(currentChatId) in messagesByChat;
+  const currentChatKey = keyForChat(currentChatId);
+  const currentChatPagination = paginationByChat[currentChatKey];
+  const currentChatHasMoreMessages = !!currentChatPagination?.hasMoreMessages;
+  const currentChatLoadingOlderMessages = !!currentChatPagination?.loadingOlder;
+  const currentChatEarlierCitations = earlierCitationsByChat[currentChatKey] ?? NO_CITATIONS;
   const [failedChatLoads, setFailedChatLoads] = useState<ReadonlySet<string>>(new Set());
   const currentChatLoadFailed = !!currentChatId && failedChatLoads.has(currentChatId);
   const markChatLoad = useCallback((chatId: string, failed: boolean) => {
@@ -1493,12 +1708,13 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
         !rollbackExpectedChatIdsRef.current.has(chatId)
           ? chatEtagsRef.current.get(chatId)
           : undefined;
+      const chatUrl = `${getApiBase()}${resourcePaths.chat(chatId)}?limit=${DESKTOP_INITIAL_MESSAGE_LIMIT}`;
       const conditionalHeaders = cachedEtag ? { 'If-None-Match': cachedEtag } : undefined;
       // Task links can outlive their chat. Validate before changing the active conversation.
       let validatedResponse: Response | undefined;
       if (options?.validateBeforeSwitch) {
         validatedResponse = await fetch(
-          `${getApiBase()}${resourcePaths.chat(chatId)}`,
+          chatUrl,
           conditionalHeaders ? { headers: conditionalHeaders } : undefined
         );
         if (!validatedResponse.ok && validatedResponse.status !== 304)
@@ -1533,6 +1749,10 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
       if (!background) {
         activeLoadControllerRef.current?.abort();
         activeLoadControllerRef.current = null;
+        if (prefetchControllerRef.current?.chatId === chatId) {
+          prefetchControllerRef.current.controller.abort();
+          prefetchControllerRef.current = null;
+        }
         currentChatIdRef.current = chatId;
         setCurrentChatId(chatId);
         setShouldResetNext(false);
@@ -1572,7 +1792,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
       try {
         let res =
           validatedResponse ??
-          (await fetch(`${getApiBase()}${resourcePaths.chat(chatId)}`, {
+          (await fetch(chatUrl, {
             signal: controller!.signal,
             ...(conditionalHeaders ? { headers: conditionalHeaders } : {}),
           }));
@@ -1591,7 +1811,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
           }
           // Local state mutated while the conditional request was in flight:
           // do not restore the stale ETag; refetch unconditionally to reconcile.
-          res = await fetch(`${getApiBase()}${resourcePaths.chat(chatId)}`, {
+          res = await fetch(chatUrl, {
             ...(controller ? { signal: controller.signal } : {}),
           });
         }
@@ -1665,142 +1885,57 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
               console.warn('Failed to save config to localStorage:', e);
             }
           }
+          const serverMessages: any[] = chat.messages || [];
+          const baseOffset = typeof chat.messageOffset === 'number' ? chat.messageOffset : 0;
+          const serverTotal =
+            typeof chat.totalMessages === 'number'
+              ? chat.totalMessages
+              : baseOffset + serverMessages.length;
+          const tailMapped = mapServerMessages(serverMessages, baseOffset);
+          const prevPagination = paginationByChatRef.current[key];
+          const rollbackExpectedBeforeSet = rollbackExpectedChatIdsRef.current.has(chatId);
+          const existingBeforeSet = messagesByChatRef.current[key] || [];
+          const { effectiveOffset } = mergePaginatedTail(
+            existingBeforeSet,
+            tailMapped,
+            baseOffset,
+            prevPagination,
+            { rollbackExpected: rollbackExpectedBeforeSet, serverTotal }
+          );
+
+          setPaginationByChat((prev) => ({
+            ...prev,
+            [key]: {
+              messageOffset: effectiveOffset,
+              totalMessages: serverTotal,
+              hasMoreMessages: effectiveOffset > 0,
+              loadingOlder: false,
+            },
+          }));
+          setEarlierCitationsByChat((prev) => {
+            if (effectiveOffset <= 0) {
+              if (!(key in prev)) return prev;
+              const next = { ...prev };
+              delete next[key];
+              return next;
+            }
+            const sources = Array.isArray(chat.earlierCitationSources)
+              ? chat.earlierCitationSources
+              : undefined;
+            if (!sources || sources.length === 0) return prev;
+            return { ...prev, [key]: sources };
+          });
+
           setMessagesByChat((prev) => {
             const rollbackExpected = rollbackExpectedChatIdsRef.current.has(chatId);
-            // 100% Backend Authored: backend is ALWAYS the source of truth for ALL chats.
-            // Map backend JSON (which includes strict tool_calls arrays and 'tool' roles)
-            // into the legacy HTML `<details>` string blocks that the UI parser expects.
-            const serverMessages: any[] = chat.messages || [];
-            // Match recovery drafts before tool continuations change the response content.
-            // Keep the original array indices for forks and file-change references.
-            const visibleServerMessages = new Set(hideStreamingDrafts(serverMessages, false));
-            const mappedMessages: Message[] = [];
-
-            let currentAssistant: Partial<Message> | null = null;
-            // True while the currentAssistant had tool_calls but hasn't yet received
-            // a follow-up assistant message (the final-text continuation of that turn).
-            // Reset to false once the continuation arrives so the NEXT assistant is a
-            // new independent bubble (e.g. a wakeup turn).
-            let awaitingToolContinuation = false;
-
-            for (const [serverMessageIndex, msg] of serverMessages.entries()) {
-              if (!visibleServerMessages.has(msg)) continue;
-              if (msg.role === 'user') {
-                // Empty user rows are tool-resume continuations (system-reminder injected
-                // by the backend, then stripped to empty). Drop them — they don't represent
-                // a real turn and must not flush the assistant buffer or act as boundaries.
-                if (!(msg.content || '').trim() && !msg.images?.length && !msg.files?.length) {
-                  continue;
-                }
-                if (currentAssistant) {
-                  mappedMessages.push(currentAssistant as Message);
-                  currentAssistant = null;
-                }
-                awaitingToolContinuation = false;
-                mappedMessages.push({
-                  ...msg,
-                  raw_message_end_index: serverMessageIndex + 1,
-                });
-              } else if (msg.role === 'system_triggered' || msg.role === 'trigger') {
-                // 'trigger' is the legacy name; normalize to 'system_triggered' so the
-                // rest of the render pipeline only needs to handle one role.
-                if (currentAssistant) {
-                  mappedMessages.push(currentAssistant as Message);
-                  currentAssistant = null;
-                }
-                awaitingToolContinuation = false;
-                mappedMessages.push({
-                  ...msg,
-                  role: 'system_triggered',
-                  raw_message_end_index: serverMessageIndex + 1,
-                } as Message);
-              } else if (msg.role === 'assistant') {
-                if (!currentAssistant) {
-                  currentAssistant = {
-                    ...msg,
-                    content: msg.content || '',
-                    raw_message_end_index: serverMessageIndex + 1,
-                  };
-                  awaitingToolContinuation = false;
-                } else if (
-                  // The live rail replaces a draft independently of settled history.
-                  !isStreamingDraftMessage(msg) &&
-                  (awaitingToolContinuation ||
-                    currentAssistant.parts?.some(
-                      (part) =>
-                        part.type === 'tool' &&
-                        part.toolCallId &&
-                        msg._resumed_tool_call_ids?.includes(part.toolCallId)
-                    ))
-                ) {
-                  // This assistant message is the final-text continuation of the
-                  // preceding tool-call turn — merge it into the same bubble.
-                  if (msg.content) {
-                    currentAssistant.content =
-                      (currentAssistant.content ? currentAssistant.content + '\n\n' : '') +
-                      msg.content;
-                  }
-                  if (Array.isArray(msg.parts) && msg.parts.length > 0) {
-                    currentAssistant.parts = [
-                      ...((currentAssistant.parts as any[] | undefined) || []),
-                      ...msg.parts,
-                    ];
-                  }
-                  currentAssistant.raw_message_end_index = serverMessageIndex + 1;
-                  awaitingToolContinuation = false;
-                } else {
-                  // Independent assistant turn (e.g. wakeup) — new bubble.
-                  mappedMessages.push(currentAssistant as Message);
-                  currentAssistant = {
-                    ...msg,
-                    content: msg.content || '',
-                    raw_message_end_index: serverMessageIndex + 1,
-                  };
-                  awaitingToolContinuation = false;
-                }
-                noteTurnActivity(currentAssistant!, msg.timestamp, msg);
-                awaitingToolContinuation = hasToolContinuation(msg);
-                if (msg.tool_calls && Array.isArray(msg.tool_calls)) {
-                  msg.tool_calls.forEach((tc: any) => {
-                    const args = escapeHtml(
-                      typeof tc.function.arguments === 'string'
-                        ? tc.function.arguments
-                        : JSON.stringify(tc.function.arguments)
-                    );
-                    const stateAttr =
-                      tc.state === 'approval-requested' ? ' data-approval-state="pending"' : '';
-                    const idAttr = tc.id ? ` data-approval-id="${escapeHtml(tc.id)}"` : '';
-                    currentAssistant!.content += `\n<details data-tool-call-id="${escapeHtml(tc.id ?? '')}"${idAttr}${stateAttr}><summary>🔧 ${escapeHtml(tc.function.name)}</summary>\n<pre><code class="language-json">${args}</code></pre>\n</details>\n`;
-                  });
-                  awaitingToolContinuation = true;
-                }
-              } else if (msg.role === 'tool') {
-                if (!currentAssistant) {
-                  currentAssistant = {
-                    role: 'assistant',
-                    content: '',
-                    raw_message_end_index: serverMessageIndex + 1,
-                  };
-                }
-                currentAssistant.content += `\n<details data-tool-call-id="${escapeHtml(msg.tool_call_id ?? '')}"><summary>📦 ${escapeHtml(msg.name ?? '')}</summary>\n<pre><code class="language-text">${escapeHtml(msg.content ?? '')}</code></pre>\n</details>\n`;
-                currentAssistant.raw_message_end_index = serverMessageIndex + 1;
-                noteTurnActivity(currentAssistant!, msg.timestamp, msg);
-                awaitingToolContinuation = true;
-              } else {
-                if (currentAssistant) {
-                  mappedMessages.push(currentAssistant as Message);
-                  currentAssistant = null;
-                }
-                awaitingToolContinuation = false;
-                mappedMessages.push({
-                  ...msg,
-                  raw_message_end_index: serverMessageIndex + 1,
-                });
-              }
-            }
-            if (currentAssistant) {
-              mappedMessages.push(currentAssistant as Message);
-            }
+            const existing = prev[key] || [];
+            const { messages: mappedMessages } = mergePaginatedTail(
+              existing,
+              tailMapped,
+              baseOffset,
+              prevPagination,
+              { rollbackExpected, serverTotal }
+            );
             const acceptSnapshot = () => {
               rollbackExpectedChatIdsRef.current.delete(chatId);
               const stillCurrentVersion =
@@ -1822,7 +1957,6 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
 
             // Prevent UI flicker: if local store has more messages (e.g. optimistic append right after stream),
             // don't let stale backend DB state overwrite it. Wait until DB catches up.
-            const existing = prev[key] || [];
             if (
               rollbackExpected &&
               existing.length > 0 &&
@@ -1982,6 +2116,202 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
     [chats, configByChat, currentChatId, clearScheduledSave, markChatLoad]
   );
 
+  const loadOlderMessages = useCallback(async (targetChatId?: string | null): Promise<number> => {
+    const chatId = targetChatId ?? currentChatIdRef.current;
+    if (!chatId) return 0;
+    const key = keyForChat(chatId);
+    const current = paginationByChatRef.current[key];
+    if (!current || !current.hasMoreMessages || current.messageOffset <= 0) return 0;
+    if (olderLoadInFlightRef.current.has(chatId)) return 0;
+
+    olderLoadInFlightRef.current.add(chatId);
+    const beforeOffset = current.messageOffset;
+    setPaginationByChat((prev) => {
+      const state = prev[key];
+      if (!state) return prev;
+      return { ...prev, [key]: { ...state, loadingOlder: true } };
+    });
+
+    try {
+      const res = await fetch(
+        `${getApiBase()}${resourcePaths.chat(chatId)}?limit=${DESKTOP_OLDER_MESSAGE_LIMIT}&before=${beforeOffset}`
+      );
+      if (!res.ok) {
+        setPaginationByChat((prev) => {
+          const state = prev[key];
+          if (!state) return prev;
+          return { ...prev, [key]: { ...state, loadingOlder: false } };
+        });
+        return 0;
+      }
+      const chat: Chat = await res.json();
+      const baseOffset = typeof chat.messageOffset === 'number' ? chat.messageOffset : 0;
+      const olderMapped = mapServerMessages(chat.messages || [], baseOffset).filter(
+        (m) =>
+          typeof m.raw_message_end_index !== 'number' || m.raw_message_end_index <= beforeOffset
+      );
+
+      if (olderMapped.length > 0) {
+        setMessagesByChat((prev) => {
+          const existing = prev[key] || [];
+          const existingEndIndices = new Set(
+            existing
+              .map((m) => m.raw_message_end_index)
+              .filter((idx): idx is number => typeof idx === 'number')
+          );
+          const uniqueOlder = olderMapped.filter(
+            (m) =>
+              typeof m.raw_message_end_index !== 'number' ||
+              !existingEndIndices.has(m.raw_message_end_index)
+          );
+          if (uniqueOlder.length === 0) return prev;
+          return {
+            ...prev,
+            [key]: [...uniqueOlder, ...existing],
+          };
+        });
+      }
+
+      const nextHasMore =
+        typeof chat.hasMoreMessages === 'boolean' ? chat.hasMoreMessages : baseOffset > 0;
+      setPaginationByChat((prev) => {
+        const state = prev[key];
+        return {
+          ...prev,
+          [key]: {
+            messageOffset: baseOffset,
+            totalMessages:
+              typeof chat.totalMessages === 'number'
+                ? chat.totalMessages
+                : (state?.totalMessages ?? beforeOffset),
+            hasMoreMessages: nextHasMore,
+            loadingOlder: false,
+          },
+        };
+      });
+      if (!nextHasMore) {
+        setEarlierCitationsByChat((prev) => {
+          if (!(key in prev)) return prev;
+          const next = { ...prev };
+          delete next[key];
+          return next;
+        });
+      }
+      return olderMapped.length;
+    } catch (error) {
+      console.error('Error loading older chat messages:', error);
+      setPaginationByChat((prev) => {
+        const state = prev[key];
+        if (!state) return prev;
+        return { ...prev, [key]: { ...state, loadingOlder: false } };
+      });
+      return 0;
+    } finally {
+      olderLoadInFlightRef.current.delete(chatId);
+    }
+  }, []);
+
+  const prefetchChat = useCallback((chatId: string) => {
+    if (!chatId || chatId === currentChatIdRef.current) return;
+    const key = keyForChat(chatId);
+    if (key in messagesByChatRef.current && key in configByChatRef.current) return;
+    if (backgroundLoadControllersRef.current.has(chatId)) return;
+
+    const prevPrefetch = prefetchControllerRef.current;
+    if (prevPrefetch && prevPrefetch.chatId !== chatId) {
+      prevPrefetch.controller.abort();
+      prefetchControllerRef.current = null;
+    }
+
+    const controller = new AbortController();
+    prefetchControllerRef.current = { chatId, controller };
+
+    void (async () => {
+      try {
+        const res = await fetch(
+          `${getApiBase()}${resourcePaths.chat(chatId)}?limit=${DESKTOP_INITIAL_MESSAGE_LIMIT}`,
+          { signal: controller.signal }
+        );
+        if (!res.ok || controller.signal.aborted) return;
+        // Do not overwrite if the chat was loaded or mutated in the meantime.
+        if (key in messagesByChatRef.current && key in configByChatRef.current) return;
+        const responseEtag = res.headers?.get?.('ETag');
+        const chat: Chat = await res.json();
+        if (controller.signal.aborted) return;
+        if (key in messagesByChatRef.current && key in configByChatRef.current) return;
+
+        const baseOffset = typeof chat.messageOffset === 'number' ? chat.messageOffset : 0;
+        const serverTotal =
+          typeof chat.totalMessages === 'number'
+            ? chat.totalMessages
+            : baseOffset + (chat.messages?.length ?? 0);
+        const mapped = mapServerMessages(chat.messages || [], baseOffset);
+        const rawConfig = chat.config || defaultConfig;
+        const loadedConfig: ChatConfig = stripDenyApprovalPolicies({
+          ...defaultConfig,
+          ...rawConfig,
+          permission_mode: normalizePermissionMode(rawConfig.permission_mode),
+          thinking: normalizeThinkingEffort(rawConfig.thinking),
+        });
+        if (responseEtag) {
+          chatEtagsRef.current.set(chatId, responseEtag);
+        }
+        setLoadedChatProjects((prev) => ({ ...prev, [chatId]: chat.projectId ?? null }));
+        setConfigByChat((prev) => (key in prev ? prev : { ...prev, [key]: loadedConfig }));
+        setMessagesByChat((prev) => (key in prev ? prev : { ...prev, [key]: mapped }));
+        setPaginationByChat((prev) =>
+          key in prev
+            ? prev
+            : {
+                ...prev,
+                [key]: {
+                  messageOffset: baseOffset,
+                  totalMessages: serverTotal,
+                  hasMoreMessages: baseOffset > 0,
+                  loadingOlder: false,
+                },
+              }
+        );
+        if (
+          baseOffset > 0 &&
+          Array.isArray(chat.earlierCitationSources) &&
+          chat.earlierCitationSources.length > 0
+        ) {
+          setEarlierCitationsByChat((prev) =>
+            key in prev ? prev : { ...prev, [key]: chat.earlierCitationSources! }
+          );
+        }
+        if (chat.contextUsage || chat.contextTokens) {
+          const contextUsageStore = useContextUsageStore.getState();
+          const existingUsage = contextUsageStore.getUsageForChat(chatId);
+          const serverUsage = chat.contextUsage;
+          const contextTokens =
+            serverUsage?.context_tokens ?? chat.contextTokens ?? existingUsage?.context_tokens ?? 0;
+          contextUsageStore.setUsageForChat(chatId, {
+            input_tokens: serverUsage?.input_tokens ?? existingUsage?.input_tokens ?? contextTokens,
+            output_tokens: serverUsage?.output_tokens ?? existingUsage?.output_tokens ?? 0,
+            total_tokens: serverUsage?.total_tokens ?? existingUsage?.total_tokens ?? contextTokens,
+            context_tokens: contextTokens,
+            context_limit: serverUsage?.context_limit ?? existingUsage?.context_limit ?? null,
+            cache_write_tokens:
+              serverUsage?.cache_write_tokens ?? existingUsage?.cache_write_tokens ?? 0,
+            cache_read_tokens:
+              serverUsage?.cache_read_tokens ?? existingUsage?.cache_read_tokens ?? 0,
+            requests: serverUsage?.requests ?? existingUsage?.requests ?? 0,
+            context_breakdown:
+              serverUsage?.context_breakdown ?? existingUsage?.context_breakdown ?? null,
+          });
+        }
+      } catch {
+        // Prefetch is best-effort; ignore abort/network errors silently.
+      } finally {
+        if (prefetchControllerRef.current?.controller === controller) {
+          prefetchControllerRef.current = null;
+        }
+      }
+    })();
+  }, []);
+
   const deleteChat = useCallback(
     async (chatId: string, { cascade = false }: { cascade?: boolean } = {}) => {
       const key = keyForChat(chatId);
@@ -2002,6 +2332,18 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
         });
       });
       invalidateChatEtag(chatId);
+      setPaginationByChat((prev) => {
+        if (!(key in prev)) return prev;
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      });
+      setEarlierCitationsByChat((prev) => {
+        if (!(key in prev)) return prev;
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      });
       setMessagesByChat((prev) => {
         const next = { ...prev };
         delete next[key];
@@ -2101,6 +2443,11 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
       currentChatId,
       currentChatMessagesLoaded,
       currentChatLoadFailed,
+      currentChatHasMoreMessages,
+      currentChatLoadingOlderMessages,
+      currentChatEarlierCitations,
+      loadOlderMessages,
+      prefetchChat,
       chats,
       pinnedChats,
       archivedCount,
@@ -2151,6 +2498,11 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
       currentChatId,
       currentChatMessagesLoaded,
       currentChatLoadFailed,
+      currentChatHasMoreMessages,
+      currentChatLoadingOlderMessages,
+      currentChatEarlierCitations,
+      loadOlderMessages,
+      prefetchChat,
       chats,
       pinnedChats,
       archivedCount,
@@ -2192,8 +2544,19 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
       messagesByChat,
       configByChat,
       failedChatLoads,
+      paginationByChat,
+      earlierCitationsByChat,
     }),
-    [messages, isStreaming, activeStreamingChatId, messagesByChat, configByChat, failedChatLoads]
+    [
+      messages,
+      isStreaming,
+      activeStreamingChatId,
+      messagesByChat,
+      configByChat,
+      failedChatLoads,
+      paginationByChat,
+      earlierCitationsByChat,
+    ]
   );
 
   return (
@@ -2264,6 +2627,10 @@ export const ChatScopeProvider: React.FC<{
       currentChatId: chatId,
       currentChatMessagesLoaded: key in streaming.messagesByChat,
       currentChatLoadFailed: streaming.failedChatLoads.has(chatId),
+      currentChatHasMoreMessages: !!streaming.paginationByChat[key]?.hasMoreMessages,
+      currentChatLoadingOlderMessages: !!streaming.paginationByChat[key]?.loadingOlder,
+      currentChatEarlierCitations: streaming.earlierCitationsByChat[key] ?? NO_CITATIONS,
+      loadOlderMessages: (id) => core.loadOlderMessages(scoped(id)),
       currentChatProjectId: summary?.projectId ?? null,
       config: scopedConfig,
       setConfig: (next) =>
@@ -2295,6 +2662,8 @@ export const ChatScopeProvider: React.FC<{
     scopedConfig,
     streaming.messagesByChat,
     streaming.failedChatLoads,
+    streaming.paginationByChat,
+    streaming.earlierCitationsByChat,
     loadChat,
     setConfigForChat,
   ]);
