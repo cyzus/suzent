@@ -35,7 +35,7 @@ definition, with a five-question test for any agent, is at
 
 | | |
 |---|---|
-| **Use any model** | GPT, Claude, Gemini, DeepSeek, local models through Ollama, and more. Switch any time. |
+| **Use any model** | 26 built-in providers, from OpenAI, Anthropic, and Gemini to DeepSeek, Qwen, Kimi, GLM, and MiniMax; OpenRouter for hundreds more; local models through Ollama, vLLM, or SGLang; and any OpenAI-compatible endpoint. Switch any time. |
 | **Remember you** | Learns your preferences and projects across conversations, stored as Markdown you own. |
 | **Get things done** | Searches the web, works with your files, runs code, and drives a browser, asking first before risky steps. |
 | **Keep track for you** | Suzent Regent watches all your projects, hands work to them, and tells you when something needs you. |

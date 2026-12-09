@@ -1,14 +1,14 @@
 ---
 sidebar_position: 1
 title: 模型与提供商
-description: 连接 OpenAI、Anthropic、Gemini、Ollama 等模型提供商，或你自己运行的模型。
+description: 连接内置的 26 家模型提供商（从 OpenAI、Anthropic、Gemini 到 DeepSeek、通义千问、Kimi、智谱 GLM），通过 OpenRouter 使用数百个模型，或接入你自己运行的模型和任意 OpenAI 兼容接口。
 ---
 
 # 模型与提供商
 
 **主权心智。** 模型是引擎，不是自我。智能体的身份存在于它的记忆、技能和工作区中，所以你可以更换提供商，或同时使用多个提供商，而不必从头开始。请见[什么才是主权智能体？](https://suzent.com/sovereign)。
 
-Suzent 支持所有主流模型提供商，也支持你自己运行的模型。想添加多少就添加多少，并在聊天窗口的模型选择器中为每个对话挑选模型。
+Suzent 内置 26 家提供商，通过 OpenRouter 还能用上数百个模型，也支持你自己运行的模型和任意 OpenAI 兼容接口。想添加多少就添加多少，并在聊天窗口的模型选择器中为每个对话挑选模型。
 
 ## 添加提供商
 
