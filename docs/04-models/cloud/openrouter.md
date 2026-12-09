@@ -15,8 +15,8 @@ Reach hundreds of models (GPT, Claude, Gemini, Llama, Mistral, and more) with a 
    (or type its name in the search box) and click it to open its card.
 3. On the **API keys** tab, paste the key and click **Save**.
 4. Click **Test connection**. Its models then show up in the chat's model
-   selector. Star the ones you use most on the **Models** tab to list them
-   first.
+   selector. Star the ones you use most on the **Models** tab to pin them under
+   **★ Starred** in the model selector.
 
 Changes save on their own, and OpenRouter then moves up to the providers you
 have set up.
@@ -33,4 +33,6 @@ takes priority over it.
 
 ## Good to know
 
-Fetching loads OpenRouter's full catalog, so tick only the models you plan to use.
+Fetching loads OpenRouter's full catalog. Star the models you plan to use to
+keep them handy under **★ Starred** — all discovered chat models remain
+available under the OpenRouter tab on the picker rail.

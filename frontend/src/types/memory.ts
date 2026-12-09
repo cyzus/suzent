@@ -261,7 +261,7 @@ export interface VaultPage {
   modified: number;
   /** Each link target written in the page, mapped to the vault file it opens. */
   links: Record<string, string | null>;
-  backlinks: string[];
+  backlinks: string[] | null;
 }
 
 export interface VaultSearchResult {

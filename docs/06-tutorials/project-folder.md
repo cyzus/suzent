@@ -12,7 +12,7 @@ how to take a change back.
 
 ## 1. Give it the folder
 
-In the chat box, click **Working Dir** and choose the folder, for example a
+In the chat box, click **+ → Working Dir** and choose the folder, for example a
 code project or a folder of documents. It's mounted for this conversation
 only. See [Workspace & sandbox](../03-features/filesystem.md#giving-the-agent-access-to-your-folders).
 
@@ -38,8 +38,9 @@ approving the same command again in this chat.
 
 Retry doesn't touch files, so keep the folder in Git. To undo the agent's
 edits, run `git restore .` (or `git checkout -- .`) in the folder, or ask the
-agent to revert them. The status bar at the bottom shows how many files have
-changed in the folder's repository; click it to see which.
+agent to revert them. The **Environment** section of the chat's right side
+panel shows how many files have changed in the folder's repository; click it to
+see which.
 
 To have the agent try again, click the retry icon (↺) under its last reply.
 Suzent rolls the conversation back to before that turn and runs your message

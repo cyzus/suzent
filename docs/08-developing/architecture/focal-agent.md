@@ -1,5 +1,5 @@
 ---
-sidebar_position: 12
+sidebar_position: 15
 ---
 
 # Focal Agent (Suzent Regent)
@@ -32,7 +32,8 @@ keeps whatever name it was created with.
 and overrides whatever the request asked for:
 
 - `tools` is set to `FOCAL_TOOL_NAMES`: agent list/read/stop,
-  `FocalDispatchTool`, web search and fetch, memory and session search,
+  `FocalDispatchTool`, web search and fetch, memory search and update
+  (`MemorySearchTool`, `MemoryUpdateTool`), session search,
   ask-question, skills, read-only file tools, `FocalScheduleTool`, and
   `FocalNotesTool`, `FocalMailboxTool`, `FocalMessageTool`, and
   `FocalReactionTool`. The plain
@@ -186,11 +187,11 @@ would also hold back the wake-ups and reports queued behind it.
 
 ## Hearing back
 
-Three events enqueue an inbox message to `focal-suzent`:
+Six events enqueue an inbox message to `focal-suzent`:
 
 | Event | Source | Inbox `kind` |
 |---|---|---|
-| A session answers a message Focal sent it | `route_focal_reply()` from the inbox worker; replies over 4,000 characters are truncated | `agent_message` |
+| A session answers a message Focal sent it | `route_focal_reply()` from the inbox worker; replies over 4,000 characters are truncated | `session_reply_notification` |
 | A task becomes blocked on `user` or `error`, or its reason changes | `notify_focal_of_blocked_task()` from `TaskUpdateTool` | `task_blocked_notification` |
 | A followed session closes its last open task | `notify_focal_of_finished_session()` from `TaskUpdateTool`, skipped while a Focal request to it is still in flight | `session_finished_notification` |
 | A followed session's background turn ends waiting on the user, by the Decision model's judgement | `notify_focal_of_waiting_session()` from `judge_turn()`; skipped when a task of that session already blocks on the user or the session reached Regent in the last 5 minutes | `session_waiting_notification` |

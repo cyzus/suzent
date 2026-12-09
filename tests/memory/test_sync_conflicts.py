@@ -143,6 +143,17 @@ def test_atomic_write_replaces_whole_and_leaves_no_temp(tmp_path):
     assert [p.name for p in tmp_path.iterdir()] == ["MEMORY.md"]
 
 
+def test_atomic_write_preserves_exact_newlines(tmp_path):
+    lf_target = tmp_path / "lf.md"
+    crlf_target = tmp_path / "crlf.md"
+
+    atomic_write_text(lf_target, "line1\nline2\n")
+    atomic_write_text(crlf_target, "line1\r\nline2\r\n")
+
+    assert lf_target.read_bytes() == b"line1\nline2\n"
+    assert crlf_target.read_bytes() == b"line1\r\nline2\r\n"
+
+
 def test_an_icloud_stub_is_a_placeholder(tmp_path):
     stub = _write(tmp_path / ".page.md.icloud", "")
 

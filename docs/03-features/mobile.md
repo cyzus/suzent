@@ -1,5 +1,5 @@
 ---
-sidebar_position: 7
+sidebar_position: 10
 title: Mobile app
 description: Use your agent from your phone with the Suzent app for Android and iOS, what it can do, and how to pair and unpair it.
 ---
@@ -136,11 +136,11 @@ above. Pairing a computer the phone already knows replaces its old entry
 instead of adding a second one.
 
 The phone is connected to one computer at a time. Its name appears under the
-**SUZENT** title, and **Chats** and **Tasks** show that computer's
-conversations and scheduled tasks. To switch, open **Settings**, tap the
-computer at the top, and pick another one. If it can't be reached, you stay
-where you are. Swipe left on a computer in that list to forget it on the
-phone.
+**SUZENT** title, and **Chats** and **Inbox** (including scheduled tasks behind
+the clock icon) show that computer's conversations, events, and scheduled
+tasks. To switch, open **Me** (or **Settings** on a tablet), tap the computer at
+the top, and pick another one. If it can't be reached, you stay where you are.
+Swipe left on a computer in that list to forget it on the phone.
 
 Each computer keeps its own permissions for the phone. Everything under
 **This desktop** in **Settings** (**Permissions**, **Enable foreground Node**,
@@ -167,9 +167,11 @@ down. Suzent has no hosted relay: you run
 Cloudflare Workers or with Docker on any server. Its README walks through each
 option, and [Your own relay](./relay.md) covers how it works.
 
-Everything between the phone and your computer is end-to-end encrypted. The
-QR code carries your computer's key, and the phone checks it before sending
-anything, so the relay only passes on data it can't read or change.
+Everything between the phone and your computer is end-to-end encrypted using
+post-quantum hybrid encryption (`suzent-e2e/2`, combining elliptic-curve key
+exchange with **ML-KEM-768**). The QR code carries your computer's key, and the
+phone checks it before sending anything, so the relay only passes on data it
+can't read or change.
 
 1. Deploy suzent-relay and note its `https://` address. Setting a
    registration key is recommended, so only your Suzent can use the relay.
@@ -189,19 +191,24 @@ old one; pair the phone again afterwards. The same relay also gives
 
 ## What you can do on the phone
 
-- **Find a chat.** On a phone, the bar at the bottom has **Chats**, **Tasks**,
-  and **Settings**. **Chats** opens on your conversations, with a search icon
-  and a yellow **New conversation** icon at the top right and **SUZENT Regent**
-  below them. Switch between **Recent** (pinned chats, then your conversations newest first) and
-  **Projects** (tap one to open it). **Load more** brings in older chats. The
-  app remembers which list you last used. Tap the search icon to open a search page that looks
-  through the titles of every chat the phone may read, not only the ones
-  already loaded. Going back from a chat you opened there returns to the
-  results, and **Cancel** returns to **Chats**. On a tablet, the lists sit in a
-  sidebar on the left, with **Settings** and the yellow **New conversation**
-  icon in its header and search below them. On
-  an iPad, the sidebar button next to **Settings** hides it so a chat can use the
-  full width.
+- **Find a chat.** On a phone, the bar at the bottom has **Chats**, **Inbox**,
+  and **Me** (where **Settings** lives; scheduled tasks live inside **Inbox**
+  behind the top-right clock icon). **Chats** opens on your conversations, with
+  a search icon and a yellow **New conversation** icon at the top right and
+  **SUZENT Regent** below them. Switch between **Recent** (pinned chats, then
+  your conversations newest first) and **Projects** (tap one to open it). **Load
+  more** brings in older chats. The app remembers which list you last used. Tap
+  the search icon to open a search page that looks through the titles of every
+  chat the phone may read, not only the ones already loaded. Going back from a
+  chat you opened there returns to the results, and **Cancel** returns to
+  **Chats**. On a tablet, the lists sit in a sidebar on the left, with
+  **Settings** and the yellow **New conversation** icon in its header and search
+  below them. On an iPad, the sidebar button next to **Settings** hides it so a
+  chat can use the full width.
+- **Check your Inbox.** Open **Inbox** (on iPad, the Inbox button above the
+  sidebar; on an Android tablet, switch the sidebar from Chats to Inbox) to read
+  webhooks, notifications, and messages from agents and your other devices,
+  grouped into threads. See [Mailbox on your phone](./mailbox.md#on-your-phone).
 - **Talk to the agent.** Send messages, watch replies stream in with their
   sources and an activity summary you can expand for each tool's details, and
   stop a reply, or redirect or queue a follow-up while it works. Long-press a message to copy or share it, edit and resend your
@@ -229,7 +236,8 @@ old one; pair the phone again afterwards. The same relay also gives
   your computer.
 - **Answer approvals.** When the agent needs permission, **Approval required**
   appears above the message box with **Allow once** and **Reject** for each
-  request.
+  request. Answering an approval on your phone immediately resumes the task on
+  your computer and clears the approval card on desktop.
 - **Organize.** Long-press a chat to pin, rename, move, or delete it, or swipe
   it to pin or delete, if the phone has **Full control** (or may manage
   conversations).
@@ -248,9 +256,10 @@ old one; pair the phone again afterwards. The same relay also gives
   updates while the agent works. Regent's chat doesn't have it; its board stays
   on the computer.
 - **Follow background work.** Sub-agent chats fold under the chat that
-  started them. **Tasks** (on an iPad, the third list beside **Recent** and **Projects**; on an Android tablet, **Scheduled tasks** in the list) shows failed tasks first, then active and
-  paused ones, with their status and next run. You can open a task's chat but
-  not change the task from the phone.
+  started them. To check scheduled tasks on a phone or tablet, open **Inbox**
+  and tap the clock icon in the top right: it shows failed tasks first, then
+  active and paused ones, with their status and next run. You can open a task's
+  chat but not change the task from the phone.
 
 The app is in English and Simplified Chinese. Under **Settings → Preferences**
 you can choose **Appearance** (match the phone, light, or dark), **Text size**,
@@ -285,12 +294,12 @@ phone, or revoke the phone on the computer.
 
 ## Your phone as one of your devices
 
-If you've set up your identity (**Settings → Identity**), a phone you pair with
-**Full control**, **Chat only** or **Read only** also becomes one of your
-devices. It shows with a phone icon under **Settings → Devices** on every
-computer in your identity, and **My device** appears next to it under
-**Paired phones**. Nothing changes in how you pair: you still scan the QR code.
-This needs the latest version of the app.
+If you've set up your [identity](./identity.md) (**Settings → Identity**), a
+phone you pair with **Full control**, **Chat only** or **Read only** also
+becomes one of your devices. It shows with a phone icon under **Settings →
+Devices** on every computer in your identity, and **My device** appears next to
+it under **Paired phones**. Nothing changes in how you pair: you still scan the
+QR code. This needs the latest version of the app.
 
 - Changing its choice under **Paired phones** or **Settings → Devices** updates
   it everywhere.
@@ -335,7 +344,7 @@ don't pile up in the list:
 
 - If the computer can tell it's the same phone (an iPhone that reinstalled the
   app, or a phone that still had its old connection), the new pairing replaces
-  the old one, including its place in **My devices**.
+  the old one, including its place in **Your devices**.
 - Otherwise (a reinstalled Android app, or a new phone), the newly paired phone
   asks under **Paired phones** whether it replaces one of your other phones.
   Pick the old phone to remove it, or **No, both stay**. The question shows for

@@ -1,5 +1,5 @@
 ---
-sidebar_position: 7.5
+sidebar_position: 13
 title: Your own relay
 description: Reach Suzent from your phone on any network, and let services like GitHub call your webhooks, through a relay you deploy yourself.
 ---
@@ -29,9 +29,10 @@ Your computer connects out to the relay and keeps that connection open. The
 phone and webhook callers send their requests to the relay, which passes them
 down that connection. The relay keeps nothing on disk.
 
-- **Phone traffic is end-to-end encrypted.** The pairing QR code carries your
-  computer's key, and the phone checks it before sending anything, so the
-  relay only passes on data it can't read or change.
+- **Phone traffic is end-to-end encrypted with post-quantum hybrid encryption
+  (`ML-KEM-768`).** The pairing QR code carries your computer's key, and the
+  phone checks it before sending anything, so the relay only passes on data it
+  can't read or change.
 - **Only phones and webhooks get through.** Everything else in Suzent stays
   closed to the internet.
 - **The relay can read webhook payloads** in transit, as any webhook receiver
@@ -72,12 +73,18 @@ service. See [Webhooks through a relay](./automation.md#webhooks-through-a-relay
 
 ## Use it for your other computers
 
-When your computers share an identity but not a network, the relay carries
-what they need: adding a new computer with the four words, keeping your
-device list the same on all of them, and passing your API keys between them
-(see [Sync between computers](github-sync.md)). Set up the same relay on each
-computer. The list and the keys are locked with keys only your devices have,
-so the relay can't read them. This needs relay version 1.5 or later.
+When your computers share an [identity](./identity.md) but not a network, the
+relay carries what they need: adding a new computer with the four words,
+keeping your device list the same on all of them, switching between computers,
+and passing your API keys between them (see
+[Sync between computers](./github-sync.md)). Set up the same relay on each
+computer. Both pairing and API-key sync use post-quantum hybrid encryption
+(**X25519 + ML-KEM-768**) locked with keys only your devices have, so the relay
+never sees plaintext.
+
+Relay version requirements: `suzent-relay` **1.4 or later** is required for
+computer-to-computer pairing, and **1.5 or later** is required for roster and
+API-key sync boxes.
 
 ## Reset relay addresses
 

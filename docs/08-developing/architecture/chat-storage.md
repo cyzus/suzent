@@ -1,5 +1,5 @@
 ---
-sidebar_position: 11
+sidebar_position: 12
 ---
 
 # Chat Storage
@@ -255,7 +255,8 @@ and error events terminate the frontend's compaction indicator.
 [Pydantic AI Harness compaction](https://pydantic.dev/docs/ai/harness/compaction/)
 provides reusable model-context strategies, including incremental summarization,
 user-message retention and tool-pair preservation. Suzent currently uses its own
-history processor; those strategies do not replace its display log or revision
-checks. The installed Harness 0.24.0 differs from the current online API (for
-example, it lacks `compact_now`), so adopting it requires a version-specific
+history processor (`pydantic-ai-harness[codemode]>=0.68,<0.69` is pinned in
+`pyproject.toml` primarily for CodeMode and hosted-MCP capabilities); Harness
+compaction does not replace Suzent's display log, prompt-cache reuse, or
+revision checks, so adopting it would still require a Suzent-specific
 integration and regression tests.

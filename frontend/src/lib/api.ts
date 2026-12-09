@@ -3275,6 +3275,47 @@ export function revokeIdentityDevice(
   return identityRequest(`/devices/${deviceKey}`, 'DELETE');
 }
 
+/** A program on this computer (enoxian) that asked to join the identity. */
+export interface LocalAttestAsker {
+  device_key: string;
+  fingerprint: string;
+  label: string;
+  at: number;
+}
+
+export interface LocalAttestRequests {
+  pending: LocalAttestAsker[];
+  approved: LocalAttestAsker[];
+  denied: LocalAttestAsker[];
+}
+
+export function fetchLocalAttestRequests(): Promise<LocalAttestRequests> {
+  return identityRequest('/local-attest/requests', 'GET');
+}
+
+export function decideLocalAttest(deviceKey: string, allow: boolean): Promise<LocalAttestRequests> {
+  return identityRequest('/local-attest/decide', 'POST', { device_key: deviceKey, allow });
+}
+
+/** The identity enoxian on this computer already has, which Suzent can join. */
+export interface LocalEnoxianIdentity {
+  name: string;
+  user_key: string;
+  fingerprint: string;
+  devices: number;
+  /** Why enoxian may not add this device, when it may not. */
+  refusal: string | null;
+}
+
+export async function fetchLocalEnoxianIdentity(): Promise<LocalEnoxianIdentity | null> {
+  const data = await identityRequest<{ identity: LocalEnoxianIdentity | null }>('/enoxian', 'GET');
+  return data.identity;
+}
+
+export function joinLocalEnoxianIdentity(deviceName?: string): Promise<IdentityState> {
+  return identityRequest('/enoxian/join', 'POST', { device_name: deviceName || null });
+}
+
 export interface SharedApiKey {
   name: string;
   provider: string;
@@ -3313,6 +3354,8 @@ export interface AddDeviceState {
   relay?: string | null;
   relay_status?: 'off' | 'opening' | 'ready' | 'failed';
   relay_error?: 'unreachable' | 'key' | 'old' | 'refused' | null;
+  /** The public pairing server, when the user turned it on for this code. */
+  public_mailbox?: string | null;
 }
 
 export interface JoinState extends Partial<IdentityState> {
@@ -3345,8 +3388,8 @@ export async function fetchNearbyComputers(): Promise<NearbyComputer[]> {
 }
 
 /** Start adding a device by the four words. */
-export function startAddDevice(): Promise<AddDeviceState> {
-  return identityRequest('/link/add', 'POST');
+export function startAddDevice(publicMailbox = false): Promise<AddDeviceState> {
+  return identityRequest('/link/add', 'POST', { public_mailbox: publicMailbox });
 }
 
 /** Add the nearby computer picked by its number; picking it is the approval. */
@@ -3369,12 +3412,14 @@ export function decideAddDevice(
 export function startJoinIdentity(
   words: string,
   deviceName?: string,
-  address?: string
+  address?: string,
+  publicMailbox = false
 ): Promise<JoinState> {
   return identityRequest('/link/join', 'POST', {
     words,
     device_name: deviceName || null,
     address: address || null,
+    public_mailbox: publicMailbox,
   });
 }
 

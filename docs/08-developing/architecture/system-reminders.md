@@ -106,7 +106,7 @@ The parser also accepts an ASCII form (`[[cite:t0_src_1]]`) and an object-replac
 
 - **Label** — `domainOf` returns the **basename** for `file://` URLs (e.g. `file:///D:/workspace/suzent/README.md` → `README.md`) and the hostname for web URLs. The basename is URL-decoded so CJK and spaced filenames display correctly.
 - **Icon** — `typeIcon` picks a per-extension emoji for `file` sources without a favicon: `.md → 📝`, `.pdf → 📕`, `.py → 🐍`, `.ts/.tsx → 📘`, images → 🖼️, etc., falling back to 📄 then the generic 🔗.
-- **Opening** — `openSource` opens `file://` URLs natively via the Tauri shell plugin. In a plain browser (where `file://` can't be opened programmatically), it copies the path to the clipboard instead.
+- **Opening** — `openSource` (in `frontend/src/components/chat/Citations.tsx`) opens `file://` URLs via `frontend/src/lib/desktop.ts` (`openUrl`, which calls `window.suzentDesktop` under Electron and `@tauri-apps/plugin-shell` only under the legacy Tauri shell). In a plain browser (where `file://` can't be opened programmatically), it copies the path to the clipboard instead.
 
 ## Related
 

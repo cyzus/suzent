@@ -14,9 +14,9 @@ its own specialist model, so assign that model first in
 |---|---|---|---|
 | Generate an image | **Image Generation** | Yes | `artifacts/images` folder |
 | Edit an image | **Image Editing** | Yes | `artifacts/images` folder |
-| Read an image or summarize a video | **Vision** | No | Nothing saved |
+| Read an image or summarize a video | Active chat model (if supported), or **Vision** | No | Nothing saved |
 | Create a video | **Video generation** | Yes, when it is submitted | `artifacts/videos` folder |
-| Speak text aloud | None (System) or **TTS** (API) | No | `artifacts/audio` folder (API only) |
+| Speak text aloud | None (**Device voices**) or **TTS** (**AI speech**) | No | `artifacts/audio` folder (**AI speech** only) |
 
 Folders are inside the conversation's
 [project library](../filesystem.md#where-files-go), so every conversation in
@@ -38,14 +38,18 @@ can be edited again.
 
 If your chat model can see images, pictures you attach go straight to it. If it
 can't, the chat shows a note that the images were not sent, and the agent looks
-at them with its image-reading tool instead. That tool uses the **Vision**
-model, which falls back to **Primary** when Primary can see images. With
-neither, the tool reports that no Vision model is set.
+at them with its visual analysis tool instead. That tool uses the active chat
+model first if it supports images or native video, and otherwise falls back to
+the **Vision** role (which itself inherits **Primary** when Primary is
+vision-capable). With no compatible model available, the tool reports that no
+Vision model is set.
 
-The same tool can analyze a video when the selected **Vision** model supports
-native video input. Suzent sends the complete video without extracting frames.
-If the model cannot accept video, choose a compatible Vision model in
-**Settings → Model Roles**.
+Input images and videos can be up to 20 MB (7 MB on DashScope). The same tool
+can analyze video files (`.mp4`, `.mov`, `.webm`, `.avi`, `.mkv`) when the
+selected model supports native video input — available on Gemini, DashScope,
+and OpenRouter models that accept video. Suzent sends the complete video
+without extracting frames. If the model cannot accept video, choose a
+compatible **Vision** model in **Settings → Model Roles**.
 
 ## Video
 
@@ -62,13 +66,16 @@ Choose how the agent speaks in **Settings → Voice & audio**, under
 
 - **Device voices** uses the voices installed on the device playing the
   message. No model or API key is needed, but the audio can't be saved, and it
-  only plays in the Suzent chat window, not in [chat apps](../../05-chat-apps/README.md).
+  only plays in the Suzent chat window — not in headless runs or
+  [chat apps](../../05-chat-apps/README.md).
 - **AI speech** uses your **TTS** model and saves audio you can replay. Pick the
   model under **Speech model** on the same page. Voices, formats, speed, and
-  style instructions depend on the provider.
+  style instructions depend on the provider (for example, Gemini TTS outputs
+  WAV only and does not support a numeric speed setting).
 
-New speech plays automatically. Turn off **Auto-play speech**
-if you prefer to press **Play** yourself.
+Speech requests are limited to 20,000 characters. New speech plays
+automatically; turn off **Auto-play speech** if you prefer to press **Play**
+yourself.
 
 The **Creative** group also holds the tool for sending messages through your
 [chat apps](../../05-chat-apps/README.md), which also needs approval.

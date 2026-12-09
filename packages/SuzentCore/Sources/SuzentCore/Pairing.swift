@@ -27,6 +27,7 @@ public struct ClientSession: Decodable, Sendable {
     public let scheduledTasks: Int?
     public var mailbox: Int? = nil
     public var chatPagination: Int? = nil
+    public var messagePagination: Int? = nil
     public var resourceApi: Int? = nil
     public var voice: Int? = nil
     /// The desktop creates a new call's chat itself and drops it if the call sends nothing.
@@ -47,6 +48,7 @@ public struct ClientSession: Decodable, Sendable {
     public var supportsSurfaces: Bool { surfaces == 1 }
     public var supportsSteer: Bool { steer == 1 }
     public var supportsToolDetail: Bool { toolDetail == 1 }
+    public var supportsMessagePagination: Bool { messagePagination == 1 }
     public var supportsVoiceNewChat: Bool { voiceNewChat == 1 }
 
     public func validate() throws {
@@ -61,6 +63,7 @@ public struct MobileCapabilities: Decodable, Sendable {
     public let pairingRepair: Int?
     public let installationId: Int?
     public let identity: Int?
+    public let pqKey: Int?
     public var pushAlerts: Int? = nil
 
     public var supportsPushAlerts: Bool { pushAlerts == 1 }

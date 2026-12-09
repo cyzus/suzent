@@ -40,9 +40,10 @@ definition, with a five-question test for any agent, is at
 | **Get things done** | Searches the web, works with your files, runs code, and drives a browser, asking first before risky steps. |
 | **Keep track for you** | Suzent Regent watches all your projects, hands work to them, and tells you when something needs you. |
 | **Work on a schedule** | Daily reports, reminders, regular check-ins, and long-running goals. |
-| **Learn new skills** | Portable `SKILL.md` packages you can install, share, or write yourself. |
+| **Triage with Mailbox** | Collects inbound webhooks, emails, and external notifications, routing them to the right project. |
+| **Extend with skills, plugins & services** | Portable `SKILL.md` packages, installable plugins, hosted services (Email, Google Calendar, GitHub, Notion, Linear, and more), and MCP servers. |
 | **Meet you anywhere** | The desktop app, your phone, Telegram, Slack, Discord, Feishu, and WeChat. |
-| **Reach your devices** | Pair other computers and phones, or connect to other agents. |
+| **Carry one identity across devices** | A cryptographic identity links your computers and phones into one device roster, syncs API keys securely, and lets you switch computers straight from the sidebar—or connect to other agents. |
 
 ## How it fits together
 
@@ -51,9 +52,9 @@ You ──► Suzent (on your computer)
           ├── Any AI model you choose
           ├── Memory and notebook (Markdown files)
           ├── Tools (web, files, commands, browser)
-          ├── Skills
-          ├── Automation (schedules, heartbeats, goals)
-          └── Chat apps and paired devices
+          ├── Skills, plugins, hosted services & MCP servers
+          ├── Automation (schedules, heartbeats, goals) & Mailbox
+          └── Cryptographic identity, chat apps & paired devices
 ```
 
 ## Ready to try it?

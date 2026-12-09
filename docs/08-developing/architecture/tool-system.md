@@ -17,12 +17,13 @@ Suzent uses [pydantic-ai](https://ai.pydantic.dev/) for its agent framework. Reg
 ```
 Agent
  ├── capabilities
- │    ├── filesystem: [read_file, write_file, ...]
- │    ├── shell: [run_command, start_command, ...]
- │    └── web: [web_search, webpage_fetch, ...]
- ├── toolsets: [MCPServerStdio(...), ...]                 ← MCP servers
- │    └── _deferred_toolset (per_run_step=True)           ← AI-activated tools
- └── deps_type: AgentDeps                                 ← shared context
+ │    ├── ToolErrorCapability / ProcessHistory (sanitizer, compaction)
+ │    ├── ToolSearch()                                     ← native deferred-tool discovery
+ │    ├── ToolDenyCapability                               ← per-chat deny + always_deny filter
+ │    └── RegisteredToolCapability (Filesystem, Shell, Web, ...)
+ ├── tools: [..., PydanticTool(..., defer_loading=True)]   ← standalone & deferred tools
+ ├── toolsets: [MCPServerStdio(...), ...]                  ← MCP servers
+ └── deps_type: AgentDeps                                  ← shared context
 ```
 
 The configuration API exposes the same capability catalog to the frontend,
@@ -32,9 +33,23 @@ whole category, while every tool remains independently selectable.
 
 ### Deferred (AI-Activated) Tools
 
-Not all tools need to be loaded at session start. The agent can call `tool_search` mid-conversation to activate additional tools on demand. Activated tools are injected into the agent's toolset before each LLM step via a `@agent.toolset` with `per_run_step=True`, and persist for the rest of the session.
+Not all tools need to be loaded at session start. In `src/suzent/agent_manager.py`,
+`create_agent` registers all remaining deferrable tools via
+`get_deferred_tool_functions(...)` as `PydanticTool(..., defer_loading=True)`
+(`src/suzent/tools/registry.py`) and attaches pydantic-ai's native `ToolSearch()`
+capability. Where a model provider supports native server-side tool search,
+pydantic-ai uses it directly; otherwise `ToolSearch()` exposes a local
+`search_tools` fallback tool so the model can discover and load deferred tools
+on demand mid-conversation.
 
-Tools opt out of deferral by setting `deferrable = False` on their class (e.g. `MemorySearchTool`, `SkillTool`, `SocialMessageTool` — always-on internals that the agent shouldn't re-activate).
+Each deferred `PydanticTool` also attaches a `prepare` hook that hides tools
+marked `always_deny` in `tool_approval_policy` or explicitly suppressed by the
+user for that chat (`get_suppressed_tools`). Tools opt out of deferral by
+setting `deferrable = False` on their class (for example `SocialMessageTool`,
+`RunCommandTool`, `StartCommandTool`, `VaultHistoryTool`, `RegentSendTool`, and
+Focal-only tools — tools that should never appear in the searchable deferred
+pool). Runs that pass `exact_tools=True` skip both the builtin floor and the
+deferred search pool.
 
 ### Denied tools
 
@@ -58,7 +73,7 @@ class AgentDeps:
     channel_manager: Any          # Social messaging channels
     skill_manager: Any            # User-defined skills
     a2ui_queue: asyncio.Queue     # Canvas UI event queue (render_ui)
-    base_tool_names: frozenset    # User-selected tools for this session (used by tool_search)
+    base_tool_names: frozenset    # User-selected tools for this session (guards deferred-tool suppression)
     # ... plus HITL fields (see Human-in-the-Loop doc)
 ```
 
@@ -93,42 +108,61 @@ Tools that are **stateless** (e.g. `web_search`, `webpage_fetch`) omit `RunConte
 | StartCommandTool | `start_command` | Sandbox config | **Yes** | Start a long-running background command |
 | CheckCommandTool | `check_command` | Process registry | **Yes** | Read incremental output and command status |
 | StopCommandTool | `stop_command` | Process registry | **Yes** | Stop a background command and clean up resources |
+| RestartSuzentTool | `restart_suzent` | — | **Yes** | Request a backend restart after configuration or code changes |
 
-### Planning & Memory
+### Tasks, Goals & Memory
 
 | Tool | Function | Context | Description |
 |------|----------|---------|-------------|
-| PlanningTool | `planning_update` | chat_id | Create and manage structured task plans |
+| GoalTool | `manage_goal` | chat_id | Create, pause, resume, clear, inspect, and track subgoals for a durable goal (`src/suzent/tools/tasks/goal_tool.py`) |
+| TaskCreateTool | `create_tasks` | project_id | Create structured project tasks with descriptions and dependencies (`src/suzent/tools/tasks/task_create_tool.py`) |
+| TaskUpdateTool | `update_task` | project_id | Update task status, assignee, wait reasons, dependencies, or completion results (`src/suzent/tools/tasks/task_update_tool.py`) |
+| TaskListTool | `list_tasks` | project_id | List project tasks with optional status and assignee filters (`src/suzent/tools/tasks/task_list_tool.py`) |
+| ScheduleTool | `schedule_task` | chat_id | Create, list, update, or cancel scheduled turns in the current conversation |
 | MemorySearchTool | `memory_search` | MemoryManager | Semantic search over long-term memory |
 | MemoryUpdateTool | `memory_update` | MemoryManager | Remember, correct or retract a fact the user stated |
+| SessionSearchTool | `session_search` | chat_id | Search past conversations and retrieve matching snippets |
+| VaultHistoryTool | `vault_history` | MemoryManager | Inspect and commit memory vault git history (sandbox/no-git fallback; `deferrable = False`) |
 
 ### Canvas & UI
 
 | Tool | Function | Context | Description |
 |------|----------|---------|-------------|
 | RenderUITool | `render_ui` | a2ui_queue | Render interactive UI surfaces (tables, forms, cards, buttons) in the sidebar canvas or inline in chat |
+| AskQuestionTool | `ask_question` | a2ui_queue | Builtin. Pause execution to ask the user a focused question inline |
 
 See [Canvas (A2UI)](./canvas.md) for full documentation.
 
-### Social & Output
+### Creative, Social & Output
 
 | Tool | Function | Context | HITL | Description |
 |------|----------|---------|------|-------------|
 | SendFileTool | `send_file` | ChannelManager, PathResolver | — | Builtin. Deliver workspace files to the user in the current conversation |
 | SocialMessageTool | `social_message` | ChannelManager | **Yes** (sends only) | Send messages to Telegram, Discord, Slack, Feishu |
+| ImageGenerationTool | `generate_image` | PathResolver | **Yes** | Generate new images from text prompts |
+| ImageEditTool | `edit_image` | PathResolver | **Yes** | Edit existing images using instructions, references, or a mask |
+| VideoGenerationTool | `generate_video` | PathResolver | **Yes** | Generate a video from text or a reference image and return a job ID |
+| VideoStatusTool | `check_video` | PathResolver | — | Check a video generation job and save the completed video |
+| VisualAnalysisTool | `analyze_visual` | PathResolver | — | Analyze images or videos with a vision-capable model |
 | SpeakTool | `speak` | — | — | Text-to-speech output |
-| SkillTool | `skill_execute` | SkillManager | — | Execute user-defined skills |
+| SkillTool | `skill_execute` | SkillManager | — | Builtin. Execute user-defined skills |
 
-### Agent & Meta
+### Agent, Orchestration & Focal
 
 | Tool | Function | Context | Description |
 |------|----------|---------|-------------|
-| ToolSearchTool | `tool_search` | AgentDeps | Discover and activate additional tools mid-conversation |
 | AgentTool | `agent` | chat_id | Start a bounded sub-agent in the foreground or background |
 | AgentListTool | `agent_list` | chat_id | List local project sessions and paired remote Suzent agents |
 | AgentReadTool | `agent_read` | chat_id | Read one accessible agent's bounded visible transcript |
 | AgentSendTool | `agent_send` | chat_id | Persist a message and wake another agent-backed session |
 | AgentStopTool | `agent_stop` | chat_id | Stop one accessible active agent |
+| RegentSendTool | `regent_send` | chat_id | Send a message to the Focal Agent (`deferrable = False`) |
+| FocalDispatchTool | `agent_dispatch` | chat_id | Focal-only (`deferrable = False`). Dispatch work to or message an agent session |
+| FocalScheduleTool | `schedule_wakeup` | chat_id | Focal-only (`deferrable = False`). Schedule Focal wake-ups and reminders |
+| FocalNotesTool | `update_notes` | chat_id | Focal-only (`deferrable = False`). Update Focal working notes |
+| FocalMailboxTool | `mailbox` | chat_id | Focal-only (`deferrable = False`). Manage Focal mailbox items |
+| FocalMessageTool | `send_message` | chat_id | Focal-only (`deferrable = False`). Post a message into the Focal conversation |
+| FocalReactionTool | `react_to_message` | chat_id | Focal-only (`deferrable = False`). React to a message in the Focal conversation |
 
 The lifecycle tools are intentionally separate instead of using one action-heavy
 management schema. `agent_list` defaults to active tasks and caps results at 20;
@@ -136,9 +170,11 @@ recent results cap at 50. Agent IDs are stable chat IDs. Access is inferred from
 the current project for local sessions; paired devices use stable `peer:`
 addresses. Callers do not pass parent chat or project identifiers.
 `agent_read` applies an internal transcript budget and returns the newest visible
-messages when a conversation is large. `agent_send` has only two parameters
-(`agent_id` and `message`): it writes to the durable agent inbox, returns after
-the message is queued, and a background dispatcher wakes the target session.
+messages when a conversation is large. `agent_send` takes `agent_id`, `message`,
+and `wait: bool = False`: by default it writes to the durable agent inbox,
+returns once the message is queued, and a background dispatcher wakes the target
+session; when `wait=True` (local agents only), it waits for the target agent's
+reply and returns it directly as the tool result.
 Paired Suzent backends appear as `peer:<peer_id>` agents and use the same tool
 schemas; their messages remain durable while the peer is temporarily offline.
 Selecting `AgentTool` automatically equips these lifecycle operations as its
@@ -235,20 +271,14 @@ Filesystem search tools.
 - `glob_search(pattern, path)`: Find files matching glob patterns (e.g. `**/*.py`)
 - `grep_search(pattern, path, include, case_insensitive, context_lines)`: Regex search through file contents
 
-### `planning_update`
+### Tasks & goals (`manage_goal`, `create_tasks`, `update_task`, `list_tasks`)
 
-Creates and manages structured plans for multi-step tasks. Plans are stored in the database and visualized in the frontend sidebar.
+Task and goal tracking lives in `src/suzent/tools/tasks/` under `ToolCapability.TASKS`:
 
-**Parameters:**
-- `action`: `update` (create/overwrite a plan) or `advance` (mark a phase complete)
-- `goal`: High-level goal description (required for `update`)
-- `phases`: List of phases, each with `id`, `title`, `capabilities` (required for `update`)
-- `current_phase_id`: Phase being completed (required for `advance`)
-- `next_phase_id`: Phase to start next (required for `advance`)
-
-**`action='update'`** — Creates a new plan or overwrites the existing one. Resets all progress: first phase becomes `in_progress`, all others `pending`.
-
-**`action='advance'`** — Marks `current_phase_id` as `completed` and `next_phase_id` as `in_progress`. If `next_phase_id` skips phases, all intermediate phases are auto-completed.
+- `GoalTool` (`manage_goal`): Manages a chat's durable goal across turns (`action` in `set`, `pause`, `resume`, `clear`, `status`, `subgoal`), including optional `max_turns` for multi-turn continuation.
+- `TaskCreateTool` (`create_tasks`): Creates one or more structured project tasks with `title`, `description`, and optional `blocks` / `blocked_by` dependency links.
+- `TaskUpdateTool` (`update_task`): Updates a task's `status` (`pending`, `in_progress`, `blocked`, `completed`, `cancelled`), `assignee`, explicit wait metadata (`waiting_kind`, `waiting_reason`, `next_action`), dependencies, or completion results (`result_summary`, `result_path`).
+- `TaskListTool` (`list_tasks`): Lists project tasks with optional `status` and `assignee` filters and returns structured `TaskListMetadata`.
 
 ### `memory_search` / `memory_update`
 
@@ -308,21 +338,20 @@ Text-to-speech output. Converts text to audio and plays it.
 
 Execute user-defined skills. See [Skills](../../03-features/skills.md).
 
-### `tool_search`
+### `ToolSearch` (`search_tools` fallback)
 
-Meta-tool always available to the agent. Lets it discover and activate additional tools mid-conversation without restarting the session.
+Deferred tool discovery is provided by pydantic-ai's `ToolSearch()` capability
+attached in `src/suzent/agent_manager.py`, paired with
+`PydanticTool(..., defer_loading=True)` wrappers from
+`src/suzent/tools/registry.py`.
 
-**Parameters:**
-- `query` (optional): Exact tool key to activate — either the class name (e.g. `"WebSearchTool"`) or the pydantic-ai runtime name (e.g. `"web_search"`). Omit to list tool status.
-
-**List mode** (no query): Returns three sections:
-- `ENABLED (user-selected)` — tools the user turned on in ConfigView
-- `ACTIVE (AI-activated this session)` — tools the agent has already activated
-- `AVAILABLE TO ACTIVATE` — deferrable tools not yet active
-
-**Activation mode** (with query): Activates the matched tool immediately; the tool becomes callable in the agent's next step. Emits a `tool_activated` SSE event so the frontend can update ConfigView in real time.
-
-Tools with `deferrable = False` (MemorySearchTool, SkillTool, SocialMessageTool) are excluded from the catalog and cannot be activated this way — they are always-on internals.
+- Providers with native tool search resolve deferred tools server-side.
+- Providers without native tool search receive pydantic-ai's local `search_tools`
+  keyword-search tool automatically.
+- Tools with `deferrable = False` are never registered with `defer_loading=True`
+  and stay out of the discovery pool.
+- Tools denied in `denied_tools`, marked `always_deny`, or suppressed for the
+  chat are filtered out before discovery and execution.
 
 ## Configuring Tools
 
@@ -339,7 +368,7 @@ config = {
     "model": "gemini/gemini-2.5-pro",
     "tools": [
         "WebSearchTool",
-        "PlanningTool",
+        "GoalTool",
         "ReadFileTool",
         "RunCommandTool",
         "MemorySearchTool",
@@ -347,52 +376,52 @@ config = {
 }
 ```
 
-Tool names use the legacy class-name format (e.g. `"WebSearchTool"`) for backward compatibility with existing configs.
+Tool names use the class-name registry key (e.g. `"WebSearchTool"`) for backward compatibility with existing configs.
 
 ## Creating Custom Tools
 
-To add a new tool:
+To add a new built-in tool:
 
-1. **Create the tool function** in `src/suzent/tools/tool_functions.py`:
+1. **Subclass `Tool`** (`src/suzent/tools/base.py`) in an appropriate module under `src/suzent/tools/` and implement `forward()`:
 
 ```python
 from pydantic_ai import RunContext
 from suzent.core.agent_deps import AgentDeps
+from suzent.tools.base import Tool, ToolCapability, ToolResult
 
-def my_tool(
-    ctx: RunContext[AgentDeps],  # omit if stateless
-    param1: str,
-    param2: int = 10,
-) -> str:
-    """Short description of what this tool does.
+class MyTool(Tool):
+    name = "MyTool"
+    tool_name = "my_tool"
+    group = ToolCapability.WEB
+    requires_approval = False
 
-    Args:
-        param1: Description of param1.
-        param2: Description of param2.
-    """
-    # Your logic here
-    return f"Result: {param1}"
+    async def forward(
+        self,
+        ctx: RunContext[AgentDeps],  # omit if stateless
+        param1: str,
+        param2: int = 10,
+    ) -> ToolResult:
+        """Short description of what this tool does.
+
+        Args:
+            param1: Description of param1.
+            param2: Description of param2.
+        """
+        return ToolResult.success_result(f"Result: {param1}")
 ```
 
-2. **Register it** in the `TOOL_FUNCTIONS` dict at the bottom of `tool_functions.py`:
+2. **Register it** in `_all_tool_classes()` in `src/suzent/tools/registry.py` (append the class to the `builtin` tuple). The registry wraps `forward()` automatically with output truncation/spill handling, docstring fallback, and `PydanticTool` approval or `defer_loading` wrappers. (Plugin tools instead register via `ctx.register_tool(...)` and are merged automatically by `_plugin_tool_classes()`.)
 
-```python
-TOOL_FUNCTIONS = {
-    # ... existing tools ...
-    "MyTool": my_tool,
-}
-```
-
-3. **Add to defaults** (optional) in `config.py` if it should be enabled by default.
+3. **Add to defaults** (optional) in `default_tools` in `src/suzent/config/model.py` if it should be enabled by default.
 
 ### Guidelines
 
-- Use **Google-style docstrings** — pydantic-ai generates the tool schema from type hints + docstring
+- Use **Google-style docstrings** on `forward()` — pydantic-ai generates the tool schema from type hints and the docstring (if `forward()` has no docstring, the registry falls back to the single-line catalog description)
 - Use `RunContext[AgentDeps]` as the first parameter only if the tool needs session context
-- Async tools (`async def`) are preferred for I/O operations
-- If the tool is dangerous (writes, executes, sends), add HITL approval — see [Human-in-the-Loop](../../03-features/tools/human-in-the-loop.md)
-- Return informative error messages as strings (don't raise exceptions)
-- Set `deferrable = False` on the tool class if it should never appear in the `tool_search` catalog (e.g. always-on internals like MemorySearchTool)
+- Async `forward()` methods (`async def`) are preferred for I/O operations
+- If the tool is dangerous (writes, executes, sends), set `requires_approval = True` — see [Human-in-the-Loop](../../03-features/tools/human-in-the-loop.md)
+- Return structured `ToolResult.success_result(...)` / `ToolResult.error_result(...)` responses rather than raising uncaught exceptions
+- Set `deferrable = False` on the tool class if it should never appear in the `ToolSearch` deferred pool (e.g. always-on or context-restricted internals)
 
 ### Structured results
 
@@ -552,7 +581,8 @@ Arguments are bounded and recursively sanitized. Sensitive keys and common inlin
 Set `requires_approval = True` on the tool class:
 
 ```python
-class MyTool(BaseTool):
+class MyTool(Tool):
+    name = "MyTool"
     tool_name = "my_tool"
     requires_approval = True
 ```
@@ -567,9 +597,11 @@ Cron, heartbeat, goals, dream jobs, and subagents use Auto mode with a non-inter
 
 ## Browser extension development
 
-Browser-side source lives in `extensions/browser/`. The current installer clones
-the repository, so no separate extension packaging or build step is required.
-The optional download endpoint creates a ZIP from that directory. A standalone
+Browser-side source lives in `extensions/browser/`. Desktop installers and MSIX
+packages bundle `extensions/browser/` as part of the runtime resources via
+`scripts/build_desktop_runtime.py`; store-ready extension ZIPs are built with
+`uv run --no-sync python scripts/build_browser_extension.py`.
+The optional download endpoint creates a ZIP from `extensions/browser/`. A standalone
 Python wheel alone does not include the extension source. Python browser code lives
 in `src/suzent/tools/browser/`, with the extension bridge in its `extension/` package.
 No Node runtime is required for users. Load the source directory unpacked for development,

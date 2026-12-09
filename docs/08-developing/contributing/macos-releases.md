@@ -1,6 +1,30 @@
+---
+sidebar_position: 5
+---
+
 # macOS release signing
 
-The desktop workflow publishes raw Apple Silicon Mach-O executables for the main app and the
+## Electron desktop installers (`.dmg` / `.zip`)
+
+The Electron macOS installers (`Suzent-<version>-mac-arm64.dmg` and `.zip`) are
+signed and notarized by `electron-builder` in
+`.github/workflows/desktop-installers.yml` when `sign=true` (release builds and
+manual signed dispatches). The workflow reuses the same `mobile-release`
+environment secrets (`MACOS_CERTIFICATE_BASE64`, `MACOS_CERTIFICATE_PASSWORD`,
+`APP_STORE_CONNECT_KEY_BASE64`, `APP_STORE_CONNECT_KEY_ID`,
+`APP_STORE_CONNECT_ISSUER_ID`) and maps them to `electron-builder`'s environment
+variables: `CSC_LINK`, `CSC_KEY_PASSWORD`, `APPLE_API_KEY` (decoded `.p8` file),
+`APPLE_API_KEY_ID`, and `APPLE_API_ISSUER`.
+
+On GitHub's macOS runners, Apple's `stapler` HTTP/3 (UDP 443) connections can
+drop; before running `npm run dist`, the workflow adds a `pfctl` rule
+(`block return out quick proto udp from any to any port 443`) so `stapler` falls
+back to TCP. Unsigned builds (`sign=false`) set `CSC_IDENTITY_AUTO_DISCOVERY=false`
+and `-c.mac.identity=null`.
+
+## Legacy Tauri binaries and standalone installer
+
+The desktop workflow also still publishes raw Apple Silicon Mach-O executables for the legacy main app and the
 installer, plus a disk image (`suzent-installer-macos.dmg`, mirrored to
 `suzent-installer-macos-aarch64.dmg` for compatibility) for browser downloads. Everything must be signed with a
 **Developer ID Application** certificate, with hardened runtime and a secure

@@ -45,8 +45,9 @@ all together. A plain click or Esc clears the selection.
 ## Project settings
 
 Open a project's settings from the **⋯** menu next to it in the sidebar's
-**Projects** list, or right-click the project. **Home** and **Social** have settings too, though they
-can't be renamed.
+**Projects** list, by right-clicking the project, or from the gear icon next to
+the project name in the chat's **Environment** side panel. **Home** and
+**Social** have settings too, though they can't be renamed.
 
 **Folders** gives every chat in the project access to folders on your
 computer, such as the codebase the project is about and a folder of reference

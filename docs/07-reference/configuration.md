@@ -25,8 +25,13 @@ else, set the `SUZENT_DATA_DIR` environment variable before starting Suzent.
 | `sandbox/projects/<project>/` | Each [project's library](../03-features/filesystem.md#where-files-go). |
 | `sandbox/shared/` | The folder shared by all projects. |
 | `notebook/` | The [notebook](../03-features/memory/llm-wiki.md) vault. |
+| `notebook.git` | Local Git version history for the memory vault, kept outside the vault so cloud sync apps don't touch it. |
+| `notebook-backups/` | Backups of the default notebook saved when you move to a different vault folder. |
 | `memory/` | The memory search index, rebuilt from the Markdown files. |
 | `skills/` | Drop a skill folder here and it moves into your memory vault. See [Skills](../03-features/skills.md). |
+| `plugins/` | Installed third-party plugins and plugin-managed binaries. See [Plugins](../03-features/plugins.md). |
+| `cache/` | Cached files and metadata. |
+| `updater/` | Staged downloads and state for updates. |
 | `runtime/` | Logs. `server.log` is the background service's log. |
 | `browser_profile/` | The agent's own browser profile, when it remembers logins. |
 
@@ -39,10 +44,10 @@ available.
 A few files live in the folder Suzent is installed in (`~/suzent` if you
 installed with the terminal script), not in the data folder:
 
-| File | What it holds | In the app |
-|---|---|---|
-| `.env` | Environment variables read when the server starts, such as `SEARXNG_BASE_URL`. | |
-| `config/social.json` | Chat app connections and allowed users. `config/social.example.json` shows every option. | **Settings → Social Channels** |
+| File | What it holds |
+|---|---|
+| `.env` | Environment variables read when the server starts, such as `SEARXNG_BASE_URL`. |
+| `config/social.example.json` | A template showing every option for `~/.suzent/config/social.json`. |
 
 ## Settings files
 
@@ -50,12 +55,25 @@ These are in `~/.suzent/config/`:
 
 | File | What it holds |
 |---|---|
-| `default.yaml` | Your own settings, for anything without a screen in the app. Moves into your memory vault and syncs with it. |
+| `default.yaml` | Your own settings, for anything without a screen in the app. Moves into `<vault>/sovereign-brain/config/` once a vault exists and syncs with it. |
 | `local.yaml` | Settings that only make sense on this computer, such as folder paths. Never synced. |
-| `config.yaml` | Preferences the app saves for you. Moves into your memory vault and syncs with it. Let the app manage it. |
+| `config.yaml` | Preferences the app saves for you. Moves into `<vault>/sovereign-brain/config/` once a vault exists and syncs with it. Let the app manage it. |
+| `providers.user.json` | Configured providers, custom endpoints, and starred models. Moves into `<vault>/sovereign-brain/config/` once a vault exists and syncs with it. |
+| `social.json` | Chat app connections and allowed users (**Settings → Social Channels**). See `config/social.example.json` in the Suzent folder for every option. |
+| `mcp_servers.json` | Configured MCP servers and whether each is enabled. |
+| `plugins.json` | Which plugins are switched on or off. |
+| `skills.json` | Which skills are switched on or off. |
 | `permissions.yaml` | Your "always allow" rules and the default permission mode. See [Permissions & approvals](../03-features/tools/human-in-the-loop.md#where-rules-are-kept). |
 | `permission-audit.jsonl` | A log of every permission decision. |
-| `skills.json` | Which skills are switched on or off. |
+| `identity.json` | Your signed identity roster and linked devices. |
+| `device_key.pub` | This device's public signing key (its private key stays in your keychain or `secrets.db`). |
+| `relay_identity.pem` | End-to-end encryption key used for relay connections. |
+
+Once a memory vault exists, shared configuration files (`config.yaml`,
+`default.yaml`, and `providers.user.json`) move into
+`<vault>/sovereign-brain/config/` so they travel with your vault across
+computers. Computer-specific files such as `local.yaml` stay in
+`~/.suzent/config/`.
 
 Suzent reads its settings in this order, and a later file wins:
 
@@ -99,7 +117,7 @@ See [Memory](../03-features/memory/README.md). More tuning is on
 
 | Setting | Default | What it does | In the app |
 |---|---|---|---|
-| `memory_enabled` | `true` | Turn long-term memory on or off. | **Settings → Memory System** |
+| `memory_enabled` | `true` | Turn long-term memory on or off. | |
 | `markdown_memory_enabled` | `true` | Write remembered facts to Markdown files. | |
 | `embedding_model` | | The model used for memory search. | **Settings → Model Roles** |
 | `extraction_model` | | The model that picks out facts to remember. | **Settings → Model Roles** |
@@ -117,6 +135,9 @@ See [Memory](../03-features/memory/README.md). More tuning is on
 | `context_compaction_trigger_tokens` | `500000` | Summarize older messages at this many tokens if that comes before the share above. `0` uses only the share. |
 | `context_precompaction_trigger` | `0.50` | How full the context gets before the next summary is prepared in the background. `0` turns it off. |
 | `context_precompaction_trigger_tokens` | `350000` | Start preparing the summary at this many tokens if that comes before the share above. `0` uses only the share. |
+| `compaction_reuse_prompt_cache` | `true` | Write compaction summaries with the conversation's own model and prompt so the provider can serve history from its prompt cache. |
+| `anthropic_prompt_cache_ttl` | `"5m"` | How long Anthropic keeps cached prompts: `"5m"` or `"1h"`. `"1h"` survives longer pauses at a higher cache-write price. |
+| `resume_after_restart` | `true` | Resume interrupted chat runs from their last saved step after a restart, update, or crash. Also in **Settings → Automation** (saved in `local.yaml`). |
 | `goals_max_turns` | `20` | How many turns [goal mode](../03-features/automation.md#goal-mode) runs before pausing. |
 | `session_daily_reset_hour` | `0` | UTC hour at which conversations reset each day. `0` turns it off. |
 | `session_idle_timeout_minutes` | `0` | Reset a conversation after this many idle minutes. `0` turns it off. |
@@ -149,6 +170,10 @@ See [Devices & other agents](../03-features/nodes.md). The app saves these in
 | `node_discovery_enabled` | `true` | Announce this computer on your network so other devices can find it. | |
 | `a2a_enabled` | `false` | Publish a card so other A2A agents can find this device. | **Settings → Mesh** |
 | `a2a_agent_name` | `""` | The name on that card. Blank uses the computer's name. | **Settings → Mesh** |
+| `external_agent_memory_read` | `true` | Let external agents (via `suzent mcp serve`) read and search your memory. | **Settings → External Agents** |
+| `external_agent_memory_write` | `false` | Let external agents save new memories. | **Settings → External Agents** |
+| `external_agent_chats_read` | `false` | Let external agents read your past conversations. | **Settings → External Agents** |
+| `external_agent_notify` | `false` | Let external agents send notifications to you. | **Settings → External Agents** |
 
 ### Permissions
 
@@ -172,9 +197,14 @@ also go in the `.env` file in the Suzent folder.
 | Variable | What it does |
 |---|---|
 | `SUZENT_DATA_DIR` | Use a different data folder instead of `~/.suzent`. |
+| `SUZENT_HOST` | The host address Suzent's server binds to or CLI commands connect to. Default `localhost`. |
 | `SUZENT_PORT` | The port Suzent's server uses. Default `25314`. |
 | `SEARXNG_BASE_URL` | Use your own [SearXNG](https://docs.searxng.org/) instance for web search instead of DuckDuckGo. |
 | `SKILLS_DIR` | Extra folders to load skills from. Separate several with `:` (macOS, Linux) or `;` (Windows). |
+| `SUZENT_PLUGINS_DIR` | Extra folders to load plugins from, for example while developing one. Separate several with `:` (macOS, Linux) or `;` (Windows). |
+| `SUZENT_AUTO_UPDATE` | Set to `0`, `false`, or `off` to turn automatic background updates off. |
+| `SUZENT_UPDATE_MIRROR` | Override the desktop app's fallback update mirror URL (`https://`), or set to `off` to disable mirror fallback. |
+| `SUZENT_AGENT_DESKTOP_BIN` | Path to an `agent-desktop` executable to use for the Desktop plugin instead of the plugin-managed copy. |
 | `SUZENT_SECRET_BACKEND` | Set to `encrypted_sqlite` to keep API keys in the encrypted `secrets.db` instead of your system's keychain. |
 | `SUZENT_BROWSER_*` | Browser options when running without the desktop app. See [Browser](../03-features/tools/browser.md#running-suzent-from-the-command-line). |
 

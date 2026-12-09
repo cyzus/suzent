@@ -25,8 +25,8 @@ How the Store build differs from the installer:
 
 - **Updates come from the Microsoft Store.** `suzent update`, `suzent upgrade` and `suzent repair` are turned off in the Store build.
 - **Your data stays in `~/.suzent`** (chats, memory, settings, API keys), the same folder the installer uses, so uninstalling the app does not delete it.
-- **Start at login** (Settings → Background service) uses Windows' startup-app setting. You can also switch it off in Settings → Apps → Startup.
-- **Side by side with the installer version.** You can have both installed, and they share `~/.suzent`. Don't run them at the same time, though. The Store app never attaches to a backend started by the installer version, so it starts a second backend on the same data. Quit one, including its background service, before opening the other, and turn on start at login in only one of them.
+- **Start at login** (**Settings → Background Service**) uses Windows' startup-app setting. You can also switch it off in Windows **Settings → Apps → Startup**.
+- **Side by side with the installer version.** Both the Microsoft Store build and the standalone desktop installer are the same bundled Electron app sharing `~/.suzent` and port `25314`. Running different versions side by side causes a version or port conflict (whereas a source checkout starts a separate backend). Quit one, including its background service, before opening the other, and turn on start at login in only one of them.
 
 ### Use the desktop installer
 
@@ -34,7 +34,7 @@ Download the desktop package for your platform from the [downloads page](/downlo
 
 - **Windows (x64):** run the downloaded `Suzent-Setup-*.exe`. It installs per-user without an administrator prompt (default `%LOCALAPPDATA%\Programs\Suzent`), creates Start menu and desktop shortcuts, and adds the `suzent` command to your `PATH`.
 - **macOS (Apple Silicon, M1+):** open the downloaded `.dmg`, drag **SUZENT** to **Applications**, and open it from Applications. On first launch the app also installs the `suzent` command into `~/.local/bin`. (Intel Macs are not covered by the desktop package—use the [terminal command](#use-the-terminal) below to install from source.)
-- **Linux (x86_64):** choose either the portable `.AppImage` or the Debian/Ubuntu `.deb` package:
+- **Linux (x86_64):** choose either the portable `.AppImage` or the Debian/Ubuntu `.deb` package (the `.deb` package and `setup.sh` install the `suzent` CLI command, while a standalone `.AppImage` does not):
   - **AppImage:** make the file executable and launch it:
 
     ```bash
@@ -84,7 +84,7 @@ On a computer the app does not cover yet (an Intel Mac, ARM Linux), or when a re
 
 ### Installing from mainland China
 
-Setup picks mirrors from the network it runs on: when Google is unreachable but the mainland mirrors answer, Suzent itself (from its Gitee mirror), Python, Python packages, the Playwright browser and uv come from mainland mirrors. There is nothing to turn on. The mainland mirrors do not carry the app installer yet, so on these networks setup installs from source through the mirrors. Add `--package` (or set `SUZENT_INSTALL=package`) to download the app from GitHub instead.
+Setup picks mirrors from the network it runs on: when Google is unreachable but mainland mirrors answer, `setup.sh` and `setup.ps1` download the desktop installer directly from the Cloudflare R2 mirror (`https://dl.suzent.com/desktop`). There is nothing to turn on. If a desktop package is unavailable there, setup falls back to installing from source via mainland mirrors (Suzent from its Gitee mirror, plus Python, Python packages, the Playwright browser, and uv). Add `--package` (or set `SUZENT_INSTALL=package`) to download the desktop app from GitHub instead of falling back to source, or `--source` (`SUZENT_INSTALL=source`) to install from source directly.
 
 If `raw.githubusercontent.com` does not load, fetch the same script from jsDelivr:
 

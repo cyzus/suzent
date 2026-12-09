@@ -1,5 +1,6 @@
 """Mobile pairing endpoints. Operator routes require host authorization."""
 
+import asyncio
 import socket
 from typing import Literal
 
@@ -94,6 +95,20 @@ class ClientJoinRequest(BaseModel):
     key_proof: str = Field(pattern=r"^[a-f0-9]{128}$")
 
 
+class PqAnnouncement(BaseModel):
+    """A phone's ML-DSA-65 key, signed by its device key and by itself."""
+
+    model_config = ConfigDict(extra="forbid")
+    pq_key: str = Field(min_length=2603, max_length=2603)
+    sig: str = Field(pattern=r"^[a-f0-9]{128}$")
+    pq_sig: str = Field(min_length=4412, max_length=4412)
+
+
+class ClientPqKeyRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    pq: PqAnnouncement
+
+
 class JoinDecision(BaseModel):
     model_config = ConfigDict(extra="forbid")
     approve: StrictBool
@@ -152,6 +167,7 @@ async def capabilities(request: Request) -> JSONResponse:
             "installation_id": 1,
             "local_tls": 1,
             "identity": 1,
+            "pq_key": 1,
             "push_alerts": 1,
         }
     )
@@ -457,6 +473,32 @@ async def client_identity_join(request: Request) -> JSONResponse:
     except (ValidationError, ValueError) as exc:
         return reply({"error": str(exc) or "Invalid request"}, 400)
     return reply({"status": "pending"}, 202)
+
+
+async def client_identity_pq_key(request: Request) -> JSONResponse:
+    """A phone in the identity announces its ML-DSA key.
+
+    This computer keeps it and passes it on with the roster, so the phone can
+    be signed in with both of its keys once the identity is version 2.
+    """
+    from suzent.api.access import authorize
+
+    grant = authorize(request).grant
+    if grant is None:
+        return reply({"error": "Phones only"}, 403)
+    identity = identity_store()
+    signed = identity.roster() if identity else None
+    if not (grant.device_key and signed and signed.body.device(grant.device_key)):
+        return reply({"status": "unavailable"}, 409)
+    try:
+        body = ClientPqKeyRequest.model_validate(await request.json())
+        await asyncio.to_thread(
+            identity.learn_pq_key, grant.device_key, body.pq.model_dump()
+        )
+    except (ValidationError, ValueError) as exc:
+        return reply({"error": str(exc) or "Invalid request"}, 400)
+    await asyncio.to_thread(identity.sign_in_pq_members)
+    return reply({"status": "ok"})
 
 
 mobile_routes = [

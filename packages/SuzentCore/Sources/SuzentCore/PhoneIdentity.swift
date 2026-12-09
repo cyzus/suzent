@@ -6,9 +6,15 @@ import Foundation
 /// Keys are Ed25519, written as the computers write them: hex of `08 01 12 20` followed by the
 /// 32 key bytes. A proof signs `suzent-phone-key-v1`, a big-endian length, and
 /// `<purpose>:<subject>:<key hex>`.
+///
+/// On iOS 26 and later the phone also has an ML-DSA-65 key from the same seed, as the computers make
+/// theirs: HKDF-SHA256 with info `suzent-device-ml-dsa-65-v1` gives the ML-DSA seed. Its announcement
+/// signs `suzent-device-pq-key-v1`, a big-endian length, the device key and the ML-DSA key, with both keys.
 public struct PhoneKey: Sendable {
     private static let keyPrefix = Data([0x08, 0x01, 0x12, 0x20])
     private static let domain = Data("suzent-phone-key-v1".utf8)
+    private static let pqKeyInfo = Data("suzent-device-ml-dsa-65-v1".utf8)
+    private static let pqKeyDomain = Data("suzent-device-pq-key-v1".utf8)
 
     private let key: Curve25519.Signing.PrivateKey
 
@@ -37,6 +43,49 @@ public struct PhoneKey: Sendable {
         var length = UInt32(payload.count).bigEndian
         return domain + Data(bytes: &length, count: 4) + payload
     }
+
+    public static func pqSeed(_ seed: Data) -> Data {
+        HKDF<SHA256>.deriveKey(inputKeyMaterial: SymmetricKey(data: seed), info: pqKeyInfo, outputByteCount: 32)
+            .withUnsafeBytes { Data($0) }
+    }
+
+    public static func pqKeyMessage(keyHex: String, pqPublic: Data) -> Data {
+        var payload = Data()
+        var index = keyHex.startIndex
+        while index < keyHex.endIndex {
+            let next = keyHex.index(index, offsetBy: 2)
+            payload.append(UInt8(keyHex[index..<next], radix: 16) ?? 0)
+            index = next
+        }
+        payload += pqPublic
+        var length = UInt32(payload.count).bigEndian
+        return pqKeyDomain + Data(bytes: &length, count: 4) + payload
+    }
+
+    @available(iOS 26, macOS 26, *)
+    public func pqPrivateKey() throws -> MLDSA65.PrivateKey {
+        try MLDSA65.PrivateKey(seedRepresentation: Self.pqSeed(seed), publicKey: nil)
+    }
+
+    /// This phone's ML-DSA key, signed by its device key and by itself, for `POST /mobile/client/identity/pq-key`.
+    @available(iOS 26, macOS 26, *)
+    public func pqAnnouncement() throws -> [String: String] {
+        let key = try pqPrivateKey()
+        let pqPublic = key.publicKey.rawRepresentation
+        let message = Self.pqKeyMessage(keyHex: publicHex, pqPublic: pqPublic)
+        return [
+            "pq_key": unpaddedBase64URL(pqPublic),
+            "sig": try sign(message),
+            "pq_sig": unpaddedBase64URL(try key.signature(for: message)),
+        ]
+    }
+}
+
+private func unpaddedBase64URL(_ data: Data) -> String {
+    data.base64EncodedString()
+        .replacingOccurrences(of: "+", with: "-")
+        .replacingOccurrences(of: "/", with: "_")
+        .replacingOccurrences(of: "=", with: "")
 }
 
 /// Where this phone stands in the identity on one computer, from `GET /mobile/client/identity`.

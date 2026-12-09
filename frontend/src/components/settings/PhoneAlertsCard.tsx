@@ -134,7 +134,9 @@ export function PhoneAlertsCard(): React.ReactElement {
         description={t('settings.notifications.phone.desc')}
       />
       <div className="space-y-2">
-        <h4 className="text-xs font-bold uppercase">{t('settings.notifications.phone.app.title')}</h4>
+        <h4 className="text-xs font-bold uppercase">
+          {t('settings.notifications.phone.app.title')}
+        </h4>
         {phones.length > 0 ? (
           <>
             <ul className="space-y-1 text-sm">
@@ -242,7 +244,12 @@ export function PhoneAlertsCard(): React.ReactElement {
           </BrutalButton>
           {status?.configured && (
             <>
-              <BrutalButton type="button" size="sm" disabled={busy} onClick={() => void sendTest('service')}>
+              <BrutalButton
+                type="button"
+                size="sm"
+                disabled={busy}
+                onClick={() => void sendTest('service')}
+              >
                 {t('settings.notifications.phone.test')}
               </BrutalButton>
               <BrutalButton

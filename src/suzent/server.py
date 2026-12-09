@@ -33,6 +33,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route, WebSocketRoute
 
 from suzent.auth_boundary import AuthBoundaryMiddleware
+from suzent.api.compression import SelectiveGZipMiddleware
 from suzent.webui import webui_routes
 from suzent.tools.browser.extension.routes import (
     extension_settings,
@@ -241,6 +242,11 @@ from suzent.routes.identity_routes import (
     identity_add_device_decide,
     identity_add_device_state,
     identity_create,
+    identity_enoxian,
+    identity_enoxian_join,
+    identity_local_attest,
+    identity_local_attest_decide,
+    identity_local_attest_requests,
     identity_security_key_restore,
     identity_security_key_write,
     identity_security_keys,
@@ -266,6 +272,7 @@ from suzent.routes.identity_routes import (
 from suzent.routes.notebook_routes import (
     get_notebook_status,
     get_vault_page,
+    save_vault_page,
     get_vault_page_change,
     get_vault_page_history,
     inspect_notebook_folder,
@@ -1636,6 +1643,19 @@ app = Starlette(
         Route("/identity", identity_state, methods=["GET"]),
         Route("/identity", identity_create, methods=["POST"]),
         Route("/identity/profile", identity_rename, methods=["POST"]),
+        Route("/identity/local-attest", identity_local_attest, methods=["POST"]),
+        Route("/identity/enoxian", identity_enoxian, methods=["GET"]),
+        Route("/identity/enoxian/join", identity_enoxian_join, methods=["POST"]),
+        Route(
+            "/identity/local-attest/requests",
+            identity_local_attest_requests,
+            methods=["GET"],
+        ),
+        Route(
+            "/identity/local-attest/decide",
+            identity_local_attest_decide,
+            methods=["POST"],
+        ),
         Route(
             "/identity/devices/{device_key}/preset",
             identity_set_preset,
@@ -1704,6 +1724,7 @@ app = Starlette(
         Route("/memory/notebook/inspect", inspect_notebook_folder, methods=["POST"]),
         Route("/memory/notebook/location", set_notebook_location, methods=["POST"]),
         Route("/memory/notebook/open", open_notebook_folder, methods=["POST"]),
+        Route("/memory/notebook/page", save_vault_page, methods=["PUT"]),
         Route("/memory/notebook/files", list_vault_files, methods=["GET"]),
         Route("/memory/notebook/page", get_vault_page, methods=["GET"]),
         Route("/memory/notebook/search", search_vault, methods=["GET"]),
@@ -1964,10 +1985,12 @@ app = Starlette(
             allow_origin_regex=_allowed_origin_regex(),
             allow_methods=["*"],
             allow_headers=["*"],
+            expose_headers=["ETag"],
         ),
         # Loopback is trusted (local app); remote callers need a valid node
         # token. Keeps the API safe when node_lan_bind exposes it on the network.
         Middleware(AuthBoundaryMiddleware),
+        Middleware(SelectiveGZipMiddleware),
     ],
 )
 

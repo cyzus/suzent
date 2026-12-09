@@ -18,9 +18,12 @@ signs in with your ChatGPT account instead of a key.
 
 ### The terminal says "command not found: suzent".
 
-Close and reopen your terminal after installing. If it still fails, check the
-setup script's output for how to add Suzent to your `PATH`. See the
-[Quickstart](../01-getting-started/quickstart.md#troubleshooting).
+Close and reopen your terminal after installing. The Windows installer adds
+`suzent` to your `PATH`, and on macOS the desktop app installs it into
+`~/.local/bin` on first launch (make sure `~/.local/bin` is in your `PATH`). On
+Linux, the `.deb` package and `setup.sh` install the `suzent` command, whereas a
+standalone `.AppImage` does not. If it still fails, check the setup script's
+output or see the [Quickstart](../01-getting-started/quickstart.md#troubleshooting).
 
 ### Suzent won't start because the port is in use.
 
@@ -58,10 +61,13 @@ hosted relay, and phone traffic through yours is end-to-end encrypted. See
 
 ### How do I back up Suzent, or move to a new computer?
 
-Sync your memory vault with a private Git repository you own. Your settings and
-skills travel inside the vault, and once the new computer is added to your
-identity, your old computer sends it your API keys directly. See
-[Sync between computers](../03-features/github-sync.md).
+Keep your memory vault in a synced folder (such as OneDrive, iCloud Drive,
+Dropbox, or Syncthing) or sync it with a private Git repository you own. Your
+settings and skills travel inside the vault. Once you link the new computer to
+your identity in **Settings → Identity**, your computers can share your API keys
+directly over an encrypted connection. See
+[Sync between computers](../03-features/github-sync.md) and
+[Memory](../03-features/memory/README.md#where-your-memory-lives).
 
 Your conversations are not synced. Each one is a plain-text file in
 `~/.suzent/chats/`, so copying that folder keeps all of them. Quit Suzent first
@@ -88,7 +94,7 @@ can edit yourself. See
 ### The agent can't see my folder.
 
 The agent only reaches its project library, the shared folder, and folders you mount. Click
-**Working Dir** in the chat box and choose the folder. See
+**+ → Working Dir** in the chat box and choose the folder. See
 [Giving the agent access to your folders](../03-features/filesystem.md#giving-the-agent-access-to-your-folders).
 
 ### How do I undo what the agent just did?
@@ -130,7 +136,7 @@ else are refused. See [Access control & pairing](../05-chat-apps/access-control.
 Desktop control is a separate plugin, and it is off until you install it.
 Turn on the Desktop plugin, then confirm **Install agent-desktop** on its
 card (or run `suzent plugin install desktop`). Suzent downloads the pinned
-1.0.2 release only after that confirmation, checks it against the hash the
+1.2.0 release only after that confirmation, checks it against the hash the
 plugin carries, and on a Mac opens the Accessibility guide. It does not download anything when the agent merely
 tries to use the tool. You can still install the program yourself or set
 `SUZENT_AGENT_DESKTOP_BIN`. The Docker sandbox has no screen, so desktop
@@ -168,7 +174,8 @@ background service that won't start, run `suzent service doctor`.
 
 ### How do I update?
 
-Open **Settings → About** and click **Check now** under **Software updates**. The
-desktop app also updates itself in the background. For a source install, run
-`suzent update` instead, and `suzent repair` if an update was interrupted. See
+Open **Settings → About** and click **Check now**. The desktop app also updates
+itself automatically in the background. Microsoft Store builds update through
+the Microsoft Store instead. For a source install, run `suzent update` (and
+`suzent repair` if an update was interrupted). See
 [Updating Suzent](../01-getting-started/updating.md).

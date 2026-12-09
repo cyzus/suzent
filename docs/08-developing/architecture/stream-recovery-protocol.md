@@ -211,10 +211,13 @@ persistence, but does not wait for auxiliary model requests.
 - Completed runs are retained for up to five minutes and capped at 64 chats.
   Cleanup is lazy on registry reads/registration. Active producers and pending
   saves are not evicted. Existing connected observers keep their queue reference.
-- Recovery state is in the backend process. This supports browser reloads,
-  chat switches, multiple observers and transient network loss. It does **not**
-  introduce a durable event journal or resume an agent after a backend restart.
-  After restart, persisted chat state remains the fallback.
+- Stream replay state (`/chat/live` delta window and active stream snapshots)
+  lives in the backend process. This supports browser reloads, chat switches,
+  multiple observers, and transient network loss. Across a backend restart,
+  in-progress turn parts are preserved by the append-only live turn journal
+  (`core/live_turn.py`, `<chat log root>/.live/<chat>.<run>.jsonl`), and
+  interrupted turns can continue automatically via `core/run_resume.py` (see
+  [Runs interrupted by a restart](#runs-interrupted-by-a-restart)).
 - Recovery retries use capped exponential backoff with five attempts after lost
   progress. Failed recovery preserves the received response and shows a localized
   error. This is not send idempotency: no automatic send retry is performed.

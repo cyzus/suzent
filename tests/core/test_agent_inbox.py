@@ -976,3 +976,57 @@ async def test_session_reports_queued_together_give_regent_one_turn(monkeypatch)
     # A quiet answer to the batch must still reach the user: part of it waits on them.
     assert combined["kind"] == "session_waiting_notification"
     assert database.acknowledged == ["msg-1", "msg-2"]
+
+
+@pytest.mark.asyncio
+async def test_a_failed_claim_does_not_stop_the_dispatcher(monkeypatch):
+    import sqlite3
+
+    delivered = asyncio.Event()
+    claims = []
+
+    class FakeDatabase:
+        def claim_next_agent_message(self, *, worker_id, lease_seconds):
+            claims.append(worker_id)
+            if len(claims) == 1:
+                raise sqlite3.OperationalError("database is locked")
+            if len(claims) == 2:
+                return _message()
+            return None
+
+    async def deliver(message):
+        delivered.set()
+
+    dispatcher = AgentInboxDispatcher(poll_interval_seconds=0.01)
+    monkeypatch.setattr("suzent.core.agent_inbox.get_database", lambda: FakeDatabase())
+    monkeypatch.setattr(dispatcher, "_deliver_claimed", deliver)
+
+    await dispatcher.start()
+    try:
+        # A locked database once must delay delivery, not end it for good.
+        await asyncio.wait_for(delivered.wait(), timeout=2)
+        assert not dispatcher._task.done()
+    finally:
+        await dispatcher.stop()
+
+
+@pytest.mark.asyncio
+async def test_a_dispatcher_that_dies_logs_it_and_can_start_again(monkeypatch):
+    errors = []
+
+    async def crash():
+        raise RuntimeError("boom")
+
+    dispatcher = AgentInboxDispatcher()
+    monkeypatch.setattr(dispatcher, "_run", crash)
+    monkeypatch.setattr(
+        "suzent.core.agent_inbox.logger.error",
+        lambda message, *args: errors.append(message.format(*args)),
+    )
+
+    await dispatcher.start()
+    await asyncio.sleep(0)
+    await asyncio.sleep(0)
+
+    assert errors and "boom" in errors[0]
+    assert dispatcher._running is False

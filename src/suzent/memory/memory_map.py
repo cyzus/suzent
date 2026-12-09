@@ -10,6 +10,7 @@ The same module checks the other always-injected files (`user.md`, `persona.md`,
 `heartbeat.md`) against their contracts, since both checks feed the same dream brief.
 """
 
+import asyncio
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -445,21 +446,35 @@ def format_findings(findings: list[Finding], limit: int = 40) -> str:
 
 async def lint_store(store: "MarkdownMemoryStore", *, max_lines: int) -> list[Finding]:
     """Contract findings for MEMORY.md, the always-injected files and page sizes."""
+    memory = await store.read_memory_file()
+    blocks = {
+        label: await store.read_block(label)
+        for label in ("user", "persona", "heartbeat")
+    }
+    # Reads every page; in a cloud-synced vault an online-only page blocks until it
+    # downloads, so the scan must not hold the event loop.
+    return await asyncio.to_thread(_lint_vault, store, memory, blocks, max_lines)
+
+
+def _lint_vault(
+    store: "MarkdownMemoryStore",
+    memory: Optional[str],
+    blocks: dict[str, Optional[str]],
+    max_lines: int,
+) -> list[Finding]:
     vault = store.notebook_dir
     pages = store.list_notebook_pages()
     rejected = store.read_rejected()
     findings = lint_map(
-        await store.read_memory_file(),
+        memory,
         vault,
         pages,
         rejected=rejected,
         recalled_files=store.recalled_files(),
         max_lines=max_lines,
     )
-    for label in ("user", "persona", "heartbeat"):
-        findings += lint_contract(
-            label, await store.read_block(label), rejected=rejected
-        )
+    for label, text in blocks.items():
+        findings += lint_contract(label, text, rejected=rejected)
     findings += lint_page_budgets(vault, pages)
     findings += lint_page_types(vault, pages)
     return findings

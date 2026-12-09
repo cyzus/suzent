@@ -24,9 +24,10 @@ world asks first (see [Permissions & approvals](./human-in-the-loop.md)).
 | **Interaction** | Ask you a focused question, show tables, forms, and buttons you can answer, and hand you finished files. | [Questions, canvas & messages](./interaction.md) |
 | **Creative** | Generate and edit images, make videos, speak, and send messages through your chat apps. | [Images, video & speech](./media.md) |
 | **Memory & recall** | Search what it remembers and find past conversations. | [Memory](../memory/README.md) |
+| **Services** | Connect Google Calendar, GitHub, Notion, Linear, Cloudflare, and Stripe with credentials kept in your system keychain. | [Services](./services.md) |
 | **Email** | Search and read your mailboxes, save drafts, and send after you approve. | [Email](./email.md) |
 
-Tools from [MCP servers](./mcp.md) you add appear alongside these.
+Tools from custom [MCP servers](./mcp.md) you add appear alongside these.
 
 To let the agent batch many look-ups in one step, turn on [Code mode](./code-mode.md).
 
@@ -35,17 +36,20 @@ To let the agent batch many look-ups in one step, turn on [Code mode](./code-mod
 Open the right sidebar with **Open Sidebar** and go to the **Tools** tab. Tick a
 group to switch all its tools on or off, or tick tools one by one.
 
-A sensible set is on by default: web search, files, commands, tasks and goals,
-image generation and editing, sub-agents, and memory search. **Skill**,
-**Ask Question** and **Send File** are always on.
+A sensible set is on by default: web search, files, commands (except **Restart
+Suzent**, which starts off), tasks and goals, image generation and editing,
+sub-agents, memory search and updates, and past session search. Six tools are
+always on: **Read File**, **Glob**, **Grep**, **Skill**, **Ask Question**, and
+**Send File**.
 
 You don't have to switch everything on up front. When a task needs a tool
 that's off, the agent can find it and turn it on for that chat by itself. Those
 tools show an **AI** mark, with a **Deactivate** button if you'd rather it
 didn't. A tool the agent turns on still asks for approval as usual.
 
-Commands and **Social Message** are the exception: when you switch them off,
-they show **Off** and the agent can't turn them back on.
+The shell command tools (**Run command**, **Start command**, **Check command**,
+**Stop command**) and **Social Message** are the exception: when you switch them
+off, they show **Off** and the agent can't turn them back on.
 
 ### Denying a tool
 

@@ -147,17 +147,89 @@ def test_a_restricted_device_cannot_raise_its_own_preset(tmp_path, pair) -> None
     assert laptop.roster().body.device(phone.device.public_hex).preset == "chat"
 
 
-def test_a_roster_from_a_device_we_have_not_met_still_spreads(tmp_path, pair) -> None:
+def test_a_roster_from_a_device_the_words_set_up_is_merged(tmp_path) -> None:
+    laptop, desktop = _store(tmp_path, "a.json"), _store(tmp_path, "b.json")
+    phrase = laptop.create("Suzy", "Laptop").phrase
+    desktop.accept(laptop.link(desktop.device.public_hex, "Desktop"))
+    tablet = _store(tmp_path, "t.json")
+    tablet.create("Suzy Chi", "Tablet", phrase=phrase)
+    # The desktop has never heard of the tablet, but the user key itself
+    # vouched for it, so the desktop merges its roster and signs the result.
+    assert desktop.receive(tablet.roster()) == "merged"
+    assert desktop.roster().body.device(tablet.device.public_hex) is not None
+    laptop.receive(desktop.roster())
+    assert _names(laptop) == _names(desktop) == {"Laptop", "Desktop", "Tablet"}
+
+
+def test_a_device_linked_elsewhere_is_heard_once_a_known_device_lists_it(
+    tmp_path, pair
+) -> None:
     laptop, desktop = pair
     tablet = _store(tmp_path, "t.json")
     tablet.accept(laptop.link(tablet.device.public_hex, "Tablet"))
     tablet.set_profile(name="Suzy Chi")
-    # The desktop has never heard of the tablet, so it cannot trust its
-    # signature, but the laptop vouches for the roster once it adopts it.
     assert desktop.receive(tablet.roster()) == "kept"
-    assert laptop.receive(tablet.roster()) == "adopted"
-    assert desktop.receive(laptop.roster()) == "adopted"
+    desktop.receive(laptop.roster())
+    assert desktop.receive(tablet.roster()) == "adopted"
     assert desktop.roster().body.profile.name == "Suzy Chi"
+
+
+def test_a_chat_device_cannot_raise_itself_where_it_is_unknown(tmp_path, pair) -> None:
+    import time
+
+    from suzent.identity.roster import RosterBody
+
+    laptop, desktop = pair
+    phone = _store(tmp_path, "p.json")
+    phone.accept(laptop.link(phone.device.public_hex, "Phone", "chat", can_link=False))
+    # The desktop has not heard of the phone yet.
+    body = phone.roster().body
+    me = body.device(phone.device.public_hex)
+    raised = me.model_copy(update={"preset": "full", "can_link": True})
+    devices = [raised if d.device_key == me.device_key else d for d in body.devices]
+    forged = RosterBody.model_validate(
+        body.next(devices=devices, issued_at=time.time() + 86400).model_dump()
+    )
+    signed = SignedRoster(
+        body=forged,
+        signer_pubkey_hex=phone.device.public_hex,
+        sig=phone.device.sign(forged.signing_message()),
+    )
+    assert desktop.receive(signed) == "kept"
+    desktop.receive(laptop.roster())
+    assert desktop.roster().body.device(phone.device.public_hex).preset == "chat"
+
+
+def test_a_restricted_device_cannot_vouch_for_a_newcomer(tmp_path, pair) -> None:
+    from suzent.identity.chain import extend_chain
+    from suzent.identity.device import DeviceIdentity
+    from suzent.identity.roster import RosterBody, SignedRoster
+
+    laptop, desktop = pair
+    phone = _store(tmp_path, "p.json")
+    phone.accept(laptop.link(phone.device.public_hex, "Phone", "chat", can_link=False))
+    desktop.receive(laptop.roster())
+    # The phone vouches for a key of its own and lists it as able to link.
+    minted = DeviceIdentity(Ed25519PrivateKey.generate())
+    body = phone.roster().body
+    chain = extend_chain(
+        body.device(phone.device.public_hex).chain,
+        phone.device.public_hex,
+        phone.device.sign,
+        minted.public_hex,
+    )
+    entry = body.devices[0].model_copy(
+        update={"device_key": minted.public_hex, "name": "Minted", "chain": chain}
+    )
+    forged = RosterBody.model_validate(
+        body.next(devices=[*body.devices, entry]).model_dump()
+    )
+    signed = SignedRoster(
+        body=forged,
+        signer_pubkey_hex=minted.public_hex,
+        sig=minted.sign(forged.signing_message()),
+    )
+    assert desktop.receive(signed) == "kept"
 
 
 def test_listeners_hear_about_changes(pair) -> None:
@@ -469,3 +541,32 @@ async def test_the_old_swap_route_answers_with_the_copy(tmp_path, monkeypatch) -
     assert response.status_code == 200
     copy = SignedRoster.model_validate(response.json()["roster"])
     assert copy.body == upgraded.classical()
+
+
+async def test_a_phone_key_learned_by_sync_signs_the_phone_in(
+    tmp_path, monkeypatch
+) -> None:
+    laptop, desktop = _store(tmp_path, "l.json"), _store(tmp_path, "d.json")
+    laptop.create("Suzy", "Laptop", post_quantum=True)
+    desktop.accept(
+        laptop.link(
+            desktop.device.public_hex,
+            "Desktop",
+            preset="chat",
+            can_link=False,
+            pq_announcement=desktop.pq_announcement(),
+        ),
+        laptop.compat_roster(),
+    )
+    phone = DeviceIdentity(Ed25519PrivateKey.generate())
+    laptop.link(phone.public_hex, "Phone", preset="chat", can_link=False)
+    desktop.receive(laptop.roster(), laptop.compat_roster())
+    phone_store = IdentityStore(phone, tmp_path / "p.json")
+    # The phone told only the desktop, which may not link.
+    desktop.learn_pq_key(phone.public_hex, phone_store.pq_announcement())
+    assert desktop.sign_in_pq_members() == 0
+
+    sync = RosterSync(laptop, _desktop, _serving(desktop, monkeypatch))
+    assert await sync.sync_once() == 1
+    member = laptop.roster().body.device(phone.public_hex)
+    assert member.pq_key == phone.pq_public
