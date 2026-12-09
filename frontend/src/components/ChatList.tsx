@@ -172,6 +172,7 @@ export const ChatList: React.FC<ChatListProps> = ({
     searchQuery,
     setSearchQuery,
     loadChat,
+    prefetchChat,
     beginNewChat,
     deleteChat,
     renameChat,
@@ -187,6 +188,26 @@ export const ChatList: React.FC<ChatListProps> = ({
   const { activeStreams, isChatRunning } = useEventBus();
   const { states: chatStates } = useChatStates();
   const chatsNeedingInput = useChatsNeedingInput();
+
+  const prefetchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cancelPrefetchChat = useCallback(() => {
+    if (prefetchTimerRef.current !== null) {
+      clearTimeout(prefetchTimerRef.current);
+      prefetchTimerRef.current = null;
+    }
+  }, []);
+  const schedulePrefetchChat = useCallback(
+    (chatId: string, running: boolean) => {
+      cancelPrefetchChat();
+      if (!chatId || chatId === currentChatId || running) return;
+      prefetchTimerRef.current = setTimeout(() => {
+        prefetchTimerRef.current = null;
+        prefetchChat(chatId);
+      }, 150);
+    },
+    [cancelPrefetchChat, currentChatId, prefetchChat]
+  );
+  useEffect(() => cancelPrefetchChat, [cancelPrefetchChat]);
 
   const {
     projects,
@@ -1787,7 +1808,12 @@ export const ChatList: React.FC<ChatListProps> = ({
       <div
         key={chat.id}
         data-chat-row={compact ? undefined : chat.id}
+        onMouseEnter={() =>
+          schedulePrefetchChat(chat.id, isChatRunning(chat.id, chat.isRunning))
+        }
+        onMouseLeave={cancelPrefetchChat}
         onClick={(e) => {
+          cancelPrefetchChat();
           if (renamingChatId) return;
           const intent = selectionIntent(e, platform);
           if (intent === 'ignore') return;

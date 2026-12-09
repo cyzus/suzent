@@ -1197,8 +1197,62 @@ def _etag_matches(header_value: str | None, etag: str) -> bool:
     return False
 
 
+def _parse_chat_pagination(
+    request: Request,
+) -> tuple[int | None, int | None]:
+    """Parse optional ``limit`` and ``before`` query parameters for chat reads."""
+    query_params = getattr(request, "query_params", None)
+    if not query_params:
+        return None, None
+    raw_limit = query_params.get("limit")
+    raw_before = query_params.get("before")
+    limit: int | None = None
+    before: int | None = None
+    if raw_limit is not None and raw_limit != "":
+        limit = int(raw_limit)
+        if limit < 1 or limit > 500:
+            raise ValueError("limit must be between 1 and 500")
+    if raw_before is not None and raw_before != "":
+        before = int(raw_before)
+        if before < 0:
+            raise ValueError("before must be >= 0")
+    return limit, before
+
+
+def _collect_earlier_citation_sources(
+    messages: list[Any],
+) -> list[dict[str, Any]]:
+    """Collect deduplicated citation sources from messages before the current page."""
+    seen: set[str] = set()
+    sources: list[dict[str, Any]] = []
+    for msg in messages:
+        if not isinstance(msg, dict):
+            continue
+        parts = msg.get("parts")
+        if not isinstance(parts, list):
+            continue
+        for part in parts:
+            if not isinstance(part, dict) or part.get("type") != "citation-sources":
+                continue
+            items = part.get("citationSources")
+            if not isinstance(items, list):
+                continue
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                sid = item.get("id")
+                if isinstance(sid, str) and sid and sid not in seen:
+                    seen.add(sid)
+                    sources.append(item)
+    return sources
+
+
 def _fast_desktop_chat_etag(
-    chat_id: str, *, include_runtime: bool = True
+    chat_id: str,
+    *,
+    include_runtime: bool = True,
+    message_limit: int | None = None,
+    message_before: int | None = None,
 ) -> str | None:
     """Deterministic weak ETag from log stat + row metadata, skipping transcript reads on 304."""
     db = get_database()
@@ -1250,6 +1304,8 @@ def _fast_desktop_chat_etag(
             hb_stat,
             context_limit,
             is_background_streaming(chat_id),
+            message_limit,
+            message_before,
             meta,
         ],
         ensure_ascii=False,
@@ -1330,6 +1386,63 @@ def _chat_payload(
                 "isRunning": is_background_streaming(chat_id),
                 **window_meta,
             }
+
+    # Fast paginated runtime path: read row metadata + unresolved log messages,
+    # slice the requested window BEFORE resolving externalized $media blobs.
+    if (
+        include_runtime
+        and paginated
+        and chat_log is not None
+        and hasattr(chat_log, "logged_messages")
+        and hasattr(db, "get_chat_row_metadata")
+    ):
+        row = db.get_chat_row_metadata(chat_id)
+        if row is None and chat_id == FOCAL_CHAT_ID:
+            row = get_or_create_focal_chat()
+        if row is None:
+            return None
+        with chat_log.lock(chat_id):
+            raw_messages, run_ends = chat_log.logged_messages(chat_id)
+        if raw_messages is not None:
+            all_messages: list[Any] = list(raw_messages)
+            from suzent.core.display_log import (
+                merge_streamed_message,
+                recover_logged_run_timing,
+            )
+            from suzent.core.live_turn import get_live_turns
+            from suzent.mobile.compact import slice_messages_window
+
+            if live := get_live_turns().overlay(chat_id):
+                all_messages = merge_streamed_message(all_messages, live)
+
+            window, offset, total, has_more = slice_messages_window(
+                all_messages, limit=message_limit, before=message_before
+            )
+            earlier_citations = (
+                _collect_earlier_citation_sources(all_messages[:offset])
+                if offset > 0 and message_before is None
+                else []
+            )
+            if window:
+                window = chat_log.resolve_media(window)
+                window = recover_logged_run_timing(window, run_ends=run_ends)
+                from suzent.core.chat_processor import _preserve_citation_sources
+
+                window = _preserve_citation_sources(window, [])
+
+            response_chat = row.model_dump(
+                mode="json", by_alias=True, exclude={"messages", "agent_state"}
+            )
+            response_chat["messages"] = window
+            response_chat["totalMessages"] = total
+            response_chat["messageOffset"] = offset
+            response_chat["hasMoreMessages"] = has_more
+            if earlier_citations:
+                response_chat["earlierCitationSources"] = earlier_citations
+            response_chat["projectId"] = db.get_chat_project_id(chat_id)
+            return _attach_desktop_runtime_fields(
+                db, chat_id, row, response_chat, has_messages=total > 0
+            )
 
     chat = _get_chat_compat(db, chat_id, include_agent_state=False, copy_messages=False)
     if not chat and chat_id == FOCAL_CHAT_ID:
@@ -1413,6 +1526,39 @@ def _chat_payload(
             "messages": response_chat.get("messages", []),
             "isRunning": is_background_streaming(chat_id),
         }
+    total_messages = len(response_chat.get("messages") or [])
+    if paginated and isinstance(response_chat.get("messages"), list):
+        from suzent.mobile.compact import slice_messages_window
+
+        all_msgs = response_chat["messages"]
+        window, offset, total, has_more = slice_messages_window(
+            all_msgs, limit=message_limit, before=message_before
+        )
+        earlier_citations = (
+            _collect_earlier_citation_sources(all_msgs[:offset])
+            if offset > 0 and message_before is None
+            else []
+        )
+        response_chat["messages"] = window
+        response_chat["totalMessages"] = total
+        response_chat["messageOffset"] = offset
+        response_chat["hasMoreMessages"] = has_more
+        if earlier_citations:
+            response_chat["earlierCitationSources"] = earlier_citations
+    return _attach_desktop_runtime_fields(
+        db, chat_id, chat, response_chat, has_messages=total_messages > 0
+    )
+
+
+def _attach_desktop_runtime_fields(
+    db: Any,
+    chat_id: str,
+    chat: Any,
+    response_chat: dict[str, Any],
+    *,
+    has_messages: bool,
+) -> dict[str, Any]:
+    """Attach desktop runtime fields (contextUsage, heartbeat_instructions) to a chat response."""
     context_usage = dict(chat.context_usage or {})
 
     is_native_runtime = (
@@ -1421,7 +1567,7 @@ def _chat_payload(
     if (
         context_usage.get("context_tokens") is None
         and is_native_runtime
-        and response_chat.get("messages")
+        and has_messages
     ):
         agent_state = (
             chat.__dict__.get("agent_state")
@@ -1471,7 +1617,7 @@ def _chat_payload(
     if context_usage:
         response_chat["contextUsage"] = context_usage
 
-    hb_path = get_database().get_project_dir(chat_id) / "heartbeat.md"
+    hb_path = db.get_project_dir(chat_id) / "heartbeat.md"
     if hb_path.exists():
         try:
             if "config" not in response_chat:
@@ -1505,17 +1651,30 @@ async def get_chat(request: Request, *, include_runtime: bool = True) -> Respons
     """Return a specific chat by ID (excluding binary agent_state)."""
     try:
         chat_id = request.path_params["chat_id"]
+        try:
+            message_limit, message_before = _parse_chat_pagination(request)
+        except ValueError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
         headers = getattr(request, "headers", None)
         if_none_match = headers.get("if-none-match") if headers else None
         fast_etag = await asyncio.to_thread(
-            _fast_desktop_chat_etag, chat_id, include_runtime=include_runtime
+            _fast_desktop_chat_etag,
+            chat_id,
+            include_runtime=include_runtime,
+            message_limit=message_limit,
+            message_before=message_before,
         )
         if fast_etag and _etag_matches(if_none_match, fast_etag):
             return Response(
                 status_code=304,
                 headers={"ETag": fast_etag, "Cache-Control": "no-store"},
             )
-        payload = await load_chat_payload(chat_id, include_runtime=include_runtime)
+        payload = await load_chat_payload(
+            chat_id,
+            include_runtime=include_runtime,
+            message_limit=message_limit,
+            message_before=message_before,
+        )
         if payload is None:
             return JSONResponse({"error": "Chat not found"}, status_code=404)
         response = await asyncio.to_thread(JSONResponse, payload)

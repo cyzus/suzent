@@ -344,3 +344,138 @@ def test_selective_gzip_skips_direct_loopback_but_compresses_remote_and_proxied(
         res = remote_client.get("/json", headers={"Accept-Encoding": "gzip"})
         assert res.status_code == 200
         assert res.headers.get("content-encoding") == "gzip"
+
+
+def test_desktop_chat_pagination_slices_before_media_and_tracks_citations(
+    desktop_client, monkeypatch
+):
+    """Desktop ?limit/&before paginates, skips resolving older $media, and preserves earlier citations."""
+    client, db = desktop_client
+    chat_id = db.create_chat("Paginated Chat", {})
+    huge_old_blob = "X" * (80 * 1024)
+    messages = [
+        {"role": "user", "content": "turn 0"},
+        {
+            "role": "assistant",
+            "content": "old answer with huge payload and citation",
+            "parts": [
+                {
+                    "type": "citation-sources",
+                    "citationSources": [
+                        {
+                            "id": "t0_src_1",
+                            "title": "Old Source",
+                            "url": "https://example.com/old",
+                        }
+                    ],
+                },
+                {"type": "text", "content": huge_old_blob},
+            ],
+        },
+    ]
+    for i in range(1, 6):
+        messages.append({"role": "user", "content": f"user {i}"})
+        messages.append({"role": "assistant", "content": f"assistant {i}"})
+    assert db.update_chat(chat_id, messages=messages)
+
+    monkeypatch.setattr(chat_routes, "is_background_streaming", lambda _cid: False)
+
+    resolved_batches: list[int] = []
+    orig_resolve = db.chat_log.resolve_media
+
+    def spy_resolve(batch):
+        resolved_batches.append(len(batch))
+        return orig_resolve(batch)
+
+    monkeypatch.setattr(db.chat_log, "resolve_media", spy_resolve)
+
+    # Initial tail page (last 4 raw messages out of 12)
+    res_tail = client.get(f"/chats/{chat_id}?limit=4")
+    assert res_tail.status_code == 200
+    body_tail = res_tail.json()
+    assert body_tail["totalMessages"] == 12
+    assert body_tail["messageOffset"] == 8
+    assert body_tail["hasMoreMessages"] is True
+    assert len(body_tail["messages"]) == 4
+    assert body_tail["messages"][0]["content"] == "user 4"
+    assert body_tail["messages"][-1]["content"] == "assistant 5"
+    # Earlier citation from turn 0 is preserved for cross-turn badge resolution
+    assert body_tail["earlierCitationSources"] == [
+        {"id": "t0_src_1", "title": "Old Source", "url": "https://example.com/old"}
+    ]
+    # Only the 4-message slice was passed to resolve_media, not all 12 messages
+    assert resolved_batches == [4]
+
+    # Paginated ETag differs from unpaginated ETag and serves fast 304
+    tail_etag = res_tail.headers["ETag"]
+    res_full = client.get(f"/chats/{chat_id}")
+    assert res_full.headers["ETag"] != tail_etag
+
+    res_tail_304 = client.get(
+        f"/chats/{chat_id}?limit=4", headers={"If-None-Match": tail_etag}
+    )
+    assert res_tail_304.status_code == 304
+
+    # Page backwards with before=8 to fetch [4..8), then before=4 to fetch [0..4)
+    body_mid = client.get(f"/chats/{chat_id}?limit=4&before=8").json()
+    assert body_mid["messageOffset"] == 4
+    assert body_mid["hasMoreMessages"] is True
+    assert [m["content"] for m in body_mid["messages"]] == [
+        "user 2",
+        "assistant 2",
+        "user 3",
+        "assistant 3",
+    ]
+
+    body_first = client.get(f"/chats/{chat_id}?limit=4&before=4").json()
+    assert body_first["messageOffset"] == 0
+    assert body_first["hasMoreMessages"] is False
+    assert len(body_first["messages"]) == 4
+    # Older $media blob IS resolved when the user actually paginates back to it
+    assert body_first["messages"][1]["parts"][1]["content"] == huge_old_blob
+
+
+def test_desktop_chat_pagination_snaps_to_turn_boundary_and_validates_params(
+    desktop_client, monkeypatch
+):
+    """Pagination never splits a tool-call turn across pages and rejects invalid query params."""
+    client, db = desktop_client
+    chat_id = db.create_chat("Tool Turn Boundary", {})
+    messages = [
+        {"role": "user", "content": "q0"},
+        {"role": "assistant", "content": "a0"},
+        {"role": "user", "content": "q1"},
+        {
+            "role": "assistant",
+            "content": "calling tool",
+            "tool_calls": [
+                {"id": "tc1", "function": {"name": "read_file", "arguments": "{}"}}
+            ],
+        },
+        {"role": "tool", "tool_call_id": "tc1", "name": "read_file", "content": "ok"},
+        {
+            "role": "assistant",
+            "content": "final answer",
+            "_resumed_tool_call_ids": ["tc1"],
+        },
+        {"role": "user", "content": "q2"},
+        {"role": "assistant", "content": "a2"},
+    ]
+    assert db.update_chat(chat_id, messages=messages)
+
+    monkeypatch.setattr(chat_routes, "is_background_streaming", lambda _cid: False)
+
+    # limit=3 would naively start at index 5 ("final answer" continuation).
+    # Turn-boundary alignment walks back to the start of that turn (user "q1" at index 2).
+    res = client.get(f"/chats/{chat_id}?limit=3")
+    assert res.status_code == 200
+    body = res.json()
+    assert body["messageOffset"] == 2
+    assert body["hasMoreMessages"] is True
+    assert body["messages"][0]["content"] == "q1"
+    assert len(body["messages"]) == 6
+
+    # Invalid query params return 400
+    for qs in ("limit=0", "limit=501", "limit=abc", "before=-1"):
+        bad_res = client.get(f"/chats/{chat_id}?{qs}")
+        assert bad_res.status_code == 400
