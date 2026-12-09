@@ -123,6 +123,17 @@ export function normalizeThinkingEffort(value: unknown): ThinkingEffort {
   return THINKING_EFFORTS.includes(value as ThinkingEffort) ? (value as ThinkingEffort) : 'auto';
 }
 
+export interface ChatOutlineEntry {
+  /** Raw end index, matching `Message.raw_message_end_index` once loaded. */
+  index: number;
+  role: 'user' | 'assistant' | 'notice';
+  text: string;
+  reply?: string;
+  timestamp?: string;
+  files?: number;
+  images?: number;
+}
+
 export interface Chat {
   projectId?: string | null;
   id: string;
@@ -134,6 +145,8 @@ export interface Chat {
   messageOffset?: number;
   hasMoreMessages?: boolean;
   earlierCitationSources?: CitationSource[];
+  /** One entry per minimap tick for turns before the loaded page (initial tail load only). */
+  earlierOutline?: ChatOutlineEntry[];
   config: ChatConfig;
   contextTokens?: number;
   contextUsage?: {

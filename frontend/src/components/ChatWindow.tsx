@@ -26,7 +26,13 @@ import {
   mergeLiveToolContinuation,
   reconcileToolCallMessages,
 } from '../lib/toolCallReconciliation';
-import type { Message, FileAttachment, ImageAttachment, ThinkingEffort } from '../types/api';
+import type {
+  ChatOutlineEntry,
+  Message,
+  FileAttachment,
+  ImageAttachment,
+  ThinkingEffort,
+} from '../types/api';
 import { conversationTimeLabel, type ContentBlock } from '../lib/chatUtils';
 import { requestStopTurn } from '../lib/stopStream';
 import { buildMessageRenderPlan, buildTurnWorkedSeconds } from '../lib/messageRenderPlan';
@@ -121,6 +127,7 @@ import type {
 } from '../lib/streamEvents';
 
 const INITIAL_VISIBLE_MESSAGES = 30;
+const NO_OUTLINE: ChatOutlineEntry[] = [];
 // A page of older messages renders synchronously, so the batch size is a
 // direct main-thread stall. Small enough that one page stays inside a frame
 // or two, rather than one 60-message page freezing the window.
@@ -525,6 +532,8 @@ const MessageList: React.FC<{
   liveTurnStatus?: React.ReactNode;
   streamingForCurrentChat: boolean;
   messageIndexOffset?: number;
+  /** Messages prepended from older pages since the chat opened; keeps row keys stable. */
+  messageKeyShift?: number;
   chatId?: string;
   onImageClick?: (src: string) => void;
   onFileClick?: (filePath: string, fileName: string, shiftKey?: boolean) => void;
@@ -561,6 +570,7 @@ const MessageList: React.FC<{
   liveTurnStatus,
   streamingForCurrentChat,
   messageIndexOffset = 0,
+  messageKeyShift = 0,
   chatId,
   onImageClick,
   onFileClick,
@@ -656,6 +666,7 @@ const MessageList: React.FC<{
         const live = liveTurn && idx === messages.length ? liveTurn : undefined;
 
         const globalIdx = messageIndexOffset + idx;
+        const rowKey = globalIdx - messageKeyShift;
         const timeLabel =
           chatId === FOCAL_CHAT_ID
             ? conversationTimeLabel(m.timestamp, previousTimestamp, locale, {
@@ -667,7 +678,7 @@ const MessageList: React.FC<{
           previousTimestamp = m.timestamp;
         }
         const withDate = (content: React.ReactNode): React.ReactNode => (
-          <React.Fragment key={globalIdx}>
+          <React.Fragment key={rowKey}>
             {timeLabel && (
               <div className="py-2 text-center text-xs text-neutral-400 dark:text-neutral-500">
                 <time dateTime={m.timestamp}>{timeLabel}</time>
@@ -701,7 +712,7 @@ const MessageList: React.FC<{
           };
           return withDate(
             <div
-              key={globalIdx}
+              key={rowKey}
               data-message-index={globalIdx}
               className="chat-msg-row chat-msg-row-assistant w-full flex flex-col group/message"
             >
@@ -738,7 +749,7 @@ const MessageList: React.FC<{
         if (m.role === 'canvas_action') {
           return withDate(
             <div
-              key={globalIdx}
+              key={rowKey}
               data-message-index={globalIdx}
               className="chat-msg-row chat-msg-row-compact w-full flex justify-start pl-2 pr-2 min-w-0"
             >
@@ -754,7 +765,7 @@ const MessageList: React.FC<{
         if (focalRequest) {
           return withDate(
             <div
-              key={globalIdx}
+              key={rowKey}
               data-message-index={globalIdx}
               className="chat-msg-row chat-msg-row-user w-full flex flex-col items-end group/message"
             >
@@ -774,7 +785,7 @@ const MessageList: React.FC<{
           if (!triggerRun) return null;
           return withDate(
             <div
-              key={globalIdx}
+              key={rowKey}
               data-message-index={globalIdx}
               className="chat-msg-row chat-msg-row-compact w-full flex justify-start"
             >
@@ -786,7 +797,7 @@ const MessageList: React.FC<{
         if (isNotice) {
           return withDate(
             <div
-              key={globalIdx}
+              key={rowKey}
               data-message-index={globalIdx}
               className="chat-msg-row chat-msg-row-compact w-full flex justify-start"
             >
@@ -799,7 +810,7 @@ const MessageList: React.FC<{
           forkOrigin && onOpenForkOrigin && m.raw_message_end_index === forkOrigin.messageIndex;
 
         return withDate(
-          <React.Fragment key={globalIdx}>
+          <React.Fragment key={rowKey}>
             <div
               data-message-index={globalIdx}
               className={`chat-msg-row ${
@@ -1013,6 +1024,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     currentChatHasMoreMessages,
     currentChatLoadingOlderMessages,
     currentChatEarlierCitations,
+    currentChatEarlierOutline,
     loadOlderMessages,
     createNewChat,
     beginNewChat,
@@ -2190,6 +2202,30 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     messages: safeMessages,
     streaming: streamingForCurrentChat,
   });
+  // Rows are keyed by position, and a page of older history from the server
+  // shifts every position. Keyed raw, that remounted the whole transcript on
+  // each page: the scroll anchor died with its nodes and the reader was thrown
+  // to the last message. Counting what was prepended keeps each row's key.
+  const prependShiftRef = useRef<{
+    chatId: string | null;
+    firstEnd: number | undefined;
+    shift: number;
+  }>({ chatId: null, firstEnd: undefined, shift: 0 });
+  const messageKeyShift = useMemo(() => {
+    const state = prependShiftRef.current;
+    const firstEnd = safeMessages[0]?.raw_message_end_index;
+    if (state.chatId !== currentChatId) {
+      state.chatId = currentChatId;
+      state.shift = 0;
+    } else if (typeof state.firstEnd === 'number' && firstEnd !== state.firstEnd) {
+      const previousFirst = safeMessages.findIndex(
+        (m) => m.raw_message_end_index === state.firstEnd
+      );
+      if (previousFirst > 0) state.shift += previousFirst;
+    }
+    state.firstEnd = firstEnd;
+    return state.shift;
+  }, [currentChatId, safeMessages]);
   const visibleMessageStartIndex = Math.max(0, safeMessages.length - visibleMessageCount);
   const visibleMessages = useMemo(
     () => safeMessages.slice(visibleMessageStartIndex),
@@ -2666,9 +2702,11 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
       const el = scrollContainerRef.current;
       if (!el) return false;
 
+      // Held by node, not index: an older page landing mid-settle renumbers
+      // every row, and the index would then name some other message.
+      const row = el.querySelector<HTMLElement>(`[data-message-index="${index}"]`);
       const rowOffset = () => {
-        const row = el.querySelector<HTMLElement>(`[data-message-index="${index}"]`);
-        if (!row) return null;
+        if (!row || !row.isConnected) return null;
         return row.getBoundingClientRect().top - el.getBoundingClientRect().top - 24;
       };
       const offset = rowOffset();
@@ -2710,6 +2748,63 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     },
     [safeMessages.length, scrollToMessageIndex, stopFollowing]
   );
+
+  // The rail draws the turns before the loaded page from a light outline. Only
+  // the ones still unloaded: once a page brings a turn in, its real tick wins.
+  const firstLoadedRawIndex = useMemo(
+    () =>
+      safeMessages.find((m) => typeof m.raw_message_end_index === 'number')?.raw_message_end_index,
+    [safeMessages]
+  );
+  const unloadedOutline = useMemo(
+    () =>
+      firstLoadedRawIndex === undefined
+        ? NO_OUTLINE
+        : currentChatEarlierOutline.filter((entry) => entry.index < firstLoadedRawIndex),
+    [currentChatEarlierOutline, firstLoadedRawIndex]
+  );
+
+  const pendingOutlineJumpRef = useRef<number | null>(null);
+  const safeMessagesRef = useRef(safeMessages);
+  safeMessagesRef.current = safeMessages;
+  const jumpToOutlineEntry = useCallback(
+    (rawIndex: number) => {
+      const chatId = currentChatId;
+      if (!chatId) return;
+      stopFollowing();
+      pendingOutlineJumpRef.current = rawIndex;
+      void (async () => {
+        // A scroll-triggered page can already be in flight, and the store runs
+        // one at a time; wait it out rather than drop the click.
+        for (let attempt = 0; attempt < 8; attempt += 1) {
+          if (pendingOutlineJumpRef.current !== rawIndex) return;
+          const first = safeMessagesRef.current.find(
+            (m) => typeof m.raw_message_end_index === 'number'
+          )?.raw_message_end_index;
+          if (first !== undefined && first <= rawIndex) return;
+          const added = await loadOlderMessages(chatId, rawIndex);
+          if (added === 0) await new Promise((resolve) => setTimeout(resolve, 150));
+        }
+      })();
+    },
+    [currentChatId, loadOlderMessages, stopFollowing]
+  );
+
+  useEffect(() => {
+    const rawIndex = pendingOutlineJumpRef.current;
+    if (rawIndex == null || firstLoadedRawIndex === undefined || firstLoadedRawIndex > rawIndex) {
+      return;
+    }
+    pendingOutlineJumpRef.current = null;
+    const index = safeMessages.findIndex(
+      (m) => typeof m.raw_message_end_index === 'number' && m.raw_message_end_index >= rawIndex
+    );
+    if (index >= 0) jumpToMinimapMessage(index);
+  }, [firstLoadedRawIndex, jumpToMinimapMessage, safeMessages]);
+
+  useEffect(() => {
+    pendingOutlineJumpRef.current = null;
+  }, [currentChatId]);
 
   useEffect(() => {
     const el = scrollContainerRef.current;
@@ -4244,6 +4339,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                             streamingForCurrentChat={false}
                             chatCitationSources={chatCitationSources}
                             messageIndexOffset={visibleMessageStartIndex}
+                            messageKeyShift={messageKeyShift}
                             chatId={currentChatId ?? undefined}
                             onImageClick={setViewingImage}
                             onFileClick={handleFileClick}
@@ -4277,6 +4373,8 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                       scrollContainerRef={scrollContainerRef}
                       onJumpToMessage={jumpToMinimapMessage}
                       onNavigate={stopFollowing}
+                      outline={unloadedOutline}
+                      onJumpToOutline={jumpToOutlineEntry}
                     />
                   )}
                   <SelectionQuoteButton containerRef={scrollContainerRef} />

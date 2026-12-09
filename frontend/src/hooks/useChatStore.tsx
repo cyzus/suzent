@@ -15,6 +15,7 @@ import {
   type ChatConfig,
   type ConfigOptions,
   type Chat,
+  type ChatOutlineEntry,
   type ChatSummary,
   type ChatKindCounts,
   type ThinkingEffort,
@@ -103,6 +104,7 @@ function shouldKeepOptimisticUserMessage(
 const DESKTOP_INITIAL_MESSAGE_LIMIT = 60;
 const DESKTOP_OLDER_MESSAGE_LIMIT = 60;
 const NO_CITATIONS: CitationSource[] = [];
+const NO_OUTLINE: ChatOutlineEntry[] = [];
 
 interface ChatPaginationState {
   messageOffset: number;
@@ -297,6 +299,7 @@ interface ChatStreamingContextValue {
   failedChatLoads: ReadonlySet<string>;
   paginationByChat: Record<string, ChatPaginationState>;
   earlierCitationsByChat: Record<string, CitationSource[]>;
+  earlierOutlineByChat: Record<string, ChatOutlineEntry[]>;
 }
 
 interface ChatCoreContextValue {
@@ -327,8 +330,13 @@ interface ChatCoreContextValue {
   currentChatLoadingOlderMessages: boolean;
   /** Citation sources from turns older than the currently loaded page. */
   currentChatEarlierCitations: CitationSource[];
-  /** Fetch the next older page of messages from the server and prepend it. */
-  loadOlderMessages: (chatId?: string | null) => Promise<number>;
+  /** Minimap entries for turns older than the first loaded page. */
+  currentChatEarlierOutline: ChatOutlineEntry[];
+  /**
+   * Fetch the next older page of messages from the server and prepend it, or,
+   * given a raw end index, everything back to that message in one request.
+   */
+  loadOlderMessages: (chatId?: string | null, throughRawIndex?: number) => Promise<number>;
   /** Warm up an uncached chat in the background (e.g. on sidebar row hover). */
   prefetchChat: (chatId: string) => void;
   chats: ChatSummary[];
@@ -618,6 +626,9 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
   const [earlierCitationsByChat, setEarlierCitationsByChat] = useState<
     Record<string, CitationSource[]>
   >({});
+  const [earlierOutlineByChat, setEarlierOutlineByChat] = useState<
+    Record<string, ChatOutlineEntry[]>
+  >({});
   const olderLoadInFlightRef = useRef<Set<string>>(new Set());
   const prefetchControllerRef = useRef<{ chatId: string; controller: AbortController } | null>(
     null
@@ -850,6 +861,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
   const currentChatHasMoreMessages = !!currentChatPagination?.hasMoreMessages;
   const currentChatLoadingOlderMessages = !!currentChatPagination?.loadingOlder;
   const currentChatEarlierCitations = earlierCitationsByChat[currentChatKey] ?? NO_CITATIONS;
+  const currentChatEarlierOutline = earlierOutlineByChat[currentChatKey] ?? NO_OUTLINE;
   const [failedChatLoads, setFailedChatLoads] = useState<ReadonlySet<string>>(new Set());
   const currentChatLoadFailed = !!currentChatId && failedChatLoads.has(currentChatId);
   const markChatLoad = useCallback((chatId: string, failed: boolean) => {
@@ -1925,6 +1937,10 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
             if (!sources || sources.length === 0) return prev;
             return { ...prev, [key]: sources };
           });
+          if (Array.isArray(chat.earlierOutline) && chat.earlierOutline.length > 0) {
+            const outline = chat.earlierOutline;
+            setEarlierOutlineByChat((prev) => ({ ...prev, [key]: outline }));
+          }
 
           setMessagesByChat((prev) => {
             const rollbackExpected = rollbackExpectedChatIdsRef.current.has(chatId);
@@ -2116,100 +2132,109 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
     [chats, configByChat, currentChatId, clearScheduledSave, markChatLoad]
   );
 
-  const loadOlderMessages = useCallback(async (targetChatId?: string | null): Promise<number> => {
-    const chatId = targetChatId ?? currentChatIdRef.current;
-    if (!chatId) return 0;
-    const key = keyForChat(chatId);
-    const current = paginationByChatRef.current[key];
-    if (!current || !current.hasMoreMessages || current.messageOffset <= 0) return 0;
-    if (olderLoadInFlightRef.current.has(chatId)) return 0;
+  const loadOlderMessages = useCallback(
+    async (targetChatId?: string | null, throughRawIndex?: number): Promise<number> => {
+      const chatId = targetChatId ?? currentChatIdRef.current;
+      if (!chatId) return 0;
+      const key = keyForChat(chatId);
+      const current = paginationByChatRef.current[key];
+      if (!current || !current.hasMoreMessages || current.messageOffset <= 0) return 0;
+      if (olderLoadInFlightRef.current.has(chatId)) return 0;
 
-    olderLoadInFlightRef.current.add(chatId);
-    const beforeOffset = current.messageOffset;
-    setPaginationByChat((prev) => {
-      const state = prev[key];
-      if (!state) return prev;
-      return { ...prev, [key]: { ...state, loadingOlder: true } };
-    });
+      olderLoadInFlightRef.current.add(chatId);
+      const beforeOffset = current.messageOffset;
+      setPaginationByChat((prev) => {
+        const state = prev[key];
+        if (!state) return prev;
+        return { ...prev, [key]: { ...state, loadingOlder: true } };
+      });
 
-    try {
-      const res = await fetch(
-        `${getApiBase()}${resourcePaths.chat(chatId)}?limit=${DESKTOP_OLDER_MESSAGE_LIMIT}&before=${beforeOffset}`
-      );
-      if (!res.ok) {
+      try {
+        // A raw end index is one past its message, so the page has to start at
+        // index - 1 to include it.
+        const limit =
+          typeof throughRawIndex === 'number' && throughRawIndex - 1 < beforeOffset
+            ? Math.max(DESKTOP_OLDER_MESSAGE_LIMIT, beforeOffset - (throughRawIndex - 1))
+            : DESKTOP_OLDER_MESSAGE_LIMIT;
+        const res = await fetch(
+          `${getApiBase()}${resourcePaths.chat(chatId)}?limit=${limit}&before=${beforeOffset}`
+        );
+        if (!res.ok) {
+          setPaginationByChat((prev) => {
+            const state = prev[key];
+            if (!state) return prev;
+            return { ...prev, [key]: { ...state, loadingOlder: false } };
+          });
+          return 0;
+        }
+        const chat: Chat = await res.json();
+        const baseOffset = typeof chat.messageOffset === 'number' ? chat.messageOffset : 0;
+        const olderMapped = mapServerMessages(chat.messages || [], baseOffset).filter(
+          (m) =>
+            typeof m.raw_message_end_index !== 'number' || m.raw_message_end_index <= beforeOffset
+        );
+
+        if (olderMapped.length > 0) {
+          setMessagesByChat((prev) => {
+            const existing = prev[key] || [];
+            const existingEndIndices = new Set(
+              existing
+                .map((m) => m.raw_message_end_index)
+                .filter((idx): idx is number => typeof idx === 'number')
+            );
+            const uniqueOlder = olderMapped.filter(
+              (m) =>
+                typeof m.raw_message_end_index !== 'number' ||
+                !existingEndIndices.has(m.raw_message_end_index)
+            );
+            if (uniqueOlder.length === 0) return prev;
+            return {
+              ...prev,
+              [key]: [...uniqueOlder, ...existing],
+            };
+          });
+        }
+
+        const nextHasMore =
+          typeof chat.hasMoreMessages === 'boolean' ? chat.hasMoreMessages : baseOffset > 0;
+        setPaginationByChat((prev) => {
+          const state = prev[key];
+          return {
+            ...prev,
+            [key]: {
+              messageOffset: baseOffset,
+              totalMessages:
+                typeof chat.totalMessages === 'number'
+                  ? chat.totalMessages
+                  : (state?.totalMessages ?? beforeOffset),
+              hasMoreMessages: nextHasMore,
+              loadingOlder: false,
+            },
+          };
+        });
+        if (!nextHasMore) {
+          setEarlierCitationsByChat((prev) => {
+            if (!(key in prev)) return prev;
+            const next = { ...prev };
+            delete next[key];
+            return next;
+          });
+        }
+        return olderMapped.length;
+      } catch (error) {
+        console.error('Error loading older chat messages:', error);
         setPaginationByChat((prev) => {
           const state = prev[key];
           if (!state) return prev;
           return { ...prev, [key]: { ...state, loadingOlder: false } };
         });
         return 0;
+      } finally {
+        olderLoadInFlightRef.current.delete(chatId);
       }
-      const chat: Chat = await res.json();
-      const baseOffset = typeof chat.messageOffset === 'number' ? chat.messageOffset : 0;
-      const olderMapped = mapServerMessages(chat.messages || [], baseOffset).filter(
-        (m) =>
-          typeof m.raw_message_end_index !== 'number' || m.raw_message_end_index <= beforeOffset
-      );
-
-      if (olderMapped.length > 0) {
-        setMessagesByChat((prev) => {
-          const existing = prev[key] || [];
-          const existingEndIndices = new Set(
-            existing
-              .map((m) => m.raw_message_end_index)
-              .filter((idx): idx is number => typeof idx === 'number')
-          );
-          const uniqueOlder = olderMapped.filter(
-            (m) =>
-              typeof m.raw_message_end_index !== 'number' ||
-              !existingEndIndices.has(m.raw_message_end_index)
-          );
-          if (uniqueOlder.length === 0) return prev;
-          return {
-            ...prev,
-            [key]: [...uniqueOlder, ...existing],
-          };
-        });
-      }
-
-      const nextHasMore =
-        typeof chat.hasMoreMessages === 'boolean' ? chat.hasMoreMessages : baseOffset > 0;
-      setPaginationByChat((prev) => {
-        const state = prev[key];
-        return {
-          ...prev,
-          [key]: {
-            messageOffset: baseOffset,
-            totalMessages:
-              typeof chat.totalMessages === 'number'
-                ? chat.totalMessages
-                : (state?.totalMessages ?? beforeOffset),
-            hasMoreMessages: nextHasMore,
-            loadingOlder: false,
-          },
-        };
-      });
-      if (!nextHasMore) {
-        setEarlierCitationsByChat((prev) => {
-          if (!(key in prev)) return prev;
-          const next = { ...prev };
-          delete next[key];
-          return next;
-        });
-      }
-      return olderMapped.length;
-    } catch (error) {
-      console.error('Error loading older chat messages:', error);
-      setPaginationByChat((prev) => {
-        const state = prev[key];
-        if (!state) return prev;
-        return { ...prev, [key]: { ...state, loadingOlder: false } };
-      });
-      return 0;
-    } finally {
-      olderLoadInFlightRef.current.delete(chatId);
-    }
-  }, []);
+    },
+    []
+  );
 
   const prefetchChat = useCallback((chatId: string) => {
     if (!chatId || chatId === currentChatIdRef.current) return;
@@ -2281,6 +2306,14 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
             key in prev ? prev : { ...prev, [key]: chat.earlierCitationSources! }
           );
         }
+        if (
+          baseOffset > 0 &&
+          Array.isArray(chat.earlierOutline) &&
+          chat.earlierOutline.length > 0
+        ) {
+          const outline = chat.earlierOutline;
+          setEarlierOutlineByChat((prev) => (key in prev ? prev : { ...prev, [key]: outline }));
+        }
         if (chat.contextUsage || chat.contextTokens) {
           const contextUsageStore = useContextUsageStore.getState();
           const existingUsage = contextUsageStore.getUsageForChat(chatId);
@@ -2339,6 +2372,12 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
         return next;
       });
       setEarlierCitationsByChat((prev) => {
+        if (!(key in prev)) return prev;
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      });
+      setEarlierOutlineByChat((prev) => {
         if (!(key in prev)) return prev;
         const next = { ...prev };
         delete next[key];
@@ -2446,6 +2485,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
       currentChatHasMoreMessages,
       currentChatLoadingOlderMessages,
       currentChatEarlierCitations,
+      currentChatEarlierOutline,
       loadOlderMessages,
       prefetchChat,
       chats,
@@ -2501,6 +2541,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
       currentChatHasMoreMessages,
       currentChatLoadingOlderMessages,
       currentChatEarlierCitations,
+      currentChatEarlierOutline,
       loadOlderMessages,
       prefetchChat,
       chats,
@@ -2546,6 +2587,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
       failedChatLoads,
       paginationByChat,
       earlierCitationsByChat,
+      earlierOutlineByChat,
     }),
     [
       messages,
@@ -2556,6 +2598,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
       failedChatLoads,
       paginationByChat,
       earlierCitationsByChat,
+      earlierOutlineByChat,
     ]
   );
 
@@ -2630,7 +2673,8 @@ export const ChatScopeProvider: React.FC<{
       currentChatHasMoreMessages: !!streaming.paginationByChat[key]?.hasMoreMessages,
       currentChatLoadingOlderMessages: !!streaming.paginationByChat[key]?.loadingOlder,
       currentChatEarlierCitations: streaming.earlierCitationsByChat[key] ?? NO_CITATIONS,
-      loadOlderMessages: (id) => core.loadOlderMessages(scoped(id)),
+      currentChatEarlierOutline: streaming.earlierOutlineByChat[key] ?? NO_OUTLINE,
+      loadOlderMessages: (id, through) => core.loadOlderMessages(scoped(id), through),
       currentChatProjectId: summary?.projectId ?? null,
       config: scopedConfig,
       setConfig: (next) =>
@@ -2664,6 +2708,7 @@ export const ChatScopeProvider: React.FC<{
     streaming.failedChatLoads,
     streaming.paginationByChat,
     streaming.earlierCitationsByChat,
+    streaming.earlierOutlineByChat,
     loadChat,
     setConfigForChat,
   ]);
