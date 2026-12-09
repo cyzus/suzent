@@ -1,6 +1,6 @@
 # Mobile changelog
 
-## [mobile-v0.13.1] - 2026-12-08
+## [mobile-v0.13.1] - 2026-12-09
 
 ### Release notes
 - Speed up mobile conversation loading with local caching, message windowing, ETag revalidation, gzip compression, and parallel sync.
