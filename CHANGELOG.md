@@ -5,6 +5,36 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.31.0] - 2026-12-10
+
+### Release notes
+- Speed up desktop chat loading with fast transcript reads, persistent message cache, ETag/304 revalidation, loopback gzip skip, and slimmed FTS5 indexing.
+- Add desktop chat message pagination (tail-first loading with seamless scrollback) and sidebar hover prefetch.
+- Memory tidy-ups no longer freeze the app while a vault in OneDrive or iCloud downloads an online-only note.
+- Joining the identity Enoxian already has works again instead of failing with an error.
+- Suzent and enoxian now share one list of your devices: pair or remove a device from either one, let enoxian on the same computer join with one approval, or join the identity enoxian already has.
+- Upgrade your identity to post-quantum signatures from Settings → Identity with your 24 words; new identities are post-quantum from the start and get a new fingerprint.
+- A computer restored with your recovery phrase or YubiKey can rejoin your other devices once you agree on both, and a YubiKey now keeps your display name for restores.
+- Joining an identity can no longer replace this computer's device key from anywhere but its own identity store.
+- Suzent stays responsive while the memory indexer reads deletion records and archive watermarks from slow storage.
+- Clicking the chat minimap now jumps to the chosen turn instead of snapping back to the bottom or landing on the wrong message.
+- Clicking the topmost minimap ticks in a long chat now stays on the chosen turn while older messages load, instead of snapping to the bottom or back to where you were.
+- The chat minimap now shows every turn of a long chat right away, and clicking a turn that has not loaded yet loads it and jumps there.
+- Speed up mobile conversation loading with local caching, message windowing, ETag revalidation, gzip compression, and parallel sync.
+- Phone alerts can now also tell you when a reply is ready or something new reaches your inbox; choose which in the Suzent app's settings.
+- The Suzent phone app can now show alerts itself when a chat waits for your approval or answer: turn on Alerts in the app's settings, no other push app needed.
+- When you turn on the public pairing server for adding a device, Suzent reaches it over HTTPS, falling back to its old plain address.
+- Upgraded and slimmed Regent's control-plane tools and context architecture: added board governance (`manage_board`), merged session search/pagination/role filtering and live background activity visibility into `agent_list`/`agent_read`, added attachment pass-through and `model_override` to `agent_dispatch`, layered Regent notes into L1 `context.md` + on-demand L2 `notes/*.md` playbooks while stopping upload logs from bloating L1 `context.md`, and removed `glob_search`, `grep_search`, `session_search`, and `skill_execute` (plus Skills catalog injection) from Regent.
+- Refresh desktop Regent presentation with mobile's RegentEngine physics on the 3D sidebar cube and latest chat turn, borderless Regent replies, crisp solid-ink dark mode marks, and clickable chat links on agent reply triggers.
+- Running tools now act out what they are doing (a command types out and prints output, files get highlighted or written, searches crawl, speech ripples) instead of a dotted texture, and these animations use far less CPU.
+- Snapshot files delivered with send_file so historical messages keep previewing and downloading their exact sent version even after the workspace file is edited or deleted, and prevent stale media caching across desktop, Artifacts, and mobile.
+- `suzent serve` no longer starts a second backend while the desktop app's own backend is running, which hid running tasks from the phone.
+- Soften inline code, markdown table, and code block colors across desktop, Android, and iOS chats.
+- Edit Markdown notes directly in the wider Vault reader, with a stable layout when Memory sections expand.
+- Vault notes open without waiting for backlinks, which load when you open the Linked from panel.
+- Fix garbled Chinese and non-ASCII text in Windows PowerShell shell commands by initializing full UTF-8 I/O, passing commands losslessly without CLI quote or code page mangling, and preserving multi-byte UTF-8 boundaries when streaming output.
+- Restoring or writing an identity with a YubiKey no longer gets stuck when the key is touched before choosing the button.
+
 ## [v0.30.3] - 2026-12-07
 
 ### Release notes
