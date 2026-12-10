@@ -2916,6 +2916,8 @@ export const zhCN = {
   },
   newChat: {
     creatingIn: '将创建于',
+    worktreeToggle: '工作树',
+    worktreeToggleHint: '在 ~/.suzent/worktrees 创建独立 Git 工作树分支，不改动主目录',
     acp: {
       native: '原生',
       agent: 'ACP 智能体',
@@ -3373,6 +3375,12 @@ export const zhCN = {
     gitUntrackedCount: '未跟踪: {count}',
     gitConflictedCount: '冲突: {count}',
     gitMoreFiles: '…另有 {count} 个文件',
+    gitWorktree: '工作树',
+    gitWorktreeMerged: '工作树 · 已合并',
+    gitPrOpen: '开启',
+    gitPrDraft: '草稿',
+    gitPrMerged: '已合并',
+    gitPrClosed: '已关闭',
   },
   codeBlock: {
     copyText: '复制文本',

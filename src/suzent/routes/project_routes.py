@@ -46,6 +46,20 @@ def _normalize_slug(value: object, fallback_name: str) -> str:
     return _slugify(raw or fallback_name)
 
 
+def _is_git_repository_dir(working_directory: str | None) -> bool:
+    if not working_directory:
+        return False
+    try:
+        from suzent.core.repository_context import find_repository_root
+
+        path = Path(working_directory).expanduser()
+        if not path.is_dir():
+            return False
+        return find_repository_root(path) is not None
+    except Exception:
+        return False
+
+
 def _project_to_dict(project, chat_count: int) -> dict:
     return {
         "id": project.id,
@@ -56,6 +70,7 @@ def _project_to_dict(project, chat_count: int) -> dict:
         "chatCount": chat_count,
         "workingDirectory": project.working_directory,
         "extraFolders": list(project.extra_folders or []),
+        "isGitRepo": _is_git_repository_dir(project.working_directory),
     }
 
 

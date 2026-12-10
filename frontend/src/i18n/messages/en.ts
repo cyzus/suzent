@@ -3086,6 +3086,9 @@ export const en = {
   },
   newChat: {
     creatingIn: 'Creating in',
+    worktreeToggle: 'Worktree',
+    worktreeToggleHint:
+      'Start in an isolated Git worktree branch under ~/.suzent/worktrees without touching the main checkout',
     acp: {
       native: 'Native',
       agent: 'ACP agent',
@@ -3546,6 +3549,12 @@ export const en = {
     gitUntrackedCount: 'untracked: {count}',
     gitConflictedCount: 'conflicted: {count}',
     gitMoreFiles: '…and {count} more',
+    gitWorktree: 'Worktree',
+    gitWorktreeMerged: 'Worktree · merged',
+    gitPrOpen: 'Open',
+    gitPrDraft: 'Draft',
+    gitPrMerged: 'Merged',
+    gitPrClosed: 'Closed',
   },
   codeBlock: {
     copyText: 'Copy text',

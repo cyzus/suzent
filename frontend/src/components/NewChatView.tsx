@@ -67,7 +67,11 @@ GreetingPresence.displayName = 'GreetingPresence';
 
 // Inline project picker shown above the chat input on the new-chat screen.
 // Changes which project the next created chat will be assigned to.
-const ProjectPicker: React.FC = () => {
+const ProjectPicker: React.FC<{
+  worktreeEnabled: boolean;
+  onToggleWorktree: () => void;
+  onClearWorktree: () => void;
+}> = ({ worktreeEnabled, onToggleWorktree, onClearWorktree }) => {
   const { t } = useI18n();
   const { projects, currentProjectId, setCurrentProjectId, createProject } = useProjects();
   const [open, setOpen] = useState(false);
@@ -151,6 +155,14 @@ const ProjectPicker: React.FC = () => {
   }, [open]);
 
   const current = projects.find((p) => p.id === currentProjectId) || projects[0];
+  const isGitRepo = Boolean(current?.isGitRepo);
+
+  useEffect(() => {
+    if (!isGitRepo && worktreeEnabled) {
+      onClearWorktree();
+    }
+  }, [isGitRepo, worktreeEnabled, onClearWorktree]);
+
   if (!current) return null;
 
   const handleCreate = async (e: React.FormEvent) => {
@@ -238,7 +250,7 @@ const ProjectPicker: React.FC = () => {
     );
 
   return (
-    <div className="relative mb-3 flex justify-center">
+    <div className="relative mb-3 flex flex-wrap items-center justify-center gap-1.5">
       <button
         ref={buttonRef}
         type="button"
@@ -270,6 +282,37 @@ const ProjectPicker: React.FC = () => {
           <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
         </svg>
       </button>
+      {isGitRepo && (
+        <button
+          type="button"
+          role="switch"
+          aria-checked={worktreeEnabled}
+          onClick={onToggleWorktree}
+          title={t('newChat.worktreeToggleHint')}
+          className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-bold tracking-wide border-2 transition-colors ${
+            worktreeEnabled
+              ? 'border-brutal-black bg-brutal-black text-white dark:border-neutral-300 dark:bg-neutral-200 dark:text-brutal-black'
+              : 'border-neutral-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 text-neutral-500 dark:text-neutral-400 hover:border-brutal-black hover:text-brutal-black dark:hover:border-neutral-400 dark:hover:text-white'
+          }`}
+        >
+          <svg
+            className="w-3 h-3 shrink-0"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={2.5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <circle cx="6" cy="6" r="2.5" />
+            <circle cx="18" cy="6" r="2.5" />
+            <circle cx="6" cy="18" r="2.5" />
+            <path d="M6 8.5v7M18 8.5a6.5 6.5 0 0 1-6.5 6.5H6" />
+          </svg>
+          <span>{t('newChat.worktreeToggle')}</span>
+        </button>
+      )}
       {menu}
     </div>
   );
@@ -524,12 +567,28 @@ export const NewChatView: React.FC<NewChatViewProps> = ({
   const isInputEngaged = isInputHovered || isInputFocused;
   const activeAcpAgentId =
     config.runtime === 'acp' && config.acp_agent_id ? config.acp_agent_id : null;
+  const worktreeEnabled = config.isolation === 'worktree';
+  const toggleWorktree = useCallback(() => {
+    setConfig((prev) => ({
+      ...prev,
+      isolation: prev.isolation === 'worktree' ? undefined : 'worktree',
+    }));
+  }, [setConfig]);
+  const clearWorktree = useCallback(() => {
+    setConfig((prev) => (prev.isolation ? { ...prev, isolation: undefined } : prev));
+  }, [setConfig]);
   return (
     <div className="new-chat-view flex flex-col items-center justify-center min-h-full text-center animate-brutal-drop">
       {briefing ?? <GreetingPresence engaged={isInputEngaged} hideCube={voice.status !== 'idle'} />}
 
       <div className="w-full max-w-2xl">
-        {!briefing && <ProjectPicker />}
+        {!briefing && (
+          <ProjectPicker
+            worktreeEnabled={worktreeEnabled}
+            onToggleWorktree={toggleWorktree}
+            onClearWorktree={clearWorktree}
+          />
+        )}
         <div
           onPointerEnter={() => setIsInputHovered(true)}
           onPointerLeave={() => setIsInputHovered(false)}

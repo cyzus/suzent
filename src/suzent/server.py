@@ -1036,6 +1036,14 @@ async def startup():
             sweep_overflow_periodically(), name="overflow_sweeper"
         )
 
+    from suzent.core.worktree_manager import sweep_worktrees_periodically
+
+    existing_wt_sweeper = getattr(app.state, "worktree_sweeper", None)
+    if existing_wt_sweeper is None or existing_wt_sweeper.done():
+        app.state.worktree_sweeper = asyncio.create_task(
+            sweep_worktrees_periodically(), name="worktree_sweeper"
+        )
+
     # Chats from before the JSONL logs get one; until then their first write
     # starts it.
     app.state.chat_log_import = asyncio.create_task(
@@ -1169,6 +1177,7 @@ async def shutdown():
     for task_name in (
         "service_resource_guard",
         "overflow_sweeper",
+        "worktree_sweeper",
         "auto_updater",
         "run_resume",
     ):

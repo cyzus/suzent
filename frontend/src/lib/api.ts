@@ -2220,6 +2220,14 @@ export interface GitRepositoryFileStatus {
   status: string;
 }
 
+export interface GitPullRequestStatus {
+  number: number;
+  title: string;
+  state: 'OPEN' | 'MERGED' | 'CLOSED' | string;
+  is_draft?: boolean;
+  url: string;
+}
+
 export interface GitRepositoryStatus {
   name: string;
   path: string;
@@ -2238,14 +2246,23 @@ export interface GitRepositoryStatus {
   clean: boolean;
   total_changed: number;
   files: GitRepositoryFileStatus[];
+  is_worktree?: boolean;
+  worktree_slug?: string | null;
+  main_repo_path?: string | null;
+  merged?: boolean;
+  pr?: GitPullRequestStatus | null;
 }
 
 export interface ChatGitStatusResponse {
   repositories: GitRepositoryStatus[];
 }
 
-export async function fetchChatGitStatus(chatId: string): Promise<ChatGitStatusResponse> {
-  const response = await fetch(`${getApiBase()}${resourcePaths.chatGitStatus(chatId)}`);
+export async function fetchChatGitStatus(
+  chatId: string,
+  options?: { refresh?: boolean }
+): Promise<ChatGitStatusResponse> {
+  const query = options?.refresh ? '?refresh=1' : '';
+  const response = await fetch(`${getApiBase()}${resourcePaths.chatGitStatus(chatId)}${query}`);
   if (!response.ok) throw new Error('Failed to load git status');
   return response.json();
 }

@@ -526,6 +526,21 @@ class FocalBoardTool(Tool):
                 ToolErrorCode.NOT_FOUND, f"Session '{target.id}' not found."
             )
         set_resolved(target.id, True)
+        try:
+            import asyncio
+            from suzent.core.worktree_manager import cleanup_chat_worktree_if_safe
+
+            loop = asyncio.get_running_loop()
+            loop.create_task(
+                cleanup_chat_worktree_if_safe(
+                    target.id,
+                    config=dict(target.config or {}),
+                    working_directory=target.working_directory,
+                    reason="archive",
+                )
+            )
+        except RuntimeError:
+            pass
         return ToolResult.success_result(
             f"Session '{target.id}' ({target.title or 'Untitled'}) archived (reversible via reopen_session).",
             metadata={

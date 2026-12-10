@@ -2,7 +2,7 @@
 
 import mimetypes
 from pathlib import Path
-from typing import Annotated, Any, Optional
+from typing import Annotated, Any, Literal, Optional
 
 from pydantic import Field
 from pydantic_ai import RunContext
@@ -267,6 +267,17 @@ class FocalDispatchTool(AgentSendTool):
                 )
             ),
         ] = None,
+        isolation: Annotated[
+            Literal["none", "worktree"],
+            Field(
+                description=(
+                    "With agent_id='new': 'none' (default) runs in the project's "
+                    "working directory; 'worktree' creates an isolated git worktree "
+                    "under ~/.suzent/worktrees on a fresh branch so changes stay "
+                    "separate from the main checkout."
+                )
+            ),
+        ] = "none",
     ) -> ToolResult:
         current_chat_id = _require_chat_id(ctx)
         if not is_focal_chat(get_database().get_chat(current_chat_id)):
@@ -280,6 +291,11 @@ class FocalDispatchTool(AgentSendTool):
                 ToolErrorCode.INVALID_ARGUMENT,
                 "model_override is only supported when starting a new session (agent_id='new').",
             )
+        if isolation != "none" and agent_id != NEW_AGENT_ID:
+            return ToolResult.error_result(
+                ToolErrorCode.INVALID_ARGUMENT,
+                "isolation is only supported when starting a new session (agent_id='new').",
+            )
         resolved_attachments = _resolve_dispatch_attachments(
             ctx, attachments, include_user_message=include_user_message
         )
@@ -288,7 +304,7 @@ class FocalDispatchTool(AgentSendTool):
         user_words = users_words_this_turn(ctx) if include_user_message else ""
         content = handoff_text(user_words, message.strip())
         if agent_id == NEW_AGENT_ID:
-            return self._start_primary_session(
+            return await self._start_primary_session(
                 current_chat_id,
                 content,
                 project_id,
@@ -298,6 +314,7 @@ class FocalDispatchTool(AgentSendTool):
                 note=message.strip(),
                 attachments=resolved_attachments,
                 model_override=normalized_model,
+                isolation=isolation,
             )
         # Regent never parks a turn on another agent: a turn held open would
         # also hold back the wake-ups and session reports queued behind it.
@@ -317,7 +334,7 @@ class FocalDispatchTool(AgentSendTool):
         )
 
     @staticmethod
-    def _start_primary_session(
+    async def _start_primary_session(
         current_chat_id: str,
         message: str,
         project_ref: Optional[str],
@@ -327,6 +344,7 @@ class FocalDispatchTool(AgentSendTool):
         note: str = "",
         attachments: Optional[list[dict[str, Any]]] = None,
         model_override: Optional[str] = None,
+        isolation: Literal["none", "worktree"] = "none",
     ) -> ToolResult:
         """Start a primary session in a project and wake it.
 
@@ -406,9 +424,52 @@ class FocalDispatchTool(AgentSendTool):
             config["model"] = model_override
 
         chat_title = (title or "").strip() or task_title or (note or message)[:60]
+        working_directory: Optional[str] = None
+        worktree_branch: Optional[str] = None
+        worktree_path: Optional[str] = None
+        if isolation == "worktree":
+            if not project.working_directory:
+                return ToolResult.error_result(
+                    ToolErrorCode.INVALID_ARGUMENT,
+                    f"Project '{project.slug}' has no working directory configured for worktree isolation.",
+                )
+            import uuid
+            from suzent.core.worktree_manager import create_worktree
+
+            chat_uuid = str(uuid.uuid4())
+            wt_info, wt_err = await create_worktree(
+                project.working_directory,
+                slug=f"wt-{chat_uuid[:8]}",
+                branch_prefix="suzent",
+            )
+            if wt_err or wt_info is None:
+                return ToolResult.error_result(
+                    ToolErrorCode.INVALID_ARGUMENT,
+                    wt_err or "Failed to create worktree.",
+                )
+            working_directory = wt_info.worktree_path
+            worktree_branch = wt_info.branch
+            worktree_path = wt_info.worktree_path
+            config.update(
+                {
+                    "isolation": "worktree",
+                    "worktree_path": wt_info.worktree_path,
+                    "worktree_branch": wt_info.branch,
+                    "worktree_repo_root": wt_info.repo_root,
+                    "worktree_base_commit": wt_info.base_commit,
+                    "worktree_created_at": wt_info.created_at,
+                }
+            )
+            if acp_agent_id:
+                config["acp_cwd"] = wt_info.worktree_path
+        else:
+            chat_uuid = None
+
         new_chat_id = db.create_chat(
             title=chat_title,
             config=config,
+            chat_id=chat_uuid,
+            working_directory=working_directory,
             project_id=project.id,
         )
         task = (
@@ -436,6 +497,8 @@ class FocalDispatchTool(AgentSendTool):
         record, _ = enqueue_agent_message(**enqueue_kwargs)
         summary = f"Started session '{new_chat_id}' in project '{project.slug}'"
         summary += f" on ACP agent '{acp_agent_id}'." if acp_agent_id else "."
+        if worktree_branch:
+            summary += f" Isolated worktree branch '{worktree_branch}'."
         if model_override:
             summary += f" Model: {model_override}."
         if task is not None:
@@ -453,6 +516,9 @@ class FocalDispatchTool(AgentSendTool):
                 "task_id": task.id if task is not None else None,
                 "acp_agent_id": config.get("acp_agent_id"),
                 "model_override": model_override,
+                "isolation": isolation,
+                "worktree_path": worktree_path,
+                "worktree_branch": worktree_branch,
                 "attachments": [item["filename"] for item in (attachments or [])],
                 "status": record["status"],
             },

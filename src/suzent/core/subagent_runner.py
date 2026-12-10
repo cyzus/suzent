@@ -8,7 +8,6 @@ at runtime (via spawn_subagent tool) rather than a cron schedule.
 
 import asyncio
 import json
-import re
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -82,6 +81,7 @@ class SubAgentTask:
     isolation_target_path: Optional[str] = None  # caller-supplied git repo root
     worktree_path: Optional[str] = None  # created worktree path (output)
     worktree_branch: Optional[str] = None  # created branch name (output)
+    worktree_repo_root: Optional[str] = None  # main repository root
     worktree_base: Optional[str] = None  # commit the worktree branched from
     runner_task: Optional[asyncio.Task] = field(default=None, repr=False)
     # The parent tool call that spawned this. A blocking call reports its task
@@ -230,6 +230,8 @@ def _persist_task_state(task: SubAgentTask) -> None:
             "isolation": task.isolation,
             "worktree_path": task.worktree_path,
             "worktree_branch": task.worktree_branch,
+            "worktree_repo_root": task.worktree_repo_root,
+            "worktree_base_commit": task.worktree_base,
             "subagent_started_at": task.started_at.astimezone().isoformat()
             if task.started_at
             else None,
@@ -1091,74 +1093,28 @@ async def _fork_context(task: SubAgentTask, db) -> None:
 
 async def _setup_worktree(task: SubAgentTask) -> Optional[str]:
     """
-    Create a git worktree for the sub-agent. Returns an error string on failure,
-    None on success. Mutates task.worktree_path, task.worktree_branch, task.cwd.
+    Create a managed git worktree for the sub-agent. Returns an error string on
+    failure, None on success. Mutates task worktree fields and task.cwd.
     """
+    from suzent.core.worktree_manager import create_worktree
+
     target_path = task.isolation_target_path
     if not target_path:
         return "isolation_target_path is required for worktree isolation"
 
-    # 1. Validate it is a git repo and get the canonical root
-    proc = await asyncio.create_subprocess_exec(
-        "git",
-        "rev-parse",
-        "--show-toplevel",
-        cwd=target_path,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
+    info, err = await create_worktree(
+        target_path,
+        slug=task.task_id,
+        branch_prefix="subagent",
     )
-    stdout, stderr = await proc.communicate()
-    if proc.returncode != 0:
-        return (
-            f"isolation_target_path is not a git repository: {stderr.decode().strip()}"
-        )
+    if err or info is None:
+        return err or "Failed to create worktree"
 
-    git_root = stdout.decode().strip()
-
-    # 2. Verify repo has at least one commit (git worktree add fails on empty repos)
-    proc = await asyncio.create_subprocess_exec(
-        "git",
-        "rev-parse",
-        "HEAD",
-        cwd=git_root,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-    )
-    stdout, _ = await proc.communicate()
-    if proc.returncode != 0:
-        return "Repository has no commits — cannot create worktree"
-    base_commit = stdout.decode().strip()
-
-    # 3. Build slug-safe branch name and worktree path
-    slug = re.sub(r"[^a-zA-Z0-9_-]", "-", task.task_id)[:64]
-    branch_name = f"subagent-{slug}"
-    worktree_dir = str(Path(git_root) / ".git" / "worktrees-tmp" / slug)
-
-    # 4. Create worktree on a new branch
-    proc = await asyncio.create_subprocess_exec(
-        "git",
-        "worktree",
-        "add",
-        "-b",
-        branch_name,
-        worktree_dir,
-        cwd=git_root,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-    )
-    _, stderr = await proc.communicate()
-    if proc.returncode != 0:
-        return f"git worktree add failed: {stderr.decode().strip()}"
-
-    task.worktree_path = worktree_dir
-    task.worktree_branch = branch_name
-    task.worktree_base = base_commit
-    task.cwd = worktree_dir  # override any caller-supplied cwd
-
-    logger.info(
-        f"Created worktree {worktree_dir} on branch {branch_name} "
-        f"for sub-agent {task.task_id}"
-    )
+    task.worktree_path = info.worktree_path
+    task.worktree_branch = info.branch
+    task.worktree_repo_root = info.repo_root
+    task.worktree_base = info.base_commit
+    task.cwd = info.worktree_path  # override any caller-supplied cwd
     return None
 
 
@@ -1168,27 +1124,20 @@ def _keep_worktree_as_cwd(task: SubAgentTask) -> None:
     The changes live there, so a follow-up asked to fix or extend them must not
     fall back to the parent's folder and edit the main checkout instead.
     """
+    updates: dict[str, str] = {"cwd": task.worktree_path}
+    if task.worktree_branch:
+        updates["worktree_path"] = task.worktree_path
+        updates["worktree_branch"] = task.worktree_branch
+    if task.worktree_repo_root:
+        updates["worktree_repo_root"] = task.worktree_repo_root
+    if task.worktree_base:
+        updates["worktree_base_commit"] = task.worktree_base
     try:
-        get_database().merge_chat_config(task.chat_id, {"cwd": task.worktree_path})
+        get_database().merge_chat_config(task.chat_id, updates)
     except Exception as exc:
         logger.warning(
             f"Could not store kept worktree for sub-agent {task.task_id}: {exc}"
         )
-
-
-async def _git_output(*args: str, cwd: str) -> Optional[str]:
-    """Run a git command and return its stdout, or None if it failed."""
-    proc = await asyncio.create_subprocess_exec(
-        "git",
-        *args,
-        cwd=cwd,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-    )
-    stdout, _ = await proc.communicate()
-    if proc.returncode != 0:
-        return None
-    return stdout.decode().strip()
 
 
 async def _worktree_has_changes(task: SubAgentTask) -> bool:
@@ -1196,29 +1145,18 @@ async def _worktree_has_changes(task: SubAgentTask) -> bool:
 
     Errs on the side of keeping: if git cannot answer, the work is assumed to exist.
     """
+    from suzent.core.worktree_manager import inspect_worktree_safety
+
     worktree_path = task.worktree_path
     if not worktree_path or not Path(worktree_path).exists():
         return False
-    status = await _git_output("status", "--porcelain", cwd=worktree_path)
-    if status is None or status:
-        return True
-    if not task.worktree_base:
-        return True
-    # Check the helper's branch as well as HEAD: it may have committed on the
-    # branch and then checked out another revision.
-    revisions = ["HEAD"]
-    if task.worktree_branch:
-        revisions.append(f"refs/heads/{task.worktree_branch}")
-    for revision in revisions:
-        ahead = await _git_output(
-            "rev-list",
-            "--count",
-            f"{task.worktree_base}..{revision}",
-            cwd=worktree_path,
-        )
-        if ahead is None or ahead != "0":
-            return True
-    return False
+    safety = await asyncio.to_thread(
+        inspect_worktree_safety,
+        worktree_path,
+        base_commit=task.worktree_base,
+        branch=task.worktree_branch,
+    )
+    return safety.dirty or safety.commits_ahead > 0
 
 
 async def _teardown_worktree(task: SubAgentTask) -> None:
@@ -1227,10 +1165,12 @@ async def _teardown_worktree(task: SubAgentTask) -> None:
 
     A worktree with uncommitted files or new commits is kept, together with its
     branch, so the parent can review, merge or discard the changes; its path and
-    branch stay on the task. An untouched worktree is removed with
-    git worktree remove --force (cwd=git_root, never the worktree itself) and its
-    branch deleted, after which worktree_path and worktree_branch are cleared.
+    branch stay on the task. An untouched worktree is removed via
+    worktree_manager.remove_worktree and its branch deleted, after which
+    worktree_path and worktree_branch are cleared.
     """
+    from suzent.core.worktree_manager import remove_worktree
+
     worktree_path = task.worktree_path
     if not worktree_path:
         return
@@ -1242,46 +1182,17 @@ async def _teardown_worktree(task: SubAgentTask) -> None:
         )
         return
 
-    # Derive git_root from path convention: <repo>/.git/worktrees-tmp/<slug>
-    # MUST NOT use worktree_path as cwd — git rejects removing the current directory.
-    git_root = str(Path(worktree_path).parents[2])
-
-    try:
-        proc = await asyncio.create_subprocess_exec(
-            "git",
-            "worktree",
-            "remove",
-            "--force",
-            worktree_path,
-            cwd=git_root,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
-        await proc.communicate()
-        logger.info(f"Removed worktree {worktree_path}")
-    except Exception as e:
-        logger.warning(f"Failed to remove worktree {worktree_path}: {e}")
-
-    if task.worktree_branch:
-        # Brief pause so git releases file locks before branch deletion
-        await asyncio.sleep(0.1)
-        try:
-            proc = await asyncio.create_subprocess_exec(
-                "git",
-                "branch",
-                "-D",
-                task.worktree_branch,
-                cwd=git_root,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-            )
-            await proc.communicate()
-            logger.info(f"Deleted branch {task.worktree_branch}")
-        except Exception as e:
-            logger.warning(f"Failed to delete branch {task.worktree_branch}: {e}")
+    await remove_worktree(
+        worktree_path,
+        repo_root=task.worktree_repo_root,
+        branch=task.worktree_branch,
+        delete_branch=True,
+        chat_id=task.chat_id,
+    )
 
     task.worktree_path = None
     task.worktree_branch = None
+    task.worktree_repo_root = None
 
 
 # ─── Parent wakeup & notification ────────────────────────────────────────────

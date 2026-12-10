@@ -1,0 +1,106 @@
+import { describe, expect, it, vi } from 'vitest';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { tForLocale } from '../../i18n';
+import type { GitRepositoryStatus } from '../../lib/api';
+import { EnvironmentGitCard, EnvironmentGitPreviewLine } from './EnvironmentSummary';
+
+vi.mock('../../i18n', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../i18n')>()),
+  useI18n: () => ({
+    t: (key: string, params?: Record<string, unknown>) => tForLocale('en', key, params),
+    locale: 'en',
+  }),
+}));
+
+const baseRepo: GitRepositoryStatus = {
+  name: 'suzent',
+  path: 'C:/Users/cyzus/.suzent/worktrees/suzent-abc123/wt-8a3f',
+  primary: true,
+  branch: 'suzent/wt-8a3f',
+  commit: 'a1b2c3d',
+  detached: false,
+  ahead: 2,
+  behind: 0,
+  staged: 0,
+  modified: 2,
+  untracked: 1,
+  conflicted: 0,
+  additions: 148,
+  deletions: 23,
+  clean: false,
+  total_changed: 3,
+  files: [
+    { path: 'src/suzent/core/worktree_manager.py', status: 'A' },
+    { path: 'src/suzent/core/git_status.py', status: 'M' },
+  ],
+  is_worktree: true,
+  worktree_slug: 'wt-8a3f',
+  main_repo_path: 'D:/workspace/suzent',
+  merged: false,
+  pr: {
+    number: 1019,
+    title: 'Unified worktree isolation',
+    state: 'OPEN',
+    is_draft: false,
+    url: 'https://github.com/cyzus/suzent/pull/1019',
+  },
+};
+
+describe('EnvironmentSummary worktree & PR display', () => {
+  it('renders calm worktree and PR state in preview line without bright yellow fill', () => {
+    const html = renderToStaticMarkup(
+      <EnvironmentGitPreviewLine
+        repositories={[baseRepo]}
+        totalAdditions={148}
+        totalDeletions={23}
+        totalChanged={3}
+      />
+    );
+    expect(html).toContain('suzent/wt-8a3f');
+    expect(html).toContain('Worktree');
+    expect(html).toContain('#1019');
+    expect(html).toContain('+148');
+    expect(html).toContain('-23');
+    expect(html).not.toContain('bg-brutal-yellow');
+  });
+
+  it('renders merged worktree label and PR state inside the expanded git card with zero action buttons', () => {
+    const mergedRepo: GitRepositoryStatus = {
+      ...baseRepo,
+      clean: true,
+      modified: 0,
+      untracked: 0,
+      additions: 0,
+      deletions: 0,
+      total_changed: 0,
+      files: [],
+      merged: true,
+      pr: {
+        ...baseRepo.pr!,
+        state: 'MERGED',
+      },
+    };
+    const html = renderToStaticMarkup(<EnvironmentGitCard repo={mergedRepo} multiRepo={false} />);
+    expect(html).toContain('suzent/wt-8a3f');
+    expect(html).toContain('Worktree · merged');
+    expect(html).toContain('#1019');
+    expect(html).toContain('Merged');
+    expect(html).not.toContain('bg-brutal-yellow');
+    expect(html).not.toContain('Clean');
+  });
+
+  it('keeps non-worktree main branch free of worktree and PR labels when none exist', () => {
+    const plainRepo: GitRepositoryStatus = {
+      ...baseRepo,
+      branch: 'main',
+      is_worktree: false,
+      worktree_slug: null,
+      merged: false,
+      pr: null,
+    };
+    const html = renderToStaticMarkup(<EnvironmentGitCard repo={plainRepo} multiRepo={false} />);
+    expect(html).toContain('main');
+    expect(html).not.toContain('Worktree');
+    expect(html).not.toContain('#1019');
+  });
+});
