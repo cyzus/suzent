@@ -43,6 +43,7 @@ public func scheduledChatIDs(_ chats: [Chat]) -> Set<String> {
 private func resolveSidebarParents(_ chats: [Chat]) -> [String: String] {
     let byID = Dictionary(chats.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     let order = Dictionary(chats.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { first, _ in first })
+    let scheduledIDs = scheduledChatIDs(chats)
     var parents: [String: String] = [:]
     for chat in chats {
         let candidate: Chat?
@@ -50,7 +51,7 @@ private func resolveSidebarParents(_ chats: [Chat]) -> [String: String] {
             candidate = byID[chat.parentChatId ?? ""]
         } else if chat.isFork {
             if let parent = byID[chat.forkedFromChatId ?? ""],
-               !parent.isScheduled,
+               !scheduledIDs.contains(parent.id),
                chat.projectId == nil || parent.projectId == nil || chat.projectId == parent.projectId {
                 candidate = parent
             } else {
@@ -98,11 +99,26 @@ public func sidebarChats(
     expanded: Set<String>,
     collapsed: Set<String> = []
 ) -> [SidebarChatEntry] {
+    let order = Dictionary(chats.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { first, _ in first })
     let parents = resolveSidebarParents(chats)
     var childrenByParent: [String: [Chat]] = [:]
     for chat in chats {
         guard let parentID = parents[chat.id] else { continue }
         childrenByParent[parentID, default: []].append(chat)
+    }
+
+    var bestOrders: [String: Int] = [:]
+    func bestOrder(_ id: String) -> Int {
+        if let cached = bestOrders[id] { return cached }
+        let own = order[id, default: Int.max]
+        let childMin = (childrenByParent[id] ?? []).map { bestOrder($0.id) }.min() ?? Int.max
+        let best = min(own, childMin)
+        bestOrders[id] = best
+        return best
+    }
+    for chat in chats { _ = bestOrder(chat.id) }
+    for key in Array(childrenByParent.keys) {
+        childrenByParent[key]?.sort { bestOrder($0.id) < bestOrder($1.id) }
     }
 
     var descendantCounts: [String: Int] = [:]
@@ -158,7 +174,7 @@ public func sidebarChats(
         }
     }
 
-    for chat in chats where parents[chat.id] == nil {
+    for chat in chats.filter({ parents[$0.id] == nil }).sorted(by: { bestOrder($0.id) < bestOrder($1.id) }) {
         walk(chat, depth: 0, root: chat)
     }
     return result

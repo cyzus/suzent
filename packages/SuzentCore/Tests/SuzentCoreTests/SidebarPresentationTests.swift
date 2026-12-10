@@ -84,3 +84,26 @@ import Testing
     #expect(collapsedRoot.map(\.id) == ["root", "moved"])
     #expect(sidebarAncestorIDs(for: "sub", in: chats) == ["fork2", "fork1", "root"])
 }
+
+@Test func activeForkBubblesRootAndForkOfScheduledSubagentStaysRoot() throws {
+    let orderedJSON = #"""
+    [
+      {"id":"newest-fork","title":"Newest fork","forkedFromChatId":"old-root"},
+      {"id":"middle","title":"Middle chat"},
+      {"id":"old-root","title":"Old root"}
+    ]
+    """#
+    let ordered = try JSONDecoder().decode([Chat].self, from: Data(orderedJSON.utf8))
+    #expect(sidebarChats(ordered, search: "", expanded: []).map(\.id) == ["old-root", "newest-fork", "middle"])
+
+    let scheduledJSON = #"""
+    [
+      {"id":"cron-1","title":"Daily","platform":"cron"},
+      {"id":"cron-sub","title":"Worker","platform":"subagent","parentChatId":"cron-1"},
+      {"id":"fork-of-sub","title":"Branch","forkedFromChatId":"cron-sub"}
+    ]
+    """#
+    let scheduled = try JSONDecoder().decode([Chat].self, from: Data(scheduledJSON.utf8))
+    let rows = sidebarChats(scheduled, search: "", expanded: [])
+    #expect(rows.first { $0.id == "fork-of-sub" }?.depth == 0)
+}

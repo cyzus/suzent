@@ -8,6 +8,7 @@ import {
   getCollapsedTreeStatus,
   pickHigherChatStatus,
   resolveChatTreeParents,
+  selectCascadeDeleteTargets,
   sortProjectsByName,
   useChatsNeedingInput,
   type ActiveChatStatus,
@@ -1290,11 +1291,11 @@ export const ChatList: React.FC<ChatListProps> = ({
       ).values(),
     ];
     const cascadedSubagents = collectSubagentDescendantIds(ids, allChatsForCascade);
-    const hasSubagents = cascadedSubagents.size > 0;
+    const hasSubagents = [...cascadedSubagents].some((id) => !idSet.has(id));
     const doDelete = async (cascade: boolean) => {
       // A cascading delete already removes selected sub-agents along with their parent
       // (while leaving forked conversations intact).
-      const targets = cascade ? ids.filter((id) => !cascadedSubagents.has(id)) : ids;
+      const targets = cascade ? selectCascadeDeleteTargets(ids, allChatsForCascade) : ids;
       clearSelection();
       const shouldDrop = (c: ChatSummary): boolean =>
         idSet.has(c.id) || Boolean(cascade && cascadedSubagents.has(c.id));

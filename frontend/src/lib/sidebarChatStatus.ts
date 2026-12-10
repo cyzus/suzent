@@ -75,6 +75,18 @@ export interface ChatDisplayGroup {
   time: number;
 }
 
+function hasScheduledAncestor(chat: ChatSummary, byId: ReadonlyMap<string, ChatSummary>): boolean {
+  const seen = new Set<string>();
+  let current: ChatSummary | undefined = chat;
+  while (current && !seen.has(current.id)) {
+    seen.add(current.id);
+    if (isScheduledChat(current)) return true;
+    current =
+      isSubagentChat(current) && current.parentChatId ? byId.get(current.parentChatId) : undefined;
+  }
+  return false;
+}
+
 function resolveCandidateParent(
   chat: ChatSummary,
   byId: ReadonlyMap<string, ChatSummary>
@@ -88,8 +100,8 @@ function resolveCandidateParent(
   if (chat.forkedFromChatId) {
     const parent = byId.get(chat.forkedFromChatId);
     if (!parent || parent.id === chat.id) return null;
-    // Never nest a regular forked chat inside an excluded cron chat.
-    if (isScheduledChat(parent)) return null;
+    // Never nest a regular forked chat inside an excluded cron chat or its subagent descendants.
+    if (hasScheduledAncestor(parent, byId)) return null;
     if (chat.projectId && parent.projectId && chat.projectId !== parent.projectId) return null;
     return { parentId: parent.id, relation: 'fork' };
   }
@@ -182,31 +194,83 @@ export function isChatTreeNodeExpanded(
 /**
  * Recursively collect all subagent descendant chat IDs for cascade deletion.
  * Deliberately follows ONLY subagent `parentChatId` links and NEVER `forkedFromChatId`.
+ * A selected ID that is itself a subagent descendant of another selected ID is included
+ * so cascading bulk deletes can prune redundant child DELETE calls.
  */
 export function collectSubagentDescendantIds(
   rootIds: Iterable<string>,
   chats: Iterable<ChatSummary>
 ): Set<string> {
-  const byParent = new Map<string, string[]>();
+  const rootSet = new Set<string>(rootIds);
+  const parentById = new Map<string, string>();
+  const allIds: string[] = [];
   for (const chat of chats) {
-    if (!isSubagentChat(chat) || !chat.parentChatId) continue;
-    const list = byParent.get(chat.parentChatId) ?? [];
-    list.push(chat.id);
-    byParent.set(chat.parentChatId, list);
+    allIds.push(chat.id);
+    if (isSubagentChat(chat) && chat.parentChatId && chat.parentChatId !== chat.id) {
+      parentById.set(chat.id, chat.parentChatId);
+    }
   }
-  const visited = new Set<string>(rootIds);
   const descendants = new Set<string>();
-  const queue = [...visited];
-  while (queue.length > 0) {
-    const parentId = queue.shift()!;
-    for (const childId of byParent.get(parentId) ?? []) {
-      if (visited.has(childId)) continue;
-      visited.add(childId);
-      descendants.add(childId);
-      queue.push(childId);
+  for (const id of allIds) {
+    const seen = new Set<string>([id]);
+    let curr = parentById.get(id);
+    while (curr && !seen.has(curr)) {
+      if (rootSet.has(curr)) {
+        descendants.add(id);
+        break;
+      }
+      seen.add(curr);
+      curr = parentById.get(curr);
     }
   }
   return descendants;
+}
+
+/**
+ * Filter selected delete targets when cascading subagents so a selected subagent
+ * already covered by a selected ancestor is not deleted twice (avoiding 404 rollbacks).
+ * Preserves one target per cycle if selected chats form a subagent cycle.
+ */
+export function selectCascadeDeleteTargets(
+  selectedIds: readonly string[],
+  chats: Iterable<ChatSummary>
+): string[] {
+  const selectedSet = new Set(selectedIds);
+  const parentById = new Map<string, string>();
+  for (const chat of chats) {
+    if (isSubagentChat(chat) && chat.parentChatId && chat.parentChatId !== chat.id) {
+      parentById.set(chat.id, chat.parentChatId);
+    }
+  }
+  const kept = new Set<string>();
+  const targets: string[] = [];
+  for (const id of selectedIds) {
+    const seen = new Set<string>([id]);
+    let curr = parentById.get(id);
+    let coveredBySelectedAncestor = false;
+    let partOfSelectedCycle = false;
+    while (curr) {
+      if (curr === id) {
+        partOfSelectedCycle = true;
+        break;
+      }
+      if (seen.has(curr)) break;
+      if (selectedSet.has(curr)) {
+        coveredBySelectedAncestor = true;
+        if (kept.has(curr)) {
+          partOfSelectedCycle = false;
+          break;
+        }
+      }
+      seen.add(curr);
+      curr = parentById.get(curr);
+    }
+    if (!coveredBySelectedAncestor || partOfSelectedCycle) {
+      kept.add(id);
+      targets.push(id);
+    }
+  }
+  return targets;
 }
 
 export function buildChatDisplayGroups(

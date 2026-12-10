@@ -89,4 +89,22 @@ class SidebarPresentationTest {
         assertEquals(listOf("root", "moved"), collapsedRoot.map { it.chat.id })
         assertEquals(setOf("fork2", "fork1", "root"), sidebarAncestorIds("sub", chats))
     }
+
+    @Test fun activeForkBubblesRootAndForkOfScheduledSubagentStaysRoot() {
+        val ordered = listOf(
+            Chat("newest-fork", "Newest fork", false, emptyList(), forkedFromId = "old-root"),
+            Chat("middle", "Middle chat", false, emptyList()),
+            Chat("old-root", "Old root", false, emptyList()),
+        )
+        assertEquals(listOf("old-root", "newest-fork", "middle"), sidebarChats(ordered, "", emptySet()).map { it.chat.id })
+
+        val scheduledChain = listOf(
+            Chat("cron-1", "Daily", false, emptyList(), platform = "cron"),
+            Chat("cron-sub", "Worker", false, emptyList(), platform = "subagent", parentChatId = "cron-1"),
+            Chat("fork-of-sub", "Branch", false, emptyList(), forkedFromId = "cron-sub"),
+        )
+        val rows = sidebarChats(scheduledChain, "", emptySet())
+        val forkRow = rows.first { it.chat.id == "fork-of-sub" }
+        assertEquals(0, forkRow.depth)
+    }
 }

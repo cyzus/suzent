@@ -10,6 +10,7 @@ import {
   collectSubagentDescendantIds,
   getChatAncestorIds,
   getCollapsedTreeStatus,
+  selectCascadeDeleteTargets,
   sortProjectsByName,
   type ActiveChatStatus,
 } from '../lib/sidebarChatStatus';
@@ -447,4 +448,45 @@ it('keeps cyclic references finite and excludes forks from subagent cascade dele
   };
   const cascadeIds = collectSubagentDescendantIds(['root'], [root, sub1, sub2, fork1, forkSub]);
   expect([...cascadeIds].sort()).toEqual(['sub1', 'sub2']);
+
+  // Bulk cascade delete prunes selected subagents already covered by a selected ancestor
+  // (regardless of selection order) while keeping independent forks as targets.
+  expect(
+    selectCascadeDeleteTargets(['sub1', 'root', 'fork1'], [root, sub1, sub2, fork1, forkSub])
+  ).toEqual(['root', 'fork1']);
+  expect(
+    collectSubagentDescendantIds(['root', 'sub1'], [root, sub1, sub2, fork1, forkSub])
+  ).toEqual(new Set(['sub1', 'sub2']));
+});
+
+it('promotes forks of scheduled subagents to visible roots', () => {
+  const cron: ChatSummary = {
+    id: 'cron-1',
+    title: 'Daily digest',
+    createdAt: '2026-12-01T00:00:00Z',
+    updatedAt: '2026-12-01T00:00:00Z',
+    messageCount: 1,
+    platform: 'cron',
+  };
+  const cronSub: ChatSummary = {
+    id: 'cron-sub',
+    title: 'Fetch metrics',
+    createdAt: '2026-12-01T01:00:00Z',
+    updatedAt: '2026-12-01T01:00:00Z',
+    messageCount: 1,
+    platform: 'subagent',
+    parentChatId: 'cron-1',
+  };
+  const forkFromCronSub: ChatSummary = {
+    id: 'fork-from-cron-sub',
+    title: 'Investigate anomaly (fork)',
+    createdAt: '2026-12-01T02:00:00Z',
+    updatedAt: '2026-12-01T02:00:00Z',
+    messageCount: 2,
+    forkedFromChatId: 'cron-sub',
+    forkedFromChatTitle: 'Fetch metrics',
+  };
+  const groups = buildChatDisplayGroups([cron, cronSub, forkFromCronSub], undefined, new Map());
+  expect(groups.map((g) => g.lead.id)).toEqual(['fork-from-cron-sub']);
+  expect(groups[0].treeRows[0].depth).toBe(0);
 });

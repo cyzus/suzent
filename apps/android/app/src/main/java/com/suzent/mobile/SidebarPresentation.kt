@@ -34,12 +34,13 @@ fun scheduledChatIds(chats: List<Chat>): Set<String> {
 private fun resolveSidebarParents(chats: List<Chat>): Map<String, String> {
     val byId = chats.associateBy { it.id }
     val order = chats.mapIndexed { index, chat -> chat.id to index }.toMap()
+    val scheduledIds = scheduledChatIds(chats)
     val parents = mutableMapOf<String, String>()
     for (chat in chats) {
         val candidate = when {
             chat.isSubagent -> byId[chat.parentChatId]
             chat.isFork -> byId[chat.forkedFromId]?.takeIf { parent ->
-                !parent.isScheduled &&
+                parent.id !in scheduledIds &&
                     (chat.projectId == null || parent.projectId == null || chat.projectId == parent.projectId)
             }
             else -> null
@@ -87,12 +88,22 @@ fun sidebarChats(
     expanded: Set<String>,
     collapsed: Set<String> = emptySet(),
 ): List<SidebarChatEntry> {
+    val order = chats.mapIndexed { index, chat -> chat.id to index }.toMap()
     val parents = resolveSidebarParents(chats)
     val childrenByParent = mutableMapOf<String, MutableList<Chat>>()
     for (chat in chats) {
         val parentId = parents[chat.id] ?: continue
         childrenByParent.getOrPut(parentId) { mutableListOf() }.add(chat)
     }
+
+    val bestOrders = mutableMapOf<String, Int>()
+    fun bestOrder(id: String): Int = bestOrders.getOrPut(id) {
+        val own = order[id] ?: Int.MAX_VALUE
+        val childMin = childrenByParent[id].orEmpty().minOfOrNull { bestOrder(it.id) } ?: Int.MAX_VALUE
+        minOf(own, childMin)
+    }
+    chats.forEach { bestOrder(it.id) }
+    childrenByParent.values.forEach { kids -> kids.sortBy { bestOrder(it.id) } }
 
     val descendantCounts = mutableMapOf<String, Int>()
     fun countDescendants(id: String): Int = descendantCounts.getOrPut(id) {
@@ -127,8 +138,8 @@ fun sidebarChats(
         }
     }
 
-    for (chat in chats) {
-        if (chat.id !in parents) walk(chat, 0, chat)
+    for (chat in chats.filter { it.id !in parents }.sortedBy { bestOrder(it.id) }) {
+        walk(chat, 0, chat)
     }
     return result
 }
