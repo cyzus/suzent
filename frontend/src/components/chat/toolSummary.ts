@@ -528,6 +528,15 @@ const BUILDERS: Record<string, Builder> = {
     verb: verb(t, 'updateNotes'),
     detail: firstOf(args, ['section', 'new_text', 'old_text']),
   }),
+  manage_board: (args, t) => {
+    const action = str(args.action);
+    const target =
+      args.task_id != null
+        ? `#${String(args.task_id)}`
+        : firstOf(args, ['name', 'agent_id', 'project_id']);
+    const detail = action && target ? `${action} · ${target}` : (target ?? action);
+    return { verb: verb(t, 'manageBoard'), detail: detail || null };
+  },
   send_message: (args, t) => ({
     verb: verb(t, 'sendMessage'),
     detail: firstItemLabel(args.messages, ['text', 'content', 'message']),

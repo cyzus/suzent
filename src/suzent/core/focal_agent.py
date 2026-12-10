@@ -42,6 +42,7 @@ FOCAL_TOOL_NAMES = (
     "ReadFileTool",
     "GlobTool",
     "GrepTool",
+    "FocalBoardTool",
     "FocalScheduleTool",
     "FocalNotesTool",
     "FocalMailboxTool",

@@ -916,7 +916,12 @@ class ChatProcessor:
 
                 for file_item in files:
                     if isinstance(file_item, dict):
-                        if "mime_type" in file_item:
+                        if "source_path" in file_item:
+                            # Forwarded attachment (e.g. Regent dispatch): copy into target uploads
+                            result = self._process_forwarded_attachment(
+                                file_item, uploads_host_path, uploads_agent_path
+                            )
+                        elif "mime_type" in file_item:
                             # It's an AG-UI pre-uploaded file
                             v_path = file_item.get("path")
                             _host = str(resolver.resolve(v_path)) if v_path else None
@@ -2333,6 +2338,7 @@ class ChatProcessor:
         chat_id: str,
         user_id: str,
         message_content: str,
+        files: List[Any] = None,
         config_override: Dict = None,
         is_heartbeat: bool = False,
         system_reminders: list[str] = None,
@@ -2361,6 +2367,7 @@ class ChatProcessor:
                 chat_id=chat_id,
                 user_id=user_id,
                 message_content=message_content,
+                files=files,
                 config_override=config_override,
                 is_heartbeat=is_heartbeat,
                 _stream_queue=stream_queue,
@@ -2421,6 +2428,36 @@ class ChatProcessor:
             "agent_path": agent_path,
             "filename": filename,
             "is_image": att_type == "image",
+        }
+
+    def _process_forwarded_attachment(
+        self, att_dict: Dict, host_path: Path, agent_path_prefix: str
+    ) -> Dict:
+        """Copy a forwarded attachment (e.g. from Regent dispatch) into target uploads."""
+        src_path = att_dict.get("source_path")
+        filename = att_dict.get("filename") or (
+            Path(src_path).name if src_path else "unnamed"
+        )
+        mime_type = (
+            att_dict.get("mime_type")
+            or mimetypes.guess_type(filename)[0]
+            or "application/octet-stream"
+        )
+
+        if not src_path or not os.path.isfile(src_path):
+            return {"final_path": None, "agent_path": None, "is_image": False}
+
+        safe_name = sanitize_filename(filename)
+        target_path = _resolve_target_path(host_path, safe_name)
+
+        shutil.copy2(src_path, target_path)
+
+        agent_path = f"{agent_path_prefix}/{target_path.name}"
+        return {
+            "final_path": str(target_path),
+            "agent_path": agent_path,
+            "filename": filename,
+            "is_image": mime_type.startswith("image/"),
         }
 
     def _is_system_chat(self, chat_id: str) -> bool:
@@ -3085,9 +3122,10 @@ def _rebuild_display_messages(messages: list, model_id: str | None = None) -> li
                         else None
                     )
                     # When the visible user text is empty but the prompt carried a
-                    # <system-reminder> (cron/heartbeat trigger), persist it as a
-                    # distinct 'trigger' row so the UI can show what fired.
-                    if not clean_text and not files:
+                    # <system-reminder> (cron/heartbeat/agent trigger), persist it as a
+                    # distinct 'trigger' row so the UI can show what fired (preserving
+                    # any forwarded attachments alongside it).
+                    if not clean_text:
                         display_trigger = extract_system_reminder_display_trigger(
                             stripped_attachments
                         )
@@ -3096,6 +3134,8 @@ def _rebuild_display_messages(messages: list, model_id: str | None = None) -> li
                                 "role": "system_triggered",
                                 "content": display_trigger,
                             }
+                            if files:
+                                entry["files"] = files
                             # Record, at the only moment we can still tell, that
                             # this row came from a block the runtime authored.
                             # After a restart the block is gone and no amount of
@@ -3107,12 +3147,13 @@ def _rebuild_display_messages(messages: list, model_id: str | None = None) -> li
                                 entry["timestamp"] = ts
                             result.append(entry)
                             continue
-                        if extract_system_reminder_content(stripped_attachments):
-                            continue
-                        # Empty text with no media: the "" prompt older resumes
-                        # sent after automatic tool approvals. Nobody wrote it.
-                        if isinstance(part.content, str):
-                            continue
+                        if not files:
+                            if extract_system_reminder_content(stripped_attachments):
+                                continue
+                            # Empty text with no media: the "" prompt older resumes
+                            # sent after automatic tool approvals. Nobody wrote it.
+                            if isinstance(part.content, str):
+                                continue
 
                     entry = {"role": "user", "content": clean_text}
                     if files:
@@ -3365,6 +3406,7 @@ def trigger_rows_for_snapshot(
         return []
 
     stamp = getattr(part, "timestamp", None)
+    files = _extract_attachment_files(rendered_prompt)
     row: dict = {
         "role": "system_triggered",
         # Already sanitized by canonical_display_trigger, which is the same
@@ -3376,6 +3418,8 @@ def trigger_rows_for_snapshot(
         "content": display_trigger,
         "trigger_origin": "runtime",
     }
+    if files:
+        row["files"] = files
     if stamp:
         row["timestamp"] = stamp.isoformat()
     return [row]
@@ -3476,6 +3520,8 @@ def _preserve_display_triggers(rebuilt: list, existing: list | None) -> list:
         restored = dict(row)
         restored["role"] = "system_triggered"
         restored["content"] = stored.get("content") or content[len(prefix) : -1].strip()
+        if not restored.get("files") and stored.get("files"):
+            restored["files"] = stored["files"]
         # Carry the stamp: the restored row is what the next save persists, and
         # without it the trigger degrades one turn later.
         restored["trigger_origin"] = "runtime"

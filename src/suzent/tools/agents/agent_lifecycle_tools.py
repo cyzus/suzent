@@ -1,6 +1,8 @@
 """Tools for discovering, reading, messaging, and stopping agent sessions."""
 
 import asyncio
+import time
+from datetime import datetime
 from typing import Annotated, Any, Literal, Optional
 
 from pydantic import Field
@@ -107,52 +109,213 @@ def _agent_is_active(chat_id: str) -> bool:
     return any(task.chat_id == chat_id for task in list_active_tasks())
 
 
+def _elapsed_from_timestamp(started: Any) -> tuple[Optional[int], Optional[str]]:
+    """Compute non-negative elapsed seconds and formatted label from a datetime or ISO string."""
+    from suzent.utils import format_elapsed
+
+    if started is None:
+        return None, None
+    try:
+        if isinstance(started, str):
+            dt = datetime.fromisoformat(started)
+        elif isinstance(started, datetime):
+            dt = started
+        else:
+            return None, None
+        now = datetime.now(dt.tzinfo) if dt.tzinfo else datetime.now()
+        seconds = max(0, int((now - dt).total_seconds()))
+        return seconds, format_elapsed(seconds)
+    except (ValueError, TypeError):
+        return None, None
+
+
+def _clip_label(text: Any, limit: int = 80) -> str:
+    cleaned = " ".join(str(text or "").split())
+    if len(cleaned) <= limit:
+        return cleaned
+    return cleaned[: limit - 1].rstrip() + "…"
+
+
+def _runtime_activity(chat_id: str) -> dict[str, Any]:
+    """Read-only snapshot of live turn duration, background commands, and running sub-agents."""
+    from suzent.core.background_commands import get_background_commands
+    from suzent.core.stream_registry import stream_controls
+    from suzent.core.subagent_runner import list_active_tasks
+    from suzent.utils import format_elapsed
+
+    turn_elapsed_seconds: Optional[int] = None
+    turn_elapsed: Optional[str] = None
+    control = stream_controls.get(chat_id)
+    if control is not None and not control.completed_event.is_set():
+        started_mono = getattr(control, "started_at", None)
+        if isinstance(started_mono, (int, float)):
+            turn_elapsed_seconds = max(0, int(time.monotonic() - started_mono))
+            turn_elapsed = format_elapsed(turn_elapsed_seconds)
+
+    running_commands: list[dict[str, Any]] = []
+    for cmd in get_background_commands().list_tasks(chat_id=chat_id):
+        if cmd.get("status") != "running":
+            continue
+        elapsed_seconds, elapsed = _elapsed_from_timestamp(cmd.get("started_at"))
+        running_commands.append(
+            {
+                "command_id": cmd.get("command_id"),
+                "description": _clip_label(
+                    cmd.get("description") or cmd.get("command_id")
+                ),
+                "started_at": cmd.get("started_at"),
+                "elapsed_seconds": elapsed_seconds,
+                "elapsed": elapsed,
+            }
+        )
+
+    running_subagents: list[dict[str, Any]] = []
+    for task in list_active_tasks():
+        if getattr(task, "chat_id", None) == chat_id and turn_elapsed_seconds is None:
+            turn_elapsed_seconds, turn_elapsed = _elapsed_from_timestamp(
+                getattr(task, "started_at", None)
+            )
+        if getattr(task, "parent_chat_id", None) != chat_id:
+            continue
+        started = getattr(task, "started_at", None)
+        elapsed_seconds, elapsed = _elapsed_from_timestamp(started)
+        running_subagents.append(
+            {
+                "task_id": getattr(task, "task_id", None),
+                "chat_id": getattr(task, "chat_id", None),
+                "description": _clip_label(getattr(task, "description", "")),
+                "status": getattr(task, "status", "running"),
+                "started_at": (
+                    started.astimezone().isoformat()
+                    if isinstance(started, datetime)
+                    else None
+                ),
+                "elapsed_seconds": elapsed_seconds,
+                "elapsed": elapsed,
+            }
+        )
+
+    return {
+        "turn_elapsed": turn_elapsed,
+        "turn_elapsed_seconds": turn_elapsed_seconds,
+        "running_commands": running_commands,
+        "running_subagents": running_subagents,
+    }
+
+
 def _agent_record(chat: ChatModel) -> dict[str, Any]:
     config = chat.config or {}
+    active = _agent_is_active(chat.id)
+    runtime = _runtime_activity(chat.id)
     return {
         "agent_id": chat.id,
         "title": chat.title,
         "kind": _agent_kind(chat),
-        "status": "active" if _agent_is_active(chat.id) else "idle",
+        "status": "active" if active else "idle",
         "project_id": chat.project_id,
         "parent_agent_id": config.get("parent_chat_id"),
         "updated_at": chat.updated_at.isoformat() if chat.updated_at else None,
+        **runtime,
     }
 
 
-def _with_project_summary(record: dict[str, Any]) -> dict[str, Any]:
-    """Add the project and bound-task summary the Focal Agent needs across projects."""
-    project_id = record.get("project_id")
-    if not project_id:
-        return record
+def _with_project_summary(
+    record: dict[str, Any], chat: Optional[ChatModel] = None
+) -> dict[str, Any]:
+    """Add project, open tasks, and waiting-state metadata for governance & filtering."""
+    from suzent.core.chat_status import _pending_question_chats, chat_state
+    from suzent.core.focal_agent import ATTENTION_WAITING_KINDS
+
     db = get_database()
-    project = db.get_project(project_id)
-    tasks = db.list_tasks(project_id=project_id, chat_id=record["agent_id"])
-    return {
-        **record,
-        "project_slug": project.slug if project else None,
-        "project_name": project.name if project else None,
-        "tasks": [
-            {
-                "id": task.id,
-                "title": task.title,
-                "status": task.status,
-                "waiting_kind": task.waiting_kind,
-                "waiting_reason": task.waiting_reason,
-            }
+    project_id = record.get("project_id")
+    project = (
+        db.get_project(project_id)
+        if project_id and hasattr(db, "get_project")
+        else None
+    )
+    tasks = (
+        db.list_tasks(project_id=project_id, chat_id=record["agent_id"])
+        if project_id and hasattr(db, "list_tasks")
+        else []
+    )
+    target_chat = chat if chat is not None else db.get_chat(record["agent_id"])
+    config = (target_chat.config or {}) if target_chat is not None else {}
+    status_row = (
+        db.get_chat_status(record["agent_id"])
+        if hasattr(db, "get_chat_status")
+        else None
+    )
+    blocked_task = next(
+        (
+            task
             for task in tasks
-        ],
+            if task.status == "blocked" and task.waiting_kind in ATTENTION_WAITING_KINDS
+        ),
+        None,
+    )
+    board_state, waiting_kind, waiting_reason = chat_state(
+        running=record.get("status") == "active",
+        holds_question=record["agent_id"] in _pending_question_chats(),
+        holds_approval=bool(config.get("_pending_approvals")),
+        blocked_task=blocked_task,
+        status=status_row,
+    )
+    enriched: dict[str, Any] = {
+        **record,
+        "board_state": board_state,
+        "waiting_kind": waiting_kind,
+        "waiting_reason": waiting_reason,
     }
+    if project_id:
+        enriched.update(
+            {
+                "project_slug": project.slug if project else None,
+                "project_name": project.name if project else None,
+                "tasks": [
+                    {
+                        "id": task.id,
+                        "title": task.title,
+                        "status": task.status,
+                        "waiting_kind": task.waiting_kind,
+                        "waiting_reason": task.waiting_reason,
+                    }
+                    for task in tasks
+                ],
+            }
+        )
+    return enriched
+
+
+def _format_runtime_items(record: dict[str, Any]) -> list[str]:
+    """Compact summary fragments for running background commands and child sub-agents."""
+    parts: list[str] = []
+    for cmd in record.get("running_commands") or []:
+        dur = f", {cmd['elapsed']}" if cmd.get("elapsed") else ""
+        parts.append(f"cmd {cmd['description']!r} ({cmd['command_id']}{dur})")
+    for sub in record.get("running_subagents") or []:
+        dur = f", {sub['elapsed']}" if sub.get("elapsed") else ""
+        parts.append(f"sub-agent {sub['description']!r} ({sub['status']}{dur})")
+    return parts
 
 
 def _format_agent(record: dict[str, Any]) -> str:
     title = str(record.get("title") or "Untitled agent").replace("\n", " ")
     if len(title) > 100:
         title = title[:97] + "..."
-    line = f"- {record['agent_id']} · {record['kind']} · {record['status']}"
+    status_label = record["status"]
+    if status_label == "active" and record.get("turn_elapsed"):
+        status_label = f"active ({record['turn_elapsed']})"
+    line = f"- {record['agent_id']} · {record['kind']} · {status_label}"
+    if record.get("board_state") == "waiting":
+        kind = record.get("waiting_kind") or "reply"
+        reason = record.get("waiting_reason")
+        line += f" · WAITING ON USER ({kind}{': ' + reason if reason else ''})"
     if record.get("project_slug"):
         line += f" · [{record['project_slug']}]"
     line += f"\n  {title}"
+    runtime_parts = _format_runtime_items(record)
+    if runtime_parts:
+        line += "\n  running: " + "; ".join(runtime_parts)
     for task in record.get("tasks") or []:
         line += f"\n  #{task['id']} {task['status']}: {task['title']}"
         if task.get("waiting_reason"):
@@ -199,15 +362,51 @@ class AgentListTool(Tool):
             int,
             Field(ge=1, le=50, description="Maximum number of agents to return."),
         ] = 20,
+        project_id: Annotated[
+            Optional[str],
+            Field(
+                description=(
+                    "Optional project ID or slug to filter local sessions. "
+                    "Omit for all accessible projects; non-Regent sessions are "
+                    "always bounded to their own project."
+                )
+            ),
+        ] = None,
+        waiting_only: Annotated[
+            bool,
+            Field(
+                description=(
+                    "If true, return only local sessions currently waiting on the user "
+                    "(approval, live question, blocked task, or pending reply). Use with "
+                    "status='recent' to include idle waiting sessions."
+                )
+            ),
+        ] = False,
+        has_open_tasks: Annotated[
+            bool,
+            Field(
+                description=(
+                    "If true, return only local sessions with at least one open task "
+                    "(pending, in_progress, or blocked)."
+                )
+            ),
+        ] = False,
     ) -> ToolResult:
         current_chat_id = _require_chat_id(ctx)
-        current = get_database().get_chat(current_chat_id) if current_chat_id else None
+        db = get_database()
+        current = db.get_chat(current_chat_id) if current_chat_id else None
         if current is None:
             return ToolResult.error_result(
                 ToolErrorCode.INVALID_ARGUMENT, "No current agent is available."
             )
 
+        project_filter_ref = (project_id or "").strip() or None
         if status == "acp":
+            if project_filter_ref or waiting_only or has_open_tasks:
+                return ToolResult.error_result(
+                    ToolErrorCode.INVALID_ARGUMENT,
+                    "project_id, waiting_only, and has_open_tasks cannot be used with status='acp'.",
+                )
             from suzent.acp.registry import ACPAgentRegistry
 
             configured = ACPAgentRegistry().list_agents()
@@ -242,19 +441,49 @@ class AgentListTool(Tool):
             )
 
         focal = is_focal_chat(current)
-        if status == "recent":
-            if focal:
-                summaries = get_database().list_chats(limit=limit + 1)
-                chats = [get_database().get_chat(summary.id) for summary in summaries]
-            elif current.project_id:
-                summaries = get_database().list_chats(
-                    limit=limit + 1, project_id=current.project_id
+        resolved_project_id: Optional[str] = None
+        if project_filter_ref:
+            project = db.get_project(project_filter_ref) or db.get_project_by_slug(
+                project_filter_ref
+            )
+            hidden_slugs = getattr(db, "HIDDEN_PROJECT_SLUGS", set())
+            if project is None or project.slug in hidden_slugs:
+                return ToolResult.error_result(
+                    ToolErrorCode.NOT_FOUND,
+                    f"Project '{project_filter_ref}' not found.",
                 )
-                chats = [get_database().get_chat(summary.id) for summary in summaries]
+            if not focal and current.project_id != project.id:
+                return ToolResult.error_result(
+                    ToolErrorCode.PERMISSION_DENIED,
+                    "You can only list sessions in your current project.",
+                )
+            resolved_project_id = project.id
+
+        local_filters_active = bool(
+            resolved_project_id or waiting_only or has_open_tasks
+        )
+        needs_summary = focal or waiting_only or has_open_tasks
+
+        if status == "recent":
+            fetch_limit = None if (waiting_only or has_open_tasks) else limit + 1
+            if focal:
+                if resolved_project_id:
+                    summaries = db.list_chats(
+                        limit=fetch_limit, project_id=resolved_project_id
+                    )
+                else:
+                    summaries = db.list_chats(limit=fetch_limit)
+                chats = [db.get_chat(summary.id) for summary in summaries]
+            elif current.project_id:
+                summaries = db.list_chats(
+                    limit=fetch_limit,
+                    project_id=resolved_project_id or current.project_id,
+                )
+                chats = [db.get_chat(summary.id) for summary in summaries]
             else:
                 chats = [current]
-            records = [
-                _agent_record(chat)
+            candidate_chats = [
+                chat
                 for chat in chats
                 if chat is not None
                 and str((chat.config or {}).get("platform") or "").lower()
@@ -275,26 +504,48 @@ class AgentListTool(Tool):
                 *(task.chat_id for task in list_active_tasks()),
             }
             chats = [_accessible_agent(agent_id, current.id) for agent_id in active_ids]
-            records = [
-                _agent_record(chat)
+            candidate_chats = [
+                chat
                 for chat in chats
-                if chat is not None and _agent_is_active(chat.id)
+                if chat is not None
+                and _agent_is_active(chat.id)
+                and (
+                    resolved_project_id is None
+                    or chat.project_id == resolved_project_id
+                )
             ]
+
+        chat_by_id = {chat.id: chat for chat in candidate_chats}
+        records = [_agent_record(chat) for chat in candidate_chats]
+        if status == "active":
             records.sort(key=lambda item: item.get("updated_at") or "", reverse=True)
-        if focal:
-            records = [_with_project_summary(record) for record in records]
+        if needs_summary:
+            records = [
+                _with_project_summary(record, chat=chat_by_id.get(record["agent_id"]))
+                for record in records
+            ]
+        if waiting_only:
+            records = [
+                record for record in records if record.get("board_state") == "waiting"
+            ]
+        if has_open_tasks:
+            records = [record for record in records if bool(record.get("tasks"))]
 
         # Both federation paths are delegation targets: Suzent peers reached by
         # pairing, and external agents reached by the open A2A protocol.
-        remote_records = [
-            *get_peer_agent_transport().list_agents(),
-            *agent_bridge.list_agents(),
-        ]
-        if status == "active":
+        # Local project/waiting/task filters apply only to local sessions.
+        if not local_filters_active:
             remote_records = [
-                record for record in remote_records if record.get("status") == "ready"
+                *get_peer_agent_transport().list_agents(),
+                *agent_bridge.list_agents(),
             ]
-        records = [*remote_records, *records]
+            if status == "active":
+                remote_records = [
+                    record
+                    for record in remote_records
+                    if record.get("status") == "ready"
+                ]
+            records = [*remote_records, *records]
 
         has_more = len(records) > limit
         records = records[:limit]
@@ -369,10 +620,22 @@ class AgentReadTool(Tool):
 
         messages = sanitize_messages(target.messages or [])
         transcript, omitted, message_truncated = _format_bounded_transcript(messages)
-        record = _agent_record(target)
+        record = _with_project_summary(_agent_record(target), chat=target)
+        status_label = record["status"]
+        if status_label == "active" and record.get("turn_elapsed"):
+            status_label = f"active ({record['turn_elapsed']})"
+        header_lines = [f"Agent {target.id} · {record['kind']} · {status_label}"]
+        if record.get("board_state") == "waiting":
+            kind = record.get("waiting_kind") or "reply"
+            reason = record.get("waiting_reason")
+            header_lines.append(
+                f"Waiting on user: {kind}" + (f" — {reason}" if reason else "")
+            )
+        runtime_parts = _format_runtime_items(record)
+        if runtime_parts:
+            header_lines.append("Running in background: " + "; ".join(runtime_parts))
         return ToolResult.success_result(
-            f"Agent {target.id} · {record['kind']} · {record['status']}\n\n"
-            f"{transcript or '(no visible messages)'}",
+            "\n".join(header_lines) + f"\n\n{transcript or '(no visible messages)'}",
             metadata={
                 **record,
                 "message_count": len(messages),
@@ -427,12 +690,22 @@ class AgentSendTool(Tool):
         )
 
     async def _deliver(
-        self, current_chat_id: Optional[str], agent_id: str, message: str, wait: bool
+        self,
+        current_chat_id: Optional[str],
+        agent_id: str,
+        message: str,
+        wait: bool,
+        attachments: Optional[list[dict[str, Any]]] = None,
     ) -> ToolResult:
         # External A2A agents settle in one call — message/send blocks until the
         # remote task completes or asks a question — so the reply comes straight
         # back rather than through the durable outbox the Suzent peer path uses.
         if agent_bridge.parse_address(agent_id):
+            if attachments:
+                return ToolResult.error_result(
+                    ToolErrorCode.INVALID_ARGUMENT,
+                    "Attachments are only supported for local sessions.",
+                )
             try:
                 outcome = await asyncio.to_thread(
                     agent_bridge.delegate, agent_id, message
@@ -454,6 +727,11 @@ class AgentSendTool(Tool):
             if get_database().get_chat(current_chat_id) is None:
                 return ToolResult.error_result(
                     ToolErrorCode.INVALID_ARGUMENT, "No current agent is available."
+                )
+            if attachments:
+                return ToolResult.error_result(
+                    ToolErrorCode.INVALID_ARGUMENT,
+                    "Attachments are only supported for local sessions.",
                 )
             if wait:
                 return ToolResult.error_result(
@@ -500,25 +778,34 @@ class AgentSendTool(Tool):
             from suzent.core.focal_agent import watch_session
 
             watch_session(target.id)
-        record, _ = enqueue_agent_message(
-            sender_chat_id=current_chat_id,
-            target_chat_id=target.id,
-            content=message,
-        )
+        enqueue_kwargs: dict[str, Any] = {
+            "sender_chat_id": current_chat_id,
+            "target_chat_id": target.id,
+            "content": message,
+        }
+        if attachments:
+            enqueue_kwargs["payload"] = {"attachments": attachments}
+        record, _ = enqueue_agent_message(**enqueue_kwargs)
         reply_note = (
             " Its reply will wake you when it is ready."
             if is_subagent_of(target, current_chat_id)
             or current_chat_id == FOCAL_CHAT_ID
             else ""
         )
+        attachment_note = (
+            f" Forwarded {len(attachments)} attachment(s)." if attachments else ""
+        )
+        metadata: dict[str, Any] = {
+            "message_id": record["message_id"],
+            "agent_id": target.id,
+            "agent_title": target.title,
+            "status": record["status"],
+        }
+        if attachments:
+            metadata["attachments"] = [item["filename"] for item in attachments]
         return ToolResult.success_result(
-            f"Message queued for agent '{target.id}'.{reply_note}",
-            metadata={
-                "message_id": record["message_id"],
-                "agent_id": target.id,
-                "agent_title": target.title,
-                "status": record["status"],
-            },
+            f"Message queued for agent '{target.id}'.{attachment_note}{reply_note}",
+            metadata=metadata,
         )
 
     @staticmethod

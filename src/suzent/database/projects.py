@@ -4,11 +4,14 @@ from typing import Any, Dict, List, Optional
 
 from sqlalchemy import func, or_
 from sqlalchemy import text
-from sqlmodel import select
+from sqlmodel import col, select
+
+from suzent.core.goal_task_events import emit_goal_task_changed
 
 from .models import (
     ChatModel,
     ProjectModel,
+    TaskModel,
 )
 
 
@@ -348,7 +351,7 @@ class ProjectOperationsMixin:
         )
 
     def link_chat_to_project(self, chat_id: str, project_id: str) -> bool:
-        """Move a chat and its direct subagent chats to a different project."""
+        """Move a chat, its direct subagent chats, and their bound tasks to a different project."""
         with self._session() as session:
             chat = session.get(ChatModel, chat_id)
             if not chat:
@@ -360,11 +363,42 @@ class ProjectOperationsMixin:
                 if candidate.id == chat_id
                 or self._is_subagent_child(candidate, {chat_id})
             ]
+            moved_ids = [c.id for c in moved_chats]
             for moved_chat in moved_chats:
                 moved_chat.project_id = project_id
                 session.add(moved_chat)
-            self.commit_chat_changes(session, [c.id for c in moved_chats])
-            return True
+            moved_tasks = list(
+                session.exec(
+                    select(TaskModel).where(col(TaskModel.chat_id).in_(moved_ids))
+                ).all()
+            )
+            reassigned_tasks: list[
+                tuple[Optional[str], Optional[str], Optional[int]]
+            ] = []
+            for task in moved_tasks:
+                if task.project_id != project_id:
+                    old_project_id = task.project_id
+                    task.project_id = project_id
+                    session.add(task)
+                    reassigned_tasks.append((old_project_id, task.chat_id, task.id))
+            self.commit_chat_changes(session, moved_ids)
+        for old_project_id, task_chat_id, task_id in reassigned_tasks:
+            if old_project_id:
+                emit_goal_task_changed(
+                    entity="task",
+                    action="updated",
+                    project_id=old_project_id,
+                    chat_id=task_chat_id,
+                    task_id=task_id,
+                )
+            emit_goal_task_changed(
+                entity="task",
+                action="updated",
+                project_id=project_id,
+                chat_id=task_chat_id,
+                task_id=task_id,
+            )
+        return True
 
     def move_all_chats(self, from_project_id: str, to_project_id: str) -> int:
         """Reassign every chat from one project plus their subagents."""

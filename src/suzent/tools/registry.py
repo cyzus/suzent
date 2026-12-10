@@ -223,6 +223,7 @@ def _all_tool_classes() -> tuple:
     from suzent.tools.tasks import TaskListTool
     from suzent.tools.schedule_tool import ScheduleTool
     from suzent.tools.focal import (
+        FocalBoardTool,
         FocalDispatchTool,
         FocalMailboxTool,
         FocalNotesTool,
@@ -293,6 +294,7 @@ def _all_tool_classes() -> tuple:
         AgentSendTool,
         AgentStopTool,
         RegentSendTool,
+        FocalBoardTool,
         FocalDispatchTool,
         FocalScheduleTool,
         FocalNotesTool,

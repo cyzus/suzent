@@ -1,0 +1,1 @@
+{"products": {"desktop": "minor"}, "summary": "Expanded Regent's control-plane tools with board governance (`manage_board`), filtered session discovery and live background activity visibility in `agent_list`/`agent_read`, and real file attachment forwarding plus `model_override` in `agent_dispatch`."}

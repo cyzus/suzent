@@ -37,6 +37,12 @@ describe('getToolSummary', () => {
     expect(line('agent_dispatch', { agent_id: 'a1', message: 'Next' })).toBe(
       'Message agent a1 · Next'
     );
+    expect(line('manage_board', { action: 'update_task', task_id: 12, status: 'completed' })).toBe(
+      'Update board update_task · #12'
+    );
+    expect(line('manage_board', { action: 'create_project', name: 'Infra' })).toBe(
+      'Update board create_project · Infra'
+    );
     expect(line('memory_update', { fact: 'Prefers tabs' })).toBe('Update memory Prefers tabs');
   });
 
