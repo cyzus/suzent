@@ -1,10 +1,16 @@
 import { createContext, useContext } from 'react';
 
+export interface OpenFileOptions {
+  snapshot?: string;
+  version?: string;
+}
+
 export type OpenFileHandler = (
   filePath: string,
   fileName: string,
   shiftKey?: boolean,
-  line?: number
+  line?: number,
+  options?: OpenFileOptions
 ) => void;
 
 /**

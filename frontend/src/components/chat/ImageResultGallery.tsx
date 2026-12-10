@@ -1,13 +1,20 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { VideoResultPlayer } from './VideoResultPlayer';
 import { SpeechPlayer } from './SpeechPlayer';
-import { getApiBase, getSandboxParams } from '../../lib/api';
+import { getApiBase, getSandboxParams, getSandboxServeUrl } from '../../lib/api';
 import { useChatStore } from '../../hooks/useChatStore';
 import { getMediaToolPaths, MediaToolRenderer } from './MediaToolRenderer';
 import { parseToolResultEnvelope } from './ToolCallBlock';
 import { ArtifactActions, ArtifactCard } from '../artifacts/ArtifactCard';
-import { artifactKind, displayPathOf, savedPaths } from '../../lib/chatArtifacts';
+import { ImageViewer } from '../ImageViewer';
+import {
+  artifactKind,
+  displayPathOf,
+  savedFileEntries,
+  type SentFileRecord,
+} from '../../lib/chatArtifacts';
 import { useI18n } from '../../i18n';
+import { useOpenFile } from './openFileContext';
 
 interface ImageResultCall {
   toolName?: string;
@@ -16,17 +23,30 @@ interface ImageResultCall {
 }
 
 /**
- * Every file the turn handed over with send_file, in order, each once. A call whose
- * chat-app upload failed still lists them: the files exist on this computer.
+ * Every file the turn handed over with send_file, in order, deduplicated by path and
+ * captured version. A call whose chat-app upload failed still lists them: the files exist
+ * on this computer.
+ */
+export function getSentFiles(calls: ImageResultCall[]): SentFileRecord[] {
+  const seen = new Set<string>();
+  const files: SentFileRecord[] = [];
+  for (const call of calls) {
+    if (call.toolName !== 'send_file') continue;
+    for (const entry of savedFileEntries(call.toolName, call.output)) {
+      const key = `${entry.path}\0${entry.snapshot ?? entry.version ?? ''}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      files.push(entry);
+    }
+  }
+  return files;
+}
+
+/**
+ * Every file path the turn handed over with send_file, in order, each once.
  */
 export function getSentPaths(calls: ImageResultCall[]): string[] {
-  return [
-    ...new Set(
-      calls.flatMap((call) =>
-        call.toolName === 'send_file' ? savedPaths(call.toolName, call.output) : []
-      )
-    ),
-  ];
+  return [...new Set(getSentFiles(calls).map((entry) => entry.path))];
 }
 
 export function getImageResultPaths(calls: ImageResultCall[]): string[] {
@@ -162,40 +182,91 @@ export const SentFiles: React.FC<{
   calls: ImageResultCall[];
   onFileClick?: (filePath: string, fileName: string, shiftKey?: boolean) => void;
 }> = ({ calls, onFileClick }) => {
-  const paths = getSentPaths(calls);
-  return paths.length > 0 ? <SentFilesSection paths={paths} onFileClick={onFileClick} /> : null;
+  const files = getSentFiles(calls);
+  return files.length > 0 ? <SentFilesSection files={files} onFileClick={onFileClick} /> : null;
 };
 
 const SentFilesSection: React.FC<{
-  paths: string[];
+  files: SentFileRecord[];
   onFileClick?: (filePath: string, fileName: string, shiftKey?: boolean) => void;
-}> = ({ paths, onFileClick }) => {
+}> = ({ files, onFileClick }) => {
   const { t } = useI18n();
   const { currentChatId, config } = useChatStore();
+  const openFileFromContext = useOpenFile();
+  const [viewingImage, setViewingImage] = useState<string | null>(null);
+
+  const imageUrls = currentChatId
+    ? files
+        .filter((entry) => artifactKind(entry.path) === 'image')
+        .map((entry) =>
+          getSandboxServeUrl(currentChatId, entry.path, config.sandbox_volumes, {
+            snapshot: entry.snapshot,
+            version: entry.version,
+          })
+        )
+    : [];
+
   return (
     <section aria-label={t('sentFile.heading')} className="flex flex-col gap-2 px-1 pt-1">
       <h3 className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
         {t('sentFile.heading')}
-        <span className="font-mono tabular-nums text-neutral-400">{paths.length}</span>
+        <span className="font-mono tabular-nums text-neutral-400">{files.length}</span>
       </h3>
       <div className="grid grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-3">
-        {paths.map((path) => {
-          const shown = displayPathOf(path);
+        {files.map((entry) => {
+          const shown = displayPathOf(entry.path);
           const name = shown.split('/').filter(Boolean).pop() || shown;
           const directory = shown.slice(0, shown.lastIndexOf('/') + 1);
+          const kind = artifactKind(entry.path);
+          const src = currentChatId
+            ? getSandboxServeUrl(currentChatId, entry.path, config.sandbox_volumes, {
+                snapshot: entry.snapshot,
+                version: entry.version,
+              })
+            : null;
+          const downloadUrl = currentChatId
+            ? getSandboxServeUrl(currentChatId, entry.path, config.sandbox_volumes, {
+                snapshot: entry.snapshot,
+                version: entry.version,
+                download: true,
+              })
+            : null;
+          const key = `${entry.path}\0${entry.snapshot ?? entry.version ?? ''}`;
+
+          const handleOpen = (): void => {
+            if (kind === 'image' && src) {
+              setViewingImage(src);
+              return;
+            }
+            if (openFileFromContext) {
+              openFileFromContext(entry.path, name, false, undefined, {
+                snapshot: entry.snapshot,
+                version: entry.version,
+              });
+            } else {
+              onFileClick?.(entry.path, name);
+            }
+          };
+
           return (
             <ArtifactCard
-              key={path}
-              kind={artifactKind(path)}
+              key={key}
+              kind={kind}
               name={name}
-              src={
-                currentChatId
-                  ? `${getApiBase()}/sandbox/serve?${getSandboxParams(currentChatId, path, config.sandbox_volumes)}`
-                  : null
-              }
+              src={src}
               title={shown}
-              onOpen={() => onFileClick?.(path, name)}
-              actions={<ArtifactActions path={path} chatId={currentChatId} copyable={false} />}
+              onOpen={handleOpen}
+              actions={
+                <ArtifactActions
+                  path={entry.path}
+                  chatId={currentChatId}
+                  copyable={false}
+                  downloadUrl={downloadUrl}
+                  downloadName={name}
+                  downloadLabel={t('sentFile.downloadVersion')}
+                  revealLabel={entry.snapshot ? t('sentFile.revealCurrentFile') : undefined}
+                />
+              }
             >
               {directory && (
                 <span className="truncate font-mono text-[10px] text-neutral-400">{directory}</span>
@@ -204,6 +275,12 @@ const SentFilesSection: React.FC<{
           );
         })}
       </div>
+      <ImageViewer
+        src={viewingImage}
+        images={imageUrls}
+        onNavigate={setViewingImage}
+        onClose={() => setViewingImage(null)}
+      />
     </section>
   );
 };

@@ -5,6 +5,7 @@ import { FilePreview } from './sidebar/FilePreview';
 import { useI18n } from '../i18n';
 import { WorkspacePanel } from './WorkspacePanel';
 import { useChatStore } from '../hooks/useChatStore';
+import { getSandboxServeUrl } from '../lib/api';
 
 interface FileViewerProps {
   filePath: string | null;
@@ -15,6 +16,8 @@ interface FileViewerProps {
   controlAnchor?: DOMRect;
   /** Send the open chat's mount overrides; off when the file belongs to another chat. */
   inheritChatVolumes?: boolean;
+  snapshot?: string;
+  version?: string;
 }
 
 export const FileViewer: React.FC<FileViewerProps> = ({
@@ -25,12 +28,21 @@ export const FileViewer: React.FC<FileViewerProps> = ({
   controlAnchor,
   line,
   inheritChatVolumes = true,
+  snapshot,
+  version,
 }) => {
   const { t } = useI18n();
   const volumes = useChatStore().config.sandbox_volumes;
   const [toolbarSlot, setToolbarSlot] = useState<HTMLDivElement | null>(null);
 
   if (!filePath || !chatId) return null;
+
+  const effectiveVolumes = inheritChatVolumes ? volumes : undefined;
+  const downloadUrl = getSandboxServeUrl(chatId, filePath, effectiveVolumes, {
+    snapshot,
+    version,
+    download: true,
+  });
 
   return (
     <WorkspacePanel open={Boolean(filePath && chatId)} onClose={onClose}>
@@ -45,7 +57,13 @@ export const FileViewer: React.FC<FileViewerProps> = ({
             <ArtifactActions
               path={filePath}
               chatId={chatId}
-              volumes={inheritChatVolumes ? volumes : undefined}
+              volumes={effectiveVolumes}
+              downloadUrl={downloadUrl}
+              downloadName={fileName || undefined}
+              downloadLabel={
+                snapshot ? t('sentFile.downloadVersion') : t('sandbox.contextMenu.download')
+              }
+              revealLabel={snapshot ? t('sentFile.revealCurrentFile') : undefined}
             />
           </>
         }
@@ -59,6 +77,8 @@ export const FileViewer: React.FC<FileViewerProps> = ({
             path={filePath}
             inheritChatVolumes={inheritChatVolumes}
             toolbarSlot={toolbarSlot}
+            snapshot={snapshot}
+            version={version}
           />
         </div>
       </ExpandedSurfaceCard>

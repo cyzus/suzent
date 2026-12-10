@@ -438,6 +438,25 @@ class ChatOperationsMixin:
             session.add(chat)
             self._reindex_in_session(session, chat_id, messages or [])
             self.commit_chat_changes(session, [chat_id], created=True)
+        if messages:
+            try:
+                from suzent.core.sent_snapshots import (
+                    default_snapshot_root,
+                    extract_snapshot_digests,
+                    register_chat_snapshots,
+                )
+
+                digests = extract_snapshot_digests(messages)
+                if digests:
+                    register_chat_snapshots(
+                        chat_id,
+                        digests,
+                        root=default_snapshot_root(self.chat_log.root),
+                    )
+            except Exception as exc:
+                logger.warning(
+                    "Failed to register sent snapshots for chat {}: {}", chat_id, exc
+                )
         return chat_id
 
     def get_chat(
@@ -828,6 +847,21 @@ class ChatOperationsMixin:
                 self._index_in_session(session, chat_id, None)
                 session.commit()
                 self.chat_log.retire(chat_id)
+                try:
+                    from suzent.core.sent_snapshots import (
+                        default_snapshot_root,
+                        release_chat_snapshots,
+                    )
+
+                    release_chat_snapshots(
+                        [chat_id], root=default_snapshot_root(self.chat_log.root)
+                    )
+                except Exception as exc:
+                    logger.warning(
+                        "Failed to release sent snapshots for retired chat {}: {}",
+                        chat_id,
+                        exc,
+                    )
                 return int(stored is not None)
             # Messages and state are read from the log either way, so only the
             # row's own fields can differ. The row is written regardless: the
@@ -1541,6 +1575,21 @@ class ChatOperationsMixin:
 
             self._delete_chat_rows(session, deleted_ids)
             self.commit_chat_changes(session, deleted_ids)
+        try:
+            from suzent.core.sent_snapshots import (
+                default_snapshot_root,
+                release_chat_snapshots,
+            )
+
+            release_chat_snapshots(
+                deleted_ids, root=default_snapshot_root(self.chat_log.root)
+            )
+        except Exception as exc:
+            logger.warning(
+                "Failed to release sent snapshots for deleted chats {}: {}",
+                deleted_ids,
+                exc,
+            )
         return True
 
     def _delete_chat_rows(self, session: Session, chat_ids: List[str]) -> None:
