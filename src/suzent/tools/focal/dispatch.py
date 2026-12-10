@@ -1,5 +1,7 @@
 """Regent's dispatch: send work to project sessions, or start new ones."""
 
+import mimetypes
+from pathlib import Path
 from typing import Annotated, Any, Optional
 
 from pydantic import Field
@@ -9,6 +11,7 @@ from pydantic_ai.messages import ModelRequest, UserPromptPart
 from suzent.a2a import agent_bridge
 from suzent.core.agent_deps import AgentDeps
 from suzent.core.focal_agent import FOCAL_CHAT_ID, is_focal_chat
+from suzent.core.providers.helpers import get_enabled_models_from_db
 from suzent.database import get_database
 from suzent.tools.agents.agent_lifecycle_tools import (
     NEW_AGENT_ID,
@@ -22,6 +25,9 @@ from suzent.tools.base import ToolErrorCode, ToolResult
 USER_WORDS_HEADER = "[The user's own words to Regent]"
 REGENT_NOTE_HEADER = "[Regent's note]"
 
+_MAX_DISPATCH_ATTACHMENTS = 10
+_MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024  # 25 MB per forwarded file
+
 
 def users_words_this_turn(ctx: RunContext[AgentDeps]) -> str:
     """What the user typed to Regent in this turn, without injected context.
@@ -29,6 +35,7 @@ def users_words_this_turn(ctx: RunContext[AgentDeps]) -> str:
     Wake-ups and session reports arrive as system reminders, so a turn they
     started has no words of the user's and nothing is quoted.
     """
+    from suzent.core.chat_processor import _strip_attachment_annotations
     from suzent.core.system_reminder import strip_system_reminders
 
     start = getattr(ctx.deps, "turn_start_index", None)
@@ -40,10 +47,122 @@ def users_words_this_turn(ctx: RunContext[AgentDeps]) -> str:
             continue
         for part in message.parts:
             if isinstance(part, UserPromptPart):
-                text = strip_system_reminders(_prompt_text(part)).strip()
+                stripped = _strip_attachment_annotations(_prompt_text(part))
+                text = strip_system_reminders(stripped).strip()
                 if text:
                     words.append(text)
     return "\n\n".join(words)
+
+
+def user_attachments_this_turn(ctx: RunContext[AgentDeps]) -> list[str]:
+    """Paths of files/images the user attached to Regent in this turn."""
+    from suzent.core.chat_processor import _extract_attachment_files
+
+    start = getattr(ctx.deps, "turn_start_index", None)
+    if start is None:
+        return []
+    paths: list[str] = []
+    seen: set[str] = set()
+    for message in list(getattr(ctx, "messages", None) or [])[start:]:
+        if not isinstance(message, ModelRequest):
+            continue
+        for part in message.parts:
+            if not isinstance(part, UserPromptPart):
+                continue
+            for item in _extract_attachment_files(_prompt_text(part)):
+                path = str(item.get("path") or "").strip()
+                if path and path not in seen:
+                    seen.add(path)
+                    paths.append(path)
+    return paths
+
+
+def _resolve_attachment_path(ctx: RunContext[AgentDeps], raw_path: str) -> Path:
+    resolver = getattr(ctx.deps, "path_resolver", None)
+    if resolver is not None and raw_path.startswith(
+        ("/workspace/", "/shared/", "/mnt/")
+    ):
+        return Path(resolver.resolve(raw_path)).resolve()
+    return Path(raw_path).expanduser().resolve()
+
+
+def _resolve_dispatch_attachments(
+    ctx: RunContext[AgentDeps],
+    attachments: Optional[list[str]],
+    *,
+    include_user_message: bool,
+) -> list[dict[str, Any]] | ToolResult:
+    """Validate and resolve file paths into forwarded attachment descriptors."""
+    explicit = attachments is not None
+    raw_paths = (
+        list(attachments)
+        if explicit
+        else (user_attachments_this_turn(ctx) if include_user_message else [])
+    )
+    if not raw_paths:
+        return []
+    if len(raw_paths) > _MAX_DISPATCH_ATTACHMENTS:
+        return ToolResult.error_result(
+            ToolErrorCode.INVALID_ARGUMENT,
+            f"At most {_MAX_DISPATCH_ATTACHMENTS} attachments may be forwarded at once.",
+        )
+
+    resolved_items: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for raw in raw_paths:
+        cleaned = str(raw or "").strip()
+        if not cleaned:
+            if explicit:
+                return ToolResult.error_result(
+                    ToolErrorCode.INVALID_ARGUMENT,
+                    "Attachment paths must be non-empty strings.",
+                )
+            continue
+        try:
+            path = _resolve_attachment_path(ctx, cleaned)
+        except Exception as exc:
+            if explicit:
+                return ToolResult.error_result(
+                    ToolErrorCode.INVALID_PATH,
+                    f"Invalid attachment path '{cleaned}': {exc}",
+                )
+            continue
+        if not path.exists():
+            if explicit:
+                return ToolResult.error_result(
+                    ToolErrorCode.FILE_NOT_FOUND,
+                    f"Attachment not found: '{cleaned}'.",
+                )
+            continue
+        if not path.is_file():
+            if explicit:
+                return ToolResult.error_result(
+                    ToolErrorCode.INVALID_ARGUMENT,
+                    f"Attachment must be a file, not a directory: '{cleaned}'.",
+                )
+            continue
+        size = path.stat().st_size
+        if size > _MAX_ATTACHMENT_BYTES:
+            if explicit:
+                return ToolResult.error_result(
+                    ToolErrorCode.FILE_TOO_LARGE,
+                    f"Attachment '{path.name}' exceeds the 25 MB limit.",
+                )
+            continue
+        key = str(path)
+        if key in seen:
+            continue
+        seen.add(key)
+        mime_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+        resolved_items.append(
+            {
+                "source_path": key,
+                "filename": path.name,
+                "mime_type": mime_type,
+                "size": size,
+            }
+        )
+    return resolved_items
 
 
 def _prompt_text(part: UserPromptPart) -> str:
@@ -126,6 +245,28 @@ class FocalDispatchTool(AgentSendTool):
                 )
             ),
         ] = True,
+        attachments: Annotated[
+            Optional[list[str]],
+            Field(
+                description=(
+                    "Optional local file paths (images or documents) to pass as real "
+                    "attachments to the target session (up to 10 files). When omitted "
+                    "and include_user_message is true, files attached by the user in "
+                    "this turn are forwarded automatically; pass [] to forward none."
+                )
+            ),
+        ] = None,
+        model_override: Annotated[
+            Optional[str],
+            Field(
+                description=(
+                    "With agent_id='new' (native sessions only; omit with acp_agent_id): "
+                    "optional enabled model ID for the new session, exactly as listed "
+                    "in the Models prompt section (for example 'openai/gpt-4.1'). "
+                    "Invalid or disabled IDs are rejected instead of falling back."
+                )
+            ),
+        ] = None,
     ) -> ToolResult:
         current_chat_id = _require_chat_id(ctx)
         if not is_focal_chat(get_database().get_chat(current_chat_id)):
@@ -133,6 +274,17 @@ class FocalDispatchTool(AgentSendTool):
                 ToolErrorCode.PERMISSION_DENIED,
                 "agent_dispatch belongs to Regent; use agent_send.",
             )
+        normalized_model = (model_override or "").strip() or None
+        if normalized_model and agent_id != NEW_AGENT_ID:
+            return ToolResult.error_result(
+                ToolErrorCode.INVALID_ARGUMENT,
+                "model_override is only supported when starting a new session (agent_id='new').",
+            )
+        resolved_attachments = _resolve_dispatch_attachments(
+            ctx, attachments, include_user_message=include_user_message
+        )
+        if isinstance(resolved_attachments, ToolResult):
+            return resolved_attachments
         user_words = users_words_this_turn(ctx) if include_user_message else ""
         content = handoff_text(user_words, message.strip())
         if agent_id == NEW_AGENT_ID:
@@ -144,6 +296,8 @@ class FocalDispatchTool(AgentSendTool):
                 task_title,
                 acp_agent_id,
                 note=message.strip(),
+                attachments=resolved_attachments,
+                model_override=normalized_model,
             )
         # Regent never parks a turn on another agent: a turn held open would
         # also hold back the wake-ups and session reports queued behind it.
@@ -154,7 +308,13 @@ class FocalDispatchTool(AgentSendTool):
                 "which Regent does not do. Ask a project session to delegate "
                 "to this agent instead.",
             )
-        return await self._deliver(current_chat_id, agent_id, content, False)
+        return await self._deliver(
+            current_chat_id,
+            agent_id,
+            content,
+            False,
+            attachments=resolved_attachments or None,
+        )
 
     @staticmethod
     def _start_primary_session(
@@ -165,6 +325,8 @@ class FocalDispatchTool(AgentSendTool):
         task_title: Optional[str],
         acp_agent_id: Optional[str] = None,
         note: str = "",
+        attachments: Optional[list[dict[str, Any]]] = None,
+        model_override: Optional[str] = None,
     ) -> ToolResult:
         """Start a primary session in a project and wake it.
 
@@ -193,6 +355,11 @@ class FocalDispatchTool(AgentSendTool):
         }
         acp_agent_id = (acp_agent_id or "").strip()
         if acp_agent_id:
+            if model_override:
+                return ToolResult.error_result(
+                    ToolErrorCode.INVALID_ARGUMENT,
+                    "model_override is not supported with acp_agent_id.",
+                )
             if task_title:
                 return ToolResult.error_result(
                     ToolErrorCode.INVALID_ARGUMENT,
@@ -221,6 +388,23 @@ class FocalDispatchTool(AgentSendTool):
                     "permission_mode": "default",
                 }
             )
+        elif model_override:
+            enabled_models = get_enabled_models_from_db()
+            if model_override not in enabled_models:
+                models_list = ", ".join(f"'{m}'" for m in enabled_models)
+                return ToolResult.error_result(
+                    ToolErrorCode.INVALID_ARGUMENT,
+                    (
+                        f"model_override '{model_override}' is not enabled. "
+                        f"Enabled models: {models_list}."
+                    ),
+                    metadata={
+                        "model_override": model_override,
+                        "enabled_models": enabled_models,
+                    },
+                )
+            config["model"] = model_override
+
         chat_title = (title or "").strip() or task_title or (note or message)[:60]
         new_chat_id = db.create_chat(
             title=chat_title,
@@ -242,15 +426,22 @@ class FocalDispatchTool(AgentSendTool):
 
         from suzent.core.agent_inbox import enqueue_agent_message
 
-        record, _ = enqueue_agent_message(
-            sender_chat_id=current.id,
-            target_chat_id=new_chat_id,
-            content=message,
-        )
+        enqueue_kwargs: dict[str, Any] = {
+            "sender_chat_id": current.id,
+            "target_chat_id": new_chat_id,
+            "content": message,
+        }
+        if attachments:
+            enqueue_kwargs["payload"] = {"attachments": attachments}
+        record, _ = enqueue_agent_message(**enqueue_kwargs)
         summary = f"Started session '{new_chat_id}' in project '{project.slug}'"
         summary += f" on ACP agent '{acp_agent_id}'." if acp_agent_id else "."
+        if model_override:
+            summary += f" Model: {model_override}."
         if task is not None:
             summary += f" Bound task [#{task.id}]."
+        if attachments:
+            summary += f" Forwarded {len(attachments)} attachment(s)."
         return ToolResult.success_result(
             summary,
             metadata={
@@ -261,6 +452,8 @@ class FocalDispatchTool(AgentSendTool):
                 "project_slug": project.slug,
                 "task_id": task.id if task is not None else None,
                 "acp_agent_id": config.get("acp_agent_id"),
+                "model_override": model_override,
+                "attachments": [item["filename"] for item in (attachments or [])],
                 "status": record["status"],
             },
         )

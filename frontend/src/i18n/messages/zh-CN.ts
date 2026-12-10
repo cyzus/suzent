@@ -1261,6 +1261,11 @@ export const zhCN = {
           name: '读取智能体',
           description: '读取可访问智能体会话的有界可见对话记录。',
         },
+        FocalBoardTool: {
+          name: '管理看板',
+          description:
+            '整理跨项目看板：关闭过期任务、解除或归档会话等待状态、新建项目及迁移会话归属。',
+        },
         FocalScheduleTool: {
           name: '安排唤醒',
           description: '安排 Regent 自己下次被唤醒的时间：提醒必定通知你，巡检有发现才通知。',
@@ -3402,6 +3407,7 @@ export const zhCN = {
       startSession: '新建会话',
       updateMemory: '更新记忆',
       updateNotes: '更新笔记',
+      manageBoard: '管理看板',
       checkMailbox: '查看收件箱',
       rerouteMailbox: '转发事件',
       react: '回应',
@@ -3449,6 +3455,7 @@ export const zhCN = {
       startSession: '正在新建会话',
       updateMemory: '正在更新记忆',
       updateNotes: '正在更新笔记',
+      manageBoard: '正在管理看板',
       checkMailbox: '正在查看收件箱',
       rerouteMailbox: '正在转发事件',
       react: '正在回应',
@@ -3496,6 +3503,7 @@ export const zhCN = {
       startSession: '已新建会话',
       updateMemory: '已更新记忆',
       updateNotes: '已更新笔记',
+      manageBoard: '已更新看板',
       checkMailbox: '已查看收件箱',
       rerouteMailbox: '已转发事件',
       react: '已回应',

@@ -146,16 +146,19 @@ def format_core_memory_section(
     from suzent.core.focal_agent import FOCAL_CHAT_ID
 
     if chat_id == FOCAL_CHAT_ID:
-        # Regent has no file-writing tools; its Context block is its own notes.
+        # Regent has no file-writing tools; its Context block is L1 notes, and
+        # topic playbooks live under its own notes/*.md (L2, read on demand).
         update_hint = (
-            "- The Context block is your own notes. Keep it with `update_notes`; "
-            "you cannot edit the other memory files, which Suzent maintains from "
-            "your conversations"
+            "- The Context block is your L1 notes (`context.md`). Keep it lean with "
+            "`update_notes`; store detailed topic playbooks in L2 via "
+            "`update_notes(note='<name>', ...)` and load them on demand with `read_file`. "
+            "You cannot edit the other memory files directly"
         )
         context_guideline = (
-            "- Keep your notes to what stays true about how the user wants you to "
-            "work. Never record project or task status there: you read it fresh "
-            "every turn"
+            "- Keep L1 `context.md` to high-frequency rules, project aliases/boundaries, "
+            "and one-line pointers to L2 playbooks. Never record project/task status or "
+            "routine upload logs there: status is read fresh every turn, and lasting "
+            "file records belong in L2 `notes/uploads-index.md`"
         )
     else:
         update_hint = """- To update persona, user profile, or long-term context: use `edit_file` or `write_file` on the corresponding `.md` file
