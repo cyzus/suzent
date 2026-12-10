@@ -1,0 +1,6 @@
+{
+  "products": {
+    "desktop": "minor"
+  },
+  "summary": "Snapshot files delivered with send_file so historical messages keep previewing and downloading their exact sent version even after the workspace file is edited or deleted, and prevent stale media caching across desktop, Artifacts, and mobile."
+}

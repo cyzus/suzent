@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   getImageResultPaths,
   getPlayableResults,
+  getSentFiles,
   getSentPaths,
   hasMediaResults,
   hasVisualMediaResults,
@@ -65,6 +66,24 @@ describe('media results', () => {
       '/w/a.zip',
     ]);
     expect(getSentPaths([call('send_file', {}, false)])).toEqual([]);
+  });
+  it('preserves distinct sent snapshots for the same path within a turn', () => {
+    const snap1 = '1'.repeat(64);
+    const snap2 = '2'.repeat(64);
+    const first = call('send_file', {
+      saved_paths: ['/w/fig.png'],
+      snapshots: { '/w/fig.png': snap1 },
+      file_versions: { '/w/fig.png': snap1.slice(0, 16) },
+    });
+    const second = call('send_file', {
+      saved_paths: ['/w/fig.png'],
+      snapshots: { '/w/fig.png': snap2 },
+      file_versions: { '/w/fig.png': snap2.slice(0, 16) },
+    });
+    expect(getSentFiles([first, second])).toEqual([
+      { path: '/w/fig.png', snapshot: snap1, version: snap1.slice(0, 16) },
+      { path: '/w/fig.png', snapshot: snap2, version: snap2.slice(0, 16) },
+    ]);
   });
   it('renders an explicit playback control and unavailable-device hint without autoplay', () => {
     const html = renderToStaticMarkup(

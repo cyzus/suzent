@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { artifactKind, collectChatArtifacts } from './chatArtifacts';
+import { artifactKind, collectChatArtifacts, savedFileEntries } from './chatArtifacts';
 import type { Message } from '../types/api';
 
 const toolResult = (savedPaths: string[], success = true): string =>
@@ -219,6 +219,46 @@ describe('collectChatArtifacts', () => {
       ['plan.md', 2],
       ['other.md', 1],
     ]);
+  });
+
+  it('extracts snapshot digests and versions for send_file and keeps latest version on artifact', () => {
+    const v1 = 'a'.repeat(64);
+    const v2 = 'b'.repeat(64);
+    const path = '/workspace/fig1.png';
+    const out1 = JSON.stringify({
+      success: true,
+      message: 'ok',
+      metadata: {
+        saved_paths: [path],
+        snapshots: { [path]: v1 },
+        file_versions: { [path]: v1.slice(0, 16) },
+      },
+    });
+    const out2 = JSON.stringify({
+      success: true,
+      message: 'ok',
+      metadata: {
+        saved_paths: [path],
+        snapshots: { [path]: v2 },
+        file_versions: { [path]: v2.slice(0, 16) },
+      },
+    });
+
+    expect(savedFileEntries('send_file', out1)).toEqual([
+      { path, snapshot: v1, version: v1.slice(0, 16) },
+    ]);
+
+    const artifacts = collectChatArtifacts([
+      assistant({
+        parts: [{ type: 'tool', toolName: 'send_file', state: 'completed', output: out1 }],
+      }),
+      assistant({
+        parts: [{ type: 'tool', toolName: 'send_file', state: 'completed', output: out2 }],
+      }),
+    ]);
+    expect(artifacts).toHaveLength(1);
+    expect(artifacts[0].version).toBe(v2.slice(0, 16));
+    expect(artifacts[0].messageIndex).toBe(1);
   });
 });
 

@@ -1591,20 +1591,81 @@ export async function copyHostFilePath(
   await navigator.clipboard.writeText(await resolveHostFilePath(path, chatId, volumes));
 }
 
+export interface SandboxServeOptions {
+  version?: string;
+  snapshot?: string;
+  download?: boolean;
+}
+
 /**
  * Helper to generate sandbox query parameters, including volumes from config.
  * @param chatId The current chat ID
  * @param path The path to access
  * @param volumes Optional list of volume strings from config
  */
-export function getSandboxParams(chatId: string, path: string, volumes?: string[]): string {
+export function getSandboxParams(
+  chatId: string,
+  path: string,
+  volumes?: string[],
+  options?: SandboxServeOptions
+): string {
   const params = new URLSearchParams();
   if (chatId) params.append('chat_id', chatId);
   if (path) params.append('path', path);
   if (volumes && volumes.length > 0) {
     params.append('volumes', JSON.stringify(volumes));
   }
+  if (options?.snapshot) {
+    params.append('snapshot', options.snapshot);
+  } else if (options?.version) {
+    params.append('v', options.version);
+  }
+  if (options?.download) {
+    params.append('download', '1');
+  }
   return params.toString();
+}
+
+export function getSandboxServeUrl(
+  chatId: string,
+  path: string,
+  volumes?: string[],
+  options?: SandboxServeOptions
+): string {
+  return `${getApiBase()}/sandbox/serve?${getSandboxParams(chatId, path, volumes, options)}`;
+}
+
+export async function downloadFileFromUrl(url: string, filename: string): Promise<void> {
+  const suggestedName = filename.trim() || 'file';
+  const picker = window as Window & {
+    showSaveFilePicker?: (options: { suggestedName: string }) => Promise<FileSystemFileHandle>;
+  };
+  if (picker.showSaveFilePicker) {
+    let handle: FileSystemFileHandle;
+    try {
+      handle = await picker.showSaveFilePicker({ suggestedName });
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') return;
+      throw error;
+    }
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const blob = await response.blob();
+    const stream = await handle.createWritable();
+    await stream.write(blob);
+    await stream.close();
+    return;
+  }
+
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const blob = await response.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = objectUrl;
+  link.download = suggestedName;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60000);
 }
 
 // -----------------------------------------------------------------------------

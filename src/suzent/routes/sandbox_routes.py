@@ -20,6 +20,7 @@ from starlette.responses import JSONResponse, FileResponse, Response
 
 from suzent.logger import get_logger
 from suzent.config import get_effective_volumes, CONFIG
+from suzent.core.sent_snapshots import is_valid_digest, resolve_snapshot
 from suzent.tools.filesystem.path_resolver import PathResolver
 from suzent.database import get_database
 
@@ -620,10 +621,77 @@ def _editor_encoding(raw: bytes) -> tuple[bytes, str]:
     return b"", "utf-8"
 
 
+def _etag_matches(if_none_match: str | None, etag: str) -> bool:
+    if not if_none_match:
+        return False
+    target = etag.strip().removeprefix("W/")
+    for candidate in if_none_match.split(","):
+        token = candidate.strip()
+        if token == "*" or token.removeprefix("W/") == target:
+            return True
+    return False
+
+
+def _resolve_chat_snapshot(chat_id: str, snapshot: str) -> Path | None:
+    if not is_valid_digest(snapshot):
+        return None
+    blob_path = resolve_snapshot(chat_id, snapshot)
+    if blob_path is not None:
+        return blob_path
+    try:
+        chat = get_database().get_chat(chat_id)
+    except Exception:
+        chat = None
+    if chat is None:
+        return None
+    messages = (
+        chat.get("messages")
+        if isinstance(chat, dict)
+        else getattr(chat, "messages", None)
+    )
+    return resolve_snapshot(chat_id, snapshot, messages=messages or [])
+
+
+def _file_response_with_cache(
+    request: Request,
+    file_path: Path,
+    *,
+    media_type: str | None = None,
+    filename: str | None = None,
+    content_disposition_type: str = "inline",
+    immutable: bool = False,
+    etag_override: str | None = None,
+) -> Response:
+    stat_result = file_path.stat()
+    etag = (
+        etag_override
+        or f'"{hashlib.md5(f"{stat_result.st_mtime}-{stat_result.st_size}".encode(), usedforsecurity=False).hexdigest()}"'
+    )
+    cache_control = "private, max-age=31536000, immutable" if immutable else "no-cache"
+    req_headers = getattr(request, "headers", None)
+    if_none_match = (
+        req_headers.get("if-none-match") if req_headers is not None else None
+    )
+    if _etag_matches(if_none_match, etag):
+        return Response(
+            status_code=304,
+            headers={"ETag": etag, "Cache-Control": cache_control},
+        )
+    return FileResponse(
+        file_path,
+        media_type=media_type,
+        filename=filename,
+        content_disposition_type=content_disposition_type,
+        stat_result=stat_result,
+        headers={"Cache-Control": cache_control, "ETag": etag},
+    )
+
+
 async def read_sandbox_file(request: Request) -> Response:
     """Read file content from sandbox."""
     chat_id = request.query_params.get("chat_id")
     raw_path = request.query_params.get("path", "").strip()
+    snapshot = request.query_params.get("snapshot", "").strip()
     volumes_json = request.query_params.get("volumes")
 
     override_volumes = None
@@ -639,19 +707,31 @@ async def read_sandbox_file(request: Request) -> Response:
         return JSONResponse({"error": "path is required"}, status_code=400)
 
     try:
-        resolver = _get_resolver_for_request(chat_id, override_volumes=override_volumes)
-        target_host_path = resolver.resolve(raw_path)
+        is_snapshot = bool(snapshot)
+        if snapshot:
+            target_host_path = _resolve_chat_snapshot(chat_id, snapshot)
+            if target_host_path is None:
+                return JSONResponse({"error": "Snapshot not found"}, status_code=404)
+        else:
+            resolver = _get_resolver_for_request(
+                chat_id, override_volumes=override_volumes
+            )
+            target_host_path = resolver.resolve(raw_path)
 
-        if not target_host_path.exists():
-            return JSONResponse({"error": "File not found"}, status_code=404)
+            if not target_host_path.exists():
+                return JSONResponse({"error": "File not found"}, status_code=404)
 
-        if not target_host_path.is_file():
-            return JSONResponse({"error": "Not a file"}, status_code=400)
+            if not target_host_path.is_file():
+                return JSONResponse({"error": "Not a file"}, status_code=400)
 
         if request.query_params.get("editor") == "1":
             raw = target_host_path.read_bytes()
-            revision = hashlib.sha256(raw).hexdigest()
-            if request.headers.get("if-none-match") == f'"{revision}"':
+            revision = snapshot if is_snapshot else hashlib.sha256(raw).hexdigest()
+            req_headers = getattr(request, "headers", None)
+            if_none_match = (
+                req_headers.get("if-none-match") if req_headers is not None else None
+            )
+            if _etag_matches(if_none_match, f'"{revision}"'):
                 return Response(status_code=304)
             try:
                 bom, encoding = _editor_encoding(raw)
@@ -660,7 +740,10 @@ async def read_sandbox_file(request: Request) -> Response:
                 return JSONResponse({"unsupported_encoding": True})
             if "\x00" in text:
                 return JSONResponse({"is_binary": True})
-            return JSONResponse({"content": text, "revision": revision})
+            payload: dict[str, object] = {"content": text, "revision": revision}
+            if is_snapshot:
+                payload["is_snapshot"] = True
+            return JSONResponse(payload)
 
         # Read content (text or base64)
         try:
@@ -798,6 +881,8 @@ async def serve_sandbox_file(request: Request):
 
     chat_id = request.query_params.get("chat_id")
     raw_path = request.query_params.get("path", "").strip()
+    snapshot = request.query_params.get("snapshot", "").strip()
+    download = request.query_params.get("download") == "1"
 
     if not chat_id:
         return JSONResponse({"error": "chat_id is required"}, status_code=400)
@@ -813,6 +898,24 @@ async def serve_sandbox_file(request: Request):
             pass
 
     try:
+        if snapshot:
+            blob_path = _resolve_chat_snapshot(chat_id, snapshot)
+            if blob_path is None:
+                return JSONResponse({"error": "Snapshot not found"}, status_code=404)
+            display_name = Path(raw_path).name or "file"
+            media_type = (
+                mimetypes.guess_type(display_name)[0] or "application/octet-stream"
+            )
+            return _file_response_with_cache(
+                request,
+                blob_path,
+                media_type=media_type,
+                filename=display_name if download else None,
+                content_disposition_type="attachment" if download else "inline",
+                immutable=True,
+                etag_override=f'"{snapshot}"',
+            )
+
         resolver = _get_resolver_for_request(chat_id, override_volumes=override_volumes)
         target_host_path = resolver.resolve(raw_path)
 
@@ -822,7 +925,13 @@ async def serve_sandbox_file(request: Request):
         if not target_host_path.is_file():
             return JSONResponse({"error": "Not a file"}, status_code=400)
 
-        return FileResponse(target_host_path)
+        return _file_response_with_cache(
+            request,
+            target_host_path,
+            filename=target_host_path.name if download else None,
+            content_disposition_type="attachment" if download else "inline",
+            immutable=False,
+        )
 
     except ValueError as ve:
         return JSONResponse({"error": str(ve)}, status_code=403)
@@ -841,6 +950,8 @@ async def serve_sandbox_file_wildcard(request: Request):
     chat_id = request.path_params.get("chat_id")
     # 'file_path' captures the rest of the URL, including slashes
     raw_path = request.path_params.get("file_path", "").strip()
+    snapshot = request.query_params.get("snapshot", "").strip()
+    download = request.query_params.get("download") == "1"
 
     if not chat_id:
         return JSONResponse({"error": "chat_id is required"}, status_code=400)
@@ -857,6 +968,24 @@ async def serve_sandbox_file_wildcard(request: Request):
             pass
 
     try:
+        if snapshot:
+            blob_path = _resolve_chat_snapshot(chat_id, snapshot)
+            if blob_path is None:
+                return JSONResponse({"error": "Snapshot not found"}, status_code=404)
+            display_name = Path(raw_path).name or "file"
+            media_type = (
+                mimetypes.guess_type(display_name)[0] or "application/octet-stream"
+            )
+            return _file_response_with_cache(
+                request,
+                blob_path,
+                media_type=media_type,
+                filename=display_name if download else None,
+                content_disposition_type="attachment" if download else "inline",
+                immutable=True,
+                etag_override=f'"{snapshot}"',
+            )
+
         resolver = _get_resolver_for_request(chat_id, override_volumes=override_volumes)
 
         # FIX: Ensure path is treated as absolute virtual path (relative to sandbox root)
@@ -878,7 +1007,13 @@ async def serve_sandbox_file_wildcard(request: Request):
         if not target_host_path.is_file():
             return JSONResponse({"error": "Not a file"}, status_code=400)
 
-        return FileResponse(target_host_path)
+        return _file_response_with_cache(
+            request,
+            target_host_path,
+            filename=target_host_path.name if download else None,
+            content_disposition_type="attachment" if download else "inline",
+            immutable=False,
+        )
 
     except ValueError as ve:
         return JSONResponse({"error": str(ve)}, status_code=403)

@@ -2,7 +2,14 @@ import { useSidebarExpansion } from './SidebarExpansionContext';
 import { FullscreenButton } from '../FullscreenButton';
 import { isImeComposing } from '../../lib/ime';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { copyHostFilePath, getApiBase, getSandboxParams, shownComputer } from '../../lib/api';
+import {
+  copyHostFilePath,
+  downloadFileFromUrl,
+  getApiBase,
+  getSandboxParams,
+  getSandboxServeUrl,
+  shownComputer,
+} from '../../lib/api';
 import { isWeb } from '../../lib/runtime';
 import { fileContextExtras } from '../../lib/fileContextActions';
 import { freshPointerPoint } from '../../lib/menuPlacement';
@@ -25,6 +32,7 @@ import {
   DocumentTextIcon,
   CodeBracketIcon,
   PhotoIcon,
+  ArrowDownTrayIcon,
   ArrowUpTrayIcon,
   ArrowTopRightOnSquareIcon,
   CheckIcon,
@@ -50,10 +58,17 @@ interface SandboxFilesProps {
   externalFilePath?: string | null;
   externalLine?: number;
   externalFileName?: string | null;
+  externalSnapshot?: string;
+  externalVersion?: string;
   // Bumps on every external open request so re-selecting the same file (after
   // navigating back to the list) re-triggers the preview.
   externalFileNonce?: number | null;
-  onMaximize?: (filePath: string, fileName: string, anchor?: DOMRect) => void;
+  onMaximize?: (
+    filePath: string,
+    fileName: string,
+    anchor?: DOMRect,
+    options?: { snapshot?: string; version?: string }
+  ) => void;
   /** Back was pressed on a file opened from outside, so the caller can return to where it came from. */
   onExternalFileClosed?: (path: string) => void;
 }
@@ -210,10 +225,13 @@ export interface FilePreviewHeaderProps {
   expanded?: boolean;
   copied?: boolean;
   canMaximize?: boolean;
+  isSnapshot?: boolean;
+  downloadUrl?: string | null;
   toolbarSlotRef?: React.Ref<HTMLDivElement>;
   onClose: () => void;
   onReveal: () => void;
   onCopyLocation: () => void;
+  onDownload?: () => void;
   onMaximize?: React.MouseEventHandler<HTMLButtonElement>;
 }
 
@@ -222,17 +240,20 @@ export const FilePreviewHeader: React.FC<FilePreviewHeaderProps> = ({
   expanded = false,
   copied = false,
   canMaximize = false,
+  isSnapshot = false,
+  downloadUrl,
   toolbarSlotRef,
   onClose,
   onReveal,
   onCopyLocation,
+  onDownload,
   onMaximize,
 }) => {
   const { t } = useI18n();
   const iconButtonClass = 'shrink-0 !h-7 !w-7 !p-1 text-neutral-600 dark:text-zinc-300';
   return (
     <div className="flex items-center gap-1 px-3 py-1.5 border-b-2 border-brutal-black bg-white dark:bg-zinc-800 shrink-0 sticky top-0 z-20">
-      <div className="flex-1 min-w-0 pr-1 flex min-h-7 items-center">
+      <div className="flex-1 min-w-0 pr-1 flex min-h-7 items-center gap-1.5">
         <span
           title={filename}
           className="font-semibold text-xs truncate block font-mono text-neutral-800 dark:text-zinc-200"
@@ -241,10 +262,20 @@ export const FilePreviewHeader: React.FC<FilePreviewHeaderProps> = ({
         </span>
       </div>
       <div ref={toolbarSlotRef} className="flex shrink-0 items-center gap-1 empty:hidden" />
+      {downloadUrl && onDownload && (
+        <BrutalIconButton
+          type="button"
+          onClick={onDownload}
+          label={t(isSnapshot ? 'sentFile.downloadVersion' : 'sandbox.contextMenu.download')}
+          className={iconButtonClass}
+        >
+          <ArrowDownTrayIcon className="h-4 w-4 stroke-2" />
+        </BrutalIconButton>
+      )}
       <BrutalIconButton
         type="button"
         onClick={onReveal}
-        label={t('sandbox.contextMenu.reveal')}
+        label={t(isSnapshot ? 'sentFile.revealCurrentFile' : 'sandbox.contextMenu.reveal')}
         className={iconButtonClass}
       >
         <FolderOpenIcon className="h-4 w-4 stroke-2" />
@@ -281,6 +312,8 @@ export const SandboxFiles: React.FC<SandboxFilesProps> = ({
   externalFilePath,
   externalFileName,
   externalLine,
+  externalSnapshot,
+  externalVersion,
   externalFileNonce,
   onMaximize,
   onExternalFileClosed,
@@ -630,6 +663,19 @@ export const SandboxFiles: React.FC<SandboxFilesProps> = ({
   // File Content View
   if (selectedFile && !isImageFile(selectedFile)) {
     const filename = selectedFile.split('/').pop() || selectedFile;
+    const isExternalSelected = externallyOpened.current === selectedFile;
+    const activeSnapshot = isExternalSelected ? externalSnapshot : undefined;
+    const activeVersion = isExternalSelected ? externalVersion : undefined;
+    const previewDownloadUrl = getSandboxServeUrl(
+      currentChatId,
+      selectedFile,
+      config.sandbox_volumes,
+      {
+        snapshot: activeSnapshot,
+        version: activeVersion,
+        download: true,
+      }
+    );
 
     return (
       <div className="flex flex-col h-full bg-white dark:bg-zinc-900">
@@ -638,14 +684,24 @@ export const SandboxFiles: React.FC<SandboxFilesProps> = ({
           expanded={sidebarExpansion?.expanded}
           copied={previewAction?.kind === 'copied'}
           canMaximize={Boolean(onMaximize || sidebarExpansion)}
+          isSnapshot={Boolean(activeSnapshot)}
+          downloadUrl={previewDownloadUrl}
           toolbarSlotRef={setPreviewToolbarSlot}
           onClose={handleBack}
           onReveal={() => void revealPreviewedFile(selectedFile)}
           onCopyLocation={() => void copyFileLocation(selectedFile)}
+          onDownload={() =>
+            void downloadFileFromUrl(previewDownloadUrl, filename).catch(() =>
+              setPreviewAction({ kind: 'failed', message: t('sentFile.downloadFailed') })
+            )
+          }
           onMaximize={(event) =>
             sidebarExpansion
               ? sidebarExpansion.toggle()
-              : onMaximize?.(selectedFile, filename, event.currentTarget.getBoundingClientRect())
+              : onMaximize?.(selectedFile, filename, event.currentTarget.getBoundingClientRect(), {
+                  snapshot: activeSnapshot,
+                  version: activeVersion,
+                })
           }
         />
 
@@ -663,12 +719,18 @@ export const SandboxFiles: React.FC<SandboxFilesProps> = ({
           ) : (
             <div className="h-full">
               <FilePreview
-                key={externallyOpened.current ? externalFileNonce : selectedFile}
-                line={externallyOpened.current === selectedFile ? externalLine : undefined}
+                key={
+                  isExternalSelected
+                    ? `${externalFileNonce ?? 0}:${activeSnapshot ?? activeVersion ?? ''}`
+                    : selectedFile
+                }
+                line={isExternalSelected ? externalLine : undefined}
                 filename={filename}
                 chatId={currentChatId}
                 path={selectedFile}
                 toolbarSlot={previewToolbarSlot}
+                snapshot={activeSnapshot}
+                version={activeVersion}
               />
             </div>
           )}

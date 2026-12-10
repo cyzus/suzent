@@ -92,7 +92,17 @@ export type TabId =
 export interface AutoOpenFlags {
   chatId: string | null | undefined;
   file: boolean;
-  fileToPreview: { path: string; name: string; line?: number; nonce?: number } | null | undefined;
+  fileToPreview:
+    | {
+        path: string;
+        name: string;
+        line?: number;
+        nonce?: number;
+        snapshot?: string;
+        version?: string;
+      }
+    | null
+    | undefined;
   canvas: boolean;
   canvasResolved: boolean;
   activeTab?: TabId;
@@ -191,9 +201,21 @@ interface RightSidebarProps {
   taskNavigationError?: string | null;
   onDismissTaskError?: () => void;
   onTaskChat?: (chatId: string) => Promise<boolean>;
-  fileToPreview?: { path: string; name: string; line?: number; nonce?: number } | null;
+  fileToPreview?: {
+    path: string;
+    name: string;
+    line?: number;
+    nonce?: number;
+    snapshot?: string;
+    version?: string;
+  } | null;
   onClearFileToPreview?: () => void;
-  onMaximizeFile?: (filePath: string, fileName: string, anchor?: DOMRect) => void;
+  onMaximizeFile?: (
+    filePath: string,
+    fileName: string,
+    anchor?: DOMRect,
+    options?: { snapshot?: string; version?: string }
+  ) => void;
   canvas?: CanvasState;
   onCanvasDispatch?: (action: string, context: Record<string, unknown>, surfaceId: string) => void;
   viewingSubAgentTaskId?: string | null;
@@ -1001,6 +1023,8 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                     externalFilePath={fileToPreview?.path ?? null}
                     externalFileName={fileToPreview?.name ?? null}
                     externalLine={fileToPreview?.line}
+                    externalSnapshot={fileToPreview?.snapshot}
+                    externalVersion={fileToPreview?.version}
                     externalFileNonce={fileToPreview?.nonce ?? null}
                     onMaximize={onMaximizeFile}
                     onExternalFileClosed={handleExternalFileClosed}
@@ -1113,6 +1137,8 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                     externalFilePath={fileToPreview?.path ?? null}
                     externalFileName={fileToPreview?.name ?? null}
                     externalLine={fileToPreview?.line}
+                    externalSnapshot={fileToPreview?.snapshot}
+                    externalVersion={fileToPreview?.version}
                     externalFileNonce={fileToPreview?.nonce ?? null}
                     onMaximize={onMaximizeFile}
                     onExternalFileClosed={handleExternalFileClosed}

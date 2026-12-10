@@ -10,6 +10,7 @@ from pydantic import Field
 from pydantic_ai import RunContext
 
 from suzent.core.agent_deps import AgentDeps
+from suzent.core.sent_snapshots import capture_snapshot
 from suzent.logger import get_logger
 from suzent.tools.base import Tool, ToolErrorCode, ToolGroup, ToolResult
 from suzent.tools.filesystem.file_tool_utils import get_or_create_path_resolver
@@ -82,6 +83,19 @@ class SendFileTool(Tool):
 
         # Virtual paths, because the desktop and phone load attachments back through the resolver.
         saved_paths = [resolver.to_virtual_path(path) or str(path) for path in files]
+        chat_id = getattr(ctx.deps, "chat_id", None) or None
+        file_versions: dict[str, str] = {}
+        snapshots: dict[str, str] = {}
+        for path, shown in zip(files, saved_paths):
+            record = await asyncio.to_thread(capture_snapshot, path, chat_id)
+            file_versions[shown] = record.version
+            if record.snapshot_id:
+                snapshots[shown] = record.snapshot_id
+
+        snapshot_meta: dict[str, Any] = {"file_versions": file_versions}
+        if snapshots:
+            snapshot_meta["snapshots"] = snapshots
+
         social = ctx.deps.social_context or {}
         platform = social.get("platform")
         target = social.get("target_id")
@@ -89,10 +103,14 @@ class SendFileTool(Tool):
             return ToolResult.success_result(
                 f"Shared {len(files)} file(s) in this conversation. They appear as "
                 "attachments on the desktop and on paired phones.",
-                metadata={"saved_paths": saved_paths, "delivered_paths": saved_paths},
+                metadata={
+                    "saved_paths": saved_paths,
+                    "delivered_paths": saved_paths,
+                    **snapshot_meta,
+                },
             )
         return await self._send_to_channel(
-            ctx.deps, platform, target, files, caption, saved_paths
+            ctx.deps, platform, target, files, caption, saved_paths, snapshot_meta
         )
 
     async def _send_to_channel(
@@ -103,7 +121,9 @@ class SendFileTool(Tool):
         files: list[Path],
         caption: Optional[str],
         saved_paths: list[str],
+        snapshot_meta: Optional[dict[str, Any]] = None,
     ) -> ToolResult:
+        extra_meta = snapshot_meta or {}
         manager = deps.channel_manager
         loop = deps.event_loop
         if manager is None:
@@ -114,7 +134,11 @@ class SendFileTool(Tool):
             return ToolResult.error_result(
                 ToolErrorCode.EXECUTION_FAILED,
                 "Chat apps are not connected, so the file could not be sent.",
-                metadata={"saved_paths": saved_paths, "channel": platform},
+                metadata={
+                    "saved_paths": saved_paths,
+                    "channel": platform,
+                    **extra_meta,
+                },
             )
         channel = manager.channels.get(platform)
         if channel is not None and not channel.supports_files:
@@ -122,7 +146,11 @@ class SendFileTool(Tool):
                 ToolErrorCode.EXECUTION_FAILED,
                 f"{platform} can't receive files from Suzent yet. Tell the user where "
                 "the file is saved on their computer instead.",
-                metadata={"saved_paths": saved_paths, "channel": platform},
+                metadata={
+                    "saved_paths": saved_paths,
+                    "channel": platform,
+                    **extra_meta,
+                },
             )
 
         limit = channel.max_file_bytes if channel is not None else None
@@ -156,6 +184,7 @@ class SendFileTool(Tool):
             "delivered_paths": delivered,
             "channel": platform,
             "failed": failed,
+            **extra_meta,
         }
         if not delivered:
             return ToolResult.error_result(
