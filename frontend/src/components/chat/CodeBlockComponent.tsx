@@ -50,14 +50,14 @@ export const CodeBlockComponent: React.FC<CodeBlockComponentProps> = ({
   const safeLang = (lang || 'text').replace(/[^a-zA-Z0-9_-]/g, '').toLowerCase();
 
   return (
-    <div className="my-3 font-mono text-sm border-2 border-brutal-black dark:border-zinc-500 bg-white dark:bg-zinc-900 group/code relative overflow-hidden">
+    <div className="my-3 font-mono text-sm border border-neutral-300/90 dark:border-white/15 bg-white dark:bg-black/25 group/code relative overflow-hidden">
       {/* Header Bar */}
-      <div className="flex items-center justify-between gap-3 px-3 py-1.5 bg-brutal-black dark:bg-zinc-800 border-b-2 border-brutal-black dark:border-zinc-500 select-none overflow-hidden">
+      <div className="flex items-center justify-between gap-3 px-3 py-1.5 bg-neutral-100 dark:bg-zinc-800 border-b border-neutral-200 dark:border-white/10 select-none overflow-hidden">
         <div className="flex items-center gap-2 min-w-0 flex-1">
-          <span className="text-white dark:text-brutal-yellow font-black uppercase text-[10px] truncate">
+          <span className="text-neutral-700 dark:text-neutral-300 font-semibold uppercase tracking-wide text-[10px] truncate">
             {lang || t('codeBlock.code')}
           </span>
-          <span className="text-white/55 dark:text-neutral-400 text-[10px] font-bold shrink-0">
+          <span className="text-neutral-500 dark:text-neutral-400 text-[10px] font-medium shrink-0">
             {t('codeBlock.lines', { count: lineCount })}
           </span>
         </div>
@@ -68,7 +68,7 @@ export const CodeBlockComponent: React.FC<CodeBlockComponentProps> = ({
                 e.stopPropagation();
                 setShowPreview((v) => !v);
               }}
-              className="h-6 px-1.5 flex items-center justify-center text-white dark:text-neutral-200 text-[10px] font-black uppercase border border-transparent hover:border-white dark:hover:border-zinc-400 hover:bg-white hover:text-brutal-black dark:hover:bg-zinc-700 transition-colors"
+              className="h-6 px-1.5 flex items-center justify-center text-neutral-600 dark:text-neutral-300 text-[10px] font-semibold uppercase border border-transparent hover:border-neutral-300 dark:hover:border-white/15 hover:bg-neutral-200/70 hover:text-neutral-900 dark:hover:bg-zinc-700 dark:hover:text-neutral-100 transition-colors"
               title={showPreview ? t('codeBlock.viewSource') : t('codeBlock.viewPreview')}
             >
               {showPreview ? t('codeBlock.source') : t('codeBlock.preview')}
@@ -76,7 +76,7 @@ export const CodeBlockComponent: React.FC<CodeBlockComponentProps> = ({
           )}
           <button
             onClick={handleCopy}
-            className="w-6 h-6 flex items-center justify-center text-white dark:text-neutral-200 border border-transparent hover:border-white dark:hover:border-zinc-400 hover:bg-white hover:text-brutal-black dark:hover:bg-zinc-700 transition-colors"
+            className="w-6 h-6 flex items-center justify-center text-neutral-600 dark:text-neutral-300 border border-transparent hover:border-neutral-300 dark:hover:border-white/15 hover:bg-neutral-200/70 hover:text-neutral-900 dark:hover:bg-zinc-700 dark:hover:text-neutral-100 transition-colors"
             title={t('codeBlock.copyCode')}
           >
             {copied ? (
@@ -108,7 +108,7 @@ export const CodeBlockComponent: React.FC<CodeBlockComponentProps> = ({
           </button>
           <button
             onClick={() => setExpanded(!expanded)}
-            className="w-6 h-6 flex items-center justify-center text-white dark:text-neutral-200 text-sm font-black border border-transparent hover:border-white dark:hover:border-zinc-400 hover:bg-white hover:text-brutal-black dark:hover:bg-zinc-700 transition-colors uppercase"
+            className="w-6 h-6 flex items-center justify-center text-neutral-600 dark:text-neutral-300 text-sm font-semibold border border-transparent hover:border-neutral-300 dark:hover:border-white/15 hover:bg-neutral-200/70 hover:text-neutral-900 dark:hover:bg-zinc-700 dark:hover:text-neutral-100 transition-colors uppercase"
             title={expanded ? t('codeBlock.collapse') : t('codeBlock.expand')}
           >
             {expanded ? '−' : '+'}
@@ -117,7 +117,9 @@ export const CodeBlockComponent: React.FC<CodeBlockComponentProps> = ({
       </div>
 
       {/* Content Area */}
-      <div className={`bg-white dark:bg-zinc-950 overflow-hidden ${expanded ? 'block' : 'hidden'}`}>
+      <div
+        className={`bg-white dark:bg-transparent overflow-hidden ${expanded ? 'block' : 'hidden'}`}
+      >
         {renderPreview && isMermaid ? (
           <div className="px-3 py-2.5">
             <MermaidDiagram code={content} />
@@ -134,12 +136,12 @@ export const CodeBlockComponent: React.FC<CodeBlockComponentProps> = ({
               fontSize: 'var(--suzent-chat-code-font-size, 0.75rem)',
               lineHeight: 'var(--suzent-chat-code-line-height, 1.55)',
             }}
-            className="max-w-full text-[12px] text-brutal-black dark:text-neutral-100 px-3 py-2.5 leading-5 overflow-x-auto !bg-transparent whitespace-pre font-mono m-0"
+            className="max-w-full text-[12px] text-neutral-800 dark:text-neutral-200 px-3 py-2.5 leading-5 overflow-x-auto !bg-transparent whitespace-pre font-mono m-0"
           >
             <code className={`language-${safeLang}`}>
               {content}
               {isStreaming && showCursor && (
-                <span className="animate-brutal-blink inline-block w-2.5 h-4 bg-brutal-black align-middle ml-1"></span>
+                <span className="animate-brutal-blink inline-block w-2.5 h-4 bg-neutral-600 dark:bg-neutral-300 align-middle ml-1"></span>
               )}
             </code>
           </pre>

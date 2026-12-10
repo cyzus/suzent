@@ -1,0 +1,7 @@
+{
+  "products": {
+    "desktop": "patch",
+    "mobile": "patch"
+  },
+  "summary": "Soften inline code, markdown table, and code block colors across desktop, Android, and iOS chats."
+}

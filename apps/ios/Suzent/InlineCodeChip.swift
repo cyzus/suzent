@@ -1,8 +1,8 @@
 import SwiftUI
 import SuzentCore
 
-/// Words and inline-code chips that wrap together. Each chip is a yellow box with a black border,
-/// so a wrapped code span stays one outlined chip instead of a highlight with no edge.
+/// Words and inline-code chips that wrap together. Each chip uses a subdued neutral surface
+/// with a thin border, so a wrapped code span stays one outlined chip without harsh yellow glare.
 struct InlineCodeParagraph: View {
     let text: String
     var onOpen: (URL) -> Void = { _ in }
@@ -34,12 +34,12 @@ private struct InlineCodeLine: View {
                     if let link { label.onTapGesture { onOpen(link) } } else { label }
                 case .code(let code):
                     Text(code)
-                        .font(.system(size: 13, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(.black)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Color.suzentYellow)
-                        .overlay(Rectangle().stroke(Color.black, lineWidth: 2))
+                        .font(.system(size: 13, weight: .medium, design: .monospaced))
+                        .foregroundStyle(Color.suzentInlineCodeText)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1.5)
+                        .background(Color.suzentInlineCodeBackground)
+                        .overlay(Rectangle().stroke(Color.suzentInlineCodeBorder, lineWidth: 1))
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }

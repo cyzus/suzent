@@ -1,0 +1,1 @@
+{"products": {"desktop": "patch"}, "summary": "Fix garbled Chinese and non-ASCII text in Windows PowerShell shell commands by initializing full UTF-8 I/O, passing commands losslessly without CLI quote or code page mangling, and preserving multi-byte UTF-8 boundaries when streaming output."}

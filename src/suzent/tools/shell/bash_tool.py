@@ -12,8 +12,10 @@ Supports two modes:
 
 from __future__ import annotations
 
+import base64
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import threading
@@ -38,6 +40,118 @@ logger = get_logger(__name__)
 # The shell tools only ever run shell commands; the sandbox manager defaults to
 # Python, so every call into it pins the language explicitly.
 SANDBOX_COMMAND_LANGUAGE = "command"
+
+# Windows CreateProcessW limits lpCommandLine to 32,767 UTF-16 code units.
+# Keep inline Base64 payloads comfortably below that ceiling; larger commands
+# are staged in a temporary UTF-8 script file that the wrapper deletes right
+# after loading into memory.
+_WINDOWS_INLINE_BASE64_LIMIT = 24_000
+
+# Configure full UTF-8 I/O inside Windows PowerShell 5.1 and PowerShell 7+:
+# - BOM-free UTF-8 for console input/output (also switches the active console
+#   code page to 65001 when a console is attached) and $OutputEncoding (native
+#   command stdin pipes, which otherwise default to us-ascii in PS 5.1).
+# - PlainText rendering on PS 7+ so captured errors do not emit raw ANSI codes.
+# - UTF-8 defaults for file redirection (`>`/`>>`/Out-File) and content cmdlets
+#   (which otherwise default to UTF-16LE or the ANSI code page in PS 5.1).
+#   PS 6+ supports 'utf8NoBOM'; Windows PowerShell 5.1 only accepts 'utf8'.
+_WINDOWS_POWERSHELL_PREAMBLE = (
+    "$__suzent_utf8 = New-Object System.Text.UTF8Encoding($false); "
+    "try { [Console]::InputEncoding = $__suzent_utf8 } catch {}; "
+    "try { [Console]::OutputEncoding = $__suzent_utf8 } catch {}; "
+    "$OutputEncoding = $__suzent_utf8; "
+    "if ($PSStyle) { $PSStyle.OutputRendering = 'PlainText' }; "
+    "$__suzent_enc = if ($PSVersionTable.PSVersion.Major -ge 6) { 'utf8NoBOM' } else { 'utf8' }; "
+    "$PSDefaultParameterValues['Out-File:Encoding'] = $__suzent_enc; "
+    "$PSDefaultParameterValues['Set-Content:Encoding'] = $__suzent_enc; "
+    "$PSDefaultParameterValues['Add-Content:Encoding'] = $__suzent_enc; "
+    "$PSDefaultParameterValues['Get-Content:Encoding'] = 'utf8'; "
+    "$PSDefaultParameterValues['Export-Csv:Encoding'] = $__suzent_enc; "
+    "$PSDefaultParameterValues['Import-Csv:Encoding'] = 'utf8'; "
+    "$PSDefaultParameterValues['Select-String:Encoding'] = 'utf8'; "
+    "$global:LASTEXITCODE = 0; "
+)
+
+# Dot-sourcing a ScriptBlock resets $? on the outer command, so propagate the
+# final command's status / native exit code from inside the scriptblock itself.
+_WINDOWS_POWERSHELL_EPILOGUE = (
+    "\n$__suzent_ok = $?\n"
+    "if (-not $__suzent_ok) { "
+    "if ($LASTEXITCODE -and $LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; "
+    "exit 1 }\n"
+)
+
+_WINDOWS_TEMP_SCRIPT_LOCAL = threading.local()
+
+
+def _resolve_windows_shell() -> str:
+    """Prefer PowerShell 7 (``pwsh``) when installed, else Windows PowerShell."""
+    return shutil.which("pwsh") or "powershell"
+
+
+def _build_windows_powershell_cmd(
+    content: str,
+    *,
+    shell: Optional[str] = None,
+    inline_limit: int = _WINDOWS_INLINE_BASE64_LIMIT,
+) -> tuple[list[str], Optional[Path]]:
+    """Build a lossless UTF-8 PowerShell invocation for Windows host execution.
+
+    Passes user commands as pure-ASCII Base64 decoded inside PowerShell via
+    ``[ScriptBlock]::Create(...)`` instead of raw ``-Command`` text (which
+    strips quotes and mangles backslashes) or ``-EncodedCommand`` (which forces
+    CLIXML noise onto stderr in Windows PowerShell 5.1). Commands whose Base64
+    exceeds ``inline_limit`` are staged in a temporary UTF-8 file instead.
+    """
+    executable = shell or _resolve_windows_shell()
+    script = content + _WINDOWS_POWERSHELL_EPILOGUE
+    encoded = base64.b64encode(script.encode("utf-8")).decode("ascii")
+    script_path: Optional[Path] = None
+
+    if len(encoded) <= inline_limit:
+        loader = (
+            ". ([ScriptBlock]::Create("
+            "[System.Text.Encoding]::UTF8.GetString("
+            f"[System.Convert]::FromBase64String('{encoded}'))))"
+        )
+    else:
+        with tempfile.NamedTemporaryFile(
+            mode="wb",
+            prefix="suzent_cmd_",
+            suffix=".ps1",
+            delete=False,
+        ) as script_file:
+            script_file.write(script.encode("utf-8"))
+            script_path = Path(script_file.name)
+        escaped_path = str(script_path).replace("'", "''")
+        loader = (
+            f"$__suzent_script = '{escaped_path}'; "
+            "try { $__suzent_code = [System.IO.File]::ReadAllText("
+            "$__suzent_script, [System.Text.Encoding]::UTF8) } "
+            "finally { Remove-Item -LiteralPath $__suzent_script "
+            "-Force -ErrorAction SilentlyContinue }; "
+            ". ([ScriptBlock]::Create($__suzent_code))"
+        )
+
+    # -NonInteractive turns a missing mandatory parameter (e.g. `curl -s
+    # URL`, where curl aliases Invoke-WebRequest) into an error instead
+    # of a prompt that hangs until the timeout.
+    return (
+        [
+            executable,
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            _WINDOWS_POWERSHELL_PREAMBLE + loader,
+        ],
+        script_path,
+    )
+
+
+def _pop_pending_windows_temp_script() -> Optional[Path]:
+    path = getattr(_WINDOWS_TEMP_SCRIPT_LOCAL, "path", None)
+    _WINDOWS_TEMP_SCRIPT_LOCAL.path = None
+    return path
 
 
 # Commands that stop or restart the Suzent running this agent. From the shell
@@ -483,12 +597,15 @@ class ShellCommandBackend(Tool):
         registry = HostProcessRegistry() if mode == "host" else None
         process_id: Optional[str] = None
         working_dir: Optional[Path] = None
+        script_path: Optional[Path] = None
         try:
             if registry is not None:
                 working_dir = self._resolve_working_dir()
+                cmd = self._build_cmd(content)
+                script_path = _pop_pending_windows_temp_script()
                 process_id = registry.start(
                     chat_id=self.chat_id,
-                    cmd=self._build_cmd(content),
+                    cmd=cmd,
                     cwd=str(working_dir),
                     env=self._get_host_env(),
                 )
@@ -602,6 +719,8 @@ class ShellCommandBackend(Tool):
                 next_offset=offset,
             )
         except Exception as exc:
+            if process_id is None:
+                self._unlink_temp_output(script_path)
             if process_id is not None:
                 try:
                     if registry is not None:
@@ -795,11 +914,13 @@ class ShellCommandBackend(Tool):
                 background=True,
             )
 
-        cmd = self._build_cmd(content)
         working_dir = self._resolve_working_dir()
         env = self._get_host_env()
+        script_path: Optional[Path] = None
 
         try:
+            cmd = self._build_cmd(content)
+            script_path = _pop_pending_windows_temp_script()
             registry = HostProcessRegistry()
             process_id = registry.start(
                 chat_id=self.chat_id,
@@ -828,6 +949,7 @@ class ShellCommandBackend(Tool):
                 process_id=process_id,
             )
         except Exception as e:
+            self._unlink_temp_output(script_path)
             logger.error(f"Host background execution error: {e}")
             return self._error_result(
                 ToolErrorCode.EXECUTION_FAILED,
@@ -840,17 +962,9 @@ class ShellCommandBackend(Tool):
     def _build_cmd(self, content: str) -> list[str]:
         """Build the shell command list for the host platform."""
         if os.name == "nt":
-            utf8_preamble = "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; "
-            # -NonInteractive turns a missing mandatory parameter (e.g. `curl -s
-            # URL`, where curl aliases Invoke-WebRequest) into an error instead
-            # of a prompt that hangs until the timeout.
-            return [
-                "powershell",
-                "-NoProfile",
-                "-NonInteractive",
-                "-Command",
-                utf8_preamble + content,
-            ]
+            cmd, script_path = _build_windows_powershell_cmd(content)
+            _WINDOWS_TEMP_SCRIPT_LOCAL.path = script_path
+            return cmd
         else:
             return ["bash", "-c", content]
 
@@ -892,16 +1006,18 @@ class ShellCommandBackend(Tool):
                 background=False,
             )
 
-        cmd = self._build_cmd(content)
         working_dir = self._resolve_working_dir()
         effective_timeout = timeout or self.default_timeout_seconds()
         process = None
         stdout_path = None
         stderr_path = None
+        script_path: Optional[Path] = None
         output_stop = threading.Event()
         output_thread: Optional[threading.Thread] = None
 
         try:
+            cmd = self._build_cmd(content)
+            script_path = _pop_pending_windows_temp_script()
             with tempfile.NamedTemporaryFile(delete=False) as stdout_file:
                 stdout_path = Path(stdout_file.name)
                 with tempfile.NamedTemporaryFile(delete=False) as stderr_file:
@@ -1044,6 +1160,7 @@ class ShellCommandBackend(Tool):
                 output_thread.join(timeout=1)
             self._unlink_temp_output(stdout_path)
             self._unlink_temp_output(stderr_path)
+            self._unlink_temp_output(script_path)
 
     @staticmethod
     def _stream_host_output(
@@ -1170,6 +1287,7 @@ class ShellCommandBackend(Tool):
             ):
                 env.pop(name, None)
         env["PYTHONIOENCODING"] = "utf-8"
+        env["PYTHONUTF8"] = "1"
         env["WORKSPACE_ROOT"] = str(Path(self.workspace_root).resolve())
         env["SUZENT_BASE_URL"] = self._host_server_base_url(CONFIG, RUNTIME_DIR)
 

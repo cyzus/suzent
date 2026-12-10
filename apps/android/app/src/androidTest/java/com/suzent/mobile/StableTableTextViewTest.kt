@@ -8,7 +8,6 @@ import android.view.ViewGroup
 import android.widget.TextView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import androidx.compose.ui.graphics.toArgb
 import io.noties.markwon.AbstractMarkwonPlugin
 import io.noties.markwon.core.MarkwonTheme
 import io.noties.markwon.Markwon
@@ -79,16 +78,17 @@ class StableTableTextViewTest {
         assertTrue("Theme change retained cached table colors", settledReference(reference, source, 700).sameAs(render(stable, 700)))
     }
 
-    @Test fun inlineCodeKeepsYellowBackgroundInsideDarkTableCells() = onMain {
+    @Test fun inlineCodeKeepsSubduedBackgroundInsideDarkTableCells() = onMain {
         val view = createStable().apply {
             setTextColor(Color.WHITE)
             setBackgroundColor(Color.rgb(24, 24, 24))
         }
-        val yellow = suzentYellow(true).toArgb()
+        val chipBg = PresentationTokens.inline_code_bg_dark.toInt()
+        val chipText = PresentationTokens.inline_code_text_dark.toInt()
         val renderer = Markwon.builder(context())
             .usePlugin(object : AbstractMarkwonPlugin() {
                 override fun configureTheme(builder: MarkwonTheme.Builder) {
-                    builder.codeBackgroundColor(yellow).codeTextColor(Color.BLACK)
+                    builder.codeBackgroundColor(chipBg).codeTextColor(chipText)
                 }
             })
             .usePlugin(requireNotNull(view.tablePlugin)).build()
@@ -97,8 +97,8 @@ class StableTableTextViewTest {
         val bitmap = render(view, 700)
         val pixels = IntArray(bitmap.width * bitmap.height)
         bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-        assertTrue("Table inline code lost its yellow fill", pixels.count { it == yellow } > 100)
-        assertTrue("Table inline code lost its black text", pixels.any { it == Color.BLACK })
+        assertTrue("Table inline code lost its subdued dark fill", pixels.count { it == chipBg } > 100)
+        assertTrue("Table inline code lost its readable light text", pixels.any { it == chipText })
     }
 
     private fun createStable(): StableTableTextView = StableTableTextView(context()).apply {

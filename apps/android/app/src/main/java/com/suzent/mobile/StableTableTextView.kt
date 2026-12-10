@@ -21,12 +21,18 @@ internal class StableTableTextView(context: Context) : TextView(context) {
     private var inlineSource: CharSequence? = null
     private var inlineFill = 0
     private var inlineBorder = 0f
+    private var inlineBorderColor = android.graphics.Color.BLACK
+    private var inlineTextColor = android.graphics.Color.BLACK
     private var inlineWidth = -1
 
-    fun setInlineCode(content: CharSequence, fill: Int, border: Float) {
+    fun setInlineCode(content: CharSequence, fill: Int, border: Float,
+                      borderColor: Int = android.graphics.Color.BLACK,
+                      textColor: Int = android.graphics.Color.BLACK) {
         inlineSource = content
         inlineFill = fill
         inlineBorder = border
+        inlineBorderColor = borderColor
+        inlineTextColor = textColor
         inlineWidth = -1
         text = content
         requestLayout()
@@ -56,7 +62,9 @@ internal class StableTableTextView(context: Context) : TextView(context) {
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val available = MeasureSpec.getSize(widthMeasureSpec) - compoundPaddingLeft - compoundPaddingRight
         if (available > 0 && available != inlineWidth) {
-            inlineSource?.let { text = inlineCodeBordered(it, inlineFill, inlineBorder, this, available) }
+            inlineSource?.let {
+                text = inlineCodeBordered(it, inlineFill, inlineBorder, this, available, inlineBorderColor, inlineTextColor)
+            }
             inlineWidth = available
         }
         if (prepareRows(text, available)) {
