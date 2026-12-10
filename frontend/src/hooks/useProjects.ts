@@ -188,6 +188,7 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
                   name: saved.name,
                   workingDirectory: saved.workingDirectory ?? null,
                   extraFolders: saved.extraFolders ?? [],
+                  isGitRepo: saved.isGitRepo ?? false,
                 }
               : p
           )

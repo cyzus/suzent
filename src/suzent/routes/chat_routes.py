@@ -52,6 +52,13 @@ from suzent.core.stream_registry import (
 
 logger = get_logger(__name__)
 _chat_send_tasks: set[asyncio.Task[None]] = set()
+_worktree_cleanup_tasks: set[asyncio.Task[Any]] = set()
+
+
+def _schedule_worktree_cleanup(coro: Any) -> None:
+    task = asyncio.create_task(coro)
+    _worktree_cleanup_tasks.add(task)
+    task.add_done_callback(_worktree_cleanup_tasks.discard)
 
 
 def _resolve_chat_runtime(chat_id: str | None, config: dict) -> str:
@@ -85,7 +92,10 @@ async def get_chat_git_status_route(request: Request) -> JSONResponse:
     from suzent.core.git_status import get_chat_git_status
 
     chat_id = request.path_params["chat_id"]
-    payload = await asyncio.to_thread(get_chat_git_status, chat_id)
+    refresh = request.query_params.get("refresh", "false").lower() in {"1", "true"}
+    payload = await asyncio.to_thread(
+        get_chat_git_status, chat_id, force_pr_refresh=refresh
+    )
     return JSONResponse(payload)
 
 
@@ -1893,6 +1903,16 @@ async def create_chat(request: Request) -> JSONResponse:
         )
         messages = data.get("messages", [])
         project_id = data.get("project_id") or data.get("projectId")
+        raw_isolation = data.get("isolation") or (
+            config.get("isolation") if isinstance(config, dict) else None
+        )
+        isolation = str(raw_isolation or "none").strip().lower()
+        if isolation not in {"none", "worktree"}:
+            return JSONResponse(
+                {"error": "isolation must be 'none' or 'worktree'"}, status_code=400
+            )
+        if isinstance(config, dict) and isolation == "none":
+            config.pop("isolation", None)
 
         # Seed the configured default mode when the client did not pin an
         # explicit non-default mode. The frontend store always sends "default",
@@ -1913,6 +1933,50 @@ async def create_chat(request: Request) -> JSONResponse:
                 return JSONResponse({"error": "Invalid chat id"}, status_code=400)
             if await asyncio.to_thread(db.get_chat, requested_id) is not None:
                 return JSONResponse({"error": "Chat already exists"}, status_code=409)
+
+        working_directory: str | None = None
+        if isolation == "worktree":
+            project = (
+                await asyncio.to_thread(db.get_project, project_id)
+                if project_id
+                else await asyncio.to_thread(
+                    db.get_project_by_slug, db.DEFAULT_PROJECT_SLUG
+                )
+            )
+            target_dir = project.working_directory if project else None
+            if not target_dir:
+                return JSONResponse(
+                    {
+                        "error": (
+                            "Project has no working directory configured for worktree isolation."
+                        )
+                    },
+                    status_code=400,
+                )
+            from suzent.core.worktree_manager import create_worktree
+
+            chat_uuid = requested_id or str(uuid.uuid4())
+            requested_id = chat_uuid
+            wt_info, wt_err = await create_worktree(
+                target_dir,
+                slug=f"wt-{chat_uuid[:8]}",
+                branch_prefix="suzent",
+            )
+            if wt_err or wt_info is None:
+                return JSONResponse(
+                    {"error": wt_err or "Failed to create worktree"}, status_code=400
+                )
+            working_directory = wt_info.worktree_path
+            if isinstance(config, dict):
+                config["isolation"] = "worktree"
+                config["worktree_path"] = wt_info.worktree_path
+                config["worktree_branch"] = wt_info.branch
+                config["worktree_repo_root"] = wt_info.repo_root
+                config["worktree_base_commit"] = wt_info.base_commit
+                config["worktree_created_at"] = wt_info.created_at
+                if config.get("runtime") == "acp":
+                    config["acp_cwd"] = wt_info.worktree_path
+
         # Creating a chat waits for SQLite's write lock and fsyncs its log, which
         # can take seconds while a turn is writing; off the loop, that wait no
         # longer stalls every other request and stream.
@@ -1922,6 +1986,7 @@ async def create_chat(request: Request) -> JSONResponse:
             config,
             messages,
             chat_id=requested_id,
+            working_directory=working_directory,
             project_id=project_id,
         )
 
@@ -2043,6 +2108,12 @@ async def update_chat(request: Request) -> JSONResponse:
             from suzent.core.chat_status import notify_chat_status_changed
 
             notify_chat_status_changed(chat_id)
+            if flags.archived is True:
+                from suzent.core.worktree_manager import cleanup_chat_worktree_if_safe
+
+                _schedule_worktree_cleanup(
+                    cleanup_chat_worktree_if_safe(chat_id, reason="archive")
+                )
         return response
     except Exception as e:
         logger.error(f"Error in update_chat: {e}")
@@ -2057,20 +2128,40 @@ async def delete_chat(request: Request) -> JSONResponse:
         cascade = request.query_params.get("cascade", "false").lower() == "true"
         db = get_database()
 
-        def apply() -> tuple[bool, list[str]]:
-            # Collect subagent child IDs before deletion (for tool cleanup)
+        def apply() -> tuple[
+            bool, list[str], list[tuple[str, dict[str, Any], str | None]]
+        ]:
+            # Collect subagent child IDs and worktree metadata before deletion.
             child_ids = (
                 db.get_subagent_chat_ids_for_parent_chat(chat_id) if cascade else []
             )
-            return db.delete_chat(chat_id, cascade_subagents=cascade), child_ids
+            worktree_targets: list[tuple[str, dict[str, Any], str | None]] = []
+            for target_id in (chat_id, *child_ids):
+                existing = db.get_chat(
+                    target_id, include_agent_state=False, copy_messages=False
+                )
+                if existing is not None:
+                    worktree_targets.append(
+                        (
+                            target_id,
+                            dict(existing.config or {}),
+                            existing.working_directory,
+                        )
+                    )
+            return (
+                db.delete_chat(chat_id, cascade_subagents=cascade),
+                child_ids,
+                worktree_targets,
+            )
 
         # SQLite work on the event loop stalls every chat stream in flight.
-        success, child_ids = await asyncio.to_thread(apply)
+        success, child_ids, worktree_targets = await asyncio.to_thread(apply)
         if not success:
             return JSONResponse({"error": "Chat not found"}, status_code=404)
 
         from suzent.agent_manager import clear_suppressed_tools
         from suzent.core.chat_status import notify_chat_status_changed
+        from suzent.core.worktree_manager import cleanup_chat_worktree_if_safe
         from suzent.tools.shell import cleanup_shell_session
 
         cleanup_shell_session(chat_id)
@@ -2085,6 +2176,16 @@ async def delete_chat(request: Request) -> JSONResponse:
         for child_id in child_ids:
             cleanup_shell_session(child_id)
             clear_suppressed_tools(child_id)
+        for target_id, target_cfg, target_wd in worktree_targets:
+            _schedule_worktree_cleanup(
+                cleanup_chat_worktree_if_safe(
+                    target_id,
+                    config=target_cfg,
+                    working_directory=target_wd,
+                    reason="delete",
+                    chat_deleted=True,
+                )
+            )
         return JSONResponse(
             {
                 "message": "Chat deleted successfully",

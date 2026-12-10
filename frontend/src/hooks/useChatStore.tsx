@@ -1636,11 +1636,15 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
           next[newKey] = chatMessages;
           return next;
         });
-        setConfigState(effectiveConfig);
+        const persistedConfig: ChatConfig = {
+          ...effectiveConfig,
+          ...(newChat.config || {}),
+        };
+        setConfigState(persistedConfig);
         setConfigByChat((prev) => {
           const next = { ...prev };
           delete next[UNSAVED_CHAT_KEY];
-          next[newKey] = effectiveConfig;
+          next[newKey] = persistedConfig;
           return next;
         });
         setShouldResetNext(false);

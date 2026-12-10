@@ -155,3 +155,55 @@ def test_excludes_suzent_project_dir_and_subdirectories(
 
     discovered = discover_chat_git_repositories("chat-1")
     assert [item["name"] for item in discovered] == ["my-app"]
+
+
+def test_discovers_managed_worktree_under_suzent_data_dir(
+    tmp_path: Path, monkeypatch
+) -> None:
+    suzent_home = tmp_path / ".suzent"
+    monkeypatch.setenv("SUZENT_DATA_DIR", str(suzent_home))
+
+    main_repo = tmp_path / "workspace" / "suzent"
+    _init_git_repo(main_repo, branch="main")
+    (main_repo / "README.md").write_text("hi\n", encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=main_repo, check=True, capture_output=True)
+    subprocess.run(
+        ["git", "commit", "-m", "init"], cwd=main_repo, check=True, capture_output=True
+    )
+
+    from suzent.core.worktree_manager import create_worktree_sync, remove_worktree_sync
+
+    wt_info, err = create_worktree_sync(main_repo, slug="wt-test123")
+    assert err is None and wt_info is not None
+    wt_root = Path(wt_info.worktree_path)
+
+    project_dir = suzent_home / "sandbox" / "projects" / "suzent"
+    project_dir.mkdir(parents=True, exist_ok=True)
+
+    from suzent.core.repository_context import RepositoryContextRoots
+
+    fake_roots = RepositoryContextRoots(
+        project_dir=project_dir,
+        working_dir=wt_root,
+        repository_root=wt_root,
+        home_dir=tmp_path,
+        asset_directories=(wt_root,),
+    )
+    monkeypatch.setattr(
+        "suzent.core.git_status.resolve_repository_context",
+        lambda chat_id, cwd=None, custom_volumes=None: fake_roots,
+    )
+    monkeypatch.setattr(
+        "suzent.core.git_pr_status.get_pr_status_nonblocking",
+        lambda *args, **kwargs: None,
+    )
+
+    status = get_chat_git_status("chat-wt")
+    assert len(status["repositories"]) == 1
+    repo_status = status["repositories"][0]
+    assert repo_status["is_worktree"] is True
+    assert repo_status["name"] == "suzent"
+    assert repo_status["worktree_slug"] == "wt-test123"
+    assert repo_status["branch"] == "suzent/wt-test123"
+
+    remove_worktree_sync(wt_root, repo_root=wt_info.repo_root, branch=wt_info.branch)

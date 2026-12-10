@@ -65,6 +65,13 @@ CHAT_SCOPED_CONFIG_KEYS = frozenset(
         "forked_from_chat_title",
         "forked_from_message_index",
         "unread_count",
+        "isolation",
+        "worktree_path",
+        "worktree_branch",
+        "worktree_repo_root",
+        "worktree_base_commit",
+        "worktree_created_at",
+        "worktree_cleaned_at",
     }
 )
 

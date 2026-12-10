@@ -99,6 +99,11 @@ export interface ChatConfig {
   acp_cwd?: string;
   acp_config_options?: AcpSessionConfigOption[];
   runtime?: 'native' | 'acp';
+  isolation?: 'none' | 'worktree';
+  worktree_path?: string | null;
+  worktree_branch?: string | null;
+  worktree_repo_root?: string | null;
+  worktree_base_commit?: string | null;
 }
 
 export type PermissionMode = 'default' | 'auto' | 'full_access';
@@ -208,6 +213,8 @@ export interface Project {
   workingDirectory?: string | null;
   /** More folders mounted for every chat in the project. */
   extraFolders?: string[];
+  /** True when workingDirectory belongs to a Git repository. */
+  isGitRepo?: boolean;
 }
 
 export type GoalStatus = 'active' | 'paused' | 'completed' | 'cancelled';

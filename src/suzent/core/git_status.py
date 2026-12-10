@@ -31,8 +31,19 @@ def _is_within(path: Path, root: Path) -> bool:
 
 
 def _is_internal_suzent_path(path: Path, project_dir: Path) -> bool:
-    """Return True if *path* is inside Suzent's internal `.suzent` or sandbox project dir."""
+    """Return True if *path* is inside Suzent's internal `.suzent` or sandbox project dir.
+
+    Managed git worktrees under ``<SUZENT_DATA_DIR>/worktrees`` are explicitly
+    exempt because they are user repository checkouts, not internal sandbox files.
+    """
     resolved = path.resolve()
+    try:
+        from suzent.core.worktree_manager import is_worktree_managed_path
+
+        if is_worktree_managed_path(resolved):
+            return False
+    except Exception:
+        pass
     if _is_within(resolved, project_dir):
         return True
     try:
@@ -136,8 +147,11 @@ def inspect_git_repository(
     *,
     primary: bool = False,
     name: str | None = None,
+    chat_id: str | None = None,
+    force_pr_refresh: bool = False,
+    worktree_base_commit: str | None = None,
 ) -> dict[str, Any] | None:
-    """Inspect a single Git repository's branch, ahead/behind, and working tree."""
+    """Inspect a single Git repository's branch, worktree, PR, and working tree."""
     status_out = _run_git(
         repo_root,
         ["status", "--porcelain=v2", "--branch", "-unormal"],
@@ -147,6 +161,7 @@ def inspect_git_repository(
 
     branch = "HEAD"
     commit = ""
+    full_oid = ""
     detached = False
     ahead = 0
     behind = 0
@@ -164,6 +179,7 @@ def inspect_git_repository(
         if line.startswith("# branch.oid "):
             oid = line[len("# branch.oid ") :].strip()
             if oid and oid != "(initial)":
+                full_oid = oid
                 commit = oid[:7]
         elif line.startswith("# branch.head "):
             head = line[len("# branch.head ") :].strip()
@@ -235,8 +251,60 @@ def inspect_git_repository(
 
     clean = total_changed == 0
 
+    from suzent.core.git_pr_status import get_pr_status_nonblocking
+    from suzent.core.worktree_manager import (
+        is_branch_merged_locally,
+        resolve_main_repo_root,
+    )
+
+    main_repo = resolve_main_repo_root(repo_root)
+    is_worktree = main_repo is not None
+    display_name = (
+        main_repo.name
+        if is_worktree and main_repo and main_repo.name
+        else (name or repo_root.name or str(repo_root))
+    )
+    worktree_slug = repo_root.name if is_worktree else None
+
+    pr_info = get_pr_status_nonblocking(
+        repo_root,
+        branch,
+        detached=detached,
+        head_sha=full_oid,
+        chat_id=chat_id,
+        force_refresh=force_pr_refresh,
+    )
+
+    merged = False
+    if not detached and full_oid:
+        if (
+            pr_info
+            and pr_info.get("state") == "MERGED"
+            and pr_info.get("head_sha") == full_oid
+        ):
+            merged = True
+        elif is_worktree:
+            merged = is_branch_merged_locally(
+                repo_root,
+                head_sha=full_oid,
+                branch=branch,
+                base_commit=worktree_base_commit,
+            )
+
+    public_pr = (
+        {
+            "number": pr_info["number"],
+            "title": pr_info["title"],
+            "state": pr_info["state"],
+            "is_draft": pr_info.get("is_draft", False),
+            "url": pr_info["url"],
+        }
+        if pr_info
+        else None
+    )
+
     return {
-        "name": name or repo_root.name or str(repo_root),
+        "name": display_name,
         "path": str(repo_root),
         "primary": primary,
         "branch": branch,
@@ -253,6 +321,11 @@ def inspect_git_repository(
         "clean": clean,
         "total_changed": total_changed,
         "files": files,
+        "is_worktree": is_worktree,
+        "worktree_slug": worktree_slug,
+        "main_repo_path": str(main_repo) if main_repo else None,
+        "merged": merged,
+        "pr": public_pr,
     }
 
 
@@ -261,8 +334,22 @@ def get_chat_git_status(
     *,
     cwd: str | None = None,
     custom_volumes: list[str] | None = None,
+    force_pr_refresh: bool = False,
 ) -> dict[str, Any]:
     """Return multi-repository Git status for a chat session."""
+    worktree_base_commit: str | None = None
+    if chat_id:
+        try:
+            from suzent.database import get_database
+
+            chat = get_database().get_chat(
+                chat_id, include_agent_state=False, copy_messages=False
+            )
+            if chat and isinstance(chat.config, dict):
+                worktree_base_commit = chat.config.get("worktree_base_commit")
+        except Exception:
+            pass
+
     discovered = discover_chat_git_repositories(
         chat_id,
         cwd=cwd,
@@ -274,6 +361,9 @@ def get_chat_git_status(
             item["root"],
             primary=bool(item["primary"]),
             name=str(item["name"]),
+            chat_id=chat_id,
+            force_pr_refresh=force_pr_refresh,
+            worktree_base_commit=worktree_base_commit if item["primary"] else None,
         )
         if inspected is not None:
             repositories.append(inspected)
