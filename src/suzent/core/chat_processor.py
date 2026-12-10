@@ -741,24 +741,29 @@ class ChatProcessor:
         # global singleton: toggle_skill persists through a per-chat manager and
         # never reloads the singleton, so the singleton's answer can be stale
         # for the life of the process.
-        try:
-            from suzent.skills.manager import get_skill_manager_for_chat
-
-            config["_skills_enabled"] = bool(
-                get_skill_manager_for_chat(
-                    chat_id,
-                    config.get("cwd"),
-                    custom_volumes=config.get("sandbox_volumes"),
-                    sandbox_enabled=config.get("sandbox_enabled", True),
-                ).has_enabled_skills()
-            )
-        except Exception as e:
-            logger.debug(f"Could not read skill enablement for {chat_id}: {e}")
+        skill_tool_denied = "SkillTool" in set(config.get("denied_tools") or [])
+        if skill_tool_denied:
             config["_skills_enabled"] = False
+            config["_has_discovered_skills"] = False
+        else:
+            try:
+                from suzent.skills.manager import get_skill_manager_for_chat
 
-        config["_has_discovered_skills"] = bool(
-            discover_skill_roots(repository_context)
-        )
+                config["_skills_enabled"] = bool(
+                    get_skill_manager_for_chat(
+                        chat_id,
+                        config.get("cwd"),
+                        custom_volumes=config.get("sandbox_volumes"),
+                        sandbox_enabled=config.get("sandbox_enabled", True),
+                    ).has_enabled_skills()
+                )
+            except Exception as e:
+                logger.debug(f"Could not read skill enablement for {chat_id}: {e}")
+                config["_skills_enabled"] = False
+
+            config["_has_discovered_skills"] = bool(
+                discover_skill_roots(repository_context)
+            )
 
         if config.get("memory_enabled") and os.getenv("SUZENT_RUN_MODE") == "service":
             from suzent.memory.lifecycle import init_memory_system

@@ -136,10 +136,13 @@ def build_agent_deps(
     )
 
     base_tool_names = frozenset(_get_config_value(config, "tools", []) or [])
+    denied_tools = frozenset(_get_config_value(config, "denied_tools", []) or [])
     call_allowed_tools = _get_config_value(config, "call_allowed_tools", None)
     exact_tools = bool(_get_config_value(config, "exact_tools", False))
-    skill_tool_enabled = (not exact_tools or "SkillTool" in base_tool_names) and (
-        call_allowed_tools is None or "SkillTool" in call_allowed_tools
+    skill_tool_enabled = (
+        "SkillTool" not in denied_tools
+        and (not exact_tools or "SkillTool" in base_tool_names)
+        and (call_allowed_tools is None or "SkillTool" in call_allowed_tools)
     )
 
     skill_manager = None

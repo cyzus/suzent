@@ -19,6 +19,10 @@ from suzent.nodes.agent_transport import (
     get_peer_agent_transport,
 )
 from suzent.tools.base import Tool, ToolErrorCode, ToolGroup, ToolResult
+from suzent.tools.recall.session_search_tool import (
+    TranscriptRole,
+    _parse_role_filter,
+)
 
 _MAX_TRANSCRIPT_CHARS = 20_000
 _HIDDEN_AGENT_PLATFORMS = {"dream", "subagent_wakeup"}
@@ -320,6 +324,16 @@ def _format_agent(record: dict[str, Any]) -> str:
         line += f"\n  #{task['id']} {task['status']}: {task['title']}"
         if task.get("waiting_reason"):
             line += f" (waiting on {task['waiting_kind']}: {task['waiting_reason']})"
+    if snippet := record.get("snippet"):
+        line += f"\n  match: {_clip_label(snippet, 240)}"
+    if context := record.get("context"):
+        ctx_lines = [
+            f"    [{m.get('role', '?')}] {_clip_label(m.get('text', ''), 200)}"
+            for m in context[:5]
+            if (m.get("text") or "").strip()
+        ]
+        if ctx_lines:
+            line += "\n  context:\n" + "\n".join(ctx_lines)
     return line
 
 
@@ -391,6 +405,28 @@ class AgentListTool(Tool):
                 )
             ),
         ] = False,
+        query: Annotated[
+            Optional[str],
+            Field(
+                description=(
+                    "Optional full-text search across accessible local sessions "
+                    "(supports SQLite FTS5 syntax). Searches both active and past "
+                    "sessions (ignoring status='active'/'recent'; rejected with "
+                    "status='acp') and returns match snippets with context. "
+                    "Combines with project_id, waiting_only, has_open_tasks, and role_filter."
+                )
+            ),
+        ] = None,
+        role_filter: Annotated[
+            Optional[list[TranscriptRole]],
+            Field(
+                description=(
+                    "With query: message roles to include in match context. "
+                    "Defaults to ['user', 'assistant']; add 'tool' to include "
+                    "tool output in the context window."
+                )
+            ),
+        ] = None,
     ) -> ToolResult:
         current_chat_id = _require_chat_id(ctx)
         db = get_database()
@@ -401,11 +437,18 @@ class AgentListTool(Tool):
             )
 
         project_filter_ref = (project_id or "").strip() or None
+        search_query = (query or "").strip() or None
         if status == "acp":
-            if project_filter_ref or waiting_only or has_open_tasks:
+            if (
+                project_filter_ref
+                or waiting_only
+                or has_open_tasks
+                or search_query
+                or role_filter is not None
+            ):
                 return ToolResult.error_result(
                     ToolErrorCode.INVALID_ARGUMENT,
-                    "project_id, waiting_only, and has_open_tasks cannot be used with status='acp'.",
+                    "Session filters and query cannot be used with status='acp'.",
                 )
             from suzent.acp.registry import ACPAgentRegistry
 
@@ -458,6 +501,54 @@ class AgentListTool(Tool):
                     "You can only list sessions in your current project.",
                 )
             resolved_project_id = project.id
+
+        if search_query:
+            roles = _parse_role_filter(role_filter)
+            search_limit = max(limit * 4, 50)
+            hits = db.search_chat_messages(
+                search_query,
+                limit=search_limit,
+                role_filter=roles,
+                exclude_chat_id=current.id,
+            )
+            records: list[dict[str, Any]] = []
+            for hit in hits:
+                target = _accessible_agent(str(hit["chat_id"]), current.id)
+                if target is None:
+                    continue
+                if resolved_project_id and target.project_id != resolved_project_id:
+                    continue
+                rec = _with_project_summary(_agent_record(target), chat=target)
+                if waiting_only and rec.get("board_state") != "waiting":
+                    continue
+                if has_open_tasks and not rec.get("tasks"):
+                    continue
+                rec["snippet"] = hit.get("snippet") or ""
+                rec["context"] = hit.get("context") or []
+                records.append(rec)
+
+            has_more = len(records) > limit
+            records = records[:limit]
+            if not records:
+                return ToolResult.success_result(
+                    f"No accessible sessions matched '{search_query}'.",
+                    metadata={
+                        "query": search_query,
+                        "match_count": 0,
+                        "agents": [],
+                        "has_more": False,
+                    },
+                )
+            return ToolResult.success_result(
+                f"Found {len(records)} session(s) matching '{search_query}':\n"
+                + "\n".join(_format_agent(record) for record in records),
+                metadata={
+                    "query": search_query,
+                    "match_count": len(records),
+                    "agents": records,
+                    "has_more": has_more,
+                },
+            )
 
         local_filters_active = bool(
             resolved_project_id or waiting_only or has_open_tasks
@@ -571,8 +662,38 @@ class AgentReadTool(Tool):
         self,
         ctx: RunContext[AgentDeps],
         agent_id: Annotated[str, Field(description="Stable agent ID from agent_list.")],
+        offset: Annotated[
+            Optional[int],
+            Field(
+                ge=0,
+                description=(
+                    "Optional zero-based offset in the role-filtered messages for "
+                    "chronological paging through long sessions. Set 0 to start from "
+                    "the beginning; omit for the default bounded recent transcript."
+                ),
+            ),
+        ] = None,
+        page_size: Annotated[
+            int,
+            Field(
+                ge=1,
+                le=100,
+                description="Number of messages per page when offset is set.",
+            ),
+        ] = 20,
+        role_filter: Annotated[
+            Optional[list[TranscriptRole]],
+            Field(
+                description=(
+                    "Message roles to include. Defaults to ['user', 'assistant']; "
+                    "add 'tool' to include tool output, or pass ['tool'] alone. "
+                    "Assistant reasoning is never shown."
+                )
+            ),
+        ] = None,
     ) -> ToolResult:
         current_chat_id = _require_chat_id(ctx)
+        roles = _parse_role_filter(role_filter)
         peer_transport = _remote_transport(agent_id)
         if current_chat_id and peer_transport is not None:
             if get_database().get_chat(current_chat_id) is None:
@@ -583,7 +704,39 @@ class AgentReadTool(Tool):
                 remote = await peer_transport.read(agent_id)
             except PeerAgentTransportError as exc:
                 return ToolResult.error_result(ToolErrorCode.EXECUTION_FAILED, str(exc))
-            messages = remote.get("messages") or []
+            messages = list(remote.get("messages") or [])
+            if role_filter is not None:
+                messages = [
+                    m for m in messages if str(m.get("role") or "").lower() in roles
+                ]
+            if offset is not None:
+                total_remote = len(messages)
+                page_msgs = messages[offset : offset + page_size]
+                next_offset = offset + len(page_msgs)
+                next_offset = next_offset if next_offset < total_remote else None
+                transcript, omitted, message_truncated = _format_bounded_transcript(
+                    page_msgs
+                )
+                return ToolResult.success_result(
+                    f"Agent {agent_id} · remote · {remote.get('status', 'idle')}\n"
+                    f"Messages: {total_remote} total (offset {offset}, returned {len(page_msgs)}, next_offset={next_offset})\n\n"
+                    f"{transcript or '(no visible messages)'}",
+                    metadata={
+                        "agent_id": agent_id,
+                        "kind": "remote",
+                        "status": remote.get("status", "idle"),
+                        "message_count": len(page_msgs),
+                        "total_messages": total_remote,
+                        "offset": offset,
+                        "next_offset": next_offset,
+                        "role_filter": list(roles),
+                        "omitted_message_count": omitted,
+                        "transcript_truncated": offset > 0
+                        or next_offset is not None
+                        or omitted > 0
+                        or message_truncated,
+                    },
+                )
             transcript, omitted, message_truncated = _format_bounded_transcript(
                 messages
             )
@@ -618,8 +771,7 @@ class AgentReadTool(Tool):
 
         from suzent.database.search import sanitize_messages
 
-        messages = sanitize_messages(target.messages or [])
-        transcript, omitted, message_truncated = _format_bounded_transcript(messages)
+        db = get_database()
         record = _with_project_summary(_agent_record(target), chat=target)
         status_label = record["status"]
         if status_label == "active" and record.get("turn_elapsed"):
@@ -634,11 +786,66 @@ class AgentReadTool(Tool):
         runtime_parts = _format_runtime_items(record)
         if runtime_parts:
             header_lines.append("Running in background: " + "; ".join(runtime_parts))
+
+        if offset is not None:
+            if hasattr(db, "read_chat_session"):
+                session_page = db.read_chat_session(
+                    target.id, role_filter=roles, offset=offset, page_size=page_size
+                )
+                page_messages = (session_page or {}).get("messages") or []
+                total_messages = int((session_page or {}).get("total_messages") or 0)
+                next_offset = (session_page or {}).get("next_offset")
+                page_truncated = bool((session_page or {}).get("truncated"))
+            else:
+                all_messages = sanitize_messages(
+                    target.messages or [], role_filter=roles
+                )
+                total_messages = len(all_messages)
+                page_messages = all_messages[offset : offset + page_size]
+                next_pos = offset + len(page_messages)
+                next_offset = next_pos if next_pos < total_messages else None
+                page_truncated = offset > 0 or next_offset is not None
+
+            transcript, omitted, message_truncated = _format_bounded_transcript(
+                page_messages
+            )
+            header_lines.append(
+                f"Messages: {total_messages} total "
+                f"(offset {offset}, returned {len(page_messages)}, next_offset={next_offset})"
+            )
+            return ToolResult.success_result(
+                "\n".join(header_lines)
+                + f"\n\n{transcript or '(no visible messages)'}",
+                metadata={
+                    **record,
+                    "message_count": len(page_messages),
+                    "total_messages": total_messages,
+                    "offset": offset,
+                    "next_offset": next_offset,
+                    "role_filter": list(roles),
+                    "omitted_message_count": omitted,
+                    "transcript_truncated": page_truncated
+                    or omitted > 0
+                    or message_truncated,
+                },
+            )
+
+        messages = sanitize_messages(target.messages or [], role_filter=roles)
+        transcript, omitted, message_truncated = _format_bounded_transcript(messages)
+        if omitted or message_truncated:
+            header_lines.append(
+                f"Messages: {len(messages)} total (showing recent bounded view; "
+                "set offset=0 to page through all messages)"
+            )
         return ToolResult.success_result(
             "\n".join(header_lines) + f"\n\n{transcript or '(no visible messages)'}",
             metadata={
                 **record,
                 "message_count": len(messages),
+                "total_messages": len(messages),
+                "offset": None,
+                "next_offset": None,
+                "role_filter": list(roles),
                 "omitted_message_count": omitted,
                 "transcript_truncated": omitted > 0 or message_truncated,
             },

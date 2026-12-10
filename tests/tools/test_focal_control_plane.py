@@ -449,3 +449,168 @@ async def test_inbox_forwards_attachments_to_background_turn_and_skips_text_inje
     assert injected is False
     assert reply is not None and reply.text == "Done"
     assert captured["files"] == attachments
+
+
+# ─── Regent tool slimming & session_search consolidation ─────────────────────
+
+
+def test_regent_toolset_excludes_redundant_and_skill_tools_and_omits_skill_manager(
+    db, monkeypatch
+) -> None:
+    from suzent.core.context_injection import build_agent_deps
+    from suzent.core.focal_agent import FOCAL_TOOL_NAMES, apply_focal_tool_policy
+
+    for removed in ("GlobTool", "GrepTool", "SessionSearchTool", "SkillTool"):
+        assert removed not in FOCAL_TOOL_NAMES
+    assert "ReadFileTool" in FOCAL_TOOL_NAMES
+    assert "FocalBoardTool" in FOCAL_TOOL_NAMES
+
+    get_or_create_focal_chat()
+    config: dict = {"tools": ["ReadFileTool", "SkillTool", "GlobTool", "GrepTool"]}
+    apply_focal_tool_policy(config, FOCAL_CHAT_ID)
+    assert "SkillTool" in config["denied_tools"]
+    assert "SessionSearchTool" in config["denied_tools"]
+    assert "GlobTool" in config["denied_tools"]
+    assert "GrepTool" in config["denied_tools"]
+
+    called = False
+
+    def fail_if_called(*_args, **_kwargs):
+        nonlocal called
+        called = True
+        raise AssertionError("skill manager should not be instantiated for Regent")
+
+    monkeypatch.setattr(
+        "suzent.skills.manager.get_skill_manager_for_chat", fail_if_called
+    )
+    deps = build_agent_deps(
+        chat_id=FOCAL_CHAT_ID,
+        user_id="test",
+        config=config,
+    )
+    assert called is False
+    assert deps.skill_manager is None
+
+
+@pytest.mark.asyncio
+async def test_agent_list_fulltext_search_and_agent_read_paging_and_role_filter(
+    db, monkeypatch
+) -> None:
+    monkeypatch.setattr(agent_lifecycle_tools, "_agent_is_active", lambda _cid: False)
+    get_or_create_focal_chat()
+    p_alpha = db.create_project("Alpha", "alpha")
+    p_beta = db.create_project("Beta", "beta")
+
+    c_alpha = db.create_chat(
+        "Deploy pipeline",
+        {},
+        messages=[
+            {"role": "user", "content": "Check Kubernetes rollout status"},
+            {
+                "role": "tool",
+                "name": "run_command",
+                "content": "pod/api-7f9 ready 3/3",
+            },
+            {
+                "role": "assistant",
+                "content": "Rollout is healthy",
+                "parts": [
+                    {"type": "text", "text": "Rollout is healthy"},
+                    {
+                        "type": "tool",
+                        "toolName": "run_command",
+                        "output": "pod/api-7f9 ready 3/3",
+                    },
+                ],
+            },
+            {"role": "user", "content": "Great, tag v2.4.0"},
+            {
+                "role": "assistant",
+                "content": "Tagged v2.4.0 cleanly",
+                "parts": [{"type": "text", "text": "Tagged v2.4.0 cleanly"}],
+            },
+        ],
+        project_id=p_alpha,
+    )
+    c_beta = db.create_chat(
+        "Beta rollout",
+        {},
+        messages=[
+            {"role": "user", "content": "Kubernetes cluster upgrade notes"},
+            {
+                "role": "assistant",
+                "content": "Cluster upgraded",
+                "parts": [{"type": "text", "text": "Cluster upgraded"}],
+            },
+        ],
+        project_id=p_beta,
+    )
+    db.update_chat_status(
+        c_beta, waiting_on_user=True, waiting_reason="Confirm cutover"
+    )
+
+    # 1) Full-text query searches past sessions even under default status='active'
+    found_all = AgentListTool().forward(_ctx(FOCAL_CHAT_ID), query="Kubernetes")
+    assert found_all.success, found_all.message
+    assert found_all.metadata["query"] == "Kubernetes"
+    assert found_all.metadata["match_count"] == 2
+    assert {r["agent_id"] for r in found_all.metadata["agents"]} == {c_alpha, c_beta}
+    assert "match:" in found_all.message
+
+    # 2) Query combined with project_id and waiting_only
+    found_waiting = AgentListTool().forward(
+        _ctx(FOCAL_CHAT_ID), query="Kubernetes", project_id="beta", waiting_only=True
+    )
+    assert found_waiting.success
+    assert [r["agent_id"] for r in found_waiting.metadata["agents"]] == [c_beta]
+
+    # 3) Query scoped to current project for non-focal chat
+    c_other_alpha = db.create_chat("Alpha sibling", {}, project_id=p_alpha)
+    scoped = AgentListTool().forward(_ctx(c_other_alpha), query="Kubernetes")
+    assert scoped.success
+    assert [r["agent_id"] for r in scoped.metadata["agents"]] == [c_alpha]
+
+    # 4) Query with role_filter including 'tool' surfaces tool output in match context
+    tool_ctx_hit = AgentListTool().forward(
+        _ctx(FOCAL_CHAT_ID),
+        query="Kubernetes",
+        project_id="alpha",
+        role_filter=["user", "assistant", "tool"],
+    )
+    assert tool_ctx_hit.success
+    assert [r["agent_id"] for r in tool_ctx_hit.metadata["agents"]] == [c_alpha]
+    assert "pod/api-7f9 ready 3/3" in tool_ctx_hit.message
+
+    # 5) Query rejected with status='acp'
+    bad_acp = AgentListTool().forward(
+        _ctx(FOCAL_CHAT_ID), status="acp", query="Kubernetes"
+    )
+    assert not bad_acp.success
+    assert bad_acp.error_code == ToolErrorCode.INVALID_ARGUMENT
+
+    # 6) agent_read paging with offset & page_size
+    page1 = await AgentReadTool().forward(
+        _ctx(FOCAL_CHAT_ID), agent_id=c_alpha, offset=0, page_size=2
+    )
+    assert page1.success, page1.message
+    assert page1.metadata["total_messages"] == 4
+    assert page1.metadata["message_count"] == 2
+    assert page1.metadata["offset"] == 0
+    assert page1.metadata["next_offset"] == 2
+    assert "Check Kubernetes rollout status" in page1.message
+    assert "Tagged v2.4.0 cleanly" not in page1.message
+
+    page2 = await AgentReadTool().forward(
+        _ctx(FOCAL_CHAT_ID), agent_id=c_alpha, offset=2, page_size=2
+    )
+    assert page2.success, page2.message
+    assert page2.metadata["next_offset"] is None
+    assert "Tagged v2.4.0 cleanly" in page2.message
+
+    # 7) agent_read role_filter=['tool'] surfaces tool output only
+    tool_read = await AgentReadTool().forward(
+        _ctx(FOCAL_CHAT_ID), agent_id=c_alpha, role_filter=["tool"]
+    )
+    assert tool_read.success, tool_read.message
+    assert "pod/api-7f9 ready 3/3" in tool_read.message
+    assert "Check Kubernetes rollout status" not in tool_read.message
