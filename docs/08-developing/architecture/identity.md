@@ -86,6 +86,10 @@ generating on the YubiKey lets one phrase fill a spare.
   phrase.
 - `GET /identity/security-key` lists plugged-in YubiKeys and whether each
   holds this identity; reading the public key needs no PIN.
+- Writing also puts the roster's display name in the OpenPGP login data
+  object (`suzent-name\0` + UTF-8, at most 254 bytes), unless something else
+  already uses it; anyone can read it without the PIN, and restoring takes it
+  when the user leaves the name empty.
 
 All three routes are local-only. Errors carry a `code` (`wrong_pin` with
 `attempts`, `pin_blocked`, `slot_in_use`, `not_this_identity`, `unsupported`,
@@ -554,6 +558,41 @@ When a received roster no longer lists this device, `identity.json` moves to
 `identity.removed.json` and `GET /identity` reports `"removed": true`. The
 identity page then shows a notice until the user dismisses it
 (`POST /identity/removed/dismiss`, local only) or joins again.
+
+## Rejoining after a restore
+
+A restore (`POST /identity` with a phrase, the security key restore, or the
+CLI) starts a roster with only this computer and a new `sync_key`, so the
+devices that still hold the old roster never meet it. `suzent.identity.rejoin`
+brings them together through what both sides know without a secret: the user
+public key.
+
+- The restored computer keeps `identity.rejoin.json` (one-time X25519 and
+  ML-KEM-768 keys, 90 days). Its request is its public roster (no
+  `sync_key`), the two public keys signed by its device key over
+  `"suzent-rejoin-request-v1"`, and its ML-DSA announcement. It serves the
+  request at `GET /identity/rejoin` and writes it to a relay box whose id and
+  seal come from HKDF over the user key (`suzent-rejoin-box-v1/request`).
+- Each roster sync, the other devices read that box and ask every LAN or
+  Tailscale peer at `GET /identity/rejoin`. `check_request` takes a request
+  only for the same user key, from a device the user key vouched for directly
+  (`vouched_newcomer`: chain of one link, `can_link`, not listed, not
+  revoked), with a valid signature over the one-time keys. Settings → Devices
+  lists it (`GET/POST /identity/rejoin/requests`, local only).
+- When the user agrees there (`verify_user`), that device links the computer
+  as a full member and seals `roster_envelope` to the one-time keys (X25519 and
+  ML-KEM combined, HKDF `suzent-rejoin-v1/answer`). It posts the answer to
+  `POST /identity/rejoin/answer` on the LAN and to the relay box
+  `answer/<device key>`, again at each sync for 7 days.
+- The restored computer keeps an answer that opens and lists it as an offer.
+  The identity page shows who answered and the devices it would sync with,
+  and only when the user agrees there (`POST /identity/rejoin/offer`) does
+  `store.rejoin` replace its own roster. The second confirmation is what keeps
+  a lost device that still holds a valid chain from capturing a restored
+  computer: the user sees which device answered.
+
+Leaving the identity drops the request. Both auth-exempt routes act only on
+sealed or signed data.
 
 ## Passing API keys between computers
 

@@ -27,6 +27,7 @@ import json
 import os
 import traceback
 from collections.abc import Awaitable, Callable, Iterable
+from typing import TYPE_CHECKING
 
 import httpx
 
@@ -34,6 +35,9 @@ from suzent.identity import keys
 from suzent.identity.pairing import PairingError, _hkdf, _open, _seal
 from suzent.identity.roster import RosterError, SignedRoster, same_content
 from suzent.identity.store import IdentityStore, Received
+
+if TYPE_CHECKING:
+    from suzent.identity.rejoin import Rejoin
 from suzent.logger import get_logger
 
 logger = get_logger(__name__)
@@ -189,12 +193,14 @@ class RosterSync:
         relay: RelayEndpoint = lambda: None,
         after_swap: AfterSwap | None = None,
         after_sync: Callable[[], Awaitable[None]] | None = None,
+        rejoin: Rejoin | None = None,
     ) -> None:
         self._store = store
         self._peers = peers
         self._relay = relay
         self._after_swap = after_swap
         self._after_sync = after_sync
+        self._rejoin = rejoin
         # No ambient credentials: peers are reached as strangers would be.
         self._client = client or httpx.AsyncClient(timeout=5, trust_env=False)
         self._interval = interval
@@ -226,6 +232,11 @@ class RosterSync:
         bases = list(dict.fromkeys(await self._peers()))
         results = await asyncio.gather(*(self._swap(base) for base in bases))
         await self._through_relay()
+        if self._rejoin is not None:
+            try:
+                await self._rejoin.tick(self._client, self._relay(), bases)
+            except Exception:
+                logger.warning("Rejoining failed: {}", traceback.format_exc())
         if self._after_sync is not None:
             try:
                 await self._after_sync()

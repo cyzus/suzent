@@ -68,6 +68,8 @@ class CardStatus:
     user_key: str | None
     # Whether the signature slot holds any key at all, Ed25519 or not.
     occupied: bool
+    # The display name Suzent kept on the key, to restore without typing it.
+    name: str | None = None
 
     def holds(self, user_key: str | None) -> Holds:
         if not self.occupied:
@@ -80,7 +82,9 @@ class Card(Protocol):
 
     def status(self) -> CardStatus: ...
 
-    def write_user_key(self, private: Ed25519PrivateKey, admin_pin: str) -> None: ...
+    def write_user_key(
+        self, private: Ed25519PrivateKey, admin_pin: str, name: str | None = None
+    ) -> None: ...
 
     def sign(self, message: bytes, pin: str) -> bytes: ...
 
@@ -91,6 +95,7 @@ def write_user_key(
     admin_pin: str,
     identity_key: str | None,
     overwrite: bool = False,
+    name: str | None = None,
 ) -> CardStatus:
     """Put the user key into ``card`` and check it came back the same.
 
@@ -107,13 +112,13 @@ def write_user_key(
         raise SecurityKeyError(
             "unsupported", "This security key cannot hold an Ed25519 key"
         )
-    if before.holds(user.public_hex) == "this":
+    if before.holds(user.public_hex) == "this" and before.name == name:
         return before
-    if before.occupied and not overwrite:
+    if before.occupied and before.holds(user.public_hex) != "this" and not overwrite:
         raise SecurityKeyError(
             "slot_in_use", "The security key's signing slot already holds a key"
         )
-    card.write_user_key(user.private_key, admin_pin)
+    card.write_user_key(user.private_key, admin_pin, name)
     after = card.status()
     if after.user_key != user.public_hex:
         raise SecurityKeyError(
@@ -199,22 +204,28 @@ class YubiKeyCard:
                 else:
                     if isinstance(public, Ed25519PublicKey):
                         user_key = keys.encode_public_key(public)
+            name = read_name(session)
         return CardStatus(
             serial=self.serial,
             version=self.version,
             supported=supported,
             user_key=user_key,
             occupied=occupied,
+            name=name,
         )
 
-    def write_user_key(self, private: Ed25519PrivateKey, admin_pin: str) -> None:
-        from yubikit.openpgp import KEY_REF, UIF
+    def write_user_key(
+        self, private: Ed25519PrivateKey, admin_pin: str, name: str | None = None
+    ) -> None:
+        from yubikit.openpgp import DO, KEY_REF, UIF
 
         with self._session() as session:
             session.verify_admin(admin_pin)
             session.put_key(KEY_REF.SIG, private)
             if not session.get_uif(KEY_REF.SIG).is_fixed:
                 session.set_uif(KEY_REF.SIG, UIF.ON)
+            if name and _login_data_free(session):
+                session.put_data(DO.LOGIN_DATA, encode_name(name))
 
     def sign(self, message: bytes, pin: str) -> bytes:
         from cryptography.hazmat.primitives.hashes import SHA256
@@ -223,6 +234,51 @@ class YubiKeyCard:
             session.verify_pin(pin)
             # Ed25519 signs the message itself; the hash is not used.
             return session.sign(message, SHA256())
+
+
+# The display name goes in the OpenPGP login data object, which anyone can read
+# without the PIN. It is left alone when something else already uses it.
+NAME_PREFIX = b"suzent-name\x00"
+MAX_LOGIN_DATA = 254
+
+
+def encode_name(name: str) -> bytes:
+    data = NAME_PREFIX + name.strip().encode()
+    while len(data) > MAX_LOGIN_DATA:
+        name = name[:-1]
+        data = NAME_PREFIX + name.strip().encode()
+    return data
+
+
+def decode_name(data: bytes) -> str | None:
+    if not data.startswith(NAME_PREFIX):
+        return None
+    try:
+        name = data[len(NAME_PREFIX) :].decode().strip()
+    except UnicodeDecodeError:
+        return None
+    return name[:64] or None
+
+
+def read_name(session: object) -> str | None:
+    from yubikit.core.smartcard import ApduError
+    from yubikit.openpgp import DO
+
+    try:
+        return decode_name(bytes(session.get_data(DO.LOGIN_DATA)))
+    except (ApduError, ValueError):
+        return None
+
+
+def _login_data_free(session: object) -> bool:
+    from yubikit.core.smartcard import ApduError
+    from yubikit.openpgp import DO
+
+    try:
+        data = bytes(session.get_data(DO.LOGIN_DATA))
+    except ApduError:
+        return True
+    return not data or data.startswith(NAME_PREFIX)
 
 
 def available() -> bool:

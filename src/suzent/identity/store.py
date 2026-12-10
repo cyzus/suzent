@@ -421,6 +421,25 @@ class IdentityStore:
         self._changed()
         return result
 
+    def rejoin(self, signed: SignedRoster, copy: SignedRoster | None = None) -> None:
+        """Swap this restored computer's own list for the one it rejoined.
+
+        The user agreed on both computers; the list must name this device and
+        belong to the same user, and it replaces whatever was here.
+        """
+        with self._lock:
+            current = self.roster()
+            if current is None:
+                raise RosterError("This device has no identity")
+            body = verify_roster(signed, None)
+            if body.user_key != current.body.user_key:
+                raise RosterError("The roster belongs to a different user")
+            if body.device(self.device.public_hex) is None:
+                raise RosterError("The roster does not list this device")
+            self._save(signed, _matching_copy(signed, copy))
+            logger.info("Rejoined the identity's other devices")
+        self._changed()
+
     def _take(
         self,
         signed: SignedRoster,
