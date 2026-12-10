@@ -108,19 +108,34 @@ describe('Focal conversation controls', () => {
       expect(html).not.toContain('\ue202');
     }
   );
-  it('keeps Regent named on a desktop message and drops history identity header on regular turns', () => {
-    const regent = renderToStaticMarkup(
+  it('shows Regent identity only on the latest turn and omits it on historical Regent and regular turns', () => {
+    const latestRegent = renderToStaticMarkup(
       <AssistantMessage
         conversational
         regent
         message={{ role: 'assistant', content: 'Hello' }}
+        messageIndex={1}
+        isStreaming={false}
+        isLastMessage={true}
+      />
+    );
+    expect(latestRegent).toContain('regent-identity');
+    expect(latestRegent).toContain('regent-stage');
+    expect(latestRegent).toContain('chatList.focal.name');
+
+    const historicalRegent = renderToStaticMarkup(
+      <AssistantMessage
+        conversational
+        regent
+        message={{ role: 'assistant', content: 'Earlier reply' }}
         messageIndex={0}
         isStreaming={false}
         isLastMessage={false}
       />
     );
-    expect(regent).toContain('regent-identity');
-    expect(regent).toContain('chatList.focal.name');
+    expect(historicalRegent).not.toContain('regent-identity');
+    expect(historicalRegent).not.toContain('regent-stage');
+
     const agent = renderToStaticMarkup(
       <AssistantMessage
         message={{ role: 'assistant', content: 'Hello', model: 'acp/codex' }}

@@ -9,6 +9,7 @@ import {
 } from './StatusMessages';
 import { parseTrigger } from '../../lib/triggerRows';
 import { I18nProvider } from '../../i18n';
+import { OpenChatContext } from './openChatContext';
 
 function renderReminder(content: string, timestamp?: string): string {
   return renderToStaticMarkup(
@@ -154,5 +155,34 @@ describe('TriggerReference', () => {
     );
 
     expect(html).toMatch(/Replying to Release check|回应 Release check/);
+  });
+
+  it('links to the sending local chat while keeping the details toggle when OpenChatContext is provided', () => {
+    const trigger = parseTrigger('[Agent message from Release check (ea0f-1234)]\nBody');
+    const html = renderToStaticMarkup(
+      <I18nProvider>
+        <OpenChatContext.Provider value={async () => true}>
+          <TriggerReference entries={[{ index: 0, trigger, state: 'replied' }]} />
+        </OpenChatContext.Provider>
+      </I18nProvider>
+    );
+
+    expect(html).toMatch(/Open this chat · Release check|打开这个对话 · Release check/);
+    expect(html).toContain('aria-expanded="false"');
+    expect(html.match(/<button/g)).toHaveLength(2);
+  });
+
+  it('does not turn remote peer or scheduled triggers into local chat links', () => {
+    const peerTrigger = parseTrigger('[Agent message from MacBook (peer:abc)]\nBody');
+    const html = renderToStaticMarkup(
+      <I18nProvider>
+        <OpenChatContext.Provider value={async () => true}>
+          <TriggerReference entries={[{ index: 0, trigger: peerTrigger, state: 'replied' }]} />
+        </OpenChatContext.Provider>
+      </I18nProvider>
+    );
+
+    expect(html.match(/<button/g)).toHaveLength(1);
+    expect(html).not.toMatch(/Open this chat|打开这个对话/);
   });
 });

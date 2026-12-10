@@ -2,6 +2,28 @@ import { isQuietReply } from './quietReply';
 import type { Message } from '../types/api';
 import type { AGUIPart } from '../types/agui';
 
+/** Whether a settled Regent assistant message produces visible content (not quiet/reaction-only). */
+export function isVisibleRegentMessage(message: Message): boolean {
+  if (message.role !== 'assistant') return false;
+  if (message.parts) {
+    const displayed = regentDisplayParts(message.parts, false);
+    const hasVisiblePart = displayed.some(
+      (part) =>
+        part.type !== 'reasoning' &&
+        part.type !== 'citation-sources' &&
+        (part.type !== 'text' || Boolean(part.text?.trim()))
+    );
+    if (hasVisiblePart) return true;
+    const isSuppressed =
+      isQuietReply(message.content) ||
+      message.parts.some(
+        (part) => (part.type === 'text' && isQuietReply(part.text)) || readRegentDelivery(part)
+      );
+    return !isSuppressed && Boolean(message.content?.trim());
+  }
+  return Boolean(message.content?.trim()) && !isQuietReply(message.content);
+}
+
 export type RegentDelivery = { messages: string[] } | { reaction: string };
 const reactions = new Set(['👍', '❤️', '👀', '✅', '🎉', '😂', '🤔', '🙏', '']);
 
