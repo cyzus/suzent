@@ -170,4 +170,35 @@ describe('MarkdownRenderer', () => {
       /href="https:\/\/zh\.wikipedia\.org\/wiki\/%F0%A0%AE%B7%E9%87%8E%E5%AE%B6"[^>]*>https:\/\/zh\.wikipedia\.org\/wiki\/𠮷野家<\/a>（简介）/
     );
   });
+
+  it('renders inline code with subdued neutral surfaces and suppresses prose backticks', () => {
+    const html = render('Use `session_search` in `context_injection.py`.');
+
+    expect(html).toContain('<code');
+    expect(html).toContain('bg-neutral-200/70');
+    expect(html).toContain('dark:bg-zinc-800');
+    expect(html).toContain('before:content-none');
+    expect(html).toContain('after:content-none');
+    expect(html).not.toContain('bg-brutal-yellow');
+    expect(html).not.toContain('break-all');
+  });
+
+  it('renders markdown tables with subdued headers, subtle zebra rows, and preserved alignment', () => {
+    const html = render('| Name | Value |\n| :--- | ---: |\n| alpha | 1 |\n| beta | 2 |');
+
+    expect(html).toContain('<thead class="bg-neutral-100 dark:bg-zinc-800');
+    expect(html).toContain('<tbody class="divide-y');
+    expect(html).toContain('text-align:right');
+    expect(html).not.toContain('bg-brutal-yellow');
+    expect(html).not.toContain('border-3');
+  });
+
+  it('renders fenced code blocks with subdued headers and surfaces', () => {
+    const html = render('```ts\nconst x = 1;\n```');
+
+    expect(html).toContain('bg-neutral-100 dark:bg-zinc-800');
+    expect(html).toContain('text-neutral-700 dark:text-neutral-300');
+    expect(html).not.toContain('dark:text-brutal-yellow');
+    expect(html).not.toContain('bg-brutal-black');
+  });
 });

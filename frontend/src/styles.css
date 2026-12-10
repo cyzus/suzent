@@ -390,6 +390,21 @@ body,
   background: transparent;
 }
 
+.prose :not(pre) > code::before,
+.prose :not(pre) > code::after {
+  content: none;
+}
+
+.prose table th:first-child,
+.prose table td:first-child {
+  padding-inline-start: 0.625rem;
+}
+
+.prose table th:last-child,
+.prose table td:last-child {
+  padding-inline-end: 0.625rem;
+}
+
 :root {
   --scrollbar-track: #f1f5f9;
   --scrollbar-thumb: #000000;
