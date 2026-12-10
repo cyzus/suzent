@@ -8,6 +8,7 @@ import { DisclosureChevron } from '../DisclosureChevron';
 import {
   ArrowPathIcon,
   ArrowTurnDownRightIcon,
+  ArrowUpRightIcon,
   BoltIcon,
   ChatBubbleLeftRightIcon,
   ClockIcon,
@@ -165,6 +166,13 @@ function triggerSourceLabel(trigger: ParsedTrigger, t: (key: string) => string):
   return trigger.source || t('chatMessage.trigger.other');
 }
 
+function linkedTriggerChatId(trigger: ParsedTrigger): string | null {
+  if (trigger.kind !== 'agent') return null;
+  const ref = trigger.reference?.trim();
+  if (!ref || ref === 'system' || ref.startsWith('peer:')) return null;
+  return ref;
+}
+
 function formatTriggerTime(timestamp: string | undefined, locale: string): string | null {
   if (!timestamp) return null;
   const date = new Date(timestamp);
@@ -207,6 +215,7 @@ const TriggerDetails: React.FC<{ entries: TriggerEntry[] }> = ({ entries }) => {
  */
 export const TriggerRow: React.FC<{ entries: TriggerEntry[] }> = ({ entries }) => {
   const { t, locale } = useI18n();
+  const openChat = useOpenChat();
   const [expanded, setExpanded] = React.useState(false);
   const last = entries[entries.length - 1];
   if (!last) return null;
@@ -216,36 +225,50 @@ export const TriggerRow: React.FC<{ entries: TriggerEntry[] }> = ({ entries }) =
   const preview = triggerPreview(trigger.body);
   const time = formatTriggerTime(last.timestamp, locale);
   const hasDetails = entries.some((entry) => entry.trigger.body);
+  const chatId = openChat ? linkedTriggerChatId(trigger) : null;
 
   return (
     <div className="w-full max-w-3xl pl-2 md:pl-4">
-      <button
-        type="button"
-        className="group/trigger flex w-full min-w-0 items-center gap-2 rounded-sm py-1 text-left text-[13px] text-neutral-500 hover:text-neutral-800 dark:text-neutral-400 dark:hover:text-neutral-100"
-        onClick={() => hasDetails && setExpanded((value) => !value)}
-        aria-expanded={hasDetails ? expanded : undefined}
-        title={t(`chatMessage.trigger.kind.${trigger.kind}`)}
-      >
-        <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-        <span
-          className="shrink-0 truncate font-medium text-neutral-700 dark:text-neutral-200 max-w-[45%]"
-          title={trigger.reference}
+      <div className="flex w-full min-w-0 items-center gap-1">
+        <button
+          type="button"
+          className="group/trigger flex flex-1 min-w-0 items-center gap-2 rounded-sm py-1 text-left text-[13px] text-neutral-500 hover:text-neutral-800 dark:text-neutral-400 dark:hover:text-neutral-100"
+          onClick={() => hasDetails && setExpanded((value) => !value)}
+          aria-expanded={hasDetails ? expanded : undefined}
+          title={t(`chatMessage.trigger.kind.${trigger.kind}`)}
         >
-          {triggerSourceLabel(trigger, t)}
-        </span>
-        {preview && <span className="min-w-0 truncate">{preview}</span>}
-        <span className="ml-auto flex shrink-0 items-center gap-2 pl-2 text-[11px] text-neutral-400 dark:text-neutral-500">
-          {entries.length > 1 && (
-            <span className="font-mono">
-              {t('chatMessage.trigger.count', { count: entries.length })}
-            </span>
-          )}
-          {time && <time dateTime={last.timestamp}>{time}</time>}
-          {hasDetails && (
-            <DisclosureChevron expanded={expanded} className="h-3 w-3 transition-transform" />
-          )}
-        </span>
-      </button>
+          <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span
+            className="shrink-0 truncate font-medium text-neutral-700 dark:text-neutral-200 max-w-[45%]"
+            title={trigger.reference}
+          >
+            {triggerSourceLabel(trigger, t)}
+          </span>
+          {preview && <span className="min-w-0 truncate">{preview}</span>}
+          <span className="ml-auto flex shrink-0 items-center gap-2 pl-2 text-[11px] text-neutral-400 dark:text-neutral-500">
+            {entries.length > 1 && (
+              <span className="font-mono">
+                {t('chatMessage.trigger.count', { count: entries.length })}
+              </span>
+            )}
+            {time && <time dateTime={last.timestamp}>{time}</time>}
+            {hasDetails && (
+              <DisclosureChevron expanded={expanded} className="h-3 w-3 transition-transform" />
+            )}
+          </span>
+        </button>
+        {chatId && (
+          <button
+            type="button"
+            className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-sm text-neutral-400 hover:bg-neutral-200/60 hover:text-neutral-700 dark:text-neutral-500 dark:hover:bg-white/10 dark:hover:text-neutral-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-current"
+            onClick={() => void openChat!(chatId)}
+            aria-label={`${t('toolCallBlock.openChat')} · ${triggerSourceLabel(trigger, t)}`}
+            title={`${t('toolCallBlock.openChat')} · ${triggerSourceLabel(trigger, t)}`}
+          >
+            <ArrowUpRightIcon className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        )}
+      </div>
       {expanded && <TriggerDetails entries={entries} />}
     </div>
   );
@@ -257,6 +280,7 @@ export const TriggerReference: React.FC<{ entries: TriggerEntry[]; className?: s
   className = 'pl-2 md:pl-4',
 }) => {
   const { t } = useI18n();
+  const openChat = useOpenChat();
   const [expanded, setExpanded] = React.useState(false);
   const last = entries[entries.length - 1];
   if (!last) return null;
@@ -264,6 +288,47 @@ export const TriggerReference: React.FC<{ entries: TriggerEntry[]; className?: s
   const { trigger } = last;
   const Icon = TRIGGER_ICONS[trigger.kind];
   const hasDetails = entries.some((entry) => entry.trigger.body);
+  const chatId = openChat ? linkedTriggerChatId(trigger) : null;
+
+  if (chatId) {
+    const sourceLabel = triggerSourceLabel(trigger, t);
+    return (
+      <div className={`chat-trigger-reference w-full max-w-3xl ${className}`}>
+        <div className="group/ref flex max-w-full min-w-0 items-center gap-1 py-0.5 text-[12px] text-neutral-400 dark:text-neutral-500">
+          <button
+            type="button"
+            className="flex min-w-0 items-center gap-1.5 text-left hover:text-neutral-700 hover:underline underline-offset-2 dark:hover:text-neutral-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-current"
+            onClick={() => void openChat!(chatId)}
+            title={`${t('toolCallBlock.openChat')} · ${sourceLabel}`}
+          >
+            <ArrowTurnDownRightIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span className="min-w-0 truncate" title={trigger.reference}>
+              {t('chatMessage.trigger.repliesTo', { source: sourceLabel })}
+            </span>
+          </button>
+          {entries.length > 1 && (
+            <span className="shrink-0 font-mono text-[11px]">
+              {t('chatMessage.trigger.count', { count: entries.length })}
+            </span>
+          )}
+          {hasDetails && (
+            <button
+              type="button"
+              className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-sm text-neutral-400 hover:bg-neutral-200/60 hover:text-neutral-700 dark:text-neutral-500 dark:hover:bg-white/10 dark:hover:text-neutral-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-current"
+              onClick={() => setExpanded((value) => !value)}
+              aria-expanded={expanded}
+              aria-label={t(`chatMessage.trigger.kind.${trigger.kind}`)}
+              title={t(`chatMessage.trigger.kind.${trigger.kind}`)}
+            >
+              <DisclosureChevron expanded={expanded} className="h-3 w-3 transition-transform" />
+            </button>
+          )}
+        </div>
+        {expanded && <TriggerDetails entries={entries} />}
+      </div>
+    );
+  }
 
   return (
     <div className={`chat-trigger-reference w-full max-w-3xl ${className}`}>

@@ -3481,12 +3481,23 @@ button.activity-turn-duration:focus-visible {
   }
 }
 
-/* Regent: the 2D mark and the crowned cube share these state animations. */
+/* Regent: adaptive solid-ink tokens (light & dark) + 3D cube & 2D mark animations. */
+:root {
+  --regent-ink: #0a0a0a;
+  --regent-face: #ffffff;
+}
+
+.dark {
+  --regent-ink: #f4f4f5;
+  --regent-face: #171719;
+}
+
 .regent-cube-scene {
+  --regent-cube-front: #0a0a0a;
   --regent-cube-back: #050505;
-  --regent-cube-right: #181818;
-  --regent-cube-left: #070707;
-  --regent-cube-top: #303030;
+  --regent-cube-right: #1d1d20;
+  --regent-cube-left: #101012;
+  --regent-cube-top: #343438;
   --regent-cube-bottom: #030303;
   display: inline-flex;
   flex-shrink: 0;
@@ -3496,9 +3507,12 @@ button.activity-turn-duration:focus-visible {
 }
 
 .dark .regent-cube-scene {
-  --regent-cube-right: #111;
-  --regent-cube-left: #080808;
-  --regent-cube-top: #202020;
+  --regent-cube-front: #121215;
+  --regent-cube-right: #26262c;
+  --regent-cube-left: #18181d;
+  --regent-cube-top: #3d3d45;
+  --regent-cube-back: #0b0b0d;
+  --regent-cube-bottom: #09090b;
 }
 
 .regent-cube-scale {
@@ -3512,15 +3526,17 @@ button.activity-turn-duration:focus-visible {
   width: 82px;
   height: 82px;
   transform-style: preserve-3d;
-  transform: rotateX(-20deg) rotateY(30deg);
+  transform-origin: 50% 100%;
+  transform: rotateX(-20deg) rotateY(26deg);
 }
 
-.regent-cube-turning,
-.regent-cube-scene[data-regent-state='working'] .regent-cube {
+/* CSS fallback turn only when a cube is not live-driven by RegentEngine. */
+.regent-cube:not(.regent-cube-live).regent-cube-turning,
+.regent-cube-scene[data-regent-state='working'] .regent-cube:not(.regent-cube-live) {
   animation: regentTurn 9s ease-in-out infinite;
 }
 
-.regent-cube-scene[data-regent-state='working'] .regent-cube {
+.regent-cube-scene[data-regent-state='working'] .regent-cube:not(.regent-cube-live) {
   animation-duration: 4s;
 }
 
@@ -3530,8 +3546,12 @@ button.activity-turn-duration:focus-visible {
   display: flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid rgba(255, 255, 255, 0.3);
-  background: #050505;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: var(--regent-cube-front);
+}
+
+.dark .regent-cube-face {
+  border-color: rgba(255, 255, 255, 0.34);
 }
 
 .regent-cube-back {
@@ -3583,21 +3603,29 @@ button.activity-turn-duration:focus-visible {
   height: 8px;
   border-radius: 1.5px;
   background: #fff;
+  overflow: hidden;
+}
+
+.regent-cube-gem-glow {
+  position: absolute;
+  inset: 0;
+  background: var(--brutal-yellow);
+  pointer-events: none;
 }
 
 .regent-gem {
-  fill: #fff;
+  fill: var(--regent-face, #fff);
 }
 
 .regent-eyes {
   transform-box: fill-box;
 }
 
-[data-regent-state='working'] .regent-eyes {
+.regent-mark[data-regent-state='working'] .regent-eyes {
   animation: regentScan 2.4s steps(1, end) infinite;
 }
 
-[data-regent-state='working'] .regent-circlet {
+.regent-mark[data-regent-state='working'] .regent-circlet {
   animation: regentHover 1.8s ease-in-out infinite;
 }
 
@@ -3718,7 +3746,7 @@ button.activity-turn-duration:focus-visible {
 @keyframes regentGemGlint {
   0%,
   100% {
-    fill: #fff;
+    fill: var(--regent-face, #fff);
   }
   45% {
     fill: var(--brutal-yellow);
@@ -3726,11 +3754,15 @@ button.activity-turn-duration:focus-visible {
 }
 
 /* The one place Regent turns colour: something waits on the user. */
-[data-regent-state='waiting'] .regent-gem {
+.regent-mark[data-regent-state='waiting'] .regent-gem {
   animation: regentGemPulse 1.6s ease-in-out infinite;
 }
 
-[data-regent-state='waiting'] .regent-cube-gem {
+.regent-cube:not(.regent-cube-live) .regent-cube-gem {
+  animation: none;
+}
+
+[data-regent-state='waiting'] .regent-cube:not(.regent-cube-live) .regent-cube-gem {
   animation: regentGemPulseFill 1.6s ease-in-out infinite;
 }
 
@@ -3777,7 +3809,7 @@ button.activity-turn-duration:focus-visible {
 @keyframes regentGemPulse {
   0%,
   100% {
-    fill: #fff;
+    fill: var(--regent-face, #fff);
   }
   50% {
     fill: var(--brutal-yellow);
@@ -4001,19 +4033,22 @@ button.activity-turn-duration:focus-visible {
   border-color: #3f3f46;
 }
 
-/* Deliberate Regent messages keep their boundaries throughout a turn. */
+/* Borderless Regent replies: clean frameless prose with natural vertical rhythm. */
 .regent-message-bubble {
   width: fit-content;
   max-width: 100%;
-  padding: 0.75rem 1rem;
-  border: 1px solid rgb(0 0 0 / 35%);
-  border-radius: 0.625rem;
-  background: #fff;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   overflow-wrap: anywhere;
 }
 .dark .regent-message-bubble {
-  background: rgb(255 255 255 / 4%);
-  border-color: rgb(255 255 255 / 30%);
+  background: transparent;
+  border-color: transparent;
+}
+.regent-message-bubble + .regent-message-bubble {
+  margin-top: 0.75rem;
 }
 .regent-reaction {
   display: inline-flex;

@@ -5,6 +5,7 @@ import type { FocalAgentStatus } from '../../lib/focalAgent';
 import { RegentIdentity } from './RegentHeader';
 import { RegentCube } from './RegentCube';
 import { RegentMark } from './RegentMark';
+import { RegentStage } from './RegentStage';
 import { regentState } from './regentState';
 
 vi.mock('../../i18n', () => ({
@@ -45,11 +46,20 @@ describe('Regent marks', () => {
     expect(html).toContain('regent-gem');
   });
 
-  it('gives the cube the same state hooks and its circlet', () => {
+  it('gives the cube the same state hooks and its true 32-segment 3D circlet', () => {
     const html = renderToStaticMarkup(<RegentCube size={52} state="working" />);
     expect(html).toContain('data-regent-state="working"');
     expect(html.match(/regent-cube-band/g)).toHaveLength(32);
     expect(html).toContain('regent-cube-gem');
+    expect(html).toContain('regent-cube-gem-glow');
+  });
+
+  it('renders RegentStage with mobile physics geometry and state hooks', () => {
+    const html = renderToStaticMarkup(<RegentStage size={22} state="waiting" />);
+    expect(html).toContain('regent-stage');
+    expect(html).toContain('data-regent-state="waiting"');
+    expect(html).toContain('data-regent-activity="waiting"');
+    expect(html).toContain('regent-gem');
   });
 });
 
