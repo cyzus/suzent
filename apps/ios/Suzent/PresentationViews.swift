@@ -20,6 +20,16 @@ extension Color {
     static let suzentCodeBackground = Color(uiColor: .suzentAdaptive(light: PresentationTokens.code_bg, dark: PresentationTokens.surface_dark))
     static let suzentCodeText = Color(uiColor: .suzentAdaptive(light: PresentationTokens.code_text, dark: PresentationTokens.text_dark))
     static let suzentCodeHeader = Color(uiColor: .suzentAdaptive(light: PresentationTokens.black, dark: PresentationTokens.code_header_dark))
+    static let suzentInlineCodeBackground = Color(uiColor: .suzentAdaptive(light: PresentationTokens.inline_code_bg_light, dark: PresentationTokens.inline_code_bg_dark))
+    static let suzentInlineCodeBorder = Color(uiColor: .suzentAdaptive(light: PresentationTokens.inline_code_border_light, dark: PresentationTokens.inline_code_border_dark))
+    static let suzentInlineCodeText = Color(uiColor: .suzentAdaptive(light: PresentationTokens.inline_code_text_light, dark: PresentationTokens.inline_code_text_dark))
+    static let suzentCodeSurface = Color(uiColor: .suzentAdaptive(light: PresentationTokens.code_surface_light, dark: PresentationTokens.code_surface_dark))
+    static let suzentCodeSurfaceText = Color(uiColor: .suzentAdaptive(light: PresentationTokens.code_text, dark: PresentationTokens.code_text_dark))
+    static let suzentCodeSurfaceHeader = Color(uiColor: .suzentAdaptive(light: PresentationTokens.code_header_light, dark: PresentationTokens.table_header_dark))
+    static let suzentCodeSurfaceHeaderText = Color(uiColor: .suzentAdaptive(light: PresentationTokens.code_header_text_light, dark: PresentationTokens.code_header_text_dark))
+    static let suzentTableHeader = Color(uiColor: .suzentAdaptive(light: PresentationTokens.table_header_light, dark: PresentationTokens.table_header_dark))
+    static let suzentTableStripe = Color(uiColor: .suzentAdaptive(light: PresentationTokens.table_stripe_light, dark: PresentationTokens.table_stripe_dark))
+    static let suzentTableBorder = Color(uiColor: .suzentAdaptive(light: PresentationTokens.table_border_light, dark: PresentationTokens.table_border_dark))
     static let suzentDanger = Color(uiColor: .suzentAdaptive(light: PresentationTokens.danger, dark: PresentationTokens.danger_dark))
     /// The shared accent. Light mode keeps the bright yellow; dark mode uses the deeper one.
     static let suzentYellow = Color(uiColor: .suzentAdaptive(light: PresentationTokens.yellow, dark: PresentationTokens.yellow_dark))
@@ -1022,7 +1032,9 @@ struct SuzentMarkdown: View {
                     configuration.label.markdownTextStyle { FontWeight(.semibold); FontSize(.em(1.08)) }.markdownMargin(top: 6, bottom: 4)
                 }
                 .table { configuration in
-                    configuration.label.markdownTableBorderStyle(.init(color: Color.suzentLine)).markdownTableBackgroundStyle(.clear)
+                    configuration.label
+                        .markdownTableBorderStyle(.init(color: Color.suzentTableBorder))
+                        .markdownTableBackgroundStyle(.alternatingRows(Color.clear, Color.suzentTableStripe, header: Color.suzentTableHeader))
                         .markdownMargin(top: 0, bottom: 12)
                 }
                 .paragraph { configuration in
@@ -1037,9 +1049,9 @@ struct SuzentMarkdown: View {
                 }
                 .code {
                     FontFamilyVariant(.monospaced)
-                    FontWeight(.semibold)
-                    ForegroundColor(.black)
-                    BackgroundColor(Color.suzentYellow)
+                    FontWeight(.medium)
+                    ForegroundColor(Color.suzentInlineCodeText)
+                    BackgroundColor(Color.suzentInlineCodeBackground)
                 }
                 .link {
                     ForegroundColor(Color.suzentLink)
@@ -1047,20 +1059,23 @@ struct SuzentMarkdown: View {
                 .codeBlock { configuration in
                     VStack(alignment: .leading, spacing: 0) {
                         Text(configuration.language?.uppercased() ?? "CODE")
-                            .font(.system(.caption, design: .monospaced).bold())
+                            .font(.system(.caption, design: .monospaced).weight(.semibold))
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(12).foregroundStyle(.white).background(Color.suzentCodeHeader)
+                            .padding(.horizontal, 12).padding(.vertical, 8)
+                            .foregroundStyle(Color.suzentCodeSurfaceHeaderText)
+                            .background(Color.suzentCodeSurfaceHeader)
+                        Rectangle().fill(Color.suzentInlineCodeBorder).frame(height: 1)
                         ScrollView(.horizontal) {
                             configuration.label
                                 .markdownTextStyle {
                                     FontFamilyVariant(.monospaced)
                                     FontSize(14 * scale / 100)
-                                    ForegroundColor(Color.suzentCodeText)
+                                    ForegroundColor(Color.suzentCodeSurfaceText)
                                     BackgroundColor(.clear)
                                 }
-                                .fixedSize(horizontal: true, vertical: false).padding(16)
-                        }.background(Color.suzentCodeBackground)
-                    }.overlay(Rectangle().stroke(Color.suzentOutline, lineWidth: PresentationTokens.borderWidth))
+                                .fixedSize(horizontal: true, vertical: false).padding(14)
+                        }.background(Color.suzentCodeSurface)
+                    }.overlay(Rectangle().stroke(Color.suzentInlineCodeBorder, lineWidth: 1))
                         .markdownMargin(top: 8, bottom: 16)
                 }
     }

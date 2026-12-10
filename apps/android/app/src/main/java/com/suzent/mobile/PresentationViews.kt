@@ -225,13 +225,25 @@ fun MarkdownText(text: String, citationSources: List<CitationSource> = emptyList
             if (bitmap != null) value = value + (url to bitmap)
         }
     }
-    val codeBackground = Color(if (dark) PresentationTokens.surface_dark else PresentationTokens.code_bg)
-    val codeForeground = Color(if (dark) PresentationTokens.text_dark else PresentationTokens.code_text)
-    val codeHeader = Color(if (dark) PresentationTokens.code_header_dark else PresentationTokens.black)
+    val inlineCodeBg = Color(if (dark) PresentationTokens.inline_code_bg_dark else PresentationTokens.inline_code_bg_light)
+    val inlineCodeText = Color(if (dark) PresentationTokens.inline_code_text_dark else PresentationTokens.inline_code_text_light)
+    val codeBackground = Color(if (dark) PresentationTokens.code_surface_dark else PresentationTokens.code_surface_light)
+    val codeForeground = Color(if (dark) PresentationTokens.code_text_dark else PresentationTokens.code_text)
+    val codeHeader = Color(if (dark) PresentationTokens.table_header_dark else PresentationTokens.code_header_light)
+    val codeHeaderText = Color(if (dark) PresentationTokens.code_header_text_dark else PresentationTokens.code_header_text_light)
+    val codeBorder = Color(if (dark) PresentationTokens.inline_code_border_dark else PresentationTokens.inline_code_border_light)
     val link = suzentLink.toArgb()
-    val tableLine = suzentLine.toArgb()
-    val tablePlugin = remember(context, tableLine) {
-        TablePlugin.create { theme -> theme.tableBorderWidth(1).tableBorderColor(tableLine) }
+    val tableBorder = Color(if (dark) PresentationTokens.table_border_dark else PresentationTokens.table_border_light).toArgb()
+    val tableHeaderBg = Color(if (dark) PresentationTokens.table_header_dark else PresentationTokens.table_header_light).toArgb()
+    val tableStripeBg = Color(if (dark) PresentationTokens.table_stripe_dark else PresentationTokens.table_stripe_light).toArgb()
+    val tablePlugin = remember(context, tableBorder, tableHeaderBg, tableStripeBg) {
+        TablePlugin.create { theme ->
+            theme.tableBorderWidth(1)
+                .tableBorderColor(tableBorder)
+                .tableHeaderRowBackgroundColor(tableHeaderBg)
+                .tableOddRowBackgroundColor(tableStripeBg)
+                .tableEvenRowBackgroundColor(android.graphics.Color.TRANSPARENT)
+        }
     }
     val renderer = remember(context, dark) { Markwon.builder(context)
         .usePlugin(object : AbstractMarkwonPlugin() {
@@ -244,8 +256,8 @@ fun MarkdownText(text: String, citationSources: List<CitationSource> = emptyList
         .usePlugin(object : AbstractMarkwonPlugin() {
             override fun configureTheme(builder: MarkwonTheme.Builder) {
                 // Table cells render their own layouts and bypass the bordered prose chips.
-                builder.codeBackgroundColor(suzentYellow(dark).toArgb())
-                    .codeTextColor(Color.Black.toArgb())
+                builder.codeBackgroundColor(inlineCodeBg.toArgb())
+                    .codeTextColor(inlineCodeText.toArgb())
                     .codeBlockBackgroundColor(codeBackground.toArgb())
                     .codeBlockTextColor(codeForeground.toArgb())
                     .linkColor(link)
@@ -279,13 +291,14 @@ fun MarkdownText(text: String, citationSources: List<CitationSource> = emptyList
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         blocks.forEach { block ->
             if (block.language != null) {
-                Column(Modifier.fillMaxWidth().border(PresentationTokens.borderWidth.dp, MaterialTheme.colorScheme.outline)) {
-                    Text(block.language, Modifier.fillMaxWidth().background(codeHeader).padding(12.dp),
-                        color = Color.White, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold,
+                Column(Modifier.fillMaxWidth().border(1.dp, codeBorder)) {
+                    Text(block.language, Modifier.fillMaxWidth().background(codeHeader).padding(horizontal = 12.dp, vertical = 8.dp),
+                        color = codeHeaderText, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold,
                         style = MaterialTheme.typography.bodySmall)
+                    HorizontalDivider(thickness = 1.dp, color = codeBorder)
                     Row(Modifier.fillMaxWidth().background(codeBackground).horizontalScroll(rememberScrollState())) {
                         SelectionContainer {
-                            Text(block.body.toString(), Modifier.padding(16.dp), color = codeForeground,
+                            Text(block.body.toString(), Modifier.padding(14.dp), color = codeForeground,
                                 fontFamily = FontFamily.Monospace, fontSize = 14.sp, softWrap = false)
                         }
                     }
@@ -334,7 +347,10 @@ private fun MarkdownProse(binding: MarkdownBinding, renderer: Markwon, tablePlug
             }
         }
         renderer.setParsedMarkdown(view, view.prepareMarkdown(styled))
-        view.setInlineCode(view.text, suzentYellow(binding.dark).toArgb(), 2f * view.resources.displayMetrics.density)
+        val inlineBg = Color(if (binding.dark) PresentationTokens.inline_code_bg_dark else PresentationTokens.inline_code_bg_light).toArgb()
+        val inlineBorderColor = Color(if (binding.dark) PresentationTokens.inline_code_border_dark else PresentationTokens.inline_code_border_light).toArgb()
+        val inlineTextColor = Color(if (binding.dark) PresentationTokens.inline_code_text_dark else PresentationTokens.inline_code_text_light).toArgb()
+        view.setInlineCode(view.text, inlineBg, 1f * view.resources.displayMetrics.density, inlineBorderColor, inlineTextColor)
         view.movementMethod = io.noties.markwon.ext.tables.TableAwareMovementMethod.create()
         view.highlightColor = android.graphics.Color.TRANSPARENT
     })

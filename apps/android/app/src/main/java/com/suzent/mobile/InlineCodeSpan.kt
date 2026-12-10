@@ -14,9 +14,12 @@ import io.noties.markwon.core.spans.CodeSpan
 import java.text.BreakIterator
 import kotlin.math.ceil
 
+private fun chipPadding(borderPx: Float, textSize: Float): Float = maxOf(borderPx * 3, textSize * 0.28f)
+
 /** Measures and draws each chip together, including inside indented lists and bold text. */
 fun inlineCodeBordered(source: CharSequence, fill: Int, borderPx: Float, view: TextView,
-                      availableWidth: Int = view.width): SpannableStringBuilder {
+                      availableWidth: Int = view.width, borderColor: Int = Color.BLACK,
+                      textColor: Int = Color.BLACK): SpannableStringBuilder {
     val text = SpannableStringBuilder(source)
     for (span in text.getSpans(0, text.length, CodeSpan::class.java)) {
         val start = text.getSpanStart(span)
@@ -28,7 +31,7 @@ fun inlineCodeBordered(source: CharSequence, fill: Int, borderPx: Float, view: T
         span.updateMeasureState(paint)
         text.removeSpan(span)
         val margin = text.getSpans(start, end, LeadingMarginSpan::class.java).sumOf { it.getLeadingMargin(true) }
-        val padding = borderPx * 3
+        val padding = chipPadding(borderPx, paint.textSize)
         val limit = (availableWidth - margin - padding * 2 - 2).coerceAtLeast(paint.textSize)
         val code = text.subSequence(start, end).toString()
         val boundaries = BreakIterator.getCharacterInstance().apply { setText(code) }
@@ -38,20 +41,21 @@ fun inlineCodeBordered(source: CharSequence, fill: Int, borderPx: Float, view: T
         // Only oversized code is split, at grapheme boundaries, without changing copied text.
         while (next != BreakIterator.DONE) {
             if (previous > chunkStart && paint.measureText(code, chunkStart, next) > limit) {
-                text.setSpan(InlineCodeChip(paint, fill, borderPx), start + chunkStart, start + previous, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                text.setSpan(InlineCodeChip(paint, fill, borderPx, borderColor, textColor), start + chunkStart, start + previous, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 chunkStart = previous
             }
             previous = next
             next = boundaries.next()
         }
-        text.setSpan(InlineCodeChip(paint, fill, borderPx), start + chunkStart, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        text.setSpan(InlineCodeChip(paint, fill, borderPx, borderColor, textColor), start + chunkStart, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     }
     return text
 }
 
 private class InlineCodeChip(private val codePaint: TextPaint, private val fill: Int,
-                             private val borderPx: Float) : ReplacementSpan() {
-    private val padding = borderPx * 3
+                             private val borderPx: Float, private val borderColor: Int,
+                             private val textColor: Int) : ReplacementSpan() {
+    private val padding = chipPadding(borderPx, codePaint.textSize)
 
     override fun getSize(paint: Paint, text: CharSequence, start: Int, end: Int, fm: Paint.FontMetricsInt?): Int {
         if (fm != null) {
@@ -72,12 +76,13 @@ private class InlineCodeChip(private val codePaint: TextPaint, private val fill:
         val lower = y + codePaint.fontMetrics.descent + borderPx
         brush.color = fill
         canvas.drawRect(x, upper, x + width, lower, brush)
-        brush.color = Color.BLACK
+        brush.color = borderColor
         brush.style = Paint.Style.STROKE
         brush.strokeWidth = borderPx
         val inset = borderPx / 2
         canvas.drawRect(x + inset, upper + inset, x + width - inset, lower - inset, brush)
         brush.style = Paint.Style.FILL
+        brush.color = textColor
         canvas.drawText(text, start, end, x + padding, y.toFloat(), brush)
     }
 }
