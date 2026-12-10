@@ -566,7 +566,30 @@ export const zhCN = {
     securityKeyPin: 'YubiKey PIN',
     securityKeyRestoreHint:
       '新 YubiKey 是 123456。输完 PIN 后点「使用这个身份」，钥匙闪烁时再摸一下。',
-    securityKeyRestoreNeedsName: '先在上面填好「你的名字」。',
+    securityKeyRestoreName: '你的名字会是「{name}」，可以在上面改。',
+    defaultName: '我',
+    restoreOtherDevices:
+      '还有别的设备在用这个身份吗？那就改用「从其他设备加入」。如果仍然恢复，原来的设备会提出接回这台电脑，两边都同意后就能重新同步。',
+    rejoinTitle: '回到你的其他设备',
+    rejoinWaiting:
+      '这台电脑是恢复出来的，设备列表里暂时只有它自己。还在用这个身份的其他设备会提出接回它。',
+    rejoinLooking:
+      '正在寻找你的其他设备。在其中一台上打开 Suzent（同一网络，或都连上中继），到 设置 → 设备 里同意。',
+    rejoinOffer: '「{name}」愿意接这台电脑回去。',
+    rejoinOfferDevices: '加入后会和这些设备同步：{names}。',
+    rejoinOfferWarning:
+      '如果「{name}」是你丢失或不认识的设备，请不要加入，先在别的设备上把它移除。',
+    rejoinOfferAccept: '加入',
+    rejoinOfferDecline: '不要',
+    rejoinOfferReason: '加入「{name}」所在的设备',
+    rejoinOfferConfirm: '加入「{name}」提供的设备列表？这台电脑会和那些设备同步。',
+    rejoinAsks: '「{name}」是恢复出来的，想回到你的设备里',
+    rejoinAsksHint: '它是用恢复短语或安全密钥恢复的。只有是你自己恢复的才接回。',
+    rejoinAccept: '接回',
+    rejoinIgnore: '忽略',
+    rejoinReason: '把「{name}」接回你的身份',
+    rejoinConfirm:
+      '接回「{name}」（{fingerprint}）？它会获得完全控制，之后还要在那台电脑上再确认一次。',
     securityKeyTouch: 'YubiKey 闪烁时摸一下…',
     securityKeyError_unavailable: '请先在 设置 → 插件 打开「安全密钥」插件。',
     securityKeyError_no_key:

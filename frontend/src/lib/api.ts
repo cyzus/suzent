@@ -3237,6 +3237,22 @@ export interface IdentityState {
   identity: UserIdentity | null;
   /** Another of the user's devices removed this one from the identity. */
   removed?: boolean;
+  /** A restored computer waiting for its other devices, or their offer to take it back. */
+  rejoin?: { offer: RejoinOffer | null } | null;
+}
+
+export interface RejoinOffer {
+  /** The device that answered. */
+  by: string;
+  /** The devices this computer would rejoin. */
+  devices: string[];
+}
+
+export interface RejoinRequest {
+  device_key: string;
+  fingerprint: string;
+  name: string;
+  seen_at: number;
 }
 
 async function identityRequest<T>(path: string, method: string, body?: unknown): Promise<T> {
@@ -3467,6 +3483,23 @@ export function confirmJoinIdentity(accepted: boolean): Promise<JoinState> {
   return identityRequest('/link/join/confirm', 'POST', { accepted });
 }
 
+export function fetchRejoinRequests(): Promise<{ requests: RejoinRequest[] }> {
+  return identityRequest('/rejoin/requests', 'GET');
+}
+
+/** Take a restored computer back into the identity, or turn it away. */
+export function decideRejoinRequest(
+  deviceKey: string,
+  accept: boolean
+): Promise<IdentityState & { requests: RejoinRequest[] }> {
+  return identityRequest('/rejoin/requests', 'POST', { device_key: deviceKey, accept });
+}
+
+/** On a restored computer: take the device list another device offered, or not. */
+export function answerRejoinOffer(accept: boolean): Promise<IdentityState> {
+  return identityRequest('/rejoin/offer', 'POST', { accept });
+}
+
 export function leaveIdentity(
   forgetKeys = false
 ): Promise<IdentityState & { forgot_keys?: number }> {
@@ -3480,6 +3513,8 @@ export interface SecurityKeyInfo {
   supported: boolean;
   holds: 'this' | 'other' | 'empty';
   fingerprint: string | null;
+  /** The display name kept on the key, filled in when restoring. */
+  name?: string | null;
 }
 
 export class SecurityKeyError extends Error {
