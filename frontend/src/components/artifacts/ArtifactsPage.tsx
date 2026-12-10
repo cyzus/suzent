@@ -7,7 +7,7 @@ import {
   Squares2X2Icon,
 } from '@heroicons/react/24/outline';
 import { useI18n } from '../../i18n';
-import { getApiBase, getSandboxParams } from '../../lib/api';
+import { getApiBase, getSandboxServeUrl } from '../../lib/api';
 import { formatRelativeTime } from '../../lib/chatUtils';
 import type { ChatArtifactKind } from '../../lib/chatArtifacts';
 import { isImeComposing } from '../../lib/ime';
@@ -63,7 +63,9 @@ function matchesKind(filter: KindFilter, kind: ArtifactKind): boolean {
 }
 
 function serveUrl(item: IndexedArtifact): string {
-  return `${getApiBase()}/sandbox/serve?${getSandboxParams(item.serve_chat_id || '', item.path)}`;
+  return getSandboxServeUrl(item.serve_chat_id || '', item.path, undefined, {
+    version: String(item.modified),
+  });
 }
 
 function formatSize(bytes: number): string {

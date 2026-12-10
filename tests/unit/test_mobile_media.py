@@ -1,6 +1,18 @@
 import json
+from pathlib import Path
+from types import SimpleNamespace
 
-from suzent.mobile.media import find_media, media_id, tool_media_paths, with_media
+import pytest
+from starlette.responses import FileResponse
+
+from suzent.core.sent_snapshots import capture_snapshot
+from suzent.mobile.media import (
+    find_media,
+    find_media_target,
+    media_id,
+    tool_media_paths,
+    with_media,
+)
 
 
 def tool(name: str, metadata: dict, success: bool = True) -> dict:
@@ -102,3 +114,102 @@ def test_attachment_media_ignores_invalid_files_and_non_user_messages() -> None:
     other = [{"role": "assistant", "files": [{"path": "/workspace/a.png"}]}]
     assert with_media(other) == other
     assert find_media(other, media_id("/workspace/a.png")) is None
+
+
+def test_versioned_send_file_produces_distinct_valid_hex_media_ids() -> None:
+    snap_v1 = "a" * 64
+    snap_v2 = "b" * 64
+    messages = [
+        {
+            "role": "assistant",
+            "parts": [
+                tool(
+                    "send_file",
+                    {
+                        "saved_paths": ["/workspace/fig1.png"],
+                        "snapshots": {"/workspace/fig1.png": snap_v1},
+                        "file_versions": {"/workspace/fig1.png": snap_v1[:16]},
+                    },
+                )
+            ],
+        },
+        {
+            "role": "assistant",
+            "parts": [
+                tool(
+                    "send_file",
+                    {
+                        "saved_paths": ["/workspace/fig1.png"],
+                        "snapshots": {"/workspace/fig1.png": snap_v2},
+                        "file_versions": {"/workspace/fig1.png": snap_v2[:16]},
+                    },
+                )
+            ],
+        },
+    ]
+
+    annotated = with_media(messages)
+    id_v1 = annotated[0]["parts"][0]["media"][0]["id"]
+    id_v2 = annotated[1]["parts"][0]["media"][0]["id"]
+
+    assert id_v1 != id_v2
+    assert len(id_v1) == 32 and all(c in "0123456789abcdef" for c in id_v1)
+    assert len(id_v2) == 32 and all(c in "0123456789abcdef" for c in id_v2)
+
+    target_v1 = find_media_target(messages, id_v1)
+    target_v2 = find_media_target(messages, id_v2)
+    assert target_v1 is not None and target_v1.snapshot_id == snap_v1
+    assert target_v2 is not None and target_v2.snapshot_id == snap_v2
+
+
+async def test_mobile_media_endpoint_serves_v1_snapshot_after_overwrite(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from suzent.api import resources
+
+    snap_root = tmp_path / "chats" / ".sent_snapshots"
+    fig = tmp_path / "fig1.png"
+    fig.write_bytes(b"png-v1")
+    snap_v1 = capture_snapshot(fig, chat_id="chat-m", root=snap_root)
+    assert snap_v1.snapshot_id is not None
+
+    # Overwrite and remove live file on disk.
+    fig.write_bytes(b"png-v2")
+    fig.unlink()
+
+    messages = [
+        {
+            "role": "assistant",
+            "parts": [
+                tool(
+                    "send_file",
+                    {
+                        "saved_paths": ["/workspace/fig1.png"],
+                        "snapshots": {"/workspace/fig1.png": snap_v1.snapshot_id},
+                        "file_versions": {"/workspace/fig1.png": snap_v1.version},
+                    },
+                )
+            ],
+        }
+    ]
+    wanted_id = media_id("/workspace/fig1.png", snap_v1.snapshot_id)
+
+    fake_db = SimpleNamespace(
+        get_chat=lambda cid: (
+            SimpleNamespace(messages=messages) if cid == "chat-m" else None
+        ),
+        chat_log=SimpleNamespace(root=tmp_path / "chats"),
+    )
+    monkeypatch.setattr(resources, "authorize", lambda request, chat_id: None)
+    monkeypatch.setattr(resources, "get_database", lambda: fake_db)
+    monkeypatch.setattr("suzent.database.get_database", lambda: fake_db)
+
+    response = await resources.media(
+        SimpleNamespace(
+            path_params={"chat_id": "chat-m", "media_id": wanted_id},
+            headers={},
+        )
+    )
+    assert isinstance(response, FileResponse)
+    assert Path(response.path).read_bytes() == b"png-v1"
+    assert "immutable" in response.headers["cache-control"]

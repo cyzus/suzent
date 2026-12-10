@@ -1,6 +1,7 @@
 import { showImageMenu } from '../ImageContextMenu';
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  ArrowDownTrayIcon,
   CheckIcon,
   ClipboardDocumentIcon,
   FolderOpenIcon,
@@ -8,7 +9,7 @@ import {
   PlayIcon,
 } from '@heroicons/react/24/outline';
 import { useI18n } from '../../i18n';
-import { copyHostFilePath, getApiBase, shownComputer } from '../../lib/api';
+import { copyHostFilePath, downloadFileFromUrl, getApiBase, shownComputer } from '../../lib/api';
 import type { ChatArtifactKind } from '../../lib/chatArtifacts';
 import { BrutalIconButton } from '../BrutalButton';
 import presentation from '../../../../packages/presentation/tokens.json';
@@ -40,6 +41,10 @@ export const ArtifactCover: React.FC<CoverProps> = ({ kind, name, src }) => {
   );
   const videoContainerRef = useRef<HTMLDivElement | null>(null);
   const ext = extension(name);
+
+  useEffect(() => {
+    setFailed(!src);
+  }, [src]);
 
   useEffect(() => {
     if (kind !== 'video' || inView) return;
@@ -138,18 +143,32 @@ export function revealArtifact(path: string, chatId?: string | null): void {
   });
 }
 
-/** Show in folder and copy location, as the artifact library offers them. */
+/** Show in folder, download, and copy location, as the artifact library offers them. */
 export const ArtifactActions: React.FC<{
   path: string;
   /** Resolves a chat-relative path such as /workspace/x; library paths need none. */
   chatId?: string | null;
   volumes?: string[];
   copyable?: boolean;
-}> = ({ path, chatId, volumes, copyable = true }) => {
+  downloadUrl?: string | null;
+  downloadName?: string;
+  downloadLabel?: string;
+  revealLabel?: string;
+}> = ({
+  path,
+  chatId,
+  volumes,
+  copyable = true,
+  downloadUrl,
+  downloadName,
+  downloadLabel,
+  revealLabel,
+}) => {
   const { t } = useI18n();
   const [copied, setCopied] = useState(false);
 
   const [copyFailed, setCopyFailed] = useState(false);
+  const [downloadFailed, setDownloadFailed] = useState(false);
   const copyLocation = async (): Promise<void> => {
     try {
       await copyHostFilePath(path, chatId, volumes);
@@ -162,15 +181,39 @@ export const ArtifactActions: React.FC<{
     }
   };
 
+  const downloadFile = async (): Promise<void> => {
+    if (!downloadUrl) return;
+    try {
+      setDownloadFailed(false);
+      const fallbackName = path.split(/[\\/]/).filter(Boolean).pop() || 'file';
+      await downloadFileFromUrl(downloadUrl, downloadName || fallbackName);
+    } catch {
+      setDownloadFailed(true);
+    }
+  };
+
   return (
     <>
+      {downloadUrl && (
+        <BrutalIconButton
+          onClick={() => void downloadFile()}
+          label={downloadLabel || t('sentFile.downloadVersion')}
+        >
+          <ArrowDownTrayIcon className="h-3.5 w-3.5 stroke-2" />
+        </BrutalIconButton>
+      )}
       {!shownComputer() && (
         <BrutalIconButton
           onClick={() => revealArtifact(path, chatId)}
-          label={t('fileViewer.revealInExplorer')}
+          label={revealLabel || t('fileViewer.revealInExplorer')}
         >
           <FolderOpenIcon className="h-3.5 w-3.5 stroke-2" />
         </BrutalIconButton>
+      )}
+      {downloadFailed && (
+        <span role="alert" className="text-xs">
+          {t('sentFile.downloadFailed')}
+        </span>
       )}
       {copyFailed && (
         <span role="alert" className="text-xs">

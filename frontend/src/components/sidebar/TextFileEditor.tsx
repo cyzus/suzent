@@ -4,7 +4,7 @@ import { lazy, Suspense, useDeferredValue, useEffect, useRef, useState } from 'r
 import { createPortal } from 'react-dom';
 import './TextFileEditor.css';
 import { create } from 'zustand';
-import { getApiBase } from '../../lib/api';
+import { downloadFileFromUrl, getApiBase } from '../../lib/api';
 import { getLanguageForFile, isHtmlFile, isMarkdownFile, isMermaidFile } from '../../lib/fileUtils';
 import { isImeComposing } from '../../lib/ime';
 import { useI18n } from '../../i18n';
@@ -41,6 +41,8 @@ interface Props {
   serveUrl: string;
   line?: number;
   toolbarSlot?: HTMLElement | null;
+  snapshot?: string;
+  downloadUrl?: string;
 }
 
 export function TextFileEditor({
@@ -50,11 +52,19 @@ export function TextFileEditor({
   serveUrl,
   line,
   toolbarSlot,
+  snapshot,
+  downloadUrl,
 }: Props): JSX.Element {
   const { t } = useI18n();
   const { theme, scheme } = useTheme();
-  const url = getApiBase() + '/sandbox/read_file?' + params + '&editor=1';
-  const draft = useDrafts((state) => state[url]);
+  const isSnapshot = Boolean(snapshot);
+  const url =
+    getApiBase() +
+    '/sandbox/read_file?' +
+    params +
+    '&editor=1' +
+    (snapshot ? '&snapshot=' + encodeURIComponent(snapshot) : '');
+  const draft = useDrafts((state) => (isSnapshot ? undefined : state[url]));
   const [disk, setDisk] = useState<Snapshot | null>(null);
   const [unsupported, setUnsupported] = useState<'binary' | 'encoding' | null>(null);
   const binary = Boolean(unsupported);
@@ -66,7 +76,7 @@ export function TextFileEditor({
   const savingRef = useRef(false);
   const [wrap, setWrap] = useState(false);
   const rich = isMarkdownFile(filename) || isMermaidFile(filename) || isHtmlFile(filename);
-  const [editing, setEditing] = useState(Boolean(draft));
+  const [editing, setEditing] = useState(() => !isSnapshot && Boolean(draft));
   const [showPreview, setShowPreview] = useState(rich && !line);
   const [compare, setCompare] = useState(false);
   const source = draft?.content ?? disk?.content ?? '';
@@ -82,7 +92,7 @@ export function TextFileEditor({
           (match) => match + '<base href="' + baseUrl + '">'
         )
       : undefined;
-  const conflict = Boolean(draft && disk && draft.revision !== disk.revision);
+  const conflict = Boolean(!isSnapshot && draft && disk && draft.revision !== disk.revision);
   const language = getLanguageForFile(filename);
 
   useEffect(() => {
@@ -108,7 +118,7 @@ export function TextFileEditor({
       } catch {
         if (!controller.signal.aborted) setLoadError(true);
       } finally {
-        if (!controller.signal.aborted) timer = setTimeout(() => void read(), 5000);
+        if (!controller.signal.aborted && !isSnapshot) timer = setTimeout(() => void read(), 5000);
       }
     };
     void read();
@@ -116,7 +126,7 @@ export function TextFileEditor({
       controller.abort();
       clearTimeout(timer);
     };
-  }, [url, refresh]);
+  }, [url, refresh, isSnapshot]);
 
   async function save(): Promise<void> {
     if (!draft?.revision || !disk?.revision || conflict || binary || loadError || savingRef.current)
@@ -166,21 +176,48 @@ export function TextFileEditor({
     );
   }
   if (!draft && unsupported === 'encoding')
-    return <p className="p-3 text-sm">{t('fileViewer.encoding')}</p>;
-  if (!draft && binary) return <p className="p-3 text-sm">{t('fileViewer.binary')}</p>;
+    return (
+      <div className="flex flex-col items-start gap-2 p-3 text-sm">
+        <p>{t('fileViewer.encoding')}</p>
+        {downloadUrl && (
+          <BrutalButton
+            surface="flat"
+            size="xs"
+            onClick={() => void downloadFileFromUrl(downloadUrl, filename).catch(() => undefined)}
+          >
+            {t(isSnapshot ? 'sentFile.downloadVersion' : 'sandbox.contextMenu.download')}
+          </BrutalButton>
+        )}
+      </div>
+    );
+  if (!draft && binary)
+    return (
+      <div className="flex flex-col items-start gap-2 p-3 text-sm">
+        <p>{t('fileViewer.binary')}</p>
+        {downloadUrl && (
+          <BrutalButton
+            surface="flat"
+            size="xs"
+            onClick={() => void downloadFileFromUrl(downloadUrl, filename).catch(() => undefined)}
+          >
+            {t(isSnapshot ? 'sentFile.downloadVersion' : 'sandbox.contextMenu.download')}
+          </BrutalButton>
+        )}
+      </div>
+    );
 
   const showSource = !showPreview || editing;
   const options = {
     automaticLayout: true,
     minimap: { enabled: false },
     scrollBeyondLastLine: false,
-    readOnly: !editing || !disk?.revision || saving,
+    readOnly: isSnapshot || !editing || !disk?.revision || saving,
     wordWrap: wrap ? ('on' as const) : ('off' as const),
     fontSize: 13,
     lineHeight: 21,
     padding: { top: 12, bottom: 16 },
     lineNumbersMinChars: 3,
-    renderLineHighlight: editing ? ('line' as const) : ('none' as const),
+    renderLineHighlight: !isSnapshot && editing ? ('line' as const) : ('none' as const),
     bracketPairColorization: { enabled: false },
     scrollbar: { verticalScrollbarSize: 8, horizontalScrollbarSize: 8 },
   };
@@ -189,17 +226,23 @@ export function TextFileEditor({
     'border border-neutral-400 bg-white px-2 py-0.5 font-mono text-[11px] font-semibold text-neutral-900 hover:border-brutal-black hover:bg-neutral-100 disabled:opacity-40 aria-pressed:border-brutal-black aria-pressed:bg-brutal-black aria-pressed:text-white dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:border-zinc-300 dark:hover:bg-zinc-700';
   const toolbarControls = (
     <>
-      <BrutalButton
-        surface="flat"
-        size="xs"
-        className={toggleClass}
-        isActive={editing}
-        aria-pressed={editing}
-        disabled={!disk?.revision || binary}
-        onClick={() => setEditing(!editing)}
-      >
-        {t('fileViewer.edit')}
-      </BrutalButton>
+      {isSnapshot ? (
+        <span className="border border-neutral-400 bg-neutral-100 px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase text-neutral-700 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-200">
+          {t('sentFile.snapshotBadge')}
+        </span>
+      ) : (
+        <BrutalButton
+          surface="flat"
+          size="xs"
+          className={toggleClass}
+          isActive={editing}
+          aria-pressed={editing}
+          disabled={!disk?.revision || binary}
+          onClick={() => setEditing(!editing)}
+        >
+          {t('fileViewer.edit')}
+        </BrutalButton>
+      )}
       {rich && (
         <BrutalButton
           surface="flat"
@@ -266,7 +309,7 @@ export function TextFileEditor({
     <section
       className="flex h-full min-h-0 flex-col"
       onKeyDownCapture={(event) => {
-        if (isImeComposing(event)) return;
+        if (isImeComposing(event) || isSnapshot) return;
         if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
           event.preventDefault();
           event.stopPropagation();

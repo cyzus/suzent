@@ -381,6 +381,10 @@ export const en = {
   },
   sentFile: {
     heading: 'Files for you',
+    downloadVersion: 'Download sent file',
+    downloadFailed: 'Could not download this file',
+    revealCurrentFile: 'Show current file in folder',
+    snapshotBadge: 'Sent snapshot',
   },
   videoPlayer: {
     reveal: 'Show file location',

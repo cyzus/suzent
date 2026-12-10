@@ -1116,6 +1116,8 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     name: string;
     anchor?: DOMRect;
     line?: number;
+    snapshot?: string;
+    version?: string;
   } | null>(null);
   const [pendingFork, setPendingFork] = useState<ForkRequest | null>(null);
   const [forkBusy, setForkBusy] = useState(false);
@@ -1128,6 +1130,8 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     name: string;
     nonce: number;
     line?: number;
+    snapshot?: string;
+    version?: string;
   } | null>(null);
   const [currentUsage, setCurrentUsage] = useState<any>(null);
   const {
@@ -4140,15 +4144,34 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
 
   // Handle file click from chat messages
   const handleFileClick = useCallback(
-    (path: string, name: string, shiftKey?: boolean, line?: number) => {
+    (
+      path: string,
+      name: string,
+      shiftKey?: boolean,
+      line?: number,
+      options?: { snapshot?: string; version?: string }
+    ) => {
       if (shiftKey || embedded) {
         // Shift+Click: Open full-screen modal directly
-        setViewingFile({ path, name, line });
+        setViewingFile({
+          path,
+          name,
+          line,
+          snapshot: options?.snapshot,
+          version: options?.version,
+        });
       } else {
         // Normal click: Open in right sidebar immediately (bump nonce so re-clicking
         // the same file after going back re-opens it). RightSidebar auto-opens on the
         // fileToPreview rise and remembers whether it was already open.
-        setSidebarFilePreview((prev) => ({ path, name, line, nonce: (prev?.nonce ?? 0) + 1 }));
+        setSidebarFilePreview((prev) => ({
+          path,
+          name,
+          line,
+          snapshot: options?.snapshot,
+          version: options?.version,
+          nonce: (prev?.nonce ?? 0) + 1,
+        }));
       }
     },
     [embedded]
@@ -4174,8 +4197,19 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   );
 
   // Handle maximize button from sidebar
-  const handleMaximizeFile = (path: string, name: string, anchor?: DOMRect) => {
-    setViewingFile({ path, name, anchor });
+  const handleMaximizeFile = (
+    path: string,
+    name: string,
+    anchor?: DOMRect,
+    options?: { snapshot?: string; version?: string }
+  ) => {
+    setViewingFile({
+      path,
+      name,
+      anchor,
+      snapshot: options?.snapshot,
+      version: options?.version,
+    });
   };
 
   const forkOrigin = useMemo<ForkOrigin | undefined>(() => {
@@ -4631,6 +4665,8 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
               fileName={viewingFile?.name ?? null}
               controlAnchor={viewingFile?.anchor}
               line={viewingFile?.line}
+              snapshot={viewingFile?.snapshot}
+              version={viewingFile?.version}
               chatId={currentChatId}
               onClose={() => setViewingFile(null)}
             />

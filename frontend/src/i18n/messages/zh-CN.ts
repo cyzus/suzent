@@ -360,6 +360,10 @@ export const zhCN = {
   },
   sentFile: {
     heading: '交付文件',
+    downloadVersion: '下载此版本',
+    downloadFailed: '无法下载此文件',
+    revealCurrentFile: '在文件夹中显示当前文件',
+    snapshotBadge: '发送时快照',
   },
   videoPlayer: {
     reveal: '找到文件位置',
