@@ -394,6 +394,7 @@
     ".releases/changes/regent-breadcrumb.json",
     ".releases/changes/regent-brief-review-scope.json",
     ".releases/changes/regent-chat-side-panel.json",
+    ".releases/changes/regent-control-plane-tools.json",
     ".releases/changes/regent-conversation-polish.json",
     ".releases/changes/regent-conversation.json",
     ".releases/changes/regent-desktop-redesign.json",
