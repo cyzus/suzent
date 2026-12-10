@@ -2824,6 +2824,7 @@ export const en = {
       unreadCount: '{count} unread',
       subagentOf: 'Under {name}',
       subagentsCount: '{count} subagents',
+      nestedCount: '{count} nested chats',
       branchOf: 'Branched from {name}',
     },
     menu: {

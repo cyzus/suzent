@@ -253,6 +253,18 @@ def chat_summaries(
             if (parent := navigation.get(chat_id, {}).get("parentChatId"))
             and grant.permissions.permits_chat(parent)
             else None,
+            **(
+                {
+                    "forkedFromChatId": source,
+                    "forkedFromChatTitle": navigation.get(chat_id, {}).get(
+                        "forkedFromChatTitle"
+                    )
+                    or "",
+                }
+                if (source := navigation.get(chat_id, {}).get("forkedFromChatId"))
+                and grant.permissions.permits_chat(source)
+                else {}
+            ),
         }
         for chat_id, title in records
     ]

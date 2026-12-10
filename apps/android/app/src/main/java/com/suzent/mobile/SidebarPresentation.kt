@@ -1,9 +1,21 @@
 package com.suzent.mobile
 
+const val MAX_SIDEBAR_VISUAL_DEPTH = 2
+
 val Chat.isSubagent: Boolean get() = platform.equals("subagent", ignoreCase = true)
 val Chat.isScheduled: Boolean get() = platform.equals("cron", ignoreCase = true)
+val Chat.isFork: Boolean get() = !isSubagent && !forkedFromId.isNullOrBlank()
 
-data class SidebarChatEntry(val chat: Chat, val depth: Int, val childCount: Int, val root: Chat = chat)
+data class SidebarChatEntry(
+    val chat: Chat,
+    val depth: Int,
+    val childCount: Int,
+    val root: Chat = chat,
+    val isExpanded: Boolean = false,
+) {
+    val visualDepth: Int get() = minOf(depth, MAX_SIDEBAR_VISUAL_DEPTH)
+    val clamped: Boolean get() = depth > MAX_SIDEBAR_VISUAL_DEPTH
+}
 
 fun scheduledChatIds(chats: List<Chat>): Set<String> {
     val byId = chats.associateBy { it.id }
@@ -19,29 +31,104 @@ fun scheduledChatIds(chats: List<Chat>): Set<String> {
     }.map { it.id }.toSet()
 }
 
-fun sidebarChats(chats: List<Chat>, search: String, expanded: Set<String>): List<SidebarChatEntry> {
+private fun resolveSidebarParents(chats: List<Chat>): Map<String, String> {
     val byId = chats.associateBy { it.id }
     val order = chats.mapIndexed { index, chat -> chat.id to index }.toMap()
-    fun root(chat: Chat): String {
-        var current = chat
-        val path = mutableListOf<String>()
-        while (true) {
-            val cycle = path.indexOf(current.id)
-            if (cycle >= 0) return path.drop(cycle).minBy { order.getValue(it) }
-            path.add(current.id)
-            current = if (current.isSubagent) byId[current.parentChatId] ?: return current.id else return current.id
+    val parents = mutableMapOf<String, String>()
+    for (chat in chats) {
+        val candidate = when {
+            chat.isSubagent -> byId[chat.parentChatId]
+            chat.isFork -> byId[chat.forkedFromId]?.takeIf { parent ->
+                !parent.isScheduled &&
+                    (chat.projectId == null || parent.projectId == null || chat.projectId == parent.projectId)
+            }
+            else -> null
+        }
+        if (candidate != null && candidate.id != chat.id) {
+            parents[chat.id] = candidate.id
         }
     }
-    val roots = chats.associate { it.id to root(it) }
-    val children = chats.filter { roots[it.id] != it.id }.groupBy { roots[it.id] }
+    // Break any cycles deterministically by promoting the earliest chat in the cycle.
+    val done = mutableSetOf<String>()
+    for (startId in parents.keys.toList()) {
+        if (startId in done) continue
+        val path = mutableListOf<String>()
+        var current: String? = startId
+        while (current != null && current in parents && current !in done) {
+            val cycleAt = path.indexOf(current)
+            if (cycleAt >= 0) {
+                val winner = path.drop(cycleAt).minBy { order.getValue(it) }
+                parents.remove(winner)
+                break
+            }
+            path.add(current)
+            current = parents[current]
+        }
+        done.addAll(path)
+    }
+    return parents
+}
+
+fun sidebarAncestorIds(chatId: String, chats: List<Chat>): Set<String> {
+    val parents = resolveSidebarParents(chats)
+    val result = mutableSetOf<String>()
+    var current: String? = chatId
+    while (current != null) {
+        val parent = parents[current] ?: break
+        if (!result.add(parent)) break
+        current = parent
+    }
+    return result
+}
+
+fun sidebarChats(
+    chats: List<Chat>,
+    search: String,
+    expanded: Set<String>,
+    collapsed: Set<String> = emptySet(),
+): List<SidebarChatEntry> {
+    val parents = resolveSidebarParents(chats)
+    val childrenByParent = mutableMapOf<String, MutableList<Chat>>()
+    for (chat in chats) {
+        val parentId = parents[chat.id] ?: continue
+        childrenByParent.getOrPut(parentId) { mutableListOf() }.add(chat)
+    }
+
+    val descendantCounts = mutableMapOf<String, Int>()
+    fun countDescendants(id: String): Int = descendantCounts.getOrPut(id) {
+        childrenByParent[id].orEmpty().sumOf { 1 + countDescendants(it.id) }
+    }
+    chats.forEach { countDescendants(it.id) }
+
     val query = search.trim()
+    val subtreeMatches = mutableMapOf<String, Boolean>()
+    fun hasMatch(chat: Chat): Boolean = subtreeMatches.getOrPut(chat.id) {
+        query.isEmpty() ||
+            chat.title.contains(query, ignoreCase = true) ||
+            childrenByParent[chat.id].orEmpty().any { hasMatch(it) }
+    }
+    if (query.isNotEmpty()) chats.forEach { hasMatch(it) }
+
     val result = mutableListOf<SidebarChatEntry>()
-    for (chat in chats.filter { roots[it.id] == it.id }) {
-        val descendants = children[chat.id].orEmpty()
-        val matches = descendants.filter { it.title.contains(query, ignoreCase = true) }
-        if (!chat.title.contains(query, ignoreCase = true) && matches.isEmpty()) continue
-        result.add(SidebarChatEntry(chat, 0, descendants.size))
-        if (query.isNotEmpty() || chat.id in expanded) matches.forEach { result.add(SidebarChatEntry(it, 1, 0, chat)) }
+    fun walk(chat: Chat, depth: Int, root: Chat) {
+        if (query.isNotEmpty() && !hasMatch(chat)) return
+        val kids = childrenByParent[chat.id].orEmpty()
+        val matchingKids = if (query.isEmpty()) kids else kids.filter { hasMatch(it) }
+        val defaultExpanded = kids.any { it.isFork }
+        val isOpen = when {
+            query.isNotEmpty() -> matchingKids.isNotEmpty()
+            chat.id in expanded -> true
+            chat.id in collapsed -> false
+            else -> defaultExpanded
+        }
+        result.add(SidebarChatEntry(chat, depth, countDescendants(chat.id), root, isOpen && kids.isNotEmpty()))
+        if (isOpen) {
+            matchingKids.forEach { child -> walk(child, depth + 1, root) }
+        }
+    }
+
+    for (chat in chats) {
+        if (chat.id !in parents) walk(chat, 0, chat)
     }
     return result
 }
@@ -82,12 +169,18 @@ private fun ScheduledTask.nextRunOrder(): Long = nextRunAt?.let { raw ->
 fun orderedScheduledTasks(tasks: List<ScheduledTask>): List<ScheduledTask> =
     tasks.sortedWith(compareBy({ it.failureRank() }, { it.nextRunOrder() }))
 
-fun scheduledSidebarGroups(chats: List<Chat>, tasks: List<ScheduledTask>, search: String, expanded: Set<String>): List<ScheduledSidebarGroup> {
+fun scheduledSidebarGroups(
+    chats: List<Chat>,
+    tasks: List<ScheduledTask>,
+    search: String,
+    expanded: Set<String>,
+    collapsed: Set<String> = emptySet(),
+): List<ScheduledSidebarGroup> {
     val ordered = orderedScheduledTasks(tasks)
     val ids = scheduledChatIds(chats)
     val source = chats.filter { it.id in ids }
-    val allRows = sidebarChats(source, "", expanded)
-    val searched = sidebarChats(source, search, expanded)
+    val allRows = sidebarChats(source, "", expanded, collapsed)
+    val searched = sidebarChats(source, search, expanded, collapsed)
     val result = mutableListOf<ScheduledSidebarGroup>()
     val taskChatIds = ordered.mapNotNull { it.chatId }.toSet()
     for (task in ordered) {

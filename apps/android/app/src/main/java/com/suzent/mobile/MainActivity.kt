@@ -406,6 +406,16 @@ private fun SearchPage(model: MobileModel, open: (Chat) -> Unit, close: () -> Un
     val term = search.trim()
     val query = ChatPageQuery("search", term)
     var expandedAgents by remember { mutableStateOf(setOf<String>()) }
+    var collapsedAgents by remember { mutableStateOf(setOf<String>()) }
+    fun toggleSearchAgents(id: String, currentlyExpanded: Boolean) {
+        if (currentlyExpanded) {
+            expandedAgents = expandedAgents - id
+            collapsedAgents = collapsedAgents + id
+        } else {
+            collapsedAgents = collapsedAgents - id
+            expandedAgents = expandedAgents + id
+        }
+    }
     val listState = rememberLazyListState()
     val loaded = query in model.chatPages
     var shownTop by rememberSaveable(term) { mutableStateOf(false) }
@@ -446,10 +456,10 @@ private fun SearchPage(model: MobileModel, open: (Chat) -> Unit, close: () -> Un
                 Text(stringResource(R.string.search_hint), Modifier.padding(vertical = 24.dp),
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
-                val results = sidebarChats(model.pageChats(query), term, expandedAgents)
+                val results = sidebarChats(model.pageChats(query), term, expandedAgents, collapsedAgents)
                 items(results, key = { "search:${it.chat.id}" }) {
-                    SidebarEntry(it, false, model, { chat -> focus.clearFocus(); open(chat) }, it.chat.id in expandedAgents) {
-                        expandedAgents = if (it.chat.id in expandedAgents) expandedAgents - it.chat.id else expandedAgents + it.chat.id
+                    SidebarEntry(it, false, model, { chat -> focus.clearFocus(); open(chat) }, it.isExpanded) {
+                        toggleSearchAgents(it.chat.id, it.isExpanded)
                     }
                 }
                 item(key = "search-more") { ChatPageFooter(model, query) }
@@ -478,20 +488,27 @@ private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, o
     var scheduledExpanded by rememberSaveable { mutableStateOf(false) }
     var listMode by rememberSaveable { mutableStateOf(HomeListMode.RECENT) }
     var expandedAgents by remember { mutableStateOf(setOf<String>()) }
+    var collapsedAgents by remember { mutableStateOf(setOf<String>()) }
     LaunchedEffect(model.selected?.id, model.chats.map { it.id }) {
-        var current = model.chats.firstOrNull { it.id == model.selected?.id }
-        val parents = mutableSetOf<String>()
-        while (current?.isSubagent == true) {
-            val parent = current.parentChatId ?: break
-            if (!parents.add(parent)) break
-            current = model.chats.firstOrNull { it.id == parent }
+        val selectedId = model.selected?.id ?: return@LaunchedEffect
+        val parents = sidebarAncestorIds(selectedId, model.chats)
+        if (parents.isNotEmpty()) {
+            expandedAgents = expandedAgents + parents
+            collapsedAgents = collapsedAgents - parents
         }
-        expandedAgents = expandedAgents + parents
     }
-    fun toggleAgents(id: String) { expandedAgents = if (id in expandedAgents) expandedAgents - id else expandedAgents + id }
+    fun toggleAgents(id: String, currentlyExpanded: Boolean) {
+        if (currentlyExpanded) {
+            expandedAgents = expandedAgents - id
+            collapsedAgents = collapsedAgents + id
+        } else {
+            collapsedAgents = collapsedAgents - id
+            expandedAgents = expandedAgents + id
+        }
+    }
     val searchQuery = ChatPageQuery("search", search.trim())
-    val recentRows = sidebarChats(model.pageChats(ChatPageQuery()), "", expandedAgents)
-    val pinnedRows = sidebarChats(model.pageChats(ChatPageQuery("pinned")), "", expandedAgents)
+    val recentRows = sidebarChats(model.pageChats(ChatPageQuery()), "", expandedAgents, collapsedAgents)
+    val pinnedRows = sidebarChats(model.pageChats(ChatPageQuery("pinned")), "", expandedAgents, collapsedAgents)
     LaunchedEffect(search, model.navigationVersion) {
         if (search.isNotEmpty()) { kotlinx.coroutines.delay(300); model.loadPage(searchQuery) }
     }
@@ -512,7 +529,7 @@ private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, o
         merged.sortedWith(compareBy({ activity[it.id] ?: Int.MAX_VALUE }, { serverOrder.getValue(it.id) }))
     }
     val visibleProjects = if (search.isEmpty() && listMode == HomeListMode.PROJECTS) projects else emptyList()
-    val scheduledGroups = scheduledSidebarGroups(model.chats, model.scheduledTasks, search, expandedAgents)
+    val scheduledGroups = scheduledSidebarGroups(model.chats, model.scheduledTasks, search, expandedAgents, collapsedAgents)
     // Matches the desktop automation preview: five rows, then View all.
     val scheduledPreview = 5
     val visibleScheduledGroups = if (showAllScheduled || search.isNotEmpty()) scheduledGroups else scheduledGroups.take(scheduledPreview)
@@ -573,9 +590,9 @@ private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, o
         LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), state = listState, contentPadding = PaddingValues(top = 4.dp, bottom = 12.dp)) {
             if (search.isNotEmpty()) {
                 item(key = "search-heading") { SidebarSectionHeading(stringResource(R.string.search_results)) }
-                val results = sidebarChats(model.pageChats(searchQuery), search, expandedAgents)
+                val results = sidebarChats(model.pageChats(searchQuery), search, expandedAgents, collapsedAgents)
                 items(results, key = { "search:${it.chat.id}" }) {
-                    SidebarEntry(it, model.selected?.id == it.chat.id && !hideSelection, model, open, it.chat.id in expandedAgents) { toggleAgents(it.chat.id) }
+                    SidebarEntry(it, model.selected?.id == it.chat.id && !hideSelection, model, open, it.isExpanded) { toggleAgents(it.chat.id, it.isExpanded) }
                 }
                 item(key = "search-more") { ChatPageFooter(model, searchQuery) }
                 if (results.isEmpty() && searchQuery in model.chatPages) item(key = "search-empty") {
@@ -585,20 +602,20 @@ private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, o
                 if (pinnedRows.isNotEmpty()) {
                     item(key = "pinned-heading") { SidebarSectionHeading(stringResource(R.string.pinned_chats)) }
                     items(pinnedRows, key = { "pinned:${it.chat.id}" }) {
-                        SidebarEntry(it, model.selected?.id == it.chat.id && !hideSelection, model, open, it.chat.id in expandedAgents) { toggleAgents(it.chat.id) }
+                        SidebarEntry(it, model.selected?.id == it.chat.id && !hideSelection, model, open, it.isExpanded) { toggleAgents(it.chat.id, it.isExpanded) }
                     }
                     item(key = "pinned-more") { ChatPageFooter(model, ChatPageQuery("pinned")) }
                     if (recentRows.isNotEmpty()) item(key = "recent-heading") { SidebarSectionHeading(stringResource(R.string.recent_chats)) }
                 }
                 items(recentRows, key = { "recent:${it.chat.id}" }) {
-                    SidebarEntry(it, model.selected?.id == it.chat.id && !hideSelection, model, open, it.chat.id in expandedAgents) { toggleAgents(it.chat.id) }
+                    SidebarEntry(it, model.selected?.id == it.chat.id && !hideSelection, model, open, it.isExpanded) { toggleAgents(it.chat.id, it.isExpanded) }
                 }
                 item(key = "recent-more") { ChatPageFooter(model, ChatPageQuery()) }
             } else if (projects.isEmpty()) item(key = "projects-empty") {
                 SuzentEmptyState(stringResource(R.string.sidebar_no_projects), R.drawable.ic_tool_folder)
             }
             visibleProjects.forEach { project ->
-                val projectRows = sidebarChats(model.pageChats(ChatPageQuery("project", project.id)), "", expandedAgents)
+                val projectRows = sidebarChats(model.pageChats(ChatPageQuery("project", project.id)), "", expandedAgents, collapsedAgents)
                 val projectOpen = expandedProject == project.id
                 val isOpen = projectOpen || search.isNotEmpty()
                 item(key = "project:${project.id}") {
@@ -621,7 +638,7 @@ private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, o
                     }
                 }
                 if (isOpen) items(projectRows, key = { "project:${project.id}:${it.chat.id}" }) {
-                    SidebarEntry(it, model.selected?.id == it.chat.id && !hideSelection, model, open, it.chat.id in expandedAgents) { toggleAgents(it.chat.id) }
+                    SidebarEntry(it, model.selected?.id == it.chat.id && !hideSelection, model, open, it.isExpanded) { toggleAgents(it.chat.id, it.isExpanded) }
                 }
                 if (isOpen) item(key = "project-more:${project.id}") { ChatPageFooter(model, ChatPageQuery("project", project.id)) }
             }
@@ -641,14 +658,17 @@ private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, o
                     Column {
                         val task = group.task
                         val root = group.root
+                        val rootExpanded = root?.isExpanded ?: (task?.chatId in expandedAgents)
                         if (task != null) ScheduledTaskRow(task, model, !hideSelection && model.selected?.id == task.chatId,
-                            root?.childCount ?: 0, task.chatId in expandedAgents, { task.chatId?.let(::toggleAgents) }) {
+                            root?.childCount ?: 0, rootExpanded, { task.chatId?.let { toggleAgents(it, rootExpanded) } }) {
                             task.chatId?.let { id -> open(model.chats.firstOrNull { it.id == id } ?: Chat(id, task.name, task.running, emptyList())) }
                         }
                         else if (root != null) SidebarEntry(root, model.selected?.id == root.chat.id && !hideSelection,
-                            model, open, root.chat.id in expandedAgents) { toggleAgents(root.chat.id) }
+                            model, open, root.isExpanded) { toggleAgents(root.chat.id, root.isExpanded) }
                         group.children.forEach { entry ->
-                            SidebarEntry(entry, model.selected?.id == entry.chat.id && !hideSelection, model, open, false) {}
+                            SidebarEntry(entry, model.selected?.id == entry.chat.id && !hideSelection, model, open, entry.isExpanded) {
+                                toggleAgents(entry.chat.id, entry.isExpanded)
+                            }
                         }
                     }
                 }
@@ -684,7 +704,7 @@ private fun ChatPageFooter(model: MobileModel, query: ChatPageQuery) {
 @Composable
 private fun SidebarEntry(entry: SidebarChatEntry, selected: Boolean, model: MobileModel, open: (Chat) -> Unit,
                          expanded: Boolean, toggle: () -> Unit) {
-    SidebarChat(entry.chat, selected, model, open, entry.childCount, expanded, toggle, entry.depth > 0)
+    SidebarChat(entry.chat, selected, model, open, entry.childCount, expanded, toggle, entry.visualDepth, entry.depth)
 }
 
 @Composable
@@ -747,7 +767,10 @@ private fun ScheduledTaskRow(task: ScheduledTask, model: MobileModel, selected: 
 
 @Composable
 private fun SidebarChat(chat: Chat, selected: Boolean, model: MobileModel, open: (Chat) -> Unit,
-                        childCount: Int, expanded: Boolean, toggle: () -> Unit, nested: Boolean) {
+                        childCount: Int, expanded: Boolean, toggle: () -> Unit,
+                        visualDepth: Int = 0, logicalDepth: Int = visualDepth) {
+    val nested = visualDepth > 0
+    val clamped = logicalDepth > MAX_SIDEBAR_VISUAL_DEPTH
     var menu by remember { mutableStateOf(false) }
     var menuAnchor by remember { mutableStateOf<Offset?>(null) }
     var pressAt by remember { mutableLongStateOf(0L) }
@@ -799,12 +822,14 @@ private fun SidebarChat(chat: Chat, selected: Boolean, model: MobileModel, open:
                 moving = false
                 menu = true
             }, onClick = { open(chat) })
-        .heightIn(min = 44.dp).padding(start = if (nested) 32.dp else 12.dp, end = 12.dp,
+        .heightIn(min = 44.dp).padding(start = (12 + visualDepth * 14).dp, end = 12.dp,
             top = PresentationTokens.spaceRow.dp, bottom = PresentationTokens.spaceRow.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             val unread = chat.unread > 0 && !(model.chatVisible && chat.id == model.selected?.id)
-            Text(chat.title, color = foreground, fontSize = PresentationTokens.typeCaption.sp, lineHeight = 18.sp,
+            val displayTitle = if (clamped) "L${logicalDepth + 1} · ${chat.title}" else chat.title
+            Text(displayTitle, color = if (chat.isSubagent && nested && !pressed && !selected) MaterialTheme.colorScheme.onSurfaceVariant else foreground,
+                fontSize = PresentationTokens.typeCaption.sp, lineHeight = 18.sp,
                 fontWeight = if (unread) FontWeight.ExtraBold else FontWeight.Medium, maxLines = 1,
                 overflow = TextOverflow.Ellipsis)
             val muted = if (pressed) Color.Black else MaterialTheme.colorScheme.onSurfaceVariant
@@ -1701,12 +1726,13 @@ internal fun InboxTasks(model: MobileModel, open: (Chat) -> Unit) {
                     Column {
                         val task = group.task
                         val root = group.root
-                        if (task != null) ScheduledTaskRow(task, model, false, root?.childCount ?: 0, task.chatId in expandedAgents,
+                        val rootExpanded = root?.isExpanded ?: (task?.chatId in expandedAgents)
+                        if (task != null) ScheduledTaskRow(task, model, false, root?.childCount ?: 0, rootExpanded,
                             { task.chatId?.let(::toggleAgents) }) {
                             task.chatId?.let { id -> open(model.chats.firstOrNull { it.id == id } ?: Chat(id, task.name, task.running, emptyList())) }
                         }
-                        else if (root != null) SidebarEntry(root, false, model, open, root.chat.id in expandedAgents) { toggleAgents(root.chat.id) }
-                        group.children.forEach { entry -> SidebarEntry(entry, false, model, open, false) {} }
+                        else if (root != null) SidebarEntry(root, false, model, open, root.isExpanded) { toggleAgents(root.chat.id) }
+                        group.children.forEach { entry -> SidebarEntry(entry, false, model, open, entry.isExpanded) { toggleAgents(entry.chat.id) } }
                     }
                 }
             }

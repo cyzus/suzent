@@ -32,6 +32,7 @@ import { markProviderModelsSuperseded } from '../lib/providerModelsRefresh';
 import { useContextUsageStore } from './useContextUsageStore';
 import { subscribeToBusPayloads } from './useEventBus';
 import { useProjects } from './useProjects';
+import { collectSubagentDescendantIds } from '../lib/sidebarChatStatus';
 
 function escapeHtml(s: string): string {
   return s
@@ -2355,14 +2356,14 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
       const wasCurrent = currentChatId === chatId;
 
       // Optimistic UI: remove immediately so delete feels instant.
-      // When cascading, also remove subagent children from the local chats list.
+      // When cascading, also remove recursive subagent descendants (never forked chats).
+      const cascadedSubagentIds = cascade
+        ? collectSubagentDescendantIds([chatId], chats)
+        : new Set<string>();
       setChats((prev) => {
         if (!cascade) return prev.filter((c) => c.id !== chatId);
-        return prev.filter((c) => {
-          if (c.id === chatId) return false;
-          const parentId = (c as any).parentChatId;
-          return !(parentId === chatId);
-        });
+        const toDrop = collectSubagentDescendantIds([chatId], prev);
+        return prev.filter((c) => c.id !== chatId && !toDrop.has(c.id));
       });
       invalidateChatEtag(chatId);
       setPaginationByChat((prev) => {
@@ -2407,7 +2408,9 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
         }
 
         setPinnedChats((prev) =>
-          prev.filter((chat) => chat.id !== chatId && (!cascade || chat.parentChatId !== chatId))
+          prev.filter(
+            (chat) => chat.id !== chatId && (!cascade || !cascadedSubagentIds.has(chat.id))
+          )
         );
         // Background consistency sync (non-blocking).
         void refreshChatListSilently();

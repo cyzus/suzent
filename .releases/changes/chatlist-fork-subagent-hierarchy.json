@@ -1,0 +1,7 @@
+{
+  "products": {
+    "desktop": "minor",
+    "mobile": "minor"
+  },
+  "summary": "Nest forked conversations and sub-agents under their originating root chat in a real multi-level tree capped at 3 visual levels across desktop, Android, and iOS, with semantic fold defaults, recursive status rollup, and fork-safe cascade deletion."
+}

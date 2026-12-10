@@ -57,14 +57,12 @@
       "ids": [
         "parent",
         "child",
-        "grandchild",
         "other",
         "orphan",
         "scheduled"
       ],
       "depths": [
         0,
-        1,
         1,
         0,
         0,
@@ -88,7 +86,7 @@
       "depths": [
         0,
         1,
-        1,
+        2,
         0,
         0,
         0
@@ -99,11 +97,13 @@
       "expanded": [],
       "ids": [
         "parent",
+        "child",
         "grandchild"
       ],
       "depths": [
         0,
-        1
+        1,
+        2
       ]
     },
     {

@@ -1873,14 +1873,20 @@ class ChatOperationsMixin:
             statement = select(ChatModel.id, ChatModel.config).where(
                 ChatModel.id.in_(chat_ids)
             )
-            return {
-                chat_id: {
-                    "platform": (config or {}).get("platform"),
-                    "parentChatId": (config or {}).get("parent_chat_id"),
-                    "unreadCount": int((config or {}).get("unread_count") or 0),
+            result: dict[str, dict[str, str | int | None]] = {}
+            for chat_id, config in session.exec(statement).all():
+                cfg = config or {}
+                entry: dict[str, str | int | None] = {
+                    "platform": cfg.get("platform"),
+                    "parentChatId": cfg.get("parent_chat_id"),
+                    "unreadCount": int(cfg.get("unread_count") or 0),
                 }
-                for chat_id, config in session.exec(statement).all()
-            }
+                if source := cfg.get("forked_from_chat_id"):
+                    entry["forkedFromChatId"] = source
+                    if source_title := cfg.get("forked_from_chat_title"):
+                        entry["forkedFromChatTitle"] = source_title
+                result[chat_id] = entry
+            return result
 
     def list_chats(
         self,
