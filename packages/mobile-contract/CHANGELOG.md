@@ -1,6 +1,6 @@
 # Mobile changelog
 
-## [mobile-v0.14.0] - 2026-12-09
+## [mobile-v0.14.0] - 2026-12-10
 
 ### Release notes
 - Reopening the app no longer flashes a "could not refresh" error: it retries a dropped connection and shows a quiet "Reconnecting…" next to the computer name, while revoked access is still reported clearly.
