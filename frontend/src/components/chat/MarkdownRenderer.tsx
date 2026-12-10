@@ -385,8 +385,8 @@ export const MarkdownRenderer = React.memo<MarkdownRendererProps>(
             return <MarkdownCodeBlock lang={match?.[1] || 'text'} content={codeContent} />;
           }
           return (
-            <div className="bg-neutral-50 dark:bg-zinc-800 p-4 overflow-x-auto">
-              <pre className="font-mono text-xs text-brutal-black dark:text-neutral-200 leading-relaxed whitespace-pre-wrap break-all">
+            <div className="my-3 border border-neutral-300/90 dark:border-white/15 bg-white dark:bg-black/25 p-3.5 overflow-x-auto">
+              <pre className="font-mono text-xs text-neutral-800 dark:text-neutral-200 leading-relaxed whitespace-pre-wrap break-words m-0">
                 {p.children}
               </pre>
             </div>
@@ -437,7 +437,7 @@ export const MarkdownRenderer = React.memo<MarkdownRendererProps>(
           }
           return (
             <code
-              className="bg-brutal-yellow px-1.5 py-0.5 border-2 border-brutal-black text-[11px] font-mono text-brutal-black font-bold break-words break-all whitespace-pre-wrap box-decoration-clone"
+              className="bg-neutral-200/70 dark:bg-zinc-800 px-1.5 py-0.5 border border-neutral-300/90 dark:border-white/10 text-[0.85em] font-mono text-neutral-800 dark:text-neutral-200 font-medium break-words [overflow-wrap:anywhere] whitespace-pre-wrap box-decoration-clone before:content-none after:content-none"
               {...rest}
             >
               {children}
@@ -503,19 +503,34 @@ export const MarkdownRenderer = React.memo<MarkdownRendererProps>(
           );
         },
         table: (p: any) => (
-          <div className="overflow-x-auto">
-            <table className="text-xs border-3 border-brutal-black dark:border-zinc-500">
-              {p.children}
-            </table>
+          <div className="my-3 overflow-x-auto border border-neutral-300/90 dark:border-white/15 bg-white dark:bg-white/[0.02]">
+            <table className="m-0 w-full border-collapse text-xs">{p.children}</table>
           </div>
         ),
+        thead: (p: any) => (
+          <thead className="bg-neutral-100 dark:bg-zinc-800 border-b border-neutral-300/90 dark:border-white/15">
+            {p.children}
+          </thead>
+        ),
+        tbody: (p: any) => (
+          <tbody className="divide-y divide-neutral-200 dark:divide-white/[0.08] [&_tr:nth-child(even)]:bg-neutral-50/80 dark:[&_tr:nth-child(even)]:bg-white/[0.03]">
+            {p.children}
+          </tbody>
+        ),
+        tr: (p: any) => <tr className="border-0">{p.children}</tr>,
         th: (p: any) => (
-          <th className="border-2 border-brutal-black dark:border-zinc-500 px-2 py-1 bg-brutal-yellow text-brutal-black font-bold break-normal">
+          <th
+            style={p.style}
+            className="border-r last:border-r-0 border-neutral-200 dark:border-white/10 px-2.5 py-1.5 text-left font-semibold text-neutral-800 dark:text-neutral-200 break-normal"
+          >
             {applyCitations(p.children, 'th')}
           </th>
         ),
         td: (p: any) => (
-          <td className="border-2 border-brutal-black dark:border-zinc-500 px-2 py-1 align-top break-normal">
+          <td
+            style={p.style}
+            className="border-r last:border-r-0 border-neutral-200/80 dark:border-white/[0.08] px-2.5 py-1.5 align-top text-neutral-800 dark:text-neutral-200 break-normal"
+          >
             {applyCitations(p.children, 'td')}
           </td>
         ),
