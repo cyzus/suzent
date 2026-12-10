@@ -13,6 +13,7 @@ import importlib
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    from suzent.tools.focal.board import FocalBoardTool as FocalBoardTool
     from suzent.tools.focal.conversation import FocalMessageTool as FocalMessageTool
     from suzent.tools.focal.conversation import FocalReactionTool as FocalReactionTool
     from suzent.tools.focal.dispatch import FocalDispatchTool as FocalDispatchTool
@@ -21,6 +22,7 @@ if TYPE_CHECKING:
     from suzent.tools.focal.schedule import FocalScheduleTool as FocalScheduleTool
 
 _EXPORTS = {
+    "FocalBoardTool": "suzent.tools.focal.board",
     "FocalMessageTool": "suzent.tools.focal.conversation",
     "FocalReactionTool": "suzent.tools.focal.conversation",
     "FocalDispatchTool": "suzent.tools.focal.dispatch",

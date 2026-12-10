@@ -102,6 +102,7 @@ def set_resolved(chat_id: str, resolved: bool) -> bool:
     if resolved:
         fields["waiting_on_user"] = False
         fields["waiting_reason"] = None
+        fields["regent_told"] = None
     row = get_database().update_chat_status(chat_id, **fields)
     if row is None:
         return False

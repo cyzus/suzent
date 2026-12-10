@@ -63,6 +63,7 @@ class StreamControl:
 
     __slots__ = (
         "run_id",
+        "started_at",
         "cancel_event",
         "completed_event",
         "reason",
@@ -78,6 +79,7 @@ class StreamControl:
         # claimed the chat. A stop names its run, and a control for a different
         # one must refuse it rather than cancel a turn nobody asked to stop.
         self.run_id: str | None = None
+        self.started_at: float = time.monotonic()
         self.model_wait: ModelWait | None = None
         self.cancel_event = asyncio.Event()
         self.completed_event = asyncio.Event()  # Set when post-processing finishes
