@@ -1,5 +1,5 @@
 {
-  "version": "0.13.0",
+  "version": "0.14.0",
   "consumed": [
     ".releases/changes/activity-rail-streaming.json",
     ".releases/changes/anchor-long-press-menus.json",
@@ -10,6 +10,7 @@
     ".releases/changes/android-inline-code-chips.json",
     ".releases/changes/android-pairing-probe-test.json",
     ".releases/changes/android-play-optimization.json",
+    ".releases/changes/android-quiet-refresh-failures.json",
     ".releases/changes/android-relay.json",
     ".releases/changes/android-settings-button.json",
     ".releases/changes/android-source-model-sheets.json",
@@ -87,6 +88,7 @@
     ".releases/changes/mobile-mailbox-event-cards.json",
     ".releases/changes/mobile-mailbox-read-sync.json",
     ".releases/changes/mobile-media-viewer-animation-rate.json",
+    ".releases/changes/mobile-message-loading-perf.json",
     ".releases/changes/mobile-model-memory.json",
     ".releases/changes/mobile-model-picker-favorites.json",
     ".releases/changes/mobile-model-picker-search.json",
@@ -136,6 +138,10 @@
     ".releases/changes/mobile-voice-controls-connections.json",
     ".releases/changes/mobile-voice-no-empty-chat.json",
     ".releases/changes/mobile-websocket-message-size.json",
+    ".releases/changes/phone-alert-categories.json",
+    ".releases/changes/phone-alerts-app-only.json",
+    ".releases/changes/phone-alerts-suzent-app.json",
+    ".releases/changes/phone-alerts.json",
     ".releases/changes/phone-ml-dsa-keys.json",
     ".releases/changes/phones-join-identity.json",
     ".releases/changes/pq-phone-relay-sessions.json",
@@ -146,14 +152,17 @@
     ".releases/changes/regent-single-identity.json",
     ".releases/changes/relay-mobile-contract.json",
     ".releases/changes/restructure-user-docs.json",
+    ".releases/changes/running-surface-compositor.json",
     ".releases/changes/send-file-tool.json",
     ".releases/changes/sent-files-under-reply.json",
     ".releases/changes/shared-mailbox-thread-contract.json",
     ".releases/changes/shared-resource-api.json",
     ".releases/changes/shared-suzent-bot-core.json",
     ".releases/changes/shell-approval-risk-separation.json",
+    ".releases/changes/subdued-markdown-colors.json",
     ".releases/changes/ui-shadow-calm-pass.json",
-    ".releases/changes/windows-utf8-file-reads.json"
+    ".releases/changes/windows-utf8-file-reads.json",
+    ".releases/changes/withdraw-third-party-phone-alerts.json"
   ],
   "legacy_complete": true
 }
