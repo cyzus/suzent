@@ -89,6 +89,28 @@ def _invalidate_sandbox_sessions(chat_ids: list[str]) -> None:
         logger.debug("Failed to invalidate sandbox sessions for moved chats: {}", exc)
 
 
+def _has_active_work(chat_ids: list[str]) -> bool:
+    """Whether any chat in *chat_ids* has a live turn, running command, or active child sub-agent."""
+    from suzent.core.background_commands import get_background_commands
+    from suzent.core.subagent_runner import list_active_tasks
+
+    id_set = set(chat_ids)
+    if any(_agent_is_active(cid) for cid in chat_ids):
+        return True
+    if any(
+        getattr(task, "parent_chat_id", None) in id_set
+        or getattr(task, "chat_id", None) in id_set
+        for task in list_active_tasks()
+    ):
+        return True
+    bg = get_background_commands()
+    return any(
+        cmd.get("status") == "running"
+        for cid in chat_ids
+        for cmd in bg.list_tasks(chat_id=cid)
+    )
+
+
 def _resolve_visible_project(ref: str) -> Optional[ProjectModel]:
     db = get_database()
     project = db.get_project(ref) or db.get_project_by_slug(ref)
@@ -457,10 +479,15 @@ class FocalBoardTool(Tool):
                 ToolErrorCode.INVALID_ARGUMENT,
                 f"Session '{target.id}' is not a tracked project session and cannot be archived here.",
             )
-        if _agent_is_active(target.id):
+        db = get_database()
+        related_chat_ids = [
+            target.id,
+            *db.get_subagent_chat_ids_for_parent_chat(target.id),
+        ]
+        if _has_active_work(related_chat_ids):
             return ToolResult.error_result(
                 ToolErrorCode.INVALID_ARGUMENT,
-                f"Session '{target.id}' is currently running; wait for it to finish or stop it first.",
+                f"Session '{target.id}' (or a child sub-agent / background command) is currently running; wait for it to finish or stop it first.",
             )
         if (target.config or {}).get("_pending_approvals"):
             return ToolResult.error_result(
@@ -473,7 +500,6 @@ class FocalBoardTool(Tool):
                 f"Session '{target.id}' has an unanswered live question and cannot be archived.",
             )
 
-        db = get_database()
         open_tasks = db.list_tasks(project_id=target.project_id, chat_id=target.id)
         if open_tasks:
             ids = ", ".join(f"#{task.id}" for task in open_tasks)
@@ -589,12 +615,6 @@ class FocalBoardTool(Tool):
                 ToolErrorCode.INVALID_ARGUMENT,
                 "project_id is required for action='move_session'.",
             )
-        if _agent_is_active(target.id):
-            return ToolResult.error_result(
-                ToolErrorCode.INVALID_ARGUMENT,
-                f"Session '{target.id}' is currently running; wait for it to finish or stop it before moving.",
-            )
-
         db = get_database()
         dest = _resolve_visible_project(ref)
         if dest is None:
@@ -627,6 +647,11 @@ class FocalBoardTool(Tool):
             target.id,
             *db.get_subagent_chat_ids_for_parent_chat(target.id),
         ]
+        if _has_active_work(moved_chat_ids):
+            return ToolResult.error_result(
+                ToolErrorCode.INVALID_ARGUMENT,
+                f"Session '{target.id}' (or a child sub-agent / background command) is currently running; wait for it to finish or stop it before moving.",
+            )
         if any(
             bool((chat.config or {}).get("heartbeat_enabled"))
             for cid in moved_chat_ids

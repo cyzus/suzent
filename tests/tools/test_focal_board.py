@@ -321,3 +321,59 @@ def test_move_session_moves_chat_subagents_and_bound_tasks(db, monkeypatch) -> N
     )
     assert not running_move.success
     assert "running" in running_move.message.lower()
+
+    # Refuses moving when parent is idle but a direct child sub-agent is still running
+    monkeypatch.setattr(board, "_agent_is_active", lambda cid: cid == sub_id)
+    running_child_move = FocalBoardTool().forward(
+        _ctx(FOCAL_CHAT_ID), action="move_session", agent_id=chat_id, project_id="alpha"
+    )
+    assert not running_child_move.success
+    assert "running" in running_child_move.message.lower()
+    monkeypatch.setattr(board, "_agent_is_active", lambda _cid: False)
+
+
+def test_moved_task_still_unblocks_dependent_left_in_original_project(db) -> None:
+    get_or_create_focal_chat()
+    p1 = db.create_project("Origin", "origin")
+    p2 = db.create_project("Dest", "dest")
+    chat_a = db.create_chat("Prereq session", {}, project_id=p1)
+    chat_b = db.create_chat("Dependent session", {}, project_id=p1)
+
+    prereq = db.create_task(
+        p1, "Build artifact", "", chat_id=chat_a, status="in_progress"
+    )
+    dependent = db.create_task(
+        p1,
+        "Deploy artifact",
+        "",
+        chat_id=chat_b,
+        status="blocked",
+        blocked_by=[prereq.id],
+    )
+    db.update_task(
+        dependent.id,
+        status="blocked",
+        waiting_kind="dependency",
+        waiting_reason="Waiting on build",
+    )
+
+    moved = FocalBoardTool().forward(
+        _ctx(FOCAL_CHAT_ID), action="move_session", agent_id=chat_a, project_id=p2
+    )
+    assert moved.success, moved.message
+    assert db.get_task(prereq.id).project_id == p2
+    assert db.get_task(dependent.id).project_id == p1
+
+    # Completing the moved prerequisite must still unblock the dependent in p1.
+    completed = FocalBoardTool().forward(
+        _ctx(FOCAL_CHAT_ID),
+        action="update_task",
+        task_id=prereq.id,
+        status="completed",
+        result_summary="Built",
+    )
+    assert completed.success, completed.message
+    refreshed = db.get_task(dependent.id)
+    assert refreshed.status == "pending"
+    assert refreshed.blocked_by == []
+    assert refreshed.waiting_kind is None

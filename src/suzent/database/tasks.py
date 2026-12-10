@@ -100,11 +100,16 @@ class TaskOperationsMixin:
                 setattr(task, key, value)
             changed_dependents: list[TaskModel] = []
             if kwargs.get("status") == "completed":
+                # Check all open tasks across projects so moving a session (and
+                # its bound tasks) to another project never breaks dependency
+                # unblocking for tasks left behind in the original project.
                 dependents = session.exec(
-                    select(TaskModel).where(TaskModel.project_id == task.project_id)
+                    select(TaskModel).where(
+                        TaskModel.status.not_in(["completed", "cancelled"])
+                    )
                 ).all()
                 for dependent in dependents:
-                    if task_id in dependent.blocked_by:
+                    if task_id in (dependent.blocked_by or []):
                         dependent.blocked_by = [
                             item for item in dependent.blocked_by if item != task_id
                         ]
