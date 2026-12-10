@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ArrowLeftIcon } from '@heroicons/react/24/outline';
 import { RegentCube } from './regent/RegentCube';
 import { RegentMark } from './regent/RegentMark';
+import { resolveRegentActivity } from './regent/regentMotion';
 import { regentState, useRegentNod } from './regent/regentState';
 import { useI18n } from '../i18n';
 import { useFocalStatus } from '../hooks/useFocalStatus';
@@ -131,7 +132,11 @@ export function FocalAgentCardView({
           </button>
         )}
         <span key={nod} className={`regent-hero-avatar mb-2 flex ${nod > 0 ? 'regent-nod' : ''}`}>
-          <RegentCube size={56} state={regentState(status)} />
+          <RegentCube
+            size={56}
+            state={regentState(status)}
+            activity={resolveRegentActivity(working, waiting > 0, unread > 0 && !active)}
+          />
         </span>
         <span className="regent-hero-text flex items-baseline gap-1.5">
           <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">

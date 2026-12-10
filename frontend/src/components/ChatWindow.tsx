@@ -1,5 +1,5 @@
 import { resourcePaths } from '../lib/resourceAPI.generated';
-import { regentReactions } from '../lib/regentConversation';
+import { isVisibleRegentMessage, regentReactions } from '../lib/regentConversation';
 import { resolvedCompactionFailures } from '../lib/compactionNotices';
 import { ModelWaitNotice } from './chat/ModelWaitNotice';
 import { parseModelWait, requestModelWaitExtension, type ModelWaitState } from '../lib/modelWait';
@@ -648,6 +648,15 @@ const MessageList: React.FC<{
     return -1;
   }, [messages, skipIndices]);
 
+  // Index of the last visible Regent reply — only the latest Regent turn renders the live Regent mark.
+  const lastVisibleRegentIdx = useMemo(() => {
+    if (chatId !== FOCAL_CHAT_ID) return -1;
+    for (let i = messages.length - 1; i >= 0; i--) {
+      if (!skipIndices.has(i) && isVisibleRegentMessage(messages[i])) return i;
+    }
+    return -1;
+  }, [chatId, messages, skipIndices]);
+
   // Index of the last user message — only it shows edit/rerun controls.
   const lastUserIdx = useMemo(() => {
     for (let i = messages.length - 1; i >= 0; i--) {
@@ -721,6 +730,7 @@ const MessageList: React.FC<{
                 <AssistantMessage
                   conversational={chatId === FOCAL_CHAT_ID}
                   regent={chatId === FOCAL_CHAT_ID}
+                  showRegentIdentity={false}
                   message={groupedMessage}
                   workedDurationSeconds={turnWorkedSeconds?.get(globalIdx)}
                   messageIndex={globalIdx}
@@ -838,6 +848,13 @@ const MessageList: React.FC<{
                   <AssistantMessage
                     conversational={chatId === FOCAL_CHAT_ID}
                     regent={chatId === FOCAL_CHAT_ID}
+                    showRegentIdentity={
+                      chatId === FOCAL_CHAT_ID
+                        ? live
+                          ? true
+                          : !liveTurn && idx === lastVisibleRegentIdx
+                        : undefined
+                    }
                     message={m}
                     aguiParts={live?.parts}
                     streamStartedAtMs={live?.startedAtMs}

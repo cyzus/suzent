@@ -25,7 +25,7 @@ import { parseSubAgentArgs, SubAgentCallBlock } from './SubAgentCallBlock';
 import { parseSubAgentResult } from './subAgentResult';
 import { AcpPermissionPrompt } from './AcpPermissionPrompt';
 import { AcpAgentIcon } from '../AcpAgentIcon';
-import { RegentMark } from '../regent/RegentMark';
+import { RegentStage } from '../regent/RegentStage';
 import { SuzentBotMark } from './SuzentBotMark';
 import { DispatchReference } from './StatusMessages';
 import { linkedChatsFromTools } from './chatToolLink';
@@ -108,8 +108,10 @@ function findLastActivityGroupIndex(groups: Array<{ type: string }>): number {
 
 interface AssistantMessageProps {
   conversational?: boolean;
-  /** Regent's own turns: signed with its circlet mark instead of Suzent's robot. */
+  /** Regent's own turns: borderless prose; only the latest turn displays the animated Regent mark. */
   regent?: boolean;
+  /** Whether to show Regent's animated mark on this turn (defaults to latest / streaming turn). */
+  showRegentIdentity?: boolean;
   message: Message;
   /** Wall-clock seconds the agent worked on this message's whole turn. */
   workedDurationSeconds?: number;
@@ -192,6 +194,7 @@ function filterBlocks(blocks: ContentBlock[]): ContentBlock[] {
 const AGUIPartsContent: React.FC<{
   parts: AGUIPart[];
   conversational?: boolean;
+  regent?: boolean;
   showSuzentBot?: boolean;
   identity?: React.ReactNode;
   messageIndex: number;
@@ -223,6 +226,7 @@ const AGUIPartsContent: React.FC<{
 }> = ({
   parts,
   conversational = false,
+  regent = false,
   showSuzentBot = false,
   identity,
   workedDurationSeconds,
@@ -263,6 +267,7 @@ const AGUIPartsContent: React.FC<{
   return (
     <TurnActivity
       identity={identity}
+      regent={regent}
       finalStart={getFinalContentStart(renderGroups)}
       persistentIndices={renderGroups.flatMap((group, index) =>
         group.type === 'single' &&
@@ -868,6 +873,7 @@ const ModelSignature: React.FC<{ model?: string }> = ({ model }) => {
 const AssistantMessageComponent: React.FC<AssistantMessageProps> = ({
   conversational = false,
   regent = false,
+  showRegentIdentity,
   message,
   workedDurationSeconds,
   messageIndex,
@@ -1123,20 +1129,29 @@ const AssistantMessageComponent: React.FC<AssistantMessageProps> = ({
 
   const showRailSuzentBot = !regent && !isAcp && isStreamingThis && !showBottomSuzentBot;
 
+  // Only the latest (or actively streaming) Regent turn carries the live animated mark.
+  const showRegentHeader = regent && (showRegentIdentity ?? (isLastMessage || isStreamingThis));
+
   // Keep overflow clipping on the chat scroller and message contents, not the
   // sticky badge ancestor: WebKit can jitter sticky layers inside overflow: clip.
   const badgeContainer = regent ? (
-    <div className="regent-identity flex items-center gap-2 text-neutral-500 dark:text-neutral-400">
-      <RegentMark size={18} />
-      <span className="text-[11px] font-medium">{t('chatList.focal.name')}</span>
-      {isStreamingThis && (
-        <span role="status" aria-label={t('chatMessage.regentThinking')} className="regent-typing">
-          <span />
-          <span />
-          <span />
-        </span>
-      )}
-    </div>
+    showRegentHeader ? (
+      <div className="regent-identity flex items-center gap-1.5 text-neutral-700 dark:text-neutral-200">
+        <RegentStage size={22} state={isStreamingThis ? 'working' : 'idle'} />
+        <span className="text-xs font-semibold tracking-tight">{t('chatList.focal.name')}</span>
+        {isStreamingThis && (
+          <span
+            role="status"
+            aria-label={t('chatMessage.regentThinking')}
+            className="regent-typing text-neutral-400 dark:text-neutral-500"
+          >
+            <span />
+            <span />
+            <span />
+          </span>
+        )}
+      </div>
+    ) : null
   ) : isHistory ? null : isAcp && (isThinking || isStreamingThis || isPendingApproval) ? (
     <div
       className="sticky top-2 z-20 isolate transform-gpu ml-0 mr-auto mb-2.5 inline-flex items-center gap-2.5 px-3 py-1.5 bg-white dark:bg-zinc-800 border-2 border-brutal-black shadow-brutal-sm max-w-full"
@@ -1268,8 +1283,9 @@ const AssistantMessageComponent: React.FC<AssistantMessageProps> = ({
                 <AGUIPartsContent
                   parts={response}
                   conversational={conversational}
+                  regent={regent}
                   showSuzentBot={showRailSuzentBot}
-                  identity={regent ? badgeContainer : undefined}
+                  identity={showRegentHeader ? badgeContainer : undefined}
                   messageIndex={messageIndex}
                   workedDurationSeconds={workedDurationSeconds}
                   streamStartedAtMs={streamStartedAtMs}
