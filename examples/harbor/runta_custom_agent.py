@@ -129,7 +129,7 @@ class CustomAgent(BaseInstalledAgent):
     """Installs Suzent in the task container and runs one task with it."""
 
     if AgentCapabilities is not None:
-        capabilities = AgentCapabilities(base_url=True)
+        capabilities = AgentCapabilities(base_url=True, reasoning_effort=True)
     if ModelConnectionSpec is not None:
         MODEL_CONNECTION = _model_connection()
 
