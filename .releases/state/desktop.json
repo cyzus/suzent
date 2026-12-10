@@ -445,6 +445,7 @@
     ".releases/changes/running-surface-compositor.json",
     ".releases/changes/save-canvas-as-file.json",
     ".releases/changes/scheduled-task-failures.json",
+    ".releases/changes/send-file-snapshots.json",
     ".releases/changes/send-file-tool.json",
     ".releases/changes/sent-files-under-reply.json",
     ".releases/changes/sequential-desktop-approvals.json",
