@@ -100,3 +100,97 @@ async def test_agent_dispatch_new_session_with_worktree_isolation(
     wm.remove_worktree_sync(
         wt_path, repo_root=str(repo), branch=meta["worktree_branch"]
     )
+
+
+@pytest.mark.asyncio
+async def test_dispatch_worktree_uses_async_create_worktree(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """FocalDispatchTool must await create_worktree off the event loop (not call sync directly)."""
+    monkeypatch.setenv("SUZENT_DATA_DIR", str(tmp_path / "suzent-data"))
+    repo = _make_git_repo(tmp_path / "async-repo")
+    db = ChatDatabase(str(tmp_path / "test.db"))
+    monkeypatch.setattr("suzent.database.get_database", lambda: db)
+    monkeypatch.setattr("suzent.tools.focal.dispatch.get_database", lambda: db)
+    monkeypatch.setattr(
+        "suzent.core.agent_inbox.enqueue_agent_message",
+        lambda **kwargs: ({"message_id": "msg-2", "status": "queued"}, True),
+    )
+
+    db.create_chat(title="Regent", config={"platform": "focal"}, chat_id=FOCAL_CHAT_ID)
+    project_id = db.create_project(name="Async Repo", slug="async-repo")
+    db.update_project(project_id, working_directory=str(repo))
+
+    called_async = False
+    real_create_worktree = wm.create_worktree
+
+    async def tracked_create_worktree(*args, **kwargs):
+        nonlocal called_async
+        called_async = True
+        return await real_create_worktree(*args, **kwargs)
+
+    monkeypatch.setattr(wm, "create_worktree", tracked_create_worktree)
+
+    ctx = SimpleNamespace(
+        deps=SimpleNamespace(chat_id=FOCAL_CHAT_ID, turn_start_index=None),
+        messages=[],
+    )
+    res = await FocalDispatchTool().forward(
+        ctx,
+        agent_id="new",
+        project_id="async-repo",
+        title="Async Dispatch WT",
+        message="Work in worktree",
+        isolation="worktree",
+        include_user_message=False,
+    )
+    assert res.success, res.message
+    assert called_async is True
+
+    wm.remove_worktree_sync(
+        res.metadata["worktree_path"],
+        repo_root=str(repo),
+        branch=res.metadata["worktree_branch"],
+    )
+
+
+@pytest.mark.asyncio
+async def test_cleanup_clears_acp_cwd_override(tmp_path: Path, monkeypatch) -> None:
+    """Reclaiming an ACP worktree chat must also clear config['acp_cwd'] so reopening works."""
+    monkeypatch.setenv("SUZENT_DATA_DIR", str(tmp_path / "suzent-data"))
+    repo = _make_git_repo(tmp_path / "acp-repo")
+    db = ChatDatabase(str(tmp_path / "test.db"))
+    monkeypatch.setattr("suzent.database.get_database", lambda: db)
+
+    wt_info, err = wm.create_worktree_sync(repo, slug="wt-acp-clean")
+    assert err is None and wt_info is not None
+
+    chat_id = db.create_chat(
+        title="ACP Isolated",
+        working_directory=wt_info.worktree_path,
+        config={
+            "runtime": "acp",
+            "acp_agent_id": "codex",
+            "acp_cwd": wt_info.worktree_path,
+            "cwd": wt_info.worktree_path,
+            "isolation": "worktree",
+            "worktree_path": wt_info.worktree_path,
+            "worktree_branch": wt_info.branch,
+            "worktree_repo_root": wt_info.repo_root,
+            "worktree_base_commit": wt_info.base_commit,
+        },
+    )
+
+    result = await wm.cleanup_chat_worktree_if_safe(
+        chat_id, reason="archive", check_pr=False
+    )
+    assert result["cleaned"] is True
+    assert not Path(wt_info.worktree_path).exists()
+
+    updated = db.get_chat(chat_id, include_agent_state=False, copy_messages=False)
+    assert updated is not None
+    assert updated.working_directory is None
+    assert "worktree_path" not in updated.config
+    assert "cwd" not in updated.config
+    assert "acp_cwd" not in updated.config
+    assert "worktree_cleaned_at" in updated.config

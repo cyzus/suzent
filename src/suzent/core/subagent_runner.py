@@ -1124,17 +1124,16 @@ def _keep_worktree_as_cwd(task: SubAgentTask) -> None:
     The changes live there, so a follow-up asked to fix or extend them must not
     fall back to the parent's folder and edit the main checkout instead.
     """
+    updates: dict[str, str] = {"cwd": task.worktree_path}
+    if task.worktree_branch:
+        updates["worktree_path"] = task.worktree_path
+        updates["worktree_branch"] = task.worktree_branch
+    if task.worktree_repo_root:
+        updates["worktree_repo_root"] = task.worktree_repo_root
+    if task.worktree_base:
+        updates["worktree_base_commit"] = task.worktree_base
     try:
-        get_database().merge_chat_config(
-            task.chat_id,
-            {
-                "cwd": task.worktree_path,
-                "worktree_path": task.worktree_path,
-                "worktree_branch": task.worktree_branch,
-                "worktree_repo_root": task.worktree_repo_root,
-                "worktree_base_commit": task.worktree_base,
-            },
-        )
+        get_database().merge_chat_config(task.chat_id, updates)
     except Exception as exc:
         logger.warning(
             f"Could not store kept worktree for sub-agent {task.task_id}: {exc}"

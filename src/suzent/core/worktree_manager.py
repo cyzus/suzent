@@ -345,47 +345,100 @@ def inspect_worktree_safety(
     dirty = status is None or bool(status)
     head_sha = _git_output_sync("rev-parse", "HEAD", cwd=path) or ""
 
+    # Collect every revision whose unmerged commits would be lost if we delete
+    # this worktree and its managed branch (`git branch -D`).
+    revisions: list[tuple[str, Optional[str]]] = [("HEAD", head_sha or None)]
+    if branch:
+        branch_ref = f"refs/heads/{branch}"
+        branch_sha = _git_output_sync(
+            "rev-parse", "--verify", "--quiet", branch_ref, cwd=path
+        )
+        if branch_sha:
+            revisions.append((branch_ref, branch_sha))
+
     commits_ahead = 0
+    unverified_ahead = False
+    ahead_shas: list[str] = []
+
     if base_commit:
-        revisions = ["HEAD"]
-        if branch:
-            revisions.append(f"refs/heads/{branch}")
-        for rev in revisions:
+        for rev_ref, rev_sha in revisions:
             ahead_raw = _git_output_sync(
-                "rev-list", "--count", f"{base_commit}..{rev}", cwd=path
+                "rev-list", "--count", f"{base_commit}..{rev_ref}", cwd=path
             )
             if ahead_raw is None:
                 commits_ahead = max(commits_ahead, 1)
+                unverified_ahead = True
             else:
                 try:
-                    commits_ahead = max(commits_ahead, int(ahead_raw))
+                    count = int(ahead_raw)
                 except ValueError:
                     commits_ahead = max(commits_ahead, 1)
+                    unverified_ahead = True
+                    continue
+                commits_ahead = max(commits_ahead, count)
+                if count > 0:
+                    if rev_sha:
+                        if rev_sha not in ahead_shas:
+                            ahead_shas.append(rev_sha)
+                    else:
+                        unverified_ahead = True
     else:
         target_ref = _resolve_default_target_ref(path)
         if target_ref:
-            ahead_raw = _git_output_sync(
-                "rev-list", "--count", f"{target_ref}..HEAD", cwd=path
-            )
-            if ahead_raw is not None:
-                try:
-                    commits_ahead = int(ahead_raw)
-                except ValueError:
-                    commits_ahead = 1
-            else:
-                commits_ahead = 1
+            for rev_ref, rev_sha in revisions:
+                ahead_raw = _git_output_sync(
+                    "rev-list", "--count", f"{target_ref}..{rev_ref}", cwd=path
+                )
+                if ahead_raw is None:
+                    commits_ahead = max(commits_ahead, 1)
+                    unverified_ahead = True
+                else:
+                    try:
+                        count = int(ahead_raw)
+                    except ValueError:
+                        commits_ahead = max(commits_ahead, 1)
+                        unverified_ahead = True
+                        continue
+                    commits_ahead = max(commits_ahead, count)
+                    if count > 0:
+                        if rev_sha:
+                            if rev_sha not in ahead_shas:
+                                ahead_shas.append(rev_sha)
+                        else:
+                            unverified_ahead = True
         else:
             commits_ahead = 1
+            unverified_ahead = True
 
-    merged_local = is_branch_merged_locally(
-        path, head_sha=head_sha, branch=branch, base_commit=base_commit
-    )
-    merged_by_pr = bool(
-        pr_info
-        and pr_info.get("state") == "MERGED"
-        and head_sha
-        and pr_info.get("head_sha") == head_sha
-    )
+    def _is_sha_merged_by_pr(sha: str) -> bool:
+        return bool(
+            pr_info
+            and pr_info.get("state") == "MERGED"
+            and sha
+            and pr_info.get("head_sha") == sha
+        )
+
+    if unverified_ahead:
+        merged_local = False
+        merged_by_pr = False
+    elif ahead_shas:
+        local_results = [
+            is_branch_merged_locally(
+                path, head_sha=sha, branch=branch, base_commit=base_commit
+            )
+            for sha in ahead_shas
+        ]
+        pr_results = [_is_sha_merged_by_pr(sha) for sha in ahead_shas]
+        all_merged_local = all(local_results)
+        all_merged = all(loc or pr for loc, pr in zip(local_results, pr_results))
+        merged_local = all_merged_local
+        merged_by_pr = all_merged and any(pr_results)
+    else:
+        # No revision has commits ahead of base/default.
+        merged_local = is_branch_merged_locally(
+            path, head_sha=head_sha, branch=branch, base_commit=base_commit
+        )
+        merged_by_pr = _is_sha_merged_by_pr(head_sha)
 
     return WorktreeSafety(
         exists=True,
@@ -542,10 +595,26 @@ def _clear_chat_worktree_binding(chat_id: str) -> None:
         if chat is None:
             return
         updated_config = dict(chat.config or {})
+        worktree_targets = {
+            p
+            for p in (
+                chat.working_directory,
+                updated_config.get("worktree_path"),
+            )
+            if p
+        }
         updated_config["worktree_cleaned_at"] = datetime.now(timezone.utc).isoformat()
         updated_config.pop("worktree_path", None)
-        if updated_config.get("cwd") == chat.working_directory:
+        if updated_config.get("cwd") in worktree_targets or is_worktree_managed_path(
+            updated_config.get("cwd")
+        ):
             updated_config.pop("cwd", None)
+        if updated_config.get(
+            "acp_cwd"
+        ) in worktree_targets or is_worktree_managed_path(
+            updated_config.get("acp_cwd")
+        ):
+            updated_config.pop("acp_cwd", None)
         db.update_chat(chat_id, config=updated_config)
         # Reset working_directory column directly via SQLModel session.
         with db._session() as session:
@@ -601,8 +670,18 @@ async def cleanup_chat_worktree_if_safe(
         if check_pr and branch and wt_path_obj.exists():
             from suzent.core.git_pr_status import fetch_pr_status_sync
 
-            head_sha = _git_output_sync("rev-parse", "HEAD", cwd=wt_path_obj) or ""
-            pr_info = fetch_pr_status_sync(wt_path_obj, branch, head_sha=head_sha)
+            branch_sha = (
+                _git_output_sync(
+                    "rev-parse",
+                    "--verify",
+                    "--quiet",
+                    f"refs/heads/{branch}",
+                    cwd=wt_path_obj,
+                )
+                or _git_output_sync("rev-parse", "HEAD", cwd=wt_path_obj)
+                or ""
+            )
+            pr_info = fetch_pr_status_sync(wt_path_obj, branch, head_sha=branch_sha)
         return inspect_worktree_safety(
             worktree_path,
             base_commit=base_commit,

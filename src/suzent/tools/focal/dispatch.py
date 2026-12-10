@@ -304,7 +304,7 @@ class FocalDispatchTool(AgentSendTool):
         user_words = users_words_this_turn(ctx) if include_user_message else ""
         content = handoff_text(user_words, message.strip())
         if agent_id == NEW_AGENT_ID:
-            return self._start_primary_session(
+            return await self._start_primary_session(
                 current_chat_id,
                 content,
                 project_id,
@@ -334,7 +334,7 @@ class FocalDispatchTool(AgentSendTool):
         )
 
     @staticmethod
-    def _start_primary_session(
+    async def _start_primary_session(
         current_chat_id: str,
         message: str,
         project_ref: Optional[str],
@@ -434,10 +434,10 @@ class FocalDispatchTool(AgentSendTool):
                     f"Project '{project.slug}' has no working directory configured for worktree isolation.",
                 )
             import uuid
-            from suzent.core.worktree_manager import create_worktree_sync
+            from suzent.core.worktree_manager import create_worktree
 
             chat_uuid = str(uuid.uuid4())
-            wt_info, wt_err = create_worktree_sync(
+            wt_info, wt_err = await create_worktree(
                 project.working_directory,
                 slug=f"wt-{chat_uuid[:8]}",
                 branch_prefix="suzent",

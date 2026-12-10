@@ -203,3 +203,47 @@ async def test_sweep_reclaims_orphan_clean_and_preserves_dirty(
         repo_root=dirty_orphan.repo_root,
         branch=dirty_orphan.branch,
     )
+
+
+def test_detached_head_on_main_does_not_mask_unmerged_managed_branch(git_repo):
+    """Detaching HEAD onto a newer main commit must not let an unmerged managed branch be deleted."""
+    info, err = wm.create_worktree_sync(git_repo, slug="wt-detached")
+    assert err is None and info is not None
+    wt_path = Path(info.worktree_path)
+
+    # 1. Commit work on the managed branch.
+    (wt_path / "feature.txt").write_text("important unmerged work\n", encoding="utf-8")
+    _git("add", "feature.txt", cwd=wt_path)
+    _git("commit", "-m", "feat: unmerged work", cwd=wt_path)
+    branch_sha = _git("rev-parse", f"refs/heads/{info.branch}", cwd=wt_path)
+
+    # 2. Advance main and detach HEAD in the worktree at the newer main commit.
+    (git_repo / "main_advance.txt").write_text("main moved\n", encoding="utf-8")
+    _git("add", "main_advance.txt", cwd=git_repo)
+    _git("commit", "-m", "chore: advance main", cwd=git_repo)
+    new_main_sha = _git("rev-parse", "main", cwd=git_repo)
+    _git("checkout", "--detach", new_main_sha, cwd=wt_path)
+
+    # Managed branch is still unmerged -> MUST NOT be safe to remove.
+    safety = wm.inspect_worktree_safety(
+        wt_path, base_commit=info.base_commit, branch=info.branch
+    )
+    assert safety.commits_ahead >= 1
+    assert safety.merged_local is False
+    assert safety.merged_by_pr is False
+    assert safety.can_safe_remove is False
+
+    # Once PR confirms the managed branch SHA itself was squash-merged, both HEAD
+    # (on main) and the managed branch are accounted for -> safe to remove.
+    safety_pr_merged = wm.inspect_worktree_safety(
+        wt_path,
+        base_commit=info.base_commit,
+        branch=info.branch,
+        pr_info={"state": "MERGED", "head_sha": branch_sha},
+    )
+    assert safety_pr_merged.merged_by_pr is True
+    assert safety_pr_merged.can_safe_remove is True
+
+    wm.remove_worktree_sync(
+        info.worktree_path, repo_root=info.repo_root, branch=info.branch
+    )
