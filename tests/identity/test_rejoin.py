@@ -199,3 +199,49 @@ async def test_both_sides_meet_in_relay_boxes(tmp_path, network):
     assert asking.status()["offer"]["by"] == "Laptop"
     asking.accept_offer()
     assert _names(restored) == {"Laptop", "Desktop", "New PC"}
+
+
+def test_an_ordinary_swap_waits_for_the_user_on_the_restored_computer(
+    tmp_path, network
+):
+    laptop, _, phrase = network
+    restored, asking = _restored(tmp_path, phrase)
+    answering = _rejoin(tmp_path, laptop, "laptop")
+    answering.inbox.add(check_request(laptop, asking.state.request(restored)))
+    answering.inbox.accept(laptop, restored.device.public_hex)
+
+    # The laptop, vouched for by the user key, swaps its roster as usual.
+    assert restored.receive(laptop.roster()) == "kept"
+    assert _names(restored) == {"New PC"}
+
+    [(_, answer, _)] = answering.inbox.pending_answers()
+    asking.take_answer(answer)
+    asking.accept_offer()
+    assert _names(restored) == {"Laptop", "Desktop", "New PC"}
+
+
+def test_a_declined_offer_does_not_come_back(tmp_path, network):
+    laptop, _, phrase = network
+    restored, asking = _restored(tmp_path, phrase)
+    answering = _rejoin(tmp_path, laptop, "laptop")
+    answering.inbox.add(check_request(laptop, asking.state.request(restored)))
+    answering.inbox.accept(laptop, restored.device.public_hex)
+    [(_, answer, _)] = answering.inbox.pending_answers()
+
+    asking.take_answer(answer)
+    asking.state.decline()
+    assert not asking.take_answer(answer)
+    assert asking.status() == {"offer": None}
+
+
+def test_an_accepted_answer_survives_a_restart(tmp_path, network):
+    laptop, _, phrase = network
+    restored, asking = _restored(tmp_path, phrase)
+    answering = _rejoin(tmp_path, laptop, "laptop")
+    answering.inbox.add(check_request(laptop, asking.state.request(restored)))
+    answering.inbox.accept(laptop, restored.device.public_hex)
+
+    restarted = _rejoin(tmp_path, laptop, "laptop")
+    [(request, answer, _)] = restarted.inbox.pending_answers()
+    assert request.name == "New PC"
+    assert asking.take_answer(answer)

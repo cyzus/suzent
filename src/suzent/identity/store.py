@@ -98,6 +98,7 @@ class IdentityStore:
         self._renew = renew or (lambda: DeviceIdentity(Ed25519PrivateKey.generate()))
         self._lock = threading.Lock()
         self._listeners: list[Callable[[], None]] = []
+        self._holding_newcomers: Callable[[], bool] = lambda: False
 
     @property
     def _removed_path(self) -> Path:
@@ -111,6 +112,13 @@ class IdentityStore:
     @property
     def _pq_keys_path(self) -> Path:
         return self._path.with_name(self._path.stem + ".pq-keys.json")
+
+    def hold_newcomers(self, holding: Callable[[], bool]) -> None:
+        """While ``holding()``, rosters signed by devices unknown here are kept out.
+
+        A restored computer waiting to rejoin decides that on its own page.
+        """
+        self._holding_newcomers = holding
 
     def on_change(self, listener: Callable[[], None]) -> None:
         """Call ``listener`` after this device's roster changes."""
@@ -391,8 +399,8 @@ class IdentityStore:
             # counts: a restricted member could otherwise raise its own
             # preset and have it merged and re-signed here. A removed device
             # is answered with our roster, so it still learns of its removal.
-            if not may_sign(ours, signer) and not vouched_newcomer(
-                ours, theirs, signer
+            if not may_sign(ours, signer) and (
+                self._holding_newcomers() or not vouched_newcomer(ours, theirs, signer)
             ):
                 return "kept"
             if ours.is_v2 and not theirs.is_v2:

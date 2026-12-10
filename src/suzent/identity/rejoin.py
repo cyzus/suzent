@@ -74,7 +74,9 @@ def _box_id(user_key: str, what: bytes) -> tuple[str, bytes]:
     """
     public = bytes.fromhex(keys.decode_public_key_hex(user_key))
     info = b"suzent-rejoin-box-v1/" + what
-    return _hkdf(None, public, info + b"/id").hex(), _hkdf(None, public, info + b"/seal")
+    return _hkdf(None, public, info + b"/id").hex(), _hkdf(
+        None, public, info + b"/seal"
+    )
 
 
 def request_message(device_key: str, x25519: bytes, kem: bytes) -> bytes:
@@ -193,9 +195,7 @@ class RejoinState:
             self._write(
                 {
                     "x25519": X25519PrivateKey.generate().private_bytes_raw().hex(),
-                    "kem_seed": MLKEM768PrivateKey.generate()
-                    .private_bytes_raw()
-                    .hex(),
+                    "kem_seed": MLKEM768PrivateKey.generate().private_bytes_raw().hex(),
                     "started_at": time.time(),
                 }
             )
@@ -289,12 +289,29 @@ class RejoinState:
                 self._write({**data, "offer": envelope})
 
     def decline(self) -> None:
-        """Turn the offer down and keep waiting for another device."""
+        """Turn the offer down and keep waiting for another device.
+
+        The answering device keeps delivering the same answer for days, so
+        its key is remembered and its answers stay away.
+        """
         with self._lock:
             data = self._read()
             if data is not None:
-                data.pop("offer", None)
+                offer = data.pop("offer", None)
+                if isinstance(offer, dict):
+                    signer = _answer_signer(offer)
+                    data["declined"] = sorted({*data.get("declined", []), signer})
                 self._write(data)
+
+    def declined(self, envelope: dict) -> bool:
+        data = self._read() or {}
+        return _answer_signer(envelope) in data.get("declined", [])
+
+
+def _answer_signer(envelope: dict) -> str:
+    return keys.decode_public_key_hex(
+        SignedRoster.model_validate(envelope["roster"]).signer_pubkey_hex
+    )
 
 
 def offer_summary(store: IdentityStore, envelope: dict) -> dict:
@@ -315,11 +332,39 @@ class RejoinInbox:
 
     def __init__(self, dismissed_path: Path) -> None:
         self._dismissed_path = dismissed_path
+        # Answers outlive a restart: once linked, the computer's request no
+        # longer passes ``check_request``, so the answer could not be rebuilt.
+        self._answers_path = dismissed_path.with_name(
+            dismissed_path.stem + ".answers.json"
+        )
         self._requests: dict[str, RejoinRequest] = {}
         # Where each request was seen on the LAN, to answer it there too.
         self._bases: dict[str, str] = {}
-        self._answers: dict[str, dict] = {}
+        self._answers: dict[str, dict] = self._load_answers()
         self._lock = threading.Lock()
+
+    def _load_answers(self) -> dict[str, dict]:
+        try:
+            data = json.loads(self._answers_path.read_text("utf-8"))
+        except (OSError, ValueError):
+            return {}
+        if not isinstance(data, dict):
+            return {}
+        answers = {}
+        for key, entry in data.items():
+            try:
+                answers[key] = {**entry, "request": _from_raw(entry["request"])}
+            except (KeyError, TypeError, ValueError):
+                continue
+        return answers
+
+    def _save_answers(self) -> None:
+        data = {
+            key: {**entry, "request": _raw(entry["request"])}
+            for key, entry in self._answers.items()
+        }
+        self._answers_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self._answers_path.write_text(json.dumps(data), "utf-8")
 
     def _dismissed(self) -> set[str]:
         try:
@@ -374,6 +419,7 @@ class RejoinInbox:
                 "answer": seal_answer(request, envelope),
                 "at": time.time(),
             }
+            self._save_answers()
         logger.info("Linked the restored computer {}", request.name)
         return request
 
@@ -384,6 +430,7 @@ class RejoinInbox:
                 k for k, a in self._answers.items() if now - a["at"] > ANSWER_LIFETIME
             ]:
                 self._answers.pop(key, None)
+                self._save_answers()
             return [
                 (a["request"], a["answer"], self._bases.get(k))
                 for k, a in self._answers.items()
@@ -397,7 +444,22 @@ def _raw(request: RejoinRequest) -> dict:
         "kem": hybrid.encode(request.kem),
         "sig": request.sig,
         "pq": request.pq,
+        "device_key": request.device_key,
+        "name": request.name,
     }
+
+
+def _from_raw(raw: dict) -> RejoinRequest:
+    """A request checked before it was saved; not checked again."""
+    return RejoinRequest(
+        device_key=str(raw["device_key"]),
+        name=str(raw["name"]),
+        x25519=bytes.fromhex(raw["x25519"]),
+        kem=hybrid.decode(raw["kem"], hybrid.KEM_PUBLIC_BYTES),
+        pq=raw.get("pq"),
+        roster=raw["roster"],
+        sig=str(raw["sig"]),
+    )
 
 
 class Rejoin:
@@ -409,6 +471,9 @@ class Rejoin:
         self.store = store
         self.state = state
         self.inbox = inbox
+        # Until the user agrees here, an ordinary roster swap must not pull
+        # this computer into another device list either.
+        store.hold_newcomers(state.active)
 
     async def tick(
         self,
@@ -423,7 +488,9 @@ class Rejoin:
             await self._look(client, relay, bases)
             await self._answer(client, relay)
 
-    async def _ask(self, client: httpx.AsyncClient, relay: RelayEndpoint | None) -> None:
+    async def _ask(
+        self, client: httpx.AsyncClient, relay: RelayEndpoint | None
+    ) -> None:
         if relay is None or self.state.offer() is not None:
             return
         signed = self.store.roster()
@@ -434,7 +501,10 @@ class Rejoin:
         try:
             await _put(client, relay, user_key, b"request", request)
             answer = await _get(
-                client, relay, user_key, b"answer/" + self.store.device.public_hex.encode()
+                client,
+                relay,
+                user_key,
+                b"answer/" + self.store.device.public_hex.encode(),
             )
         except httpx.HTTPError as exc:
             logger.debug("Could not reach the relay to rejoin: {}", exc)
@@ -448,6 +518,8 @@ class Rejoin:
             envelope = self.state.open_answer(self.store, answer)
         except RejoinError as exc:
             logger.debug("Ignored an answer to rejoin: {}", exc)
+            return False
+        if self.state.declined(envelope):
             return False
         if self.state.offer() is None:
             self.state.keep_offer(envelope)
