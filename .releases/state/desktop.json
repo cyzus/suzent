@@ -196,6 +196,7 @@
     ".releases/changes/identity-leave.json",
     ".releases/changes/identity-nearby-pairing.json",
     ".releases/changes/identity-pq-upgrade.json",
+    ".releases/changes/identity-rejoin-after-restore.json",
     ".releases/changes/identity-restore-phrase.json",
     ".releases/changes/identity-roster-relay.json",
     ".releases/changes/identity-roster-sync.json",
