@@ -34,6 +34,7 @@ class FakeCard:
         self.admin_pin = admin_pin
         self.key: Ed25519PrivateKey | None = None
         self.other_key = False
+        self.name: str | None = None
         self.signed: list[bytes] = []
 
     def status(self) -> CardStatus:
@@ -47,13 +48,18 @@ class FakeCard:
             supported=self.supported,
             user_key=user_key,
             occupied=self.key is not None or self.other_key,
+            name=self.name,
         )
 
-    def write_user_key(self, private: Ed25519PrivateKey, admin_pin: str) -> None:
+    def write_user_key(
+        self, private: Ed25519PrivateKey, admin_pin: str, name: str | None = None
+    ) -> None:
         if admin_pin != self.admin_pin:
             raise SecurityKeyError("wrong_pin", "Wrong PIN", 2)
         self.key = private
         self.other_key = False
+        if name:
+            self.name = name
 
     def sign(self, message: bytes, pin: str) -> bytes:
         if pin != self.pin:
@@ -200,3 +206,27 @@ def test_pick():
         with pytest.raises(SecurityKeyError) as exc:
             pick(cards, serial)
         assert exc.value.code == code
+
+
+def test_the_display_name_rides_along_on_the_key(tmp_path):
+    store, user = _identity(tmp_path)
+    card = FakeCard()
+    status = write_user_key(
+        card, user, "12345678", store.roster().body.user_key, name="Suzy"
+    )
+    assert status.name == "Suzy"
+    # A new name is written again, even though the key is the same.
+    assert (
+        write_user_key(
+            card, user, "12345678", store.roster().body.user_key, name="Suzy Chi"
+        ).name
+        == "Suzy Chi"
+    )
+
+
+def test_name_in_login_data():
+    from suzent.identity.security_key import decode_name, encode_name
+
+    assert decode_name(encode_name("小明")) == "小明"
+    assert decode_name(b"alice@example.com") is None
+    assert len(encode_name("x" * 400)) <= 254

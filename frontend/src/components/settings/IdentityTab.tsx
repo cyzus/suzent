@@ -19,6 +19,7 @@ import { IdentityStarChart } from '../identity/IdentityStarChart';
 import { EnoxianJoinOffer } from '../identity/EnoxianJoinOffer';
 import { JoinIdentityFlow } from '../identity/JoinIdentityFlow';
 import { PostQuantumCard } from '../identity/PostQuantumCard';
+import { RejoinOfferCard } from '../identity/RejoinOfferCard';
 import { SecurityKeyCard } from '../identity/SecurityKeyCard';
 import { SecurityKeyRestore } from '../identity/SecurityKeyRestore';
 import { CoreMemoryBlock } from '../memory/CoreMemoryBlock';
@@ -265,6 +266,24 @@ function CreateIdentity({
                 />
               </label>
             </div>
+            {(restoring || withKey) && (
+              <div className="flex flex-wrap items-start gap-2 border-2 border-brutal-black bg-[#FFF4E5] p-3 text-xs dark:border-zinc-500 dark:bg-zinc-800">
+                <p className="min-w-0 flex-1">{t('identity.restoreOtherDevices')}</p>
+                <BrutalButton
+                  type="button"
+                  size="sm"
+                  surface="flat"
+                  onClick={() => {
+                    setRestoring(false);
+                    setWithKey(false);
+                    setJoining(true);
+                    setError(null);
+                  }}
+                >
+                  {t('identity.joinToggle')}
+                </BrutalButton>
+              </div>
+            )}
             {restoring && (
               <label className="block space-y-1">
                 <span className="text-xs font-bold uppercase">{t('identity.restorePhrase')}</span>
@@ -495,6 +514,17 @@ export function IdentityTab({ onOpenDevices }: { onOpenDevices?: () => void }): 
         />
         {error && <p className="text-xs font-bold text-brutal-red">{error}</p>}
       </div>
+
+      {state.rejoin && (
+        <RejoinOfferCard
+          rejoin={state.rejoin}
+          onChanged={(next) => {
+            setState(next);
+            notifyIdentityChanged();
+          }}
+          onRefreshed={setState}
+        />
+      )}
 
       <PostQuantumCard
         identity={identity}

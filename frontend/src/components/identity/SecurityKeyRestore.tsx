@@ -33,13 +33,15 @@ export function SecurityKeyRestore({
   const { keys } = useSecurityKeys(!busy);
   const card = keys.length === 1 ? keys[0] : null;
   const ready = card !== null && card.fingerprint !== null;
+  // The name kept on the key fills in when the field is left empty.
+  const restoredName = name.trim() || card?.name || t('identity.defaultName');
 
   const submit = async (value: string = pin): Promise<void> => {
     if (!card) return;
     setBusy(true);
     setError(null);
     try {
-      onRestored(await restoreWithSecurityKey(name.trim(), deviceName.trim(), value, card.serial));
+      onRestored(await restoreWithSecurityKey(restoredName, deviceName.trim(), value, card.serial));
     } catch (err) {
       setError(securityKeyMessage(t, err));
     } finally {
@@ -90,7 +92,7 @@ export function SecurityKeyRestore({
                 const typed = otp.current.accept(event.target.value);
                 setPin(typed.pin);
                 // A touch before Restore types an OTP here; take it as Restore, then the key asks again.
-                if (typed.touched && typed.pin && name.trim()) void submit(typed.pin);
+                if (typed.touched && typed.pin) void submit(typed.pin);
               }}
               onKeyDown={(event) => {
                 if (isImeComposing(event)) return;
@@ -99,7 +101,7 @@ export function SecurityKeyRestore({
                   event.preventDefault();
                   return;
                 }
-                if (pin && name.trim()) void submit();
+                if (pin) void submit();
               }}
               autoComplete="off"
               autoFocus
@@ -116,7 +118,7 @@ export function SecurityKeyRestore({
           type="button"
           variant="primary"
           size="sm"
-          disabled={busy || !ready || !pin || !name.trim()}
+          disabled={busy || !ready || !pin}
           onClick={() => void submit()}
         >
           {t('identity.restore')}
@@ -126,7 +128,7 @@ export function SecurityKeyRestore({
         </BrutalButton>
       </div>
       {ready && !busy && !name.trim() && (
-        <p className="text-xs font-bold">{t('identity.securityKeyRestoreNeedsName')}</p>
+        <p className="text-xs">{t('identity.securityKeyRestoreName', { name: restoredName })}</p>
       )}
       {error && <p className="text-xs font-bold text-brutal-red">{error}</p>}
     </div>

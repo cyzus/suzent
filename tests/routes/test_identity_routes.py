@@ -5,6 +5,7 @@ from starlette.routing import Route
 from starlette.testclient import TestClient
 
 from suzent.identity.device import DeviceIdentity
+from suzent.identity.rejoin import Rejoin, RejoinInbox, RejoinState
 from suzent.identity.store import IdentityStore
 from suzent.routes import identity_routes as routes
 
@@ -19,6 +20,12 @@ def store(monkeypatch, tmp_path) -> IdentityStore:
         tmp_path / "identity.json",
     )
     monkeypatch.setattr(routes, "get_identity_store", lambda: store)
+    rejoin = Rejoin(
+        store,
+        RejoinState(tmp_path / "identity.rejoin.json"),
+        RejoinInbox(tmp_path / "identity.rejoin-dismissed.json"),
+    )
+    monkeypatch.setattr(routes, "get_rejoin", lambda: rejoin)
     return store
 
 
@@ -30,6 +37,26 @@ def _client(monkeypatch, local: bool = True) -> TestClient:
             Route("/identity", routes.identity_create, methods=["POST"]),
             Route("/identity/profile", routes.identity_rename, methods=["POST"]),
             Route("/identity/upgrade", routes.identity_upgrade, methods=["POST"]),
+            Route("/identity/rejoin", routes.identity_rejoin_request, methods=["GET"]),
+            Route(
+                "/identity/rejoin/answer",
+                routes.identity_rejoin_answer,
+                methods=["POST"],
+            ),
+            Route(
+                "/identity/rejoin/requests",
+                routes.identity_rejoin_requests,
+                methods=["GET"],
+            ),
+            Route(
+                "/identity/rejoin/requests",
+                routes.identity_rejoin_decide,
+                methods=["POST"],
+            ),
+            Route(
+                "/identity/rejoin/offer", routes.identity_rejoin_offer, methods=["POST"]
+            ),
+            Route("/identity/leave", routes.identity_leave, methods=["POST"]),
             Route(
                 "/identity/devices/{device_key}/preset",
                 routes.identity_set_preset,
@@ -288,3 +315,65 @@ def test_upgrade_from_the_phrase(monkeypatch, store) -> None:
     assert upgraded["legacy_fingerprint"] == keys.fingerprint(upgraded["user_key"])
     flags = {d["name"]: d["classical_only"] for d in upgraded["devices"]}
     assert flags == {"Laptop": False, "Work PC": False, "Old iPhone": True}
+
+
+def test_a_restored_computer_asks_and_takes_the_offer(monkeypatch, store, tmp_path):
+    from suzent.identity.rejoin import check_request
+
+    client = _client(monkeypatch)
+    assert client.get("/identity/rejoin").status_code == 404
+
+    laptop = IdentityStore(
+        DeviceIdentity(Ed25519PrivateKey.generate()), tmp_path / "laptop.json"
+    )
+    phrase = laptop.create("Suzy", "Laptop").phrase
+    client.post(
+        "/identity",
+        json={"name": "Suzy", "device_name": "New PC", "phrase": phrase},
+        headers=LOCAL,
+    )
+    assert client.get("/identity").json()["rejoin"] == {"offer": None}
+
+    request = client.get("/identity/rejoin").json()
+    inbox = RejoinInbox(tmp_path / "laptop.dismissed.json")
+    inbox.add(check_request(laptop, request))
+    inbox.accept(laptop, store.device.public_hex)
+    [(_, answer, _)] = inbox.pending_answers()
+
+    assert client.post("/identity/rejoin/answer", json={"x": 1}).status_code == 400
+    assert client.post("/identity/rejoin/answer", json=answer).status_code == 200
+    offered = client.get("/identity").json()["rejoin"]["offer"]
+    assert offered == {"by": "Laptop", "devices": ["Laptop"]}
+
+    state = client.post(
+        "/identity/rejoin/offer", json={"accept": True}, headers=LOCAL
+    ).json()
+    assert state["rejoin"] is None
+    assert {d["name"] for d in state["identity"]["devices"]} == {"Laptop", "New PC"}
+    assert client.get("/identity/rejoin").status_code == 404
+
+
+def test_old_devices_list_and_answer_requests(monkeypatch, store, tmp_path):
+    from suzent.identity.rejoin import check_request
+
+    client = _client(monkeypatch)
+    phrase = store.create("Suzy", "Laptop").phrase
+    restored = IdentityStore(
+        DeviceIdentity(Ed25519PrivateKey.generate()), tmp_path / "new.json"
+    )
+    restored.create("Suzy", "New PC", phrase)
+    asking = RejoinState(tmp_path / "new.rejoin.json")
+    asking.start()
+    routes.get_rejoin().inbox.add(check_request(store, asking.request(restored)))
+
+    assert client.get("/identity/rejoin/requests").status_code == 403
+    listed = client.get("/identity/rejoin/requests", headers=LOCAL).json()
+    assert [r["name"] for r in listed["requests"]] == ["New PC"]
+
+    state = client.post(
+        "/identity/rejoin/requests",
+        json={"device_key": restored.device.public_hex, "accept": True},
+        headers=LOCAL,
+    ).json()
+    assert state["requests"] == []
+    assert "New PC" in {d["name"] for d in state["identity"]["devices"]}

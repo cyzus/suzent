@@ -55,6 +55,22 @@ first member. If you already have another computer running Suzent with your
 identity, [add this computer from it](#add-another-computer) instead so it joins
 your existing device list.
 
+### Back to your other devices after a restore
+
+If other devices still use your identity when you restore (with the phrase or a
+security key), they offer to take the restored computer back:
+
+1. Keep Suzent open on the restored computer. **Settings → Identity** shows
+   **Back to your other devices** while it looks for them.
+2. On one of your other devices, on the same network or with the
+   [relay](./relay.md) on, open **Settings → Devices**. The restored computer
+   appears there; click **Take back** and confirm.
+3. On the restored computer, check which device answered and which devices
+   you will sync with, then click **Join**.
+
+Both sides have to agree. If the device that answered is one you lost, click
+**Don't join** and remove it from another device first.
+
 ### Profile and what Suzent knows about you
 
 Once your identity is set up, **Settings → Identity** shows your star chart
@@ -176,8 +192,11 @@ identity in its OpenPGP signing slot with touch required.
   keeps working. If the signing slot already holds another key (such as for Git
   or email), Suzent warns you before replacing it.
 - **Restore on a new computer:** on **Settings → Identity**, click **Restore
-  with a security key**, enter your YubiKey PIN, and touch the YubiKey when it
-  blinks—no recovery phrase needed.
+  with a security key**, enter your YubiKey PIN, click **Use this identity**, and
+  touch the YubiKey when it blinks—no recovery phrase needed. Your display name
+  comes from the YubiKey (keys written before this was added ask you, or use
+  "Me", which you can change later). Your other devices then
+  [offer to take the computer back](#back-to-your-other-devices-after-a-restore).
 
 Day-to-day device changes never require plugging in the YubiKey.
 
