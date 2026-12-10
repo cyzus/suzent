@@ -2,7 +2,7 @@ import { useSidebarExpansion } from './SidebarExpansionContext';
 import React, { useMemo } from 'react';
 import { TextFileEditor } from './TextFileEditor';
 import { isImageFile, isPdfFile, isVideoFile, isAudioFile } from '../../lib/fileUtils';
-import { getApiBase, getSandboxParams } from '../../lib/api';
+import { getApiBase, getSandboxParams, getSandboxServeUrl } from '../../lib/api';
 import { useChatStore } from '../../hooks/useChatStore';
 
 interface FilePreviewProps {
@@ -12,6 +12,8 @@ interface FilePreviewProps {
   path: string;
   inheritChatVolumes?: boolean;
   toolbarSlot?: HTMLElement | null;
+  snapshot?: string;
+  version?: string;
 }
 
 export const FilePreview: React.FC<FilePreviewProps> = ({
@@ -21,24 +23,36 @@ export const FilePreview: React.FC<FilePreviewProps> = ({
   path,
   inheritChatVolumes = true,
   toolbarSlot,
+  snapshot,
+  version,
 }) => {
   const { config } = useChatStore();
   const volumes = inheritChatVolumes ? config.sandbox_volumes : undefined;
   const expanded = useSidebarExpansion()?.expanded ?? false;
 
-  // Construct raw serve URL
-  // Use the wildcard route to ensure relative paths in HTML/CSS/JS work correctly
+  // Construct raw serve URL. Snapshots use the immutable query endpoint; live files
+  // use the wildcard route so relative links in HTML/CSS/JS resolve cleanly.
   const serveUrl = useMemo(() => {
-    // Remove leading slash for clean URL construction
+    if (snapshot) {
+      return getSandboxServeUrl(chatId, path, volumes, { snapshot });
+    }
     const cleanPath = path.startsWith('/') ? path.slice(1) : path;
-
-    // Get volume params only (empty chat_id/path as they are in the route)
-    const params = getSandboxParams('', '', volumes);
+    const params = getSandboxParams('', '', volumes, { version });
     const encodedPath = cleanPath.split('/').map(encodeURIComponent).join('/');
     const queryPart = params ? `?${params}` : '';
 
     return `${getApiBase()}/sandbox/serve/${encodeURIComponent(chatId)}/${encodedPath}${queryPart}`;
-  }, [chatId, path, volumes]);
+  }, [chatId, path, volumes, snapshot, version]);
+
+  const downloadUrl = useMemo(
+    () =>
+      getSandboxServeUrl(chatId, path, volumes, {
+        snapshot,
+        version,
+        download: true,
+      }),
+    [chatId, path, volumes, snapshot, version]
+  );
 
   // 1. Images
   if (isImageFile(filename)) {
@@ -96,13 +110,15 @@ export const FilePreview: React.FC<FilePreviewProps> = ({
   const params = getSandboxParams(chatId, path, volumes);
   return (
     <TextFileEditor
-      key={JSON.stringify([params, line])}
+      key={JSON.stringify([params, line, snapshot ?? null])}
       line={line}
       params={params}
       filename={filename}
       path={path}
       serveUrl={serveUrl}
       toolbarSlot={toolbarSlot}
+      snapshot={snapshot}
+      downloadUrl={downloadUrl}
     />
   );
 };

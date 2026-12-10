@@ -13,7 +13,6 @@ from collections.abc import AsyncIterator
 from starlette.exceptions import HTTPException
 from starlette.requests import Request
 from starlette.responses import (
-    FileResponse,
     JSONResponse,
     Response,
     StreamingResponse,
@@ -51,7 +50,7 @@ from suzent.mobile.compact import (
     find_tool_part,
     slice_messages_window,
 )
-from suzent.mobile.media import find_media, with_media
+from suzent.mobile.media import find_media_target, with_media
 from suzent.mobile.pairing import PairingStore
 from suzent.routes.mobile_routes import get_mobile_store, reply
 
@@ -601,25 +600,40 @@ async def media(request: Request) -> Response:
     stored_chat = get_database().get_chat(chat_id)
     if stored_chat is None:
         raise HTTPException(404, "Conversation unavailable")
-    found = find_media(
-        list(getattr(stored_chat, "messages", None) or []),
-        request.path_params["media_id"],
-    )
-    if found is None:
+    messages = list(getattr(stored_chat, "messages", None) or [])
+    target = find_media_target(messages, request.path_params["media_id"])
+    if target is None:
         raise HTTPException(404, "Media unavailable")
-    path, content_type = found
-    from suzent.routes.sandbox_routes import _get_resolver_for_request
+    from suzent.routes.sandbox_routes import (
+        _file_response_with_cache,
+        _get_resolver_for_request,
+    )
+
+    if target.snapshot_id:
+        from suzent.core.sent_snapshots import resolve_snapshot
+
+        blob_path = resolve_snapshot(chat_id, target.snapshot_id, messages=messages)
+        if blob_path is None:
+            raise HTTPException(404, "Media unavailable")
+        return _file_response_with_cache(
+            request,
+            blob_path,
+            media_type=target.content_type,
+            immutable=True,
+            etag_override=f'"{target.snapshot_id}"',
+        )
 
     try:
-        host_path = _get_resolver_for_request(chat_id).resolve(path)
+        host_path = _get_resolver_for_request(chat_id).resolve(target.path)
     except ValueError:
         raise HTTPException(404, "Media unavailable") from None
     if not host_path.is_file():
         raise HTTPException(404, "Media unavailable")
-    return FileResponse(
+    return _file_response_with_cache(
+        request,
         host_path,
-        media_type=content_type,
-        headers={"Cache-Control": "private, max-age=86400"},
+        media_type=target.content_type,
+        immutable=False,
     )
 
 

@@ -6,13 +6,25 @@ itself. Only attachments and files reported by media tools in that conversation 
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 import hashlib
 import json
 import mimetypes
 from pathlib import PurePath
 from typing import Literal
 
+from suzent.core.sent_snapshots import is_valid_digest
+
 type MediaKind = Literal["image", "video", "audio", "file"]
+
+
+@dataclass(frozen=True)
+class MediaTarget:
+    path: str
+    content_type: str
+    version: str | None = None
+    snapshot_id: str | None = None
+
 
 MEDIA_TYPES: dict[str, tuple[MediaKind, str]] = {
     ".png": ("image", "image/png"),
@@ -37,8 +49,9 @@ SAVED_PATH_TOOLS = {"generate_image", "edit_image", "check_video", "speak", "sen
 ANY_FILE_TOOLS = {"send_file"}
 
 
-def media_id(path: str) -> str:
-    return hashlib.sha256(path.encode("utf-8")).hexdigest()[:32]
+def media_id(path: str, version: str | None = None) -> str:
+    source = f"{path}\0{version}" if version else path
+    return hashlib.sha256(source.encode("utf-8")).hexdigest()[:32]
 
 
 def media_type(path: str, any_file: bool = False) -> tuple[MediaKind, str] | None:
@@ -63,8 +76,8 @@ def _envelope(output: object) -> dict | None:
     return current if isinstance(current, dict) else None
 
 
-def tool_media_paths(part: dict) -> list[str]:
-    """Paths of the media a finished tool call produced or looked at."""
+def tool_media_entries(part: dict) -> list[tuple[str, str | None, str | None]]:
+    """``(path, version, snapshot_id)`` entries for a finished tool call."""
     name = part.get("toolName")
     if name not in SAVED_PATH_TOOLS and name != "analyze_visual":
         return []
@@ -82,12 +95,38 @@ def tool_media_paths(part: dict) -> list[str]:
     )
     if not isinstance(raw, list):
         return []
+    raw_snapshots = metadata.get("snapshots")
+    snapshots = raw_snapshots if isinstance(raw_snapshots, dict) else {}
+    raw_versions = metadata.get("file_versions")
+    file_versions = raw_versions if isinstance(raw_versions, dict) else {}
+
     any_file = name in ANY_FILE_TOOLS
-    paths: list[str] = []
+    entries: list[tuple[str, str | None, str | None]] = []
+    seen: set[tuple[str, str | None]] = set()
     for path in raw:
         if isinstance(path, str) and path.strip() and media_type(path, any_file):
-            if path not in paths:
-                paths.append(path)
+            raw_snap = snapshots.get(path)
+            snapshot_id = raw_snap if is_valid_digest(raw_snap) else None
+            raw_ver = file_versions.get(path)
+            file_version = (
+                raw_ver.strip()
+                if isinstance(raw_ver, str) and raw_ver.strip()
+                else None
+            )
+            version = snapshot_id or file_version
+            key = (path, version)
+            if key not in seen:
+                seen.add(key)
+                entries.append((path, version, snapshot_id))
+    return entries
+
+
+def tool_media_paths(part: dict) -> list[str]:
+    """Paths of the media a finished tool call produced or looked at."""
+    paths: list[str] = []
+    for path, _version, _snapshot_id in tool_media_entries(part):
+        if path not in paths:
+            paths.append(path)
     return paths
 
 
@@ -95,11 +134,11 @@ def media_items(part: dict) -> list[dict[str, str]]:
     any_file = part.get("toolName") in ANY_FILE_TOOLS
     return [
         {
-            "id": media_id(path),
+            "id": media_id(path, version),
             "kind": media_type(path, any_file)[0],
             "name": PurePath(path).name,
         }
-        for path in tool_media_paths(part)
+        for path, version, _snapshot_id in tool_media_entries(part)
     ]
 
 
@@ -145,20 +184,36 @@ def with_media(messages: list) -> list:
     return annotated
 
 
-def find_media(messages: list, wanted: str) -> tuple[str, str] | None:
+def find_media_target(messages: list, wanted: str) -> MediaTarget | None:
     """Resolve only files attached or reported by tools in these messages."""
     for message in messages:
         if isinstance(message, dict) and message.get("role") == "user":
             files = message.get("files")
             for file in files if isinstance(files, list) else []:
                 if (item := attachment_media(file)) and item["id"] == wanted:
-                    return file["path"], media_type(file["path"])[1]
+                    return MediaTarget(
+                        path=file["path"],
+                        content_type=media_type(file["path"])[1],
+                    )
         parts = message.get("parts") if isinstance(message, dict) else None
         for part in parts if isinstance(parts, list) else []:
             if not isinstance(part, dict) or part.get("type") != "tool":
                 continue
-            for path in tool_media_paths(part):
-                if media_id(path) == wanted:
-                    any_file = part.get("toolName") in ANY_FILE_TOOLS
-                    return path, media_type(path, any_file)[1]
+            any_file = part.get("toolName") in ANY_FILE_TOOLS
+            for path, version, snapshot_id in tool_media_entries(part):
+                if media_id(path, version) == wanted:
+                    return MediaTarget(
+                        path=path,
+                        content_type=media_type(path, any_file)[1],
+                        version=version,
+                        snapshot_id=snapshot_id,
+                    )
     return None
+
+
+def find_media(messages: list, wanted: str) -> tuple[str, str] | None:
+    """Resolve only files attached or reported by tools in these messages."""
+    found = find_media_target(messages, wanted)
+    if found is None:
+        return None
+    return found.path, found.content_type

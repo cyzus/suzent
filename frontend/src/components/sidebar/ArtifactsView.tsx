@@ -9,17 +9,19 @@ import {
 } from '@heroicons/react/24/outline';
 import { useI18n } from '../../i18n';
 import { useChatStore } from '../../hooks/useChatStore';
-import { getApiBase, getSandboxParams } from '../../lib/api';
+import { getSandboxServeUrl } from '../../lib/api';
 import type { ChatArtifact } from '../../lib/chatArtifacts';
 import { ImageViewer } from '../ImageViewer';
 import { ArtifactCover } from '../artifacts/ArtifactCard';
 
 export type OpenArtifact = (path: string, name: string) => void;
 
-function useServeUrl(): (path: string) => string {
+function useServeUrl(): (artifact: Pick<ChatArtifact, 'path' | 'version'>) => string {
   const { currentChatId, config } = useChatStore();
-  return (path) =>
-    `${getApiBase()}/sandbox/serve?${getSandboxParams(currentChatId || '', path, config.sandbox_volumes)}`;
+  return (artifact) =>
+    getSandboxServeUrl(currentChatId || '', artifact.path, config.sandbox_volumes, {
+      version: artifact.version,
+    });
 }
 
 export const ARTIFACT_KIND_ICONS = {
@@ -98,7 +100,7 @@ export const ArtifactsView: React.FC<ArtifactsViewProps> = ({ artifacts, onOpen 
     (artifact) => artifact.kind === 'video' || artifact.kind === 'audio'
   );
   const files = artifacts.filter((artifact) => artifact.kind === 'file');
-  const imageUrls = images.map((artifact) => serveUrl(artifact.path));
+  const imageUrls = images.map((artifact) => serveUrl(artifact));
 
   if (artifacts.length === 0) {
     return (
@@ -140,7 +142,7 @@ export const ArtifactsView: React.FC<ArtifactsViewProps> = ({ artifacts, onOpen 
               <ArtifactRow key={artifact.path} artifact={artifact} onOpen={onOpen}>
                 {artifact.kind === 'video' ? (
                   <video
-                    src={serveUrl(artifact.path)}
+                    src={serveUrl(artifact)}
                     controls
                     playsInline
                     preload="metadata"
@@ -148,7 +150,7 @@ export const ArtifactsView: React.FC<ArtifactsViewProps> = ({ artifacts, onOpen 
                   />
                 ) : (
                   <audio
-                    src={serveUrl(artifact.path)}
+                    src={serveUrl(artifact)}
                     controls
                     preload="metadata"
                     className="mx-2 mt-1 w-[calc(100%-1rem)]"
@@ -189,7 +191,7 @@ export const ArtifactsPreview: React.FC<{ artifacts: ChatArtifact[] }> = ({ arti
         {images.map((artifact) => (
           <img
             key={artifact.path}
-            src={serveUrl(artifact.path)}
+            src={serveUrl(artifact)}
             alt={artifact.name}
             loading="lazy"
             className="h-10 w-10 shrink-0 border border-neutral-200 object-cover dark:border-zinc-700"

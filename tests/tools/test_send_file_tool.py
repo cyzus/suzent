@@ -48,9 +48,14 @@ def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     root.mkdir()
     (root / "report.pdf").write_bytes(b"%PDF")
     (root / "chart.png").write_bytes(b"png")
+    snap_root = tmp_path / "snapshots"
     monkeypatch.setattr(
         "suzent.tools.send_file_tool.get_or_create_path_resolver",
         lambda deps: _Resolver(root),
+    )
+    monkeypatch.setattr(
+        "suzent.core.sent_snapshots.default_snapshot_root",
+        lambda log_root=None: snap_root,
     )
     return root
 
@@ -145,3 +150,31 @@ async def test_dispatches_to_the_channel_loop_from_another_loop(
         channel_loop.call_soon_threadsafe(channel_loop.stop)
         thread.join(5)
         channel_loop.close()
+
+
+async def test_send_file_snapshots_v1_and_v2_separately(workspace: Path) -> None:
+    from suzent.core.sent_snapshots import resolve_snapshot
+
+    ctx = _ctx(workspace)
+    ctx.deps.chat_id = "chat-versions"
+
+    r1 = await SendFileTool().forward(ctx, ["chart.png"])
+    assert r1.success
+    v1_snap = r1.metadata["snapshots"]["/workspace/chart.png"]
+    v1_ver = r1.metadata["file_versions"]["/workspace/chart.png"]
+
+    # Overwrite chart.png on disk and resend.
+    (workspace / "chart.png").write_bytes(b"png-v2-updated")
+    r2 = await SendFileTool().forward(ctx, ["chart.png"])
+    assert r2.success
+    v2_snap = r2.metadata["snapshots"]["/workspace/chart.png"]
+    v2_ver = r2.metadata["file_versions"]["/workspace/chart.png"]
+
+    assert v1_snap != v2_snap
+    assert v1_ver != v2_ver
+
+    # v1 bytes remain recoverable even after v2 overwrote the file.
+    blob_v1 = resolve_snapshot("chat-versions", v1_snap)
+    blob_v2 = resolve_snapshot("chat-versions", v2_snap)
+    assert blob_v1 is not None and blob_v1.read_bytes() == b"png"
+    assert blob_v2 is not None and blob_v2.read_bytes() == b"png-v2-updated"

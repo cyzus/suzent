@@ -1,9 +1,15 @@
 import { ZoomableImage } from './ZoomableImage';
 import { BrutalIconButton } from './BrutalButton';
-import { ChevronLeftIcon, ChevronRightIcon, XMarkIcon } from '@heroicons/react/24/outline';
+import {
+  ArrowDownTrayIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  XMarkIcon,
+} from '@heroicons/react/24/outline';
 import { Dialog } from '@headlessui/react';
 import React, { useEffect, useRef } from 'react';
 import { useI18n } from '../i18n';
+import { downloadFileFromUrl } from '../lib/api';
 import { isImeComposing } from '../lib/ime';
 
 const viewerButtonClass =
@@ -51,20 +57,44 @@ export const ImageViewer: React.FC<ImageViewerProps> = ({
 
   if (!src) return null;
 
+  const suggestedName = (() => {
+    try {
+      const parsed = new URL(src, document.baseURI);
+      const rawPath = parsed.searchParams.get('path') || parsed.pathname;
+      return rawPath.split(/[\\/]/).filter(Boolean).pop() || 'image.png';
+    } catch {
+      return 'image.png';
+    }
+  })();
+
+  const handleDownload = (): void => {
+    void downloadFileFromUrl(src, suggestedName).catch(() => undefined);
+  };
+
   return (
     <Dialog open onClose={onClose} className="relative z-[1000]">
       <div className="fixed inset-0 bg-black/80 backdrop-blur-sm" aria-hidden="true" />
       <div className="fixed inset-0">
         <Dialog.Panel data-image-viewer-panel className="relative h-full w-full overflow-hidden">
           <Dialog.Title className="sr-only">{t('imageViewer.fullScreenAlt')}</Dialog.Title>
-          <BrutalIconButton
-            variant="ghost"
-            onClick={onClose}
-            label={t('imageViewer.close')}
-            className={`absolute right-4 top-[calc(1rem_+_env(titlebar-area-height,0px))] z-10 ${viewerButtonClass}`}
-          >
-            <XMarkIcon className="h-5 w-5" strokeWidth={1.5} />
-          </BrutalIconButton>
+          <div className="absolute right-4 top-[calc(1rem_+_env(titlebar-area-height,0px))] z-10 flex items-center gap-2">
+            <BrutalIconButton
+              variant="ghost"
+              onClick={handleDownload}
+              label={t('imageViewer.save')}
+              className={viewerButtonClass}
+            >
+              <ArrowDownTrayIcon className="h-5 w-5" strokeWidth={1.5} />
+            </BrutalIconButton>
+            <BrutalIconButton
+              variant="ghost"
+              onClick={onClose}
+              label={t('imageViewer.close')}
+              className={viewerButtonClass}
+            >
+              <XMarkIcon className="h-5 w-5" strokeWidth={1.5} />
+            </BrutalIconButton>
+          </div>
           <div className="h-full w-full">
             <ZoomableImage
               key={src}
