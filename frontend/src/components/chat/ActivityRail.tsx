@@ -417,6 +417,8 @@ export function getFinalContentStart<T extends { type: string }>(
 
 export const TurnActivity: React.FC<{
   identity?: React.ReactNode;
+  /** Regent turn layout: keeps the compact duration toggle even when identity is omitted on history. */
+  regent?: boolean;
   children: React.ReactNode[];
   finalStart: number;
   isStreaming: boolean;
@@ -425,6 +427,7 @@ export const TurnActivity: React.FC<{
   persistentIndices?: number[];
 }> = ({
   identity,
+  regent = false,
   children,
   finalStart,
   isStreaming,
@@ -447,30 +450,33 @@ export const TurnActivity: React.FC<{
   const surfaces = children
     .slice(0, finalStart)
     .filter((_, index) => persistentIndices.includes(index));
-  if (identity) {
+  if (identity || regent) {
+    const showHeader = Boolean(identity) || (!isStreaming && work.length > 0);
     return (
       <>
-        <div className="regent-turn-header">
-          {identity}
-          {!isStreaming && work.length > 0 && (
-            <button
-              type="button"
-              aria-expanded={expanded}
-              aria-controls={bodyId}
-              onClick={() => setExpanded(!expanded)}
-              className="regent-activity-toggle"
-            >
-              {durationSeconds !== undefined &&
-              Number.isFinite(durationSeconds) &&
-              durationSeconds >= 0 ? (
-                <WorkedDuration durationSeconds={durationSeconds} />
-              ) : (
-                <span>{t('activityRail.activity')}</span>
-              )}
-              <DisclosureChevron expanded={expanded} className="w-3 h-3 shrink-0" />
-            </button>
-          )}
-        </div>
+        {showHeader && (
+          <div className="regent-turn-header">
+            {identity}
+            {!isStreaming && work.length > 0 && (
+              <button
+                type="button"
+                aria-expanded={expanded}
+                aria-controls={bodyId}
+                onClick={() => setExpanded(!expanded)}
+                className="regent-activity-toggle"
+              >
+                {durationSeconds !== undefined &&
+                Number.isFinite(durationSeconds) &&
+                durationSeconds >= 0 ? (
+                  <WorkedDuration durationSeconds={durationSeconds} />
+                ) : (
+                  <span>{t('activityRail.activity')}</span>
+                )}
+                <DisclosureChevron expanded={expanded} className="w-3 h-3 shrink-0" />
+              </button>
+            )}
+          </div>
+        )}
         {isStreaming ? (
           children
         ) : (
