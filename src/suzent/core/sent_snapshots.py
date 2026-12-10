@@ -156,22 +156,22 @@ def capture_snapshot(
 
         digest = hasher.hexdigest()
         blob_path = blobs / digest
-        if blob_path.exists():
-            tmp_path.unlink(missing_ok=True)
-        else:
-            try:
-                os.replace(tmp_path, blob_path)
-            except PermissionError:
-                # On Windows, concurrent writers racing on the identical digest
-                # can hit PermissionError if another process already placed and
-                # opened the blob.
-                if not blob_path.exists():
-                    raise
+        with _REF_LOCK:
+            if blob_path.exists():
                 tmp_path.unlink(missing_ok=True)
-        tmp_path = None
-
-        if chat_id:
-            register_chat_snapshots(chat_id, [digest], root=store_root)
+            else:
+                try:
+                    os.replace(tmp_path, blob_path)
+                except PermissionError:
+                    # On Windows, concurrent writers racing on the identical digest
+                    # can hit PermissionError if another process already placed and
+                    # opened the blob.
+                    if not blob_path.exists():
+                        raise
+                    tmp_path.unlink(missing_ok=True)
+            tmp_path = None
+            if chat_id:
+                _register_chat_snapshots_locked(store_root, chat_id, {digest})
 
         return SnapshotRecord(
             version=digest[:16],
@@ -189,6 +189,16 @@ def capture_snapshot(
         )
 
 
+def _register_chat_snapshots_locked(
+    store_root: Path, chat_id: str, valid: set[str]
+) -> None:
+    ref_file = _ref_path(store_root, chat_id)
+    existing = _read_ref_digests(ref_file)
+    merged = existing | valid
+    if merged != existing or not ref_file.exists():
+        _write_ref_digests(ref_file, chat_id, merged)
+
+
 def register_chat_snapshots(
     chat_id: str,
     digests: Iterable[str],
@@ -200,12 +210,8 @@ def register_chat_snapshots(
     if not chat_id or not valid:
         return
     store_root = root if root is not None else default_snapshot_root()
-    ref_file = _ref_path(store_root, chat_id)
     with _REF_LOCK:
-        existing = _read_ref_digests(ref_file)
-        merged = existing | valid
-        if merged != existing or not ref_file.exists():
-            _write_ref_digests(ref_file, chat_id, merged)
+        _register_chat_snapshots_locked(store_root, chat_id, valid)
 
 
 def _parse_envelope(output: object) -> dict[str, Any] | None:

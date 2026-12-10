@@ -950,6 +950,7 @@ async def serve_sandbox_file_wildcard(request: Request):
     chat_id = request.path_params.get("chat_id")
     # 'file_path' captures the rest of the URL, including slashes
     raw_path = request.path_params.get("file_path", "").strip()
+    snapshot = request.query_params.get("snapshot", "").strip()
     download = request.query_params.get("download") == "1"
 
     if not chat_id:
@@ -967,6 +968,24 @@ async def serve_sandbox_file_wildcard(request: Request):
             pass
 
     try:
+        if snapshot:
+            blob_path = _resolve_chat_snapshot(chat_id, snapshot)
+            if blob_path is None:
+                return JSONResponse({"error": "Snapshot not found"}, status_code=404)
+            display_name = Path(raw_path).name or "file"
+            media_type = (
+                mimetypes.guess_type(display_name)[0] or "application/octet-stream"
+            )
+            return _file_response_with_cache(
+                request,
+                blob_path,
+                media_type=media_type,
+                filename=display_name if download else None,
+                content_disposition_type="attachment" if download else "inline",
+                immutable=True,
+                etag_override=f'"{snapshot}"',
+            )
+
         resolver = _get_resolver_for_request(chat_id, override_volumes=override_volumes)
 
         # FIX: Ensure path is treated as absolute virtual path (relative to sandbox root)

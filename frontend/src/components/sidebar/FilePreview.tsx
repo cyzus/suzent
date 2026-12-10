@@ -30,14 +30,12 @@ export const FilePreview: React.FC<FilePreviewProps> = ({
   const volumes = inheritChatVolumes ? config.sandbox_volumes : undefined;
   const expanded = useSidebarExpansion()?.expanded ?? false;
 
-  // Construct raw serve URL. Snapshots use the immutable query endpoint; live files
-  // use the wildcard route so relative links in HTML/CSS/JS resolve cleanly.
+  // Construct raw serve URL using the wildcard route for both live files and snapshots
+  // so relative links (e.g. <img src="assets/chart.png">) in HTML files resolve against
+  // the file's workspace directory instead of `/sandbox/`.
   const serveUrl = useMemo(() => {
-    if (snapshot) {
-      return getSandboxServeUrl(chatId, path, volumes, { snapshot });
-    }
     const cleanPath = path.startsWith('/') ? path.slice(1) : path;
-    const params = getSandboxParams('', '', volumes, { version });
+    const params = getSandboxParams('', '', volumes, { snapshot, version });
     const encodedPath = cleanPath.split('/').map(encodeURIComponent).join('/');
     const queryPart = params ? `?${params}` : '';
 

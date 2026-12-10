@@ -148,3 +148,48 @@ def test_database_fork_retains_and_delete_releases_snapshots(tmp_path: Path) -> 
     # Deleting fork releases the last reference and removes the blob.
     assert db.delete_chat(fork_id) is True
     assert not (snap_root / "blobs" / record.snapshot_id).exists()
+
+
+def test_capture_and_gc_concurrency_never_leaves_dangling_snapshot(
+    tmp_path: Path,
+) -> None:
+    import threading
+
+    root = tmp_path / "snapshots"
+    sample = tmp_path / "shared.bin"
+    sample.write_bytes(b"identical-content")
+
+    errors: list[str] = []
+
+    for i in range(30):
+        chat_a = f"chat-a-{i}"
+        chat_b = f"chat-b-{i}"
+        rec_a = capture_snapshot(sample, chat_id=chat_a, root=root)
+        assert rec_a.snapshot_id is not None
+
+        barrier = threading.Barrier(2)
+        captured_b: list[str | None] = []
+
+        def run_release() -> None:
+            barrier.wait()
+            release_chat_snapshots([chat_a], root=root)
+
+        def run_capture() -> None:
+            barrier.wait()
+            rec_b = capture_snapshot(sample, chat_id=chat_b, root=root)
+            captured_b.append(rec_b.snapshot_id)
+
+        t1 = threading.Thread(target=run_release)
+        t2 = threading.Thread(target=run_capture)
+        t1.start()
+        t2.start()
+        t1.join(5)
+        t2.join(5)
+
+        snap_b = captured_b[0]
+        assert snap_b is not None
+        if resolve_snapshot(chat_b, snap_b, root=root) is None:
+            errors.append(f"iteration {i}: blob missing after concurrent GC")
+        release_chat_snapshots([chat_b], root=root)
+
+    assert errors == []

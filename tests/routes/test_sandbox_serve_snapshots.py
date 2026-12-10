@@ -176,3 +176,48 @@ async def test_read_sandbox_file_reads_text_snapshot_after_deletion(
     assert body["content"] == "# Version 1\n"
     assert body["revision"] == snap.snapshot_id
     assert body["is_snapshot"] is True
+
+
+async def test_wildcard_serve_supports_html_snapshot_preserving_directory_url(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    working_dir, snap_root = _setup_sandbox(tmp_path, monkeypatch)
+    report_dir = working_dir / "reports"
+    report_dir.mkdir()
+    html = report_dir / "index.html"
+    html.write_bytes(b'<html><body><img src="assets/chart.png"></body></html>')
+
+    snap = capture_snapshot(html, chat_id="chat-snap", root=snap_root)
+    assert snap.snapshot_id is not None
+
+    html.write_bytes(b"<html><body>v2</body></html>")
+    html.unlink()
+
+    resp = await sandbox_routes.serve_sandbox_file_wildcard(
+        SimpleNamespace(
+            path_params={
+                "chat_id": "chat-snap",
+                "file_path": "workspace/reports/index.html",
+            },
+            query_params={"snapshot": snap.snapshot_id},
+            headers={},
+        )
+    )
+    assert isinstance(resp, FileResponse)
+    assert resp.media_type == "text/html"
+    assert "immutable" in resp.headers["cache-control"]
+    assert Path(resp.path).read_bytes() == (
+        b'<html><body><img src="assets/chart.png"></body></html>'
+    )
+
+    denied = await sandbox_routes.serve_sandbox_file_wildcard(
+        SimpleNamespace(
+            path_params={
+                "chat_id": "other-chat",
+                "file_path": "workspace/reports/index.html",
+            },
+            query_params={"snapshot": snap.snapshot_id},
+            headers={},
+        )
+    )
+    assert denied.status_code == 404
