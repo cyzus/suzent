@@ -27,8 +27,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Refresh desktop Regent presentation with mobile's RegentEngine physics on the 3D sidebar cube and latest chat turn, borderless Regent replies, crisp solid-ink dark mode marks, and clickable chat links on agent reply triggers.
 - Running tools now act out what they are doing (a command types out and prints output, files get highlighted or written, searches crawl, speech ripples) instead of a dotted texture, and these animations use far less CPU.
 - `suzent serve` no longer starts a second backend while the desktop app's own backend is running, which hid running tasks from the phone.
+- Soften inline code, markdown table, and code block colors across desktop, Android, and iOS chats.
 - Edit Markdown notes directly in the wider Vault reader, with a stable layout when Memory sections expand.
 - Vault notes open without waiting for backlinks, which load when you open the Linked from panel.
+- Fix garbled Chinese and non-ASCII text in Windows PowerShell shell commands by initializing full UTF-8 I/O, passing commands losslessly without CLI quote or code page mangling, and preserving multi-byte UTF-8 boundaries when streaming output.
 - Restoring or writing an identity with a YubiKey no longer gets stuck when the key is touched before choosing the button.
 
 ## [v0.30.3] - 2026-12-07
