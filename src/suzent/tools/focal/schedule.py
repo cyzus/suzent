@@ -29,6 +29,13 @@ class FocalScheduleTool(ScheduleTool):
     group = ""
     deferrable = False
     max_tasks_per_chat: int = 20
+    session_guidance = (
+        "Use schedule_wakeup for Regent's own future triggers in this conversation: "
+        "kind='reminder' for things the user asked to be reminded of (always notifies "
+        "them), or kind='check' for quiet follow-up checks on ongoing work (answer "
+        "HEARTBEAT_OK when nothing warrants disturbing the user). Use in_minutes or "
+        "at for one-shot wake-ups, and every_minutes or cron for recurring ones."
+    )
 
     def forward(
         self,

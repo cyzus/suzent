@@ -43,6 +43,9 @@ describe('getToolSummary', () => {
     expect(line('manage_board', { action: 'create_project', name: 'Infra' })).toBe(
       'Update board create_project · Infra'
     );
+    expect(line('update_notes', { note: 'morning-brief', new_text: '- keep short' })).toBe(
+      'Update notes morning-brief'
+    );
     expect(line('memory_update', { fact: 'Prefers tabs' })).toBe('Update memory Prefers tabs');
   });
 

@@ -614,3 +614,82 @@ async def test_agent_list_fulltext_search_and_agent_read_paging_and_role_filter(
     assert tool_read.success, tool_read.message
     assert "pod/api-7f9 ready 3/3" in tool_read.message
     assert "Check Kubernetes rollout status" not in tool_read.message
+
+
+# ─── Regent L1/L2 notes layering & upload-index bloat protection ─────────────
+
+
+@pytest.mark.asyncio
+async def test_update_notes_supports_l2_playbooks_and_rejects_traversal(
+    db, monkeypatch, tmp_path
+) -> None:
+    from suzent.config import CONFIG
+    from suzent.tools.focal.notes import FocalNotesTool
+    from suzent.tools.focal.schedule import FocalScheduleTool
+
+    monkeypatch.setattr(CONFIG, "sandbox_data_path", str(tmp_path))
+    monkeypatch.setattr("suzent.database.get_database", lambda: db)
+    get_or_create_focal_chat()
+
+    # Untouched v1 notes upgrade to include ## Playbooks
+    l1_path = db.get_project_dir(FOCAL_CHAT_ID) / "context.md"
+    assert "## Playbooks" in l1_path.read_text(encoding="utf-8")
+    assert "reminder" in (FocalScheduleTool.session_guidance or "")
+
+    tool = FocalNotesTool()
+    # Create and edit L2 playbook under Regent's notes/
+    created = await tool.forward(
+        _ctx(FOCAL_CHAT_ID),
+        "- Lead with blockers",
+        section="Format",
+        note="morning-brief",
+    )
+    assert created.success, created.message
+    assert created.metadata["layer"] == "L2"
+    assert created.metadata["note"] == "morning-brief.md"
+    l2_path = db.get_project_dir(FOCAL_CHAT_ID) / "notes" / "morning-brief.md"
+    assert l2_path.exists()
+    assert "## Format\n- Lead with blockers\n" == l2_path.read_text(encoding="utf-8")
+
+    edited = await tool.forward(
+        _ctx(FOCAL_CHAT_ID),
+        "- Lead with urgent blockers",
+        old_text="- Lead with blockers",
+        note="morning-brief.md",
+    )
+    assert edited.success
+    assert "Lead with urgent blockers" in l2_path.read_text(encoding="utf-8")
+
+    # Project-scoped L2 note
+    db.create_project("Website", "website")
+    proj_l2 = await tool.forward(
+        _ctx(FOCAL_CHAT_ID),
+        "- Deploy only on Tue/Thu",
+        project="website",
+        note="release-playbook",
+    )
+    assert proj_l2.success
+    assert (
+        tmp_path / "projects" / "website" / "notes" / "release-playbook.md"
+    ).read_text(encoding="utf-8") == "- Deploy only on Tue/Thu\n"
+
+    # Path traversal and nested paths rejected
+    for bad in ("../escape", "sub/dir", "..", ".hidden", "bad\\name"):
+        res = await tool.forward(_ctx(FOCAL_CHAT_ID), "- x", note=bad)
+        assert not res.success
+        assert res.error_code == ToolErrorCode.INVALID_ARGUMENT
+
+
+def test_focal_upload_reminder_prevents_l1_context_bloat() -> None:
+    regular = chat_processor._upload_index_reminder(
+        ["/workspace/uploads/sales.csv"], is_focal=False
+    )
+    assert regular is not None
+    assert "file index in context.md" in regular
+
+    focal = chat_processor._upload_index_reminder(
+        ["C:/uploads/screenshot.png"], is_focal=True
+    )
+    assert focal is not None
+    assert "Do not log uploads in your L1 context.md" in focal
+    assert "uploads-index" in focal

@@ -526,7 +526,7 @@ const BUILDERS: Record<string, Builder> = {
   }),
   update_notes: (args, t) => ({
     verb: verb(t, 'updateNotes'),
-    detail: firstOf(args, ['section', 'new_text', 'old_text']),
+    detail: firstOf(args, ['note', 'section', 'new_text', 'old_text']),
   }),
   manage_board: (args, t) => {
     const action = str(args.action);

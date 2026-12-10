@@ -580,10 +580,19 @@ def _stripped_image_reminder(agent_paths: list[str]) -> str | None:
     )
 
 
-def _upload_index_reminder(agent_paths: list[str]) -> str | None:
-    """Ask the model to index this turn's uploads, or ``None`` if there were none."""
+def _upload_index_reminder(
+    agent_paths: list[str], *, is_focal: bool = False
+) -> str | None:
+    """Ask the model to handle this turn's uploads, or ``None`` if there were none."""
     if not agent_paths:
         return None
+    if is_focal:
+        from suzent.prompts import FOCAL_UPLOAD_REMINDER_TEMPLATE
+
+        return FOCAL_UPLOAD_REMINDER_TEMPLATE.format(
+            count=len(agent_paths),
+            paths=", ".join(agent_paths),
+        )
     from suzent.prompts import UPLOAD_INDEX_REMINDER_TEMPLATE
 
     return UPLOAD_INDEX_REMINDER_TEMPLATE.format(
@@ -1263,7 +1272,11 @@ class ChatProcessor:
         _vision_reminder = _stripped_image_reminder(stripped_image_paths)
         if _vision_reminder:
             _adhoc_reminders.append(_vision_reminder)
-        _upload_reminder = _upload_index_reminder(uploaded_paths)
+        from suzent.core.focal_agent import is_focal_chat_id
+
+        _upload_reminder = _upload_index_reminder(
+            uploaded_paths, is_focal=is_focal_chat_id(chat_id)
+        )
         if _upload_reminder:
             _adhoc_reminders.append(_upload_reminder)
         visible_prompt = message_content

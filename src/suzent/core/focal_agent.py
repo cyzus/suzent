@@ -65,7 +65,7 @@ DEFAULT_FOCAL_HEARTBEAT = (
 # New unread Mailbox notifications that make a check-in worth a summary.
 UNREAD_SUMMARY_AT = 5
 _MAX_UNREAD_LISTED = 20
-DEFAULT_FOCAL_NOTES = """# Regent's notes
+_FOCAL_NOTES_V1 = """# Regent's notes
 How the user wants me to work. Rules only, never project or task status.
 
 ## Bring to the user
@@ -78,6 +78,7 @@ How the user wants me to work. Rules only, never project or task status.
 
 ## Reports
 """
+DEFAULT_FOCAL_NOTES = _FOCAL_NOTES_V1 + "\n## Playbooks\n"
 _OVERVIEW_CHARS = 160
 # Earlier built-in files, upgraded in place since the user never edited them.
 _SUZENT_HEARTBEAT = _FOCAL_HEARTBEAT_V1.replace("# Regent", "# SUZENT")
@@ -86,7 +87,10 @@ _PREVIOUS_FOCAL_HEARTBEATS = (
     _SUZENT_HEARTBEAT,
     _SUZENT_HEARTBEAT.replace("agent_dispatch", "agent_send"),
 )
-_PREVIOUS_FOCAL_NOTES = (DEFAULT_FOCAL_NOTES.replace("# Regent's", "# SUZENT's"),)
+_PREVIOUS_FOCAL_NOTES = (
+    _FOCAL_NOTES_V1,
+    _FOCAL_NOTES_V1.replace("# Regent's", "# SUZENT's"),
+)
 
 
 def is_focal_config(chat_id: Optional[str], config: dict[str, Any]) -> bool:
