@@ -69,13 +69,24 @@ def test_accepts_command_on_host(monkeypatch, tmp_path):
     assert "[cwd:" in result.message
     assert result.metadata["mode"] == "host"
     if os.name == "nt":
-        assert captured["cmd"][0] == "powershell"
-        assert captured["cmd"][1:] == [
+        import base64
+        from pathlib import Path
+        import re
+
+        assert Path(captured["cmd"][0]).stem.lower() in {"pwsh", "powershell"}
+        assert captured["cmd"][1:4] == [
             "-NoProfile",
             "-NonInteractive",
             "-Command",
-            "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; echo hi",
         ]
+        wrapper = captured["cmd"][4]
+        assert "[Console]::InputEncoding" in wrapper
+        assert "[Console]::OutputEncoding" in wrapper
+        assert "$OutputEncoding" in wrapper
+        match = re.search(r"FromBase64String\('([A-Za-z0-9+/=]+)'\)", wrapper)
+        assert match is not None
+        decoded = base64.b64decode(match.group(1)).decode("utf-8")
+        assert decoded.startswith("echo hi\n")
     else:
         assert captured["cmd"] == ["bash", "-c", "echo hi"]
     assert captured["kwargs"]["stdin"] is subprocess.DEVNULL

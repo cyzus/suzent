@@ -48,6 +48,37 @@ def keep_background_processes() -> bool:
     return os.environ.get(KEEP_BACKGROUND_ENV, "").lower() in ("1", "true", "yes")
 
 
+def _trim_incomplete_utf8(data: bytes) -> bytes:
+    """Return ``data`` without a trailing incomplete UTF-8 code point.
+
+    While a background process is still writing to its output file, a read may
+    land in the middle of a 2-, 3-, or 4-byte UTF-8 sequence. Holding those
+    1-3 trailing bytes back keeps ``offset`` aligned on a character boundary so
+    the next poll decodes the full character instead of emitting ``\\ufffd``.
+    """
+    if not data:
+        return data
+    tail_start = max(0, len(data) - 3)
+    idx = len(data) - 1
+    while idx >= tail_start and (data[idx] & 0xC0) == 0x80:
+        idx -= 1
+    if idx < tail_start:
+        return data
+    lead = data[idx]
+    remaining = len(data) - idx
+    if 0xC2 <= lead <= 0xDF:
+        expected = 2
+    elif 0xE0 <= lead <= 0xEF:
+        expected = 3
+    elif 0xF0 <= lead <= 0xF4:
+        expected = 4
+    else:
+        return data
+    if remaining < expected:
+        return data[:idx]
+    return data
+
+
 def _capture_output(stream: BinaryIO, output_file: Path, max_bytes: int) -> None:
     """Drain a child pipe while keeping its on-disk output strictly bounded."""
     marker = f"\n[output truncated: {max_bytes} byte capture limit reached]\n".encode()
@@ -116,12 +147,14 @@ class _HostProcess:
             except Exception:
                 return False
 
-    def read_output(self, offset: int) -> tuple[str, int]:
+    def read_output(self, offset: int, *, complete: bool = False) -> tuple[str, int]:
         """Read output bytes from `offset`. Returns (text, new_offset)."""
         try:
             with open(self.output_file, "rb") as f:
                 f.seek(offset)
                 chunk = f.read()
+            if not complete:
+                chunk = _trim_incomplete_utf8(chunk)
             text = chunk.decode("utf-8", errors="replace")
             return text, offset + len(chunk)
         except Exception:
@@ -243,7 +276,7 @@ class HostProcessRegistry:
         """
         entry = self._get(chat_id, process_id)
         exit_code = entry.poll()
-        output, new_offset = entry.read_output(offset)
+        output, new_offset = entry.read_output(offset, complete=exit_code is not None)
         return {
             "output": output,
             "offset": new_offset,

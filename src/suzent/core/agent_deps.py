@@ -136,13 +136,13 @@ class AgentDeps:
     def shell_type(self) -> str:
         import os
 
+        if os.name == "nt":
+            return "powershell"
         shell = os.environ.get("SHELL", "")
         if "bash" in shell:
             return "bash"
         if "zsh" in shell:
             return "zsh"
         if "pwsh" in shell or "powershell" in shell:
-            return "powershell"
-        if os.name == "nt":
             return "powershell"
         return "unknown"
