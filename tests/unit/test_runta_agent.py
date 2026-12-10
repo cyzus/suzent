@@ -79,7 +79,9 @@ def test_run_reads_the_key_by_name_and_sends_the_effort_through_the_proxy(
         {"reasoning_effort": "max"},
     )
 
-    assert 'export OPENAI_API_KEY="${RUNTA_MODEL_API_KEY:-}"' in command
+    assert (
+        'export OPENAI_API_KEY="${OPENAI_API_KEY:-${RUNTA_MODEL_API_KEY:-}}"' in command
+    )
     assert "OPENAI_BASE_URL=http://127.0.0.1:8899/inference/v1" in command
     assert "SUZENT_PROXY_BODY_DEFAULTS=" + shlex.quote(
         '{"reasoning_effort": "max"}'
@@ -110,3 +112,24 @@ def test_agent_uses_the_version_option_as_its_install_ref(agent_module):
 
     assert pinned.version() == agent_module.SUZENT_REF
     assert chosen.version() == "abc1234"
+
+
+def test_run_passes_the_controllers_key_in_the_command_environment(
+    agent_module, monkeypatch
+):
+    import asyncio
+
+    monkeypatch.setenv("RUNTA_MODEL_API_KEY", "fw-stub")
+    seen = {}
+
+    async def exec_as_agent(environment, command, env=None):
+        seen["env"] = env
+
+    agent = agent_module.CustomAgent(
+        model_name="m", base_url="https://api.fireworks.ai/inference/v1"
+    )
+    agent.exec_as_agent = exec_as_agent
+
+    asyncio.run(agent.run("Do it", object(), object()))
+
+    assert seen["env"] == {"OPENAI_API_KEY": "fw-stub"}

@@ -16,6 +16,7 @@ as an agent option. Suzent has no switch that sends an effort level such as
 from __future__ import annotations
 
 import json
+import os
 import re
 import shlex
 from pathlib import Path
@@ -102,8 +103,9 @@ def run_command(
     origin = urlsplit(base_url)
     settings = f"MODEL_OPTIONS:\n  - {json.dumps(model)}\nSANDBOX_ENABLED: false\n"
     return (
-        # The key is read from the container's own environment by name.
-        f'export OPENAI_API_KEY="${{{key_name}:-}}"; '
+        # The key arrives in the command's environment from the controller;
+        # Runta may instead set it in the container under the name it passed.
+        f'export OPENAI_API_KEY="${{OPENAI_API_KEY:-${{{key_name}:-}}}}"; '
         f"export OPENAI_BASE_URL=http://127.0.0.1:{PROXY_PORT}{origin.path}; "
         "export SUZENT_SECRET_BACKEND=encrypted_sqlite; "
         f"export SUZENT_PROXY_BODY_DEFAULTS={shlex.quote(json.dumps(body_defaults))}; "
@@ -187,6 +189,7 @@ class CustomAgent(BaseInstalledAgent):
         defaults: dict[str, Any] = {}
         if self._reasoning_effort:
             defaults["reasoning_effort"] = self._reasoning_effort
+        key = self._provider_key()
         await self.exec_as_agent(
             environment,
             command=run_command(
@@ -197,7 +200,15 @@ class CustomAgent(BaseInstalledAgent):
                 self._tools,
                 defaults,
             ),
+            env={"OPENAI_API_KEY": key} if key else None,
         )
+
+    def _provider_key(self) -> str | None:
+        """The provider key as the controller holds it, if it holds one."""
+        get_env = getattr(self, "_get_env", None)
+        if get_env is not None:
+            return get_env(self._key_name)
+        return os.environ.get(self._key_name)
 
     def populate_context_post_run(self, context: AgentContext) -> None:
         summary_file = Path(self.logs_dir) / "suzent.json"
