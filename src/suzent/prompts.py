@@ -169,7 +169,7 @@ BASE_INSTRUCTIONS_SECTION = """# Base Instructions
 ENABLED_MODELS_SECTION = """# Models
 Current model: `{current_model}`
 
-Available models (use these IDs for `model_override` when spawning sub-agents):
+Available models (use these IDs for `model_override` when spawning sub-agents or starting sessions):
 {models_list}
 """
 
@@ -299,6 +299,12 @@ UPLOAD_INDEX_REMINDER_TEMPLATE = """\
 The user attached {count} file(s): {paths}. When you first read one, add it to \
 the file index in context.md with its format, size, and key structure (such as \
 rows and columns), so later chats do not need to re-read it."""
+
+FOCAL_UPLOAD_REMINDER_TEMPLATE = """\
+The user attached {count} file(s): {paths}. Do not log uploads in your L1 \
+context.md; forward them to a project session via agent_dispatch when delegating, \
+or if a file needs a lasting record, file it in L2 with \
+update_notes(note='uploads-index', ...)."""
 
 # Hidden (model-only) label prepended to a steer, so the transcript shows only
 # the words the user typed while the model still knows why the turn restarted.

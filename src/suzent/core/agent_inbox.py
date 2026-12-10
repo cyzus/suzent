@@ -642,14 +642,16 @@ class AgentInboxDispatcher:
             base_config, require_social_tool=False, from_client=True
         )
 
+        attachments = list(payload.get("attachments") or [])
+
         async with get_background_turn_lock(target_chat_id):
             control = stream_controls.get(target_chat_id)
             if control is not None and not control.completed_event.is_set():
-                # The target is mid-turn. Hand the message to that turn rather than
-                # waiting it out: a parent busy for longer than the old 120s cap is
-                # working, not stuck, and letting the wait expire burned one of the
-                # five delivery attempts before dropping the message for good.
-                if await self._inject_into_live_run(
+                # The target is mid-turn. Hand text-only messages to that turn rather
+                # than waiting it out: a parent busy for longer than the old 120s cap
+                # is working, not stuck. Messages carrying file/image attachments wait
+                # for a fresh turn so binary content & uploads are properly delivered.
+                if not attachments and await self._inject_into_live_run(
                     control,
                     message,
                     delivered_content,
@@ -669,6 +671,12 @@ class AgentInboxDispatcher:
             if runtime == "acp" or subagent_runtime == "acp":
                 from suzent.acp.runtime import run_acp_turn_text
 
+                acp_file_mentions = [
+                    {"path": str(item["source_path"]), "type": "file"}
+                    for item in attachments
+                    if isinstance(item, dict) and item.get("source_path")
+                ] or None
+
                 # A background stream lets the desktop attach to this turn, the
                 # only place an Ask-mode permission request can be answered.
                 stream_queue = register_background_stream(target_chat_id)
@@ -680,6 +688,7 @@ class AgentInboxDispatcher:
                             "",
                             config_override,
                             stream_queue,
+                            file_mentions=acp_file_mentions,
                             system_reminders=[delivered_content],
                             errors_out=errors,
                         )
@@ -697,6 +706,7 @@ class AgentInboxDispatcher:
                 chat_id=target_chat_id,
                 user_id=CONFIG.user_id,
                 message_content="",
+                files=attachments or None,
                 config_override=config_override,
                 system_reminders=[delivered_content],
                 incoming_citation_sources=list(payload.get("citation_sources") or []),

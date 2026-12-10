@@ -163,6 +163,7 @@ describe('ToolGroupIcon semantic icon & animation mapping', () => {
       ['speak', 'speech'],
       ['social_message', 'message'],
       ['create_tasks', 'tasks'],
+      ['manage_board', 'tasks'],
       ['grep_search', 'grep'],
       ['glob_search', 'grep'],
       ['web_search', 'web'],

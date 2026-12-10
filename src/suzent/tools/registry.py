@@ -223,6 +223,7 @@ def _all_tool_classes() -> tuple:
     from suzent.tools.tasks import TaskListTool
     from suzent.tools.schedule_tool import ScheduleTool
     from suzent.tools.focal import (
+        FocalBoardTool,
         FocalDispatchTool,
         FocalMailboxTool,
         FocalNotesTool,
@@ -293,6 +294,7 @@ def _all_tool_classes() -> tuple:
         AgentSendTool,
         AgentStopTool,
         RegentSendTool,
+        FocalBoardTool,
         FocalDispatchTool,
         FocalScheduleTool,
         FocalNotesTool,
@@ -343,8 +345,8 @@ TOOL_DESCRIPTION_OVERRIDES = {
     "TaskUpdateTool": "Update the status, ownership, description, or dependencies of an existing task.",
     "TaskListTool": "List project tasks and their current status, ownership, and dependency relationships.",
     "ScheduleTool": "Schedule a later turn in this conversation, on a delay, an interval, or a cron expression.",
-    "AgentListTool": "List local project agents and paired remote Suzent agents.",
-    "AgentReadTool": "Read an accessible agent session's bounded visible transcript.",
+    "AgentListTool": "List, filter, or full-text search local project sessions and paired remote Suzent agents.",
+    "AgentReadTool": "Read an accessible agent session's transcript, with optional pagination and role filtering.",
     "AgentSendTool": "Durably send a message to another agent session and wake it.",
     "AgentStopTool": "Stop an active local or paired remote agent session.",
     "RenderUITool": "Render an interactive interface such as a form, table, card, or action panel.",

@@ -26,6 +26,7 @@ const CATEGORIES: Record<string, string> = {
   agent_stop: 'agents',
   create_tasks: 'tasks',
   update_task: 'tasks',
+  manage_board: 'tasks',
   list_tasks: 'tasks',
   manage_goal: 'tasks',
   memory_update: 'memory',
