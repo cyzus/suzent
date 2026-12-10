@@ -101,6 +101,12 @@ def create(
     )
 
 
+_REJOIN_NOTE = (
+    "Your other devices that still hold this identity will ask you to take this "
+    "computer back; agree there, then here in Settings → Identity."
+)
+
+
 @identity_app.command("restore")
 def restore(
     name: str = typer.Option(..., "--name", help="Your display name"),
@@ -110,6 +116,7 @@ def restore(
 
     The phrase can come from another Suzent or from enoxian.
     """
+    from suzent.identity.rejoin import get_rejoin
     from suzent.identity.roster import RosterError
     from suzent.identity.store import get_identity_store
 
@@ -118,7 +125,9 @@ def restore(
         user = get_identity_store().create(name, device_name, words)
     except (RosterError, ValueError) as exc:
         _fail(str(exc))
+    get_rejoin().state.start()
     typer.echo(f"This device now belongs to {name} ({user.fingerprint})")
+    typer.echo(_REJOIN_NOTE)
 
 
 @identity_app.command("upgrade")
@@ -210,6 +219,7 @@ def key_write(
             admin_pin,
             signed.body.user_key if signed else None,
             overwrite=overwrite,
+            name=signed.body.profile.name if signed else None,
         )
     except (security_key.SecurityKeyError, ValueError) as exc:
         _fail(str(exc))
@@ -218,12 +228,15 @@ def key_write(
 
 @key_app.command("restore")
 def key_restore(
-    name: str = typer.Option(..., "--name", help="Your display name"),
+    name: str = typer.Option(
+        None, "--name", help="Your display name (default: the one on the YubiKey)"
+    ),
     device_name: str = typer.Option(None, "--device-name", help="Name for this device"),
     serial: int = typer.Option(None, "--serial", help="Which YubiKey, if several"),
 ) -> None:
     """Restore your identity on this device with a YubiKey that holds it."""
     from suzent.identity import security_key
+    from suzent.identity.rejoin import get_rejoin
     from suzent.identity.roster import RosterError
     from suzent.identity.store import get_identity_store
 
@@ -233,13 +246,15 @@ def key_restore(
     pin = typer.prompt("YubiKey PIN", hide_input=True)
     typer.echo("Touch your YubiKey when it blinks…")
     try:
-        user_key, link = security_key.attest(
-            _card(serial), store.device.public_hex, pin
-        )
+        card = _card(serial)
+        name = name or card.status().name or "Me"
+        user_key, link = security_key.attest(card, store.device.public_hex, pin)
         store.restore_from_link(user_key, link, name, device_name)
     except (security_key.SecurityKeyError, RosterError, ValueError) as exc:
         _fail(str(exc))
+    get_rejoin().state.start()
     typer.echo(f"This device now belongs to {name}")
+    typer.echo(_REJOIN_NOTE)
 
 
 @identity_app.command("rename")

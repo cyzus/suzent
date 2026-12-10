@@ -28,6 +28,7 @@ import {
   SettingsListItem,
 } from './SettingsCard';
 import { LocalAttestRequests } from './LocalAttestRequests';
+import { RejoinRequests } from './RejoinRequests';
 import { NodeInvokePanel, PeerInvokePanel } from './NodeInvokePanel';
 import { PeerTriggerPanel } from './PeerTriggerPanel';
 
@@ -270,6 +271,14 @@ export function MyDevicesCard({
         >
           {t('identity.revokedKeysWarning', keysAtRisk)}
         </p>
+      )}
+      {isDesktop() && (
+        <RejoinRequests
+          onChanged={(next) => {
+            setIdentity(next.identity);
+            notifyIdentityChanged();
+          }}
+        />
       )}
       {isDesktop() && <LocalAttestRequests />}
       {isDesktop() && <AddDeviceFlow />}

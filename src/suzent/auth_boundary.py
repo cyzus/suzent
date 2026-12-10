@@ -86,6 +86,10 @@ _HTTP_EXEMPT_PATHS = {
     "/identity/device",
     "/identity/roster",
     "/identity/roster/v2",
+    # A restored computer asking its old devices to take it back, and their
+    # sealed answer; see suzent.identity.rejoin.
+    "/identity/rejoin",
+    "/identity/rejoin/answer",
     # API keys for another of the user's computers: answered only to a full
     # device in the roster that signed the request, and sealed to that request;
     # see suzent.identity.key_share.

@@ -604,7 +604,32 @@ export const en = {
     securityKeyPin: 'YubiKey PIN',
     securityKeyRestoreHint:
       'A new YubiKey uses 123456. Enter the PIN and choose Use this identity, then touch the YubiKey when it blinks.',
-    securityKeyRestoreNeedsName: 'Fill in your name above first.',
+    securityKeyRestoreName: 'Your name will be {name}. Change it above if you like.',
+    defaultName: 'Me',
+    restoreOtherDevices:
+      'Do other devices still use this identity? Join from one of them instead. If you restore anyway, they will offer to take this computer back once you agree on both.',
+    rejoinTitle: 'Back to your other devices',
+    rejoinWaiting:
+      'This computer was restored, so it starts with a device list of its own. Your other devices that still hold this identity will ask to take it back.',
+    rejoinLooking:
+      'Looking for your other devices. Open Suzent on one of them (on the same network, or with the relay on) and agree in Settings → Devices.',
+    rejoinOffer: '{name} offers to take this computer back.',
+    rejoinOfferDevices: 'You will sync with: {names}.',
+    rejoinOfferWarning:
+      "If {name} is a device you lost or don't recognize, don't join: remove it from another device first.",
+    rejoinOfferAccept: 'Join',
+    rejoinOfferDecline: "Don't join",
+    rejoinOfferReason: 'join the devices of {name}',
+    rejoinOfferConfirm:
+      'Join the device list {name} offered? This computer will sync with those devices.',
+    rejoinAsks: '{name} was restored and asks to come back',
+    rejoinAsksHint:
+      'It was restored with your recovery phrase or security key. Take it back only if you restored it yourself.',
+    rejoinAccept: 'Take back',
+    rejoinIgnore: 'Ignore',
+    rejoinReason: 'take {name} back into your identity',
+    rejoinConfirm:
+      'Take {name} ({fingerprint}) back? It gets full control, and you confirm once more on that computer.',
     securityKeyTouch: 'Touch your YubiKey when it blinks…',
     securityKeyError_unavailable: 'Turn on the Security key plugin in Settings → Plugins first.',
     securityKeyError_no_key:

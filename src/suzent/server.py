@@ -243,6 +243,11 @@ from suzent.routes.identity_routes import (
     identity_add_device_state,
     identity_create,
     identity_upgrade,
+    identity_rejoin_answer,
+    identity_rejoin_decide,
+    identity_rejoin_offer,
+    identity_rejoin_request,
+    identity_rejoin_requests,
     identity_enoxian,
     identity_enoxian_join,
     identity_local_attest,
@@ -1380,8 +1385,15 @@ async def _run_roster_sync(app) -> None:
                 key_client, store, get_key_ledger(), get_secret_manager(), endpoint
             )
 
+    from suzent.identity.rejoin import get_rejoin
+
     sync = RosterSync(
-        store, peers, relay=relay, after_swap=after_swap, after_sync=through_relay
+        store,
+        peers,
+        relay=relay,
+        after_swap=after_swap,
+        after_sync=through_relay,
+        rejoin=get_rejoin(),
     )
     store.on_change(sync.poke)
 
@@ -1641,6 +1653,11 @@ app = Starlette(
         Route("/identity", identity_create, methods=["POST"]),
         Route("/identity/profile", identity_rename, methods=["POST"]),
         Route("/identity/upgrade", identity_upgrade, methods=["POST"]),
+        Route("/identity/rejoin", identity_rejoin_request, methods=["GET"]),
+        Route("/identity/rejoin/answer", identity_rejoin_answer, methods=["POST"]),
+        Route("/identity/rejoin/requests", identity_rejoin_requests, methods=["GET"]),
+        Route("/identity/rejoin/requests", identity_rejoin_decide, methods=["POST"]),
+        Route("/identity/rejoin/offer", identity_rejoin_offer, methods=["POST"]),
         Route("/identity/local-attest", identity_local_attest, methods=["POST"]),
         Route("/identity/enoxian", identity_enoxian, methods=["GET"]),
         Route("/identity/enoxian/join", identity_enoxian_join, methods=["POST"]),

@@ -22,6 +22,7 @@ from suzent.identity.device import default_device_name
 from suzent.identity.link import get_link_manager
 from suzent.identity.nearby import browse_joiners
 from suzent.identity.pairing import PairingError
+from suzent.identity.rejoin import MAX_REJOIN, get_rejoin
 from suzent.identity.roster import RosterBody, RosterError, SignedRoster
 from suzent.identity.store import UpgradeBlocked, get_identity_store
 from suzent.identity.sync import (
@@ -125,6 +126,8 @@ def _state() -> dict:
         if signed
         else None,
         "removed": signed is None and store.removed() is not None,
+        # A restored computer waiting for its other devices, or their offer.
+        "rejoin": get_rejoin().status() if signed else None,
     }
 
 
@@ -380,6 +383,9 @@ async def identity_create(request: Request) -> JSONResponse:
             # which a version 2 roster here would replace; it upgrades later.
             post_quantum=phrase is None,
         )
+        if phrase:
+            # Other devices may still hold this identity; ask them to take us back.
+            get_rejoin().state.start()
         # A restored identity's words are already written down somewhere.
         return {"phrase": None if phrase else user.phrase, **_state()}
 
@@ -468,6 +474,7 @@ async def identity_leave(request: Request) -> JSONResponse:
 
         store = get_identity_store()
         store.leave()
+        get_rejoin().state.stop()
         state = _state()
         if forget:
             state["forgot_keys"] = len(
@@ -766,6 +773,7 @@ async def identity_security_keys(request: Request) -> JSONResponse:
                     "fingerprint": keys.fingerprint(status.user_key)
                     if status.user_key
                     else None,
+                    "name": status.name,
                 }
             )
         return {"available": True, "keys": found}
@@ -788,6 +796,7 @@ async def identity_security_key_write(request: Request) -> JSONResponse:
             str(data.get("admin_pin") or ""),
             signed.body.user_key if signed else None,
             overwrite=bool(data.get("overwrite")),
+            name=signed.body.profile.name if signed else None,
         )
         return {"serial": card.serial, "holds": "this"}
 
@@ -804,15 +813,87 @@ async def identity_security_key_restore(request: Request) -> JSONResponse:
         if store.roster() is not None:
             raise RosterError("This device already belongs to an identity")
         card = security_key.pick(security_key.list_cards(), _serial(data))
+        status = card.status()
         user_key, link = security_key.attest(
             card, store.device.public_hex, str(data.get("pin") or "")
         )
         store.restore_from_link(
             user_key,
             link,
-            str(data.get("name", "")).strip(),
+            str(data.get("name", "")).strip() or status.name or "",
             str(data.get("device_name") or "").strip() or None,
         )
+        get_rejoin().state.start()
         return _state()
 
     return await _security_key_run(request, action)
+
+
+async def identity_rejoin_request(request: Request) -> JSONResponse:
+    """This restored computer's request to rejoin, for devices on the LAN.
+
+    Open to anyone, like ``identity_device``: it holds the public roster and
+    one-time keys, and only the user's other devices can act on it.
+    """
+    store = get_identity_store()
+    found = await asyncio.to_thread(get_rejoin().state.request, store)
+    if found is None:
+        return JSONResponse({"error": "Not asking to rejoin"}, status_code=404)
+    return JSONResponse(found)
+
+
+async def identity_rejoin_answer(request: Request) -> JSONResponse:
+    """Another device's answer, sealed to this computer's one-time keys.
+
+    Open to anyone: an answer counts only if it opens with those keys and
+    holds a roster for this user that lists this computer, and even then it
+    waits for the user here.
+    """
+    body = await request.body()
+    if len(body) > MAX_REJOIN:
+        return JSONResponse({"error": "Too large"}, status_code=413)
+    try:
+        answer = json.loads(body)
+    except ValueError:
+        return JSONResponse({"error": "Malformed answer"}, status_code=400)
+    taken = await asyncio.to_thread(get_rejoin().take_answer, answer)
+    if not taken:
+        return JSONResponse({"error": "The answer was not taken"}, status_code=400)
+    return JSONResponse({"status": "kept"})
+
+
+async def identity_rejoin_requests(request: Request) -> JSONResponse:
+    """Restored computers asking to come back to this identity."""
+    if denied := _local_only(request):
+        return denied
+    return JSONResponse({"requests": get_rejoin().inbox.requests()})
+
+
+async def identity_rejoin_decide(request: Request) -> JSONResponse:
+    data = await request.json()
+
+    def action() -> dict:
+        rejoin = get_rejoin()
+        device_key = str(data.get("device_key", ""))
+        if data.get("accept") is True:
+            rejoin.inbox.accept(rejoin.store, device_key)
+        else:
+            rejoin.inbox.dismiss(device_key)
+        return {"requests": rejoin.inbox.requests(), **_state()}
+
+    return await _run(request, action)
+
+
+async def identity_rejoin_offer(request: Request) -> JSONResponse:
+    """Take, or turn down, the list another device offered this computer."""
+    data = await request.json()
+
+    def action() -> dict:
+        rejoin = get_rejoin()
+        if data.get("accept") is True:
+            rejoin.accept_offer()
+        else:
+            rejoin.state.decline()
+        return _state()
+
+    return await _run(request, action)
