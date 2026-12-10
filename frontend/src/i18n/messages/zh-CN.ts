@@ -1242,7 +1242,8 @@ export const zhCN = {
         },
         FocalBoardTool: {
           name: '管理看板',
-          description: '整理跨项目看板：关闭过期任务、解除或归档会话等待状态、新建项目及迁移会话归属。',
+          description:
+            '整理跨项目看板：关闭过期任务、解除或归档会话等待状态、新建项目及迁移会话归属。',
         },
         FocalScheduleTool: {
           name: '安排唤醒',
