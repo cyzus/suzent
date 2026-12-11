@@ -199,6 +199,7 @@
 "Check that Suzent is running on your desktop and both devices are online." = "请确认桌面端 Suzent 正在运行，并检查两端的网络连接。";
 
 // Offline demonstration
+"Offline demo" = "离线演示";
 "Try offline demo" = "体验离线演示";
 "Explore with sample data. No desktop, API key, or internet required." = "使用示例数据体验，无需电脑、API Key 或网络。";
 "Exit demo" = "退出演示";
