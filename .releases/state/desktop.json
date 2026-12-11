@@ -323,6 +323,7 @@
     ".releases/changes/msix-packaged-mode.json",
     ".releases/changes/msix-unplated-icons.json",
     ".releases/changes/msstore-publish.json",
+    ".releases/changes/narrow-desktop-sidebar-drawer.json",
     ".releases/changes/native-notifications-only.json",
     ".releases/changes/native-visual-analysis.json",
     ".releases/changes/nearby-pick-approves.json",
