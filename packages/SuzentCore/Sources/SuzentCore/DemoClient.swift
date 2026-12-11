@@ -18,6 +18,8 @@ import Foundation
     private var records: [[String: Any]]
     private var runs: [String: Run] = [:]
     private var uploads: [String: (chat: String, file: [String: String])] = [:]
+    private var mailboxRead: [Int: Bool] = [:]
+    private let opened = Date()
 
     public var prompts: [String] { [label("prompt"), label("tool_prompt")] }
 
@@ -61,7 +63,7 @@ import Foundation
     public nonisolated func close() {}
 
     public func reset() throws {
-        runs = [:]; uploads = [:]
+        runs = [:]; uploads = [:]; mailboxRead = [:]
         records = strings["chats"] as! [[String: Any]]
         try save()
     }
@@ -70,11 +72,43 @@ import Foundation
         let permissions = ClientPermissions(chatIds: [], allChats: true, createChats: true, manageChats: true,
                                             send: true, stop: true, approveTools: true)
         return ClientSession(device: ClientDevice(deviceId: "offline-demo", displayName: "Suzent Demo", platform: "demo", permissions: permissions),
-                             clientProtocol: 1, streamProtocols: [1], pairingRepair: nil, attachments: 1, scheduledTasks: 1, chatOverview: 1, surfaces: 1, steer: 1, toolDetail: 1, artifacts: 1)
+                             clientProtocol: 1, streamProtocols: [1], pairingRepair: nil, attachments: 1, scheduledTasks: 1, mailbox: 1, mailboxUnread: 1, chatOverview: 1, surfaces: 1, steer: 1, toolDetail: 1, artifacts: 1)
     }
 
     public func projects() async throws -> [Project] { try decode([Project].self, strings["projects"]!) }
     public func scheduledTasks() async throws -> [ScheduledTask] { try decode([ScheduledTask].self, strings["tasks"]!) }
+
+    /// Sample inbox events stamped relative to when the demo opened, so they fall under today, yesterday and earlier.
+    public func mailboxPage(category: String, offset: Int) async throws -> MailboxPage {
+        let stamp = ISO8601DateFormatter()
+        let all = try (strings["mailbox"] as? [[String: Any]] ?? []).map { fixture -> MailboxItem in
+            var item = fixture
+            let id = item["id"] as! Int
+            let created = opened.addingTimeInterval(-60 * Double(item["minutesAgo"] as? Int ?? 0))
+            item["createdAt"] = stamp.string(from: created)
+            item["readAt"] = mailboxRead[id] ?? (item["read"] as? Bool ?? false) ? stamp.string(from: created) : nil
+            item["minutesAgo"] = nil; item["read"] = nil
+            return try decode(MailboxItem.self, item)
+        }
+        let items = all.filter { item in
+            switch category {
+            case "notifications": item.status == "notified"
+            case "agent": item.sourceKind == "agent_inbox"
+            case "external": item.sourceKind != "agent_inbox"
+            default: true
+            }
+        }
+        return MailboxPage(items: Array(items.dropFirst(offset).prefix(50)), unread: all.count { $0.unread }, hasMore: items.count > offset + 50)
+    }
+
+    public func readMailbox(ids: [Int]?, all: Bool) async throws {
+        let every = (strings["mailbox"] as? [[String: Any]] ?? []).compactMap { $0["id"] as? Int }
+        for id in all ? every : ids ?? [] { mailboxRead[id] = true }
+    }
+
+    public func unreadMailbox(ids: [Int]) async throws {
+        for id in ids { mailboxRead[id] = false }
+    }
 
     public func chats() async throws -> [Chat] {
         for id in Array(runs.keys) { try advance(id) }

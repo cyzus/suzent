@@ -27,6 +27,7 @@ from suzent.api.access import Principal, authorize, forwarded, parse, is_host
 from suzent.api.contracts import (
     MailboxPageRequest,
     MailboxReadRequest,
+    MailboxUnreadRequest,
     CreateRequest,
     ChatRequest,
     ChatDetailQuery,
@@ -171,6 +172,7 @@ async def session(request: Request) -> JSONResponse:
             "attachments": 1,
             "scheduled_tasks": 1,
             "mailbox": 1,
+            "mailbox_unread": 1,
             "chat_pagination": 1,
             "message_pagination": 1,
             "chat_overview": 1,
@@ -869,6 +871,20 @@ async def mailbox_read(request: Request) -> JSONResponse:
     marked = db.mark_mailbox_notifications_read(
         None if body.all else body.ids, chat_ids=scope
     )
+    return reply(
+        {
+            "marked": marked,
+            "unread": db.count_unread_mailbox_notifications(chat_ids=scope),
+        }
+    )
+
+
+async def mailbox_unread(request: Request) -> JSONResponse:
+    body = await parse(request, MailboxUnreadRequest)
+    grant = authorize(request)
+    db = get_database()
+    scope = mailbox_scope(grant)
+    marked = db.mark_mailbox_notifications_unread(body.ids, chat_ids=scope)
     return reply(
         {
             "marked": marked,

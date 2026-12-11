@@ -184,6 +184,10 @@ export interface WireMailboxReadRequest {
   all?: boolean;
 }
 
+export interface WireMailboxUnreadRequest {
+  ids: Array<number>;
+}
+
 export interface WireManageRequest {
   chat_id: string;
   action: "pin" | "unpin" | "rename" | "move" | "delete";
@@ -279,6 +283,7 @@ export const resourceRequests = {
   scheduledTasks: (): ResourceRequest => ({path: resourcePath("/api/v1/scheduled-tasks", {}), method: "GET", readOnly: true}),
   mailboxPage: (body: WireMailboxPageRequest): ResourceRequest => ({path: resourcePath("/api/v1/mailbox/page", {}), method: "POST", readOnly: true, body}),
   readMailbox: (body: WireMailboxReadRequest): ResourceRequest => ({path: resourcePath("/api/v1/mailbox/read", {}), method: "POST", readOnly: false, body}),
+  unreadMailbox: (body: WireMailboxUnreadRequest): ResourceRequest => ({path: resourcePath("/api/v1/mailbox/unread", {}), method: "POST", readOnly: false, body}),
   approvals: (chatId: string): ResourceRequest => ({path: resourcePath("/api/v1/chats/{chat_id}/approvals", {chat_id: chatId}), method: "GET", readOnly: true}),
   decideApprovals: (body: WireApprovalBatch): ResourceRequest => ({path: resourcePath("/api/v1/approvals", {}), method: "POST", readOnly: false, body}),
   answerSurface: (body: WireSurfaceAnswerRequest): ResourceRequest => ({path: resourcePath("/api/v1/surface-answer", {}), method: "POST", readOnly: false, body}),
@@ -329,6 +334,7 @@ export const resourcePaths = {
   scheduledTasks: (): string => resourcePath("/api/v1/scheduled-tasks", {}),
   mailboxPage: (): string => resourcePath("/api/v1/mailbox/page", {}),
   readMailbox: (): string => resourcePath("/api/v1/mailbox/read", {}),
+  unreadMailbox: (): string => resourcePath("/api/v1/mailbox/unread", {}),
   approvals: (chatId: string): string => resourcePath("/api/v1/chats/{chat_id}/approvals", {chat_id: chatId}),
   decideApprovals: (): string => resourcePath("/api/v1/approvals", {}),
   answerSurface: (): string => resourcePath("/api/v1/surface-answer", {}),
@@ -384,6 +390,7 @@ export class ResourceClient {
   scheduledTasks(): Promise<WireApiTasks> { return this.json(resourceRequests.scheduledTasks()); }
   mailboxPage(body: WireMailboxPageRequest): Promise<WireApiMailboxPage> { return this.json(resourceRequests.mailboxPage(body)); }
   readMailbox(body: WireMailboxReadRequest): Promise<WireApiMailboxRead> { return this.json(resourceRequests.readMailbox(body)); }
+  unreadMailbox(body: WireMailboxUnreadRequest): Promise<WireApiMailboxRead> { return this.json(resourceRequests.unreadMailbox(body)); }
   approvals(chatId: string): Promise<WireApiApprovals> { return this.json(resourceRequests.approvals(chatId)); }
   decideApprovals(body: WireApprovalBatch): Promise<WireApiResult> { return this.json(resourceRequests.decideApprovals(body)); }
   answerSurface(body: WireSurfaceAnswerRequest): Promise<WireApiResult> { return this.json(resourceRequests.answerSurface(body)); }

@@ -1279,6 +1279,39 @@
         }
       }
     },
+    "/api/v1/mailbox/unread": {
+      "post": {
+        "operationId": "unreadMailbox",
+        "x-legacy-path": "/mobile/client/mailbox/unread",
+        "x-actions": [],
+        "x-chat-scope": null,
+        "x-host-only": false,
+        "x-transport": "json",
+        "x-read-only": false,
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiMailboxRead"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MailboxUnreadRequest"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/chats/{chat_id}/approvals": {
       "get": {
         "operationId": "approvals",
@@ -2985,6 +3018,26 @@
           "unread"
         ],
         "title": "ApiMailboxRead",
+        "type": "object"
+      },
+      "MailboxUnreadRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "ids": {
+            "items": {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "title": "MailboxUnreadRequest",
         "type": "object"
       },
       "ApiApprovals": {
