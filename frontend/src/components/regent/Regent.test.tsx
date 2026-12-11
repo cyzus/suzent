@@ -77,4 +77,22 @@ describe('RegentIdentity', () => {
     expect(pill(status({ waiting: 1 }), 'waiting')).toContain('chatList.focal.waitingCount:1');
     expect(pill(status(), 'idle')).toBe('chatList.focal.brand chatList.focal.name');
   });
+
+  it('uses ChatStatusMark in the header pill and lights up yellow only for blocking waits', () => {
+    const ordinary = renderToStaticMarkup(
+      <RegentIdentity status={status({ waiting: 2 })} state="waiting" />
+    );
+    expect(ordinary).toContain('rounded-sm border-2 border-neutral-500');
+    expect(ordinary).not.toContain('bg-brutal-yellow');
+
+    const blocking = renderToStaticMarkup(
+      <RegentIdentity status={status({ waiting: 2 })} state="waiting" hasBlockingWait />
+    );
+    expect(blocking).toContain('bg-brutal-yellow ring-1 ring-inset ring-black/25');
+
+    const working = renderToStaticMarkup(
+      <RegentIdentity status={status({ waiting: 2 })} state="working" hasBlockingWait />
+    );
+    expect(working).toContain('bg-brutal-blue motion-safe:animate-pulse dark:bg-blue-400');
+  });
 });
