@@ -1,6 +1,8 @@
 """Tests for the one-shot `suzent run` command."""
 
+import asyncio
 import json
+import time
 from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
@@ -282,3 +284,140 @@ def test_run_keeps_background_processes_only_when_asked(
 
     assert result.exit_code == 0
     assert started.call_args.args[1] is expected
+
+
+def test_run_sends_the_time_left_and_recomputes_it_on_resume(invoke):
+    backend = FakeBackend([_approval("bash_execute")], [_text("done")])
+    real_monotonic = time.monotonic
+    skipped = [0.0]
+    replay = backend._stream
+
+    async def stream(payload: dict[str, Any], timeout: float | None = 60.0):
+        async for chunk in replay(payload, timeout):
+            yield chunk
+        skipped[0] += 100.0
+
+    backend.client.chat.stream_message = stream
+
+    with patch("time.monotonic", lambda: real_monotonic() + skipped[0]):
+        result = invoke(backend, "Do it", "--time-budget", "600")
+
+    assert result.exit_code == 0
+    first, resumed = (payload["config"] for payload in backend.payloads)
+    assert first["time_budget_sec"] == resumed["time_budget_sec"] == 600
+    assert 595 < first["time_budget_remaining_sec"] <= 600
+    assert 495 < resumed["time_budget_remaining_sec"] <= 500
+    create_config = backend.client.chat.create_chat.await_args.args[0]["config"]
+    assert "time_budget_remaining_sec" not in create_config
+
+
+def test_run_reads_the_time_budget_from_the_environment(tmp_path: Path):
+    backend = FakeBackend([_text("done")])
+
+    with (
+        patch("suzent.cli.run.get_client", return_value=backend.client),
+        patch("suzent.cli.run._backend", return_value=nullcontext()),
+    ):
+        result = runner.invoke(
+            app,
+            ["run", "Do it", "--cwd", str(tmp_path)],
+            env={"SUZENT_TIME_BUDGET": "300"},
+        )
+
+    assert result.exit_code == 0
+    assert backend.payloads[0]["config"]["time_budget_sec"] == 300
+
+
+def test_run_without_a_time_budget_sends_none(invoke):
+    backend = FakeBackend([_text("done")])
+
+    invoke(backend, "Do it")
+
+    assert "time_budget_remaining_sec" not in backend.payloads[0]["config"]
+
+
+def test_run_stops_the_turn_before_the_budget_runs_out(invoke):
+    stopped = asyncio.Event()
+    backend = FakeBackend()
+    payloads: list[dict[str, Any]] = []
+
+    async def stream(payload: dict[str, Any], timeout: float | None = 60.0):
+        payloads.append(payload)
+        yield _text("partial result")
+        await stopped.wait()
+        yield _sse({"type": "RUN_ERROR", "message": "Stream stopped"})
+
+    async def stop(chat_id: str, reason: str = "") -> dict:
+        stopped.set()
+        return {"status": "stopping", "stream_stopped": True}
+
+    backend.client.chat.stream_message = stream
+    backend.client.chat.stop = AsyncMock(side_effect=stop)
+
+    with patch("suzent.cli.run.STOP_LEAD_SEC", 0.8):
+        result = invoke(backend, "Do it", "--json", "--time-budget", "1")
+
+    assert result.exit_code == 0
+    backend.client.chat.stop.assert_awaited_once()
+    assert backend.client.chat.stop.await_args.args[0] == "chat-1"
+    summary = json.loads(result.stdout)
+    assert summary["stop_reason"] == "time_budget"
+    assert summary["result"] == "partial result"
+    assert summary["is_error"] is False
+    assert len(payloads) == 1
+
+
+def test_run_retries_a_budget_stop_that_arrives_before_the_turn(invoke):
+    from suzent.client.base import ClientError
+
+    stopped = asyncio.Event()
+    backend = FakeBackend()
+    attempts: list[str] = []
+
+    async def stream(payload: dict[str, Any], timeout: float | None = 60.0):
+        yield _text("partial result")
+        await stopped.wait()
+        yield _sse({"type": "RUN_ERROR", "message": "Stream stopped"})
+
+    async def stop(chat_id: str, reason: str = "") -> dict:
+        attempts.append(chat_id)
+        if len(attempts) == 1:
+            raise ClientError("404: no_active_stream")
+        stopped.set()
+        return {"status": "stopping", "stream_stopped": True}
+
+    backend.client.chat.stream_message = stream
+    backend.client.chat.stop = AsyncMock(side_effect=stop)
+
+    with (
+        patch("suzent.cli.run.STOP_LEAD_SEC", 0.8),
+        patch("suzent.cli.run.STOP_RETRY_SEC", 0.05),
+    ):
+        result = invoke(backend, "Do it", "--json", "--time-budget", "1")
+
+    assert result.exit_code == 0
+    assert len(attempts) == 2
+    assert json.loads(result.stdout)["stop_reason"] == "time_budget"
+
+
+def test_run_answers_even_when_the_budget_stop_hangs(invoke):
+    backend = FakeBackend()
+
+    async def stream(payload: dict[str, Any], timeout: float | None = 60.0):
+        yield _text("partial result")
+        await asyncio.Event().wait()
+
+    async def stop(chat_id: str, reason: str = "") -> dict:
+        await asyncio.Event().wait()
+        return {}
+
+    backend.client.chat.stream_message = stream
+    backend.client.chat.stop = AsyncMock(side_effect=stop)
+
+    with patch("suzent.cli.run.STOP_LEAD_SEC", 0.8):
+        result = invoke(backend, "Do it", "--json", "--time-budget", "1")
+
+    assert result.exit_code == 0
+    summary = json.loads(result.stdout)
+    assert summary["stop_reason"] == "time_budget"
+    assert summary["result"] == "partial result"

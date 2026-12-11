@@ -348,6 +348,28 @@ STEER_REMINDER = """\
 The user interrupted your previous response to redirect you. Follow the message \
 below instead of continuing what you were doing."""
 
+# Pacing notes for a run given a time budget (`suzent run --time-budget`),
+# appended to the request the model is about to read as the run goes on.
+RUN_BUDGET_START = """\
+Time budget: about {total} for this run. Get a working result saved early, then \
+improve it. If the run is cut off, only what is already saved counts."""
+
+RUN_BUDGET_HALF_UNSAVED = """\
+Time check: {elapsed} used, {remaining} left. You have no saved result yet; \
+producing a working one is your next step."""
+
+RUN_BUDGET_HALF_SAVED = """\
+Time check: {elapsed} used, {remaining} left. Keep your working result intact: \
+try changes on a copy and swap them in only once they pass."""
+
+RUN_BUDGET_THREE_QUARTERS = """\
+Time check: {remaining} left. Don't start anything you can't finish and check in \
+that time; prefer small, verified fixes."""
+
+RUN_BUDGET_FINAL = """\
+Time is nearly up: {remaining} left. Make sure the result is saved and working, \
+stop background commands you no longer need, and give your final answer."""
+
 SUBAGENT_WAKEUP_BATCH_HEADER = "{count} sub-agents finished simultaneously:"
 
 SUBAGENT_WAKEUP_BATCH_ITEM = """

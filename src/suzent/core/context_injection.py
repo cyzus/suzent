@@ -7,6 +7,7 @@ This module constructs that object from the chat configuration.
 """
 
 import asyncio
+import time
 from typing import Optional, Any
 
 from suzent.core.agent_deps import AgentDeps
@@ -21,6 +22,18 @@ def _get_config_value(config: Optional[dict], key: str, default: Any) -> Any:
     if config is None:
         return default
     return config.get(key, default)
+
+
+def _run_budget(config: Optional[dict]) -> tuple[float | None, float | None]:
+    """The deadline and total length of a run that was given a time budget."""
+    remaining = _get_config_value(config, "time_budget_remaining_sec", None)
+    if isinstance(remaining, bool) or not isinstance(remaining, (int, float)):
+        return None, None
+    total = _get_config_value(config, "time_budget_sec", None)
+    if isinstance(total, bool) or not isinstance(total, (int, float)) or total <= 0:
+        total = remaining
+    remaining = max(0.0, float(remaining))
+    return time.monotonic() + remaining, max(float(total), remaining)
 
 
 def build_agent_deps(
@@ -267,6 +280,8 @@ def build_agent_deps(
         - {"", chat_id}
     )
 
+    run_deadline, run_budget_total = _run_budget(config)
+
     return AgentDeps(
         chat_id=chat_id,
         user_id=user_id,
@@ -299,4 +314,6 @@ def build_agent_deps(
         a2ui_queue=asyncio.Queue(),
         ui_event_queue=asyncio.Queue(),
         inline_a2ui_surfaces={},
+        run_deadline=run_deadline,
+        run_budget_total=run_budget_total,
     )

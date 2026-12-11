@@ -8,6 +8,7 @@ at runtime (via spawn_subagent tool) rather than a cron schedule.
 
 import asyncio
 import json
+import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -90,6 +91,10 @@ class SubAgentTask:
     # is sitting and watching. Carrying the call id on the spawn event lets the
     # card match itself to the child from the first moment.
     tool_call_id: Optional[str] = None
+    # The parent run's time budget, which the child shares: the monotonic time
+    # it ends by and its total length.
+    run_deadline: Optional[float] = None
+    run_budget_total: Optional[float] = None
     # A blocking call hands its child over to the background once the child's
     # model stalls; from then on the child wakes the parent like any background run.
     backgrounded: bool = False
@@ -350,6 +355,8 @@ async def spawn_subagent(
     acp_agent_id: Optional[str] = None,
     acp_session_id: Optional[str] = None,
     tool_call_id: Optional[str] = None,
+    run_deadline: Optional[float] = None,
+    run_budget_total: Optional[float] = None,
 ) -> SubAgentTask:
     """
     Create a SubAgentTask and launch it.
@@ -390,6 +397,8 @@ async def spawn_subagent(
         acp_agent_id=acp_agent_id,
         acp_session_id=acp_session_id,
         tool_call_id=tool_call_id,
+        run_deadline=run_deadline,
+        run_budget_total=run_budget_total,
     )
 
     _record_spawn_for_tool_call(tool_call_id, task_id)
@@ -589,6 +598,8 @@ _FORK_OWN_KEYS = (
     "platform",
     "cwd",
     "sandbox_volumes",
+    "time_budget_sec",
+    "time_budget_remaining_sec",
     *_INHERITED_PERMISSION_KEYS,
 )
 
@@ -937,6 +948,11 @@ async def _run_subagent(
             message_content = task.description
             stalls = 0
             while True:
+                if task.run_deadline is not None:
+                    config_override["time_budget_sec"] = task.run_budget_total
+                    config_override["time_budget_remaining_sec"] = max(
+                        0.0, task.run_deadline - time.monotonic()
+                    )
                 try:
                     result_text = await processor.process_turn_text(
                         chat_id=task.chat_id,

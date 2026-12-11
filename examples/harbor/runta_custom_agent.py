@@ -11,6 +11,10 @@ proxy forwards every request unchanged, except that it adds the run's
 ``reasoning_effort`` when Suzent did not set one: Suzent has no switch that
 sends a level such as ``max`` on this route.
 
+Suzent is given Harbor's agent timeout, less a margin for the export, as its
+time budget (``suzent run --time-budget``), so it paces itself and stops before
+Harbor would kill it. The agent keyword ``time_budget_sec`` sets it directly.
+
 The trajectory is rebuilt from Suzent's own conversation log, which records
 every model response with its parts (text, thinking, tool calls) and its token
 usage, and every tool result with the ID of the call it answers.
@@ -24,6 +28,8 @@ import os
 import re
 import shlex
 import tempfile
+import time
+import tomllib
 import uuid
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -52,6 +58,8 @@ TOOLS = (
 SETUP_TIMEOUT_SEC = 1800
 DOWNLOAD_TIMEOUT_SEC = 60
 CLEANUP_TIMEOUT_SEC = 30
+# Held back from Harbor's agent timeout for exporting the run after Suzent stops.
+BUDGET_MARGIN_SEC = 45
 ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 REF_PATTERN = re.compile(r"[0-9A-Za-z][0-9A-Za-z._/-]*")
 
@@ -165,7 +173,59 @@ _BUNDLE = (
 )
 
 
-def run_script(target: Target, cwd: str, instruction: str, effort: str | None) -> str:
+def _positive(value: Any) -> float | None:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if number > 0 else None
+
+
+def _task_timeout(task_toml: Path) -> float | None:
+    try:
+        task = tomllib.loads(task_toml.read_text())
+    except (OSError, ValueError):
+        return None
+    return _positive((task.get("agent") or {}).get("timeout_sec"))
+
+
+def agent_timeout_sec(logs_dir: Path | None, environment_dir: Any) -> float | None:
+    """The agent timeout Harbor enforces on this trial, worked out as Harbor does."""
+    config: Any = {}
+    if logs_dir is not None:
+        try:
+            config = json.loads((Path(logs_dir).parent / "config.json").read_text())
+        except (OSError, ValueError):
+            config = {}
+    if not isinstance(config, dict):
+        config = {}
+    agent = config.get("agent") or {}
+    base = _positive(agent.get("override_timeout_sec"))
+    if base is None:
+        tomls = []
+        if environment_dir:
+            tomls.append(Path(environment_dir).parent / "task.toml")
+        if task_path := (config.get("task") or {}).get("path"):
+            tomls.append(Path(task_path) / "task.toml")
+        base = next(
+            (sec for toml in tomls if (sec := _task_timeout(toml)) is not None), None
+        )
+    if base is None:
+        return None
+    multiplier = config.get("agent_timeout_multiplier")
+    if multiplier is None:
+        multiplier = config.get("timeout_multiplier")
+    max_sec = _positive(agent.get("max_timeout_sec")) or float("inf")
+    return min(base, max_sec) * (_positive(multiplier) or 1.0)
+
+
+def run_script(
+    target: Target,
+    cwd: str,
+    instruction: str,
+    effort: str | None,
+    time_budget: int | None = None,
+) -> str:
     """The task command; the key arrives only in the command's environment."""
     url = urlsplit(target.base_url)
     origin = f"{url.scheme}://{url.netloc}"
@@ -174,6 +234,7 @@ def run_script(target: Target, cwd: str, instruction: str, effort: str | None) -
         f"MODEL_OPTIONS:\n  - {json.dumps(target.model)}\nSANDBOX_ENABLED: false\n"
     )
     py, suzent = f"{SRC}/.venv/bin/python", f"{SRC}/.venv/bin/suzent"
+    budget = f" --time-budget {time_budget}" if time_budget else ""
     return f"""set -u
 export PATH="$HOME/.local/bin:$PATH" SUZENT_SECRET_BACKEND=encrypted_sqlite
 export OPENAI_BASE_URL={shlex.quote(f"http://127.0.0.1:{PROXY_PORT}{url.path.rstrip('/')}")}
@@ -185,7 +246,7 @@ printf %s {shlex.quote(settings)} > "$HOME/.suzent/config/local.yaml"
 proxy=$!
 "{suzent}" run --json --permission-mode full_access --cwd {shlex.quote(cwd)} \
   --model {shlex.quote(target.model)} --tools {TOOLS} --no-code-mode \
-  --keep-background-processes -- {shlex.quote(instruction)} \
+  --keep-background-processes{budget} -- {shlex.quote(instruction)} \
   > {LOGS}/suzent.json 2> {LOGS}/suzent.log
 status=$?
 kill "$proxy" 2>/dev/null
@@ -511,7 +572,21 @@ class CustomAgent(BaseAgent):
                 "Suzent installation failed: " + _tail(result.stderr or result.stdout)
             )
 
+    def _time_budget(self, environment, entered: float) -> int | None:
+        """Seconds Suzent may take, ending before Harbor's own timeout does."""
+        timeout = _positive(self._suzent_kwargs.get("time_budget_sec"))
+        if timeout is None:
+            timeout = agent_timeout_sec(
+                self.logs_dir, getattr(environment, "environment_dir", None)
+            )
+            if timeout is None:
+                return None
+            timeout -= BUDGET_MARGIN_SEC
+        budget = timeout - (time.monotonic() - entered)
+        return max(1, int(budget))
+
     async def run(self, instruction: str, environment, context) -> None:
+        entered = time.monotonic()
         model = getattr(self, "model_name", None)
         trace = new_trajectory(str(uuid.uuid4()), self.version(), model, instruction)
         save_trajectory(self.logs_dir, trace)
@@ -523,8 +598,9 @@ class CustomAgent(BaseAgent):
         started, failure = False, None
         try:
             started = True
+            budget = self._time_budget(environment, entered)
             result = await environment.exec(
-                run_script(target, cwd, instruction, self._effort()),
+                run_script(target, cwd, instruction, self._effort(), budget),
                 cwd=cwd,
                 env={"OPENAI_API_KEY": target.api_key},
             )
@@ -628,6 +704,13 @@ class CustomAgent(BaseAgent):
         metadata = dict(getattr(context, "metadata", None) or {})
         metadata["suzent"] = {
             key: summary.get(key)
-            for key in ("chat_id", "is_error", "error", "denied_tools", "usage")
+            for key in (
+                "chat_id",
+                "is_error",
+                "error",
+                "denied_tools",
+                "usage",
+                "stop_reason",
+            )
         }
         context.metadata = metadata
