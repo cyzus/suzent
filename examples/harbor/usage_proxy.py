@@ -27,6 +27,10 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 HEALTH_PATH = "/__usage_proxy_health"
+# JSON object whose keys are added to every chat completion request that does
+# not already set them, e.g. {"reasoning_effort": "max"} when a benchmark fixes
+# a setting Suzent has no switch for on that provider.
+BODY_DEFAULTS_ENV = "SUZENT_PROXY_BODY_DEFAULTS"
 _HOP_BY_HOP = {
     "connection",
     "keep-alive",
@@ -102,8 +106,36 @@ def open_upstream(
     return connection
 
 
+def body_defaults(environ: dict[str, str] | None = None) -> dict:
+    """The request-body defaults configured for this proxy, if any."""
+    raw = (os.environ if environ is None else environ).get(BODY_DEFAULTS_ENV, "")
+    if not raw:
+        return {}
+    defaults = json.loads(raw)
+    if not isinstance(defaults, dict):
+        raise ValueError(f"{BODY_DEFAULTS_ENV} must be a JSON object")
+    return defaults
+
+
+def apply_body_defaults(body: bytes, defaults: dict) -> bytes:
+    """Add the keys of ``defaults`` a JSON request body does not set already."""
+    if not defaults or not body:
+        return body
+    try:
+        payload = json.loads(body)
+    except ValueError:
+        return body
+    if not isinstance(payload, dict):
+        return body
+    missing = {key: value for key, value in defaults.items() if key not in payload}
+    if not missing:
+        return body
+    return json.dumps({**payload, **missing}).encode()
+
+
 def make_handler(upstream: str, log_path: Path) -> type[BaseHTTPRequestHandler]:
     origin = urlsplit(upstream)
+    defaults = body_defaults()
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: object) -> None:
@@ -128,6 +160,14 @@ def make_handler(upstream: str, log_path: Path) -> type[BaseHTTPRequestHandler]:
                 if name.lower() not in _HOP_BY_HOP | {"host", "accept-encoding"}
             }
             is_completion = "chat/completions" in self.path
+            if is_completion:
+                body = apply_body_defaults(body, defaults)
+                # http.client sets the length of the body actually sent.
+                headers = {
+                    name: value
+                    for name, value in headers.items()
+                    if name.lower() != "content-length"
+                }
             try:
                 connection = open_upstream(origin)
                 connection.request(self.command, self.path, body or None, headers)

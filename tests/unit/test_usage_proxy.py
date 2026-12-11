@@ -195,3 +195,50 @@ def test_upstream_still_uses_the_proxy_when_no_proxy_names_another_host():
     connection = usage_proxy.open_upstream(_origin("https://api.example.com"), environ)
 
     assert connection.host == "egress"
+
+
+def test_body_defaults_fill_only_the_keys_a_request_leaves_out():
+    defaults = {"reasoning_effort": "max", "max_tokens": 131072}
+
+    body = usage_proxy.apply_body_defaults(
+        json.dumps({"model": "m", "max_tokens": 512}).encode(), defaults
+    )
+
+    assert json.loads(body) == {
+        "model": "m",
+        "max_tokens": 512,
+        "reasoning_effort": "max",
+    }
+
+
+def test_body_defaults_leave_non_json_bodies_alone():
+    assert usage_proxy.apply_body_defaults(b"not json", {"a": 1}) == b"not json"
+    assert usage_proxy.apply_body_defaults(b"[1]", {"a": 1}) == b"[1]"
+
+
+def test_body_defaults_must_be_a_json_object():
+    with pytest.raises(ValueError):
+        usage_proxy.body_defaults({usage_proxy.BODY_DEFAULTS_ENV: "[1]"})
+    assert usage_proxy.body_defaults({}) == {}
+
+
+def test_proxy_adds_body_defaults_to_completions_only(tmp_path, monkeypatch):
+    monkeypatch.setenv(usage_proxy.BODY_DEFAULTS_ENV, '{"reasoning_effort": "max"}')
+    _Upstream.seen = []
+    upstream = _serve(_Upstream)
+    server = _serve(
+        usage_proxy.make_handler(
+            f"http://127.0.0.1:{upstream.server_port}", tmp_path / "usage.jsonl"
+        )
+    )
+    url = f"http://127.0.0.1:{server.server_port}"
+    try:
+        _post(f"{url}/v1/chat/completions", {"model": "m"})
+        _post(f"{url}/v1/embeddings", {"model": "m"})
+    finally:
+        server.shutdown()
+        upstream.shutdown()
+
+    completion, other = _Upstream.seen
+    assert json.loads(completion["body"]) == {"model": "m", "reasoning_effort": "max"}
+    assert json.loads(other["body"]) == {"model": "m"}
