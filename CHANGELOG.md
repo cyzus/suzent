@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Runs limited to a named set of tools no longer carry prompt sections for memory, citations, sub-agent models, to-dos or tool search that they cannot use.
 - New conversations started from the phone now begin on the same model as new chats on your desktop, instead of the first model of the first connected provider.
 - Narrow desktop windows now keep the active conversation visible and open the modern sidebar as a slide-over drawer instead of switching to the full-screen mobile home layout.
+- Redesign Regent's left thread board and right Activity & Assets / Runtime & Context status panel with pinned morphing 3D hero, interactive project-scoped Watching filter, and Option A status base plate + compact agent status overlay behavior.
 - Align Regent right-sidebar task summaries, full board group/row markers, and header status pill with ChatStatusMark so only explicit approvals and questions light up yellow.
 - Removing a device now only warns about API keys that device actually received, and the shared API keys card on Settings → Devices is folded into one line.
 - `suzent run --time-budget` gives a one-shot run a time limit: the agent is told how much time it has, saves a working result early, wraps up before the limit, and the run stops cleanly with what it saved.
