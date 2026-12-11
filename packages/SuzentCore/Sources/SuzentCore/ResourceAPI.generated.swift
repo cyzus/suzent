@@ -21,6 +21,56 @@ public struct WireApiApprovals: Codable, Sendable {
     }
 }
 
+public struct WireApiArtifact: Codable, Sendable {
+    public var id: String
+    public var name: String
+    public var kind: String
+    public var contentType: String
+    public var size: Int
+    public var modified: Double
+    public var projectId: String
+    public var projectName: String?
+    public var chatId: String?
+    public var chatTitle: String?
+    public init(id: String, name: String, kind: String, contentType: String, size: Int, modified: Double, projectId: String, projectName: String? = nil, chatId: String? = nil, chatTitle: String? = nil) {
+        self.id = id
+        self.name = name
+        self.kind = kind
+        self.contentType = contentType
+        self.size = size
+        self.modified = modified
+        self.projectId = projectId
+        self.projectName = projectName
+        self.chatId = chatId
+        self.chatTitle = chatTitle
+    }
+    enum CodingKeys: String, CodingKey {
+        case id = "id"
+        case name = "name"
+        case kind = "kind"
+        case contentType = "contentType"
+        case size = "size"
+        case modified = "modified"
+        case projectId = "projectId"
+        case projectName = "projectName"
+        case chatId = "chatId"
+        case chatTitle = "chatTitle"
+    }
+}
+
+public struct WireApiArtifacts: Codable, Sendable {
+    public var items: [WireApiArtifact]
+    public var total: Int
+    public init(items: [WireApiArtifact], total: Int) {
+        self.items = items
+        self.total = total
+    }
+    enum CodingKeys: String, CodingKey {
+        case items = "items"
+        case total = "total"
+    }
+}
+
 public struct WireApiChat: Codable, Sendable {
     public var extraFields: [String: JSONValue]
     public var id: String
@@ -776,6 +826,12 @@ public enum ResourceRequests {
     public static func projects() throws -> ResourceRequest {
         ResourceRequest(path: try path("api/v1/projects", [:]), legacyPath: try path("mobile/client/projects", [:]), method: "GET", body: nil, readOnly: true)
     }
+    public static func artifacts() throws -> ResourceRequest {
+        ResourceRequest(path: try path("api/v1/artifacts", [:]), legacyPath: try path("mobile/client/artifacts", [:]), method: "GET", body: nil, readOnly: true)
+    }
+    public static func artifactFile(artifactId: String) throws -> ResourceRequest {
+        ResourceRequest(path: try path("api/v1/artifacts/{artifact_id}", ["artifact_id": artifactId]), legacyPath: try path("mobile/client/artifacts/{artifact_id}", ["artifact_id": artifactId]), method: "GET", body: nil, readOnly: true)
+    }
     public static func createProject(body: WireHostFieldsRequest) throws -> ResourceRequest {
         ResourceRequest(path: try path("api/v1/projects", [:]), legacyPath: nil, method: "POST", body: try JSONEncoder().encode(body), readOnly: false)
     }
@@ -910,6 +966,9 @@ public struct ResourceClient: Sendable {
     }
     public func projects() async throws -> WireApiProjects {
         try JSONDecoder().decode(WireApiProjects.self, from: await transport(ResourceRequests.projects()))
+    }
+    public func artifacts() async throws -> WireApiArtifacts {
+        try JSONDecoder().decode(WireApiArtifacts.self, from: await transport(ResourceRequests.artifacts()))
     }
     public func createProject(body: WireHostFieldsRequest) async throws -> WireApiProject {
         try JSONDecoder().decode(WireApiProject.self, from: await transport(ResourceRequests.createProject(body: body)))

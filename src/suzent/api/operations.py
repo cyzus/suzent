@@ -212,6 +212,14 @@ OPERATIONS = (
         transport="binary",
     ),
     Operation("projects", "GET", "/projects", "projects", response=c.ApiProjects),
+    Operation("artifacts", "GET", "/artifacts", "artifacts", response=c.ApiArtifacts),
+    Operation(
+        "artifactFile",
+        "GET",
+        "/artifacts/{artifact_id}",
+        "artifact_file",
+        transport="binary",
+    ),
     Operation(
         "createProject",
         "POST",

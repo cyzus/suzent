@@ -6,9 +6,11 @@ import asyncio
 import contextlib
 import hashlib
 import json
+import mimetypes
 import socket
 import traceback
 from collections.abc import AsyncIterator
+from pathlib import Path, PurePath
 
 from starlette.exceptions import HTTPException
 from starlette.requests import Request
@@ -38,6 +40,11 @@ from suzent.api.contracts import (
     ChatStatusRequest,
     StarModelRequest,
 )
+from suzent.core.artifact_index import (
+    ArtifactEntry,
+    ArtifactIndex,
+    build_artifact_index,
+)
 from suzent.core.focal_agent import FOCAL_CHAT_ID, FOCAL_TITLE, focal_status
 from suzent.core.mailbox_payload import inspect_mailbox_payload
 from suzent.logger import get_logger
@@ -50,7 +57,7 @@ from suzent.mobile.compact import (
     find_tool_part,
     slice_messages_window,
 )
-from suzent.mobile.media import find_media_target, with_media
+from suzent.mobile.media import find_media_target, media_id, with_media
 from suzent.mobile.pairing import PairingStore
 from suzent.routes.mobile_routes import get_mobile_store, reply
 
@@ -174,6 +181,7 @@ async def session(request: Request) -> JSONResponse:
             "steer": 1,
             "media": 1,
             "tool_detail": 1,
+            "artifacts": 1,
             **relay_field(request),
             **device_key_field(),
         }
@@ -997,6 +1005,88 @@ async def refresh_models(request: Request) -> JSONResponse:
     if is_host(request):
         payload = {**json.loads(response.body), **payload}
     return reply(payload)
+
+
+MAX_PHONE_ARTIFACTS = 500
+PHONE_IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
+
+
+def artifact_id(item: ArtifactEntry) -> str:
+    # The size and time make a rewritten file a new id, so phones never show a stale copy.
+    return media_id(item.path, f"{item.modified}:{item.size}")
+
+
+def visible_artifacts(identity: Principal) -> ArtifactIndex:
+    """The desktop's artifacts this client may see: a scoped phone only gets files its chats made."""
+    index = build_artifact_index()
+    permissions = identity.permissions
+    if permissions.all_chats:
+        return index
+    return index.model_copy(
+        update={
+            "items": [
+                item
+                for item in index.items
+                if item.chat_id is not None and permissions.permits_chat(item.chat_id)
+            ]
+        }
+    )
+
+
+def phone_artifact(item: ArtifactEntry, project_names: dict[str, str]) -> dict:
+    suffix = PurePath(item.name).suffix.lower()
+    # Phones cannot draw SVG as a picture, so it travels as a document.
+    kind = (
+        "file"
+        if item.kind == "image" and suffix not in PHONE_IMAGE_SUFFIXES
+        else item.kind
+    )
+    return {
+        "id": artifact_id(item),
+        "name": item.name,
+        "kind": kind,
+        "contentType": mimetypes.guess_type(item.name)[0] or "application/octet-stream",
+        "size": item.size,
+        "modified": item.modified,
+        "projectId": item.project_id,
+        "projectName": project_names.get(item.project_id),
+        "chatId": item.chat_id,
+        "chatTitle": item.chat_title,
+    }
+
+
+async def artifacts(request: Request) -> JSONResponse:
+    identity = authorize(request)
+    index = await asyncio.to_thread(visible_artifacts, identity)
+    authorize(request)
+    names = {project.id: project.name for project in index.projects}
+    return reply(
+        {
+            "items": [
+                phone_artifact(item, names)
+                for item in index.items[:MAX_PHONE_ARTIFACTS]
+            ],
+            "total": len(index.items),
+        }
+    )
+
+
+async def artifact_file(request: Request) -> Response:
+    identity = authorize(request)
+    wanted = request.path_params["artifact_id"]
+    index = await asyncio.to_thread(visible_artifacts, identity)
+    authorize(request)
+    target = next((item for item in index.items if artifact_id(item) == wanted), None)
+    if target is None or not Path(target.path).is_file():
+        raise HTTPException(404, "File unavailable")
+    from suzent.routes.sandbox_routes import _file_response_with_cache
+
+    return _file_response_with_cache(
+        request,
+        Path(target.path),
+        media_type=mimetypes.guess_type(target.name)[0] or "application/octet-stream",
+        immutable=True,
+    )
 
 
 async def projects(request: Request) -> JSONResponse:
