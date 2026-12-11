@@ -2,6 +2,7 @@ package com.suzent.mobile
 
 import android.animation.ValueAnimator
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -9,6 +10,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -91,12 +94,17 @@ internal fun HomeTabBar(tab: HomeTab, select: (HomeTab) -> Unit, unread: Int) {
                 HomeTab.entries.forEach { item ->
                     val selected = item == tab
                     val label = stringResource(item.label)
+                    val press = remember { MutableInteractionSource() }
+                    val pressed by press.collectIsPressedAsState()
+                    // Presses the icon in slightly, so a tap registers before the tab's own motion plays.
+                    val pressScale by animateFloatAsState(if (pressed && !reduceMotion) 0.9f else 1f,
+                        spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium), label = "tabPress")
                     Box(Modifier.weight(1f).height(48.dp)
                         .selectable(selected, role = Role.Tab, indication = null,
-                            interactionSource = null) { select(item) }
+                            interactionSource = press) { select(item) }
                         .semantics { contentDescription = label },
                         contentAlignment = Alignment.Center) {
-                        Box {
+                        Box(Modifier.graphicsLayer { scaleX = pressScale; scaleY = pressScale }) {
                             HomeTabIcon(item, selected, reduceMotion,
                                 if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
                             if (item == HomeTab.INBOX && unread > 0)
@@ -114,9 +122,14 @@ private fun HomeTabIcon(tab: HomeTab, selected: Boolean, reduceMotion: Boolean, 
     val play = remember { Animatable(1f) }
     LaunchedEffect(selected) {
         if (!selected || reduceMotion || play.isRunning) return@LaunchedEffect
-        play.snapTo(0f)
-        play.animateTo(1f, if (tab == HomeTab.SETTINGS) tween(800, easing = FastOutSlowInEasing)
-            else spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMediumLow))
+        if (tab == HomeTab.SETTINGS) {
+            play.snapTo(0f)
+            play.animateTo(1f, tween(700, easing = FastOutSlowInEasing))
+        } else {
+            // Each part first gathers itself briefly, then springs back past rest, so nothing snaps or vanishes.
+            play.animateTo(0f, tween(95, easing = FastOutLinearInEasing))
+            play.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow))
+        }
     }
     // Offscreen so the cut-outs where parts overlap clear only this glyph's strokes, not the bar behind it.
     Canvas(Modifier.size(24.dp).graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)) {
@@ -137,7 +150,7 @@ private fun DrawScope.knockout(path: Path) = drawPath(path, Color.Black, blendMo
 
 private fun DrawScope.chats(p: Float, color: Color, line: Stroke) {
     drawPath(bubble(Rect(2f, 3.5f, 16f, 14.5f), tailLeft = true), color, style = line)
-    val pop = 0.2f + 0.8f * p
+    val pop = 0.6f + 0.4f * p
     withTransform({ scale(pop, pop, pivot = Offset(22f, 20f)) }) {
         val front = bubble(Rect(9f, 10f, 22f, 20f), tailLeft = false)
         knockout(front)
@@ -147,23 +160,22 @@ private fun DrawScope.chats(p: Float, color: Color, line: Stroke) {
 }
 
 private fun DrawScope.inbox(p: Float, color: Color, line: Stroke) {
-    val drop = -8f * (1f - p)
-    if (drop >= -6f) {
-        val r = Rect(7f, 3.5f + drop, 17f, 10.5f + drop)
-        knockout(Path().apply { addRect(r) })
-        drawPath(Path().apply {
-            addRect(r)
-            moveTo(r.left, r.top); lineTo(r.center.x, r.center.y); lineTo(r.right, r.top)
-        }, color, style = line)
-    }
+    val drop = -3.5f * (1f - p)
+    val r = Rect(7f, 3.5f + drop, 17f, 10.5f + drop)
+    knockout(Path().apply { addRect(r) })
+    drawPath(Path().apply {
+        addRect(r)
+        moveTo(r.left, r.top); lineTo(r.center.x, r.center.y); lineTo(r.right, r.top)
+    }, color, style = line)
     drawPath(tray(Rect(3f, 11f, 21f, 21f)), color, style = line)
 }
 
 private fun DrawScope.files(p: Float, color: Color, line: Stroke) {
-    rotate(-9f * p, pivot = Offset(9.5f, 18.5f)) {
+    val fan = 0.3f + 0.7f * p
+    rotate(-9f * fan, pivot = Offset(9.5f, 18.5f)) {
         drawRoundRect(color, Offset(4.5f, 4.5f), Size(10f, 14f), CornerRadius(1.5f), style = line)
     }
-    rotate(6f * p, pivot = Offset(14.5f, 19.5f)) {
+    rotate(6f * fan, pivot = Offset(14.5f, 19.5f)) {
         val card = Path().apply { addRoundRect(RoundRect(Rect(9.5f, 5.5f, 19.5f, 19.5f), CornerRadius(1.5f))) }
         knockout(card)
         drawPath(card, color, style = line)

@@ -43,9 +43,19 @@ struct HomeTabBar: View {
                 }
                 .frame(maxWidth: .infinity, minHeight: 48)
                 .contentShape(Rectangle())
-        }.buttonStyle(.plain)
+        }.buttonStyle(TabPressStyle(reduceMotion: reduceMotion))
             .accessibilityLabel(tab.title)
             .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
+    }
+}
+
+/// Presses the icon in slightly, so a tap registers before the tab's own motion plays.
+private struct TabPressStyle: ButtonStyle {
+    let reduceMotion: Bool
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.9 : 1)
+            .animation(.spring(response: 0.25, dampingFraction: 0.7), value: configuration.isPressed)
     }
 }
 
@@ -73,21 +83,22 @@ struct HomeTabIcon: View {
             // Overlapping parts cut the strokes beneath them out, whatever sits behind the bar.
             glyph(motion).frame(width: 24, height: 24).compositingGroup()
         } keyframes: { _ in
+            // Each part first gathers itself briefly, then springs back past rest, so nothing snaps or vanishes.
             KeyframeTrack(\.pop) {
-                CubicKeyframe(0.2, duration: 0.01)
-                SpringKeyframe(1, duration: 0.4, spring: .bouncy)
+                CubicKeyframe(0.6, duration: 0.09)
+                SpringKeyframe(1, duration: 0.42, spring: .snappy(extraBounce: 0.18))
             }
             KeyframeTrack(\.drop) {
-                CubicKeyframe(-8, duration: 0.01)
-                SpringKeyframe(0, duration: 0.45, spring: .bouncy)
+                CubicKeyframe(-3.5, duration: 0.1)
+                SpringKeyframe(0, duration: 0.45, spring: .snappy(extraBounce: 0.22))
             }
             KeyframeTrack(\.fan) {
-                CubicKeyframe(0, duration: 0.01)
-                SpringKeyframe(1, duration: 0.45, spring: .bouncy)
+                CubicKeyframe(0.3, duration: 0.1)
+                SpringKeyframe(1, duration: 0.45, spring: .snappy(extraBounce: 0.2))
             }
             KeyframeTrack(\.orbit) {
                 CubicKeyframe(0, duration: 0.01)
-                CubicKeyframe(1, duration: 0.8)
+                CubicKeyframe(1, duration: 0.7)
             }
         }
         .onChange(of: selected) { _, now in if now && !reduceMotion { plays += 1 } }
@@ -119,7 +130,7 @@ struct HomeTabIcon: View {
                 ZStack {
                     Rectangle().fill(.black).blendMode(.destinationOut).frame(width: 10, height: 7)
                     Envelope().stroke(style: line).frame(width: 10, height: 7)
-                }.offset(y: m.drop).opacity(m.drop < -6 ? 0 : 1).position(x: 12, y: 7)
+                }.offset(y: m.drop).position(x: 12, y: 7)
                 Tray().stroke(style: line).frame(width: 18, height: 10).position(x: 12, y: 16)
             }
         case .files:

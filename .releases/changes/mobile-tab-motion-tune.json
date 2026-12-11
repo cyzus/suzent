@@ -1,0 +1,6 @@
+{
+  "products": {
+    "mobile": "patch"
+  },
+  "summary": "Smoother tab bar icon animations on the phone app, with a light press feedback when you tap a tab."
+}
