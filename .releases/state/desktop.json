@@ -447,6 +447,7 @@
     ".releases/changes/roster-v2-hybrid-signatures.json",
     ".releases/changes/run-keep-background-processes.json",
     ".releases/changes/running-surface-compositor.json",
+    ".releases/changes/runta-custom-agent.json",
     ".releases/changes/save-canvas-as-file.json",
     ".releases/changes/scheduled-task-failures.json",
     ".releases/changes/send-file-snapshots.json",
