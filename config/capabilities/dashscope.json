@@ -14,7 +14,8 @@
       "max_input_tokens": 997952,
       "max_output_tokens": 32768,
       "supports_function_calling": true,
-      "supports_reasoning": true
+      "supports_reasoning": true,
+      "supports_prompt_caching": true
     },
     "dashscope/qwen-flash-2025-07-28": {
       "mode": "chat",
@@ -28,18 +29,20 @@
       "max_input_tokens": 30720,
       "max_output_tokens": 8192,
       "supports_function_calling": true,
-      "supports_reasoning": true,
+      "supports_reasoning": false,
       "input_cost_per_token": 1.6e-06,
-      "output_cost_per_token": 6.4e-06
+      "output_cost_per_token": 6.4e-06,
+      "supports_prompt_caching": true
     },
     "dashscope/qwen-plus": {
       "mode": "chat",
-      "max_input_tokens": 129024,
-      "max_output_tokens": 16384,
+      "max_input_tokens": 997952,
+      "max_output_tokens": 32768,
       "supports_function_calling": true,
       "supports_reasoning": true,
       "input_cost_per_token": 4e-07,
-      "output_cost_per_token": 1.2e-06
+      "output_cost_per_token": 1.2e-06,
+      "supports_prompt_caching": true
     },
     "dashscope/qwen-plus-2025-01-25": {
       "mode": "chat",
@@ -137,7 +140,8 @@
       "max_input_tokens": 997952,
       "max_output_tokens": 65536,
       "supports_function_calling": true,
-      "supports_reasoning": true
+      "supports_reasoning": true,
+      "supports_prompt_caching": true
     },
     "dashscope/qwen3-coder-flash-2025-07-28": {
       "mode": "chat",
@@ -243,7 +247,8 @@
       "supports_vision": true,
       "supports_video": true,
       "supports_function_calling": true,
-      "supports_reasoning": true
+      "supports_reasoning": true,
+      "supports_prompt_caching": true
     },
     "dashscope/qwen3.5-plus": {
       "mode": "chat",
@@ -251,7 +256,8 @@
       "max_output_tokens": 65536,
       "supports_vision": true,
       "supports_function_calling": true,
-      "supports_reasoning": true
+      "supports_reasoning": true,
+      "supports_prompt_caching": true
     },
     "dashscope/qwq-plus": {
       "mode": "chat",
@@ -305,7 +311,15 @@
       "mode": "chat"
     },
     "dashscope/qwen3.5-plus-2026-04-20": {
-      "mode": "chat"
+      "mode": "chat",
+      "max_input_tokens": 991808,
+      "max_output_tokens": 65536,
+      "supports_video": true,
+      "supports_vision": true,
+      "supports_function_calling": true,
+      "supports_response_schema": true,
+      "supports_reasoning": true,
+      "supports_prompt_caching": true
     },
     "dashscope/qwen3.6-27b": {
       "mode": "chat"
@@ -320,10 +334,25 @@
       "mode": "chat"
     },
     "dashscope/qwen3.6-flash-2026-04-16": {
-      "mode": "chat"
+      "mode": "chat",
+      "max_input_tokens": 991808,
+      "max_output_tokens": 65536,
+      "supports_video": true,
+      "supports_vision": true,
+      "supports_function_calling": true,
+      "supports_response_schema": true,
+      "supports_reasoning": true
     },
     "dashscope/qwen3.6-flash": {
-      "mode": "chat"
+      "mode": "chat",
+      "max_input_tokens": 991808,
+      "max_output_tokens": 65536,
+      "supports_video": true,
+      "supports_vision": true,
+      "supports_function_calling": true,
+      "supports_response_schema": true,
+      "supports_reasoning": true,
+      "supports_prompt_caching": true
     },
     "dashscope/glm-5.1": {
       "mode": "chat",
@@ -388,10 +417,25 @@
       "mode": "chat"
     },
     "dashscope/qwen3.6-plus-2026-04-02": {
-      "mode": "chat"
+      "mode": "chat",
+      "max_input_tokens": 991808,
+      "max_output_tokens": 65536,
+      "supports_video": true,
+      "supports_vision": true,
+      "supports_function_calling": true,
+      "supports_response_schema": true,
+      "supports_reasoning": true
     },
     "dashscope/qwen3.6-plus": {
-      "mode": "chat"
+      "mode": "chat",
+      "max_input_tokens": 991808,
+      "max_output_tokens": 65536,
+      "supports_video": true,
+      "supports_vision": true,
+      "supports_function_calling": true,
+      "supports_response_schema": true,
+      "supports_reasoning": true,
+      "supports_prompt_caching": true
     },
     "dashscope/wan2.7-image-pro": {
       "mode": "chat"
@@ -436,12 +480,29 @@
       "mode": "chat"
     },
     "dashscope/qwen3.5-flash-2026-02-23": {
-      "mode": "chat"
+      "mode": "chat",
+      "max_input_tokens": 991808,
+      "max_output_tokens": 65536,
+      "input_cost_per_token": 1e-07,
+      "output_cost_per_token": 4e-07,
+      "supports_video": true,
+      "supports_vision": true,
+      "supports_function_calling": true,
+      "supports_response_schema": true,
+      "supports_reasoning": true
     },
     "dashscope/qwen3.5-flash": {
       "mode": "chat",
       "supports_vision": true,
-      "supports_video": true
+      "supports_video": true,
+      "max_input_tokens": 991808,
+      "max_output_tokens": 65536,
+      "input_cost_per_token": 1e-07,
+      "output_cost_per_token": 4e-07,
+      "supports_function_calling": true,
+      "supports_response_schema": true,
+      "supports_reasoning": true,
+      "supports_prompt_caching": true
     },
     "dashscope/qwen3.5-122b-a10b": {
       "mode": "chat"
@@ -459,7 +520,14 @@
       "mode": "chat"
     },
     "dashscope/qwen3.5-plus-2026-02-15": {
-      "mode": "chat"
+      "mode": "chat",
+      "max_input_tokens": 991808,
+      "max_output_tokens": 65536,
+      "supports_video": true,
+      "supports_vision": true,
+      "supports_function_calling": true,
+      "supports_response_schema": true,
+      "supports_reasoning": true
     },
     "dashscope/qwen3-asr-flash-realtime-2026-02-10": {
       "mode": "chat"
@@ -573,7 +641,10 @@
       "mode": "chat"
     },
     "dashscope/qwen-plus-2025-12-01": {
-      "mode": "chat"
+      "mode": "chat",
+      "max_input_tokens": 997952,
+      "max_output_tokens": 32768,
+      "supports_reasoning": true
     },
     "dashscope/qwen3-tts-vc-realtime-2025-11-27": {
       "mode": "chat"
@@ -860,7 +931,15 @@
       "mode": "chat"
     },
     "dashscope/qwen3.7-max-2026-05-20": {
-      "mode": "chat"
+      "mode": "chat",
+      "max_input_tokens": 991808,
+      "max_output_tokens": 131072,
+      "input_cost_per_token": 2.5e-06,
+      "output_cost_per_token": 7.5e-06,
+      "supports_function_calling": true,
+      "supports_response_schema": true,
+      "supports_reasoning": true,
+      "supports_prompt_caching": true
     },
     "dashscope/qwen3.7-max": {
       "mode": "chat",
@@ -883,12 +962,20 @@
       "mode": "chat"
     },
     "dashscope/qwen3.7-plus-2026-05-26": {
-      "mode": "chat"
+      "mode": "chat",
+      "max_input_tokens": 991808,
+      "max_output_tokens": 131072,
+      "supports_video": true,
+      "supports_vision": true,
+      "supports_function_calling": true,
+      "supports_response_schema": true,
+      "supports_reasoning": true,
+      "supports_prompt_caching": true
     },
     "dashscope/qwen3.7-plus": {
       "mode": "chat",
       "max_input_tokens": 991808,
-      "max_output_tokens": 65536,
+      "max_output_tokens": 131072,
       "supports_vision": true,
       "supports_video": true,
       "supports_function_calling": true,
@@ -900,7 +987,17 @@
       "mode": "chat"
     },
     "dashscope/qwen3.7-max-2026-06-08": {
-      "mode": "chat"
+      "mode": "chat",
+      "max_input_tokens": 991808,
+      "max_output_tokens": 131072,
+      "input_cost_per_token": 2.5e-06,
+      "output_cost_per_token": 7.5e-06,
+      "supports_video": true,
+      "supports_vision": true,
+      "supports_function_calling": true,
+      "supports_response_schema": true,
+      "supports_reasoning": true,
+      "supports_prompt_caching": true
     },
     "dashscope/qwen3.5-ocr": {
       "mode": "chat"
@@ -918,7 +1015,8 @@
       "supports_reasoning": true,
       "supports_prompt_caching": true,
       "input_cost_per_token": 9.5e-07,
-      "output_cost_per_token": 4e-06
+      "output_cost_per_token": 4e-06,
+      "supports_video": true
     },
     "dashscope/glm-5.2": {
       "mode": "chat",
@@ -950,7 +1048,15 @@
       "mode": "chat"
     },
     "dashscope/glm-5.2-fast-preview": {
-      "mode": "chat"
+      "mode": "chat",
+      "max_input_tokens": 1048576,
+      "max_output_tokens": 131072,
+      "input_cost_per_token": 2.8e-06,
+      "output_cost_per_token": 8.8e-06,
+      "supports_function_calling": true,
+      "supports_response_schema": true,
+      "supports_reasoning": true,
+      "supports_prompt_caching": true
     },
     "dashscope/kimi/kimi-k2.7-code-highspeed": {
       "mode": "chat"
@@ -975,8 +1081,8 @@
       "supports_response_schema": true,
       "supports_reasoning": true,
       "supports_prompt_caching": true,
-      "input_cost_per_token": 2e-07,
-      "output_cost_per_token": 4e-07
+      "input_cost_per_token": 4.4e-07,
+      "output_cost_per_token": 1.32e-06
     },
     "dashscope/qwen3.8-max": {
       "mode": "chat",
@@ -1134,6 +1240,98 @@
       "max_output_tokens": 131072,
       "input_cost_per_token": 1.5e-06,
       "output_cost_per_token": 4.5e-06,
+      "supports_video": true,
+      "supports_vision": true,
+      "supports_function_calling": true,
+      "supports_response_schema": true,
+      "supports_reasoning": true,
+      "supports_prompt_caching": true
+    },
+    "dashscope/deepseek-v4-pro-0813": {
+      "mode": "chat",
+      "max_input_tokens": 1000000,
+      "max_output_tokens": 393216,
+      "input_cost_per_token": 1.32e-06,
+      "output_cost_per_token": 3.96e-06,
+      "supports_function_calling": true,
+      "supports_response_schema": true,
+      "supports_reasoning": true,
+      "supports_prompt_caching": true
+    },
+    "dashscope/deepseek-v4.1-flash": {
+      "mode": "chat",
+      "max_input_tokens": 1000000,
+      "max_output_tokens": 393216,
+      "input_cost_per_token": 3e-07,
+      "output_cost_per_token": 1.2e-06,
+      "supports_vision": true,
+      "supports_function_calling": true,
+      "supports_response_schema": true,
+      "supports_reasoning": true,
+      "supports_prompt_caching": true
+    },
+    "dashscope/deepseek-v4.1-flash-1017": {
+      "mode": "chat",
+      "max_input_tokens": 1000000,
+      "max_output_tokens": 393216,
+      "input_cost_per_token": 3e-07,
+      "output_cost_per_token": 1.2e-06,
+      "supports_vision": true,
+      "supports_function_calling": true,
+      "supports_response_schema": true,
+      "supports_reasoning": true,
+      "supports_prompt_caching": true
+    },
+    "dashscope/glm-5.3": {
+      "mode": "chat",
+      "max_input_tokens": 1048576,
+      "max_output_tokens": 131072,
+      "input_cost_per_token": 1.4e-06,
+      "output_cost_per_token": 4.4e-06,
+      "supports_function_calling": true,
+      "supports_response_schema": true,
+      "supports_reasoning": true,
+      "supports_prompt_caching": true
+    },
+    "dashscope/kimi-k3": {
+      "mode": "chat",
+      "max_input_tokens": 1048576,
+      "max_output_tokens": 1048576,
+      "input_cost_per_token": 3e-06,
+      "output_cost_per_token": 1.5e-05,
+      "supports_vision": true,
+      "supports_function_calling": true,
+      "supports_response_schema": true,
+      "supports_reasoning": true,
+      "supports_prompt_caching": true
+    },
+    "dashscope/kimi-k3.1-pro": {
+      "mode": "chat",
+      "max_input_tokens": 1048576,
+      "max_output_tokens": 1048576,
+      "input_cost_per_token": 2e-06,
+      "output_cost_per_token": 1e-05,
+      "supports_vision": true,
+      "supports_function_calling": true,
+      "supports_response_schema": true,
+      "supports_reasoning": true,
+      "supports_prompt_caching": true
+    },
+    "dashscope/qwen3.7-flash": {
+      "mode": "chat",
+      "max_input_tokens": 991808,
+      "max_output_tokens": 131072,
+      "supports_video": true,
+      "supports_vision": true,
+      "supports_function_calling": true,
+      "supports_response_schema": true,
+      "supports_reasoning": true,
+      "supports_prompt_caching": true
+    },
+    "dashscope/qwen3.7-flash-2026-07-15": {
+      "mode": "chat",
+      "max_input_tokens": 991808,
+      "max_output_tokens": 131072,
       "supports_video": true,
       "supports_vision": true,
       "supports_function_calling": true,
