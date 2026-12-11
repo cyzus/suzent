@@ -257,7 +257,7 @@ def mobile_app(tmp_path, monkeypatch):
     )
     monkeypatch.setattr("suzent.api.resources.get_database", lambda: db)
     monkeypatch.setattr(
-        "suzent.core.providers.get_default_chat_model", lambda: "test/model"
+        "suzent.core.providers.get_preferred_chat_model", lambda: "test/model"
     )
     monkeypatch.setattr(
         "suzent.core.providers.get_enabled_models_from_db",
