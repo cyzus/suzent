@@ -92,7 +92,9 @@ import {
   MAX_LEFT_SIDEBAR_WIDTH_PX,
   SQUEEZED_MIN_CHAT_WIDTH_PX,
   getCanvasSidebarWidth,
+  getDrawerSidebarWidth,
   getRightSidebarMaxWidth,
+  getSidebarLayoutMode,
   shouldCollapseLeftSidebarOnRightOpen,
   shouldUseFullWidthRightSidebar,
 } from './lib/layout';
@@ -339,7 +341,9 @@ function AppInner(): React.ReactElement {
   };
   const closeSettingsPanel = () => {
     setIsSettingsOpen(false);
-    setIsLeftSidebarOpen(sidebarOpenBeforeSettings.current);
+    setIsLeftSidebarOpen(
+      window.innerWidth >= DESKTOP_BREAKPOINT_PX ? sidebarOpenBeforeSettings.current : false
+    );
   };
   const openSettings = (category: SettingsCategory = 'providers') => {
     if (isWeb()) {
@@ -373,11 +377,16 @@ function AppInner(): React.ReactElement {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [routeCategory]);
 
-  const mobile = viewportWidth < DESKTOP_BREAKPOINT_PX;
+  // A browser draws its own chrome: every window-control affordance below is
+  // desktop-only, or it renders buttons that cannot do anything.
+  const desktop = !isWeb();
+  const sidebarMode = getSidebarLayoutMode(viewportWidth, { isDesktopShell: desktop });
+  const isDockedSidebar = sidebarMode === 'docked';
+  const mobile = sidebarMode === 'mobile-home';
   const mobileNavigation = useMobileNavigation(mobile);
 
   // The left sidebar only ever closes itself under layout pressure -- too narrow
-  // for three panes, or the window crossing into mobile width. That's a loan,
+  // for three panes, or the window crossing into drawer width. That's a loan,
   // not a state change: we remember that *we* closed it (not the user) and
   // re-open it the moment there's room again.
   const leftCollapsedByLayoutRef = React.useRef(false);
@@ -400,11 +409,14 @@ function AppInner(): React.ReactElement {
         (isRightSidebarOpen ? MIN_RIGHT_SIDEBAR_WIDTH_PX : 0)
     )
   );
+  const effectiveLeftSidebarWidth = isDockedSidebar
+    ? leftSidebarWidth
+    : getDrawerSidebarWidth(preferredLeftWidth, viewportWidth);
   const panesCannotShareViewport = shouldCollapseLeftSidebarOnRightOpen(
     viewportWidth,
     leftSidebarWidth
   );
-  const leftSidebarReservedWidthPx = isLeftSidebarOpen ? leftSidebarWidth : 0;
+  const leftSidebarReservedWidthPx = isDockedSidebar && isLeftSidebarOpen ? leftSidebarWidth : 0;
 
   const rightSidebarMaxWidthPx = getRightSidebarMaxWidth(viewportWidth, leftSidebarReservedWidthPx);
   // Wide content has its own starting width, but shares the manual resize limit.
@@ -439,9 +451,6 @@ function AppInner(): React.ReactElement {
     () => detectDesktopPlatform(navigator.userAgent, navigator.platform),
     []
   );
-  // A browser draws its own chrome: every window-control affordance below is
-  // desktop-only, or it renders buttons that cannot do anything.
-  const desktop = !isWeb();
   const showStandaloneTitleBar =
     desktop && desktopPlatform !== 'windows' && desktopPlatform !== 'macos';
   const isWindowsDesktop = desktop && desktopPlatform === 'windows';
@@ -465,12 +474,19 @@ function AppInner(): React.ReactElement {
   React.useEffect(() => {
     loadChatRef.current = loadChat;
   }, [loadChat]);
+  const handleSidebarNavigate = () => {
+    if (mobile) {
+      mobileNavigation.open();
+    } else if (!isDockedSidebar) {
+      closeLeftSidebar();
+    }
+  };
   // The window may have been hidden on Memory, Skills or Settings; a tray
   // click should land on the conversation itself.
   const openChatFromTray = (chatId: string) => {
     if (isSettingsOpen) closeSettings();
     setMainView('chat');
-    mobileNavigation.open();
+    handleSidebarNavigate();
     void loadChat(chatId, { force: true });
   };
   const openFromNotification = (payload: unknown) => {
@@ -487,7 +503,7 @@ function AppInner(): React.ReactElement {
       itemId: target.mailboxItemId,
     }));
     setMainView(target.view);
-    mobileNavigation.open();
+    handleSidebarNavigate();
   };
   const openChatFromTrayRef = React.useRef(openChatFromTray);
   const openFromNotificationRef = React.useRef(openFromNotification);
@@ -810,16 +826,17 @@ function AppInner(): React.ReactElement {
         <TitleBar />
         <div className={`flex h-full relative ${showStandaloneTitleBar ? 'pt-8' : ''}`}>
           <Sidebar
-            width={leftSidebarWidth}
+            width={effectiveLeftSidebarWidth}
             maxWidth={leftSidebarMaxWidth}
-            isDesktop={viewportWidth >= DESKTOP_BREAKPOINT_PX}
+            mode={sidebarMode}
+            topOffset={showStandaloneTitleBar}
             onWidthChange={setPreferredLeftWidth}
             chatsContent={
               <>
                 <div className={isSettingsOpen ? 'hidden' : 'flex min-h-0 flex-1 flex-col'}>
                   <ChatList
                     mobile={mobile}
-                    onOpenChat={mobileNavigation.open}
+                    onOpenChat={handleSidebarNavigate}
                     searchOpen={sidebarSearchOpen}
                     onSearchOpenChange={setSidebarSearchOpen}
                     onOpenAutomation={() => openSettings('automation')}
@@ -830,7 +847,7 @@ function AppInner(): React.ReactElement {
                     onOpenView={(view) => {
                       setMemoryInitialTab(undefined);
                       setMainView(view);
-                      mobileNavigation.open();
+                      handleSidebarNavigate();
                     }}
                   />
                 </div>
@@ -857,7 +874,9 @@ function AppInner(): React.ReactElement {
               data-window-drag={isWindowsDesktop || showMacWindowControls ? '' : undefined}
             >
               <div className="flex min-w-0 flex-1 items-center gap-2 md:gap-0">
-                {showMacWindowControls && !isLeftSidebarOpen ? <MacTrafficLightsSpacer /> : null}
+                {showMacWindowControls && (!isLeftSidebarOpen || !isDockedSidebar) ? (
+                  <MacTrafficLightsSpacer />
+                ) : null}
                 {mobile ? (
                   <button
                     type="button"
@@ -875,7 +894,7 @@ function AppInner(): React.ReactElement {
                       <path d="m14 6-6 6 6 6" />
                     </svg>
                   </button>
-                ) : isLeftSidebarOpen ? (
+                ) : isDockedSidebar && isLeftSidebarOpen ? (
                   <div className="h-10 w-10 mr-3" aria-hidden="true" />
                 ) : (
                   <button
@@ -1027,7 +1046,7 @@ function AppInner(): React.ReactElement {
           category={routeCategory ?? undefined}
           onCategoryChange={isWeb() ? (next) => navigate(pathForCategory(next)) : undefined}
           navigationHost={settingsNavigationHost}
-          showInlineNavigation={!isLeftSidebarOpen || viewportWidth < DESKTOP_BREAKPOINT_PX}
+          showInlineNavigation={!isLeftSidebarOpen || !isDockedSidebar}
         />
         <GlobalSearchModal
           open={sidebarSearchOpen}
@@ -1035,17 +1054,17 @@ function AppInner(): React.ReactElement {
           onOpenChat={(chatId) => {
             void loadChat(chatId);
             setMainView('chat');
-            mobileNavigation.open();
+            handleSidebarNavigate();
           }}
           onNewChat={() => {
             beginNewChat();
             setMainView('chat');
-            mobileNavigation.open();
+            handleSidebarNavigate();
           }}
           onOpenView={(view) => {
             setMemoryInitialTab(undefined);
             setMainView(view);
-            mobileNavigation.open();
+            handleSidebarNavigate();
           }}
           onOpenAutomation={() => openSettings('automation')}
         />
