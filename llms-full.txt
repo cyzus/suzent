@@ -7681,6 +7681,7 @@ again when the task is done.
 | `--json` | Print one JSON object when the task is done, with the reply, the token usage, and the conversation ID. |
 | `--keep-background-processes` | Leave commands the agent started in the background running after the run ends, for example a server the task asks for. Without it they stop with the run. Only applies when the command starts Suzent itself. |
 | `--startup-timeout <seconds>` | How long to wait for Suzent to start when the command has to start it. |
+| `--time-budget <seconds>` | How long the run may take. The agent is told how much time it has and is reminded as it runs low, so it saves a working result early and wraps up in time. Shortly before the time is up the run is stopped, and whatever the agent saved by then is kept. You can also set it with the `SUZENT_TIME_BUDGET` environment variable. |
 
 Leave out the task to read it from standard input, for example
 `cat task.md | suzent run`.
@@ -7695,8 +7696,10 @@ finishes. Pass `--permission-mode full_access` to let the agent use every tool
 without asking. Only do that in a folder and on a machine where you accept
 whatever the agent does.
 
-The command exits with `0` when the task finished, `1` when the run failed,
-and `2` when the command was given a bad option.
+The command exits with `0` when the task finished or was stopped because its
+time budget ran out, `1` when the run failed, and `2` when the command was
+given a bad option. With `--json`, a run stopped by its time budget reports
+`"stop_reason": "time_budget"`.
 
 ## Configuration
 
@@ -12886,15 +12889,30 @@ the client has to do:
 
 | Provider | How caching is enabled | Where Suzent sets it |
 |---|---|---|
-| Gemini, DeepSeek, local servers | Automatic prefix caching on the server | Nothing to send |
+| Gemini | Automatic prefix caching on the server | Nothing to send |
 | Anthropic | Only when the request marks `cache_control` breakpoints | `anthropic_cache_settings()` in `core/model_factory.py`: tool and instruction breakpoints plus top-level automatic caching. Endpoints with a custom `base_url` get a last-message breakpoint instead, since compatible gateways may not implement automatic caching |
 | OpenAI API | Automatic, routed by `prompt_cache_key` | `PromptCacheRoutingCapability` in `core/prompt_cache.py` sets the key to the chat id on every request |
 | ChatGPT Subscription | Automatic, routed by the `session_id` header | Same capability, as a `session_id` header carrying the chat id |
+| Other OpenAI-compatible providers (Fireworks, DeepSeek, custom, local) | Automatic, best-effort routing unless a session id pins it | Same capability, as an `x-session-affinity` header carrying a SHA-256 of the chat id |
 
 The routing key has to be the chat being served, not a value fixed on the
 model: agents are cached and shared across chats. Without it, consecutive
 requests of one chat land on machines that never saw its prefix, and hits swing
 between almost all and almost none on a context that only grew.
+
+Every model built for the `openai` API type (`_create_openai_model()`, the
+native-provider path, and the local vLLM/SGLang clients) gets exactly one
+routing in `_register_openai_compat_routing()`: the `openai` provider at
+`api.openai.com` gets `prompt_cache_key`, and every other spec gets the
+`x-session-affinity` header. The rule follows the provider spec rather than the
+host, since a custom provider's base URL is often a local proxy in front of the
+real host. Fireworks documents the header for keeping a session on one replica;
+without it, a benchmark on Fireworks saw cache reads fall back to block
+boundaries or the shared system prompt on byte-identical prefixes, about 28% of
+uncached input. Servers that do not know the header ignore it, so it is sent
+broadly instead of per vendor. The value is hashed because it leaves for a third
+party. OpenRouter, Anthropic, Gemini and the other native handlers are not
+affected.
 
 `cost_ledger` records one row per model request with `cache_read_tokens` and
 `cache_write_tokens`, which is the place to check hit rates per model or chat.
@@ -13057,8 +13075,8 @@ misses the cache on its first request. A fork is built to match instead
   ordinary sub-agent. Without an explicit tool list the allowlist is the
   parent's tools, minus the agent tools, so a fork cannot spawn sub-agents.
 - **Same routing key.** `prompt_cache_chat_id` makes `PromptCacheRoutingCapability`
-  key the fork by its parent's chat, so OpenAI and ChatGPT route both to the
-  machine holding the prefix.
+  key the fork by its parent's chat, so OpenAI, ChatGPT and OpenAI-compatible
+  hosts route both to the machine holding the prefix.
 
 The fork falls back to an ordinary sub-agent when the parent has no turn
 recorded in this process (after a restart) or the fork runs another model. A
@@ -14113,6 +14131,39 @@ cache for the whole history on the next request. This does not imply all same-pr
 Keep per-turn reminders in the user-prompt suffix so the stable system-prompt
 prefix can be cached. Do not move mutable context into that prefix as a shortcut
 for establishing trust.
+
+### Mid-run notes: the run time budget
+
+Hooks run once per user turn, so anything the model must hear between tool calls
+comes from a pydantic-ai capability instead. `suzent run --time-budget` is the
+one that does: the CLI records its start, and every stream it sends (the first
+and each approval resume) carries `time_budget_sec` and a freshly computed
+`time_budget_remaining_sec` in the turn config. Both keys are in
+`_TRANSIENT_KEYS`, so they never change the cached agent. `build_agent_deps`
+turns them into `AgentDeps.run_deadline` (a `time.monotonic()` value) and
+`run_budget_total`.
+
+`RunBudgetCapability` (`core/run_budget.py`) checks the budget in
+`before_model_request`. When the run newly reaches a point (start, half used,
+three quarters used, or the final stretch of `max(10% of total, 120s)`) it
+appends one runtime-authored reminder part to the last `ModelRequest`, both in
+the outgoing messages and in the stored history when they are different
+objects. Earlier messages stay byte-identical, so the prompt-cache prefix
+holds, and the note stays in history for later requests. Points crossed in one
+step merge into the latest. `after_tool_execute` notes a successful
+`write_file` or `edit_file`, which picks the half-way wording. A resumed stream
+has fresh deps, so the capability reads the notes and saved files back from
+history on its first request. The wording lives in `prompts.py`
+(`RUN_BUDGET_*`), never in the static instructions.
+
+Other pieces share the deadline. A foreground `run_command` timeout is clamped
+to 30 seconds before it (never below 5). `AgentTool` hands the parent's
+deadline to its sub-agents, which receive the remaining time in their own turn
+config; forks drop the parent's budget keys through `_FORK_OWN_KEYS`. The CLI
+stops the turn through `/chat/stop` 15 seconds before the deadline, keeps the
+partial reply, reports `stop_reason: "time_budget"` and exits `0`. A backend
+started with `--keep-background-processes` leaves background commands running
+on that stop.
 
 ### Display and parsing
 
