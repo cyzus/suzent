@@ -125,6 +125,29 @@ Change either with the runner's agent keyword option, for example
 with any result you publish, since they are part of the harness configuration
 being measured.
 
+## Runta Evaluations and FrontierHarness Arena
+
+[FrontierHarness Arena](https://arena.frontierharness.org/participate/) runs
+harnesses on Runta Evaluations, which takes a single pasted Python file that
+exports `CustomAgent`. `runta_custom_agent.py` is that file. It repeats what it
+needs from `suzent_common.py` rather than importing it.
+
+1. In Runta Evaluations, select the dataset
+   `frontier-harness-eval/frontier-harness-eval-lite` and connect the model
+   provider, for example Fireworks with its OpenAI-compatible base URL.
+2. Select **Custom external agent (Python)** and paste the file. Set
+   `SUZENT_REF` to a full 40-character commit first, so every trial runs the
+   same Suzent; the `version` agent option overrides it.
+3. Run a smoke evaluation, then the full one, with `reasoning_effort` set as
+   the Arena rules require.
+
+Runta passes the provider's base URL and the name of the variable that holds
+the key; the agent reads the key inside the container by that name. Suzent
+cannot send an effort level such as `max` on an OpenAI-compatible route, so
+the agent sets `reasoning_effort` through the usage proxy, which adds the keys
+in `SUZENT_PROXY_BODY_DEFAULTS` (a JSON object) to every chat completion request
+that leaves them out.
+
 ## What ends up in the trial's agent logs
 
 | File | Content |
