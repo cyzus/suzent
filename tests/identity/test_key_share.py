@@ -386,3 +386,33 @@ def test_relay_offers_to_an_older_computer_use_x25519_alone(pair) -> None:
         key_share.open_offer(
             desktop.store, laptop.key, _without(hybrid_offer, "kem_ct")
         )
+
+
+def test_each_computer_knows_which_keys_another_holds(pair) -> None:
+    laptop, desktop = pair
+    laptop.secrets.set_backend_only("OPENAI_API_KEY", "sk-laptop")
+    laptop.secrets.set_backend_only("ANTHROPIC_API_KEY", "ant-laptop")
+    laptop.ledger.set_local_only(laptop.secrets, "ANTHROPIC_API_KEY", True)
+    assert laptop.ledger.held_by(laptop.secrets, laptop.key, desktop.key) == []
+
+    _swap(desktop, laptop)
+    assert laptop.ledger.held_by(laptop.secrets, laptop.key, desktop.key) == [
+        "OPENAI_API_KEY"
+    ]
+    # A new key here is no longer the one the desktop holds.
+    _edit(laptop, "OPENAI_API_KEY", "sk-rotated")
+    assert laptop.ledger.held_by(laptop.secrets, laptop.key, desktop.key) == []
+
+
+def test_the_relay_box_tells_which_keys_another_holds(pair) -> None:
+    laptop, desktop = pair
+    laptop.secrets.set_backend_only("OPENAI_API_KEY", "sk-laptop")
+    box = _relay_round({}, laptop, desktop, laptop)
+    box = _relay_round(box, desktop)
+    assert desktop.ledger.held_by(desktop.secrets, desktop.key, laptop.key) == [
+        "OPENAI_API_KEY"
+    ]
+    _relay_round(box, laptop)
+    assert laptop.ledger.held_by(laptop.secrets, laptop.key, desktop.key) == [
+        "OPENAI_API_KEY"
+    ]
