@@ -256,6 +256,9 @@
     <string name="tab_chats">Chats</string>
     <string name="tab_me">Me</string>
     <string name="tab_tasks">Tasks</string>
+    <string name="tab_files">Files</string>
+    <string name="files_empty_title">No files yet</string>
+    <string name="files_empty_body">Images, documents and other files Suzent makes will appear here.</string>
     <string name="tasks_empty">No scheduled tasks on this desktop yet.</string>
     <string name="desktops">Desktops</string>
     <string name="paired_desktops">Paired desktops</string>
