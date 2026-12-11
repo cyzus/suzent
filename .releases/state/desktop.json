@@ -421,6 +421,7 @@
     ".releases/changes/regent-single-identity.json",
     ".releases/changes/regent-social-replies.json",
     ".releases/changes/regent-soft-bubbles.json",
+    ".releases/changes/regent-status-colors.json",
     ".releases/changes/regent-transitions.json",
     ".releases/changes/regent-worker-tool-review.json",
     ".releases/changes/registry-review-followups.json",
