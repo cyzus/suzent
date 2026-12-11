@@ -4,6 +4,9 @@ import { getApiBase } from './api';
 export type ChatState = 'waiting' | 'running' | 'idle' | 'resolved';
 /** What a waiting chat waits on: an open question, a tool approval, a stuck task, or its last reply. */
 export type WaitingKind = 'question' | 'approval' | 'task' | 'reply';
+/** Canonical visual mark kinds rendered by ChatStatusMark across sidebars and boards. */
+export type ChatStatusMarkKind =
+  'approval' | 'running' | 'question' | 'reply' | 'task' | 'idle' | 'resolved';
 
 export const CHAT_STATES: readonly ChatState[] = ['waiting', 'running', 'idle', 'resolved'];
 
@@ -47,6 +50,37 @@ export async function fetchChatState(chatId: string): Promise<ChatStateRow | nul
   if (!response.ok) throw new Error('Chat state fetch failed');
   const body: ChatStates = await response.json();
   return body.chats[0] ?? null;
+}
+
+/** Whether a chat is blocked on an explicit user question or tool approval. */
+export function isBlockingChatWait(row: Pick<ChatStateRow, 'state' | 'waitingKind'>): boolean {
+  return (
+    row.state === 'waiting' && (row.waitingKind === 'question' || row.waitingKind === 'approval')
+  );
+}
+
+/** Map a single board row to the canonical ChatStatusMark kind. */
+export function chatStateRowMark(
+  row: Pick<ChatStateRow, 'state' | 'waitingKind'>
+): ChatStatusMarkKind {
+  if (row.state === 'running') return 'running';
+  if (row.state === 'waiting') return row.waitingKind ?? 'reply';
+  return row.state;
+}
+
+/**
+ * Map a board state summary/group header to its canonical mark.
+ * A waiting group only lights up yellow when at least one row is blocked on an
+ * explicit approval or question; ordinary reply/task waits stay grey-outlined.
+ */
+export function chatStateGroupMark(
+  state: ChatState,
+  rows: readonly Pick<ChatStateRow, 'state' | 'waitingKind'>[]
+): ChatStatusMarkKind {
+  if (state === 'waiting') {
+    return rows.some(isBlockingChatWait) ? 'approval' : 'reply';
+  }
+  return state;
 }
 
 /**

@@ -3,6 +3,9 @@ import { useI18n } from '../../i18n';
 import { useFocalStatus } from '../../hooks/useFocalStatus';
 import { useChatStreamingStore } from '../../hooks/useChatStore';
 import { FOCAL_CHAT_ID, type FocalAgentStatus } from '../../lib/focalAgent';
+import type { ChatStatusMarkKind } from '../../lib/chatStates';
+import { useChatsNeedingInput } from '../../lib/sidebarChatStatus';
+import { ChatStatusMark } from '../ChatStatusMark';
 import { RegentCube } from './RegentCube';
 import type { RegentState } from './RegentMark';
 import { regentState, useRegentNod } from './regentState';
@@ -18,6 +21,8 @@ export function useLiveRegent(): { status: FocalAgentStatus | null; state: Regen
 interface RegentIdentityProps {
   status: FocalAgentStatus | null;
   state: RegentState;
+  /** Whether any waiting chat is blocked on an explicit approval or question. */
+  hasBlockingWait?: boolean;
 }
 
 /**
@@ -25,14 +30,21 @@ interface RegentIdentityProps {
  * small pill for what waits on the user. Its picture lives in the sidebar, or
  * in the header's logo slot while the sidebar is collapsed.
  */
-export function RegentIdentity({ status, state }: RegentIdentityProps): React.ReactElement {
+export function RegentIdentity({
+  status,
+  state,
+  hasBlockingWait = false,
+}: RegentIdentityProps): React.ReactElement {
   const { t } = useI18n();
   const waiting = Math.max(0, status?.waiting ?? 0);
-  const pill =
+  const pill: { label: string; mark: ChatStatusMarkKind } | null =
     state === 'working'
-      ? { label: t('chatList.focal.working'), dot: 'bg-brutal-blue animate-pulse' }
+      ? { label: t('chatList.focal.working'), mark: 'running' }
       : waiting > 0
-        ? { label: t('chatList.focal.waitingCount', { count: waiting }), dot: 'bg-brutal-yellow' }
+        ? {
+            label: t('chatList.focal.waitingCount', { count: waiting }),
+            mark: hasBlockingWait ? 'approval' : 'reply',
+          }
         : null;
 
   return (
@@ -45,10 +57,7 @@ export function RegentIdentity({ status, state }: RegentIdentityProps): React.Re
       </span>
       {pill && (
         <span className="ml-1 inline-flex min-w-0 items-center gap-1.5 self-center border-2 border-brutal-black bg-white px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-brutal-black dark:bg-zinc-700 dark:text-white">
-          <span
-            className={`h-2 w-2 shrink-0 border border-brutal-black ${pill.dot}`}
-            aria-hidden="true"
-          />
+          <ChatStatusMark status={pill.mark} decorative />
           <span className="truncate">{pill.label}</span>
         </span>
       )}
@@ -59,7 +68,10 @@ export function RegentIdentity({ status, state }: RegentIdentityProps): React.Re
 /** `RegentIdentity` fed by Regent's live status, for the app header. */
 export function LiveRegentIdentity(): React.ReactElement {
   const { status, state } = useLiveRegent();
-  return <RegentIdentity status={status} state={state} />;
+  const chatsNeedingInput = useChatsNeedingInput();
+  return (
+    <RegentIdentity status={status} state={state} hasBlockingWait={chatsNeedingInput.size > 0} />
+  );
 }
 
 /**

@@ -3,32 +3,42 @@ import { useEventBus } from '../hooks/useEventBus';
 import { useChatStates } from '../hooks/useChatStates';
 import { useI18n } from '../i18n';
 import { FOCAL_CHAT_ID } from '../lib/focalAgent';
+import type { ChatStatusMarkKind } from '../lib/chatStates';
 import { useChatsNeedingInput, type InputNeeded } from '../lib/sidebarChatStatus';
 import type { ChatSummary } from '../types/api';
 
-type Mark = 'approval' | 'running' | 'question' | 'reply' | 'task';
 const waitingOutline = 'border-2 border-neutral-500 dark:border-neutral-400';
 const needsInput = 'bg-brutal-yellow ring-1 ring-inset ring-black/25';
-const colors: Record<Mark, string> = {
+const colors: Record<ChatStatusMarkKind, string> = {
   approval: needsInput,
   running: 'bg-brutal-blue motion-safe:animate-pulse dark:bg-blue-400',
   question: needsInput,
   reply: waitingOutline,
   task: waitingOutline,
+  idle: 'bg-neutral-300 dark:bg-zinc-600',
+  resolved: 'bg-brutal-green ring-1 ring-inset ring-black/15',
 };
 
-export function ChatStatusMark({ status }: { status: Mark }): React.ReactElement {
+export function ChatStatusMark({
+  status,
+  decorative = false,
+}: {
+  status: ChatStatusMarkKind;
+  /** Hide from assistive tech when the status label is already shown beside the mark. */
+  decorative?: boolean;
+}): React.ReactElement {
   const { t } = useI18n();
+  const className = `inline-block h-2 w-2 shrink-0 rounded-sm ${colors[status]}`;
+  if (decorative) {
+    return <span className={className} aria-hidden="true" />;
+  }
   const label =
-    status === 'running' ? t('chatList.labels.running') : t(`chatBoard.reason.${status}`);
-  return (
-    <span
-      className={`inline-block h-2 w-2 shrink-0 rounded-sm ${colors[status]}`}
-      role="img"
-      aria-label={label}
-      title={label}
-    />
-  );
+    status === 'running'
+      ? t('chatList.labels.running')
+      : status === 'idle' || status === 'resolved'
+        ? t(`chatBoard.groups.${status}`)
+        : t(`chatBoard.reason.${status}`);
+  return <span className={className} role="img" aria-label={label} title={label} />;
 }
 
 export function CurrentChatStatusMark({
