@@ -19,7 +19,8 @@ import MarkdownUI
     }
 }
 
-private enum Route: Hashable { case search, conversation, mailbox(String) }
+private enum SettingsPage: Hashable { case desktops, demo, desktop, preferences, about }
+private enum Route: Hashable { case search, conversation, mailbox(String), settings(SettingsPage) }
 
 private struct SidebarFoldAnchorKey: PreferenceKey {
     static var defaultValue: Anchor<CGRect>? { nil }
@@ -232,6 +233,8 @@ private struct TranscriptTaskKey: Equatable {
 struct ContentView: View {
     @Bindable var model: MobileModel
     @State private var path: [Route] = []
+    @State private var detailPath: [Route] = []
+    @AppStorage(StoredPreference.appearance) private var appearance: AppearancePreference = .system
     @State private var preparedChatID = ""
     @State private var preparedOffset = 0
     @State private var preparedRows: [DisplayMessage] = []
@@ -334,7 +337,12 @@ struct ContentView: View {
                             }
                         }
                 } detail: {
-                    NavigationStack { detail.background(NavigationPopGuard()) }
+                    NavigationStack(path: $detailPath) {
+                        detail.background(NavigationPopGuard())
+                            .navigationDestination(for: Route.self) { route in
+                                if case .settings(let page) = route { settingsSubpage(page) }
+                            }
+                    }
                 }.navigationSplitViewStyle(.balanced)
             } else {
                 NavigationStack(path: $path) {
@@ -353,6 +361,7 @@ struct ContentView: View {
                             case .search: searchPage
                             case .conversation: detail
                             case .mailbox(let key): MailboxThreadDetail(model: model, key: key, openChat: openSidebarChat)
+                            case .settings(let page): settingsSubpage(page)
                             }
                         }
                 }
@@ -376,7 +385,7 @@ struct ContentView: View {
         }
         .onChange(of: conversationVisible, initial: true) { _, visible in model.chatVisible = visible }
         .onChange(of: model.connected) { _, connected in
-            showModelPicker = false; showProjectPicker = false; path = []
+            showModelPicker = false; showProjectPicker = false; path = []; detailPath = []
             if !connected { showSettings = false }
         }
         .onChange(of: path) { _, path in
@@ -387,11 +396,13 @@ struct ContentView: View {
         .onChange(of: model.activeDesktopId) { _, _ in
             search = ""; searchText = ""; expandedProject = nil; expandedAgents = []; collapsedAgents = []
             if !path.isEmpty { path = [] }
+            if !detailPath.isEmpty { detailPath = [] }
         }
         .onChange(of: model.selected == nil) { _, missing in
             if missing && path.last == .conversation { path.removeLast() }
         }
         .onChange(of: wide) { _, wide in
+            detailPath = []
             if wide {
                 showSettings = tab == .settings
             } else {
@@ -426,7 +437,7 @@ struct ContentView: View {
         }
         .suzentFeedback(.impact(weight: .light), trigger: sends)
         .onChange(of: model.isDemo) { _, _ in
-            showSettings = false; path = []; tab = .chats; showModelPicker = false; showProjectPicker = false; composing = false
+            showSettings = false; path = []; detailPath = []; tab = .chats; showModelPicker = false; showProjectPicker = false; composing = false
         }
         .onChange(of: model.sentVersion) { _, _ in composing = false }
         .fullScreenCover(isPresented: $repairScanner) { PairingScanner(model: model) }
@@ -444,6 +455,7 @@ struct ContentView: View {
     private func showConversation() {
         composing = false
         showSettings = false
+        detailPath = []
         // Opened from search results or an inbox thread, back returns there.
         guard !wide, path.last != .conversation else { return }
         switch path.last {
@@ -454,6 +466,7 @@ struct ContentView: View {
 
     private func openSettings() {
         composing = false
+        detailPath = []
         if wide { showSettings = true } else { tab = .settings; path = [] }
     }
 
@@ -966,25 +979,13 @@ struct ContentView: View {
 
     private var settings: some View {
         Form {
-            if model.isDemo {
-                Section {
-                    Button("Reset demo") { Task { await model.resetDemo() } }.disabled(model.busy)
-                    Button("Exit demo") { model.exitDemo() }.disabled(model.busy)
-                } footer: {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Explore with sample data. No desktop, API key, or internet required.")
-                        Text("Pairing and Node connections require a real desktop. Attachments stay on this device and are not analysed.")
-                    }.foregroundStyle(Color.suzentMuted)
-                }
-            } else {
+            if !model.isDemo {
                 if let identity = model.identity {
                     Section {
                     } header: {
                         VStack(alignment: .leading, spacing: PresentationTokens.spaceSmall) {
                             settingsHeader("Identity")
-                            NavigationLink {
-                                DesktopsPage(model: model) { repairScanner = true }
-                            } label: {
+                            NavigationLink(value: Route.settings(.desktops)) {
                                 IdentityCard(identity: identity, phone: model.identityPhone)
                             }.buttonStyle(.plain).textCase(nil)
                                 .padding(.horizontal, -PresentationTokens.spacePage)
@@ -1008,9 +1009,7 @@ struct ContentView: View {
                                 Spacer()
                                 if model.desktops.count > 1 { Text("\(model.desktops.count) desktops").foregroundStyle(Color.suzentMuted) }
                             }
-                            NavigationLink {
-                                DesktopsPage(model: model) { repairScanner = true }
-                            } label: {
+                            NavigationLink(value: Route.settings(.desktops)) {
                                 DesktopCard(desktop: desktop, origin: model.origin, connected: model.connected)
                             }.buttonStyle(.plain).textCase(nil)
                                 // Out to the grouped rows' edges, which sit wider than header text.
@@ -1018,85 +1017,194 @@ struct ContentView: View {
                         }
                     }
                 }
-                // Everything here applies to the connected desktop only, so it lives in one section.
-                Section {
-                    if model.identity != nil, let desktop = model.activeDesktop {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(desktop.name).suzentFont(PresentationTokens.typeControl, weight: .semibold).lineLimit(1)
-                            DesktopStatusLine(origin: displayOrigin(model.origin), connected: model.connected)
-                        }.accessibilityElement(children: .combine)
+            }
+            Section {
+                if model.isDemo {
+                    NavigationLink(value: Route.settings(.demo)) {
+                        settingsDirectoryRow(icon: "play.circle", title: "Offline demo")
                     }
-                    NavigationLink {
-                        ScrollView {
-                            if let device = model.device {
-                                ClientPermissionsView(device: device, origin: model.origin)
-                                    .frame(maxWidth: .infinity, alignment: .leading).padding(PresentationTokens.spacePage)
-                            }
-                        }.background(Color.suzentBackground)
-                            .navigationTitle("Permissions").navigationBarTitleDisplayMode(.inline)
-                    } label: { Text("Permissions") }.disabled(model.device == nil)
-                    Toggle(isOn: Binding(get: { model.nodeEnabled }, set: { model.toggleNode($0) })) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Enable foreground Node")
-                            if model.nodeEnabled {
-                                Text(model.nodeStatus).font(.caption).foregroundStyle(Color.suzentMuted)
-                            }
-                        }
-                    }.tint(Color.suzentYellow)
-                    if model.pushAlertsSupported {
-                        Toggle(isOn: Binding(get: { model.alertsEnabled }, set: { enabled in Task { await model.setAlerts(enabled) } })) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Alerts")
-                                if let notice = model.alertsNotice {
-                                    Text(notice).font(.caption).foregroundStyle(Color.suzentDanger)
+                } else {
+                    NavigationLink(value: Route.settings(.desktop)) {
+                        HStack(spacing: PresentationTokens.spaceMedium) {
+                            Image(systemName: "desktopcomputer")
+                                .font(.system(size: 16, weight: .medium))
+                                .foregroundStyle(Color.suzentText)
+                                .frame(width: 22)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("This desktop").foregroundStyle(Color.suzentText)
+                                if let desktop = model.activeDesktop {
+                                    DesktopStatusLine(origin: desktop.name, connected: model.connected)
                                 }
                             }
-                        }.tint(Color.suzentYellow).disabled(model.alertsBusy || !model.connected)
-                        if model.alertCategoriesSupported, let record = model.activeAlertRecord {
-                            let locked = record.sendToken == nil
-                            Toggle(isOn: Binding(get: { record.desktopReplies }, set: { on in Task { await model.setAlertCategories(replies: on, inbox: record.inbox) } })) {
-                                alertCategoryLabel("Replies", detail: "When a reply finishes and you're not looking at it on the computer")
-                            }.tint(Color.suzentYellow).padding(.leading, PresentationTokens.spacePage)
-                                .disabled(locked || model.alertsBusy || !model.connected)
-                            Toggle(isOn: Binding(get: { record.desktopInbox }, set: { on in Task { await model.setAlertCategories(replies: record.replies, inbox: on) } })) {
-                                alertCategoryLabel("Inbox", detail: "Inbox messages, scheduled task results and Regent reports")
-                            }.tint(Color.suzentYellow).padding(.leading, PresentationTokens.spacePage)
-                                .disabled(locked || model.alertsBusy || !model.connected)
-                            if locked {
-                                Text("Turn Alerts off and on again to choose these.")
-                                    .font(.caption).foregroundStyle(Color.suzentMuted)
-                                    .padding(.leading, PresentationTokens.spacePage)
-                            }
                         }
                     }
-                    Button("Pair again") { model.beginPairing(repairActive: true); repairScanner = true }.disabled(model.busy || model.streaming)
-                    Button("Forget this desktop", role: .destructive) { confirmForget = true }
-                        .foregroundStyle(Color.suzentDanger).disabled(model.busy)
-                } header: { settingsHeader("This desktop") } footer: {
-                    VStack(alignment: .leading, spacing: PresentationTokens.spaceSmall) {
-                        if model.pushAlertsSupported {
-                            Text("Alerts buzz this phone when a chat is waiting for your approval or answer.")
-                        }
-                        Text("To revoke access, also remove its credentials on the desktop.")
-                    }.foregroundStyle(Color.suzentMuted)
+                }
+                NavigationLink(value: Route.settings(.preferences)) {
+                    HStack(spacing: PresentationTokens.spaceMedium) {
+                        Image(systemName: "slider.horizontal.3")
+                            .font(.system(size: 16, weight: .medium))
+                            .foregroundStyle(Color.suzentText)
+                            .frame(width: 22)
+                        Text("Preferences").foregroundStyle(Color.suzentText)
+                        Spacer(minLength: 8)
+                        Text(appearance.title).suzentFont(PresentationTokens.typeCaption).foregroundStyle(Color.suzentMuted)
+                    }
+                }
+                NavigationLink(value: Route.settings(.about)) {
+                    settingsDirectoryRow(icon: "info.circle", title: "About")
                 }
             }
-            PreferencesSection(header: AnyView(settingsHeader("Preferences")))
-            Section {
-                if !model.isDemo {
-                    Button("Try offline demo") { Task { await model.startDemo() } }.disabled(model.busy || model.streaming)
-                }
-                Link("Privacy policy", destination: suzentPrivacyPolicyURL)
-            } header: { settingsHeader("About") }
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
         .background(Color.suzentBackground)
         .tint(Color.suzentText)
+    }
+
+    private func settingsDirectoryRow(icon: String, title: LocalizedStringKey) -> some View {
+        HStack(spacing: PresentationTokens.spaceMedium) {
+            Image(systemName: icon)
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(Color.suzentText)
+                .frame(width: 22)
+            Text(title).foregroundStyle(Color.suzentText)
+        }
+    }
+
+    @ViewBuilder private func settingsSubpage(_ page: SettingsPage) -> some View {
+        switch page {
+        case .desktops: DesktopsPage(model: model) { repairScanner = true }
+        case .demo: demoSettingsPage
+        case .desktop: desktopSettingsPage
+        case .preferences: preferencesSettingsPage
+        case .about: aboutSettingsPage
+        }
+    }
+
+    private var demoSettingsPage: some View {
+        Form {
+            Section {
+                Button("Reset demo") { Task { await model.resetDemo() } }.disabled(model.busy)
+                Button("Exit demo") { model.exitDemo() }.disabled(model.busy)
+            } footer: {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Explore with sample data. No desktop, API key, or internet required.")
+                    Text("Pairing and Node connections require a real desktop. Attachments stay on this device and are not analysed.")
+                }.foregroundStyle(Color.suzentMuted)
+            }
+        }
+        .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
+        .background(Color.suzentBackground)
+        .tint(Color.suzentText)
+        .navigationTitle("Offline demo")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var desktopSettingsPage: some View {
+        Form {
+            // Everything here applies to the connected desktop only, so it lives in one section.
+            Section {
+                if let desktop = model.activeDesktop {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(desktop.name).suzentFont(PresentationTokens.typeControl, weight: .semibold).lineLimit(1)
+                        DesktopStatusLine(origin: displayOrigin(model.origin), connected: model.connected)
+                    }.accessibilityElement(children: .combine)
+                }
+                NavigationLink {
+                    ScrollView {
+                        if let device = model.device {
+                            ClientPermissionsView(device: device, origin: model.origin)
+                                .frame(maxWidth: .infinity, alignment: .leading).padding(PresentationTokens.spacePage)
+                        }
+                    }.background(Color.suzentBackground)
+                        .navigationTitle("Permissions").navigationBarTitleDisplayMode(.inline)
+                } label: { Text("Permissions") }.disabled(model.device == nil)
+                Toggle(isOn: Binding(get: { model.nodeEnabled }, set: { model.toggleNode($0) })) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Enable foreground Node")
+                        if model.nodeEnabled {
+                            Text(model.nodeStatus).font(.caption).foregroundStyle(Color.suzentMuted)
+                        }
+                    }
+                }.tint(Color.suzentYellow)
+                if model.pushAlertsSupported {
+                    Toggle(isOn: Binding(get: { model.alertsEnabled }, set: { enabled in Task { await model.setAlerts(enabled) } })) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Alerts")
+                            if let notice = model.alertsNotice {
+                                Text(notice).font(.caption).foregroundStyle(Color.suzentDanger)
+                            }
+                        }
+                    }.tint(Color.suzentYellow).disabled(model.alertsBusy || !model.connected)
+                    if model.alertCategoriesSupported, let record = model.activeAlertRecord {
+                        let locked = record.sendToken == nil
+                        Toggle(isOn: Binding(get: { record.desktopReplies }, set: { on in Task { await model.setAlertCategories(replies: on, inbox: record.inbox) } })) {
+                            alertCategoryLabel("Replies", detail: "When a reply finishes and you're not looking at it on the computer")
+                        }.tint(Color.suzentYellow).padding(.leading, PresentationTokens.spacePage)
+                            .disabled(locked || model.alertsBusy || !model.connected)
+                        Toggle(isOn: Binding(get: { record.desktopInbox }, set: { on in Task { await model.setAlertCategories(replies: record.replies, inbox: on) } })) {
+                            alertCategoryLabel("Inbox", detail: "Inbox messages, scheduled task results and Regent reports")
+                        }.tint(Color.suzentYellow).padding(.leading, PresentationTokens.spacePage)
+                            .disabled(locked || model.alertsBusy || !model.connected)
+                        if locked {
+                            Text("Turn Alerts off and on again to choose these.")
+                                .font(.caption).foregroundStyle(Color.suzentMuted)
+                                .padding(.leading, PresentationTokens.spacePage)
+                        }
+                    }
+                }
+                Button("Pair again") { model.beginPairing(repairActive: true); repairScanner = true }.disabled(model.busy || model.streaming)
+                Button("Forget this desktop", role: .destructive) { confirmForget = true }
+                    .foregroundStyle(Color.suzentDanger).disabled(model.busy)
+            } footer: {
+                VStack(alignment: .leading, spacing: PresentationTokens.spaceSmall) {
+                    if model.pushAlertsSupported {
+                        Text("Alerts buzz this phone when a chat is waiting for your approval or answer.")
+                    }
+                    Text("To revoke access, also remove its credentials on the desktop.")
+                }.foregroundStyle(Color.suzentMuted)
+            }
+        }
+        .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
+        .background(Color.suzentBackground)
+        .tint(Color.suzentText)
+        .navigationTitle("This desktop")
+        .navigationBarTitleDisplayMode(.inline)
         .alert("Forget this desktop?", isPresented: $confirmForget) {
             Button("Cancel", role: .cancel) {}
             Button("Forget", role: .destructive) { model.forget() }
         } message: { Text("This phone will need to pair again before it can reach your desktop.") }
+    }
+
+    private var preferencesSettingsPage: some View {
+        Form {
+            PreferencesSection()
+        }
+        .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
+        .background(Color.suzentBackground)
+        .tint(Color.suzentText)
+        .navigationTitle("Preferences")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var aboutSettingsPage: some View {
+        Form {
+            Section {
+                if !model.isDemo {
+                    Button("Try offline demo") { Task { await model.startDemo() } }.disabled(model.busy || model.streaming)
+                }
+                Link("Privacy policy", destination: suzentPrivacyPolicyURL)
+            }
+        }
+        .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
+        .background(Color.suzentBackground)
+        .tint(Color.suzentText)
+        .navigationTitle("About")
+        .navigationBarTitleDisplayMode(.inline)
     }
 
     private func tabHeader(_ title: LocalizedStringKey) -> some View {

@@ -25,7 +25,7 @@ from suzent.config import CONFIG
 from suzent.logger import get_logger
 from suzent.prompts import (
     CONTEXT_PRECEDENCE,
-    STATIC_INSTRUCTIONS,
+    build_static_instructions,
     register_dynamic_instructions,
 )
 
@@ -391,8 +391,11 @@ def create_agent(config: Dict[str, Any]) -> Agent[AgentDeps, str]:
     # resolve a conflict against — and it still reads repository files and tool
     # output, which is where the conflict comes from.
     _custom_instructions = config.get("static_instructions")
+    # A closed tool set registers no deferred tools, so a prompt section for a
+    # tool outside it describes something the model cannot call.
+    closed_tool_set = frozenset(enabled_tool_names) if exact_tools else None
     if not _custom_instructions:
-        static_instructions = STATIC_INSTRUCTIONS
+        static_instructions = build_static_instructions(closed_tool_set)
     elif CONTEXT_PRECEDENCE in _custom_instructions:
         # Sub-agent prompts already carry it via SUBAGENT_PREAMBLE. Prepending
         # again would state the precedence rules twice in the same prompt, which
@@ -488,6 +491,7 @@ def create_agent(config: Dict[str, Any]) -> Agent[AgentDeps, str]:
         session_guidance_items=session_guidance_items,
         enabled_model_ids=enabled_models,
         current_model_id=model_id,
+        closed_tool_set=closed_tool_set,
     )
 
     # Store metadata for later introspection
