@@ -204,19 +204,3 @@ private fun tray(r: Rect): Path = Path().apply {
     moveTo(r.left, lip); lineTo(r.left + r.width * 0.3f, lip); lineTo(r.left + r.width * 0.38f, well)
     lineTo(r.right - r.width * 0.38f, well); lineTo(r.right - r.width * 0.3f, lip); lineTo(r.right, lip)
 }
-
-/** Everything the agent made or sent, across conversations. */
-@Composable
-internal fun FilesTabView() {
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        TabTitle(stringResource(R.string.tab_files), subtleDivider = true)
-        Column(Modifier.fillMaxSize().padding(horizontal = 40.dp), horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically)) {
-            Icon(painterResource(R.drawable.ic_tool_document_text), contentDescription = null, modifier = Modifier.size(36.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f))
-            Text(stringResource(R.string.files_empty_title), fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            Text(stringResource(R.string.files_empty_body), color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = PresentationTokens.typeCaption.sp, textAlign = TextAlign.Center)
-        }
-    }
-}

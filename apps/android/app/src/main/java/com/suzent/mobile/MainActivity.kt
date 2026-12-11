@@ -184,7 +184,7 @@ private fun MobileScreen(model: MobileModel) {
                         when (it) {
                             HomeTab.CHATS -> sidebar()
                             HomeTab.INBOX -> MailboxView(model, openChat)
-                            HomeTab.FILES -> FilesTabView()
+                            HomeTab.FILES -> FilesTabView(model, openChat)
                             HomeTab.SETTINGS -> Column(Modifier.fillMaxSize().statusBarsPadding()) {
                                 TabTitle(stringResource(R.string.tab_me), subtleDivider = true)
                                 SettingsView(model, open = { page -> settingsSubpage = page })

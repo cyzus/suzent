@@ -267,6 +267,63 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         return download.await()
     }
 
+    var files by mutableStateOf<List<Artifact>>(emptyList())
+        private set
+    /** The conversations behind [files] that this phone may open. */
+    var fileChats by mutableStateOf<Map<String, Chat>>(emptyMap())
+        private set
+    var filesLoading by mutableStateOf(false)
+        private set
+    var filesLoaded by mutableStateOf(false)
+        private set
+    var filesError by mutableStateOf<String?>(null)
+        private set
+    /** Whether the connected desktop lists its files; false until the first refresh asks. */
+    var filesSupported by mutableStateOf(false)
+        private set
+    private var filesRevision = 0
+
+    fun refreshFiles(): Job = viewModelScope.launch {
+        val api = client
+        filesSupported = api?.supportsArtifacts == true
+        if (api == null || !api.supportsArtifacts) { files = emptyList(); fileChats = emptyMap(); filesLoaded = api != null; return@launch }
+        val revision = ++filesRevision
+        filesLoading = true
+        try {
+            val items = api.artifacts()
+            val chats = api.chatStatuses(items.mapNotNull { it.chatId }.distinct()).associateBy { it.id }
+            if (revision != filesRevision) return@launch
+            files = items; fileChats = chats; filesError = null; filesLoaded = true
+        } catch (failure: CancellationException) { throw failure }
+        catch (failure: Exception) {
+            if (revision != filesRevision) return@launch
+            filesError = text(R.string.files_sync_error)
+            if (failure is BackendClient.HttpFailure && failure.code == 401) handle(failure)
+        } finally {
+            if (revision == filesRevision) filesLoading = false
+        }
+    }
+
+    /** A listed file, downloaded once into the cache; null when it can't be fetched. */
+    suspend fun artifactFile(item: Artifact, progress: (Float?) -> Unit = {}): java.io.File? {
+        val api = client ?: return null
+        val desktop = Integer.toHexString((cacheDesktopId ?: "demo").hashCode())
+        val directory = java.io.File(getApplication<Application>().cacheDir, "media/$desktop/files/${item.id}").apply { mkdirs() }
+        val file = java.io.File(directory, item.media.safeName)
+        if (file.isFile) return file
+        val download = synchronized(mediaDownloads) {
+            mediaDownloads.getOrPut(file.path) {
+                viewModelScope.async(Dispatchers.IO) {
+                    try { api.artifactFile(item.id, file, progress); file }
+                    catch (failure: CancellationException) { throw failure }
+                    catch (_: Exception) { null }
+                    finally { synchronized(mediaDownloads) { mediaDownloads.remove(file.path) } }
+                }
+            }
+        }
+        return download.await()
+    }
+
     private val toolDetails = object : LinkedHashMap<String, ToolDetail>(16, .75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ToolDetail>?): Boolean = size > 8
     }
@@ -494,7 +551,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                 val app = getApplication<Application>()
                 val demo = withContext(Dispatchers.IO) {
                     DemoClient(app.assets.open("demo.json").bufferedReader().use { it.readText() },
-                        java.io.File(app.filesDir, "offline-demo/workspace.json"))
+                        java.io.File(app.filesDir, "offline-demo/workspace.json"), asset = { app.assets.open(it) })
                 }
                 val session = demo.session()
                 val navigation = demo.initialNavigation()
@@ -1920,6 +1977,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         scheduledTasks = emptyList()
         mailbox = MailboxPage(); mailboxLoading = false; mailboxChats = emptyMap(); mailboxSupported = false; mailboxOffset = 0; mailboxCategory = "all"
         mailboxBusy = false; mailboxError = null; mailboxRevision++; mailboxMutation++
+        files = emptyList(); fileChats = emptyMap(); filesLoading = false; filesLoaded = false; filesError = null; filesSupported = false; filesRevision++
         projects = emptyList(); modelCatalog = null; modelCatalogBusy = false; modelCatalogError = null; selectedModel = null; drafts.clear(); discardAttachments(); discardQueues(); attachmentsSupported = false
         pendingApprovals = emptyList(); approvalChoices = emptyMap(); approvalBusy = false
         generation++
