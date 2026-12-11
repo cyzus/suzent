@@ -126,6 +126,8 @@ class MainActivity : ComponentActivity() {
 /** Window width at which the chat list and the conversation sit side by side. */
 private val WideLayoutWidth = 840.dp
 
+private enum class SettingsSubpage { DESKTOPS, DEMO, DESKTOP, PREFERENCES, ABOUT }
+
 @Composable
 private fun MobileScreen(model: MobileModel) {
     var showSettings by rememberSaveable { mutableStateOf(false) }
@@ -134,7 +136,7 @@ private fun MobileScreen(model: MobileModel) {
     var showHome by rememberSaveable { mutableStateOf(true) }
     var mailboxWide by rememberSaveable { mutableStateOf(false) }
     var tab by rememberSaveable { mutableStateOf(HomeTab.CHATS) }
-    var desktopsOpen by rememberSaveable { mutableStateOf(false) }
+    var settingsSubpage by rememberSaveable { mutableStateOf<SettingsSubpage?>(null) }
     var searching by rememberSaveable { mutableStateOf(false) }
     val pageState = rememberSaveableStateHolder()
     val focus = LocalFocusManager.current
@@ -142,7 +144,7 @@ private fun MobileScreen(model: MobileModel) {
     LaunchedEffect(model.connected, model.isDemo, model.desktops.activeId) {
         showSettings = false
         showHome = true
-        desktopsOpen = false
+        settingsSubpage = null
         searching = false
         tab = HomeTab.CHATS
         if (model.connected) model.watchNavigation()
@@ -154,13 +156,13 @@ private fun MobileScreen(model: MobileModel) {
             model.regentVisible = (wide || !showHome) && !showSettings && model.selected?.isRegent == true
             model.chatVisible = (wide || !showHome) && !showSettings
         }
-        val openChat: (Chat) -> Unit = { chat -> focus.clearFocus(); model.open(chat); showSettings = false; showHome = false }
+        val openChat: (Chat) -> Unit = { chat -> focus.clearFocus(); model.open(chat); showSettings = false; settingsSubpage = null; showHome = false }
         val sidebar: @Composable () -> Unit = {
             // On a phone the list is only visible after leaving the chat, so the last-opened row must not stay filled.
             Sidebar(model, showSettings || !wide, tabs = !wide, open = openChat,
                 openSearch = if (wide) null else ({ focus.clearFocus(); searching = true }),
-                create = { projectId -> focus.clearFocus(); model.create(projectId); showSettings = false; showHome = false },
-                settings = { focus.clearFocus(); showSettings = true; showHome = false; desktopsOpen = false })
+                create = { projectId -> focus.clearFocus(); model.create(projectId); showSettings = false; settingsSubpage = null; showHome = false },
+                settings = { focus.clearFocus(); showSettings = true; showHome = false; settingsSubpage = null })
         }
         val home: @Composable () -> Unit = {
             pageState.SaveableStateProvider("home") {
@@ -173,17 +175,18 @@ private fun MobileScreen(model: MobileModel) {
                         Box(Modifier.weight(1f).consumeWindowInsets(WindowInsets.statusBars)) { if (mailboxWide) MailboxView(model, openChat) else sidebar() }
                     }
                     else if (searching) SearchPage(model, openChat, close = { focus.clearFocus(); searching = false })
-                    else TabHome(tab, { focus.clearFocus(); tab = it }, model.mailbox.unread) {
+                    else if (tab == HomeTab.SETTINGS && settingsSubpage != null) {
+                        Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+                            SettingsSubpageView(model, settingsSubpage!!, back = { settingsSubpage = null })
+                        }
+                    }
+                    else TabHome(tab, { focus.clearFocus(); tab = it; settingsSubpage = null }, model.mailbox.unread) {
                         when (it) {
                             HomeTab.CHATS -> sidebar()
                             HomeTab.INBOX -> MailboxView(model, openChat)
                             HomeTab.SETTINGS -> Column(Modifier.fillMaxSize().statusBarsPadding()) {
-                                androidx.activity.compose.BackHandler(enabled = desktopsOpen) { desktopsOpen = false }
-                                if (desktopsOpen) DesktopsView(model, back = { desktopsOpen = false })
-                                else {
-                                    TabTitle(stringResource(R.string.tab_me), subtleDivider = true)
-                                    SettingsView(model, openDesktops = { desktopsOpen = true })
-                                }
+                                TabTitle(stringResource(R.string.tab_me), subtleDivider = true)
+                                SettingsView(model, open = { page -> settingsSubpage = page })
                             }
                         }
                     }
@@ -191,13 +194,16 @@ private fun MobileScreen(model: MobileModel) {
             }
         }
         val detail: @Composable (Boolean) -> Unit = { compact ->
-            DetailPane(model, showSettings, desktopsOpen, { desktopsOpen = it },
+            DetailPane(model, showSettings, settingsSubpage, { settingsSubpage = it },
                 back = if (compact) ({ focus.clearFocus(); showHome = true }) else null,
-                newChat = { focus.clearFocus(); model.create(); showSettings = false },
+                newChat = { focus.clearFocus(); model.create(); showSettings = false; settingsSubpage = null },
                 repair = { model.error = null; model.beginPairing(repairActive = true); repairScanner = true })
         }
         // Back from the results closes search; back from a chat opened there returns to the results.
         androidx.activity.compose.BackHandler(enabled = !wide && searching && showHome) { focus.clearFocus(); searching = false }
+        androidx.activity.compose.BackHandler(enabled = ((!wide && showHome && tab == HomeTab.SETTINGS) || (wide && showSettings)) && settingsSubpage != null) {
+            settingsSubpage = null
+        }
         when {
             !model.connected -> detail(false)
             wide -> Row(Modifier.fillMaxSize()) {
@@ -247,7 +253,7 @@ private fun CompactStack(showHome: Boolean, back: () -> Unit, home: @Composable 
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DetailPane(model: MobileModel, showSettings: Boolean, desktopsOpen: Boolean, openDesktops: (Boolean) -> Unit,
+private fun DetailPane(model: MobileModel, showSettings: Boolean, settingsSubpage: SettingsSubpage?, openSettingsSubpage: (SettingsSubpage?) -> Unit,
                        back: (() -> Unit)?, newChat: () -> Unit, repair: () -> Unit) {
     val selected = model.selected
     val infoAvailable = model.connected && !showSettings && model.overviewSupported &&
@@ -304,8 +310,8 @@ private fun DetailPane(model: MobileModel, showSettings: Boolean, desktopsOpen: 
             when {
                 !model.connected && model.canReconnect -> ReconnectView(model, repair)
                 !model.connected -> Box(Modifier.padding(horizontal = 16.dp)) { PairingView(model) }
-                showSettings && desktopsOpen -> DesktopsView(model, back = { openDesktops(false) })
-                showSettings -> SettingsView(model, openDesktops = { openDesktops(true) })
+                showSettings && settingsSubpage != null -> SettingsSubpageView(model, settingsSubpage, back = { openSettingsSubpage(null) })
+                showSettings -> SettingsView(model, open = { openSettingsSubpage(it) })
                 selected != null && wide && infoOpen && infoAvailable -> Row(Modifier.weight(1f)) {
                     Column(Modifier.weight(1f).fillMaxHeight()) { ProvideSurfaceHandler(surfaceHandler(model, selected)) { Conversation(model) } }
                     ChatInfoColumn(model, selected.id, openQueued)
@@ -877,25 +883,18 @@ private fun SidebarChat(chat: Chat, selected: Boolean, model: MobileModel, open:
 }
 
 @Composable
-private fun SettingsView(model: MobileModel, openDesktops: () -> Unit) {
-    var repairScanner by remember { mutableStateOf(false) }
-    if (repairScanner) PairingScanner(model) { repairScanner = false }
-    var accessExpanded by rememberSaveable { mutableStateOf(false) }
-    var forgetting by remember { mutableStateOf(false) }
-    if (forgetting) ForgetConnectionDialog(model) { forgetting = false }
+private fun SettingsView(model: MobileModel, open: (SettingsSubpage) -> Unit) {
+    val appearanceLabel = stringResource(when (AppPreferences.appearance) {
+        AppearancePreference.SYSTEM -> R.string.match_system
+        AppearancePreference.LIGHT -> R.string.appearance_light
+        AppearancePreference.DARK -> R.string.appearance_dark
+    })
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState()).padding(bottom = PresentationTokens.spaceLarge.dp)) {
-        if (model.isDemo) {
-            SettingsSection(stringResource(R.string.demo_section), divider = false)
-            SettingsRow(stringResource(R.string.demo_reset), model::resetDemo, enabled = !model.busy)
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            SettingsRow(stringResource(R.string.demo_exit), model::exitDemo, enabled = !model.busy)
-            SettingsFooter(stringResource(R.string.demo_intro))
-            SettingsFooter(stringResource(R.string.demo_limits))
-        } else {
+        if (!model.isDemo) {
             model.identity?.let { identity ->
                 SettingsSection(stringResource(R.string.identity), divider = false)
                 Box(Modifier.padding(horizontal = PresentationTokens.spacePage.dp).padding(top = 4.dp, bottom = PresentationTokens.spaceMedium.dp)) {
-                    IdentityCard(identity, model.identityPhone, onClick = openDesktops)
+                    IdentityCard(identity, model.identityPhone, onClick = { open(SettingsSubpage.DESKTOPS) })
                 }
             }
             model.desktops.active?.takeIf { model.identityStatus == "pending" }?.let { desktop ->
@@ -904,7 +903,7 @@ private fun SettingsView(model: MobileModel, openDesktops: () -> Unit) {
             if (model.identity == null) SettingsSection(stringResource(R.string.connection_section), divider = false)
             model.desktops.active?.takeIf { model.identity == null }?.let { desktop ->
                 Box(Modifier.padding(horizontal = PresentationTokens.spacePage.dp).padding(top = 4.dp, bottom = PresentationTokens.spaceMedium.dp)) {
-                    DesktopCard(desktop, active = true, checking = false, enabled = true, onClick = openDesktops,
+                    DesktopCard(desktop, active = true, checking = false, enabled = true, onClick = { open(SettingsSubpage.DESKTOPS) },
                         onClickLabel = stringResource(R.string.desktops), connected = model.connected, origin = model.origin) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             val count = model.desktops.desktops.size
@@ -916,9 +915,95 @@ private fun SettingsView(model: MobileModel, openDesktops: () -> Unit) {
                     }
                 }
             }
-            // Everything here applies to the connected desktop only, so it lives in one section.
-            SettingsSection(stringResource(R.string.this_desktop))
-            model.desktops.active?.takeIf { model.identity != null }?.let { desktop ->
+            HorizontalDivider(thickness = 1.dp, color = suzentLine)
+        }
+        if (model.isDemo) {
+            SettingsDirectoryRow(R.drawable.ic_tool_play, stringResource(R.string.demo_section), onClick = { open(SettingsSubpage.DEMO) })
+        } else {
+            val activeDesktop = model.desktops.active
+            SettingsDirectoryRow(R.drawable.ic_desktop, stringResource(R.string.this_desktop),
+                supporting = activeDesktop?.let { desktop -> { DesktopStatusLine(desktop.name, model.connected) } },
+                onClick = { open(SettingsSubpage.DESKTOP) })
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        SettingsDirectoryRow(R.drawable.ic_settings, stringResource(R.string.preferences), value = appearanceLabel,
+            onClick = { open(SettingsSubpage.PREFERENCES) })
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        SettingsDirectoryRow(R.drawable.ic_info, stringResource(R.string.about), onClick = { open(SettingsSubpage.ABOUT) })
+        HorizontalDivider(thickness = 1.dp, color = suzentLine)
+    }
+}
+
+@Composable
+private fun SettingsDirectoryRow(icon: Int, label: String, value: String? = null, supporting: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
+    ListItem(
+        leadingContent = {
+            Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(20.dp),
+                tint = MaterialTheme.colorScheme.onSurface)
+        },
+        headlineContent = { Text(label, fontWeight = FontWeight.SemiBold) },
+        supportingContent = supporting,
+        trailingContent = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (value != null) Text(value, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null, modifier = Modifier.size(16.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+        modifier = Modifier.clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
+    )
+}
+
+@Composable
+private fun SettingsSubpageHeader(title: String, back: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        SuzentIconButton(onClick = back, label = stringResource(R.string.back)) {
+            Icon(painterResource(R.drawable.ic_chat_back), contentDescription = null, modifier = Modifier.size(20.dp))
+        }
+        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        Spacer(Modifier.size(PresentationTokens.controlHeight.dp))
+    }
+    HorizontalDivider(thickness = PresentationTokens.borderWidth.dp, color = MaterialTheme.colorScheme.outline)
+}
+
+@Composable
+private fun SettingsSubpageView(model: MobileModel, page: SettingsSubpage, back: () -> Unit) {
+    when (page) {
+        SettingsSubpage.DESKTOPS -> DesktopsView(model, back)
+        SettingsSubpage.DEMO -> DemoSettingsView(model, back)
+        SettingsSubpage.DESKTOP -> DesktopSettingsView(model, back)
+        SettingsSubpage.PREFERENCES -> PreferencesSettingsView(back)
+        SettingsSubpage.ABOUT -> AboutSettingsView(model, back)
+    }
+}
+
+@Composable
+private fun DemoSettingsView(model: MobileModel, back: () -> Unit) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        SettingsSubpageHeader(stringResource(R.string.demo_section), back)
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = PresentationTokens.spaceLarge.dp)) {
+            SettingsRow(stringResource(R.string.demo_reset), model::resetDemo, enabled = !model.busy)
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            SettingsRow(stringResource(R.string.demo_exit), model::exitDemo, enabled = !model.busy)
+            SettingsFooter(stringResource(R.string.demo_intro))
+            SettingsFooter(stringResource(R.string.demo_limits))
+        }
+    }
+}
+
+@Composable
+private fun DesktopSettingsView(model: MobileModel, back: () -> Unit) {
+    var repairScanner by remember { mutableStateOf(false) }
+    if (repairScanner) PairingScanner(model) { repairScanner = false }
+    var accessExpanded by rememberSaveable { mutableStateOf(false) }
+    var forgetting by remember { mutableStateOf(false) }
+    if (forgetting) ForgetConnectionDialog(model) { forgetting = false }
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        SettingsSubpageHeader(stringResource(R.string.this_desktop), back)
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = PresentationTokens.spaceLarge.dp)) {
+            // Everything here applies to the connected desktop only, so it lives in one page.
+            model.desktops.active?.let { desktop ->
                 ListItem(headlineContent = { Text(desktop.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     supportingContent = { DesktopStatusLine(displayOrigin(model.origin), model.connected) })
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -957,14 +1042,31 @@ private fun SettingsView(model: MobileModel, openDesktops: () -> Unit) {
             SettingsRow(stringResource(R.string.forget_this_desktop), { forgetting = true }, enabled = !model.busy, danger = true)
             SettingsFooter(stringResource(R.string.revoke_help))
         }
-        PreferencesSection()
-        SettingsSection(stringResource(R.string.about))
-        if (!model.isDemo) {
-            SettingsRow(stringResource(R.string.demo_enter), model::startDemo, enabled = !model.busy && !model.streaming)
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    }
+}
+
+@Composable
+private fun PreferencesSettingsView(back: () -> Unit) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        SettingsSubpageHeader(stringResource(R.string.preferences), back)
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = PresentationTokens.spaceLarge.dp)) {
+            PreferencesSection(showHeader = false)
         }
-        val uriHandler = LocalUriHandler.current
-        SettingsRow(stringResource(R.string.privacy_policy), { uriHandler.openUri(PRIVACY_POLICY_URL) })
+    }
+}
+
+@Composable
+private fun AboutSettingsView(model: MobileModel, back: () -> Unit) {
+    val uriHandler = LocalUriHandler.current
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        SettingsSubpageHeader(stringResource(R.string.about), back)
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = PresentationTokens.spaceLarge.dp)) {
+            if (!model.isDemo) {
+                SettingsRow(stringResource(R.string.demo_enter), model::startDemo, enabled = !model.busy && !model.streaming)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            }
+            SettingsRow(stringResource(R.string.privacy_policy), { uriHandler.openUri(PRIVACY_POLICY_URL) })
+        }
     }
 }
 
@@ -1013,7 +1115,7 @@ private fun PushCategoryRow(title: String, help: String, checked: Boolean, enabl
 }
 
 @Composable
-private fun PreferencesSection() {
+private fun PreferencesSection(showHeader: Boolean = true) {
     val context = LocalContext.current
     var picking by remember { mutableStateOf<String?>(null) }
     var language by remember { mutableStateOf(AppPreferences.language(context)) }
@@ -1025,7 +1127,7 @@ private fun PreferencesSection() {
     // Language names stay in their own language so they can be found from either one.
     val languageLabels = mapOf(LanguagePreference.SYSTEM to stringResource(R.string.match_system),
         LanguagePreference.ENGLISH to "English", LanguagePreference.CHINESE to "简体中文")
-    SettingsSection(stringResource(R.string.preferences))
+    if (showHeader) SettingsSection(stringResource(R.string.preferences))
     PreferenceRow(stringResource(R.string.appearance), appearanceLabels.getValue(AppPreferences.appearance)) { picking = "appearance" }
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     PreferenceRow(stringResource(R.string.text_size), textSizeLabels.getValue(AppPreferences.textSize)) { picking = "text" }
@@ -1750,16 +1852,8 @@ private fun DesktopsView(model: MobileModel, back: () -> Unit) {
             stringResource(R.string.forget_desktop), onConfirm = { model.forgetDesktop(desktop.id) }, dismiss = { forgetting = null },
             destructive = true, enabled = !model.busy)
     }
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            SuzentIconButton(onClick = back, label = stringResource(R.string.back)) {
-                Icon(painterResource(R.drawable.ic_chat_back), contentDescription = null, modifier = Modifier.size(20.dp))
-            }
-            Text(stringResource(if (model.identity == null) R.string.desktops else R.string.identity), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-            Spacer(Modifier.size(PresentationTokens.controlHeight.dp))
-        }
-        HorizontalDivider(thickness = PresentationTokens.borderWidth.dp, color = MaterialTheme.colorScheme.outline)
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        SettingsSubpageHeader(stringResource(if (model.identity == null) R.string.desktops else R.string.identity), back)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             Column(Modifier.padding(PresentationTokens.spacePage.dp), verticalArrangement = Arrangement.spacedBy(PresentationTokens.spaceSmall.dp)) {
                 val identity = model.identity
