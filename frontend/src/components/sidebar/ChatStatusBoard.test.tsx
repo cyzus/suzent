@@ -86,4 +86,25 @@ describe("Regent's chat board", () => {
     expect(render([row('Notes')])).toContain('chatBoard.allClear');
     expect(render([])).toContain('chatBoard.empty');
   });
+
+  it('aligns group summary and row marks with ChatStatusMark across blocking, ordinary, idle, and resolved states', () => {
+    const ordinaryHtml = render([
+      row('ReplyChat', { state: 'waiting', waitingKind: 'reply' }),
+      row('IdleChat', { state: 'idle' }),
+      row('DoneChat', { state: 'resolved' }),
+    ]);
+    const ordinaryGroups = sections(ordinaryHtml);
+    expect(ordinaryGroups[0].body).not.toContain('bg-brutal-yellow');
+    expect(ordinaryGroups[0].body).toContain('rounded-sm border-2 border-neutral-500');
+    expect(ordinaryGroups[1].body).toContain('rounded-sm bg-neutral-300');
+    expect(ordinaryGroups[2].body).toContain('rounded-sm bg-brutal-green');
+    expect(ordinaryHtml).not.toContain('rounded-full');
+
+    const blockingHtml = render([
+      row('ReplyChat', { state: 'waiting', waitingKind: 'reply' }),
+      row('AskChat', { state: 'waiting', waitingKind: 'question' }),
+    ]);
+    const blockingSummary = blockingHtml.match(/<summary[^>]*>[\s\S]*?<\/summary>/)?.[0] ?? '';
+    expect(blockingSummary).toContain('bg-brutal-yellow ring-1 ring-inset ring-black/25');
+  });
 });
