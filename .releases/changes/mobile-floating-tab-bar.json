@@ -1,0 +1,6 @@
+{
+  "products": {
+    "mobile": "minor"
+  },
+  "summary": "The phone app's bottom bar is now an icon-only bar with a sliding highlight and small animated icons, and adds a Files tab."
+}

@@ -1,52 +1,209 @@
 import SwiftUI
 import SuzentCore
 
-enum HomeTab: Hashable { case chats, inbox, settings }
+enum HomeTab: Hashable, CaseIterable { case chats, inbox, files, settings }
 
 /// Which conversation list fills the home sidebar.
 enum HomeListMode: String { case recent, projects }
 
-/// Compact-width home navigation. It lives in the stack's root view, so pushed pages cover it.
+/// Compact-width home navigation: a floating capsule of icon-only tabs. It lives in the stack's root view,
+/// so pushed pages cover it. The selected tab's block slides between tabs and its icon plays once.
 struct HomeTabBar: View {
     @Binding var selection: HomeTab
     var unread: Int = 0
+    @Namespace private var block
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         HStack(spacing: 0) {
-            item(.chats, title: "Chats", icon: "bubble.left.and.bubble.right")
-            item(.inbox, title: "Inbox", icon: "tray")
-            item(.settings, title: "Me", icon: "person.crop.circle")
+            ForEach(HomeTab.allCases, id: \.self) { item($0) }
         }
+        .padding(.horizontal, 24).padding(.top, 6).padding(.bottom, 2)
+        .frame(maxWidth: 440)
+        .frame(maxWidth: .infinity)
+        .background(Color.suzentBackground.ignoresSafeArea(edges: .bottom))
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
-        .background(Color.suzentSurface.ignoresSafeArea(edges: .bottom))
-        .overlay(alignment: .top) {
-            Rectangle().fill(Color.suzentLine).frame(height: 1)
-        }
     }
 
-    private func item(_ tab: HomeTab, title: LocalizedStringKey, icon: String) -> some View {
+    private func item(_ tab: HomeTab) -> some View {
         let selected = selection == tab
-        return Button { selection = tab } label: {
-            VStack(spacing: 3) {
-                // A fixed icon box keeps the filled and outline symbols from shifting the labels.
-                Image(systemName: selected ? "\(icon).fill" : icon).font(.system(size: 19, weight: selected ? .semibold : .regular))
-                    .frame(height: 24)
-                    .overlay(alignment: .topTrailing) {
-                        if tab == .inbox && unread > 0 {
-                            SuzentCountBadge(count: unread).offset(x: 14, y: -4)
-                        }
-                    }
-                Text(title).suzentFont(11, weight: selected ? .bold : .medium)
-            }.foregroundStyle(selected ? Color.suzentText : Color.suzentMuted)
-                .frame(maxWidth: .infinity, minHeight: 52).padding(.top, PresentationTokens.borderWidth)
-                .overlay(alignment: .top) {
+        return Button {
+            withAnimation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.82)) { selection = tab }
+        } label: {
+            HomeTabIcon(tab: tab, selected: selected)
+                .foregroundStyle(selected ? Color.suzentText : Color.suzentMuted)
+                .overlay(alignment: .topTrailing) {
+                    if tab == .inbox && unread > 0 { SuzentCountBadge(count: unread).offset(x: 12, y: -6) }
+                }
+                .frame(width: 64, height: 44)
+                .background {
                     if selected {
-                        Rectangle().fill(Color.suzentYellow).frame(width: 28, height: 3).accessibilityHidden(true)
+                        Capsule().fill(Color.suzentText.opacity(0.09)).matchedGeometryEffect(id: "block", in: block)
                     }
                 }
+                .frame(maxWidth: .infinity, minHeight: 48)
                 .contentShape(Rectangle())
         }.buttonStyle(.plain)
+            .accessibilityLabel(tab.title)
             .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
+    }
+}
+
+extension HomeTab {
+    var title: Text {
+        switch self {
+        case .chats: Text("Chats")
+        case .inbox: Text("Inbox")
+        case .files: Text("Files")
+        case .settings: Text("Me")
+        }
+    }
+}
+
+/// A tab's 24pt line icon. Each plays one short motion when its tab is chosen: a reply pops up, a letter
+/// drops into the tray, the files fan out, the moon circles the planet.
+struct HomeTabIcon: View {
+    let tab: HomeTab
+    let selected: Bool
+    @State private var plays = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        KeyframeAnimator(initialValue: Motion(), trigger: plays) { motion in
+            // Overlapping parts cut the strokes beneath them out, whatever sits behind the bar.
+            glyph(motion).frame(width: 24, height: 24).compositingGroup()
+        } keyframes: { _ in
+            KeyframeTrack(\.pop) {
+                CubicKeyframe(0.2, duration: 0.01)
+                SpringKeyframe(1, duration: 0.4, spring: .bouncy)
+            }
+            KeyframeTrack(\.drop) {
+                CubicKeyframe(-8, duration: 0.01)
+                SpringKeyframe(0, duration: 0.45, spring: .bouncy)
+            }
+            KeyframeTrack(\.fan) {
+                CubicKeyframe(0, duration: 0.01)
+                SpringKeyframe(1, duration: 0.45, spring: .bouncy)
+            }
+            KeyframeTrack(\.orbit) {
+                CubicKeyframe(0, duration: 0.01)
+                CubicKeyframe(1, duration: 0.8)
+            }
+        }
+        .onChange(of: selected) { _, now in if now && !reduceMotion { plays += 1 } }
+        .accessibilityHidden(true)
+    }
+
+    struct Motion {
+        var pop: Double = 1
+        var drop: Double = 0
+        var fan: Double = 1
+        var orbit: Double = 1
+    }
+
+    private var line: StrokeStyle { StrokeStyle(lineWidth: selected ? 2 : 1.7, lineCap: .round, lineJoin: .round) }
+
+    @ViewBuilder private func glyph(_ m: Motion) -> some View {
+        switch tab {
+        case .chats:
+            ZStack {
+                Bubble(tailLeft: true).stroke(style: line).frame(width: 14, height: 11).position(x: 9, y: 9)
+                ZStack {
+                    Bubble(tailLeft: false).fill(.black).blendMode(.destinationOut).frame(width: 13, height: 10)
+                    Bubble(tailLeft: false).stroke(style: line).frame(width: 13, height: 10)
+                    HStack(spacing: 2) { ForEach(0..<3, id: \.self) { _ in Circle().frame(width: 2, height: 2) } }.offset(y: -1)
+                }.scaleEffect(m.pop, anchor: .bottomTrailing).position(x: 15.5, y: 15)
+            }
+        case .inbox:
+            ZStack {
+                ZStack {
+                    Rectangle().fill(.black).blendMode(.destinationOut).frame(width: 10, height: 7)
+                    Envelope().stroke(style: line).frame(width: 10, height: 7)
+                }.offset(y: m.drop).opacity(m.drop < -6 ? 0 : 1).position(x: 12, y: 7)
+                Tray().stroke(style: line).frame(width: 18, height: 10).position(x: 12, y: 16)
+            }
+        case .files:
+            ZStack {
+                RoundedRectangle(cornerRadius: 1.5).stroke(style: line).frame(width: 10, height: 14)
+                    .rotationEffect(.degrees(-9 * m.fan), anchor: .bottom).position(x: 9.5, y: 11.5)
+                ZStack(alignment: .topLeading) {
+                    RoundedRectangle(cornerRadius: 1.5).fill(.black).blendMode(.destinationOut)
+                    RoundedRectangle(cornerRadius: 1.5).stroke(style: line)
+                    VStack(alignment: .leading, spacing: 2.5) {
+                        Capsule().frame(width: 5, height: 1.4)
+                        Capsule().frame(width: 5, height: 1.4)
+                        Capsule().frame(width: 3, height: 1.4)
+                    }.padding(.leading, 2.5).padding(.top, 4)
+                }.frame(width: 10, height: 14)
+                    .rotationEffect(.degrees(6 * m.fan), anchor: .bottom).position(x: 14.5, y: 12.5)
+            }
+        case .settings:
+            // The moon rests up and to the right of the planet so it never sits clipped at the ring's tip.
+            let angle = (-35 + 360 * m.orbit) * .pi / 180
+            ZStack {
+                Ellipse().stroke(lineWidth: 1.1).opacity(0.55).frame(width: 21, height: 8).position(x: 12, y: 12)
+                    .rotationEffect(.degrees(-20))
+                Circle().fill(.black).blendMode(.destinationOut).frame(width: 10, height: 10).position(x: 12, y: 12)
+                Circle().stroke(style: line).frame(width: 10, height: 10).position(x: 12, y: 12)
+                Circle().frame(width: 3.6, height: 3.6).position(x: 12 + 10.5 * cos(angle), y: 12 + 4 * sin(angle))
+                    .rotationEffect(.degrees(-20))
+            }
+        }
+    }
+}
+
+private struct Bubble: Shape {
+    let tailLeft: Bool
+    func path(in r: CGRect) -> Path {
+        var p = Path(roundedRect: CGRect(x: r.minX, y: r.minY, width: r.width, height: r.height * 0.8), cornerRadius: 2.5)
+        let baseY = r.minY + r.height * 0.8
+        let x = tailLeft ? r.minX + r.width * 0.25 : r.maxX - r.width * 0.25
+        p.move(to: CGPoint(x: x - 2, y: baseY))
+        p.addLine(to: CGPoint(x: tailLeft ? x - 1.5 : x + 1.5, y: r.maxY))
+        p.addLine(to: CGPoint(x: x + (tailLeft ? 2 : -2), y: baseY))
+        return p
+    }
+}
+
+private struct Envelope: Shape {
+    func path(in r: CGRect) -> Path {
+        var p = Path(r)
+        p.move(to: CGPoint(x: r.minX, y: r.minY))
+        p.addLine(to: CGPoint(x: r.midX, y: r.midY))
+        p.addLine(to: CGPoint(x: r.maxX, y: r.minY))
+        return p
+    }
+}
+
+private struct Tray: Shape {
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: r.minX + 2, y: r.minY))
+        p.addLine(to: CGPoint(x: r.minX, y: r.minY + r.height * 0.4))
+        p.addLine(to: CGPoint(x: r.minX, y: r.maxY))
+        p.addLine(to: CGPoint(x: r.maxX, y: r.maxY))
+        p.addLine(to: CGPoint(x: r.maxX, y: r.minY + r.height * 0.4))
+        p.addLine(to: CGPoint(x: r.maxX - 2, y: r.minY))
+        p.move(to: CGPoint(x: r.minX, y: r.minY + r.height * 0.4))
+        p.addLine(to: CGPoint(x: r.minX + r.width * 0.3, y: r.minY + r.height * 0.4))
+        p.addLine(to: CGPoint(x: r.minX + r.width * 0.38, y: r.minY + r.height * 0.65))
+        p.addLine(to: CGPoint(x: r.maxX - r.width * 0.38, y: r.minY + r.height * 0.65))
+        p.addLine(to: CGPoint(x: r.maxX - r.width * 0.3, y: r.minY + r.height * 0.4))
+        p.addLine(to: CGPoint(x: r.maxX, y: r.minY + r.height * 0.4))
+        return p
+    }
+}
+
+/// Everything the agent made or sent, across conversations.
+struct FilesTabView: View {
+    var body: some View {
+        VStack(spacing: 0) {
+            Text("Files").suzentFont(18, weight: .bold).frame(maxWidth: .infinity, minHeight: 60)
+            Rectangle().fill(Color.suzentLine).frame(height: 1)
+            ContentUnavailableView("No files yet", systemImage: "doc.on.doc",
+                                   description: Text("Images, documents and other files Suzent makes will appear here."))
+                .frame(maxHeight: .infinity)
+        }.background(Color.suzentBackground)
     }
 }
 

@@ -255,6 +255,9 @@
     <string name="tab_chats">对话</string>
     <string name="tab_me">我</string>
     <string name="tab_tasks">任务</string>
+    <string name="tab_files">文件</string>
+    <string name="files_empty_title">还没有文件</string>
+    <string name="files_empty_body">Suzent 生成的图片、文档和其他文件会显示在这里。</string>
     <string name="tasks_empty">这台桌面上还没有定时任务。</string>
     <string name="desktops">桌面</string>
     <string name="paired_desktops">已配对的桌面</string>
