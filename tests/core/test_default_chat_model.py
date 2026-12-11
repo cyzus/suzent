@@ -217,3 +217,51 @@ def test_load_user_provider_config_tolerates_malformed_blob(monkeypatch):
 
     monkeypatch.setattr(db_mod, "get_database", lambda: _FakeDB())
     assert helpers._load_user_provider_config() == {}
+
+
+def _set_preferred(monkeypatch, model: str | None, enabled: list[str]) -> None:
+    from types import SimpleNamespace
+
+    prefs = SimpleNamespace(model=model) if model else None
+    monkeypatch.setattr(
+        "suzent.database.get_database",
+        lambda: SimpleNamespace(get_user_preferences=lambda: prefs),
+    )
+    monkeypatch.setattr(helpers, "get_enabled_models_from_db", lambda: enabled)
+    monkeypatch.setattr(helpers, "_load_user_provider_config", lambda: None)
+
+
+def test_preferred_model_is_the_saved_new_chat_model(catalog, monkeypatch):
+    _set_configured(monkeypatch, {"openai", "anthropic"})
+    monkeypatch.setattr(helpers, "get_default_chat_model", lambda: "openai/gpt-4.1")
+    _set_preferred(
+        monkeypatch,
+        "anthropic/claude-haiku-4-5",
+        ["openai/gpt-4.1", "anthropic/claude-haiku-4-5"],
+    )
+    assert helpers.get_preferred_chat_model() == "anthropic/claude-haiku-4-5"
+
+
+def test_preferred_model_falls_back_without_saved_model(catalog, monkeypatch):
+    _set_configured(monkeypatch, {"openai"})
+    monkeypatch.setattr(helpers, "get_default_chat_model", lambda: "openai/gpt-4.1")
+    _set_preferred(monkeypatch, None, ["openai/gpt-4.1"])
+    assert helpers.get_preferred_chat_model() == "openai/gpt-4.1"
+
+
+def test_preferred_model_falls_back_when_saved_model_is_disabled(catalog, monkeypatch):
+    _set_configured(monkeypatch, {"openai", "anthropic"})
+    monkeypatch.setattr(helpers, "get_default_chat_model", lambda: "openai/gpt-4.1")
+    _set_preferred(monkeypatch, "anthropic/claude-haiku-4-5", ["openai/gpt-4.1"])
+    assert helpers.get_preferred_chat_model() == "openai/gpt-4.1"
+
+
+def test_preferred_model_falls_back_when_provider_has_no_key(catalog, monkeypatch):
+    _set_configured(monkeypatch, {"openai"})
+    monkeypatch.setattr(helpers, "get_default_chat_model", lambda: "openai/gpt-4.1")
+    _set_preferred(
+        monkeypatch,
+        "anthropic/claude-haiku-4-5",
+        ["openai/gpt-4.1", "anthropic/claude-haiku-4-5"],
+    )
+    assert helpers.get_preferred_chat_model() == "openai/gpt-4.1"
