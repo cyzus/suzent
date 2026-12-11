@@ -11,10 +11,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -32,7 +29,6 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -102,32 +98,24 @@ private fun InboxHeader(model: MobileModel, showTasks: Boolean, toggleTasks: () 
     Box(Modifier.fillMaxWidth().heightIn(min = 60.dp)) {
         Column(Modifier.align(Alignment.Center).padding(horizontal = 96.dp, vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(stringResource(if (showTasks) R.string.tab_tasks else R.string.mailbox_title),
+            Text(stringResource(if (showTasks) R.string.scheduled_tasks else R.string.mailbox_title),
                 fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.semantics { heading() })
             ActiveDesktopLabel(model)
         }
         if (showTasks) SuzentIconButton(toggleTasks, stringResource(R.string.mailbox_title),
             Modifier.align(Alignment.CenterStart).padding(start = 6.dp)) {
             Icon(painterResource(R.drawable.ic_chat_back), null, tint = ink)
-        } else {
-            val interaction = remember { MutableInteractionSource() }
-            val pressed by interaction.collectIsPressedAsState()
-            Row(Modifier.align(Alignment.CenterStart).padding(start = 6.dp).heightIn(min = 44.dp)
-                .background(if (pressed) ink.copy(alpha = .07f) else Color.Transparent)
-                .clickable(interaction, null, role = Role.Button, onClick = toggleTasks).padding(horizontal = 10.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                Icon(painterResource(R.drawable.ic_clock), null, Modifier.size(16.dp), tint = ink)
-                Text(stringResource(R.string.tab_tasks), fontSize = PresentationTokens.typeCaption.sp, fontWeight = FontWeight.SemiBold, color = ink)
+        } else Box(Modifier.align(Alignment.CenterEnd).padding(end = 6.dp)) {
+            SuzentIconButton({ menu = true }, stringResource(R.string.mailbox_more)) {
+                Icon(painterResource(R.drawable.ic_more), null, Modifier.size(20.dp), tint = ink)
             }
-            if (model.mailboxSupported) Box(Modifier.align(Alignment.CenterEnd).padding(end = 6.dp)) {
-                SuzentIconButton({ menu = true }, stringResource(R.string.mailbox_more)) {
-                    Icon(painterResource(R.drawable.ic_more), null, Modifier.size(20.dp), tint = ink)
-                }
-                SuzentMenu(menu, { menu = false }) {
+            SuzentMenu(menu, { menu = false }) {
+                if (model.mailboxSupported) {
                     SuzentMenuItem(stringResource(R.string.mailbox_read_all), R.drawable.ic_mail_open,
                         enabled = model.mailbox.unread > 0 && !model.mailboxBusy) { menu = false; model.readMailbox() }
                     SuzentMenuItem(stringResource(R.string.refresh), R.drawable.ic_message_retry) { menu = false; model.refresh() }
                 }
+                SuzentMenuItem(stringResource(R.string.scheduled_tasks), R.drawable.ic_clock) { menu = false; toggleTasks() }
             }
         }
     }

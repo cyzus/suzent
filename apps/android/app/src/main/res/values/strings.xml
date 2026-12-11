@@ -255,7 +255,6 @@
     <string name="demo_section">Offline demo</string>
     <string name="tab_chats">Chats</string>
     <string name="tab_me">Me</string>
-    <string name="tab_tasks">Tasks</string>
     <string name="tab_files">Files</string>
     <string name="files_empty_title">No files yet</string>
     <string name="files_empty_body">Images, documents and other files Suzent makes will appear here.</string>

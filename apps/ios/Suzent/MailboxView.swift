@@ -67,7 +67,7 @@ struct MailboxView<TaskContent: View>: View {
     private var header: some View {
         ZStack {
             VStack(spacing: 4) {
-                Text(showTasks ? "Tasks" : "Inbox").suzentFont(18, weight: .bold)
+                Text(showTasks ? "Scheduled tasks" : "Inbox").suzentFont(18, weight: .bold)
                 if let desktop = model.activeDesktop, !model.isDemo {
                     Text(desktop.name).suzentFont(11).foregroundStyle(Color.suzentMuted).lineLimit(1)
                 }
@@ -77,20 +77,17 @@ struct MailboxView<TaskContent: View>: View {
                     Button { showTasks = false } label: {
                         Image(systemName: "chevron.left").font(.system(size: 17, weight: .medium)).frame(width: 44, height: 44)
                     }.buttonStyle(SuzentIconButtonStyle()).accessibilityLabel("Inbox")
-                } else {
-                    Button { showTasks = true } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: "clock").font(.system(size: 14, weight: .medium))
-                            Text("Tasks").suzentFont(PresentationTokens.typeCaption, weight: .semibold)
-                        }.padding(.horizontal, 10).frame(minHeight: 44).contentShape(Rectangle())
-                    }.buttonStyle(.plain)
                 }
                 Spacer()
-                if !showTasks && model.mailboxSupported {
+                if !showTasks {
                     Menu {
-                        Button { Task { await model.readMailbox() } } label: { Label("Mark all read", systemImage: "envelope.open") }
-                            .disabled(model.mailbox.unread == 0 || model.mailboxBusy)
-                        Button { Task { await model.refresh() } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
+                        if model.mailboxSupported {
+                            Button { Task { await model.readMailbox() } } label: { Label("Mark all read", systemImage: "envelope.open") }
+                                .disabled(model.mailbox.unread == 0 || model.mailboxBusy)
+                            Button { Task { await model.refresh() } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
+                            Divider()
+                        }
+                        Button { showTasks = true } label: { Label("Scheduled tasks", systemImage: "clock") }
                     } label: {
                         Image(systemName: "ellipsis").font(.system(size: 17, weight: .medium)).frame(width: 44, height: 44)
                             .contentShape(Rectangle())
