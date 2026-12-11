@@ -71,6 +71,7 @@ import { FileViewer } from './FileViewer';
 import { BrutalDialog } from './BrutalDialog';
 import {
   UserMessage,
+  CanvasActionMessage,
   AssistantMessage,
   RightSidebar,
   PermissionApprovalDock,
@@ -81,6 +82,7 @@ import {
   TriggerReference,
   NoticeMessage,
 } from './chat';
+import { parseCanvasActionMessage } from '../lib/canvasAction';
 import { buildTriggerPlan } from '../lib/triggerRows';
 import { planSendFailureRecovery, type SendAction } from './chat/sendRecovery';
 import { QueuedMessages, type QueuedMessage } from './chat/QueuedMessages';
@@ -755,17 +757,20 @@ const MessageList: React.FC<{
           );
         }
 
-        // Canvas action message — lightweight dashed pill
-        if (m.role === 'canvas_action') {
+        // Canvas action message — both live `canvas_action` pills and persisted
+        // `[canvas: ...]` user rows render as a quiet structured receipt.
+        const canvasAction = parseCanvasActionMessage(
+          m,
+          t('chatMessage.canvasAction.fallbackTitle')
+        );
+        if (canvasAction) {
           return withDate(
             <div
               key={rowKey}
               data-message-index={globalIdx}
-              className="chat-msg-row chat-msg-row-compact w-full flex justify-start pl-2 pr-2 min-w-0"
+              className="chat-msg-row chat-msg-row-compact w-full flex justify-end pl-2 pr-2 min-w-0"
             >
-              <div className="max-w-full min-w-0 border-2 border-dashed border-brutal-black px-4 py-2 text-sm font-mono text-neutral-500 dark:text-neutral-400 italic bg-white dark:bg-zinc-800 whitespace-pre-wrap break-words break-all">
-                {m.content}
-              </div>
+              <CanvasActionMessage action={canvasAction} />
             </div>
           );
         }
