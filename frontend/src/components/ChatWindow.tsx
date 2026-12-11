@@ -119,6 +119,7 @@ import {
 import {
   markOpenedFromRegent,
   openBesideRegent,
+  setRegentPeekChatId,
   setRegentSidePanelOpener,
   unmarkOpenedFromRegent,
 } from '../lib/regentReturn';
@@ -1003,13 +1004,19 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   // A chat in Regent's side panel has no sidebar; what would open there opens
   // as a popup instead (peekPopup), and files in the file viewer.
   const requestRightSidebarRef = useRef(requestRightSidebar);
+  const isRightSidebarOpenRef = useRef(isRightSidebarOpen);
+  const reopenRightSidebarOnPeekCloseRef = useRef(false);
   useEffect(() => {
     requestRightSidebarRef.current = requestRightSidebar;
+    isRightSidebarOpenRef.current = isRightSidebarOpen;
   });
   const onRightSidebarToggle = useCallback(
     (isOpen: boolean) => {
       if (embedded) return;
-      if (isOpen) setPeekChatId(null);
+      if (isOpen) {
+        reopenRightSidebarOnPeekCloseRef.current = false;
+        setPeekChatId(null);
+      }
       requestRightSidebarRef.current(isOpen);
     },
     [embedded]
@@ -2608,14 +2615,34 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     [currentChatId, loadChat]
   );
 
+  const showsRegent = !embedded && currentChatId === FOCAL_CHAT_ID;
+  const showsRegentRef = useRef(showsRegent);
+  useEffect(() => {
+    showsRegentRef.current = showsRegent;
+  });
+
   // Regent hands work to other chats; following one opens it beside Regent
   // instead of leaving, and the panel's expand button still switches over.
   // The side panel and the right sidebar share the right slot -- opening one
-  // closes the other.
+  // temporarily hides the other, and closing the peek returns to Regent's
+  // status sidebar instead of leaving an empty slot.
   const openPeekChat = useCallback((chatId: string | null) => {
     peekParents.current = [];
-    if (chatId) requestRightSidebarRef.current(false);
+    if (chatId) {
+      if (isRightSidebarOpenRef.current || showsRegentRef.current) {
+        reopenRightSidebarOnPeekCloseRef.current = true;
+      }
+      requestRightSidebarRef.current(false);
+    }
     setPeekChatId(chatId);
+  }, []);
+  const closePeekChat = useCallback(() => {
+    const parent = peekParents.current.pop() ?? null;
+    setPeekChatId(parent);
+    if (!parent && (reopenRightSidebarOnPeekCloseRef.current || showsRegentRef.current)) {
+      reopenRightSidebarOnPeekCloseRef.current = false;
+      requestRightSidebarRef.current(true);
+    }
   }, []);
   // Coming back to Regent from a chat expanded out of the panel puts it back
   // in the panel, so the way back lands where you left.
@@ -2625,12 +2652,17 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     if (currentChatId !== expandedPeek.current) expandedPeek.current = null;
     openPeekChat(reopen);
   }, [currentChatId, openPeekChat]);
-  const showsRegent = !embedded && currentChatId === FOCAL_CHAT_ID;
   useEffect(() => {
     if (!showsRegent) return;
     setRegentSidePanelOpener(openPeekChat);
     return () => setRegentSidePanelOpener(null);
   }, [showsRegent, openPeekChat]);
+  useEffect(() => {
+    setRegentPeekChatId(showsRegent ? peekChatId : null);
+    return () => {
+      if (showsRegent) setRegentPeekChatId(null);
+    };
+  }, [showsRegent, peekChatId]);
   const peekRoomPx = rowWidthPx || viewportWidthPx || 1280;
   const peekMaxWidthPx = Math.max(400, Math.min(Math.round(peekRoomPx * 0.6), peekRoomPx - 360));
   const handleOpenChat = useCallback(
@@ -4559,7 +4591,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                   [...pinnedChats, ...chats].find((chat) => chat.id === peekChatId)?.projectName
                 }
                 maxWidthPx={peekMaxWidthPx}
-                onClose={() => setPeekChatId(peekParents.current.pop() ?? null)}
+                onClose={closePeekChat}
                 onExpand={(chatId) => {
                   expandedPeek.current = chatId;
                   void switchToChat(chatId);
@@ -4623,6 +4655,10 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                 onDismissTaskError={() => setTaskNavigationError(null)}
                 onTaskChat={async (chatId) => {
                   setTaskNavigationError(null);
+                  if (showsRegent && chatId !== FOCAL_CHAT_ID) {
+                    openPeekChat(chatId);
+                    return true;
+                  }
                   if (openBesideRegent(chatId)) return true;
                   try {
                     await loadChat(chatId, { throwOnError: true, validateBeforeSwitch: true });

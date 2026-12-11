@@ -27,6 +27,7 @@ import {
 } from '../../lib/layout';
 import {
   ChevronDoubleRightIcon,
+  ChevronRightIcon,
   FolderIcon,
   GlobeAltIcon,
   RectangleGroupIcon,
@@ -34,7 +35,7 @@ import {
   ClipboardDocumentListIcon,
   WrenchScrewdriverIcon,
   DocumentTextIcon,
-  Squares2X2Icon,
+  ListBulletIcon,
   ServerStackIcon,
   CircleStackIcon,
   EllipsisHorizontalIcon,
@@ -72,6 +73,7 @@ import {
   RegentBoardList,
   RegentWaitingCount,
 } from '../sidebar/RegentBoardSummary';
+import { RegentRightPanel } from '../sidebar/RegentRightPanel';
 import { formatPercent } from '../../lib/contextFormat';
 import { isSubAgentActive } from './subAgentStatus';
 
@@ -178,6 +180,157 @@ export function evaluateSidebarAutoOpen(
       canvasRequested ||
       canvasRose ||
       goalRose,
+  };
+}
+
+export interface StatusDrawerState {
+  isFocal: boolean;
+  isNewChat: boolean;
+  isOpen: boolean;
+  activeTab: TabId;
+  statusBaseOpen: boolean;
+  overlayMode: 'overview' | 'context' | null;
+  lastWorkspaceTab: TabId;
+  regentStatusTab: 'overview' | 'context';
+}
+
+export type StatusDrawerAction =
+  | { type: 'click_overview' }
+  | { type: 'click_context'; contextExpandedInOverview?: boolean }
+  | { type: 'click_workspace_tab'; tabId: TabId }
+  | { type: 'toggle_workspace_drawer' };
+
+export interface StatusDrawerOutcome {
+  isOpen: boolean;
+  activeTab: TabId;
+  statusBaseOpen: boolean;
+  overlayMode: 'overview' | 'context' | null;
+  expandContext?: boolean;
+}
+
+/**
+ * Pure Option A state machine for the Right Sidebar:
+ * - Status Bar is the default docked base plate (`statusBaseOpen`).
+ * - Workspace tabs (`Files`/`Web`/`Canvas`/`Tools`) act as a drawer on top of it:
+ *   opening one never creates an overlay; closing it returns to docked Status Bar
+ *   unless the user explicitly turned Status Bar off (`statusBaseOpen === false`).
+ * - In normal agent chats only (`!isFocal`), clicking Status (`overview`) or Context
+ *   while a workspace drawer is open toggles a compact floating overlay; closing the
+ *   workspace drawer while that overlay is open docks Status back into the sidebar.
+ */
+export function resolveStatusDrawerAction(
+  state: StatusDrawerState,
+  action: StatusDrawerAction
+): StatusDrawerOutcome {
+  const isStatusTab = state.isFocal
+    ? state.activeTab === 'overview' || state.activeTab === 'context'
+    : state.activeTab === 'overview';
+  const workspaceOpen = state.isOpen && !isStatusTab;
+
+  const closeDrawer = (): StatusDrawerOutcome => {
+    const returningFromContextOverlay = state.overlayMode === 'context';
+    const returnToStatus = (state.statusBaseOpen || state.overlayMode !== null) && !state.isNewChat;
+    if (returnToStatus) {
+      return {
+        isOpen: true,
+        activeTab: state.isFocal ? state.regentStatusTab : 'overview',
+        statusBaseOpen: true,
+        overlayMode: null,
+        expandContext: returningFromContextOverlay && !state.isFocal,
+      };
+    }
+    return {
+      isOpen: false,
+      activeTab: state.activeTab,
+      statusBaseOpen: state.statusBaseOpen,
+      overlayMode: null,
+    };
+  };
+
+  if (action.type === 'toggle_workspace_drawer') {
+    if (workspaceOpen) return closeDrawer();
+    return {
+      isOpen: true,
+      activeTab: state.lastWorkspaceTab,
+      statusBaseOpen: state.statusBaseOpen,
+      overlayMode: null,
+    };
+  }
+
+  if (action.type === 'click_workspace_tab') {
+    if (state.isOpen && state.activeTab === action.tabId) return closeDrawer();
+    return {
+      isOpen: true,
+      activeTab: action.tabId,
+      statusBaseOpen: state.statusBaseOpen,
+      overlayMode: null,
+    };
+  }
+
+  if (action.type === 'click_overview') {
+    if (!state.isFocal && workspaceOpen) {
+      return {
+        isOpen: state.isOpen,
+        activeTab: state.activeTab,
+        statusBaseOpen: state.statusBaseOpen,
+        overlayMode: state.overlayMode === 'overview' ? null : 'overview',
+      };
+    }
+    if (state.isOpen && state.activeTab === 'overview') {
+      return {
+        isOpen: false,
+        activeTab: state.activeTab,
+        statusBaseOpen: false,
+        overlayMode: null,
+      };
+    }
+    return {
+      isOpen: true,
+      activeTab: 'overview',
+      statusBaseOpen: true,
+      overlayMode: null,
+    };
+  }
+
+  // action.type === 'click_context'
+  if (state.isFocal) {
+    if (state.isOpen && state.activeTab === 'context') {
+      return {
+        isOpen: false,
+        activeTab: state.activeTab,
+        statusBaseOpen: false,
+        overlayMode: null,
+      };
+    }
+    return {
+      isOpen: true,
+      activeTab: 'context',
+      statusBaseOpen: true,
+      overlayMode: null,
+    };
+  }
+  if (workspaceOpen) {
+    return {
+      isOpen: state.isOpen,
+      activeTab: state.activeTab,
+      statusBaseOpen: state.statusBaseOpen,
+      overlayMode: state.overlayMode === 'context' ? null : 'context',
+    };
+  }
+  if (state.isOpen && state.activeTab === 'overview' && action.contextExpandedInOverview) {
+    return {
+      isOpen: false,
+      activeTab: state.activeTab,
+      statusBaseOpen: false,
+      overlayMode: null,
+    };
+  }
+  return {
+    isOpen: true,
+    activeTab: 'overview',
+    statusBaseOpen: true,
+    overlayMode: null,
+    expandContext: true,
   };
 }
 
@@ -293,12 +446,42 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
   const [activeTab, setActiveTab] = useState<TabId>(currentChatId ? 'overview' : 'tools');
   const selectedTabByChat = useRef<Map<string, TabId>>(new Map());
   const previousChatId = useRef(currentChatId);
+  // Right-side panel architecture (Option A — Status Base Plate + Workspace Drawer):
+  //   - statusBaseOpen (default true): Status Bar is the default docked base plate.
+  //     Opening Files/Web/Canvas/Tools replaces the docked slot without an overlay;
+  //     closing the workspace drawer returns cleanly to the docked Status Bar unless
+  //     the user explicitly turned the Status Bar off (statusBaseOpen === false).
+  //   - overlayMode (normal agent chats only): ONLY activated when a workspace drawer
+  //     is ALREADY open and the user clicks Status (☰) or Context (11%). Closing the
+  //     workspace drawer while the overlay is open docks Status back into the sidebar.
+  const [statusBaseOpen, setStatusBaseOpen] = useState(true);
+  const [overlayMode, setOverlayMode] = useState<'overview' | 'context' | null>(null);
+  const autoOpenedChatRef = useRef<string | null>(null);
+  const agentInspectorRef = useRef<HTMLDivElement>(null);
+  const lastWorkspaceTabRef = useRef<TabId>('files');
+  const regentStatusTabRef = useRef<'overview' | 'context'>('overview');
+  useEffect(() => {
+    if (
+      activeTab === 'files' ||
+      activeTab === 'browser' ||
+      activeTab === 'canvas' ||
+      activeTab === 'tools'
+    ) {
+      lastWorkspaceTabRef.current = activeTab;
+    } else if (
+      currentChatId === FOCAL_CHAT_ID &&
+      (activeTab === 'overview' || activeTab === 'context')
+    ) {
+      regentStatusTabRef.current = activeTab;
+    }
+  }, [activeTab, currentChatId]);
   useEffect(() => {
     if (previousChatId.current !== currentChatId) {
       if (previousChatId.current) {
         selectedTabByChat.current.set(previousChatId.current, activeTab);
       }
       previousChatId.current = currentChatId;
+      setOverlayMode(null);
       setActiveTab(
         currentChatId ? (selectedTabByChat.current.get(currentChatId) ?? 'overview') : 'tools'
       );
@@ -306,6 +489,51 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
       selectedTabByChat.current.set(currentChatId, activeTab);
     }
   }, [activeTab, currentChatId]);
+  // Default-open the docked Status Bar on desktop when arriving at a normal agent chat
+  // while the Status base plate is enabled.
+  useEffect(() => {
+    if (!currentChatId || currentChatId === FOCAL_CHAT_ID) {
+      autoOpenedChatRef.current = null;
+      return;
+    }
+    if (autoOpenedChatRef.current === currentChatId) return;
+    autoOpenedChatRef.current = currentChatId;
+    const width = viewportWidthPx ?? (typeof window !== 'undefined' ? window.innerWidth : 0);
+    if (width >= DESKTOP_BREAKPOINT_PX && !isOpen && statusBaseOpen) {
+      setActiveTab('overview');
+      onOpen();
+    }
+  }, [currentChatId, isOpen, onOpen, statusBaseOpen, viewportWidthPx]);
+  // If the sidebar closes completely from outside (e.g. drag-to-collapse), dismiss overlay.
+  useEffect(() => {
+    if (!isOpen) {
+      setOverlayMode(null);
+    }
+  }, [isOpen]);
+  const agentOverlayOpen =
+    currentChatId !== FOCAL_CHAT_ID &&
+    Boolean(currentChatId) &&
+    isOpen &&
+    activeTab !== 'overview' &&
+    overlayMode !== null;
+  useEffect(() => {
+    if (!agentOverlayOpen) return;
+    const onMouseDown = (event: MouseEvent) => {
+      const target = event.target as Node;
+      if (agentInspectorRef.current?.contains(target)) return;
+      if (headerSlot?.contains(target)) return;
+      setOverlayMode(null);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOverlayMode(null);
+    };
+    document.addEventListener('mousedown', onMouseDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onMouseDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [agentOverlayOpen, headerSlot]);
   const [expandedSections, setExpandedSections] = useState<ReadonlySet<TabId>>(
     () => new Set<TabId>(['plan', 'agents'])
   );
@@ -389,9 +617,9 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
   const tabs: TabConfig[] = [
     {
       id: 'overview',
-      icon: Squares2X2Icon,
-      labelKey: 'sidebar.tabs.overview',
-      fallbackLabel: 'Overview',
+      icon: ListBulletIcon,
+      labelKey: isFocal ? 'sidebar.tabs.regentActivity' : 'sidebar.tabs.overview',
+      fallbackLabel: isFocal ? 'Activity & Assets' : 'Overview',
       hasContent: Boolean(currentChatId),
       hasActivity: hasBackgroundActivity,
       activityClass: 'bg-brutal-blue animate-pulse',
@@ -412,9 +640,9 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
       icon: RectangleStackIcon,
       labelKey: 'sidebar.tabs.artifacts',
       fallbackLabel: 'Artifacts',
-      hasContent: hasArtifacts,
+      hasContent: !isFocal && hasArtifacts,
       hasActivity: false,
-      pinned: hasArtifacts,
+      pinned: !isFocal && hasArtifacts,
     },
     {
       id: 'browser',
@@ -431,11 +659,10 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
       icon: ClipboardDocumentListIcon,
       labelKey: 'sidebar.tabs.plan',
       fallbackLabel: 'Tasks',
-      hasContent: isFocal || hasChatTasks,
+      hasContent: !isFocal && hasChatTasks,
       hasActivity: hasChatTasks,
       activityClass: 'bg-brutal-yellow',
-      // Regent's board spans every project, so it gets its own header button.
-      pinned: isFocal,
+      pinned: false,
     },
     {
       id: 'canvas',
@@ -452,7 +679,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
       icon: CpuChipIcon,
       labelKey: 'sidebar.tabs.agents',
       fallbackLabel: 'Background tasks',
-      hasContent: backgroundTasks.length > 0,
+      hasContent: !isFocal && backgroundTasks.length > 0,
       hasActivity: hasBackgroundActivity,
       activityClass: 'bg-brutal-blue animate-pulse',
       pinned: false,
@@ -460,8 +687,8 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
     {
       id: 'context',
       icon: DocumentTextIcon,
-      labelKey: 'sidebar.tabs.context',
-      fallbackLabel: 'Context',
+      labelKey: isFocal ? 'sidebar.tabs.regentContext' : 'sidebar.tabs.context',
+      fallbackLabel: isFocal ? 'Runtime & Context' : 'Context',
       hasContent: Boolean(currentChatId),
       hasActivity: false,
       pinned: false,
@@ -471,7 +698,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
       icon: ServerStackIcon,
       labelKey: 'sidebar.tabs.environment',
       fallbackLabel: 'Environment',
-      hasContent: Boolean(currentChatId),
+      hasContent: !isFocal && Boolean(currentChatId),
       hasActivity: false,
       pinned: false,
     },
@@ -480,7 +707,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
       icon: CircleStackIcon,
       labelKey: 'sidebar.tabs.memory',
       fallbackLabel: 'Memory',
-      hasContent: Boolean(currentChatId),
+      hasContent: !isFocal && Boolean(currentChatId),
       hasActivity: memorySection.extracting,
       activityClass: 'bg-brutal-blue animate-pulse',
       pinned: false,
@@ -490,9 +717,9 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
       icon: WrenchScrewdriverIcon,
       labelKey: 'sidebar.tabs.tools',
       fallbackLabel: 'Tools',
-      hasContent: true,
+      hasContent: !isFocal,
       hasActivity: false,
-      pinned: true,
+      pinned: !isFocal,
     },
   ];
 
@@ -606,6 +833,35 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
   // yet, so they can't be selected (avoids opening an empty/collapsed panel).
   const isTabLocked = useCallback((tabId: TabId) => isNewChat && tabId !== 'tools', [isNewChat]);
 
+  const applyStatusDrawerAction = useCallback(
+    (action: StatusDrawerAction) => {
+      const outcome = resolveStatusDrawerAction(
+        {
+          isFocal,
+          isNewChat,
+          isOpen,
+          activeTab,
+          statusBaseOpen,
+          overlayMode,
+          lastWorkspaceTab: lastWorkspaceTabRef.current,
+          regentStatusTab: regentStatusTabRef.current,
+        },
+        action
+      );
+      setStatusBaseOpen(outcome.statusBaseOpen);
+      setOverlayMode(outcome.overlayMode);
+      if (outcome.expandContext) {
+        setExpandedSections((current) => new Set(current).add('context'));
+      }
+      if (outcome.activeTab !== activeTab) {
+        setActiveTab(outcome.activeTab);
+      }
+      if (outcome.isOpen && !isOpen) onOpen();
+      else if (!outcome.isOpen && isOpen) onClose();
+    },
+    [isFocal, isNewChat, isOpen, activeTab, statusBaseOpen, overlayMode, onOpen, onClose]
+  );
+
   // ── Header tab click: toggle panel or switch tab ───────────────────
   const handleTabClick = useCallback(
     (tabId: TabId) => {
@@ -613,14 +869,13 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
       if (!targetTab || !targetTab.hasContent || isTabLocked(tabId)) return;
 
       externalFileReturn.current = null;
-      if (isOpen && activeTab === tabId) {
-        onClose();
-      } else {
-        setActiveTab(tabId);
-        if (!isOpen) onOpen();
+      if (tabId === 'overview') {
+        applyStatusDrawerAction({ type: 'click_overview' });
+        return;
       }
+      applyStatusDrawerAction({ type: 'click_workspace_tab', tabId });
     },
-    [tabs, isOpen, activeTab, onClose, onOpen, isTabLocked]
+    [tabs, isTabLocked, applyStatusDrawerAction]
   );
 
   const doneTaskCount = chatTasks.filter((task) => task.status === 'completed').length;
@@ -798,7 +1053,6 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
     const board = headerTabs.findIndex((tab) => tab.id === 'plan');
     if (board > 1) headerTabs.splice(1, 0, ...headerTabs.splice(board, 1));
   }
-  const activeTabInHeader = headerTabs.some((tab) => tab.id === activeTab);
   const maxHeaderTabs = chatAreaWidth > 0 && chatAreaWidth < 900 ? 3 : 4;
   const overflowing = headerTabs.length > maxHeaderTabs;
   const visibleHeaderTabs = overflowing ? headerTabs.slice(0, maxHeaderTabs - 1) : headerTabs;
@@ -827,23 +1081,45 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
   const backToOverview = (
     <OverviewBackBar label={t('sidebar.tabs.overview')} onBack={() => setActiveTab('overview')} />
   );
-  const contextOpenInOverview =
-    isOpen && !isNewChat && activeTab === 'overview' && expandedSections.has('context');
+  const agentInspectorVisible = agentOverlayOpen;
+  const contextOpenInOverview = isFocal
+    ? isOpen && !isNewChat && activeTab === 'context'
+    : agentInspectorVisible
+      ? overlayMode === 'context'
+      : isOpen && !isNewChat && activeTab === 'overview' && expandedSections.has('context');
   const openContextSection = (): void => {
     externalFileReturn.current = null;
-    if (contextOpenInOverview) {
-      onClose();
-      return;
-    }
-    setActiveTab('overview');
-    setExpandedSections((current) => new Set(current).add('context'));
-    if (!isOpen) onOpen();
+    applyStatusDrawerAction({
+      type: 'click_context',
+      contextExpandedInOverview: contextOpenInOverview,
+    });
   };
   const closeSubAgent = (): void => {
     onCloseSubAgent?.();
     setActiveTab(taskReturnTab.current);
   };
-  const overviewPanel = (
+  const openTabFromInspector = useCallback(
+    (tab: TabId) => {
+      setOverlayMode(null);
+      setActiveTab(tab);
+      if (!isOpen) onOpen();
+    },
+    [isOpen, onOpen]
+  );
+  const regentPanelVisible =
+    isFocal && activeTab !== 'canvas' && activeTab !== 'files' && activeTab !== 'browser';
+  const overviewPanel = isFocal ? (
+    <div
+      className={`flex-1 h-full flex-col min-h-0 overflow-hidden bg-neutral-50 dark:bg-zinc-900 ${regentPanelVisible ? 'flex' : 'hidden'}`}
+    >
+      <RegentRightPanel
+        activeTab={activeTab === 'context' ? 'context' : 'overview'}
+        onSelectTab={setActiveTab}
+        onOpenChat={(chatId) => void openChatFromBoard(chatId)}
+        onOpenFile={onOpenFile}
+      />
+    </div>
+  ) : (
     <div
       // A reserved gutter keeps expanding a section from narrowing every row.
       className={`flex-1 h-full flex-col min-h-0 overflow-y-auto scrollbar-none bg-neutral-50 dark:bg-zinc-900 ${activeTab === 'overview' ? 'flex' : 'hidden'}`}
@@ -1039,7 +1315,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                   </div>
                 </div>
                 <div
-                  className={`flex-1 h-full flex-col min-h-0 ${activeTab === 'context' ? 'flex' : 'hidden'}`}
+                  className={`flex-1 h-full flex-col min-h-0 ${!isFocal && activeTab === 'context' ? 'flex' : 'hidden'}`}
                 >
                   {backToOverview}
                   <div className="flex-1 min-h-0">
@@ -1153,7 +1429,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                   </div>
                 </div>
                 <div
-                  className={`flex-1 h-full flex-col min-h-0 ${activeTab === 'context' ? 'flex' : 'hidden'}`}
+                  className={`flex-1 h-full flex-col min-h-0 ${!isFocal && activeTab === 'context' ? 'flex' : 'hidden'}`}
                 >
                   {backToOverview}
                   <div className="flex-1 min-h-0">
@@ -1214,7 +1490,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
         )}
 
         <div
-          className={`absolute inset-y-0 z-10 overflow-hidden bg-white dark:bg-zinc-900 ${effectiveOpen && activeTab === 'plan' ? 'flex flex-col' : 'hidden'}`}
+          className={`absolute inset-y-0 z-10 overflow-hidden bg-white dark:bg-zinc-900 ${!isFocal && effectiveOpen && activeTab === 'plan' ? 'flex flex-col' : 'hidden'}`}
           style={
             isOverlayMode ? { right: '100%', width: availableCoverWidth } : { left: 0, right: 0 }
           }
@@ -1248,6 +1524,126 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
           </div>
         </div>
       </div>
+      {/* Compact floating Status & Context Inspector for normal Agent chats (!isFocal):
+          strictly independent from the right workspace sidebar (Files / Web / Canvas). */}
+      {agentInspectorVisible && currentChatId && (
+        <div
+          ref={agentInspectorRef}
+          role="dialog"
+          aria-label={t('sidebar.tabs.overview')}
+          style={
+            effectiveOpen && !isOverlayMode
+              ? { right: `${Math.max(12, desktopWidth + 10)}px` }
+              : undefined
+          }
+          className="scrollbar-thin fixed right-3 top-[50px] z-30 flex max-h-[min(500px,calc(100vh-76px))] w-[292px] max-w-[calc(100vw-24px)] flex-col overflow-y-auto border-2 border-brutal-black bg-white p-2.5 shadow-brutal-overlay dark:border-zinc-600 dark:bg-zinc-900"
+        >
+          {/* Compact Environment & Session flat rows */}
+          <div className="mb-1 px-1 font-mono text-[9.5px] font-bold uppercase tracking-[0.14em] text-neutral-400 dark:text-zinc-500">
+            {t('sidebar.tabs.environment')}
+          </div>
+          <div className="space-y-0.5">
+            <button
+              type="button"
+              onClick={() => openTabFromInspector('environment')}
+              className="flex w-full items-center gap-2 px-1.5 py-1 text-left text-xs text-brutal-black transition-colors hover:bg-neutral-100 dark:text-white dark:hover:bg-zinc-800"
+            >
+              <ServerStackIcon
+                className="h-3.5 w-3.5 shrink-0 text-neutral-500 dark:text-zinc-400"
+                aria-hidden="true"
+              />
+              <span className="min-w-0 flex-1 truncate font-medium">
+                {currentProjectName || t('sidebar.tabs.environment')}
+              </span>
+              <ChevronRightIcon className="h-3 w-3 shrink-0 text-neutral-400" aria-hidden="true" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => openTabFromInspector('context')}
+              className="flex w-full items-center gap-2 px-1.5 py-1 text-left text-xs text-brutal-black transition-colors hover:bg-neutral-100 dark:text-white dark:hover:bg-zinc-800"
+            >
+              <DocumentTextIcon
+                className="h-3.5 w-3.5 shrink-0 text-neutral-500 dark:text-zinc-400"
+                aria-hidden="true"
+              />
+              <span className="min-w-0 flex-1 truncate font-medium">
+                {t('sidebar.tabs.context')}
+              </span>
+              <span className="font-mono text-[10px] text-neutral-400 dark:text-zinc-500">
+                context.md
+              </span>
+              <ChevronRightIcon className="h-3 w-3 shrink-0 text-neutral-400" aria-hidden="true" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => openTabFromInspector('memory')}
+              className="flex w-full items-center gap-2 px-1.5 py-1 text-left text-xs text-brutal-black transition-colors hover:bg-neutral-100 dark:text-white dark:hover:bg-zinc-800"
+            >
+              <CircleStackIcon
+                className="h-3.5 w-3.5 shrink-0 text-neutral-500 dark:text-zinc-400"
+                aria-hidden="true"
+              />
+              <span className="min-w-0 flex-1 truncate font-medium">
+                {t('sidebar.tabs.memory')}
+              </span>
+              <span className="font-mono text-[10px] text-neutral-500 dark:text-zinc-400">
+                <MemoryCount section={memorySection} />
+              </span>
+              <ChevronRightIcon className="h-3 w-3 shrink-0 text-neutral-400" aria-hidden="true" />
+            </button>
+
+            {hasChatTasks && (
+              <button
+                type="button"
+                onClick={() => openTabFromInspector('plan')}
+                className="flex w-full items-center gap-2 px-1.5 py-1 text-left text-xs text-brutal-black transition-colors hover:bg-neutral-100 dark:text-white dark:hover:bg-zinc-800"
+              >
+                <ClipboardDocumentListIcon
+                  className="h-3.5 w-3.5 shrink-0 text-neutral-500 dark:text-zinc-400"
+                  aria-hidden="true"
+                />
+                <span className="min-w-0 flex-1 truncate font-medium">
+                  {t('sidebar.tabs.plan')}
+                </span>
+                <span className="font-mono text-[10px] tabular-nums text-neutral-500 dark:text-zinc-400">
+                  {doneTaskCount}/{chatTasks.length}
+                </span>
+                <ChevronRightIcon
+                  className="h-3 w-3 shrink-0 text-neutral-400"
+                  aria-hidden="true"
+                />
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => openTabFromInspector('tools')}
+              className="flex w-full items-center gap-2 px-1.5 py-1 text-left text-xs text-brutal-black transition-colors hover:bg-neutral-100 dark:text-white dark:hover:bg-zinc-800"
+            >
+              <WrenchScrewdriverIcon
+                className="h-3.5 w-3.5 shrink-0 text-neutral-500 dark:text-zinc-400"
+                aria-hidden="true"
+              />
+              <span className="min-w-0 flex-1 truncate font-medium">{t('sidebar.tabs.tools')}</span>
+              <ChevronRightIcon className="h-3 w-3 shrink-0 text-neutral-400" aria-hidden="true" />
+            </button>
+          </div>
+
+          <div className="my-2 border-t border-neutral-200 dark:border-zinc-800" />
+
+          {/* Compact Context usage breakdown */}
+          <div className="mb-1 flex items-center justify-between px-1">
+            <span className="font-mono text-[9.5px] font-bold uppercase tracking-[0.14em] text-neutral-500 dark:text-zinc-400">
+              {t('sidebar.tabs.context')}
+            </span>
+          </div>
+          <div className="px-1">
+            <ContextWindowStats chatId={currentChatId} />
+          </div>
+        </div>
+      )}
       {headerSlot &&
         createPortal(
           <div className="flex items-center gap-0.5">
@@ -1272,8 +1668,11 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
             {visibleHeaderTabs.map((tab) => {
               const Icon = tab.icon;
               const isActive =
-                effectiveOpen &&
-                (activeTab === tab.id || (tab.id === 'overview' && !activeTabInHeader));
+                !isFocal && tab.id === 'overview'
+                  ? agentInspectorVisible
+                    ? overlayMode === 'overview'
+                    : effectiveOpen && activeTab === 'overview' && !contextOpenInOverview
+                  : effectiveOpen && activeTab === tab.id;
               const label = t(tab.labelKey) || tab.fallbackLabel;
               return (
                 <React.Fragment key={tab.id}>
@@ -1289,17 +1688,19 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                         : 'text-neutral-500 hover:bg-neutral-100 hover:text-brutal-black dark:text-neutral-400 dark:hover:bg-zinc-700 dark:hover:text-white'
                     }`}
                   >
-                    {tab.id === 'overview' ? (
-                      <SidebarToggleIcon side="right" open={isActive} className="h-4 w-4" />
-                    ) : (
-                      <Icon className="h-4 w-4" />
-                    )}
+                    <Icon className="h-4 w-4" />
                     {tab.hasActivity && !isActive && (
                       <span
                         className={`absolute top-0.5 right-0.5 h-1.5 w-1.5 rounded-full ${tab.activityClass ?? 'bg-brutal-yellow'}`}
                       />
                     )}
                   </button>
+                  {tab.id === 'overview' && visibleHeaderTabs.length > 1 && (
+                    <span
+                      aria-hidden="true"
+                      className="mx-0.5 h-3.5 w-px bg-neutral-200 dark:bg-zinc-700"
+                    />
+                  )}
                 </React.Fragment>
               );
             })}
@@ -1318,6 +1719,31 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                 onSelect={handleTabClick}
               />
             )}
+            <span
+              aria-hidden="true"
+              className="mx-0.5 h-3.5 w-px bg-neutral-200 dark:bg-zinc-700"
+            />
+            {(() => {
+              // ◫ exclusively controls the Workspace Sidebar drawer (Files / Web / Canvas / Tools):
+              //   - ON when a workspace drawer is open; OFF when only the Status base plate (or nothing) is shown.
+              //   - Closing the workspace drawer returns cleanly to the Status base plate when statusBaseOpen is true.
+              const isStatusTab = isFocal
+                ? activeTab === 'overview' || activeTab === 'context'
+                : activeTab === 'overview';
+              const workspaceSidebarOpen = effectiveOpen && !isStatusTab;
+              return (
+                <button
+                  type="button"
+                  onClick={() => applyStatusDrawerAction({ type: 'toggle_workspace_drawer' })}
+                  title={t('sidebar.toggleRightSidebar')}
+                  aria-label={t('sidebar.toggleRightSidebar')}
+                  aria-pressed={workspaceSidebarOpen}
+                  className="relative flex h-7 w-7 items-center justify-center rounded text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-brutal-black dark:text-neutral-400 dark:hover:bg-zinc-700 dark:hover:text-white"
+                >
+                  <SidebarToggleIcon side="right" open={workspaceSidebarOpen} className="h-4 w-4" />
+                </button>
+              );
+            })()}
           </div>,
           headerSlot
         )}
