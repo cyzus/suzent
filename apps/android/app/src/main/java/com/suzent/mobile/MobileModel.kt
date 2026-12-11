@@ -801,7 +801,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             restoreModel(initialChat)
             connected = true
             syncIdentity(candidate, id, session.id)
-            prefetchRecentChats(candidate, id)
+            prefetchRecentChats(candidate, cacheDesktopId ?: id)
             if (viaRelay) startDirectUpgrade(id, saved, candidate)
         } catch (failure: Exception) { candidate.close(); throw failure }
     }

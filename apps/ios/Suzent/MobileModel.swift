@@ -823,7 +823,7 @@ import UserNotifications
             alertsNotice = nil
             if alertCategoriesSupported { resendAlertCategories(id, candidate) }
             syncIdentity(candidate, desktopID: id, deviceID: session.device.deviceId)
-            prefetchRecentChats(candidate, desktopID: id)
+            prefetchRecentChats(candidate, desktopID: cacheDesktopID ?? id)
             if throughRelay != nil { startDirectUpgrade(id, saved, candidate) }
         } catch { candidate.close(); throw error }
     }
