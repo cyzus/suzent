@@ -21,7 +21,14 @@ from starlette.websockets import WebSocket
 
 from suzent.auth_boundary import extract_token
 from suzent.core.model_catalog_cache import get_model_catalog, invalidate_model_catalog
-from suzent.api.access import Principal, authorize, forwarded, parse, is_host
+from suzent.api.access import (
+    Principal,
+    authorize,
+    forwarded,
+    is_host,
+    paired_store,
+    parse,
+)
 from suzent.api.contracts import (
     MailboxPageRequest,
     MailboxReadRequest,
@@ -146,7 +153,7 @@ def _create_voice_chat(websocket: WebSocket, project_id: str | None) -> str:
     chat_id = db.create_chat(
         title="Voice conversation", config=config, project_id=project_id
     )
-    store = get_mobile_store(websocket) if not is_host(websocket) else None
+    store = paired_store(websocket)
     if store is not None and not store.add_chat(grant.device_id, chat_id):
         db.delete_chat(chat_id)
         raise HTTPException(401, "Mobile credential revoked")
@@ -1024,7 +1031,7 @@ async def create(request: Request) -> JSONResponse:
     if response.status_code != 201:
         return response
     data = json.loads(response.body)
-    store = get_mobile_store(request) if not is_host(request) else None
+    store = paired_store(request)
     if store is not None and not store.add_chat(grant.device_id, data["id"]):
         raise HTTPException(401, "Mobile credential revoked")
     return reply(
@@ -1190,9 +1197,8 @@ async def message_action(request: Request) -> JSONResponse:
             new_id, _ = fork_chat(body.chat_id, message_index=boundary)
         except ValueError as exc:
             raise HTTPException(409, str(exc)) from None
-        if not is_host(request) and not get_mobile_store(request).add_chat(
-            grant.device_id, new_id
-        ):
+        store = paired_store(request)
+        if store is not None and not store.add_chat(grant.device_id, new_id):
             raise HTTPException(401, "Mobile credential revoked")
         return reply({"chat_id": new_id})
     authorize(request, body.chat_id, "send")
@@ -1357,10 +1363,11 @@ async def observe(request: Request) -> Response:
 
     response = await live_stream(forwarded(request, body.model_dump()))
     authorize(request, body.chat_id)
-    if isinstance(response, StreamingResponse) and not is_host(request):
+    store = paired_store(request)
+    if isinstance(response, StreamingResponse) and store is not None:
         response.body_iterator = revocable_stream(
             response.body_iterator,
-            get_mobile_store(request),
+            store,
             extract_token(request.scope.get("headers", [])),
             body.chat_id,
         )

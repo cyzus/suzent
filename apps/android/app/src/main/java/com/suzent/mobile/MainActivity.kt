@@ -1696,7 +1696,8 @@ internal fun ActiveDesktopLabel(model: MobileModel, modifier: Modifier = Modifie
         horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Icon(painterResource(R.drawable.ic_desktop), contentDescription = null, modifier = Modifier.size(14.dp),
             tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(desktop.name, Modifier.weight(1f, fill = false), fontSize = PresentationTokens.typeLabel.sp,
+        val name = model.shownComputer?.let { stringResource(R.string.computer_shown_through, it.name, desktop.name) } ?: desktop.name
+        Text(name, Modifier.weight(1f, fill = false), fontSize = PresentationTokens.typeLabel.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (model.connectionStalled) {
             Text("· " + stringResource(R.string.connection_retrying), fontSize = PresentationTokens.typeLabel.sp,
@@ -1777,7 +1778,23 @@ private fun DesktopsView(model: MobileModel, back: () -> Unit) {
                         DesktopListLabel(stringResource(R.string.identity_computers), Modifier.padding(bottom = 4.dp))
                         mine.forEach { desktop -> key(desktop.id) { DesktopRow(model, desktop) { forgetting = desktop } } }
                         val notPaired = stringResource(R.string.identity_not_paired_here)
-                        elsewhere.forEach { device -> key(device.key) { IdentityDeviceRow(device, mine = false, detail = notPaired, dimmed = true) } }
+                        val through = model.desktops.active?.name.orEmpty()
+                        elsewhere.forEach { device ->
+                            key(device.key) {
+                                // Reached through the paired computer when that one can pass this phone on.
+                                val computer = model.computerFor(device)
+                                if (computer == null) IdentityDeviceRow(device, mine = false, detail = notPaired, dimmed = true)
+                                else IdentityDeviceRow(device, mine = false,
+                                    detail = stringResource(if (computer.online) R.string.computer_through else R.string.computer_through_offline, through),
+                                    dimmed = !computer.online,
+                                    onClick = { model.switchComputer(computer) }.takeIf {
+                                        model.shownComputer?.id != computer.id && model.checkingDesktop == null && !model.streaming
+                                    },
+                                    onClickLabel = stringResource(R.string.switch_to_desktop, computer.name),
+                                    current = model.shownComputer?.id == computer.id,
+                                    checking = model.checkingComputer == computer.id)
+                            }
+                        }
                     }
                     if (phones.isNotEmpty()) {
                         DesktopListLabel(stringResource(R.string.identity_phones), Modifier.padding(top = PresentationTokens.spaceMedium.dp, bottom = 4.dp))
@@ -1803,7 +1820,9 @@ private fun DesktopsView(model: MobileModel, back: () -> Unit) {
 private fun DesktopRow(model: MobileModel, desktop: SavedDesktop, forget: () -> Unit) {
     val view = LocalView.current
     val active = desktop.id == model.desktops.activeId
-    val checking = model.checkingDesktop == desktop.id
+    // While another computer is shown through this one, tapping this one goes back to it.
+    val showingOther = active && model.shownComputer != null
+    val checking = model.checkingDesktop == desktop.id && model.checkingComputer.isNullOrEmpty()
     val forgetLabel = stringResource(R.string.forget_desktop)
     val latestForget by rememberUpdatedState(forget)
     // The swipe only asks; the dialog does the forgetting, so the row always springs back.
@@ -1814,10 +1833,10 @@ private fun DesktopRow(model: MobileModel, desktop: SavedDesktop, forget: () -> 
         trailing = {
             Text(forgetLabel, color = MaterialTheme.colorScheme.onError, fontWeight = FontWeight.SemiBold)
         }) {
-        DesktopCard(desktop, active, checking, enabled = !active && model.checkingDesktop == null && !model.streaming,
+        DesktopCard(desktop, active && !showingOther, checking, enabled = (!active || showingOther) && model.checkingDesktop == null && !model.streaming,
             connected = active && model.connected,
-            onClick = { model.switchDesktop(desktop.id) },
+            onClick = { if (showingOther) model.switchComputer(null) else model.switchDesktop(desktop.id) },
             modifier = Modifier.semantics { customActions = listOf(CustomAccessibilityAction(forgetLabel) { latestForget(); true }) },
-            onClickLabel = if (active) null else stringResource(R.string.switch_to_desktop, desktop.name))
+            onClickLabel = if (active && !showingOther) null else stringResource(R.string.switch_to_desktop, desktop.name))
     }
 }

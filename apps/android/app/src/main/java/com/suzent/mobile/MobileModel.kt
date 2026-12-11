@@ -219,6 +219,17 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         private set
     /** The saved desktop being probed before a switch; the current one stays usable meanwhile. */
     var checkingDesktop by mutableStateOf<String?>(null)
+    /** The user's other computers the paired computer can pass this phone on to. */
+    var otherComputers by mutableStateOf<List<OtherComputer>>(emptyList())
+        private set
+    /** The other computer the app shows through the paired one, or null for the paired computer. */
+    var shownComputer by mutableStateOf<OtherComputer?>(null)
+        private set
+    /** The computer being switched to while [checkingDesktop] is set; empty for the paired one. */
+    var checkingComputer by mutableStateOf<String?>(null)
+        private set
+    // Reconnecting returns to the computer that was shown, if it can still be reached.
+    private var preferredComputer: Pair<String, OtherComputer>? = null
         private set
     private var switchJob: Job? = null
     private var repairActive = false
@@ -234,7 +245,8 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     // the chat the desktop created for it once the call is ready.
     private var voiceComposer: Chat? = null
     private var voiceChatId: String? = null
-    val voiceSupported: Boolean get() = (client as? BackendClient)?.supportsVoice == true
+    // Voice opens its own socket to the computer, which the paired computer can't pass on.
+    val voiceSupported: Boolean get() = (client as? BackendClient)?.let { it.supportsVoice && it.computer == null } == true
     val overviewSupported: Boolean get() = client?.supportsChatOverview == true
 
     /** The plan and context panel reads on demand; null while unavailable. */
@@ -360,7 +372,8 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     private var foreground = false
     private var generation = 0
     private val chatCache = ChatCache(application.cacheDir)
-    private val cacheDesktopId: String? get() = if (isDemo) null else desktops.activeId
+    private val cacheDesktopId: String? get() =
+        if (isDemo) null else desktops.activeId?.let { id -> shownComputer?.let { "$id/computer/${it.id}" } ?: id }
 
     // Callers wanting the same conversation at the same time share one tail-window download,
     // and revalidations send If-None-Match so unchanged chats return 304 with zero payload.
@@ -694,7 +707,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
      * Connects to a saved desktop and only then makes it the active one, so a desktop that cannot be
      * reached never tears down the session already open.
      */
-    private suspend fun activate(id: String) {
+    private suspend fun activate(id: String, computer: OtherComputer? = null, fallBack: Boolean = false) {
         connectionUpgrade.cancel()
         var saved = requireNotNull(desktops.desktop(id)).connection
         var viaRelay = false
@@ -737,7 +750,20 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                 candidate.confirmPairing()
             }
             candidate.capabilities()
-            val session = candidate.session()
+            val home = candidate.session()
+            val homeRelay = candidate.sessionRelay
+            val computers = runCatching { candidate.computers() }.getOrDefault(emptyList())
+            val session = if (computer == null) home else try {
+                candidate.computer = computer.id
+                candidate.session()
+            } catch (failure: CancellationException) { throw failure }
+            catch (failure: Exception) {
+                // Reconnecting lands on the paired computer when the other one can't be reached.
+                if (!fallBack) throw failure
+                candidate.computer = null
+                home
+            }
+            val shown = computer?.takeIf { candidate.computer != null }
             reconnectStage = 3
             reconnectStatus = text(R.string.reconnect_syncing)
             val (navigation, taskList, initialChat) = coroutineScope {
@@ -750,11 +776,14 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             if (desktops.desktop(id) == null) throw CancellationException("desktop forgotten")
             if (id != desktops.activeId || connected) resetSession()
             // A desktop that switched its relay on (or reset it) since pairing hands over the new route.
-            if (candidate.sessionRelay != null && candidate.sessionRelay != saved.relay) saved = saved.copy(relay = candidate.sessionRelay)
+            if (homeRelay != null && homeRelay != saved.relay) saved = saved.copy(relay = homeRelay)
             var updated = desktops.updating(id, saved).copy(activeId = id)
-            session.desktopName?.takeIf { it.isNotBlank() }?.let { updated = updated.renaming(id, it) }
+            home.desktopName?.takeIf { it.isNotBlank() }?.let { updated = updated.renaming(id, it) }
             persist(updated); origin = saved.origin; canReconnect = true
-            rememberDesktopKey(id, session)
+            otherComputers = computers
+            shownComputer = shown
+            preferredComputer = shown?.let { id to it }
+            rememberDesktopKey(id, home)
             client?.close()
             client = candidate
             connectionStalled = false
@@ -823,6 +852,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                     try { probe.capabilities() } finally { probe.close() }
                 } as ConnectionRoute.Direct
                 val direct = BackendClient(Backend.parse(route.origin, BuildConfig.DEBUG), saved.hostToken, deviceTrust = saved.tls)
+                direct.computer = relayed.computer
                 try {
                     withTimeout(5000) {
                         direct.capabilities()
@@ -851,6 +881,24 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
+    /** Shows another of the user's computers through the paired one, or the paired one again for null. */
+    fun switchComputer(computer: OtherComputer?) {
+        val id = desktops.activeId ?: return
+        if (isDemo || !connected || busy || streaming || checkingDesktop != null) return
+        if (computer?.id == shownComputer?.id) return
+        val name = computer?.name ?: desktops.desktop(id)?.name.orEmpty()
+        checkingDesktop = id
+        checkingComputer = computer?.id.orEmpty()
+        error = null
+        switchJob = viewModelScope.launch {
+            try { withTimeout(20_000) { activate(id, computer) } }
+            catch (_: TimeoutCancellationException) { error = text(R.string.desktop_unreachable, name) }
+            catch (failure: CancellationException) { throw failure }
+            catch (_: Exception) { error = text(R.string.desktop_unreachable, name) }
+            finally { checkingDesktop = null; checkingComputer = null; switchJob = null }
+        }
+    }
+
     fun connect() {
         if (isDemo) return
         val id = desktops.activeId ?: return
@@ -859,7 +907,8 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         reconnecting = true
         error = null
         reconnectJob = viewModelScope.launch {
-            try { withTimeout(20_000) { activate(id) } }
+            val computer = preferredComputer?.takeIf { it.first == id }?.second
+            try { withTimeout(20_000) { activate(id, computer, fallBack = true) } }
             catch (_: TimeoutCancellationException) { error = text(R.string.reconnect_unreachable) }
             catch (failure: CancellationException) { throw failure }
             catch (failure: java.io.IOException) {
@@ -1024,7 +1073,8 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         if (current != generation) return
         device = session
         desktops.activeId?.let { id ->
-            rememberDesktopKey(id, session)
+            // Another computer's session names that computer, not the one this phone paired with.
+            if (shownComputer == null) rememberDesktopKey(id, session)
             // Picks up the computer's answer to a join request, and later name, device and permission changes.
             val identityDue = !poll || identityStatus == "pending" || SystemClock.elapsedRealtime() - identitySyncedAt >= 60_000
             (api as? BackendClient)?.takeIf { identityDue }?.let { syncIdentity(it, id, session.id) }
@@ -1870,6 +1920,10 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         return roster.devices.filter { !it.isPhone && it.key !in paired }
     }
 
+    /** The way to reach one of the user's computers through the paired one, if there is one. */
+    fun computerFor(device: IdentityRoster.Device): OtherComputer? =
+        otherComputers.firstOrNull { it.deviceKey.equals(device.key, ignoreCase = true) }
+
     /** This phone's own entry in the roster, once a computer has added it. */
     val identityPhone: IdentityRoster.Device? get() = phoneKey?.let { identity?.device(it) }
 
@@ -1913,6 +1967,8 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     /** Drops everything that belongs to the open desktop's session; credentials stay. */
     private fun resetSession() {
         connectionUpgrade.cancel()
+        shownComputer = null
+        otherComputers = emptyList()
         identityStatus = null
         retiredClients.forEach { it.close() }
         retiredClients.clear()

@@ -1082,12 +1082,12 @@ struct ContentView: View {
     private func activeDesktopLine(_ desktop: SavedDesktop) -> some View {
         HStack(spacing: 6) {
             Image(systemName: "desktopcomputer").font(.system(size: 11, weight: .medium))
-            Text(desktop.name).lineLimit(1).truncationMode(.tail)
+            Text(model.shownDesktopName ?? desktop.name).lineLimit(1).truncationMode(.tail)
             if model.connectionStalled { Text("· \(String(localized: "Reconnecting…"))").lineLimit(1).fixedSize() }
         }.suzentFont(PresentationTokens.typeSidebarSection, weight: .semibold).foregroundStyle(Color.suzentMuted)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
-            .accessibilityLabel(Text("Desktop: \(desktop.name)"))
+            .accessibilityLabel(Text("Desktop: \(model.shownDesktopName ?? desktop.name)"))
     }
 
     private func tabHeader(_ title: LocalizedStringKey) -> some View {

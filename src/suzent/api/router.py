@@ -23,6 +23,14 @@ def handler(name: str) -> Callable[..., Awaitable[Any]]:
     return getattr(import_module("suzent.routes." + module), name)
 
 
+def computers(name: str) -> Callable[[Request], Awaitable[Response]]:
+    async def dispatch(request: Request) -> Response:
+        return await getattr(import_module("suzent.mobile.computers"), name)(request)
+
+    dispatch.__name__ = name
+    return dispatch
+
+
 def endpoint(operation: Operation) -> Callable[[Request], Awaitable[Response]]:
     async def dispatch(request: Request) -> Response:
         identity = authorize(request)
@@ -147,6 +155,12 @@ def build_legacy_routes() -> list[BaseRoute]:
 
 resource_routes = [
     Route("/api/v1/capabilities", capabilities, methods=["GET"]),
+    Route("/api/v1/computers", computers("list_computers"), methods=["GET"]),
+    Route(
+        "/api/v1/computers/{peer_id}/{path:path}",
+        computers("use_computer"),
+        methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+    ),
     Route("/api/v1/openapi.json", openapi, methods=["GET"]),
 ] + [
     WebSocketRoute("/api/v1" + op.path, websocket_endpoint(op))

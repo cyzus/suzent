@@ -1308,30 +1308,39 @@ _REMOTE_DROP_HEADERS = {
     "origin",
     "referer",
     "x-suzent-identity",
+    "x-suzent-for-phone",
 }
 
 
-async def proxy_own_computer(request: Request):
-    """/computers/{peer_id}/{path} — use another of the user's computers.
-
-    The app switches to that computer by sending every request here; this
-    computer forwards it with the access the roster gave it, directly or
-    through the relay, and streams the answer back.
-    """
-    import httpx
-
+def own_computer(request: Request, peer_id: str) -> dict | None:
+    """One of the user's other computers this computer holds access to."""
     from suzent.identity.peer_access import holder_key
 
     store = _get_peer_store(request)
-    peer_id = request.path_params.get("peer_id", "")
     peer = store.get(peer_id) if store else None
     if not peer or holder_key(peer.get("node_identity", "")) is None:
-        return JSONResponse({"error": "Not one of your computers"}, status_code=404)
+        return None
+    return peer
+
+
+async def forward_to_computer(
+    request: Request,
+    peer: dict,
+    path: str,
+    extra_headers: dict[str, str] | None = None,
+    wrap=None,
+):
+    """Send ``request`` on to ``path`` on another of the user's computers.
+
+    The request goes out with the access the roster gave this computer,
+    directly or through the relay, and the answer streams back. ``wrap`` may
+    replace the streamed body, to end it early.
+    """
+    import httpx
 
     # The captured path is decoded; encode it again so "#", "?" and "%" in a
     # file name stay part of the path.
-    path = "/" + quote(request.path_params.get("path", ""), safe="/~")
-    url = f"{peer_base(peer)}{path}"
+    url = f"{peer_base(peer)}{quote(path, safe='/~')}"
     query = [(k, v) for k, v in request.query_params.multi_items() if k != "token"]
     if query:
         url = f"{url}?{urlencode(query)}"
@@ -1340,6 +1349,7 @@ async def proxy_own_computer(request: Request):
         for name, value in request.headers.items()
         if name.lower() not in _REMOTE_DROP_HEADERS
     }
+    headers.update(extra_headers or {})
     headers["Authorization"] = f"Bearer {peer['token']}"
     body = await request.body()
 
@@ -1370,6 +1380,21 @@ async def proxy_own_computer(request: Request):
         if name.lower() not in _REMOTE_DROP_HEADERS
         and name.lower() != "content-encoding"
     }
+    body_iterator = stream() if wrap is None else wrap(stream())
     return StreamingResponse(
-        stream(), status_code=upstream.status_code, headers=response_headers
+        body_iterator, status_code=upstream.status_code, headers=response_headers
+    )
+
+
+async def proxy_own_computer(request: Request):
+    """/computers/{peer_id}/{path} — use another of the user's computers.
+
+    The app switches to that computer by sending every request here; this
+    computer forwards it and streams the answer back.
+    """
+    peer = own_computer(request, request.path_params.get("peer_id", ""))
+    if peer is None:
+        return JSONResponse({"error": "Not one of your computers"}, status_code=404)
+    return await forward_to_computer(
+        request, peer, "/" + request.path_params.get("path", "")
     )

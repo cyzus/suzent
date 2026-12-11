@@ -40,7 +40,7 @@ struct MailboxView<TaskContent: View>: View {
             VStack(spacing: 4) {
                 Text(showTasks ? "Tasks" : "Inbox").suzentFont(18, weight: .bold)
                 if let desktop = model.activeDesktop, !model.isDemo {
-                    Text(desktop.name).suzentFont(11).foregroundStyle(Color.suzentMuted).lineLimit(1)
+                    Text(model.shownDesktopName ?? desktop.name).suzentFont(11).foregroundStyle(Color.suzentMuted).lineLimit(1)
                 }
             }.padding(.horizontal, 56)
             HStack {

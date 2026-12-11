@@ -40,6 +40,16 @@ private actor NavigationCapability {
     }
 }
 
+/// Another of the user's computers the paired computer passes requests on to; nil for itself.
+private final class ComputerRouting: @unchecked Sendable {
+    private let lock = NSLock()
+    private var id: String?
+    var computer: String? {
+        get { lock.withLock { id } }
+        set { lock.withLock { id = newValue } }
+    }
+}
+
 private final class ResourceRouting: @unchecked Sendable {
     private let lock = NSLock()
     private var shared = false
@@ -64,6 +74,7 @@ let maxWebSocketMessageSize = 64 * 1024 * 1024
 public final class SuzentClient: Sendable {
     private let navigationCapability = NavigationCapability()
     private let resourceRouting = ResourceRouting()
+    private let computerRouting = ComputerRouting()
     public let backend: Backend
     private let token: String
     private let session: URLSession
@@ -97,6 +108,30 @@ public final class SuzentClient: Sendable {
         config.urlCache = nil
         if tunnel != nil { config.protocolClasses = [RelayURLProtocol.self] }
         session = URLSession(configuration: config, delegate: RedirectBlocker(deviceTrust: deviceTrust), delegateQueue: nil)
+    }
+
+    /// Another of the user's computers the paired computer passes this client's requests on to,
+    /// or nil for the paired computer itself. Only the shared resource API is passed on.
+    public var computer: String? {
+        get { computerRouting.computer }
+        set { computerRouting.computer = newValue }
+    }
+
+    private func endpoint(_ path: String) -> URL {
+        guard let id = computer, path.hasPrefix("api/v1/"), !path.hasPrefix("api/v1/computers") else {
+            return backend.endpoint(path)
+        }
+        return backend.endpoint("api/v1/computers/\(id)/" + String(path.dropFirst("api/v1/".count)))
+    }
+
+    /// The user's other computers the paired computer can pass this phone on to; empty when it can't.
+    public func computers() async throws -> [OtherComputer] {
+        guard resourceRouting.enabled else { return [] }
+        do {
+            return try mobileDecode(OtherComputerList.self, await data("api/v1/computers")).computers
+        } catch ClientError.http(let code) where [403, 404, 405].contains(code) {
+            return []
+        }
     }
 
     public func close() {
@@ -151,7 +186,7 @@ public final class SuzentClient: Sendable {
     }
 
     private func request(_ path: String, method: String? = nil, body: [String: String]? = nil) throws -> URLRequest {
-        var request = URLRequest(url: backend.endpoint(path))
+        var request = URLRequest(url: endpoint(path))
         if !token.isEmpty { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
         if let method { request.httpMethod = method }
         if let body {
@@ -471,7 +506,7 @@ public final class SuzentClient: Sendable {
     /// Uploads files for one conversation and returns the ids the backend issued for them.
     public func upload(_ attachments: [PendingAttachment], chatID: String) async throws -> [String] {
         guard !chatID.contains("/"), chatID != ".", chatID != ".." else { throw ClientError.invalidResponse }
-        var components = URLComponents(url: backend.endpoint(try ResourceRequests.upload().path(shared: resourceRouting.enabled)), resolvingAgainstBaseURL: false)
+        var components = URLComponents(url: endpoint(try ResourceRequests.upload().path(shared: resourceRouting.enabled)), resolvingAgainstBaseURL: false)
         components?.queryItems = [URLQueryItem(name: "chat_id", value: chatID)]
         guard let url = components?.url else { throw ClientError.invalidAddress }
         let boundary = "suzent-\(UUID().uuidString)"

@@ -28,6 +28,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -55,6 +56,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -270,11 +272,13 @@ internal fun IdentityHeader(identity: IdentityRoster, phoneKey: String?) {
  * computer this phone has not paired with ([detail] then says so and the row is dimmed).
  */
 @Composable
-internal fun IdentityDeviceRow(device: IdentityRoster.Device, mine: Boolean, detail: String? = null, dimmed: Boolean = false) {
+internal fun IdentityDeviceRow(device: IdentityRoster.Device, mine: Boolean, detail: String? = null, dimmed: Boolean = false,
+                                onClick: (() -> Unit)? = null, onClickLabel: String? = null, current: Boolean = false, checking: Boolean = false) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).background(MaterialTheme.colorScheme.surface)
         .border(1.dp, MaterialTheme.colorScheme.outlineVariant).alpha(if (dimmed) 0.55f else 1f)
-        .semantics(mergeDescendants = true) {}
+        .semantics(mergeDescendants = true) { selected = current }
+        .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClickLabel = onClickLabel, onClick = onClick) else Modifier)
         .padding(horizontal = PresentationTokens.spaceMedium.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(PresentationTokens.spaceMedium.dp)) {
         Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
@@ -295,6 +299,12 @@ internal fun IdentityDeviceRow(device: IdentityRoster.Device, mine: Boolean, det
                 }
             }, fontSize = PresentationTokens.typeLabel.sp, fontFamily = FontFamily.Monospace, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        PresetTag(device.preset)
+        when {
+            checking -> CircularProgressIndicator(Modifier.size(18.dp), color = MaterialTheme.colorScheme.onSurface, strokeWidth = 2.dp)
+            current -> Text(stringResource(R.string.desktop_current_tag).uppercase(),
+                Modifier.background(suzentYellow()).border(1.5.dp, Color.Black).padding(horizontal = 6.dp, vertical = 2.dp),
+                fontSize = PresentationTokens.typeSidebarSection.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp, color = Color.Black)
+            else -> PresetTag(device.preset)
+        }
     }
 }

@@ -336,6 +336,15 @@ in your identity that this phone hasn't paired with yet is greyed out. Then come
 **Your phones**, and **Other desktops** for computers that only share some
 conversations with this phone. **Pair another desktop** is at the bottom.
 
+If the phone has **Full control**, a computer under **Your computers** that it
+hasn't paired with can still be tapped when the paired computer can reach it,
+on the same network or through your relay. The app then shows that computer's
+chats and projects, passing through the paired computer, and the desktop line
+reads like **Office PC · through Laptop**. Tap the paired computer to go back.
+This needs **Full control** for the paired computer too, and the paired
+computer has to stay on. Voice calls and alerts only work with the paired
+computer.
+
 The device list is read only on the phone: change names, permissions and your
 recovery phrase on one of your computers. While a computer has yet to add the
 phone, Settings says which one to approve it on.

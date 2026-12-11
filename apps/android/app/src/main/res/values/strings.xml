@@ -461,6 +461,9 @@
     <string name="identity_pending_title">Waiting for %1$s to add this phone</string>
     <string name="identity_pending_help">On the computer, open Settings → Devices and click Add to my devices next to this phone.</string>
     <string name="identity_not_paired_here">Not paired here</string>
+    <string name="computer_through">Through %1$s</string>
+    <string name="computer_through_offline">Offline · through %1$s</string>
+    <string name="computer_shown_through">%1$s · through %2$s</string>
     <string name="identity_desktops_footer">Change your name, avatar, recovery phrase and device permissions on one of your computers. Each desktop keeps its own chats and tasks. Swipe left on a desktop to forget it.</string>
     <string name="identity_star_chart">%1$s’s star chart</string>
     <string name="load_earlier_messages">Load earlier messages</string>

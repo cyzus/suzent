@@ -229,6 +229,8 @@ struct IdentityDeviceRow: View {
     let device: IdentityRoster.Device
     let detail: Text
     var dimmed = false
+    var current = false
+    var checking = false
 
     var body: some View {
         HStack(spacing: PresentationTokens.spaceMedium) {
@@ -239,7 +241,16 @@ struct IdentityDeviceRow: View {
                 detail.suzentFont(PresentationTokens.typeLabel, design: .monospaced).foregroundStyle(Color.suzentMuted).lineLimit(1)
             }
             Spacer(minLength: 8)
-            PresetTag(preset: device.preset)
+            if checking {
+                ProgressView().controlSize(.small)
+            } else if current {
+                Text("Current").textCase(.uppercase).tracking(1)
+                    .suzentFont(PresentationTokens.typeSidebarSection, weight: .black).foregroundStyle(Color.black)
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(Color.suzentYellow).overlay(Rectangle().strokeBorder(Color.black, lineWidth: 1.5))
+            } else {
+                PresetTag(preset: device.preset)
+            }
         }
         .opacity(dimmed ? 0.55 : 1)
         .padding(.horizontal, PresentationTokens.spaceMedium).padding(.vertical, 12)
