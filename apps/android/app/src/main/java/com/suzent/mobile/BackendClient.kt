@@ -168,6 +168,40 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
     override suspend fun toolDetail(chatId: String, toolCallId: String): ToolDetail =
         resourceAPI.toolDetail(chatId, toolCallId).let { ToolDetail(it.args, it.output, it.truncated == true) }
 
+    override var supportsArtifacts = false
+        private set
+
+    override suspend fun artifacts(): List<Artifact> = resourceAPI.artifacts().items.map(Artifact::from)
+
+    override suspend fun artifactFile(id: String, destination: File, progress: (Float?) -> Unit) = withContext(Dispatchers.IO) {
+        require(id.matches(Regex("^[0-9a-f]{32}$")))
+        val call = reads.newCall(request(ResourceRequests.artifactFile(id)))
+        val partial = File(destination.parentFile, destination.name + ".part")
+        try {
+            currentCoroutineContext()[kotlinx.coroutines.Job]?.invokeOnCompletion { if (it != null) call.cancel() }
+            call.execute().use { response ->
+                if (!response.isSuccessful) throw HttpFailure(response.code)
+                val body = response.body ?: throw IOException("Empty response")
+                val total = body.contentLength()
+                progress(if (total > 0) 0f else null)
+                partial.sink().buffer().use { sink ->
+                    val source = body.source()
+                    var received = 0L
+                    while (true) {
+                        val read = source.read(sink.buffer, 64 * 1024L)
+                        if (read == -1L) break
+                        sink.emitCompleteSegments()
+                        received += read
+                        if (total > 0) progress((received.toFloat() / total).coerceAtMost(1f))
+                    }
+                }
+            }
+            if (!partial.renameTo(destination)) throw IOException("Could not keep downloaded file")
+        } finally {
+            partial.delete()
+        }
+    }
+
     var supportsVoice = false
         private set
 
@@ -208,6 +242,7 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
         supportsSurfaces = value.optInt("surfaces") == 1
         supportsSteer = value.optInt("steer") == 1
         supportsToolDetail = value.optInt("tool_detail") == 1
+        supportsArtifacts = value.optInt("artifacts") == 1
         sessionRelay = RelayRoute.parse(value.optJSONObject("relay"), BuildConfig.DEBUG)
         return ClientDevice.parse(value.getJSONObject("device"))
             .copy(desktopName = value.optString("desktop_name").take(100).ifBlank { null },

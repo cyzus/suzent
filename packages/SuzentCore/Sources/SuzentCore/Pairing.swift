@@ -36,6 +36,7 @@ public struct ClientSession: Decodable, Sendable {
     public var surfaces: Int? = nil
     public var steer: Int? = nil
     public var toolDetail: Int? = nil
+    public var artifacts: Int? = nil
     public var desktopName: String? = nil
     /// The desktop's identity device key, so the phone can find it in the user's roster.
     public var deviceKey: String? = nil
@@ -48,6 +49,7 @@ public struct ClientSession: Decodable, Sendable {
     public var supportsSurfaces: Bool { surfaces == 1 }
     public var supportsSteer: Bool { steer == 1 }
     public var supportsToolDetail: Bool { toolDetail == 1 }
+    public var supportsArtifacts: Bool { artifacts == 1 }
     public var supportsMessagePagination: Bool { messagePagination == 1 }
     public var supportsVoiceNewChat: Bool { voiceNewChat == 1 }
 

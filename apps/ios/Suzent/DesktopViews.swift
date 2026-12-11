@@ -195,18 +195,6 @@ private struct Tray: Shape {
 }
 
 /// Everything the agent made or sent, across conversations.
-struct FilesTabView: View {
-    var body: some View {
-        VStack(spacing: 0) {
-            Text("Files").suzentFont(18, weight: .bold).frame(maxWidth: .infinity, minHeight: 60)
-            Rectangle().fill(Color.suzentLine).frame(height: 1)
-            ContentUnavailableView("No files yet", systemImage: "doc.on.doc",
-                                   description: Text("Images, documents and other files Suzent makes will appear here."))
-                .frame(maxHeight: .infinity)
-        }.background(Color.suzentBackground)
-    }
-}
-
 struct HomeListPicker: View {
     @Binding var selection: HomeListMode
     let modes: [HomeListMode]
