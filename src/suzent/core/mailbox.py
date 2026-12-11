@@ -38,6 +38,11 @@ _triage_locks: dict[str, asyncio.Lock] = {}
 _TRIAGE_TIMEOUT_SECONDS = 8.0
 
 
+# Headroom for reasoning models whose thinking tokens share max_tokens even
+# when reasoning_effort="none" is requested.
+_ROUTER_MAX_TOKENS = 2048
+
+
 async def _ask_router(prompt: str) -> str:
     """Ask the decision model to classify a new kind of event."""
     from suzent.core.role_router import ModelRole, get_role_router
@@ -48,7 +53,7 @@ async def _ask_router(prompt: str) -> str:
         raise RuntimeError("no decision model configured")
     with llm_usage_context(role="decision"):
         return await LLMClient(model=model).complete(
-            prompt=prompt, max_tokens=120, reasoning_effort="none"
+            prompt=prompt, max_tokens=_ROUTER_MAX_TOKENS, reasoning_effort="none"
         )
 
 

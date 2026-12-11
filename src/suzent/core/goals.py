@@ -208,6 +208,11 @@ def _build_judge_user_prompt(
     return "\n\n".join(parts)
 
 
+# Headroom for reasoning models whose thinking tokens share max_tokens even
+# when reasoning_effort="none" is requested (e.g. Gemini 3/4, thinking proxies).
+GOAL_JUDGE_MAX_TOKENS = 2048
+
+
 async def judge_goal(
     objective: str,
     subgoals: list[str],
@@ -237,7 +242,7 @@ async def judge_goal(
                     objective, subgoals, last_response, evidence=evidence
                 ),
                 system=JUDGE_SYSTEM_PROMPT,
-                max_tokens=200,
+                max_tokens=GOAL_JUDGE_MAX_TOKENS,
                 reasoning_effort="none",
             )
     except Exception as e:
