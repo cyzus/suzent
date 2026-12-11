@@ -1,8 +1,8 @@
 """Per-chat prompt-cache routing for providers that route requests by a client key.
 
 OpenAI, the ChatGPT subscription backend and OpenAI-compatible hosts like
-Fireworks cache prompt prefixes per machine and
-pick the machine from a hash of the prefix. Without a stable per-conversation key,
+Fireworks cache prompt prefixes per machine and pick the machine from a hash of
+the prefix. Without a stable per-conversation key,
 consecutive requests of one chat land on machines that never saw its prefix, and
 cache hits swing between almost everything and almost nothing on a context that
 only grew. The key has to be the chat being served, so it is applied per request
