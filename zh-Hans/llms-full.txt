@@ -1683,8 +1683,8 @@ leaks, or GitHub itself, never sees them. Instead:
 - When another computer changes or deletes one of your keys, you get a note in
   the Mailbox.
 
-**Settings → Devices → API keys shared between your computers** lists the
-keys on this computer and where each came from. Switch on **Only here** for a
+**Settings → Devices → API keys shared between your computers** shows how
+many keys sync; click **Manage** to see each key and where it came from. Switch on **Only here** for a
 key this computer should keep to itself, such as a work account's key: it is
 neither sent nor replaced.
 
@@ -1696,7 +1696,9 @@ use starts new chats with a model it can, and says which key is missing.
 - **Leave this identity** asks whether to also delete the keys your other
   computers sent to this one. Keys you set on it yourself stay.
 - When you remove a computer from **Settings → Devices**, it keeps any keys it
-  already received. If it was lost or stolen, cancel those keys on each
+  already received. Suzent tells you how many of your current keys that
+  computer was seen holding (none, if it never synced keys). If it was lost or
+  stolen, cancel those keys on each
   provider's site and create new ones; the new keys reach your other computers
   by themselves.
 
