@@ -187,5 +187,8 @@ describe('RegentRightPanel', () => {
     expect(html).toContain('sidebar.regentPanel.fixedTools:0');
     expect(html).toContain('context-window-stats');
     expect(html).toContain('context-usage-summary');
+    expect(html.indexOf('context-window-stats')).toBeLessThan(
+      html.indexOf('context-usage-summary')
+    );
   });
 });

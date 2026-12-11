@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeftIcon,
-  ArrowTopRightOnSquareIcon,
   BellAlertIcon,
   BoltIcon,
   CheckIcon,
@@ -738,7 +737,7 @@ export const RegentRightPanel: React.FC<RegentRightPanelProps> = ({
                 </div>
                 <div className="p-2.5">
                   {recentArtifacts.length === 0 ? (
-                    <p className="py-2 text-center text-[11px] text-neutral-500 dark:text-zinc-400">
+                    <p className="px-0.5 py-0.5 text-[11px] text-neutral-500 dark:text-zinc-400">
                       {t('sidebar.regentPanel.noArtifacts')}
                     </p>
                   ) : (
@@ -811,8 +810,8 @@ export const RegentRightPanel: React.FC<RegentRightPanelProps> = ({
                     onClick={() => switchToView?.('mailbox')}
                     className="inline-flex shrink-0 items-center gap-0.5 font-mono text-[10px] font-bold text-neutral-600 hover:text-brutal-black dark:text-zinc-300 dark:hover:text-white"
                   >
-                    {t('sidebar.regentPanel.openMailbox')}
-                    <ArrowTopRightOnSquareIcon className="h-3 w-3" aria-hidden="true" />
+                    {t('sidebar.regentPanel.viewAll')}
+                    <ChevronRightIcon className="h-3 w-3" aria-hidden="true" />
                   </button>
                 </div>
                 <div className="divide-y divide-neutral-100 dark:divide-zinc-700/80">
@@ -1122,9 +1121,9 @@ export const RegentRightPanel: React.FC<RegentRightPanelProps> = ({
                     </span>
                   ) : null}
                 </div>
-                <div className="px-1">
-                  <ContextUsageSummary chatId={FOCAL_CHAT_ID} />
+                <div className="space-y-2 px-1">
                   <ContextWindowStats chatId={FOCAL_CHAT_ID} />
+                  <ContextUsageSummary chatId={FOCAL_CHAT_ID} plain />
                 </div>
               </section>
 
