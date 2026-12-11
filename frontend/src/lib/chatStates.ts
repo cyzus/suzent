@@ -7,6 +7,14 @@ export type WaitingKind = 'question' | 'approval' | 'task' | 'reply';
 
 export const CHAT_STATES: readonly ChatState[] = ['waiting', 'running', 'idle', 'resolved'];
 
+export interface ChatStatePr {
+  number: number;
+  title?: string;
+  state: string;
+  isDraft?: boolean;
+  url?: string;
+}
+
 export interface ChatStateRow {
   chatId: string;
   title: string;
@@ -21,6 +29,11 @@ export interface ChatStateRow {
   resolvedAt: string | null;
   openTasks: number;
   doneTasks: number;
+  /** Optional read-only metadata populated when available. */
+  acpAgentId?: string | null;
+  hasWorktree?: boolean;
+  blockedTaskId?: number | null;
+  pr?: ChatStatePr | null;
 }
 
 export interface ChatStates {

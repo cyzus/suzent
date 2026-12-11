@@ -39,10 +39,16 @@ import { useProjects } from '../hooks/useProjects';
 import type { ChatKindCounts, ChatSummary, DiscoveredExternalSession, Project } from '../types/api';
 import { RobotAvatar } from './chat/RobotAvatar';
 import { FocalAgentCardView } from './FocalAgentCard';
+import { BrutalSegmentedTabs, type BrutalSegmentedTab } from './BrutalSegmentedTabs';
 import { RegentQueue } from './sidebar/RegentQueue';
 import { refreshFocalStatus, useFocalStatus } from '../hooks/useFocalStatus';
 import { FOCAL_CHAT_ID } from '../lib/focalAgent';
-import { markOpenedFromRegent, openBesideRegent } from '../lib/regentReturn';
+import {
+  markOpenedFromRegent,
+  openBesideRegent,
+  setRegentLeftMode,
+  useRegentConsoleNav,
+} from '../lib/regentReturn';
 import { useI18n } from '../i18n';
 import {
   getApiBase,
@@ -468,7 +474,46 @@ export const ChatList: React.FC<ChatListProps> = ({
   // user and what runs, with projects folded away and the rest as icons. It
   // stays while memory or skills fill the main area; only leaving Regent ends it.
   const regentConsole = currentChatId === FOCAL_CHAT_ID && !mobile;
-  const [regentProjectsOpen, setRegentProjectsOpen] = useState(false);
+  const regentConsoleNav = useRegentConsoleNav();
+  const regentProjectsOpen = regentConsoleNav.leftMode === 'projects';
+  const [regentHeroCollapsed, setRegentHeroCollapsed] = useState(false);
+  const regentHeroCollapsedRef = useRef(false);
+  const regentHeroLockUntilRef = useRef(0);
+  useEffect(() => {
+    regentHeroCollapsedRef.current = regentHeroCollapsed;
+  }, [regentHeroCollapsed]);
+  useEffect(() => {
+    if (!regentConsole) {
+      setRegentHeroCollapsed(false);
+      return;
+    }
+    const scroller = scrollAreaRef.current;
+    if (!scroller) return;
+    const onScroll = () => {
+      if (Date.now() < regentHeroLockUntilRef.current) return;
+      const top = scroller.scrollTop;
+      const maxScroll = scroller.scrollHeight - scroller.clientHeight;
+      if (!regentHeroCollapsedRef.current && top > 32 && maxScroll > 140) {
+        regentHeroLockUntilRef.current = Date.now() + 360;
+        setRegentHeroCollapsed(true);
+      } else if (regentHeroCollapsedRef.current && top <= 4) {
+        regentHeroLockUntilRef.current = Date.now() + 360;
+        setRegentHeroCollapsed(false);
+      }
+    };
+    scroller.addEventListener('scroll', onScroll, { passive: true });
+    return () => scroller.removeEventListener('scroll', onScroll);
+  }, [regentConsole]);
+  const toggleRegentHeroCollapsed = useCallback(() => {
+    regentHeroLockUntilRef.current = Date.now() + 360;
+    setRegentHeroCollapsed((prev) => {
+      const next = !prev;
+      if (!next) {
+        scrollAreaRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+      return next;
+    });
+  }, []);
   // Leaving Regent returns to the chat the user came from.
   const chatBeforeRegentRef = useRef<string | null>(null);
   useEffect(() => {
@@ -492,6 +537,22 @@ export const ChatList: React.FC<ChatListProps> = ({
   }, [regentConsole]);
 
   const { t } = useI18n();
+  const regentLeftTabs = useMemo<readonly BrutalSegmentedTab<'threads' | 'projects'>[]>(
+    () => [
+      {
+        id: 'threads',
+        label: t('chatList.regentQueue.threadsTab'),
+      },
+      {
+        id: 'projects',
+        label: t('chatList.regentQueue.projectsTab'),
+        trailing: (
+          <span className="font-mono text-[10px] tabular-nums opacity-75">{projects.length}</span>
+        ),
+      },
+    ],
+    [t, projects.length]
+  );
   const mailboxUnread = useMailboxUnread();
 
   useEffect(() => {
@@ -2119,17 +2180,40 @@ export const ChatList: React.FC<ChatListProps> = ({
 
       <div className="flex flex-1 min-h-0 flex-col overflow-hidden bg-white dark:bg-zinc-800">
         <div className="flex shrink-0 flex-col">
-          {/* Regent sits above everything else, like a pinned contact. */}
+          {/* Regent stays pinned above the scroll list in every mode. In desktop
+              Regent console mode the big 3D hero folds smoothly in place as you
+              scroll, and a pinned Threads / Projects switcher keeps all projects
+              one click away without scrolling to the bottom. */}
           {!isSearching && (
             <div className="order-0 border-b border-neutral-200 px-1.5 pt-1.5 pb-1.5 dark:border-zinc-700">
               <FocalAgentCardView
                 status={focalStatus}
-                active={regentOpen || regentConsole}
+                active={regentConsole || regentOpen}
+                collapsed={regentConsole ? regentHeroCollapsed : false}
+                onToggleCollapsed={regentConsole ? toggleRegentHeroCollapsed : undefined}
                 onOpen={openChatById}
                 onExit={regentConsole ? () => exitRegentRef.current() : undefined}
                 onReturn={
                   regentConsole && !regentOpen ? () => openChatById(FOCAL_CHAT_ID) : undefined
                 }
+              />
+            </div>
+          )}
+          {!isSearching && regentConsole && (
+            <div className="border-b border-neutral-200 bg-white px-2 py-1.5 dark:border-zinc-700 dark:bg-zinc-800">
+              <BrutalSegmentedTabs<'threads' | 'projects'>
+                tabs={regentLeftTabs}
+                value={regentProjectsOpen ? 'projects' : 'threads'}
+                onChange={(mode) => {
+                  setRegentLeftMode(mode);
+                  scrollAreaRef.current?.scrollTo({ top: 0 });
+                }}
+                className="w-full"
+                containerClassName="border-2 border-brutal-black bg-neutral-100 dark:border-zinc-600 dark:bg-zinc-900"
+                sliderClassName="bg-brutal-black dark:bg-brutal-yellow"
+                activeTextClassName="text-white dark:text-brutal-black"
+                inactiveTextClassName="text-neutral-600 hover:text-brutal-black dark:text-zinc-300 dark:hover:text-white"
+                tabClassName="flex-1 px-2 py-1 text-[11px] font-bold"
               />
             </div>
           )}
@@ -2302,34 +2386,17 @@ export const ChatList: React.FC<ChatListProps> = ({
             </section>
           ) : (
             <>
-              {regentConsole && (
-                <>
-                  <RegentQueue
-                    onOpenChat={(chatId) => {
-                      if (openBesideRegent(chatId)) return;
-                      // Marked before the switch, so the header offers the way back.
-                      markOpenedFromRegent(chatId);
-                      openChatById(chatId);
-                    }}
-                  />
-                  {/* Once open, the section's own header folds it again. */}
-                  {!regentProjectsOpen && (
-                    <button
-                      type="button"
-                      aria-expanded={false}
-                      onClick={() => setRegentProjectsOpen(true)}
-                      className="flex w-full items-center justify-between border-t border-neutral-200 px-3 py-2 text-left hover:bg-neutral-100 dark:border-zinc-700 dark:hover:bg-zinc-700"
-                    >
-                      <span className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-neutral-400 dark:text-neutral-500">
-                        {t('chatList.regentQueue.projects')}
-                      </span>
-                      <span className="flex items-center gap-1.5 text-[10px] font-bold tabular-nums text-neutral-500 dark:text-neutral-400">
-                        {projects.length}
-                        <ChevronRightIcon className="h-3 w-3" aria-hidden="true" />
-                      </span>
-                    </button>
-                  )}
-                </>
+              {regentConsole && !regentProjectsOpen && (
+                <RegentQueue
+                  onOpenChat={(chatId) => {
+                    if (openBesideRegent(chatId)) return;
+                    // Marked before the switch, so the header offers the way back.
+                    markOpenedFromRegent(chatId);
+                    openChatById(chatId);
+                  }}
+                  onNewChat={openNewChat}
+                  onOpenArtifacts={() => onOpenView?.('artifacts')}
+                />
               )}
               {pinnedChats.length > 0 && (
                 <section className={`order-0 px-1.5 pb-2 pt-1 ${regentRestClass}`}>
@@ -2348,19 +2415,13 @@ export const ChatList: React.FC<ChatListProps> = ({
                 >
                   <h2 className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-neutral-400 dark:text-neutral-500">
                     {regentConsole ? (
-                      <button
-                        type="button"
-                        aria-expanded
-                        onClick={() => setRegentProjectsOpen(false)}
-                        className="flex items-center gap-1 uppercase hover:text-brutal-black dark:hover:text-white"
-                      >
+                      <span>
                         {organization === 'projects'
                           ? t('chatList.sections.projects')
                           : organization === 'agents'
                             ? t('chatList.sections.agents')
                             : t('chatList.sections.chats')}
-                        <ChevronRightIcon className="h-3 w-3 rotate-90" aria-hidden="true" />
-                      </button>
+                      </span>
                     ) : organization === 'projects' ? (
                       t('chatList.sections.projects')
                     ) : organization === 'agents' ? (
@@ -2966,6 +3027,13 @@ export const ChatList: React.FC<ChatListProps> = ({
                 Icon: InboxStackIcon,
                 onClick: () => (onOpenView ? onOpenView('mailbox') : onOpenAutomation?.()),
                 selected: activeView === 'mailbox',
+                badge: mailboxUnread > 0 ? mailboxUnread : undefined,
+              },
+              {
+                label: t('nav.artifacts'),
+                Icon: RectangleStackIcon,
+                onClick: () => onOpenView?.('artifacts'),
+                selected: activeView === 'artifacts',
               },
               {
                 label: t('nav.memory'),
@@ -2979,7 +3047,7 @@ export const ChatList: React.FC<ChatListProps> = ({
                 onClick: () => onOpenView?.('skills'),
                 selected: activeView === 'skills',
               },
-            ].map(({ label, Icon, onClick, selected }) => (
+            ].map(({ label, Icon, onClick, selected, badge }) => (
               <button
                 key={label}
                 type="button"
@@ -2987,9 +3055,14 @@ export const ChatList: React.FC<ChatListProps> = ({
                 aria-label={label}
                 aria-current={selected ? 'page' : undefined}
                 title={label}
-                className={`flex h-8 w-8 items-center justify-center transition-colors hover:bg-neutral-100 hover:text-brutal-black focus-visible:outline focus-visible:outline-2 focus-visible:outline-brutal-blue dark:hover:bg-zinc-700 dark:hover:text-white ${selected ? 'bg-neutral-200/70 text-brutal-black dark:bg-zinc-700 dark:text-white' : 'text-neutral-500 dark:text-neutral-400'}`}
+                className={`relative flex h-8 w-8 items-center justify-center transition-colors hover:bg-neutral-100 hover:text-brutal-black focus-visible:outline focus-visible:outline-2 focus-visible:outline-brutal-blue dark:hover:bg-zinc-700 dark:hover:text-white ${selected ? 'bg-neutral-200/70 text-brutal-black dark:bg-zinc-700 dark:text-white' : 'text-neutral-500 dark:text-neutral-400'}`}
               >
                 <Icon className="h-4 w-4" aria-hidden="true" />
+                {badge !== undefined && (
+                  <span className="absolute top-0.5 right-0.5 min-w-[0.95rem] border border-brutal-black bg-brutal-yellow px-0.5 text-center font-mono text-[8.5px] font-extrabold leading-3 tabular-nums text-brutal-black">
+                    {badge > 99 ? '99+' : badge}
+                  </span>
+                )}
               </button>
             ))}
           </nav>

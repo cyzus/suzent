@@ -714,7 +714,9 @@ function AppInner(): React.ReactElement {
   }
 
   React.useEffect(() => {
-    setViewSwitcher?.(setMainView as (view: 'chat' | 'memory') => void);
+    setViewSwitcher?.(
+      setMainView as (view: 'chat' | 'memory' | 'mailbox' | 'artifacts' | 'skills') => void
+    );
   }, [setViewSwitcher, setMainView]);
 
   const taskProjectId = currentChatProjectId;

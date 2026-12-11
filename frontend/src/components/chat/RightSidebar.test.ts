@@ -7,7 +7,13 @@ import { ChatProvider } from '../../hooks/useChatStore';
 import { ProjectProvider } from '../../hooks/useProjects';
 import { I18nProvider } from '../../i18n';
 import type { Task } from '../../types/api';
-import { evaluateSidebarAutoOpen, RightSidebar, type AutoOpenFlags } from './RightSidebar';
+import {
+  evaluateSidebarAutoOpen,
+  resolveStatusDrawerAction,
+  RightSidebar,
+  type AutoOpenFlags,
+  type StatusDrawerState,
+} from './RightSidebar';
 
 vi.mock('../../hooks/useBackgroundTasks', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../hooks/useBackgroundTasks')>()),
@@ -317,5 +323,142 @@ describe('Focal Agent session board', () => {
         baseFlags({ chatId: 'focal-suzent', focalBoard: 'open' })
       )
     ).toEqual({ nextTab: null, shouldOpen: false });
+  });
+});
+
+describe('RightSidebar Option A (status base plate + workspace drawer)', () => {
+  const baseState = (overrides: Partial<StatusDrawerState> = {}): StatusDrawerState => ({
+    isFocal: false,
+    isNewChat: false,
+    isOpen: true,
+    activeTab: 'overview',
+    statusBaseOpen: true,
+    overlayMode: null,
+    lastWorkspaceTab: 'files',
+    regentStatusTab: 'overview',
+    ...overrides,
+  });
+
+  it('switches cleanly from default Status Bar to Files without popping an overlay', () => {
+    const next = resolveStatusDrawerAction(baseState(), {
+      type: 'click_workspace_tab',
+      tabId: 'files',
+    });
+    expect(next).toEqual({
+      isOpen: true,
+      activeTab: 'files',
+      statusBaseOpen: true,
+      overlayMode: null,
+    });
+  });
+
+  it('returns to the docked Status Bar when closing a workspace drawer while status base is on', () => {
+    const onFiles = baseState({ activeTab: 'files' });
+    expect(resolveStatusDrawerAction(onFiles, { type: 'toggle_workspace_drawer' })).toEqual({
+      isOpen: true,
+      activeTab: 'overview',
+      statusBaseOpen: true,
+      overlayMode: null,
+      expandContext: false,
+    });
+    expect(
+      resolveStatusDrawerAction(onFiles, { type: 'click_workspace_tab', tabId: 'files' })
+    ).toEqual({
+      isOpen: true,
+      activeTab: 'overview',
+      statusBaseOpen: true,
+      overlayMode: null,
+      expandContext: false,
+    });
+  });
+
+  it('pops a compact overlay only when Status/Context is clicked over an open workspace drawer, and docks back on drawer close', () => {
+    const onFiles = baseState({ activeTab: 'files' });
+    const withOverlay = resolveStatusDrawerAction(onFiles, { type: 'click_overview' });
+    expect(withOverlay).toEqual({
+      isOpen: true,
+      activeTab: 'files',
+      statusBaseOpen: true,
+      overlayMode: 'overview',
+    });
+
+    const dockedBack = resolveStatusDrawerAction(
+      { ...onFiles, overlayMode: 'overview' },
+      { type: 'toggle_workspace_drawer' }
+    );
+    expect(dockedBack).toEqual({
+      isOpen: true,
+      activeTab: 'overview',
+      statusBaseOpen: true,
+      overlayMode: null,
+      expandContext: false,
+    });
+
+    const withContextOverlay = resolveStatusDrawerAction(onFiles, { type: 'click_context' });
+    expect(withContextOverlay.overlayMode).toBe('context');
+    const contextDockedBack = resolveStatusDrawerAction(
+      { ...onFiles, overlayMode: 'context' },
+      { type: 'toggle_workspace_drawer' }
+    );
+    expect(contextDockedBack).toEqual({
+      isOpen: true,
+      activeTab: 'overview',
+      statusBaseOpen: true,
+      overlayMode: null,
+      expandContext: true,
+    });
+  });
+
+  it('turns status base off when closing docked Status Bar, and keeps sidebar closed after workspace drawer closes', () => {
+    const turnedOff = resolveStatusDrawerAction(baseState(), { type: 'click_overview' });
+    expect(turnedOff).toEqual({
+      isOpen: false,
+      activeTab: 'overview',
+      statusBaseOpen: false,
+      overlayMode: null,
+    });
+
+    const openedFilesWhileOff = resolveStatusDrawerAction(
+      baseState({ isOpen: false, statusBaseOpen: false }),
+      { type: 'click_workspace_tab', tabId: 'files' }
+    );
+    expect(openedFilesWhileOff).toEqual({
+      isOpen: true,
+      activeTab: 'files',
+      statusBaseOpen: false,
+      overlayMode: null,
+    });
+
+    const closedFilesWhileOff = resolveStatusDrawerAction(
+      baseState({ isOpen: true, activeTab: 'files', statusBaseOpen: false }),
+      { type: 'toggle_workspace_drawer' }
+    );
+    expect(closedFilesWhileOff).toEqual({
+      isOpen: false,
+      activeTab: 'files',
+      statusBaseOpen: false,
+      overlayMode: null,
+    });
+  });
+
+  it('never creates an overlay in Regent mode and returns to the last Regent status tab on drawer close', () => {
+    const regentOnFiles = baseState({
+      isFocal: true,
+      activeTab: 'files',
+      regentStatusTab: 'context',
+    });
+    expect(resolveStatusDrawerAction(regentOnFiles, { type: 'click_overview' })).toEqual({
+      isOpen: true,
+      activeTab: 'overview',
+      statusBaseOpen: true,
+      overlayMode: null,
+    });
+    expect(resolveStatusDrawerAction(regentOnFiles, { type: 'toggle_workspace_drawer' })).toEqual({
+      isOpen: true,
+      activeTab: 'context',
+      statusBaseOpen: true,
+      overlayMode: null,
+      expandContext: false,
+    });
   });
 });
