@@ -393,3 +393,39 @@ def test_maybe_continue_goal_passes_judge_reason_to_next_step(monkeypatch):
     assert "Edge case for empty input not tested yet" in _build_continuation_reminder(
         step_calls[0]
     )
+
+
+def test_judge_goal_and_mailbox_router_reserve_reasoning_headroom(monkeypatch):
+    from suzent.core import goals, mailbox
+
+    seen_goal_tokens: list[int] = []
+
+    async def _goal_complete(**kwargs):
+        seen_goal_tokens.append(kwargs["max_tokens"])
+        return '{"done": true, "reason": "verified"}'
+
+    _patch_judge(monkeypatch, "gemini/gemini-4-hydrogen", _goal_complete)
+    verdict, _reason, parse_failed = asyncio.run(judge_goal("g", [], "all done"))
+    assert (verdict, parse_failed) == ("done", False)
+    assert seen_goal_tokens == [goals.GOAL_JUDGE_MAX_TOKENS]
+    assert seen_goal_tokens[0] >= 1024
+
+    seen_mailbox_tokens: list[int] = []
+
+    class _Router:
+        def get_model_id(self, role):
+            return "gemini/gemini-4-hydrogen"
+
+    class _Client:
+        def __init__(self, model=None):
+            pass
+
+        async def complete(self, **kwargs):
+            seen_mailbox_tokens.append(kwargs["max_tokens"])
+            return '{"destination": "notify", "cadence": "now"}'
+
+    monkeypatch.setattr("suzent.core.role_router.get_role_router", lambda: _Router())
+    monkeypatch.setattr("suzent.llm.LLMClient", _Client)
+    asyncio.run(mailbox._ask_router("classify event"))
+    assert seen_mailbox_tokens == [mailbox._ROUTER_MAX_TOKENS]
+    assert seen_mailbox_tokens[0] >= 1024

@@ -46,15 +46,18 @@ class ChatStatusOperationsMixin:
             ).all()
             return {row.chat_id: row for row in rows}
 
-    def waiting_chat_ids(self) -> set[str]:
+    def waiting_chat_ids(self, *, since: datetime | None = None) -> set[str]:
         """Chats whose last turn left the next move to the user."""
+        filters = [ChatStatusModel.waiting_on_user == True]  # noqa: E712
+        if since is not None:
+            cutoff = since.astimezone(timezone.utc).replace(tzinfo=None)
+            filters.append(
+                func.coalesce(ChatStatusModel.judged_at, ChatStatusModel.updated_at)
+                >= cutoff
+            )
         with self._session() as session:
             return set(
-                session.exec(
-                    select(ChatStatusModel.chat_id).where(
-                        ChatStatusModel.waiting_on_user == True  # noqa: E712
-                    )
-                ).all()
+                session.exec(select(ChatStatusModel.chat_id).where(*filters)).all()
             )
 
     def list_board_chats(

@@ -167,9 +167,11 @@ def test_resolving_holds_until_a_new_turn_reopens_the_chat(db, project) -> None:
     assert set_resolved("missing", True) is False
 
 
-def _patch_judge(monkeypatch, model, complete):
+def _patch_judge(monkeypatch, model, complete, *, decision_model=None):
     class _Router:
         def get_model_id(self, role):
+            if role == "decision_model":
+                return decision_model
             assert role == "decision"
             return model
 
@@ -524,3 +526,209 @@ def test_a_wait_that_ends_lets_the_same_wait_be_told_again(
     asyncio.run(judge_turn(chat_id, "us-east", "Deploying"))
 
     assert db.get_chat_status(chat_id).regent_told is None
+
+
+def test_turn_outcome_classification_rejects_optional_followups_and_uses_headroom(
+    db, project, monkeypatch
+) -> None:
+    chat_id = db.create_chat("Paper", {}, project_id=project)
+    captured: list[dict] = []
+
+    async def optional_answer(**kwargs):
+        captured.append(kwargs)
+        return (
+            '{"turn_outcome": "optional_followup", "waiting_on_user": true, '
+            '"reason": "Push to Overleaf?", "summary": "Split and compiled cleanly."}'
+        )
+
+    _patch_judge(monkeypatch, "gemini/gemini-4-hydrogen", optional_answer)
+    asyncio.run(
+        judge_turn(
+            chat_id,
+            "Split main.tex into sections",
+            "Done and compiled cleanly. Want me to push to Overleaf?",
+        )
+    )
+
+    assert captured[0]["max_tokens"] == chat_status.JUDGE_MAX_TOKENS
+    assert captured[0]["max_tokens"] >= 1024
+    row = db.get_chat_status(chat_id)
+    assert row.waiting_on_user is False
+    assert row.waiting_reason is None
+    assert row.summary == "Split and compiled cleanly."
+
+
+def test_regent_dispatch_judge_prompt_strips_reminder_shell_and_includes_bound_task(
+    db, project, monkeypatch
+) -> None:
+    from suzent.core.system_reminder import wrap_in_system_reminder
+
+    chat_id = db.create_chat(
+        "Color alignment",
+        {"spawned_by_focal": True, "parent_chat_id": focal_agent.FOCAL_CHAT_ID},
+        project_id=project,
+    )
+    task = db.create_task(
+        project,
+        "Align Regent status colors",
+        "Check all indicators",
+        chat_id=chat_id,
+        status="in_progress",
+    )
+    raw_trigger = (
+        "[Agent message from Regent (focal-suzent)]\n"
+        "<!-- suzent-agent-inbox:msg_abc123 -->\n"
+        "[The user's own words to Regent]\nAlign colors?\n\n"
+        "[Regent's note]\nReport options A/B first."
+    )
+    wrapped = wrap_in_system_reminder(raw_trigger, display_trigger=raw_trigger)
+    prompts: list[str] = []
+
+    async def blocked_answer(**kwargs):
+        prompts.append(kwargs["prompt"])
+        return (
+            '{"turn_outcome": "blocked_on_user", "reason": "Choose Option A or B", '
+            '"summary": "Options A/B ready for sign-off."}'
+        )
+
+    _patch_judge(monkeypatch, "cheap/model", blocked_answer)
+    asyncio.run(
+        judge_turn(
+            chat_id,
+            wrapped,
+            "Please confirm Option A or Option B before I edit code.",
+            typed_message="",
+        )
+    )
+
+    assert len(prompts) == 1
+    assert "Origin: regent_dispatch" in prompts[0]
+    assert f"#{task.id} [in_progress] Align Regent status colors" in prompts[0]
+    assert "DISPATCH / TRIGGER MESSAGE:" in prompts[0]
+    assert "suzent-agent-inbox" not in prompts[0]
+    assert "<system-reminder" not in prompts[0]
+    row = db.get_chat_status(chat_id)
+    assert row.waiting_on_user is True
+    assert row.waiting_reason == "Choose Option A or B"
+
+
+def test_decision_model_gates_waiting_on_confidence_and_recovers_failed_chat_judge(
+    db, project, monkeypatch
+) -> None:
+    from suzent.core.decisions import Decided
+
+    chat_id = db.create_chat("Design", {}, project_id=project)
+
+    async def chat_says_waiting(**kwargs):
+        return (
+            '{"turn_outcome": "blocked_on_user", "reason": "Want more?", '
+            '"summary": "Answered the question."}'
+        )
+
+    # Low-confidence decision model verdict rejects soft waiting.
+    async def low_conf_decide(output_type, state, *, instructions, model=None):
+        return Decided(
+            output=output_type(turn_outcome="blocked_on_user"),
+            confidence={"turn_outcome": 0.52},
+            model_id="gemini/gemini-decision-1",
+        )
+
+    _patch_judge(
+        monkeypatch,
+        "cheap/model",
+        chat_says_waiting,
+        decision_model="gemini/gemini-decision-1",
+    )
+    monkeypatch.setattr("suzent.core.decisions.decide", low_conf_decide)
+    asyncio.run(judge_turn(chat_id, "Explain X", "Here is X. Want to explore Y?"))
+
+    row = db.get_chat_status(chat_id)
+    assert row.waiting_on_user is False
+    assert row.waiting_reason is None
+    assert row.summary == "Answered the question."
+
+    # High-confidence decision model still marks waiting even if chat judge returns None.
+    async def broken_chat(**kwargs):
+        return None
+
+    async def high_conf_decide(output_type, state, *, instructions, model=None):
+        return Decided(
+            output=output_type(turn_outcome="blocked_on_user"),
+            confidence={"turn_outcome": 0.91},
+            model_id="gemini/gemini-decision-1",
+        )
+
+    _patch_judge(
+        monkeypatch,
+        "cheap/model",
+        broken_chat,
+        decision_model="gemini/gemini-decision-1",
+    )
+    monkeypatch.setattr("suzent.core.decisions.decide", high_conf_decide)
+    asyncio.run(judge_turn(chat_id, "", "Pick Option A or B", typed_message=""))
+
+    row = db.get_chat_status(chat_id)
+    assert row.waiting_on_user is True
+    assert row.summary == "Answered the question."
+
+
+def test_reply_wait_decays_after_ttl_while_hard_waits_persist(db, project) -> None:
+    now = datetime.now(timezone.utc)
+    expired_recent = db.create_chat("ExpiredRecent", {}, project_id=project)
+    expired_old = db.create_chat("ExpiredOld", {}, project_id=project)
+    fresh_reply = db.create_chat("FreshReply", {}, project_id=project)
+    old_task_chat = db.create_chat("OldBlockedTask", {}, project_id=project)
+    old_approval = db.create_chat(
+        "OldApproval", {"_pending_approvals": [{"approvalId": "a"}]}, project_id=project
+    )
+
+    task = db.create_task(project, "Sign off", "", chat_id=old_task_chat)
+    db.update_task(
+        task.id, status="blocked", waiting_kind="user", waiting_reason="Need choice"
+    )
+    db.update_chat_status(
+        expired_recent,
+        waiting_on_user=True,
+        waiting_reason="Push?",
+        judged_at=now - chat_status.REPLY_WAIT_TTL - timedelta(hours=2),
+    )
+    db.update_chat_status(
+        expired_old,
+        waiting_on_user=True,
+        waiting_reason="Paste file?",
+        judged_at=now - timedelta(days=12),
+    )
+    db.update_chat_status(
+        fresh_reply,
+        waiting_on_user=True,
+        waiting_reason="Choose A or B",
+        judged_at=now - timedelta(hours=6),
+    )
+
+    with db._session() as session:
+        for cid, age in (
+            (expired_recent, timedelta(days=3)),
+            (expired_old, timedelta(days=12)),
+            (old_task_chat, timedelta(days=20)),
+            (old_approval, timedelta(days=20)),
+        ):
+            chat = session.get(ChatModel, cid)
+            chat.updated_at = now - age
+            session.add(chat)
+        session.commit()
+
+    states = _states(project)
+
+    # Fresh reply wait stays in WAITING ON YOU.
+    assert states["FreshReply"]["state"] == "waiting"
+    assert states["FreshReply"]["waitingKind"] == "reply"
+    # Expired (< 7d) reply wait decays to idle instead of sitting in WAITING ON YOU.
+    assert states["ExpiredRecent"]["state"] == "idle"
+    assert states["ExpiredRecent"]["waitingKind"] is None
+    # Expired (> 7d) reply wait drops off the board completely.
+    assert "ExpiredOld" not in states
+    # Hard waits (blocked task, approval) never expire.
+    assert states["OldBlockedTask"]["state"] == "waiting"
+    assert states["OldBlockedTask"]["waitingKind"] == "task"
+    assert states["OldApproval"]["state"] == "waiting"
+    assert states["OldApproval"]["waitingKind"] == "approval"

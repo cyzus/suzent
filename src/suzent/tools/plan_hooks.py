@@ -84,6 +84,38 @@ async def plan_reminder_hook(chat_id: str, deps: Any) -> Optional[str]:
     return await run_provider_blocking(_build_plan_reminder, chat_id)
 
 
+# Keep the tasks reminder compact enough to always fit inside the 6000-char
+# system-reminder budget alongside a Regent dispatch trigger. Dumping every
+# project task's full description can easily exceed 25k chars and cause the
+# whole fragment to be dropped, hiding this session's own bound task.
+_BOUND_TASK_DESC_CHARS = 300
+_MAX_OTHER_PROJECT_TASKS = 12
+_TASKS_SECTION_MAX_CHARS = 2200
+
+
+def _clip_line(text: Any, limit: int) -> str:
+    cleaned = " ".join(str(text or "").split())
+    if len(cleaned) <= limit:
+        return cleaned
+    return cleaned[: limit - 1].rstrip() + "…"
+
+
+def _format_task_header(task: Any) -> str:
+    assignee_str = f" ({task.assignee})" if task.assignee else ""
+    blocks_str = (
+        f" blocks: {', '.join(f'#{b}' for b in task.blocks)}" if task.blocks else ""
+    )
+    blocked_by_str = (
+        f" blocked by: {', '.join(f'#{b}' for b in task.blocked_by)}"
+        if task.blocked_by
+        else ""
+    )
+    return (
+        f"  [#{task.id}] {task.title}{assignee_str} — {task.status}"
+        f"{blocks_str}{blocked_by_str}"
+    )
+
+
 def _build_plan_reminder(chat_id: str) -> Optional[str]:
     db = get_database()
     project_id = db.get_chat_project_id(chat_id)
@@ -119,36 +151,76 @@ def _build_plan_reminder(chat_id: str) -> Optional[str]:
         include_cancelled=False,
     )
     if active_tasks:
-        parts.append(f"\n[ACTIVE TASKS] (project: {project_id})")
-        parts.append(
+        own_tasks = [
+            task
+            for task in active_tasks
+            if task.chat_id == chat_id or task.assignee == chat_id
+        ]
+        other_tasks = [
+            task
+            for task in active_tasks
+            if task.chat_id != chat_id and task.assignee != chat_id
+        ]
+
+        task_lines = [
+            f"\n[ACTIVE TASKS] (project: {project_id})",
             "Maintain task progress automatically with update_task. Use active_form for "
-            "the current step. When unable to proceed, set blocked with waiting_kind, "
-            "waiting_reason and next_action; never imply that execution continues while "
-            "waiting for the user. On completion, record result_summary and result_path "
-            "if a file was produced. If the user abandons a task, mark it cancelled. "
-            "Reuse existing tasks rather than creating duplicates."
-        )
-        for task in active_tasks:
-            assignee_str = f" ({task.assignee})" if task.assignee else ""
-            blocks_str = (
-                f" blocks: {', '.join(f'#{b}' for b in task.blocks)}"
-                if task.blocks
-                else ""
-            )
-            blocked_by_str = (
-                f" blocked by: {', '.join(f'#{b}' for b in task.blocked_by)}"
-                if task.blocked_by
-                else ""
-            )
-            parts.append(
-                f"  [#{task.id}] {task.title}{assignee_str} — {task.status}{blocks_str}{blocked_by_str}"
-            )
-            parts.append(f"    {task.description}")
-            if task.waiting_reason:
-                parts.append(
-                    f"    Waiting ({task.waiting_kind}): {task.waiting_reason}"
+            "the current step. When pausing to wait for user decision, approval, or "
+            "input, set status='blocked' with waiting_kind='user', waiting_reason, and "
+            "next_action; never imply that execution continues while waiting for the "
+            "user. On completion, record result_summary and result_path if a file was "
+            "produced. If the user abandons a task, mark it cancelled. Reuse existing "
+            "tasks rather than creating duplicates.",
+        ]
+        used_chars = sum(len(line) + 1 for line in task_lines)
+
+        if own_tasks:
+            task_lines.append("Bound to this session:")
+            used_chars += len(task_lines[-1]) + 1
+            for index, task in enumerate(own_tasks):
+                entry = [_format_task_header(task)]
+                if index < 5 and (
+                    desc := _clip_line(task.description, _BOUND_TASK_DESC_CHARS)
+                ):
+                    entry.append(f"    {desc}")
+                if task.waiting_reason:
+                    entry.append(
+                        f"    Waiting ({task.waiting_kind}): "
+                        f"{_clip_line(task.waiting_reason, 180)}"
+                    )
+                if task.next_action:
+                    entry.append(
+                        f"    Next action: {_clip_line(task.next_action, 180)}"
+                    )
+                task_lines.extend(entry)
+                used_chars += sum(len(line) + 1 for line in entry)
+
+        if other_tasks:
+            header = "Other open project tasks (use list_tasks for details):"
+            remaining_budget = _TASKS_SECTION_MAX_CHARS - used_chars - len(header) - 64
+            if remaining_budget > 0:
+                task_lines.append(header)
+                used_chars += len(header) + 1
+                shown = 0
+                for task in other_tasks[:_MAX_OTHER_PROJECT_TASKS]:
+                    line = _format_task_header(task)
+                    if task.waiting_reason:
+                        line += f" (waiting: {_clip_line(task.waiting_reason, 80)})"
+                    if used_chars + len(line) + 1 > _TASKS_SECTION_MAX_CHARS:
+                        break
+                    task_lines.append(line)
+                    used_chars += len(line) + 1
+                    shown += 1
+                omitted = len(other_tasks) - shown
+                if omitted > 0:
+                    task_lines.append(
+                        f"  … {omitted} more open project task(s) (use list_tasks)"
+                    )
+            else:
+                task_lines.append(
+                    f"  … {len(other_tasks)} other open project task(s) (use list_tasks)"
                 )
-            if task.next_action:
-                parts.append(f"    Next action: {task.next_action}")
+
+        parts.extend(task_lines)
 
     return "\n".join(parts) if parts else None
