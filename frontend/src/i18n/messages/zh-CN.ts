@@ -615,10 +615,13 @@ export const zhCN = {
     leaveForgetKeys:
       '顺便删掉其他电脑传给这台的 {count} 个 API key 吗？在这台电脑上自己设置的会保留。',
     revokedKeysWarning:
-      '{name} 可能已经拿到了你的电脑之间共享的 {count} 个 API key。如果它丢了或被偷了，请到各个平台作废这些 key 并重新生成，新的 key 会自动传到你的其他电脑。',
+      '{name} 上有你的 {count} 个 API key。如果它丢了或被偷了，到各平台换新 key，新的会自动同步到你的其他电脑。',
     sharedKeysTitle: '电脑之间共享的 API key',
     sharedKeysDescription:
       '你的「完全控制」电脑之间会直接或经由你的 relay 加密传递这些 key，以最后一次改动为准。它们不会进记忆库。',
+    sharedKeysSummary: '{count} 个，在你的「完全控制」电脑之间自动同步',
+    sharedKeysManage: '管理',
+    sharedKeysHide: '收起',
     sharedKeyHere: '在这台电脑上设置',
     sharedKeyFrom: '来自 {name}',
     sharedKeyLocal: '只在这台电脑用',

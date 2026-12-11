@@ -1,0 +1,1 @@
+{"products": {"desktop": "patch"}, "summary": "Removing a device now only warns about API keys that device actually received, and the shared API keys card on Settings → Devices is folded into one line."}
