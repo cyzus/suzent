@@ -37,6 +37,7 @@ EXIT_USAGE = 2
 # A run out of time is stopped this long before its deadline, so the stop and
 # the agent's last words land before whatever enforces the deadline kills it.
 STOP_LEAD_SEC = 15.0
+STOP_RETRY_SEC = 0.5
 TIME_BUDGET_STOP_REASON = "time_budget"
 
 _SUMMED_USAGE_KEYS = (
@@ -269,6 +270,32 @@ async def _follow_turn(
         ]
 
 
+async def _stop_turn(chat_id: str, turn: asyncio.Task[None], deadline: float) -> None:
+    """Stop the turn, retrying while its stream is not yet registered.
+
+    A turn sent just before the deadline may not have reached the server when
+    the stop does, and that stop finds nothing to cancel. Every attempt is
+    bounded by the deadline so the CLI still answers before an outer timeout.
+    """
+    client = get_client()
+    while not turn.done():
+        left = deadline - time.monotonic()
+        if left <= 0:
+            return
+        try:
+            response = await asyncio.wait_for(
+                client.chat.stop(chat_id, reason="The run's time budget ran out"),
+                timeout=left,
+            )
+        except TimeoutError:
+            return
+        except ClientError:
+            response = None
+        if response and response.get("stream_stopped"):
+            return
+        await asyncio.sleep(min(STOP_RETRY_SEC, max(0.0, deadline - time.monotonic())))
+
+
 async def _run(
     prompt: str,
     config: dict[str, Any],
@@ -298,8 +325,7 @@ async def _run(
     except TimeoutError:
         pass
     result.stop_reason = TIME_BUDGET_STOP_REASON
-    with suppress(ClientError):
-        await client.chat.stop(result.chat_id, reason="The run's time budget ran out")
+    await _stop_turn(result.chat_id, turn, deadline)
     # The stop ends the stream; whatever the agent saved by now is the result.
     with suppress(TimeoutError, ClientError):
         await asyncio.wait_for(turn, timeout=max(1.0, deadline - time.monotonic()))

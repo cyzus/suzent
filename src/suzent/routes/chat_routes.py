@@ -960,11 +960,12 @@ async def stop_chat(request: Request) -> JSONResponse:
     stopped_subagents = await stop_subagents_for_parent(chat_id)
     # A one-shot run told to leave its background commands running is stopped
     # this way when its time budget runs out, and those commands are its result.
-    stopped_commands = (
-        []
-        if keep_background_processes()
-        else await get_background_commands().stop_for_chat(chat_id)
-    )
+    # They still must not wake the stopped run when they finish.
+    if keep_background_processes():
+        get_background_commands().silence_for_chat(chat_id)
+        stopped_commands: list[str] = []
+    else:
+        stopped_commands = await get_background_commands().stop_for_chat(chat_id)
     notices = []
     if stopped_subagents:
         named = []
