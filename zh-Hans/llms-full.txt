@@ -7341,7 +7341,7 @@ again when the task is done.
 | `--cwd <folder>` | The folder the agent works in. Defaults to the folder you run the command from. |
 | `--model`, `-m` | The model to use. It must be one of your enabled models. Defaults to your default model. |
 | `--permission-mode <mode>` | The permission mode for this run. Defaults to your saved mode. |
-| `--tools <names>` | A comma-separated list of the tools the agent may use for this run, for example `ReadFileTool,RunCommandTool`. Defaults to your saved tools. The agent gets exactly these tools and no others, so include the file tools (`ReadFileTool`, `GlobTool`, `GrepTool`) if it should read files. |
+| `--tools <names>` | A comma-separated list of the tools the agent may use for this run, for example `ReadFileTool,RunCommandTool`. Defaults to your saved tools. The agent gets exactly these tools and no others, so include the file tools (`ReadFileTool`, `GlobTool`, `GrepTool`) if it should read files. Leave out the memory tools and the run also skips your saved memory. |
 | `--code-mode` / `--no-code-mode` | Turn code mode on or off for this run. Defaults to your saved setting. |
 | `--json` | Print one JSON object when the task is done, with the reply, the token usage, and the conversation ID. |
 | `--keep-background-processes` | Leave commands the agent started in the background running after the run ends, for example a server the task asks for. Without it they stop with the run. Only applies when the command starts Suzent itself. |
@@ -13877,6 +13877,15 @@ setting `deferrable = False` on their class (for example `SocialMessageTool`,
 Focal-only tools — tools that should never appear in the searchable deferred
 pool). Runs that pass `exact_tools=True` skip both the builtin floor and the
 deferred search pool.
+
+Because such a run can never load a tool outside its named set, `create_agent`
+also passes that set to the prompt as `closed_tool_set`, and sections that only
+describe missing tools are left out: Tool Discovery always, Task Management
+without `TaskCreateTool`, Citation Rules without a tool that emits source ids
+(`WebSearchTool`, `WebpageTool`, `AgentTool`, `AgentReadTool`), the model list
+without `AgentTool` or `FocalDispatchTool`, and core memory without a memory
+tool. In an open tool set these sections stay unconditional, since any of those
+tools can still arrive through tool search.
 
 ### Denied tools
 
