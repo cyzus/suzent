@@ -9,6 +9,7 @@ import {
   probeOffsetPx,
 } from './chatMinimapPosition';
 import { formatMessageTime } from '../../lib/chatUtils';
+import { formatCanvasActionSummary, parseCanvasAction } from '../../lib/canvasAction';
 import { useI18n } from '../../i18n';
 import { InformationPopover } from '../InformationPopover';
 
@@ -57,6 +58,8 @@ interface MinimapLabels {
   assistant: string;
   notice: string;
   activity: string;
+  yes: string;
+  no: string;
   files: (count: number) => string;
   images: (count: number) => string;
 }
@@ -77,8 +80,12 @@ function getMessageTone(message: Message): ChatMinimapMessageTone {
 
 const PREVIEW_MAX_CHARS = 320;
 
-function cleanPreviewText(content: string): string {
+function cleanPreviewText(content: string, boolLabels?: { yes: string; no: string }): string {
   if (!content) return '';
+  const canvasAction = parseCanvasAction(content);
+  if (canvasAction) {
+    return formatCanvasActionSummary(canvasAction, boolLabels).slice(0, PREVIEW_MAX_CHARS);
+  }
   let text = content;
   if (text.includes('<details')) {
     text = text.replace(/<details[\s\S]*?<\/details>/g, ' ');
@@ -99,7 +106,7 @@ function cleanPreviewText(content: string): string {
     .slice(0, PREVIEW_MAX_CHARS);
 }
 
-function extractCleanPreview(message: Message): string {
+function extractCleanPreview(message: Message, boolLabels?: { yes: string; no: string }): string {
   const parts = message.parts;
   if (Array.isArray(parts) && parts.length > 0) {
     let joined = '';
@@ -109,9 +116,9 @@ function extractCleanPreview(message: Message): string {
         if (joined.length >= 600) break;
       }
     }
-    return cleanPreviewText(joined);
+    return cleanPreviewText(joined, boolLabels);
   }
-  return cleanPreviewText(message.content || '');
+  return cleanPreviewText(message.content || '', boolLabels);
 }
 
 function titleFromCleaned(cleaned: string, fallback: string): string {
@@ -135,7 +142,7 @@ function buildStandaloneMarker(
           ? labels.notice
           : labels.activity;
 
-  const cleaned = extractCleanPreview(message);
+  const cleaned = extractCleanPreview(message, labels);
   const title = titleFromCleaned(cleaned, fallbackTitle);
   const snippet = cleaned && cleaned !== title ? cleaned : '';
   const meta = [
@@ -163,9 +170,9 @@ function buildTurnMarker(
   assistantIndex: number | null,
   labels: MinimapLabels
 ): ChatMinimapMarker {
-  const userCleaned = extractCleanPreview(userMessage);
+  const userCleaned = extractCleanPreview(userMessage, labels);
   const title = titleFromCleaned(userCleaned, labels.user);
-  const assistantSnippet = assistantMessage ? extractCleanPreview(assistantMessage) : '';
+  const assistantSnippet = assistantMessage ? extractCleanPreview(assistantMessage, labels) : '';
   const userSnippet = userCleaned && userCleaned !== title ? userCleaned : '';
   const meta = [
     userMessage.timestamp ? formatMessageTime(userMessage.timestamp) : '',
@@ -195,9 +202,9 @@ function buildOutlineMarkers(
     const tone: ChatMinimapMessageTone = entry.role;
     const fallback =
       tone === 'user' ? labels.user : tone === 'assistant' ? labels.assistant : labels.notice;
-    const cleaned = cleanPreviewText(entry.text);
+    const cleaned = cleanPreviewText(entry.text, labels);
     const title = titleFromCleaned(cleaned, fallback);
-    const reply = entry.reply ? cleanPreviewText(entry.reply) : '';
+    const reply = entry.reply ? cleanPreviewText(entry.reply, labels) : '';
     const targetIndex = order - outline.length;
     return {
       id: `outline-${entry.index}`,
@@ -286,6 +293,8 @@ const ChatMinimapComponent: React.FC<ChatMinimapProps> = ({
       assistant: t('chatWindow.minimapPreview.assistant'),
       notice: t('chatWindow.minimapPreview.notice'),
       activity: t('chatWindow.minimapPreview.activity'),
+      yes: t('chatMessage.canvasAction.yes'),
+      no: t('chatMessage.canvasAction.no'),
       files: (count) => t('chatWindow.minimapPreview.files', { count }),
       images: (count) => t('chatWindow.minimapPreview.images', { count }),
     }),
