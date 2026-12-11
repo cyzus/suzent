@@ -1,6 +1,7 @@
 """Per-chat prompt-cache routing for providers that route requests by a client key.
 
-OpenAI and the ChatGPT subscription backend cache prompt prefixes per machine and
+OpenAI, the ChatGPT subscription backend and OpenAI-compatible hosts like
+Fireworks cache prompt prefixes per machine and
 pick the machine from a hash of the prefix. Without a stable per-conversation key,
 consecutive requests of one chat land on machines that never saw its prefix, and
 cache hits swing between almost everything and almost nothing on a context that
@@ -49,6 +50,9 @@ class CacheRouting(StrEnum):
     # `session_id` header carrying the conversation id. Its body field allowlist
     # is undocumented, so `prompt_cache_key` stays stripped there.
     SESSION_HEADER = "session_header"
+    # Fireworks and other OpenAI-compatible hosts pin a session to one replica
+    # by an `x-session-affinity` header; servers that do not know it ignore it.
+    SESSION_AFFINITY_HEADER = "session_affinity_header"
 
 
 # Keyed by id because pydantic-ai models are unhashable dataclasses; the
@@ -82,6 +86,11 @@ def cache_key_for(chat_id: str) -> str:
     return hashlib.sha256(chat_id.encode()).hexdigest()
 
 
+def affinity_key_for(chat_id: str) -> str:
+    """A third party gets a hash, never the chat id itself."""
+    return hashlib.sha256(chat_id.encode()).hexdigest()
+
+
 def cache_routing_settings(
     model: Model, chat_id: str, settings: ModelSettings | None = None
 ) -> ModelSettings | None:
@@ -89,15 +98,19 @@ def cache_routing_settings(
     routing = _resolve_routing(model)
     if routing is None or not chat_id:
         return settings
-    key = cache_key_for(chat_id)
     merged: dict[str, Any] = dict(settings or {})
     match routing:
         case CacheRouting.PROMPT_CACHE_KEY:
-            merged["openai_prompt_cache_key"] = key
+            merged["openai_prompt_cache_key"] = cache_key_for(chat_id)
         case CacheRouting.SESSION_HEADER:
             merged["extra_headers"] = {
                 **(merged.get("extra_headers") or {}),
-                "session_id": key,
+                "session_id": cache_key_for(chat_id),
+            }
+        case CacheRouting.SESSION_AFFINITY_HEADER:
+            merged["extra_headers"] = {
+                **(merged.get("extra_headers") or {}),
+                "x-session-affinity": affinity_key_for(chat_id),
             }
     return ModelSettings(**merged)
 
