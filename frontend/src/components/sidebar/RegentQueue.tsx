@@ -349,6 +349,7 @@ export function RegentQueueView({
           tabIndex={0}
           onClick={() => onOpenChat(row.chatId)}
           onKeyDown={(event) => {
+            if (event.target !== event.currentTarget) return;
             if (event.key === 'Enter' || event.key === ' ') {
               event.preventDefault();
               onOpenChat(row.chatId);

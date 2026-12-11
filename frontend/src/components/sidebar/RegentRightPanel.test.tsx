@@ -120,6 +120,9 @@ vi.mock('../../hooks/useMemorySection', () => ({
   }),
 }));
 
+vi.mock('../FileViewer', () => ({
+  FileViewer: () => null,
+}));
 vi.mock('./ContextUsageSummary', () => ({
   ContextUsageSummary: () => React.createElement('div', null, 'context-usage-summary'),
 }));

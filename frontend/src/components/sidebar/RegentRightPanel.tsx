@@ -52,6 +52,7 @@ import { pollWhileVisible } from '../../lib/visiblePolling';
 import { ArtifactCover } from '../artifacts/ArtifactCard';
 import { BrutalSegmentedTabs, type BrutalSegmentedTab } from '../BrutalSegmentedTabs';
 import { ChatStatusMark } from '../ChatStatusMark';
+import { FileViewer } from '../FileViewer';
 import { ImageViewer } from '../ImageViewer';
 import { resolveCatalogText } from '../tools/CapabilityToolPicker';
 import { ContextUsageSummary } from './ContextUsageSummary';
@@ -133,6 +134,11 @@ export const RegentRightPanel: React.FC<RegentRightPanelProps> = ({
   const [wakeupsExpanded, setWakeupsExpanded] = useState(false);
   const [memoryExpanded, setMemoryExpanded] = useState(false);
   const [viewingImage, setViewingImage] = useState<string | null>(null);
+  const [previewingArtifact, setPreviewingArtifact] = useState<{
+    path: string;
+    name: string;
+    serveChatId: string;
+  } | null>(null);
   const [contextFilesOpen, setContextFilesOpen] = useState(false);
   const [selectedWatchGroup, setSelectedWatchGroup] = useState<WatchDrillGroup | null>(null);
   const [projectMenuOpen, setProjectMenuOpen] = useState(false);
@@ -676,7 +682,9 @@ export const RegentRightPanel: React.FC<RegentRightPanelProps> = ({
                                 </div>
                                 <div className="truncate font-mono text-[9.5px] text-neutral-500 dark:text-zinc-400">
                                   {row.projectName}
-                                  {row.openTasks > 0 ? ` · ${row.openTasks} open` : ''}
+                                  {row.openTasks > 0
+                                    ? ` · ${t('sidebar.regentPanel.openTasks', { count: row.openTasks })}`
+                                    : ''}
                                   {row.lastActiveAt
                                     ? ` · ${formatRelativeTime(row.lastActiveAt, locale)}`
                                     : ''}
@@ -756,10 +764,14 @@ export const RegentRightPanel: React.FC<RegentRightPanelProps> = ({
                             onClick={() => {
                               if (isImage) {
                                 setViewingImage(src);
-                              } else if (onOpenFile) {
+                              } else if (serveChatId === FOCAL_CHAT_ID && onOpenFile) {
                                 onOpenFile(item.path, item.name);
                               } else {
-                                switchToView?.('artifacts');
+                                setPreviewingArtifact({
+                                  path: item.path,
+                                  name: item.name,
+                                  serveChatId,
+                                });
                               }
                             }}
                             title={`${item.name}${projName ? ` · ${projName}` : ''}`}
@@ -978,7 +990,9 @@ export const RegentRightPanel: React.FC<RegentRightPanelProps> = ({
                       </span>
                       <span className="ml-auto truncate font-mono text-[10.5px] text-neutral-500 dark:text-zinc-400">
                         {memorySection.enabled
-                          ? `${memorySection.activity?.recalled?.items.length ?? 0} recalled`
+                          ? t('sidebar.regentPanel.recalledCount', {
+                              count: memorySection.activity?.recalled?.items.length ?? 0,
+                            })
                           : t('sidebar.memory.off')}
                       </span>
                       {memoryExpanded ? (
@@ -1117,7 +1131,7 @@ export const RegentRightPanel: React.FC<RegentRightPanelProps> = ({
                   </span>
                   {focalStatus?.autoRun ? (
                     <span className="font-mono text-[9.5px] font-bold text-neutral-500 dark:text-zinc-400">
-                      AUTO-RUN · {focalStatus.autoRun}
+                      {t('sidebar.regentPanel.autoRunCount', { count: focalStatus.autoRun })}
                     </span>
                   ) : null}
                 </div>
@@ -1180,6 +1194,13 @@ export const RegentRightPanel: React.FC<RegentRightPanelProps> = ({
       )}
 
       {viewingImage && <ImageViewer src={viewingImage} onClose={() => setViewingImage(null)} />}
+      <FileViewer
+        filePath={previewingArtifact?.path ?? null}
+        fileName={previewingArtifact?.name ?? null}
+        chatId={previewingArtifact?.serveChatId ?? null}
+        onClose={() => setPreviewingArtifact(null)}
+        inheritChatVolumes={false}
+      />
     </div>
   );
 };

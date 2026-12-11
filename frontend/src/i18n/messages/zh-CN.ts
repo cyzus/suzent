@@ -1018,6 +1018,9 @@ export const zhCN = {
     regentPanel: {
       watching: '全局态势',
       projectsCount: '{count} 个项目',
+      openTasks: '{count} 个未完成',
+      recalledCount: '已召回 {count} 条',
+      autoRunCount: '自动运行 · {count}',
       stalled: '停滞',
       stalledWarning: '{count} 个停滞',
       stalledEmpty: '无停滞会话',

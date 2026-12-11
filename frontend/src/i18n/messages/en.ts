@@ -1085,6 +1085,9 @@ export const en = {
     regentPanel: {
       watching: 'Watching',
       projectsCount: '{count} projects',
+      openTasks: '{count} open',
+      recalledCount: '{count} recalled',
+      autoRunCount: 'AUTO-RUN · {count}',
       stalled: 'Stalled',
       stalledWarning: '{count} stalled',
       stalledEmpty: 'No stalled sessions',
