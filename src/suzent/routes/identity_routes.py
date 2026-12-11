@@ -434,13 +434,15 @@ async def identity_set_preset(request: Request) -> JSONResponse:
     return await _run(request, action)
 
 
-def _shared_key_count() -> int:
+def _keys_held_by(device_key: str) -> int:
     from suzent.core.secrets import get_secret_manager
     from suzent.identity.key_ledger import get_key_ledger
 
+    ledger = get_key_ledger()
     me = get_identity_store().device.public_hex
-    rows = get_key_ledger().status(get_secret_manager(), me)
-    return sum(1 for row in rows if row["stored"] and not row["local_only"])
+    names = ledger.held_by(get_secret_manager(), me, device_key)
+    ledger.forget_device(device_key)
+    return len(names)
 
 
 async def identity_revoke_device(request: Request) -> JSONResponse:
@@ -448,14 +450,10 @@ async def identity_revoke_device(request: Request) -> JSONResponse:
 
     def action() -> dict:
         store = get_identity_store()
-        signed = store.roster()
-        member = signed.body.device(device_key) if signed else None
         store.revoke(device_key)
         state = _state()
-        # A full device may already hold the keys this one shares.
-        state["api_keys_at_risk"] = (
-            _shared_key_count() if member and member.preset == "full" else 0
-        )
+        # Only keys that device was seen holding, still unchanged here.
+        state["api_keys_at_risk"] = _keys_held_by(device_key)
         return state
 
     return await _run(request, action)

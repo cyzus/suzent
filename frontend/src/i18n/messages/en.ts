@@ -660,10 +660,13 @@ export const en = {
     leaveForgetKeys:
       'Also delete the {count} API keys your other computers sent to this one? Keys you set here stay.',
     revokedKeysWarning:
-      "{name} may already hold the {count} API keys your computers share. If it was lost or stolen, cancel those keys on each provider's site and create new ones; the new keys reach your other computers by themselves.",
+      '{name} had {count} of your API keys. If it was lost or stolen, replace them on each provider’s site; the new ones reach your other computers by themselves.',
     sharedKeysTitle: 'API keys shared between your computers',
     sharedKeysDescription:
       'Your full-control computers pass these keys to each other directly or through your relay, encrypted, and the latest change wins. They never go into the memory vault.',
+    sharedKeysSummary: '{count} synced automatically between your full-control computers',
+    sharedKeysManage: 'Manage',
+    sharedKeysHide: 'Hide',
     sharedKeyHere: 'Set on this computer',
     sharedKeyFrom: 'From {name}',
     sharedKeyLocal: 'Kept on this computer only',
