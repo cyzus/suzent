@@ -355,6 +355,8 @@ import UserNotifications
     var stopInFlight = false
     var isDemo = false
     var demoPrompts: [String] = []
+    /// The demo's sample identity, so its star chart can be tried without a computer.
+    private(set) var demoIdentity: DemoIdentity?
     var connected = false
     var nodeEnabled = false
     var nodeStatus = String(localized: "Off")
@@ -543,6 +545,7 @@ import UserNotifications
             client = demo
             isDemo = true
             demoPrompts = demo.prompts
+            demoIdentity = demo.identity
             origin = "demo://offline"
             canReconnect = false
             device = session.device
@@ -577,7 +580,7 @@ import UserNotifications
     func exitDemo() {
         guard isDemo, !busy else { return }
         clearSession()
-        isDemo = false; demoPrompts = []; error = nil
+        isDemo = false; demoPrompts = []; demoIdentity = nil; error = nil
     }
 
     func stageInvitation(_ text: String) {

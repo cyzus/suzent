@@ -326,8 +326,10 @@ extension DesktopSwitchCard where Trailing == EmptyView {
 /// the user's computers, their phones, and desktops shared with this phone by someone else's setup.
 struct DesktopsPage: View {
     @Bindable var model: MobileModel
+    var openDesktopSettings: () -> Void = {}
     let pairAnother: () -> Void
     @State private var forgetting: SavedDesktop?
+    @State private var selectedDevice: String?
 
     var body: some View {
         ScrollView {
@@ -342,13 +344,13 @@ struct DesktopsPage: View {
                         DesktopListLabel(title: "Your computers").padding(.bottom, 4)
                         rows(mine)
                         ForEach(elsewhere) { device in
-                            IdentityDeviceRow(device: device, detail: Text("Not paired here"), dimmed: true)
+                            selectable(device) { IdentityDeviceRow(device: device, detail: Text("Not paired here"), dimmed: true, selected: $0) }
                         }
                     }
                     if !phones.isEmpty {
                         DesktopListLabel(title: "Your phones").padding(.top, PresentationTokens.spaceMedium).padding(.bottom, 4)
                         ForEach(phones) { device in
-                            IdentityDeviceRow(device: device, detail: phoneDetail(device, identity: identity))
+                            selectable(device) { IdentityDeviceRow(device: device, detail: phoneDetail(device, identity: identity), selected: $0) }
                         }
                     }
                     if !others.isEmpty {
@@ -382,12 +384,36 @@ struct DesktopsPage: View {
 
     private func identityHeader(_ identity: IdentityRoster) -> some View {
         VStack(alignment: .leading, spacing: PresentationTokens.spaceSmall) {
-            IdentityStarChartView(identity: identity, phoneKey: model.phoneKey)
-                .aspectRatio(524.0 / 304.0, contentMode: .fit)
-                .accessibilityLabel(Text("\(identity.name)'s star chart"))
+            IdentityChartSection(identity: identity, phoneKey: model.phoneKey, status: presence(identity),
+                                 selection: $selectedDevice) { device in cardAction(device, identity: identity) }
             Text(identity.name).suzentFont(PresentationTokens.typeTitle, weight: .bold).foregroundStyle(Color.suzentText)
                 .padding(.top, PresentationTokens.spaceSmall).padding(.bottom, PresentationTokens.spaceMedium)
         }
+    }
+
+    /// The paired desktop a roster device is, if this phone has paired with it.
+    private func pairedDesktop(_ device: IdentityRoster.Device, identity: IdentityRoster) -> SavedDesktop? {
+        model.desktops.first { PhoneIdentityStore.desktopKey($0.id).flatMap(identity.device)?.id == device.id }
+    }
+
+    /// Only the desktop this phone is connected to is known to be online.
+    private func presence(_ identity: IdentityRoster) -> [String: DevicePresence] {
+        guard model.connected, let active = model.activeDesktop,
+              let device = PhoneIdentityStore.desktopKey(active.id).flatMap(identity.device) else { return [:] }
+        return [device.key: .online]
+    }
+
+    private func cardAction(_ device: IdentityRoster.Device, identity: IdentityRoster) -> DeviceCardAction? {
+        guard let desktop = pairedDesktop(device, identity: identity) else { return nil }
+        if desktop.id == model.activeDesktopId { return DeviceCardAction(title: "This desktop", systemImage: "desktopcomputer", perform: openDesktopSettings) }
+        return DeviceCardAction(title: "Switch to \(desktop.name)", systemImage: "arrow.left.arrow.right") {
+            Task { await model.switchDesktop(desktop.id) }
+        }
+    }
+
+    private func selectable(_ device: IdentityRoster.Device, @ViewBuilder row: (Bool) -> some View) -> some View {
+        Button { selectedDevice = selectedDevice == device.id ? nil : device.id } label: { row(selectedDevice == device.id) }
+            .buttonStyle(.plain)
     }
 
     private func phoneDetail(_ device: IdentityRoster.Device, identity: IdentityRoster) -> Text {
@@ -398,6 +424,7 @@ struct DesktopsPage: View {
     private func rows(_ desktops: [SavedDesktop]) -> some View {
         ForEach(desktops) { desktop in
             row(desktop)
+                .overlay { if isSelected(desktop) { IdentitySelectionOutline(selected: true) } }
                 .directionalSwipe(enabled: model.checkingDesktopId == nil && !model.streaming,
                     trailing: SuzentSwipeAction(title: "Forget", systemImage: "trash", tint: Color.suzentDanger) {
                         forgetting = desktop
@@ -406,6 +433,11 @@ struct DesktopsPage: View {
                     Button("Forget") { forgetting = desktop }
                 }
         }
+    }
+
+    private func isSelected(_ desktop: SavedDesktop) -> Bool {
+        guard let selectedDevice, let identity = model.identity else { return false }
+        return PhoneIdentityStore.desktopKey(desktop.id).flatMap(identity.device)?.id == selectedDevice
     }
 
     private func row(_ desktop: SavedDesktop) -> some View {

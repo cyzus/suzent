@@ -499,4 +499,14 @@
     <string name="push_alerts_inbox">收件箱</string>
     <string name="push_alerts_categories_reenable">关闭再打开“提醒”后即可选择。</string>
     <string name="push_alerts_inbox_help">收件箱消息、定时任务结果和 Regent 报告</string>
+    <string name="preset_full_hint">所有操作，包括添加设备</string>
+    <string name="preset_chat_hint">查看和发送消息</string>
+    <string name="preset_read_hint">只能查看对话，不能发送</string>
+    <string name="device_kind_computer">电脑</string>
+    <string name="device_kind_iphone">iPhone</string>
+    <string name="device_kind_android">Android 手机</string>
+    <string name="device_kind_phone">手机</string>
+    <string name="device_online">在线</string>
+    <string name="device_offline">离线</string>
+    <string name="demo_identity_footer">这是示例身份和示例设备。轻点星图或列表中的设备，查看它能做什么。</string>
 </resources>

@@ -71,4 +71,46 @@ describe('IdentityStarChart', () => {
 
     expect(html).toContain('+3 more');
   });
+
+  it('on a touch screen, shows a legend for the core and device states in labels', () => {
+    const html = renderToStaticMarkup(
+      <I18nProvider>
+        <IdentityStarChart
+          identity={sampleIdentity}
+          canEdit={false}
+          onRename={() => {}}
+          stageOnly
+          onSelectDevice={() => {}}
+          deviceStatus={{ 'dev-1': 'offline' }}
+        />
+      </I18nProvider>
+    );
+
+    expect(html).toContain('Your identity is at the center');
+    expect(html).toContain('Offline · Chat only');
+    expect(html).toContain('This device · Full control');
+  });
+
+  it('hides the legend while a device is selected, and keeps it off the desktop', () => {
+    const selected = renderToStaticMarkup(
+      <I18nProvider>
+        <IdentityStarChart
+          identity={sampleIdentity}
+          canEdit={false}
+          onRename={() => {}}
+          stageOnly
+          onSelectDevice={() => {}}
+          selectedDeviceKey="dev-1"
+        />
+      </I18nProvider>
+    );
+    const desktop = renderToStaticMarkup(
+      <I18nProvider>
+        <IdentityStarChart identity={sampleIdentity} canEdit onRename={() => {}} />
+      </I18nProvider>
+    );
+
+    expect(selected).not.toContain('Your identity is at the center');
+    expect(desktop).not.toContain('Your identity is at the center');
+  });
 });

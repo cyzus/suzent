@@ -502,4 +502,14 @@
     <string name="push_alerts_inbox">Inbox</string>
     <string name="push_alerts_categories_reenable">Turn Alerts off and on again to choose these.</string>
     <string name="push_alerts_inbox_help">Inbox messages, scheduled task results and Regent reports</string>
+    <string name="preset_full_hint">Everything, including adding devices</string>
+    <string name="preset_chat_hint">Read and send messages</string>
+    <string name="preset_read_hint">Read conversations without sending</string>
+    <string name="device_kind_computer">Computer</string>
+    <string name="device_kind_iphone">iPhone</string>
+    <string name="device_kind_android">Android phone</string>
+    <string name="device_kind_phone">Phone</string>
+    <string name="device_online">Online</string>
+    <string name="device_offline">Offline</string>
+    <string name="demo_identity_footer">A sample identity with sample devices. Tap a device in the star chart or in the list to see what it can do.</string>
 </resources>
