@@ -27,7 +27,7 @@ import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import replace
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import urlparse
 
 import httpx
@@ -36,6 +36,9 @@ from suzent.core.prompt_cache import CacheRouting, register_cache_routing
 from suzent.core.providers.catalog import PROVIDER_REGISTRY_BY_ID, ProviderSpec
 from suzent.core.providers.helpers import resolve_api_key
 from suzent.logger import get_logger
+
+if TYPE_CHECKING:
+    from pydantic_ai.models import Model
 
 logger = get_logger(__name__)
 
@@ -354,11 +357,13 @@ def _create_openai_model(model_name: str, api_key: str, spec: ProviderSpec) -> o
             base_url=base_url,
             http_client=_LocalOpenAIHTTPClient(),
         )
-        return OpenAIChatModel(
+        local_model = OpenAIChatModel(
             model_name,
             provider=OpenAIProvider(openai_client=client),
             settings=_openai_compat_settings(),
         )
+        _register_openai_compat_routing(local_model, spec, base_url)
+        return local_model
 
     model_cls: type[OpenAIChatModel] = OpenAIChatModel
     if spec.id in _OPENAI_COMPAT_VIDEO_PROVIDERS:
@@ -376,13 +381,21 @@ def _create_openai_model(model_name: str, api_key: str, spec: ProviderSpec) -> o
         provider=OpenAIProvider(api_key=api_key or "local", base_url=base_url),
         settings=_openai_compat_settings(),
     )
-    # OpenAI-compatible third parties share this handler, and pydantic-ai sends
-    # `prompt_cache_key` to whatever endpoint it is given; only OpenAI documents it.
+    _register_openai_compat_routing(model, spec, base_url)
+    return model
+
+
+def _register_openai_compat_routing(
+    model: Model, spec: ProviderSpec, base_url: str | None
+) -> None:
+    # pydantic-ai sends `prompt_cache_key` to whatever endpoint it is given, and
+    # only OpenAI documents it; everyone else on this protocol gets the header.
     if spec.id == "openai" and (
         not base_url or urlparse(base_url).hostname == "api.openai.com"
     ):
         register_cache_routing(model, CacheRouting.PROMPT_CACHE_KEY)
-    return model
+    else:
+        register_cache_routing(model, CacheRouting.SESSION_AFFINITY_HEADER)
 
 
 def anthropic_cache_settings(base_url: str | None) -> dict[str, Any]:
@@ -611,11 +624,13 @@ def _create_via_native_provider(
     provider_cls = getattr(module, native["class"])
     base_url = _resolve_base_url(spec)
     if not base_url:
-        return OpenAIChatModel(
+        model = OpenAIChatModel(
             model_name,
             provider=provider_cls(api_key=api_key),
             settings=_openai_compat_settings(),
         )
+        _register_openai_compat_routing(model, spec, base_url)
+        return model
 
     # The native classes hard-code one endpoint (MoonshotAIProvider points at
     # the international api.moonshot.ai, which rejects a mainland key), so a
@@ -624,11 +639,13 @@ def _create_via_native_provider(
     from openai import AsyncOpenAI
 
     client = AsyncOpenAI(api_key=api_key, base_url=base_url)
-    return OpenAIChatModel(
+    model = OpenAIChatModel(
         model_name,
         provider=provider_cls(openai_client=client),
         settings=_openai_compat_settings(),
     )
+    _register_openai_compat_routing(model, spec, base_url)
+    return model
 
 
 # ---------------------------------------------------------------------------

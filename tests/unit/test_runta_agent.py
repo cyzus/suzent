@@ -402,3 +402,84 @@ def test_cancellation_stops_suzent_and_propagates(agent_module, tmp_path):
 
     assert any("pkill" in command for command in environment.commands)
     assert _saved(tmp_path)["extra"]["failure_type"] == "CancelledError"
+
+
+def _trial(tmp_path, config=None, timeout_sec=600):
+    task = tmp_path / "task"
+    (task / "environment").mkdir(parents=True)
+    (task / "task.toml").write_text(f"[agent]\ntimeout_sec = {timeout_sec}\n")
+    trial = tmp_path / "trial"
+    (trial / "agent").mkdir(parents=True)
+    if config is not None:
+        (trial / "config.json").write_text(json.dumps(config))
+    return trial / "agent", task
+
+
+@pytest.mark.parametrize(
+    ("config", "expected"),
+    [
+        ({}, 600),
+        ({"timeout_multiplier": 2.0}, 1200),
+        ({"timeout_multiplier": 2.0, "agent_timeout_multiplier": 0.5}, 300),
+        ({"agent": {"override_timeout_sec": 300}}, 300),
+        ({"agent": {"max_timeout_sec": 400}, "timeout_multiplier": 1.5}, 600),
+    ],
+)
+def test_agent_timeout_is_worked_out_as_harbor_does(
+    agent_module, tmp_path, config, expected
+):
+    logs_dir, task = _trial(tmp_path, config)
+
+    from_environment = agent_module.agent_timeout_sec(logs_dir, task / "environment")
+    from_config = agent_module.agent_timeout_sec(
+        logs_dir.parent.parent / "other" / "agent", None
+    )
+    (logs_dir.parent / "config.json").write_text(
+        json.dumps({**config, "task": {"path": str(task)}})
+    )
+
+    assert from_environment == expected
+    assert from_config is None
+    assert agent_module.agent_timeout_sec(logs_dir, None) == expected
+
+
+def _run_command(environment):
+    return next(c for c in environment.commands if "run --json" in c)
+
+
+def test_a_run_is_given_harbors_timeout_less_a_margin(agent_module, tmp_path):
+    logs_dir, task = _trial(tmp_path, {"task": {"path": str(tmp_path / "task")}})
+    environment = _Environment()
+    environment.environment_dir = task / "environment"
+
+    asyncio.run(_agent(agent_module, logs_dir).run("Fix it", environment, _context()))
+
+    budget = int(_run_command(environment).split("--time-budget ")[1].split()[0])
+    assert 600 - agent_module.BUDGET_MARGIN_SEC - 2 <= budget
+    assert budget <= 600 - agent_module.BUDGET_MARGIN_SEC
+
+
+def test_a_run_takes_an_explicit_time_budget(agent_module, tmp_path):
+    environment = _Environment()
+    agent = agent_module.CustomAgent(
+        logs_dir=tmp_path,
+        model_name="m",
+        base_url=_URL,
+        model_api_key_name="K",
+        extra_env={"K": "secret-key"},
+        time_budget_sec="300",
+    )
+
+    asyncio.run(agent.run("Fix it", environment, _context()))
+
+    assert "--time-budget 299 " in _run_command(environment) or (
+        "--time-budget 300 " in _run_command(environment)
+    )
+
+
+def test_a_run_without_a_known_timeout_has_no_budget(agent_module, tmp_path):
+    environment = _Environment()
+
+    asyncio.run(_agent(agent_module, tmp_path).run("Fix it", environment, _context()))
+
+    assert "--time-budget" not in _run_command(environment)

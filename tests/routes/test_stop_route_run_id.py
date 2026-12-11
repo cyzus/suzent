@@ -511,3 +511,57 @@ async def test_a_stop_on_a_native_run_does_not_reach_a_leftover_acp_session(
 
     assert cancelled == []
     assert response.status_code == 404
+
+
+@pytest.mark.parametrize(("keep", "expected"), [("", ["Dev server"]), ("1", [])])
+async def test_a_backend_told_to_keep_background_commands_keeps_them_on_stop(
+    monkeypatch, keep, expected
+):
+    from suzent.core import background_commands, subagent_runner
+    from suzent.tools.shell.host_process_registry import KEEP_BACKGROUND_ENV
+
+    monkeypatch.setenv(KEEP_BACKGROUND_ENV, keep)
+    monkeypatch.setattr(
+        "suzent.routes.chat_routes.stop_stream",
+        lambda chat_id, reason, expect_run=None: True,
+    )
+
+    async def no_subagents(chat_id: str) -> list[str]:
+        return []
+
+    async def stop_commands(chat_id: str) -> list[str]:
+        return ["Dev server"]
+
+    monkeypatch.setattr(subagent_runner, "stop_subagents_for_parent", no_subagents)
+    monkeypatch.setattr(
+        background_commands.get_background_commands(), "stop_for_chat", stop_commands
+    )
+
+    response = await stop_chat(request({"chat_id": "chat"}))
+
+    assert json.loads(response.body)["stopped_commands"] == expected
+
+
+async def test_kept_background_commands_cannot_wake_the_stopped_run(monkeypatch):
+    from suzent.core import background_commands, subagent_runner
+    from suzent.tools.shell.host_process_registry import KEEP_BACKGROUND_ENV
+
+    monkeypatch.setenv(KEEP_BACKGROUND_ENV, "1")
+    monkeypatch.setattr(
+        "suzent.routes.chat_routes.stop_stream",
+        lambda chat_id, reason, expect_run=None: True,
+    )
+
+    async def no_subagents(chat_id: str) -> list[str]:
+        return []
+
+    silenced: list[str] = []
+    commands = background_commands.get_background_commands()
+    monkeypatch.setattr(subagent_runner, "stop_subagents_for_parent", no_subagents)
+    monkeypatch.setattr(
+        commands, "silence_for_chat", lambda chat_id: silenced.append(chat_id) or []
+    )
+
+    await stop_chat(request({"chat_id": "chat"}))
+
+    assert silenced == ["chat"]

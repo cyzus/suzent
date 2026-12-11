@@ -955,8 +955,17 @@ async def stop_chat(request: Request) -> JSONResponse:
     from suzent.core.background_commands import get_background_commands
     from suzent.core.subagent_runner import get_task, stop_subagents_for_parent
 
+    from suzent.tools.shell.host_process_registry import keep_background_processes
+
     stopped_subagents = await stop_subagents_for_parent(chat_id)
-    stopped_commands = await get_background_commands().stop_for_chat(chat_id)
+    # A one-shot run told to leave its background commands running is stopped
+    # this way when its time budget runs out, and those commands are its result.
+    # They still must not wake the stopped run when they finish.
+    if keep_background_processes():
+        get_background_commands().silence_for_chat(chat_id)
+        stopped_commands: list[str] = []
+    else:
+        stopped_commands = await get_background_commands().stop_for_chat(chat_id)
     notices = []
     if stopped_subagents:
         named = []

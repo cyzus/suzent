@@ -113,6 +113,7 @@ again when the task is done.
 | `--json` | Print one JSON object when the task is done, with the reply, the token usage, and the conversation ID. |
 | `--keep-background-processes` | Leave commands the agent started in the background running after the run ends, for example a server the task asks for. Without it they stop with the run. Only applies when the command starts Suzent itself. |
 | `--startup-timeout <seconds>` | How long to wait for Suzent to start when the command has to start it. |
+| `--time-budget <seconds>` | How long the run may take. The agent is told how much time it has and is reminded as it runs low, so it saves a working result early and wraps up in time. Shortly before the time is up the run is stopped, and whatever the agent saved by then is kept. You can also set it with the `SUZENT_TIME_BUDGET` environment variable. |
 
 Leave out the task to read it from standard input, for example
 `cat task.md | suzent run`.
@@ -127,8 +128,10 @@ finishes. Pass `--permission-mode full_access` to let the agent use every tool
 without asking. Only do that in a folder and on a machine where you accept
 whatever the agent does.
 
-The command exits with `0` when the task finished, `1` when the run failed,
-and `2` when the command was given a bad option.
+The command exits with `0` when the task finished or was stopped because its
+time budget ran out, `1` when the run failed, and `2` when the command was
+given a bad option. With `--json`, a run stopped by its time budget reports
+`"stop_reason": "time_budget"`.
 
 ## Configuration
 
