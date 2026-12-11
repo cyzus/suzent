@@ -349,6 +349,7 @@ struct ContentView: View {
                         switch tab {
                         case .chats: sidebar(home: true)
                         case .inbox: MailboxView(model: model, openThread: { path.append(.mailbox($0)) }, tasks: { inboxTasks })
+                        case .files: FilesTabView()
                         case .settings: settingsTab
                         }
                         HomeTabBar(selection: $tab, unread: model.mailbox.unread)
@@ -369,7 +370,7 @@ struct ContentView: View {
         .background(Color.suzentBackground)
         .foregroundStyle(Color.suzentText)
         // The compact home keeps its tab bar uncovered.
-        .overlay(alignment: .bottom) { toastHost(!conversationVisible).padding(.bottom, !wide && model.connected && path.isEmpty ? 56 : 0) }
+        .overlay(alignment: .bottom) { toastHost(!conversationVisible).padding(.bottom, !wide && model.connected && path.isEmpty ? 64 : 0) }
         .task { if model.canReconnect && !model.connected { await model.connect() } }
         .tint(Color.suzentText)
         .task(id: model.connected) { if model.connected { await model.watchNavigation() } }

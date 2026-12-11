@@ -184,6 +184,7 @@ private fun MobileScreen(model: MobileModel) {
                         when (it) {
                             HomeTab.CHATS -> sidebar()
                             HomeTab.INBOX -> MailboxView(model, openChat)
+                            HomeTab.FILES -> FilesTabView()
                             HomeTab.SETTINGS -> Column(Modifier.fillMaxSize().statusBarsPadding()) {
                                 TabTitle(stringResource(R.string.tab_me), subtleDivider = true)
                                 SettingsView(model, open = { page -> settingsSubpage = page })
@@ -1733,46 +1734,15 @@ private fun HomeListPicker(selection: HomeListMode, select: (HomeListMode) -> Un
     }
 }
 
-private enum class HomeTab(val label: Int, val icon: Int) {
-    CHATS(R.string.tab_chats, R.drawable.ic_tool_chat_bubble_left_right),
-    INBOX(R.string.mailbox_title, R.drawable.ic_inbox),
-    SETTINGS(R.string.tab_me, R.drawable.ic_person)
-}
-
 /** Phone home: one page per tab above a bottom bar. A pushed conversation covers the bar entirely. */
 @Composable
 private fun TabHome(tab: HomeTab, select: (HomeTab) -> Unit, unread: Int = 0, page: @Composable (HomeTab) -> Unit) {
     // The keyboard covers the bar anyway; dropping it keeps the page's own ime padding exact. The target state,
     // not the animated height, so this recomposes once per keyboard change rather than every frame.
     @OptIn(ExperimentalLayoutApi::class) val keyboardVisible = WindowInsets.isImeVisible
-    val indicator = suzentYellow()
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f).fillMaxWidth()) { page(tab) }
-        if (!keyboardVisible) {
-            HorizontalDivider(thickness = 1.dp, color = suzentLine)
-            Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).navigationBarsPadding().selectableGroup()) {
-                HomeTab.entries.forEach { item ->
-                    val selected = item == tab
-                    val color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
-                    Column(Modifier.weight(1f).heightIn(min = 56.dp).selectable(selected, role = Role.Tab) { select(item) }
-                        .drawBehind {
-                            if (selected) drawRoundRect(indicator,
-                                topLeft = androidx.compose.ui.geometry.Offset((size.width - 28.dp.toPx()) / 2, 0f),
-                                size = androidx.compose.ui.geometry.Size(28.dp.toPx(), 3.dp.toPx()),
-                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx(), 2.dp.toPx()))
-                        }
-                        .padding(vertical = 6.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                        Box {
-                            Icon(painterResource(item.icon), contentDescription = null, tint = color, modifier = Modifier.size(22.dp))
-                            if (item == HomeTab.INBOX && unread > 0) SuzentCountBadge(unread, Modifier.align(Alignment.TopStart).offset(x = 14.dp, y = (-4).dp))
-                        }
-                        Text(stringResource(item.label), fontSize = PresentationTokens.typeMeta.sp, color = color,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
-                    }
-                }
-            }
-        }
+        if (!keyboardVisible) HomeTabBar(tab, select, unread)
     }
 }
 

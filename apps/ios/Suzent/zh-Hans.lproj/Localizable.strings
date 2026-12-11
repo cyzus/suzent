@@ -529,3 +529,5 @@
 "Reconnecting…" = "正在重新连接…";
 "Can't reach your computer right now. Suzent keeps trying in the background." = "暂时连不上电脑，Suzent 会在后台继续重试。";
 "Couldn't refresh: this phone is no longer allowed to see some of it." = "刷新失败：这台手机已无权查看其中部分内容。";
+"No files yet" = "还没有文件";
+"Images, documents and other files Suzent makes will appear here." = "Suzent 生成的图片、文档和其他文件会显示在这里。";
