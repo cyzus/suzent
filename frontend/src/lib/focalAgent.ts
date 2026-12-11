@@ -61,6 +61,10 @@ export interface FocalAgentStatus {
   lastMessageAt?: string | null;
   /** Project chats by where they stand for the user. */
   states?: Record<ChatState, number>;
+  /** Chats actively auto-running. */
+  autoRun?: number;
+  /** Chats with unfinished tasks that stopped running without waiting on the user. */
+  stalled?: number;
   /** Chats waiting on the user, by project id and by chat id. */
   waitingByProject?: Record<string, number>;
   waitingByChat?: Record<string, number>;
