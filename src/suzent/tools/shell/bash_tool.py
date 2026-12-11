@@ -562,7 +562,12 @@ class ShellCommandBackend(Tool):
                 content, description=description, output_callback=output_callback
             )
 
-        effective_timeout = timeout or self.default_timeout_seconds()
+        from suzent.core.run_budget import clamp_command_timeout
+
+        effective_timeout = clamp_command_timeout(
+            timeout or self.default_timeout_seconds(),
+            getattr(ctx.deps, "run_deadline", None),
+        )
         if self.sandbox_enabled:
             return self._execute_in_sandbox(
                 content, effective_timeout, description=description
