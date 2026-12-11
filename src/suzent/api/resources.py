@@ -408,7 +408,7 @@ async def chat(request: Request) -> Response:
     if_none_match = request.headers.get("if-none-match")
 
     from suzent.core.live_turn import get_live_turns
-    from suzent.core.providers import get_default_chat_model
+    from suzent.core.providers import get_preferred_chat_model
     from suzent.core.stream_registry import is_background_streaming
 
     def _load_meta() -> tuple[
@@ -455,7 +455,7 @@ async def chat(request: Request) -> Response:
             "model": (
                 config.get("model")
                 or config.get("subagent_model")
-                or get_default_chat_model()
+                or get_preferred_chat_model()
             )
             if native
             else None,
@@ -662,12 +662,12 @@ def plan_status(task: object) -> str:
 def context_summary(stored_chat: object) -> dict[str, object]:
     """The desktop context headline, without re-estimating the saved agent state."""
     from suzent.core.context_compressor import resolve_context_limit
-    from suzent.core.providers import get_default_chat_model
+    from suzent.core.providers import get_preferred_chat_model
 
     usage = dict(getattr(stored_chat, "context_usage", None) or {})
     config = getattr(stored_chat, "config", None) or {}
     try:
-        limit = resolve_context_limit(config.get("model") or get_default_chat_model())
+        limit = resolve_context_limit(config.get("model") or get_preferred_chat_model())
     except Exception:
         limit = usage.get("context_limit")
     measured = usage.get("context_tokens")
@@ -934,7 +934,7 @@ def allowed_projects(grant: Principal) -> list[dict[str, str]]:
 
 async def composer(request: Request) -> JSONResponse:
     authorize(request)
-    from suzent.core.providers import get_default_chat_model
+    from suzent.core.providers import get_preferred_chat_model
 
     catalog = await asyncio.to_thread(get_model_catalog, request.app.state)
     authorize(request)
@@ -943,7 +943,7 @@ async def composer(request: Request) -> JSONResponse:
             "id": "",
             "title": "",
             "messages": [],
-            "model": get_default_chat_model(),
+            "model": get_preferred_chat_model(),
             "models": list(catalog.models),
         }
     )
@@ -1075,7 +1075,10 @@ async def upload(request: Request) -> JSONResponse:
 
 def turn_config(chat_id: str, model: str | None) -> tuple[dict, bool]:
     """The stored chat config with the phone's model choice applied, and whether the chat runs natively."""
-    from suzent.core.providers import get_default_chat_model, get_enabled_models_from_db
+    from suzent.core.providers import (
+        get_preferred_chat_model,
+        get_enabled_models_from_db,
+    )
 
     chat = get_database().get_chat(chat_id)
     if chat is None:
@@ -1087,7 +1090,7 @@ def turn_config(chat_id: str, model: str | None) -> tuple[dict, bool]:
             raise HTTPException(400, "Model unavailable for this conversation")
         config["model"] = model
     elif native and not config.get("model"):
-        config["model"] = config.get("subagent_model") or get_default_chat_model()
+        config["model"] = config.get("subagent_model") or get_preferred_chat_model()
     return config, native
 
 
