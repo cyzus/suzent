@@ -234,12 +234,12 @@ private fun FileRow(item: MediaItem, loader: suspend (MediaItem) -> File?) {
 
 /** The desktop artifact covers' colours, from the shared presentation tokens. */
 @Composable
-private fun fileCover(extension: String): Color {
+internal fun fileCover(extension: String): Color {
     val (light, dark) = PresentationTokens.fileCovers[extension] ?: PresentationTokens.fileCovers.getValue("default")
     return Color(if (isSystemInDarkTheme()) dark else light)
 }
 
-private fun shareFile(context: Context, file: File) {
+internal fun shareFile(context: Context, file: File) {
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.attachments", file)
     val type = MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase()) ?: "application/octet-stream"
     val send = Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM, uri)
@@ -339,7 +339,8 @@ private fun ImageActions(file: File, expanded: Boolean, anchorInWindow: Offset?,
 }
 
 @Composable
-private fun ImageViewerContent(file: File, name: String, title: String, close: () -> Unit) {
+private fun ImageViewerContent(file: File, name: String, title: String, close: () -> Unit,
+    openConversation: (() -> Unit)? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val image by produceState<Bitmap?>(null, file) { value = withContext(Dispatchers.IO) { decodeImage(file, 2560) } }
@@ -405,9 +406,27 @@ private fun ImageViewerContent(file: File, name: String, title: String, close: (
                     Icon(painterResource(R.drawable.ic_share), contentDescription = null, tint = Color.White,
                         modifier = Modifier.size(20.dp))
                 }
+                openConversation?.let { open ->
+                    SuzentIconButton(onClick = open, label = stringResource(R.string.files_open_conversation)) {
+                        Icon(painterResource(R.drawable.ic_tool_chat_bubble_left_right), contentDescription = null,
+                            tint = Color.White, modifier = Modifier.size(20.dp))
+                    }
+                }
             }
             ImageActions(file, actions, menuAnchor) { actions = false }
         }
+}
+
+/** One downloaded image full screen, with the same zoom, save and share as a conversation's gallery. */
+@Composable
+internal fun FileImageViewer(file: File, name: String, close: () -> Unit, openConversation: (() -> Unit)? = null) {
+    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        val window = (androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+        androidx.compose.runtime.SideEffect { window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK)) }
+        Box(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()) {
+            ImageViewerContent(file, name, name, close, openConversation)
+        }
+    }
 }
 
 /** Android 10 and later can add to the gallery without a storage permission; older versions keep Share. */
@@ -519,7 +538,7 @@ private fun AudioPlayer(file: File, name: String, modifier: Modifier) {
 }
 
 /** Decodes at most about [maxSide] px on the long side, so a large render can't exhaust memory. */
-private fun decodeImage(file: File, maxSide: Int = 1600): Bitmap? {
+internal fun decodeImage(file: File, maxSide: Int = 1600): Bitmap? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(file.path, bounds)
     if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null

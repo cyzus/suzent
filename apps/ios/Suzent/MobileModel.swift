@@ -155,6 +155,10 @@ import UserNotifications
     var surfacesSupported = false
     var steerSupported = false
     var toolDetailSupported = false
+    var artifactsSupported = false
+    private(set) var desktopFiles: [DesktopFile] = []
+    private(set) var desktopFilesLoaded = false
+    private(set) var desktopFilesFailed = false
     private(set) var queues = MessageQueues()
     private var releasing = false
     let voice = VoiceSession()
@@ -197,11 +201,8 @@ import UserNotifications
     /// A tool's image, video or audio, downloaded once into Caches; nil when it can't be fetched.
     func mediaFile(_ chatID: String, item: MediaItem) async -> URL? {
         guard item.isValid, let client else { return nil }
-        // Ids are per desktop path, so each desktop keeps its own folder.
-        let desktop = String((store.activeId ?? "demo").utf8.reduce(UInt64(14_695_981_039_346_656_037)) { ($0 ^ UInt64($1)) &* 1_099_511_628_211 }, radix: 16)
-        guard let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return nil }
+        guard let directory = cacheFolder("media", item.id) else { return nil }
         // The original name, so a shared file arrives as report.pdf rather than an id.
-        let directory = caches.appendingPathComponent("media/\(desktop)/\(item.id)", isDirectory: true)
         let file = directory.appendingPathComponent(item.safeName)
         if FileManager.default.fileExists(atPath: file.path) { return file }
         if let running = mediaDownloads[file] { return await running.value }
@@ -215,6 +216,51 @@ import UserNotifications
         mediaDownloads[file] = task
         let result = await task.value
         mediaDownloads[file] = nil
+        return result
+    }
+
+    /// A per-desktop folder in Caches: ids are per desktop path, so each desktop keeps its own.
+    private func cacheFolder(_ area: String, _ id: String) -> URL? {
+        let desktop = String((store.activeId ?? "demo").utf8.reduce(UInt64(14_695_981_039_346_656_037)) { ($0 ^ UInt64($1)) &* 1_099_511_628_211 }, radix: 16)
+        guard let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return nil }
+        return caches.appendingPathComponent("\(area)/\(desktop)/\(id)", isDirectory: true)
+    }
+
+    func refreshDesktopFiles() async {
+        guard artifactsSupported, let client else {
+            desktopFiles = []; desktopFilesLoaded = true; desktopFilesFailed = false
+            return
+        }
+        let current = generation
+        do {
+            let files = try await client.desktopFiles()
+            guard current == generation else { return }
+            desktopFiles = files; desktopFilesFailed = false
+        } catch {
+            guard current == generation else { return }
+            desktopFilesFailed = true
+        }
+        desktopFilesLoaded = true
+    }
+
+    @ObservationIgnored private var fileDownloads: [URL: Task<URL?, Never>] = [:]
+
+    /// One of the desktop's files, downloaded once into Caches; nil when it can't be fetched.
+    func desktopFileURL(_ item: DesktopFile, progress: @escaping @Sendable (Double) -> Void = { _ in }) async -> URL? {
+        guard item.media.isValid, let client, let directory = cacheFolder("files", item.id) else { return nil }
+        let file = directory.appendingPathComponent(item.media.safeName)
+        if FileManager.default.fileExists(atPath: file.path) { return file }
+        if let running = fileDownloads[file] { return await running.value }
+        let task = Task<URL?, Never> {
+            do {
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                try await client.desktopFile(item.id, to: file, progress: progress)
+                return file
+            } catch { return nil }
+        }
+        fileDownloads[file] = task
+        let result = await task.value
+        fileDownloads[file] = nil
         return result
     }
 
@@ -505,6 +551,7 @@ import UserNotifications
             surfacesSupported = true
             steerSupported = true
             toolDetailSupported = true
+            artifactsSupported = true
             applyNavigation(navigation); scheduledTasks = taskList
             selected = composer
             connected = true
@@ -784,6 +831,7 @@ import UserNotifications
             surfacesSupported = session.supportsSurfaces
             steerSupported = session.supportsSteer
             toolDetailSupported = session.supportsToolDetail
+            artifactsSupported = session.supportsArtifacts
             applyNavigation(navigation)
             scheduledTasks = taskList
             selected = initialChat
@@ -1073,6 +1121,7 @@ import UserNotifications
         surfacesSupported = session.supportsSurfaces
         steerSupported = session.supportsSteer
         toolDetailSupported = session.supportsToolDetail
+        artifactsSupported = session.supportsArtifacts
         scheduledTasks = taskList
         if !isDemo, let id = store.activeId {
             rememberDesktopKey(id, session)
@@ -2067,7 +2116,7 @@ import UserNotifications
         scheduledTasks = []
         mailbox = .empty; mailboxLoading = false; mailboxChats = [:]; mailboxSupported = false; mailboxOffset = 0; mailboxCategory = "all"
         mailboxBusy = false; mailboxError = nil; mailboxRevision = UUID(); mailboxMutation = UUID()
-        projects = []; modelCatalog = nil; modelCatalogBusy = false; modelCatalogError = nil; selectedModel = nil; drafts = [:]; discardAttachments(); attachmentsSupported = false; overviewSupported = false; surfacesSupported = false; steerSupported = false; toolDetailSupported = false
+        projects = []; modelCatalog = nil; modelCatalogBusy = false; modelCatalogError = nil; selectedModel = nil; drafts = [:]; discardAttachments(); attachmentsSupported = false; overviewSupported = false; surfacesSupported = false; steerSupported = false; toolDetailSupported = false; artifactsSupported = false; desktopFiles = []; desktopFilesLoaded = false; desktopFilesFailed = false
         discardQueues()
         pendingApprovals = []; approvalChoices = [:]; approvalBusy = false
         generation = UUID()

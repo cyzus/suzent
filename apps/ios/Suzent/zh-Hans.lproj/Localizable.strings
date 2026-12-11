@@ -531,3 +531,14 @@
 "Couldn't refresh: this phone is no longer allowed to see some of it." = "刷新失败：这台手机已无权查看其中部分内容。";
 "No files yet" = "还没有文件";
 "Images, documents and other files Suzent makes will appear here." = "Suzent 生成的图片、文档和其他文件会显示在这里。";
+"Couldn't load files" = "无法加载文件";
+"Pull down to try again." = "下拉重试。";
+"Update Suzent on your computer to see its files here." = "请更新电脑上的 Suzent，以便在这里查看它的文件。";
+"No images" = "没有图片";
+"No documents" = "没有文档";
+"Try another filter." = "试试其他筛选。";
+"Images" = "图片";
+"Documents" = "文档";
+"Project library" = "项目资料库";
+"Open conversation" = "打开对话";
+"Downloading %lld%% of %@" = "正在下载 %1$lld%%，共 %2$@";

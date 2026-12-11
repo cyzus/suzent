@@ -349,7 +349,7 @@ struct ContentView: View {
                         switch tab {
                         case .chats: sidebar(home: true)
                         case .inbox: MailboxView(model: model, openThread: { path.append(.mailbox($0)) }, tasks: { inboxTasks })
-                        case .files: FilesTabView()
+                        case .files: FilesTabView(model: model, openChat: openSidebarChat)
                         case .settings: settingsTab
                         }
                         HomeTabBar(selection: $tab, unread: model.mailbox.unread)

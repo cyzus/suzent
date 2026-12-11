@@ -940,6 +940,63 @@
         }
       }
     },
+    "/api/v1/artifacts": {
+      "get": {
+        "operationId": "artifacts",
+        "x-legacy-path": "/mobile/client/artifacts",
+        "x-actions": [],
+        "x-chat-scope": null,
+        "x-host-only": false,
+        "x-transport": "json",
+        "x-read-only": true,
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiArtifacts"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/artifacts/{artifact_id}": {
+      "get": {
+        "operationId": "artifactFile",
+        "x-legacy-path": "/mobile/client/artifacts/{artifact_id}",
+        "x-actions": [],
+        "x-chat-scope": null,
+        "x-host-only": false,
+        "x-transport": "binary",
+        "x-read-only": true,
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "artifact_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
     "/api/v1/projects/{project_id}": {
       "patch": {
         "operationId": "updateProject",
@@ -2708,6 +2765,112 @@
           "projects"
         ],
         "title": "ApiProjects",
+        "type": "object"
+      },
+      "ApiArtifact": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "image",
+              "video",
+              "audio",
+              "file"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "contentType": {
+            "title": "Contenttype",
+            "type": "string"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          },
+          "modified": {
+            "title": "Modified",
+            "type": "number"
+          },
+          "projectId": {
+            "title": "Projectid",
+            "type": "string"
+          },
+          "projectName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Projectname"
+          },
+          "chatId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Chatid"
+          },
+          "chatTitle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Chattitle"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "contentType",
+          "size",
+          "modified",
+          "projectId"
+        ],
+        "title": "ApiArtifact",
+        "type": "object"
+      },
+      "ApiArtifacts": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ApiArtifact"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "ApiArtifacts",
         "type": "object"
       },
       "ApiTasks": {

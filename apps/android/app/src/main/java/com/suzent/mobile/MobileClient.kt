@@ -64,6 +64,24 @@ interface MobileClient {
     /** Whether a shortened tool call in the history can be fetched whole. */
     val supportsToolDetail: Boolean get() = false
     suspend fun toolDetail(chatId: String, toolCallId: String): ToolDetail = throw UnsupportedOperationException()
+    /** Whether the desktop lists the files its agent made, for the Files tab. */
+    val supportsArtifacts: Boolean get() = false
+    suspend fun artifacts(): List<Artifact> = throw UnsupportedOperationException()
+    /** Downloads one listed file into [destination]; [progress] gets a fraction, or null while the size is unknown. */
+    suspend fun artifactFile(id: String, destination: File, progress: (Float?) -> Unit = {}): Unit = throw UnsupportedOperationException()
+}
+
+/** A file the desktop's agent made or sent, as the Files tab lists it. */
+data class Artifact(val id: String, val name: String, val kind: String, val contentType: String, val size: Long,
+    val modified: Double, val projectId: String, val projectName: String? = null, val chatId: String? = null,
+    val chatTitle: String? = null) {
+    val isImage: Boolean get() = kind == "image"
+    val media: MediaItem get() = MediaItem(id, kind, name)
+
+    companion object {
+        fun from(wire: WireApiArtifact) = Artifact(wire.id, wire.name, wire.kind, wire.contentType, wire.size.toLong(),
+            wire.modified, wire.projectId, wire.projectName, wire.chatId, wire.chatTitle)
+    }
 }
 
 /** A tool call's whole input and output, for one the history shortened. */
