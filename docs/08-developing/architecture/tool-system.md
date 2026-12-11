@@ -51,6 +51,15 @@ Focal-only tools — tools that should never appear in the searchable deferred
 pool). Runs that pass `exact_tools=True` skip both the builtin floor and the
 deferred search pool.
 
+Because such a run can never load a tool outside its named set, `create_agent`
+also passes that set to the prompt as `closed_tool_set`, and sections that only
+describe missing tools are left out: Tool Discovery always, Task Management
+without `TaskCreateTool`, Citation Rules without a tool that emits source ids
+(`WebSearchTool`, `WebpageTool`, `AgentTool`, `AgentReadTool`), the model list
+without `AgentTool` or `FocalDispatchTool`, and core memory without a memory
+tool. In an open tool set these sections stay unconditional, since any of those
+tools can still arrive through tool search.
+
 ### Denied tools
 
 Unchecking a tool only demotes it to the search pool. A chat's `denied_tools` config (registry class names, written by the picker's deny button) removes a tool outright. `create_agent` drops denied names from the equipped list and the deferred pool, and adds `ToolDenyCapability` (`tools/capability.py`), whose `prepare_tools` hook filters every function tool definition each step. pydantic-ai wraps `ToolSearch` outside `prepare_tools`, so a definition removed there is not offered, not executable and not in the search corpus, and the hook sees MCP tools as well as ours.
