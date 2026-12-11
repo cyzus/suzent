@@ -12,7 +12,7 @@ class SidebarPresentationTest {
         val chats = (0 until source.length()).map { Chat.parse(source.getJSONObject(it)) }
         val jobs = fixture.getJSONArray("tasks")
         val tasks = (0 until jobs.length()).map { ScheduledTask.parse(jobs.getJSONObject(it)) }
-        val rows = sidebarChats(chats, "", setOf("parent", "other"))
+        val rows = sidebarChats(chats, "", setOf("parent", "child", "other"))
         assertEquals(listOf("parent", "child", "grandchild"), rows.filter { it.root.pinned }.map { it.chat.id })
         assertEquals(listOf("parent", "child", "grandchild"), rows.filter { it.root.projectId == "p1" }.map { it.chat.id })
         assertFalse(rows.first { it.chat.id == "other-child" }.root.pinned)
@@ -64,5 +64,47 @@ class SidebarPresentationTest {
             Chat("child", "Check sources", false, emptyList(), platform = "subagent", parentChatId = "cron-1"),
             Chat("regular", "Regular", false, emptyList()))
         assertEquals(setOf("cron-1", "child"), scheduledChatIds(chats))
+    }
+
+    @Test fun forksAndSubagentsNestWithThreeLevelVisualCap() {
+        val chats = listOf(
+            Chat("root", "Root", false, emptyList(), projectId = "p1"),
+            Chat("fork1", "Fork 1", false, emptyList(), projectId = "p1", forkedFromId = "root"),
+            Chat("fork2", "Fork 2", false, emptyList(), projectId = "p1", forkedFromId = "fork1"),
+            Chat("sub", "Deep sub", false, emptyList(), platform = "subagent", parentChatId = "fork2", projectId = "p1"),
+            Chat("moved", "Moved fork", false, emptyList(), projectId = "p2", forkedFromId = "root"),
+        )
+        val defaults = sidebarChats(chats, "", emptySet())
+        assertEquals(listOf("root", "fork1", "fork2", "moved"), defaults.map { it.chat.id })
+        assertEquals(listOf(0, 1, 2, 0), defaults.map { it.depth })
+        assertEquals(3, defaults.first().childCount)
+
+        val expandedDeep = sidebarChats(chats, "", setOf("fork2"))
+        val deep = expandedDeep.first { it.chat.id == "sub" }
+        assertEquals(3, deep.depth)
+        assertEquals(MAX_SIDEBAR_VISUAL_DEPTH, deep.visualDepth)
+        assertTrue(deep.clamped)
+
+        val collapsedRoot = sidebarChats(chats, "", emptySet(), collapsed = setOf("root"))
+        assertEquals(listOf("root", "moved"), collapsedRoot.map { it.chat.id })
+        assertEquals(setOf("fork2", "fork1", "root"), sidebarAncestorIds("sub", chats))
+    }
+
+    @Test fun activeForkBubblesRootAndForkOfScheduledSubagentStaysRoot() {
+        val ordered = listOf(
+            Chat("newest-fork", "Newest fork", false, emptyList(), forkedFromId = "old-root"),
+            Chat("middle", "Middle chat", false, emptyList()),
+            Chat("old-root", "Old root", false, emptyList()),
+        )
+        assertEquals(listOf("old-root", "newest-fork", "middle"), sidebarChats(ordered, "", emptySet()).map { it.chat.id })
+
+        val scheduledChain = listOf(
+            Chat("cron-1", "Daily", false, emptyList(), platform = "cron"),
+            Chat("cron-sub", "Worker", false, emptyList(), platform = "subagent", parentChatId = "cron-1"),
+            Chat("fork-of-sub", "Branch", false, emptyList(), forkedFromId = "cron-sub"),
+        )
+        val rows = sidebarChats(scheduledChain, "", emptySet())
+        val forkRow = rows.first { it.chat.id == "fork-of-sub" }
+        assertEquals(0, forkRow.depth)
     }
 }

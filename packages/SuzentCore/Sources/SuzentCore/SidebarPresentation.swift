@@ -1,8 +1,11 @@
 import Foundation
 
+public let maxSidebarVisualDepth = 2
+
 public extension Chat {
     var isSubagent: Bool { platform?.lowercased() == "subagent" }
     var isScheduled: Bool { platform?.lowercased() == "cron" }
+    var isFork: Bool { !isSubagent && !(forkedFromChatId ?? "").isEmpty }
 }
 
 public struct SidebarChatEntry: Identifiable, Sendable {
@@ -10,7 +13,18 @@ public struct SidebarChatEntry: Identifiable, Sendable {
     public let depth: Int
     public let childCount: Int
     public let root: Chat
+    public let isExpanded: Bool
     public var id: String { chat.id }
+    public var visualDepth: Int { min(depth, maxSidebarVisualDepth) }
+    public var clamped: Bool { depth > maxSidebarVisualDepth }
+
+    public init(chat: Chat, depth: Int, childCount: Int, root: Chat, isExpanded: Bool = false) {
+        self.chat = chat
+        self.depth = depth
+        self.childCount = childCount
+        self.root = root
+        self.isExpanded = isExpanded
+    }
 }
 
 public func scheduledChatIDs(_ chats: [Chat]) -> Set<String> {
@@ -26,33 +40,142 @@ public func scheduledChatIDs(_ chats: [Chat]) -> Set<String> {
     }.map(\.id))
 }
 
-public func sidebarChats(_ chats: [Chat], search: String, expanded: Set<String>) -> [SidebarChatEntry] {
+private func resolveSidebarParents(_ chats: [Chat]) -> [String: String] {
     let byID = Dictionary(chats.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     let order = Dictionary(chats.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { first, _ in first })
-    func root(_ chat: Chat) -> String {
-        var current = chat
-        var path: [String] = []
-        while true {
-            if let cycle = path.firstIndex(of: current.id) {
-                return path[cycle...].min(by: { order[$0, default: 0] < order[$1, default: 0] }) ?? current.id
+    let scheduledIDs = scheduledChatIDs(chats)
+    var parents: [String: String] = [:]
+    for chat in chats {
+        let candidate: Chat?
+        if chat.isSubagent {
+            candidate = byID[chat.parentChatId ?? ""]
+        } else if chat.isFork {
+            if let parent = byID[chat.forkedFromChatId ?? ""],
+               !scheduledIDs.contains(parent.id),
+               chat.projectId == nil || parent.projectId == nil || chat.projectId == parent.projectId {
+                candidate = parent
+            } else {
+                candidate = nil
             }
-            path.append(current.id)
-            guard current.isSubagent, let parent = byID[current.parentChatId ?? ""] else { return current.id }
-            current = parent
+        } else {
+            candidate = nil
+        }
+        if let candidate, candidate.id != chat.id {
+            parents[chat.id] = candidate.id
         }
     }
-    let roots = Dictionary(chats.map { ($0.id, root($0)) }, uniquingKeysWith: { first, _ in first })
-    let children = Dictionary(grouping: chats.filter { roots[$0.id] != $0.id }, by: { roots[$0.id] ?? $0.id })
-    let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
-    var result: [SidebarChatEntry] = []
-    for chat in chats where roots[chat.id] == chat.id {
-        let descendants = children[chat.id] ?? []
-        let matches = descendants.filter { query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) }
-        guard query.isEmpty || chat.title.localizedCaseInsensitiveContains(query) || !matches.isEmpty else { continue }
-        result.append(SidebarChatEntry(chat: chat, depth: 0, childCount: descendants.count, root: chat))
-        if !query.isEmpty || expanded.contains(chat.id) {
-            for child in matches { result.append(SidebarChatEntry(chat: child, depth: 1, childCount: 0, root: chat)) }
+    var done = Set<String>()
+    for startID in Array(parents.keys) where !done.contains(startID) {
+        var path: [String] = []
+        var current: String? = startID
+        while let id = current, parents[id] != nil, !done.contains(id) {
+            if let cycleAt = path.firstIndex(of: id) {
+                if let winner = path[cycleAt...].min(by: { order[$0, default: 0] < order[$1, default: 0] }) {
+                    parents.removeValue(forKey: winner)
+                }
+                break
+            }
+            path.append(id)
+            current = parents[id]
         }
+        done.formUnion(path)
+    }
+    return parents
+}
+
+public func sidebarAncestorIDs(for chatID: String, in chats: [Chat]) -> Set<String> {
+    let parents = resolveSidebarParents(chats)
+    var ancestors = Set<String>()
+    var current: String? = chatID
+    while let id = current, let parent = parents[id], ancestors.insert(parent).inserted {
+        current = parent
+    }
+    return ancestors
+}
+
+public func sidebarChats(
+    _ chats: [Chat],
+    search: String,
+    expanded: Set<String>,
+    collapsed: Set<String> = []
+) -> [SidebarChatEntry] {
+    let order = Dictionary(chats.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { first, _ in first })
+    let parents = resolveSidebarParents(chats)
+    var childrenByParent: [String: [Chat]] = [:]
+    for chat in chats {
+        guard let parentID = parents[chat.id] else { continue }
+        childrenByParent[parentID, default: []].append(chat)
+    }
+
+    var bestOrders: [String: Int] = [:]
+    func bestOrder(_ id: String) -> Int {
+        if let cached = bestOrders[id] { return cached }
+        let own = order[id, default: Int.max]
+        let childMin = (childrenByParent[id] ?? []).map { bestOrder($0.id) }.min() ?? Int.max
+        let best = min(own, childMin)
+        bestOrders[id] = best
+        return best
+    }
+    for chat in chats { _ = bestOrder(chat.id) }
+    for key in Array(childrenByParent.keys) {
+        childrenByParent[key]?.sort { bestOrder($0.id) < bestOrder($1.id) }
+    }
+
+    var descendantCounts: [String: Int] = [:]
+    func countDescendants(_ id: String) -> Int {
+        if let cached = descendantCounts[id] { return cached }
+        let total = (childrenByParent[id] ?? []).reduce(0) { $0 + 1 + countDescendants($1.id) }
+        descendantCounts[id] = total
+        return total
+    }
+    for chat in chats { _ = countDescendants(chat.id) }
+
+    let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+    var subtreeMatches: [String: Bool] = [:]
+    func hasMatch(_ chat: Chat) -> Bool {
+        if let cached = subtreeMatches[chat.id] { return cached }
+        let matched = query.isEmpty
+            || chat.title.localizedCaseInsensitiveContains(query)
+            || (childrenByParent[chat.id] ?? []).contains { hasMatch($0) }
+        subtreeMatches[chat.id] = matched
+        return matched
+    }
+    if !query.isEmpty {
+        for chat in chats { _ = hasMatch(chat) }
+    }
+
+    var result: [SidebarChatEntry] = []
+    func walk(_ chat: Chat, depth: Int, root: Chat) {
+        guard query.isEmpty || hasMatch(chat) else { return }
+        let kids = childrenByParent[chat.id] ?? []
+        let matchingKids = query.isEmpty ? kids : kids.filter { hasMatch($0) }
+        let defaultExpanded = kids.contains { $0.isFork }
+        let isOpen: Bool
+        if !query.isEmpty {
+            isOpen = !matchingKids.isEmpty
+        } else if expanded.contains(chat.id) {
+            isOpen = true
+        } else if collapsed.contains(chat.id) {
+            isOpen = false
+        } else {
+            isOpen = defaultExpanded
+        }
+        result.append(SidebarChatEntry(
+            chat: chat,
+            depth: depth,
+            childCount: countDescendants(chat.id),
+            root: root,
+            isExpanded: isOpen && !kids.isEmpty
+        ))
+        if isOpen {
+            for child in matchingKids {
+                walk(child, depth: depth + 1, root: root)
+            }
+        }
+    }
+
+    for chat in chats.filter({ parents[$0.id] == nil }).sorted(by: { bestOrder($0.id) < bestOrder($1.id) }) {
+        walk(chat, depth: 0, root: chat)
     }
     return result
 }
@@ -113,11 +236,17 @@ public struct ScheduledSidebarGroup: Identifiable, Sendable {
     public var id: String { task.map { "task:\($0.id)" } ?? "chat:\(root?.id ?? "")" }
 }
 
-public func scheduledSidebarGroups(_ chats: [Chat], tasks: [ScheduledTask], search: String, expanded: Set<String>) -> [ScheduledSidebarGroup] {
+public func scheduledSidebarGroups(
+    _ chats: [Chat],
+    tasks: [ScheduledTask],
+    search: String,
+    expanded: Set<String>,
+    collapsed: Set<String> = []
+) -> [ScheduledSidebarGroup] {
     let ids = scheduledChatIDs(chats)
     let source = chats.filter { ids.contains($0.id) }
-    let allRows = sidebarChats(source, search: "", expanded: expanded)
-    let searched = sidebarChats(source, search: search, expanded: expanded)
+    let allRows = sidebarChats(source, search: "", expanded: expanded, collapsed: collapsed)
+    let searched = sidebarChats(source, search: search, expanded: expanded, collapsed: collapsed)
     let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
     var result: [ScheduledSidebarGroup] = []
     let ordered = orderedScheduledTasks(tasks)

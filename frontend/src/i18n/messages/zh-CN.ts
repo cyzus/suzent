@@ -2665,6 +2665,7 @@ export const zhCN = {
       unreadCount: '{count} 条未读',
       subagentOf: '隶属于 {name}',
       subagentsCount: '{count} 个子智能体',
+      nestedCount: '{count} 个子项',
       branchOf: '分支自 {name}',
     },
     menu: {

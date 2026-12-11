@@ -7,7 +7,7 @@ import Testing
     let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("mobile-contract/sidebar-group-fixtures.json")
     let fixture = try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: url))
-    let rows = sidebarChats(fixture.chats, search: "", expanded: ["parent", "other"])
+    let rows = sidebarChats(fixture.chats, search: "", expanded: ["parent", "child", "other"])
     #expect(rows.filter { $0.root.pinned == true }.map(\.id) == ["parent", "child", "grandchild"])
     #expect(rows.filter { $0.root.projectId == "p1" }.map(\.id) == ["parent", "child", "grandchild"])
     #expect(rows.first { $0.id == "other-child" }?.root.pinned == false)
@@ -56,4 +56,54 @@ import Testing
 @Test func scheduledDescendantsStayInTheTaskSection() throws {
     let chats = try JSONDecoder().decode([Chat].self, from: Data(#"[{"id":"cron-1","title":"Report","platform":"cron"},{"id":"child","title":"Check sources","platform":"subagent","parentChatId":"cron-1"},{"id":"regular","title":"Regular"}]"#.utf8))
     #expect(scheduledChatIDs(chats) == ["cron-1", "child"])
+}
+
+@Test func forksAndSubagentsNestWithThreeLevelVisualCap() throws {
+    let json = #"""
+    [
+      {"id":"root","title":"Root","projectId":"p1"},
+      {"id":"fork1","title":"Fork 1","projectId":"p1","forkedFromChatId":"root"},
+      {"id":"fork2","title":"Fork 2","projectId":"p1","forkedFromChatId":"fork1"},
+      {"id":"sub","title":"Deep sub","platform":"subagent","parentChatId":"fork2","projectId":"p1"},
+      {"id":"moved","title":"Moved fork","projectId":"p2","forkedFromChatId":"root"}
+    ]
+    """#
+    let chats = try JSONDecoder().decode([Chat].self, from: Data(json.utf8))
+    let defaults = sidebarChats(chats, search: "", expanded: [])
+    #expect(defaults.map(\.id) == ["root", "fork1", "fork2", "moved"])
+    #expect(defaults.map(\.depth) == [0, 1, 2, 0])
+    #expect(defaults.first?.childCount == 3)
+
+    let expandedDeep = sidebarChats(chats, search: "", expanded: ["fork2"])
+    let deep = try #require(expandedDeep.first { $0.id == "sub" })
+    #expect(deep.depth == 3)
+    #expect(deep.visualDepth == maxSidebarVisualDepth)
+    #expect(deep.clamped == true)
+
+    let collapsedRoot = sidebarChats(chats, search: "", expanded: [], collapsed: ["root"])
+    #expect(collapsedRoot.map(\.id) == ["root", "moved"])
+    #expect(sidebarAncestorIDs(for: "sub", in: chats) == ["fork2", "fork1", "root"])
+}
+
+@Test func activeForkBubblesRootAndForkOfScheduledSubagentStaysRoot() throws {
+    let orderedJSON = #"""
+    [
+      {"id":"newest-fork","title":"Newest fork","forkedFromChatId":"old-root"},
+      {"id":"middle","title":"Middle chat"},
+      {"id":"old-root","title":"Old root"}
+    ]
+    """#
+    let ordered = try JSONDecoder().decode([Chat].self, from: Data(orderedJSON.utf8))
+    #expect(sidebarChats(ordered, search: "", expanded: []).map(\.id) == ["old-root", "newest-fork", "middle"])
+
+    let scheduledJSON = #"""
+    [
+      {"id":"cron-1","title":"Daily","platform":"cron"},
+      {"id":"cron-sub","title":"Worker","platform":"subagent","parentChatId":"cron-1"},
+      {"id":"fork-of-sub","title":"Branch","forkedFromChatId":"cron-sub"}
+    ]
+    """#
+    let scheduled = try JSONDecoder().decode([Chat].self, from: Data(scheduledJSON.utf8))
+    let rows = sidebarChats(scheduled, search: "", expanded: [])
+    #expect(rows.first { $0.id == "fork-of-sub" }?.depth == 0)
 }

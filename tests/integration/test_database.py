@@ -44,6 +44,42 @@ class TestChatOperations:
         assert db.get_chat_navigation([shared, "missing"]) == {
             shared: {"platform": "subagent", "parentChatId": "parent", "unreadCount": 0}
         }
+        forked = db.create_chat(
+            "Branch",
+            {
+                "forked_from_chat_id": shared,
+                "forked_from_chat_title": "Shared",
+            },
+        )
+        assert db.get_chat_navigation([forked]) == {
+            forked: {
+                "platform": None,
+                "parentChatId": None,
+                "unreadCount": 0,
+                "forkedFromChatId": shared,
+                "forkedFromChatTitle": "Shared",
+            }
+        }
+        # Recursive subagent cascade excludes forked chats.
+        grandchild_sub = db.create_chat(
+            "Grandchild subagent",
+            {"platform": "subagent", "parent_chat_id": shared},
+        )
+        fork_sub = db.create_chat(
+            "Fork subagent",
+            {"platform": "subagent", "parent_chat_id": forked},
+        )
+        db.update_chat(
+            shared, config={"platform": "subagent", "parent_chat_id": "parent"}
+        )
+        assert set(db.get_subagent_chat_ids_for_parent_chat("parent")) == {
+            shared,
+            grandchild_sub,
+        }
+        assert forked not in db.get_subagent_chat_ids_for_parent_chat("parent")
+        assert db.get_subagent_chat_ids_for_parent_chat(forked) == [fork_sub]
+        db.delete_chat(forked, cascade_subagents=True)
+        db.delete_chat(grandchild_sub)
         assert len(db.list_chat_titles(limit=1)) == 1
         db.create_chat("Internal", {"platform": "dream"})
         assert {title for _, title in db.list_chat_titles()} == {"Shared", "Private"}

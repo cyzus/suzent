@@ -95,7 +95,8 @@ private struct ChatSidebarRow: View {
     let chat: Chat
     let selected: Bool
     let parentTitle: String?
-    let nested: Bool
+    let visualDepth: Int
+    let logicalDepth: Int
     let childCount: Int
     let childrenExpanded: Bool
     let toggleChildren: () -> Void
@@ -109,6 +110,8 @@ private struct ChatSidebarRow: View {
     @State private var title = ""
     @State private var swipedPin = 0
     @State private var swipedDelete = 0
+    private var nested: Bool { visualDepth > 0 }
+    private var clamped: Bool { logicalDepth > maxSidebarVisualDepth }
     private var pinned: Bool { chat.pinned == true }
     private var running: Bool { chat.isRunning == true }
     private var unread: Bool { (chat.unreadCount ?? 0) > 0 && !selected }
@@ -124,7 +127,9 @@ private struct ChatSidebarRow: View {
         Button(action: open) {
             HStack(spacing: 6) {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(chat.title).suzentFont(PresentationTokens.typeCaption, weight: unread ? .heavy : .medium)
+                    Text(clamped ? "L\(logicalDepth + 1) · \(chat.title)" : chat.title)
+                        .suzentFont(PresentationTokens.typeCaption, weight: unread ? .heavy : .medium)
+                        .foregroundStyle(chat.isSubagent && nested && !selected ? Color.suzentMuted : Color.suzentText)
                         .lineLimit(1).truncationMode(.tail)
                     HStack(spacing: 0) {
                         if let meta { meta.lineLimit(1).truncationMode(.tail) }
@@ -140,7 +145,7 @@ private struct ChatSidebarRow: View {
                 }
                 Spacer(minLength: 0)
                 if running { RunningMark() }
-            }.padding(.leading, nested ? 32 : 12).padding(.trailing, 12).padding(.vertical, PresentationTokens.spaceRow)
+            }.padding(.leading, CGFloat(12 + visualDepth * 14)).padding(.trailing, 12).padding(.vertical, PresentationTokens.spaceRow)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
         }.buttonStyle(ChatRowButtonStyle(selected: selected)).disabled(!enabled)
             // The fold control sits over a hidden placeholder so it is not a button nested inside the row button.
@@ -244,6 +249,7 @@ struct ContentView: View {
     @State private var expandedProject: String? = nil
     @AppStorage("homeListMode") private var listMode: HomeListMode = .recent
     @State private var expandedAgents: Set<String> = []
+    @State private var collapsedAgents: Set<String> = []
     @State private var regentPressed = false
     @State private var tab: HomeTab = .chats
     @State private var mailboxOpen = false
@@ -378,7 +384,7 @@ struct ContentView: View {
             if path.last != .conversation { showInfo = false }
         }
         .onChange(of: model.activeDesktopId) { _, _ in
-            search = ""; searchText = ""; expandedProject = nil; expandedAgents = []
+            search = ""; searchText = ""; expandedProject = nil; expandedAgents = []; collapsedAgents = []
             if !path.isEmpty { path = [] }
         }
         .onChange(of: model.selected == nil) { _, missing in
@@ -621,8 +627,8 @@ struct ContentView: View {
 
     private func sidebar(home: Bool) -> some View {
         let searchQuery = ChatPageQuery("search", value: search.trimmingCharacters(in: .whitespacesAndNewlines))
-        let recentRows = sidebarChats(model.pageChats(ChatPageQuery()), search: "", expanded: expandedAgents)
-        let pinnedRows = sidebarChats(model.pageChats(ChatPageQuery("pinned")), search: "", expanded: expandedAgents)
+        let recentRows = sidebarChats(model.pageChats(ChatPageQuery()), search: "", expanded: expandedAgents, collapsed: collapsedAgents)
+        let pinnedRows = sidebarChats(model.pageChats(ChatPageQuery("pinned")), search: "", expanded: expandedAgents, collapsed: collapsedAgents)
         let mode = listMode
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 12) {
@@ -684,7 +690,7 @@ struct ContentView: View {
                     Color.clear.frame(height: 0).id("sidebar-top").sidebarListRow(0).accessibilityHidden(true)
                     if !search.isEmpty {
                         sidebarHeading("Search results").sidebarListRow()
-                        let rows = sidebarChats(model.pageChats(searchQuery), search: search, expanded: expandedAgents)
+                        let rows = sidebarChats(model.pageChats(searchQuery), search: search, expanded: expandedAgents, collapsed: collapsedAgents)
                         conversationRows(rows, scope: "search")
                         pageFooter(searchQuery)
                         if rows.isEmpty && model.chatPages[searchQuery] != nil {
@@ -759,7 +765,7 @@ struct ContentView: View {
                 if term.isEmpty {
                     SuzentEmptyState(systemImage: "magnifyingglass", message: "Search the titles of every chat this phone can read.").sidebarListRow()
                 } else {
-                    let rows = sidebarChats(model.pageChats(query), search: term, expanded: expandedAgents)
+                    let rows = sidebarChats(model.pageChats(query), search: term, expanded: expandedAgents, collapsed: collapsedAgents)
                     conversationRows(rows, scope: "search")
                     pageFooter(query)
                     if rows.isEmpty && model.chatPages[query] != nil {
@@ -794,7 +800,7 @@ struct ContentView: View {
 
     @ViewBuilder private func projectSection(_ project: Project) -> some View {
         let query = ChatPageQuery("project", value: project.id)
-        let rows = sidebarChats(model.pageChats(query), search: "", expanded: expandedAgents)
+        let rows = sidebarChats(model.pageChats(query), search: "", expanded: expandedAgents, collapsed: collapsedAgents)
         let projectOpen = expandedProject == project.id
         let isOpen = projectOpen || !search.isEmpty
         Button {
@@ -827,17 +833,27 @@ struct ContentView: View {
 
     /// One List holds every section and a chat can sit in several (Recent and its project), so row
     /// identity is scoped per section; a shared chat id makes the List reorder rows on expand.
+    private func toggleAgentExpansion(_ id: String, currentlyExpanded: Bool) {
+        if currentlyExpanded {
+            expandedAgents.remove(id)
+            collapsedAgents.insert(id)
+        } else {
+            collapsedAgents.remove(id)
+            expandedAgents.insert(id)
+        }
+    }
+
     private func conversationRows(_ entries: [SidebarChatEntry], scope: String, spacing: CGFloat = 6) -> some View {
         ForEach(entries.map { ("\(scope):\($0.id)", $0) }, id: \.0) { item in
             let entry = item.1
             let chat = entry.chat
             ChatSidebarRow(chat: chat, selected: wide && model.selected?.id == chat.id && !showSettings,
                            parentTitle: model.chats.first { $0.id == chat.parentChatId }?.title,
-                           nested: entry.depth > 0, childCount: entry.childCount, childrenExpanded: expandedAgents.contains(chat.id),
+                           visualDepth: entry.visualDepth, logicalDepth: entry.depth,
+                           childCount: entry.childCount, childrenExpanded: entry.isExpanded,
                            toggleChildren: {
                 withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.16)) {
-                    if expandedAgents.contains(chat.id) { expandedAgents.remove(chat.id) }
-                    else { expandedAgents.insert(chat.id) }
+                    toggleAgentExpansion(chat.id, currentlyExpanded: entry.isExpanded)
                 }
             },
                            enabled: !model.busy, canManage: model.device?.permissions.manageChats == true,
@@ -855,12 +871,10 @@ struct ContentView: View {
     }
 
     private func expandSelectedAgents() {
-        var current = model.chats.first { $0.id == model.selected?.id }
-        var parents = Set<String>()
-        while let chat = current, chat.isSubagent, let parent = chat.parentChatId, parents.insert(parent).inserted {
-            current = model.chats.first { $0.id == parent }
-        }
+        guard let selectedID = model.selected?.id else { return }
+        let parents = sidebarAncestorIDs(for: selectedID, in: model.chats)
         expandedAgents.formUnion(parents)
+        collapsedAgents.subtract(parents)
     }
 
     private func sidebarHeading(_ title: LocalizedStringKey) -> some View {
@@ -900,7 +914,7 @@ struct ContentView: View {
                         Text(scheduledTaskStatus(task)).lineLimit(1).truncationMode(.tail)
                         if let root, root.childCount > 0 {
                             Text("·")
-                            SidebarFoldControl(count: root.childCount, expanded: expandedAgents.contains(root.id), toggle: {}).hidden()
+                            SidebarFoldControl(count: root.childCount, expanded: root.isExpanded, toggle: {}).hidden()
                                 .anchorPreference(key: SidebarFoldAnchorKey.self, value: .bounds) { $0 }
                         }
                     }.suzentFont(PresentationTokens.typeSidebarSection, weight: .medium)
@@ -920,9 +934,8 @@ struct ContentView: View {
                 GeometryReader { proxy in
                     if let anchor, let root {
                         let rect = proxy[anchor]
-                        SidebarFoldControl(count: root.childCount, expanded: expandedAgents.contains(root.id)) {
-                            if expandedAgents.contains(root.id) { expandedAgents.remove(root.id) }
-                            else { expandedAgents.insert(root.id) }
+                        SidebarFoldControl(count: root.childCount, expanded: root.isExpanded) {
+                            toggleAgentExpansion(root.id, currentlyExpanded: root.isExpanded)
                         }
                         .frame(width: rect.width, height: rect.height)
                         .offset(x: rect.minX, y: rect.minY)
@@ -1102,7 +1115,7 @@ struct ContentView: View {
     }
 
     @ViewBuilder private func taskRows(scope: String) -> some View {
-        let groups = scheduledSidebarGroups(model.chats, tasks: model.scheduledTasks, search: "", expanded: expandedAgents)
+        let groups = scheduledSidebarGroups(model.chats, tasks: model.scheduledTasks, search: "", expanded: expandedAgents, collapsed: collapsedAgents)
         if groups.isEmpty {
             SuzentEmptyState(systemImage: "clock", message: "No scheduled tasks on \(model.activeDesktop?.name ?? model.origin)").sidebarListRow()
         }

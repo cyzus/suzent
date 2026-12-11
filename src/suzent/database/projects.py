@@ -235,17 +235,33 @@ class ProjectOperationsMixin:
         )
 
     def get_subagent_chat_ids_for_parent_chat(self, chat_id: str) -> List[str]:
-        """Return direct subagent chat ids whose parent is the given chat."""
+        """Return recursive subagent chat ids descended from the given chat.
+
+        Follows only ``platform == 'subagent'`` + ``parent_chat_id`` edges so
+        cascading deletes never remove independent forked conversations.
+        """
+        from sqlalchemy import func
+
         with self._session() as session:
-            rows = session.exec(
-                select(ChatModel.id).where(
-                    text(
-                        "json_extract(config, '$.platform') = 'subagent'"
-                        " AND json_extract(config, '$.parent_chat_id') = :parent_id"
-                    ).bindparams(parent_id=chat_id)
-                )
-            ).all()
-            return list(rows)
+            visited: set[str] = {chat_id}
+            frontier: list[str] = [chat_id]
+            descendants: list[str] = []
+            platform_expr = func.lower(
+                func.json_extract(ChatModel.config, "$.platform")
+            )
+            parent_expr = func.json_extract(ChatModel.config, "$.parent_chat_id")
+            while frontier:
+                rows = session.exec(
+                    select(ChatModel.id).where(
+                        platform_expr == "subagent",
+                        parent_expr.in_(frontier),
+                    )
+                ).all()
+                next_frontier = [row for row in rows if row not in visited]
+                visited.update(next_frontier)
+                descendants.extend(next_frontier)
+                frontier = next_frontier
+            return descendants
 
     def list_subagent_task_records(
         self,

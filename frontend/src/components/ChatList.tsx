@@ -3,10 +3,16 @@ import {
   buildChatDisplayGroups,
   clearChatUnread,
   collectCollapsedProjectRows,
+  collectSubagentDescendantIds,
+  getChatAncestorIds,
+  getCollapsedTreeStatus,
   pickHigherChatStatus,
+  resolveChatTreeParents,
+  selectCascadeDeleteTargets,
   sortProjectsByName,
   useChatsNeedingInput,
   type ActiveChatStatus,
+  type ChatTreeRow,
 } from '../lib/sidebarChatStatus';
 import { subscribeToBusPayloads, useEventBus } from '../hooks/useEventBus';
 import { useChatStates } from '../hooks/useChatStates';
@@ -283,9 +289,9 @@ export const ChatList: React.FC<ChatListProps> = ({
 
   // A single expanded project keeps the sidebar compact.
   const [filterId, setFilterId] = useState<string>(ALL_PROJECTS_FILTER);
-  const [expandedSubagentParents, setExpandedSubagentParents] = useState<Set<string>>(
-    () => new Set()
-  );
+  // Explicit user expand/collapse overrides per parent chat ID.
+  // Absent keys fall back to the default (expanded if direct fork child exists, else collapsed).
+  const [treeExpansion, setTreeExpansion] = useState<Map<string, boolean>>(() => new Map());
   const [creatingProjectInline, setCreatingProjectInline] = useState(false);
   const sidebarBoundsRef = useRef<HTMLDivElement | null>(null);
   const [projectChats, setProjectChats] = useState<ChatSummary[]>([]);
@@ -343,9 +349,9 @@ export const ChatList: React.FC<ChatListProps> = ({
       const keep = (chat: ChatSummary | undefined): void => {
         if (!chat || chat.archived) return;
         next.set(chat.id, chat);
-        if (chat.parentChatId) {
-          const parent = lookup.get(chat.parentChatId);
-          if (parent && !parent.archived) next.set(parent.id, parent);
+        for (const ancestorId of getChatAncestorIds(chat.id, lookup)) {
+          const ancestor = lookup.get(ancestorId);
+          if (ancestor && !ancestor.archived) next.set(ancestor.id, ancestor);
         }
       };
       if (currentChatId) keep(lookup.get(currentChatId));
@@ -1002,6 +1008,7 @@ export const ChatList: React.FC<ChatListProps> = ({
     return 'you';
   };
 
+  // Subagent-only adjacency (used for cascade-delete prompts & agent bucket subagent merging).
   const subagentsByParent = useMemo(() => {
     const childrenByParent = new Map<string, ChatSummary[]>();
     for (const chat of filteredChats) {
@@ -1013,22 +1020,42 @@ export const ChatList: React.FC<ChatListProps> = ({
     return childrenByParent;
   }, [filteredChats]);
 
+  // Unified tree adjacency (forks + subagents) for recursive status rollup & ancestor lookup.
+  const filteredById = useMemo(
+    () => new Map(filteredChats.map((chat) => [chat.id, chat])),
+    [filteredChats]
+  );
+
+  const treeChildrenByParent = useMemo(() => {
+    const links = resolveChatTreeParents(filteredById, (chat) => Date.parse(chat.updatedAt) || 0);
+    const map = new Map<string, ChatSummary[]>();
+    for (const [childId, link] of links.entries()) {
+      const child = filteredById.get(childId);
+      if (!child) continue;
+      const list = map.get(link.parentId) ?? [];
+      list.push(child);
+      map.set(link.parentId, list);
+    }
+    return map;
+  }, [filteredById]);
+
   useEffect(() => {
-    const selected = filteredChats.find((chat) => chat.id === currentChatId);
-    if (!selected?.parentChatId) return;
-    setExpandedSubagentParents((prev) => {
-      if (prev.has(selected.parentChatId!)) return prev;
-      const next = new Set(prev);
-      next.add(selected.parentChatId!);
+    if (!currentChatId) return;
+    const lookup = filteredById.has(currentChatId) ? filteredById : knownChats;
+    const ancestors = getChatAncestorIds(currentChatId, lookup);
+    if (ancestors.length === 0) return;
+    setTreeExpansion((prev) => {
+      if (ancestors.every((id) => prev.get(id) === true)) return prev;
+      const next = new Map(prev);
+      for (const id of ancestors) next.set(id, true);
       return next;
     });
-  }, [currentChatId, filteredChats]);
+  }, [currentChatId, filteredById, knownChats]);
 
-  const toggleSubagentParent = (chatId: string) => {
-    setExpandedSubagentParents((prev) => {
-      const next = new Set(prev);
-      if (next.has(chatId)) next.delete(chatId);
-      else next.add(chatId);
+  const toggleTreeParent = (chatId: string, currentlyExpanded: boolean) => {
+    setTreeExpansion((prev) => {
+      const next = new Map(prev);
+      next.set(chatId, !currentlyExpanded);
       return next;
     });
   };
@@ -1050,14 +1077,8 @@ export const ChatList: React.FC<ChatListProps> = ({
     previousRunningTimes.current = runningTimes;
   }, [runningTimes]);
   const chatDisplayGroups = useMemo(
-    () =>
-      buildChatDisplayGroups(
-        filteredChats,
-        subagentsByParent,
-        expandedSubagentParents,
-        runningTimes
-      ),
-    [expandedSubagentParents, filteredChats, subagentsByParent, runningTimes]
+    () => buildChatDisplayGroups(filteredChats, subagentsByParent, treeExpansion, runningTimes),
+    [treeExpansion, filteredChats, subagentsByParent, runningTimes]
   );
 
   const visibleChats = useMemo(
@@ -1068,8 +1089,9 @@ export const ChatList: React.FC<ChatListProps> = ({
   // Collapsed projects keep only the selected chat row and roll other active chats onto the header.
   const {
     byId: allKnownChats,
-    subagentsByParent: knownSubagentsByParent,
+    treeChildrenByParent: knownTreeChildrenByParent,
     keptRowsByProject,
+    keptTreeRowsByProject,
     projectStatuses,
   } = useMemo(
     () =>
@@ -1078,7 +1100,7 @@ export const ChatList: React.FC<ChatListProps> = ({
         trackedChats: chatStates?.chats ?? [],
         openProjectId: filterId,
         currentChatId,
-        expandedSubagentParents,
+        expandedSubagentParents: treeExpansion,
         getChatStatus: (chat) =>
           chatsNeedingInput.get(chat.id) ??
           (isChatRunning(chat.id, chat.isRunning) ? 'running' : null),
@@ -1087,11 +1109,31 @@ export const ChatList: React.FC<ChatListProps> = ({
       chatStates?.chats,
       chatsNeedingInput,
       currentChatId,
-      expandedSubagentParents,
+      treeExpansion,
       filterId,
       isChatRunning,
       knownChats,
     ]
+  );
+
+  const hasDescendant = useCallback(
+    (rootId: string, targetId: string | null): boolean => {
+      if (!targetId) return false;
+      if (rootId === targetId) return true;
+      const visited = new Set<string>([rootId]);
+      const queue = [...(treeChildrenByParent.get(rootId) ?? [])];
+      while (queue.length > 0) {
+        const node = queue.shift()!;
+        if (node.id === targetId) return true;
+        if (visited.has(node.id)) continue;
+        visited.add(node.id);
+        for (const child of treeChildrenByParent.get(node.id) ?? []) {
+          if (!visited.has(child.id)) queue.push(child);
+        }
+      }
+      return false;
+    },
+    [treeChildrenByParent]
   );
 
   const agentBuckets = useMemo(() => {
@@ -1141,17 +1183,11 @@ export const ChatList: React.FC<ChatListProps> = ({
         groups: buildChatDisplayGroups(
           bucket.chats,
           subagentsByParent,
-          expandedSubagentParents,
+          treeExpansion,
           runningTimes
         ),
       }));
-  }, [
-    allExternalSessions,
-    expandedSubagentParents,
-    filteredChats,
-    subagentsByParent,
-    runningTimes,
-  ]);
+  }, [allExternalSessions, treeExpansion, filteredChats, subagentsByParent, runningTimes]);
 
   // Range selection follows the order rows appear on screen.
   const selectableOrder = useMemo(() => {
@@ -1168,9 +1204,7 @@ export const ChatList: React.FC<ChatListProps> = ({
                     .filter(
                       (group) =>
                         group.rows.some((row) => row.id === currentChatId) ||
-                        (subagentsByParent.get(group.lead.id) ?? []).some(
-                          (sub) => sub.id === currentChatId
-                        )
+                        hasDescendant(group.lead.id, currentChatId)
                     )
                     .flatMap((group) => group.rows)
             )
@@ -1187,12 +1221,12 @@ export const ChatList: React.FC<ChatListProps> = ({
     currentChatId,
     expandedAgentId,
     filterId,
+    hasDescendant,
     keptRowsByProject,
     localSearchQuery,
     organization,
     pinnedChats,
     sortedProjects,
-    subagentsByParent,
     visibleChats,
   ]);
 
@@ -1251,20 +1285,20 @@ export const ChatList: React.FC<ChatListProps> = ({
     const ids = [...selection.selected];
     if (ids.length === 0) return;
     const idSet = new Set(ids);
-    const hasSubagents = ids.some(
-      (id) => ((subagentsByParent.get(id) ?? knownSubagentsByParent.get(id))?.length ?? 0) > 0
-    );
+    const allChatsForCascade = [
+      ...new Map(
+        [...filteredChats, ...allKnownChats.values()].map((chat) => [chat.id, chat])
+      ).values(),
+    ];
+    const cascadedSubagents = collectSubagentDescendantIds(ids, allChatsForCascade);
+    const hasSubagents = [...cascadedSubagents].some((id) => !idSet.has(id));
     const doDelete = async (cascade: boolean) => {
-      // A cascading delete already removes selected sub-agents along with their parent.
-      const targets = cascade
-        ? ids.filter((id) => {
-            const parentId = findChatSummary(id)?.parentChatId;
-            return !(parentId && idSet.has(parentId));
-          })
-        : ids;
+      // A cascading delete already removes selected sub-agents along with their parent
+      // (while leaving forked conversations intact).
+      const targets = cascade ? selectCascadeDeleteTargets(ids, allChatsForCascade) : ids;
       clearSelection();
       const shouldDrop = (c: ChatSummary): boolean =>
-        idSet.has(c.id) || Boolean(cascade && c.parentChatId && idSet.has(c.parentChatId));
+        idSet.has(c.id) || Boolean(cascade && cascadedSubagents.has(c.id));
       setProjectChats((prev) => prev.filter((c) => !shouldDrop(c)));
       evictRetainedAndCachedChats(shouldDrop);
       for (const id of targets) {
@@ -1373,11 +1407,16 @@ export const ChatList: React.FC<ChatListProps> = ({
   });
 
   const handleRequestDelete = (chatId: string) => {
-    const hasSubagents =
-      ((subagentsByParent.get(chatId) ?? knownSubagentsByParent.get(chatId))?.length ?? 0) > 0;
+    const allChatsForCascade = [
+      ...new Map(
+        [...filteredChats, ...allKnownChats.values()].map((chat) => [chat.id, chat])
+      ).values(),
+    ];
+    const cascadedSubagents = collectSubagentDescendantIds([chatId], allChatsForCascade);
+    const hasSubagents = cascadedSubagents.size > 0;
     const doDelete = async (cascade: boolean) => {
       const shouldDrop = (c: ChatSummary): boolean =>
-        c.id === chatId || Boolean(cascade && c.parentChatId === chatId);
+        c.id === chatId || Boolean(cascade && cascadedSubagents.has(c.id));
       setProjectChats((prev) => prev.filter((c) => !shouldDrop(c)));
       evictRetainedAndCachedChats(shouldDrop);
       try {
@@ -1552,23 +1591,30 @@ export const ChatList: React.FC<ChatListProps> = ({
     showProject = false,
     nested = false,
     compact = false,
-    attachedSubagent = false,
-    isLastSubagent = true
+    treeRow?: ChatTreeRow,
+    isLastRowInGroup = true
   ) => {
     const unread = unreadMessages(chat);
     const chatKind = getChatKind(chat);
+    const visualDepth = treeRow?.visualDepth ?? 0;
+    const isAttached = (treeRow?.depth ?? 0) > 0;
+    const isSubagentChild = isAttached && treeRow?.relation === 'subagent';
+    const isClamped = Boolean(treeRow?.clamped);
     const relatedChatId = chat.parentChatId ?? chat.forkedFromChatId;
-    const parentTitle = relatedChatId
-      ? (filteredChats.find((item) => item.id === relatedChatId)?.title ??
-        chats.find((item) => item.id === relatedChatId)?.title ??
-        chat.forkedFromChatTitle)
-      : null;
-    const childSubagents =
-      subagentsByParent.get(chat.id) ?? knownSubagentsByParent.get(chat.id) ?? [];
-    const hasCollapsedChildren = childSubagents.length > 0;
-    const childrenExpanded = expandedSubagentParents.has(chat.id);
+    const parentTitle =
+      treeRow?.parentTitle ??
+      (relatedChatId
+        ? (filteredChats.find((item) => item.id === relatedChatId)?.title ??
+          chats.find((item) => item.id === relatedChatId)?.title ??
+          chat.forkedFromChatTitle)
+        : null);
+    const activeTreeChildren =
+      treeChildrenByParent.get(chat.id) ?? knownTreeChildrenByParent.get(chat.id) ?? [];
+    const hasChildren = treeRow ? treeRow.hasChildren : activeTreeChildren.length > 0;
+    const descendantCount = treeRow ? treeRow.descendantCount : activeTreeChildren.length;
+    const childrenExpanded = treeRow ? treeRow.isExpanded : false;
     const isSelected = selection.selected.has(chat.id);
-    const rowSurface = attachedSubagent
+    const rowSurface = isAttached
       ? isSelected
         ? 'bg-blue-50 dark:bg-blue-950/40 shadow-[inset_2px_0_0_#2563eb] dark:shadow-[inset_2px_0_0_#60a5fa]'
         : currentChatId === chat.id
@@ -1590,37 +1636,51 @@ export const ChatList: React.FC<ChatListProps> = ({
       (chat as any).acp_agent_name ||
       chat.acpAgentId ||
       (chat as any).acp_agent_id;
-    const metaParts = attachedSubagent
+    const metaParts = isAttached
       ? []
       : [
           showProject ? chat.projectName : null,
-          !nested && chatKind === 'subagent' && parentTitle
+          chatKind === 'subagent' && parentTitle
             ? t('chatList.labels.subagentOf', { name: parentTitle })
-            : null,
+            : chatKind !== 'subagent' && chat.forkedFromChatId && parentTitle
+              ? t('chatList.labels.branchOf', { name: parentTitle })
+              : null,
         ].filter(Boolean);
     const menuOpen = openMenu?.chatId === chat.id;
     const openRowMenu = (e: React.MouseEvent<HTMLButtonElement>): void => {
       e.stopPropagation();
       openChatMenu(chat.id, { rect: e.currentTarget.getBoundingClientRect() });
     };
-    const collapsedChildStatus = !childrenExpanded
-      ? (childSubagents.map((sub) => chatsNeedingInput.get(sub.id)).find(Boolean) ??
-        (childSubagents.some((sub) => isChatRunning(sub.id, sub.isRunning)) ? 'running' : null))
-      : null;
+    const activeChildrenLookup = treeChildrenByParent.has(chat.id)
+      ? treeChildrenByParent
+      : knownTreeChildrenByParent;
+    const collapsedChildStatus =
+      hasChildren && !childrenExpanded
+        ? getCollapsedTreeStatus(
+            chat.id,
+            activeChildrenLookup,
+            (member) =>
+              chatsNeedingInput.get(member.id) ??
+              (isChatRunning(member.id, member.isRunning) ? 'running' : null)
+          )
+        : null;
     const status =
       chatsNeedingInput.get(chat.id) ??
       collapsedChildStatus ??
       (isChatRunning(chat.id, chat.isRunning) ? 'running' : null);
+    const toggleLabel = treeRow?.hasForkDescendant
+      ? t('chatList.labels.nestedCount', { count: descendantCount })
+      : t('chatList.labels.subagentsCount', { count: descendantCount });
     const subagentToggle =
-      !compact && !attachedSubagent && hasCollapsedChildren && !localSearchQuery.trim() ? (
+      !compact && hasChildren && !localSearchQuery.trim() ? (
         <button
           type="button"
           aria-expanded={childrenExpanded}
-          aria-label={t('chatList.labels.subagentsCount', { count: childSubagents.length })}
-          title={t('chatList.labels.subagentsCount', { count: childSubagents.length })}
+          aria-label={toggleLabel}
+          title={toggleLabel}
           onClick={(event) => {
             event.stopPropagation();
-            toggleSubagentParent(chat.id);
+            toggleTreeParent(chat.id, childrenExpanded);
           }}
           className={`inline-flex shrink-0 items-center gap-0.5 rounded px-1 py-0.5 -my-0.5 text-[10px] font-medium tabular-nums transition-colors ${
             childrenExpanded
@@ -1641,7 +1701,7 @@ export const ChatList: React.FC<ChatListProps> = ({
             <path d="M4 3v6a2 2 0 0 0 2 2h6" />
             <path d="M9.5 8.5 12 11l-2.5 2.5" />
           </svg>
-          <span>{childSubagents.length}</span>
+          <span>{descendantCount}</span>
           <ChevronRightIcon
             className={`h-2.5 w-2.5 transition-transform ${childrenExpanded ? 'rotate-90' : ''}`}
             aria-hidden="true"
@@ -1731,7 +1791,7 @@ export const ChatList: React.FC<ChatListProps> = ({
       >
         <AcpAgentIcon
           id={chat.acpAgentId || acpAgent}
-          className={attachedSubagent ? 'h-3 w-3 shrink-0' : 'h-3.5 w-3.5 shrink-0'}
+          className={isSubagentChild ? 'h-3 w-3 shrink-0' : 'h-3.5 w-3.5 shrink-0'}
         />
       </span>
     ) : chat.platform && chatKind !== 'subagent' && chatKind !== 'scheduled' ? (
@@ -1742,7 +1802,7 @@ export const ChatList: React.FC<ChatListProps> = ({
         <ChatBubbleLeftRightIcon className="h-3.5 w-3.5" aria-hidden="true" />
       </span>
     ) : null;
-    const hangKindIcon = kindIcon !== null && nested && !attachedSubagent;
+    const hangKindIcon = kindIcon !== null && nested && !isAttached;
     const isRenaming = renamingChatId === chat.id;
     const renameInput = (
       <SidebarRenameInput
@@ -1788,9 +1848,18 @@ export const ChatList: React.FC<ChatListProps> = ({
             renameInput
           ) : (
             <h3
-              title={chat.title || t('chatList.untitled')}
-              className={`${attachedSubagent ? 'text-[11px]' : 'text-xs'} leading-snug truncate flex-1 min-w-0 transition-colors ${isUnread(chat) ? 'font-extrabold' : 'font-medium'} ${currentChatId === chat.id ? 'text-brutal-black dark:text-white' : isUnread(chat) ? 'text-neutral-950 dark:text-white' : attachedSubagent ? 'text-neutral-500 dark:text-neutral-400 group-hover:text-brutal-black dark:group-hover:text-white' : 'text-neutral-700 dark:text-neutral-200 group-hover:text-brutal-black dark:group-hover:text-white'}`}
+              title={
+                isClamped && parentTitle
+                  ? `${chat.title || t('chatList.untitled')} · ${parentTitle}`
+                  : chat.title || t('chatList.untitled')
+              }
+              className={`${isSubagentChild ? 'text-[11px]' : 'text-xs'} leading-snug truncate flex-1 min-w-0 transition-colors ${isUnread(chat) ? 'font-extrabold' : 'font-medium'} ${currentChatId === chat.id ? 'text-brutal-black dark:text-white' : isUnread(chat) ? 'text-neutral-950 dark:text-white' : isSubagentChild ? 'text-neutral-500 dark:text-neutral-400 group-hover:text-brutal-black dark:group-hover:text-white' : 'text-neutral-700 dark:text-neutral-200 group-hover:text-brutal-black dark:group-hover:text-white'}`}
             >
+              {isClamped && treeRow && (
+                <span className="mr-1 inline-block rounded-[2px] border border-neutral-300 px-1 text-[9px] font-bold leading-tight text-neutral-500 dark:border-zinc-600 dark:text-neutral-400">
+                  L{treeRow.depth + 1}
+                </span>
+              )}
               {chat.title || t('chatList.untitled')}
             </h3>
           )}
@@ -1841,39 +1910,58 @@ export const ChatList: React.FC<ChatListProps> = ({
             freshPointerPoint(e) ?? { x: rect.left + 16, y: rect.top + rect.height / 2 }
           );
         }}
+        style={
+          !compact && visualDepth > 0
+            ? { paddingLeft: `${(nested ? 28 : 14) + visualDepth * 12}px` }
+            : undefined
+        }
         className={`group relative transition-colors ${
           compact
             ? 'min-h-9 px-2.5 py-2 rounded-sm'
-            : attachedSubagent
+            : isAttached
               ? nested
-                ? 'py-1.5 rounded-sm'
-                : isLastSubagent
-                  ? 'py-1.5 border-b last:border-b-0'
-                  : 'py-1.5'
+                ? 'py-1.5 rounded-sm pr-2'
+                : isLastRowInGroup
+                  ? 'py-1.5 pr-3.5 border-b last:border-b-0'
+                  : 'py-1.5 pr-3.5'
               : nested
-                ? 'py-2 rounded-sm border-transparent'
-                : childrenExpanded && hasCollapsedChildren && !localSearchQuery.trim()
-                  ? 'py-2'
-                  : 'py-2 border-b last:border-b-0'
+                ? 'py-2 rounded-sm border-transparent pl-7 pr-2'
+                : childrenExpanded && hasChildren && !localSearchQuery.trim()
+                  ? 'py-2 px-3.5'
+                  : 'py-2 px-3.5 border-b last:border-b-0'
         }
-          ${compact ? '' : attachedSubagent ? (nested ? 'ml-5 pl-6 pr-2' : 'pl-8 pr-3.5') : nested ? 'pl-7 pr-2' : 'px-3.5'}
           ${renamingChatId === chat.id ? 'cursor-default' : 'cursor-pointer'}
           ${rowSurface} ${locatedChatId === chat.id ? 'chat-row-located' : ''}`}
       >
-        {!compact && attachedSubagent && (
-          <span
-            aria-hidden="true"
-            className={`pointer-events-none absolute ${nested ? 'left-2.5' : 'left-4'} top-0 bottom-0 w-2.5`}
-          >
-            {isLastSubagent ? (
-              <span className="absolute left-0 top-0 h-1/2 w-2 rounded-bl-[2px] border-b border-l border-neutral-300 dark:border-zinc-600" />
-            ) : (
-              <>
-                <span className="absolute left-0 top-0 bottom-0 w-px bg-neutral-300 dark:bg-zinc-600" />
-                <span className="absolute left-0 top-1/2 h-px w-2 bg-neutral-300 dark:bg-zinc-600" />
-              </>
-            )}
-          </span>
+        {!compact && visualDepth > 0 && treeRow && (
+          <>
+            {treeRow.ancestorHasNext
+              .slice(0, Math.max(0, visualDepth - 1))
+              .map((hasNext, level) =>
+                hasNext ? (
+                  <span
+                    key={`guide-${level}`}
+                    aria-hidden="true"
+                    style={{ left: `${(nested ? 28 : 14) + level * 12}px` }}
+                    className="pointer-events-none absolute top-0 bottom-0 w-px bg-neutral-300 dark:bg-zinc-600"
+                  />
+                ) : null
+              )}
+            <span
+              aria-hidden="true"
+              style={{ left: `${(nested ? 28 : 14) + (visualDepth - 1) * 12}px` }}
+              className="pointer-events-none absolute top-0 bottom-0 w-2"
+            >
+              {treeRow.isLastSibling ? (
+                <span className="absolute left-0 top-0 h-1/2 w-2 rounded-bl-[2px] border-b border-l border-neutral-300 dark:border-zinc-600" />
+              ) : (
+                <>
+                  <span className="absolute left-0 top-0 bottom-0 w-px bg-neutral-300 dark:bg-zinc-600" />
+                  <span className="absolute left-0 top-1/2 h-px w-2 bg-neutral-300 dark:bg-zinc-600" />
+                </>
+              )}
+            </span>
+          </>
         )}
         {rowContent}
 
@@ -2558,14 +2646,14 @@ export const ChatList: React.FC<ChatListProps> = ({
                                     {[
                                       ...chatDisplayGroups.map((group) => ({
                                         time: group.time,
-                                        nodes: group.rows.map((chat, idx) =>
+                                        nodes: group.treeRows.map((treeRow, idx) =>
                                           renderChatRow(
-                                            chat,
+                                            treeRow.chat,
                                             false,
                                             true,
                                             false,
-                                            idx > 0,
-                                            idx === group.rows.length - 1
+                                            treeRow,
+                                            idx === group.treeRows.length - 1
                                           )
                                         ),
                                       })),
@@ -2596,15 +2684,16 @@ export const ChatList: React.FC<ChatListProps> = ({
                               </div>
                             )}
                             {!isOpen &&
-                              (keptRowsByProject.get(project.id) ?? []).map((chat, idx, rows) =>
-                                renderChatRow(
-                                  chat,
-                                  false,
-                                  true,
-                                  false,
-                                  idx > 0,
-                                  idx === rows.length - 1
-                                )
+                              (keptTreeRowsByProject.get(project.id) ?? []).map(
+                                (treeRow, idx, rows) =>
+                                  renderChatRow(
+                                    treeRow.chat,
+                                    false,
+                                    true,
+                                    false,
+                                    treeRow,
+                                    idx === rows.length - 1
+                                  )
                               )}
                           </div>
                         );
@@ -2619,20 +2708,24 @@ export const ChatList: React.FC<ChatListProps> = ({
                       const totalCount = bucketChats.length + external.length;
                       let bucketStatus: ActiveChatStatus | null = null;
                       if (!isOpen) {
-                        for (const chat of bucketChats) {
-                          const children = subagentsByParent.get(chat.id) ?? [];
-                          if (
-                            chat.id === currentChatId ||
-                            children.some((sub) => sub.id === currentChatId)
-                          ) {
+                        for (const group of groups) {
+                          if (hasDescendant(group.lead.id, currentChatId)) {
                             continue;
                           }
-                          for (const member of [chat, ...children]) {
-                            const st =
+                          const leadStatus =
+                            chatsNeedingInput.get(group.lead.id) ??
+                            (isChatRunning(group.lead.id, group.lead.isRunning) ? 'running' : null);
+                          const subtreeStatus = getCollapsedTreeStatus(
+                            group.lead.id,
+                            treeChildrenByParent,
+                            (member) =>
                               chatsNeedingInput.get(member.id) ??
-                              (isChatRunning(member.id, member.isRunning) ? 'running' : null);
-                            bucketStatus = pickHigherChatStatus(bucketStatus, st);
-                          }
+                              (isChatRunning(member.id, member.isRunning) ? 'running' : null)
+                          );
+                          bucketStatus = pickHigherChatStatus(
+                            bucketStatus,
+                            pickHigherChatStatus(leadStatus, subtreeStatus)
+                          );
                         }
                       }
                       return (
@@ -2670,14 +2763,14 @@ export const ChatList: React.FC<ChatListProps> = ({
                               {[
                                 ...groups.map((group) => ({
                                   time: group.time,
-                                  nodes: group.rows.map((chat, idx) =>
+                                  nodes: group.treeRows.map((treeRow, idx) =>
                                     renderChatRow(
-                                      chat,
+                                      treeRow.chat,
                                       true,
                                       true,
                                       false,
-                                      idx > 0,
-                                      idx === group.rows.length - 1
+                                      treeRow,
+                                      idx === group.treeRows.length - 1
                                     )
                                   ),
                                 })),
@@ -2697,19 +2790,17 @@ export const ChatList: React.FC<ChatListProps> = ({
                               .filter(
                                 (group) =>
                                   group.rows.some((row) => row.id === currentChatId) ||
-                                  (subagentsByParent.get(group.lead.id) ?? []).some(
-                                    (sub) => sub.id === currentChatId
-                                  )
+                                  hasDescendant(group.lead.id, currentChatId)
                               )
                               .flatMap((group) =>
-                                group.rows.map((chat, idx) =>
+                                group.treeRows.map((treeRow, idx) =>
                                   renderChatRow(
-                                    chat,
+                                    treeRow.chat,
                                     true,
                                     true,
                                     false,
-                                    idx > 0,
-                                    idx === group.rows.length - 1
+                                    treeRow,
+                                    idx === group.treeRows.length - 1
                                   )
                                 )
                               )
@@ -2735,14 +2826,14 @@ export const ChatList: React.FC<ChatListProps> = ({
                     {[
                       ...chatDisplayGroups.map((group) => ({
                         time: group.time,
-                        nodes: group.rows.map((chat, idx) =>
+                        nodes: group.treeRows.map((treeRow, idx) =>
                           renderChatRow(
-                            chat,
+                            treeRow.chat,
                             true,
                             false,
                             false,
-                            idx > 0,
-                            idx === group.rows.length - 1
+                            treeRow,
+                            idx === group.treeRows.length - 1
                           )
                         ),
                       })),

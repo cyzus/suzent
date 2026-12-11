@@ -82,6 +82,18 @@ def setup_client(tmp_path, monkeypatch, request):
                 "platform": records[key].config.get("platform"),
                 "parentChatId": records[key].config.get("parent_chat_id"),
                 "unreadCount": records[key].config.get("unread_count", 0),
+                **(
+                    {
+                        "forkedFromChatId": records[key].config.get(
+                            "forked_from_chat_id"
+                        ),
+                        "forkedFromChatTitle": records[key].config.get(
+                            "forked_from_chat_title"
+                        ),
+                    }
+                    if records[key].config.get("forked_from_chat_id")
+                    else {}
+                ),
             }
             for key in ids
             if key in records
@@ -2494,9 +2506,16 @@ def test_detail_names_the_external_agent_and_a_permitted_fork_source(
     body = client.get("/mobile/client/chats/shared").json()
     assert body["runtime"] == "acp" and body["acpAgentName"] == "Codex"
     assert "forkedFromChatId" not in body and "forkedFromChatTitle" not in body
+    listed = client.get("/mobile/client/chats").json()["chats"]
+    shared_row = next(row for row in listed if row["id"] == "shared")
+    assert "forkedFromChatId" not in shared_row
 
     result = grant(store, chat_ids=["shared", "private"])
     client.headers["Authorization"] = f"Bearer {result['token']}"
     body = client.get("/mobile/client/chats/shared").json()
     assert body["forkedFromChatId"] == "private"
     assert body["forkedFromChatTitle"] == "Secret plan"
+    listed = client.get("/mobile/client/chats").json()["chats"]
+    shared_row = next(row for row in listed if row["id"] == "shared")
+    assert shared_row["forkedFromChatId"] == "private"
+    assert shared_row["forkedFromChatTitle"] == "Secret plan"

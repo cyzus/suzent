@@ -4,8 +4,13 @@ import { expect, it, vi } from 'vitest';
 import { CurrentChatStatusMark } from './ChatStatusMark';
 import { FOCAL_CHAT_ID } from '../lib/focalAgent';
 import {
+  MAX_CHAT_TREE_VISUAL_DEPTH,
   buildChatDisplayGroups,
   collectCollapsedProjectRows,
+  collectSubagentDescendantIds,
+  getChatAncestorIds,
+  getCollapsedTreeStatus,
+  selectCascadeDeleteTargets,
   sortProjectsByName,
   type ActiveChatStatus,
 } from '../lib/sidebarChatStatus';
@@ -266,4 +271,222 @@ it('keeps three streaming chats in order across sidebar refreshes', () => {
     const groups = buildChatDisplayGroups([...chats].reverse(), new Map(), new Set(), times);
     expect(groups.map((group) => group.lead.id)).toEqual(['a', 'b', 'c']);
   }
+});
+
+it('nests forks and subagents under the root with 3-level visual cap and semantic defaults', () => {
+  const root: ChatSummary = {
+    id: 'root',
+    title: 'Root conversation',
+    createdAt: '2026-12-01T00:00:00Z',
+    updatedAt: '2026-12-01T01:00:00Z',
+    messageCount: 4,
+    projectId: 'p1',
+  };
+  const fork1: ChatSummary = {
+    id: 'fork-1',
+    title: 'Fork 1',
+    createdAt: '2026-12-01T02:00:00Z',
+    updatedAt: '2026-12-05T10:00:00Z',
+    messageCount: 6,
+    projectId: 'p1',
+    forkedFromChatId: 'root',
+    forkedFromChatTitle: 'Root conversation',
+  };
+  const fork2: ChatSummary = {
+    id: 'fork-2',
+    title: 'Fork 2',
+    createdAt: '2026-12-02T00:00:00Z',
+    updatedAt: '2026-12-03T00:00:00Z',
+    messageCount: 3,
+    projectId: 'p1',
+    forkedFromChatId: 'fork-1',
+    forkedFromChatTitle: 'Fork 1',
+  };
+  const deepSub: ChatSummary = {
+    id: 'sub-deep',
+    title: 'Deep subagent',
+    createdAt: '2026-12-03T01:00:00Z',
+    updatedAt: '2026-12-03T02:00:00Z',
+    messageCount: 1,
+    projectId: 'p1',
+    platform: 'subagent',
+    parentChatId: 'fork-2',
+  };
+  const crossProjectFork: ChatSummary = {
+    id: 'fork-other-proj',
+    title: 'Moved fork',
+    createdAt: '2026-12-04T00:00:00Z',
+    updatedAt: '2026-12-04T00:00:00Z',
+    messageCount: 2,
+    projectId: 'p2',
+    forkedFromChatId: 'root',
+    forkedFromChatTitle: 'Root conversation',
+  };
+
+  // Default: fork-bearing nodes (root, fork-1) expand; subagent-only parent (fork-2) stays collapsed.
+  const defaultGroups = buildChatDisplayGroups(
+    [root, fork1, fork2, deepSub, crossProjectFork],
+    undefined,
+    new Map()
+  );
+  // Active fork-1 bubbles the root tree above the newer standalone crossProjectFork.
+  expect(defaultGroups.map((g) => g.lead.id)).toEqual(['root', 'fork-other-proj']);
+  expect(defaultGroups[0].time).toBe(Date.parse(fork1.updatedAt));
+  expect(
+    defaultGroups[0].treeRows.map((r) => [r.chat.id, r.depth, r.visualDepth, r.clamped])
+  ).toEqual([
+    ['root', 0, 0, false],
+    ['fork-1', 1, 1, false],
+    ['fork-2', 2, 2, false],
+  ]);
+  expect(defaultGroups[0].treeRows[0].descendantCount).toBe(3);
+  expect(defaultGroups[0].treeRows[2].hasChildren).toBe(true);
+  expect(defaultGroups[0].treeRows[2].isExpanded).toBe(false);
+
+  // Expanding fork-2 reveals deepSub at depth 3, clamped visually to MAX_CHAT_TREE_VISUAL_DEPTH (2).
+  const expandedDeep = buildChatDisplayGroups(
+    [root, fork1, fork2, deepSub],
+    undefined,
+    new Map([['fork-2', true]])
+  );
+  const deepRow = expandedDeep[0].treeRows.find((r) => r.chat.id === 'sub-deep');
+  expect(deepRow).toMatchObject({
+    depth: 3,
+    visualDepth: MAX_CHAT_TREE_VISUAL_DEPTH,
+    clamped: true,
+    relation: 'subagent',
+    parentId: 'fork-2',
+    parentTitle: 'Fork 2',
+  });
+
+  // Explicit user collapse on root hides the entire fork + subagent subtree.
+  const collapsedRoot = buildChatDisplayGroups(
+    [root, fork1, fork2, deepSub],
+    undefined,
+    new Map([['root', false]])
+  );
+  expect(collapsedRoot[0].rows.map((r) => r.id)).toEqual(['root']);
+  expect(collapsedRoot[0].treeRows[0].descendantCount).toBe(3);
+
+  // Recursive status rollup bubbles approval > question > running from depth 3 up to root.
+  const childrenByParent = new Map<string, ChatSummary[]>([
+    ['root', [fork1]],
+    ['fork-1', [fork2]],
+    ['fork-2', [deepSub]],
+  ]);
+  const rolled = getCollapsedTreeStatus('root', childrenByParent, (chat) =>
+    chat.id === 'sub-deep' ? 'approval' : chat.id === 'fork-1' ? 'running' : null
+  );
+  expect(rolled).toBe('approval');
+
+  // Ancestor chain walks through both parentChatId and forkedFromChatId.
+  const byId = new Map([root, fork1, fork2, deepSub].map((c) => [c.id, c]));
+  expect(getChatAncestorIds('sub-deep', byId)).toEqual(['fork-2', 'fork-1', 'root']);
+});
+
+it('keeps cyclic references finite and excludes forks from subagent cascade deletion', () => {
+  const a: ChatSummary = {
+    id: 'a',
+    title: 'A',
+    createdAt: '',
+    updatedAt: '2026-12-01T02:00:00Z',
+    messageCount: 1,
+    forkedFromChatId: 'b',
+  };
+  const b: ChatSummary = {
+    id: 'b',
+    title: 'B',
+    createdAt: '',
+    updatedAt: '2026-12-01T01:00:00Z',
+    messageCount: 1,
+    forkedFromChatId: 'a',
+  };
+  const groups = buildChatDisplayGroups([a, b], undefined, new Map());
+  expect(groups.flatMap((g) => g.rows.map((r) => r.id))).toEqual(['a', 'b']);
+
+  const root: ChatSummary = {
+    id: 'root',
+    title: 'Root',
+    createdAt: '',
+    updatedAt: '',
+    messageCount: 1,
+  };
+  const sub1: ChatSummary = {
+    id: 'sub1',
+    title: 'Sub 1',
+    createdAt: '',
+    updatedAt: '',
+    messageCount: 1,
+    platform: 'subagent',
+    parentChatId: 'root',
+  };
+  const sub2: ChatSummary = {
+    id: 'sub2',
+    title: 'Sub 2',
+    createdAt: '',
+    updatedAt: '',
+    messageCount: 1,
+    platform: 'subagent',
+    parentChatId: 'sub1',
+  };
+  const fork1: ChatSummary = {
+    id: 'fork1',
+    title: 'Fork 1',
+    createdAt: '',
+    updatedAt: '',
+    messageCount: 1,
+    forkedFromChatId: 'root',
+  };
+  const forkSub: ChatSummary = {
+    id: 'fork-sub',
+    title: 'Fork sub',
+    createdAt: '',
+    updatedAt: '',
+    messageCount: 1,
+    platform: 'subagent',
+    parentChatId: 'fork1',
+  };
+  const cascadeIds = collectSubagentDescendantIds(['root'], [root, sub1, sub2, fork1, forkSub]);
+  expect([...cascadeIds].sort()).toEqual(['sub1', 'sub2']);
+
+  // Bulk cascade delete prunes selected subagents already covered by a selected ancestor
+  // (regardless of selection order) while keeping independent forks as targets.
+  expect(
+    selectCascadeDeleteTargets(['sub1', 'root', 'fork1'], [root, sub1, sub2, fork1, forkSub])
+  ).toEqual(['root', 'fork1']);
+  expect(
+    collectSubagentDescendantIds(['root', 'sub1'], [root, sub1, sub2, fork1, forkSub])
+  ).toEqual(new Set(['sub1', 'sub2']));
+});
+
+it('promotes forks of scheduled subagents to visible roots', () => {
+  const cron: ChatSummary = {
+    id: 'cron-1',
+    title: 'Daily digest',
+    createdAt: '2026-12-01T00:00:00Z',
+    updatedAt: '2026-12-01T00:00:00Z',
+    messageCount: 1,
+    platform: 'cron',
+  };
+  const cronSub: ChatSummary = {
+    id: 'cron-sub',
+    title: 'Fetch metrics',
+    createdAt: '2026-12-01T01:00:00Z',
+    updatedAt: '2026-12-01T01:00:00Z',
+    messageCount: 1,
+    platform: 'subagent',
+    parentChatId: 'cron-1',
+  };
+  const forkFromCronSub: ChatSummary = {
+    id: 'fork-from-cron-sub',
+    title: 'Investigate anomaly (fork)',
+    createdAt: '2026-12-01T02:00:00Z',
+    updatedAt: '2026-12-01T02:00:00Z',
+    messageCount: 2,
+    forkedFromChatId: 'cron-sub',
+    forkedFromChatTitle: 'Fetch metrics',
+  };
+  const groups = buildChatDisplayGroups([cron, cronSub, forkFromCronSub], undefined, new Map());
+  expect(groups.map((g) => g.lead.id)).toEqual(['fork-from-cron-sub']);
+  expect(groups[0].treeRows[0].depth).toBe(0);
 });
