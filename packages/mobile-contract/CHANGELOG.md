@@ -4,6 +4,7 @@
 
 ### Release notes
 - Nest forked conversations and sub-agents under their originating root chat in a real multi-level tree capped at 3 visual levels across desktop, Android, and iOS, with semantic fold defaults, recursive status rollup, and fork-safe cascade deletion.
+- The phone's Files tab now lists the images and documents the agent made, with previews, sharing and a link back to each file's conversation.
 - The phone app's bottom bar is now an icon-only bar with a sliding highlight and small animated icons, and adds a Files tab.
 - Move concrete desktop, preference, demo, and about settings off the top-level Me tab into dedicated subpages on iOS and Android.
 
