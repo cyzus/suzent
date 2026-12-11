@@ -1,5 +1,10 @@
 # Mobile changelog
 
+## [mobile-v0.15.0] - 2026-12-11
+
+### Release notes
+- Nest forked conversations and sub-agents under their originating root chat in a real multi-level tree capped at 3 visual levels across desktop, Android, and iOS, with semantic fold defaults, recursive status rollup, and fork-safe cascade deletion.
+
 ## [mobile-v0.14.0] - 2026-12-10
 
 ### Release notes

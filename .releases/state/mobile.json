@@ -1,5 +1,5 @@
 {
-  "version": "0.14.0",
+  "version": "0.15.0",
   "consumed": [
     ".releases/changes/activity-rail-streaming.json",
     ".releases/changes/anchor-long-press-menus.json",
@@ -19,6 +19,7 @@
     ".releases/changes/android-table-inline-code-colors.json",
     ".releases/changes/android-zxing-only-scanner.json",
     ".releases/changes/cache-model-catalog.json",
+    ".releases/changes/chatlist-fork-subagent-hierarchy.json",
     ".releases/changes/citations-inside-bold.json",
     ".releases/changes/context-menu-actions.json",
     ".releases/changes/dark-yellow-inline-code.json",
