@@ -15,12 +15,13 @@ from suzent.core.prompt_cache import (
     CacheRouting,
     ForkPrefixCapability,
     PromptCacheRoutingCapability,
+    affinity_key_for,
     cache_key_for,
     cache_routing_settings,
     pin_fork_prefix,
     register_cache_routing,
 )
-from suzent.core.providers.catalog import PROVIDER_REGISTRY_BY_ID
+from suzent.core.providers.catalog import PROVIDER_REGISTRY_BY_ID, ProviderSpec
 
 
 def _recording_model(seen: list) -> FunctionModel:
@@ -53,6 +54,7 @@ def test_anthropic_model_carries_cache_settings() -> None:
     )
 
     assert model.settings["anthropic_cache"] is True
+    assert cache_routing_settings(model, "chat-1") is None
 
 
 def test_only_first_party_openai_gets_a_prompt_cache_key() -> None:
@@ -66,16 +68,45 @@ def test_only_first_party_openai_gets_a_prompt_cache_key() -> None:
     assert cache_routing_settings(openai, "chat-1") == {
         "openai_prompt_cache_key": "chat-1"
     }
-    assert cache_routing_settings(compatible, "chat-1") is None
+    assert cache_routing_settings(compatible, "chat-1") == {
+        "extra_headers": {"x-session-affinity": affinity_key_for("chat-1")}
+    }
 
 
-def test_openai_lookalike_host_gets_no_prompt_cache_key(monkeypatch) -> None:
+def test_openai_lookalike_host_gets_the_affinity_header_instead(monkeypatch) -> None:
     monkeypatch.setenv("OPENAI_BASE_URL", "https://api.openai.com.proxy.example/v1")
     proxied = model_factory._create_openai_model(
         "gpt-5.6", "test-key", PROVIDER_REGISTRY_BY_ID["openai"]
     )
 
-    assert cache_routing_settings(proxied, "chat-1") is None
+    settings = cache_routing_settings(proxied, "chat-1")
+
+    assert "openai_prompt_cache_key" not in settings
+    assert settings["extra_headers"] == {
+        "x-session-affinity": affinity_key_for("chat-1")
+    }
+
+
+def test_native_openai_compatible_providers_get_the_affinity_header() -> None:
+    deepseek = model_factory._create_via_native_provider(
+        "deepseek-chat", "test-key", PROVIDER_REGISTRY_BY_ID["deepseek"]
+    )
+    local = model_factory._create_openai_model(
+        "qwen3", "", PROVIDER_REGISTRY_BY_ID["vllm"]
+    )
+
+    for model in (deepseek, local):
+        assert cache_routing_settings(model, "chat-1") == {
+            "extra_headers": {"x-session-affinity": affinity_key_for("chat-1")}
+        }
+
+
+def test_affinity_key_hides_the_chat_id() -> None:
+    key = affinity_key_for("chat-1")
+
+    assert "chat-1" not in key
+    assert key == affinity_key_for("chat-1")
+    assert key != affinity_key_for("chat-2")
 
 
 def test_long_chat_ids_hash_to_a_stable_64_char_key() -> None:
@@ -132,27 +163,64 @@ async def test_capability_ignores_models_without_routing() -> None:
     assert "extra_headers" not in seen[0]
 
 
+_CHAT_COMPLETION = {
+    "id": "c1",
+    "object": "chat.completion",
+    "created": 0,
+    "model": "gpt",
+    "choices": [
+        {
+            "index": 0,
+            "finish_reason": "stop",
+            "message": {"role": "assistant", "content": "ok"},
+        }
+    ],
+}
+
+
+async def test_affinity_header_reaches_a_proxied_compatible_provider(
+    monkeypatch,
+) -> None:
+    import httpx2
+
+    captured: list[httpx2.Request] = []
+
+    async def send(_client, request: httpx2.Request, **_kwargs) -> httpx2.Response:
+        captured.append(request)
+        return httpx2.Response(200, json=_CHAT_COMPLETION, request=request)
+
+    monkeypatch.setattr(httpx2.AsyncClient, "send", send)
+    fireworks = ProviderSpec(
+        id="fireworks",
+        label="Fireworks",
+        api_type="openai",
+        base_url="http://localhost:4000/v1",
+        user_defined=True,
+    )
+    model = model_factory._create_openai_model(
+        "accounts/fireworks/models/deepseek-v4p1-flash", "test-key", fireworks
+    )
+    agent = Agent(model, capabilities=[PromptCacheRoutingCapability()])
+
+    await agent.run("hi", deps=SimpleNamespace(chat_id="chat-a"))
+    await agent.run("again", deps=SimpleNamespace(chat_id="chat-a"))
+    await agent.run("hi", deps=SimpleNamespace(chat_id="chat-b"))
+    await agent.run(
+        "hi", deps=SimpleNamespace(chat_id="fork-a", prompt_cache_chat_id="chat-a")
+    )
+
+    headers = [request.headers.get("x-session-affinity") for request in captured]
+    assert headers[0] == headers[1] == headers[3] == affinity_key_for("chat-a")
+    assert headers[2] == affinity_key_for("chat-b") != headers[0]
+    assert all("prompt_cache_key" not in json.loads(r.content) for r in captured)
+
+
 async def test_session_header_reaches_the_wire() -> None:
     captured: list[httpx.Request] = []
 
     def handle(request: httpx.Request) -> httpx.Response:
         captured.append(request)
-        return httpx.Response(
-            200,
-            json={
-                "id": "c1",
-                "object": "chat.completion",
-                "created": 0,
-                "model": "gpt",
-                "choices": [
-                    {
-                        "index": 0,
-                        "finish_reason": "stop",
-                        "message": {"role": "assistant", "content": "ok"},
-                    }
-                ],
-            },
-        )
+        return httpx.Response(200, json=_CHAT_COMPLETION)
 
     client = AsyncOpenAI(
         api_key="test",
