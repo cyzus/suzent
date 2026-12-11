@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [v0.32.0] - 2026-12-11
 
 ### Release notes
+- Render canvas selections and form submissions as readable structured receipts in chat history instead of raw JSON.
 - Nest forked conversations and sub-agents under their originating root chat in a real multi-level tree capped at 3 visual levels across desktop, Android, and iOS, with semantic fold defaults, recursive status rollup, and fork-safe cascade deletion.
 - Unified Git worktree storage under ~/.suzent/worktrees/<repo_key>/<slug> across sub-agents, regular chats, and Regent agent_dispatch, added non-blocking PR status lookup with live event-bus refresh and automatic safe worktree reclamation, and surfaced calm monochrome worktree and PR status in the right sidebar Environment panel with an opt-in NewChatView toggle for Git projects.
 
