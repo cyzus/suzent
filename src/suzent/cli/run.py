@@ -12,7 +12,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -34,6 +34,11 @@ from suzent.core.stream_parser import (
 EXIT_RUN_FAILED = 1
 EXIT_USAGE = 2
 
+# A run out of time is stopped this long before its deadline, so the stop and
+# the agent's last words land before whatever enforces the deadline kills it.
+STOP_LEAD_SEC = 15.0
+TIME_BUDGET_STOP_REASON = "time_budget"
+
 _SUMMED_USAGE_KEYS = (
     "input_tokens",
     "output_tokens",
@@ -53,6 +58,7 @@ class RunResult:
     usage: dict[str, int] = field(default_factory=dict)
     denied_tools: list[str] = field(default_factory=list)
     error: str | None = None
+    stop_reason: str | None = None
 
     def add_usage(self, usage: dict[str, Any]) -> None:
         """Add one stream's usage; a turn resumed after a denial reports again."""
@@ -70,6 +76,7 @@ class RunResult:
                 "error": self.error,
                 "usage": self.usage,
                 "denied_tools": self.denied_tools,
+                "stop_reason": self.stop_reason,
             }
         )
 
@@ -214,28 +221,43 @@ async def _follow_stream(
     return pending
 
 
-async def _run(prompt: str, config: dict[str, Any], quiet: bool) -> RunResult:
-    """Send ``prompt`` and follow the stream to its end, denying any approval."""
-    client = get_client()
-    chat = await client.chat.create_chat(
-        {"title": f"[run] {prompt[:40]}", "messages": [], "config": config}
-    )
-    result = RunResult(chat_id=chat["id"])
+def _budgeted(
+    config: dict[str, Any], deadline: float | None, budget: float | None
+) -> dict[str, Any]:
+    """``config`` with the time this run has left, as of now."""
+    if deadline is None:
+        return config
+    return {
+        **config,
+        "time_budget_sec": budget,
+        "time_budget_remaining_sec": max(0.0, deadline - time.monotonic()),
+    }
+
+
+async def _follow_turn(
+    prompt: str,
+    config: dict[str, Any],
+    result: RunResult,
+    quiet: bool,
+    deadline: float | None,
+    budget: float | None,
+) -> None:
+    """Follow the turn to its end, denying any approval it asks for."""
     resume_approvals: list[dict[str, Any]] = []
 
-    while True:
+    while result.stop_reason is None:
         payload: dict[str, Any] = {
             "message": "" if resume_approvals else prompt,
             "chat_id": result.chat_id,
             "stream": True,
-            "config": config,
+            "config": _budgeted(config, deadline, budget),
         }
         if resume_approvals:
             payload["resume_approvals"] = resume_approvals
 
         pending = await _follow_stream(payload, result, quiet)
         if not pending or result.error:
-            return result
+            return
         result.denied_tools.extend(request.tool_name for request in pending)
         resume_approvals = [
             {
@@ -245,6 +267,44 @@ async def _run(prompt: str, config: dict[str, Any], quiet: bool) -> RunResult:
             }
             for request in pending
         ]
+
+
+async def _run(
+    prompt: str,
+    config: dict[str, Any],
+    quiet: bool,
+    deadline: float | None = None,
+    budget: float | None = None,
+) -> RunResult:
+    """Send ``prompt`` and follow the turn, stopping it shortly before ``deadline``."""
+    client = get_client()
+    chat = await client.chat.create_chat(
+        {"title": f"[run] {prompt[:40]}", "messages": [], "config": config}
+    )
+    result = RunResult(chat_id=chat["id"])
+    if deadline is None:
+        await _follow_turn(prompt, config, result, quiet, None, None)
+        return result
+
+    turn = asyncio.create_task(
+        _follow_turn(prompt, config, result, quiet, deadline, budget)
+    )
+    try:
+        await asyncio.wait_for(
+            asyncio.shield(turn),
+            timeout=max(0.0, deadline - STOP_LEAD_SEC - time.monotonic()),
+        )
+        return result
+    except TimeoutError:
+        pass
+    result.stop_reason = TIME_BUDGET_STOP_REASON
+    with suppress(ClientError):
+        await client.chat.stop(result.chat_id, reason="The run's time budget ran out")
+    # The stop ends the stream; whatever the agent saved by now is the result.
+    with suppress(TimeoutError, ClientError):
+        await asyncio.wait_for(turn, timeout=max(1.0, deadline - time.monotonic()))
+    result.error = None
+    return result
 
 
 def register_run_command(app: typer.Typer) -> None:
@@ -304,8 +364,19 @@ def register_run_command(app: typer.Typer) -> None:
             "--startup-timeout",
             help="Seconds to wait for a server this command has to start",
         ),
+        time_budget: float = typer.Option(
+            None,
+            "--time-budget",
+            envvar="SUZENT_TIME_BUDGET",
+            min=1,
+            help=(
+                "Seconds this run may take. The agent paces itself to finish "
+                "in time, and the run is stopped just before the limit"
+            ),
+        ),
     ) -> None:
         """Run one task without a terminal session, then exit."""
+        deadline = time.monotonic() + time_budget if time_budget else None
         if prompt is None and not sys.stdin.isatty():
             prompt = sys.stdin.read()
         if not prompt or not prompt.strip():
@@ -335,7 +406,7 @@ def register_run_command(app: typer.Typer) -> None:
                 [n for n in tool_names if n] or None,
                 code_mode,
             )
-            return await _run(prompt.strip(), config, quiet=as_json)
+            return await _run(prompt.strip(), config, as_json, deadline, time_budget)
 
         with _backend(startup_timeout, keep_background):
             try:
@@ -347,6 +418,12 @@ def register_run_command(app: typer.Typer) -> None:
             typer.echo(result.to_json())
         else:
             typer.echo("")
+        if result.stop_reason == TIME_BUDGET_STOP_REASON:
+            typer.secho(
+                "Stopped: the time budget ran out. Work saved so far is kept.",
+                fg=typer.colors.YELLOW,
+                err=True,
+            )
         if result.denied_tools:
             typer.secho(
                 f"Denied without asking: {', '.join(result.denied_tools)}. "

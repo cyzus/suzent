@@ -86,6 +86,13 @@ class AgentDeps:
     last_messages: Optional[list] = None  # To preserve session history correctly
     display_run_id: Optional[str] = None
     run_clock: RunClock | None = None
+    # A one-shot run's time budget: the monotonic time it must end by, its
+    # total length, the highest pacing note sent so far (None until read back
+    # from history) and whether the agent has saved a file yet.
+    run_deadline: float | None = None
+    run_budget_total: float | None = None
+    run_budget_level: int | None = None
+    run_budget_wrote_files: bool = False
     streamed_message: Optional[dict[str, Any]] = None
     model_request_history: Optional[list] = None
     # History length before this turn's own request was appended, so a quiet

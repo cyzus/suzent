@@ -410,6 +410,8 @@ class AgentTool(Tool):
             # going. Handing over the call id lets the synthesized failure name
             # the task it started, so the run stays reachable from the UI.
             tool_call_id=getattr(ctx, "tool_call_id", None),
+            run_deadline=getattr(ctx.deps, "run_deadline", None),
+            run_budget_total=getattr(ctx.deps, "run_budget_total", None),
         )
 
         tool_list = ", ".join(resolved) if resolved else "(none)"
