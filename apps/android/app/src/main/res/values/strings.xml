@@ -454,16 +454,31 @@
     <string name="identity_this_phone">This phone</string>
     <string name="identity_this_phone_preset">This phone · %1$s</string>
     <string name="identity_phone_not_member">This phone is not one of your devices</string>
-    <string name="identity_origin_first">First device</string>
-    <string name="identity_origin_phrase">Joined with the recovery phrase</string>
-    <string name="identity_origin_by">Added by %1$s</string>
-    <string name="identity_origin_removed">Added by a removed device</string>
     <string name="identity_pending_title">Waiting for %1$s to add this phone</string>
     <string name="identity_pending_help">On the computer, open Settings → Devices and click Add to my devices next to this phone.</string>
     <string name="identity_not_paired_here">Not paired here</string>
     <string name="computer_through">Through %1$s</string>
     <string name="computer_through_offline">Offline · through %1$s</string>
     <string name="computer_shown_through">%1$s · through %2$s</string>
+    <string name="my_devices">My devices</string>
+    <string name="view_star_chart">View star chart</string>
+    <string name="close_star_chart">Close</string>
+    <string name="switch_computer">Switch computer</string>
+    <string name="switch_computer_hint">Chats and projects come from the computer you pick.</string>
+    <string name="computer_in_use">In use</string>
+    <string name="computer_paired_here">Paired with this phone · tap to go back</string>
+    <string name="computer_paired">Paired with this phone</string>
+    <string name="computer_needs_full">This phone needs Full control to switch</string>
+    <string name="manage_my_devices">Manage my devices</string>
+    <string name="current_computer">Computer: %1$s. Tap to switch</string>
+    <plurals name="computer_count">
+        <item quantity="one">%d computer</item>
+        <item quantity="other">%d computers</item>
+    </plurals>
+    <plurals name="phone_count">
+        <item quantity="one">%d phone</item>
+        <item quantity="other">%d phones</item>
+    </plurals>
     <string name="identity_desktops_footer">Change your name, avatar, recovery phrase and device permissions on one of your computers. Each desktop keeps its own chats and tasks. Swipe left on a desktop to forget it.</string>
     <string name="identity_star_chart">%1$s’s star chart</string>
     <string name="load_earlier_messages">Load earlier messages</string>

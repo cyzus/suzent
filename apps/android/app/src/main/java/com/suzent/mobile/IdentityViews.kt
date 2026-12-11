@@ -28,14 +28,18 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -56,7 +60,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -258,27 +261,67 @@ internal fun IdentityPendingNotice(desktopName: String, modifier: Modifier = Mod
  * The identity as this phone sees it: who it belongs to and the user's devices. Read only; the computers keep the
  * recovery phrase and change names and permissions.
  */
-/** The star chart and the user's name, heading the identity page. */
+/**
+ * Heads the devices page: who the devices belong to and how many there are. The star chart is drawn for a wide
+ * desktop panel, so on a phone it opens full screen from a row instead of shrinking into the header.
+ */
 @Composable
 internal fun IdentityHeader(identity: IdentityRoster, phoneKey: String?) {
+    var chartOpen by remember { mutableStateOf(false) }
+    val computers = identity.devices.count { !it.isPhone }
+    val phones = identity.devices.count { it.isPhone }
+    Row(Modifier.fillMaxWidth().padding(bottom = PresentationTokens.spaceMedium.dp).semantics(mergeDescendants = true) {},
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(PresentationTokens.spaceMedium.dp)) {
+        CelestialAvatarView(identity.userKey, 56.dp)
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(identity.name, fontSize = PresentationTokens.typeTitle.sp, fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(pluralStringResource(R.plurals.computer_count, computers, computers) + " · " +
+                pluralStringResource(R.plurals.phone_count, phones, phones),
+                fontSize = PresentationTokens.typeLabel.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).background(MaterialTheme.colorScheme.surface)
+        .border(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        .clickable(role = Role.Button) { chartOpen = true }
+        .padding(horizontal = PresentationTokens.spaceMedium.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(PresentationTokens.spaceMedium.dp)) {
+        Icon(painterResource(R.drawable.ic_identity_star), contentDescription = null, tint = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.size(20.dp))
+        Text(stringResource(R.string.view_star_chart), Modifier.weight(1f), fontSize = PresentationTokens.typeControl.sp,
+            fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+        Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(16.dp))
+    }
+    if (chartOpen) StarChartDialog(identity, phoneKey) { chartOpen = false }
+}
+
+@Composable
+private fun StarChartDialog(identity: IdentityRoster, phoneKey: String?, dismiss: () -> Unit) {
     val chartLabel = stringResource(R.string.identity_star_chart, identity.name)
-    IdentityStarChartView(identity, phoneKey, Modifier.semantics { contentDescription = chartLabel })
-    Text(identity.name, Modifier.padding(top = PresentationTokens.spaceSmall.dp, bottom = PresentationTokens.spaceMedium.dp),
-        fontSize = PresentationTokens.typeTitle.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+    Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(chartLabel, Modifier.weight(1f).padding(start = 4.dp), style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                SuzentTextButton(onClick = dismiss) { Text(stringResource(R.string.close_star_chart), fontWeight = FontWeight.SemiBold) }
+            }
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                IdentityStarChartView(identity, phoneKey, Modifier.semantics { contentDescription = chartLabel })
+            }
+        }
+    }
 }
 
 /**
- * A device from the roster that this phone does not connect to: one of the user's phones, or a
- * computer this phone has not paired with ([detail] then says so and the row is dimmed).
+ * One of the user's phones in the roster, with what it may do.
  */
 @Composable
-internal fun IdentityDeviceRow(device: IdentityRoster.Device, mine: Boolean, detail: String? = null, dimmed: Boolean = false,
-                                onClick: (() -> Unit)? = null, onClickLabel: String? = null, current: Boolean = false, checking: Boolean = false) {
+internal fun IdentityDeviceRow(device: IdentityRoster.Device, mine: Boolean) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).background(MaterialTheme.colorScheme.surface)
-        .border(1.dp, MaterialTheme.colorScheme.outlineVariant).alpha(if (dimmed) 0.55f else 1f)
-        .semantics(mergeDescendants = true) { selected = current }
-        .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClickLabel = onClickLabel, onClick = onClick) else Modifier)
+        .border(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        .semantics(mergeDescendants = true) {}
         .padding(horizontal = PresentationTokens.spaceMedium.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(PresentationTokens.spaceMedium.dp)) {
         Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
@@ -288,23 +331,10 @@ internal fun IdentityDeviceRow(device: IdentityRoster.Device, mine: Boolean, det
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(device.name, fontSize = PresentationTokens.typeControl.sp, fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(when {
-                detail != null -> detail
-                mine -> stringResource(R.string.identity_this_phone)
-                else -> when (val origin = device.origin) {
-                    IdentityRoster.Origin.First -> stringResource(R.string.identity_origin_first)
-                    IdentityRoster.Origin.RecoveryPhrase -> stringResource(R.string.identity_origin_phrase)
-                    is IdentityRoster.Origin.AddedBy -> stringResource(R.string.identity_origin_by, origin.name)
-                    IdentityRoster.Origin.AddedByRemoved -> stringResource(R.string.identity_origin_removed)
-                }
-            }, fontSize = PresentationTokens.typeLabel.sp, fontFamily = FontFamily.Monospace, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (mine) stringResource(R.string.identity_this_phone).let {
+                Text(it, fontSize = PresentationTokens.typeLabel.sp, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
-        when {
-            checking -> CircularProgressIndicator(Modifier.size(18.dp), color = MaterialTheme.colorScheme.onSurface, strokeWidth = 2.dp)
-            current -> Text(stringResource(R.string.desktop_current_tag).uppercase(),
-                Modifier.background(suzentYellow()).border(1.5.dp, Color.Black).padding(horizontal = 6.dp, vertical = 2.dp),
-                fontSize = PresentationTokens.typeSidebarSection.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp, color = Color.Black)
-            else -> PresetTag(device.preset)
-        }
+        PresetTag(device.preset)
     }
 }

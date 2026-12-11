@@ -177,12 +177,13 @@ extension DesktopSwitchCard where Trailing == EmptyView {
     }
 }
 
-/// Every desktop this phone knows. With an identity it is the identity page: the star chart, then
+/// Every desktop this phone knows. With an identity it is the "My devices" page: who they belong to, then
 /// the user's computers, their phones, and desktops shared with this phone by someone else's setup.
 struct DesktopsPage: View {
     @Bindable var model: MobileModel
     let pairAnother: () -> Void
     @State private var forgetting: SavedDesktop?
+    @State private var showingChart = false
 
     var body: some View {
         ScrollView {
@@ -194,17 +195,14 @@ struct DesktopsPage: View {
                     let phones = identity.devices.filter(\.isPhone)
                     let others = model.desktops.filter { !model.isInIdentity($0) }
                     if !mine.isEmpty || !elsewhere.isEmpty {
-                        DesktopListLabel(title: "Your computers").padding(.bottom, 4)
+                        DesktopListLabel(title: "Your computers").padding(.top, PresentationTokens.spaceMedium).padding(.bottom, 4)
                         rows(mine)
-                        ForEach(elsewhere) { device in
-                            if let computer = model.computer(for: device) { computerRow(device, computer) }
-                            else { IdentityDeviceRow(device: device, detail: Text("Not paired here"), dimmed: true) }
-                        }
+                        ForEach(elsewhere) { RosterComputerChoice(model: model, device: $0) }
                     }
                     if !phones.isEmpty {
                         DesktopListLabel(title: "Your phones").padding(.top, PresentationTokens.spaceMedium).padding(.bottom, 4)
                         ForEach(phones) { device in
-                            IdentityDeviceRow(device: device, detail: phoneDetail(device, identity: identity))
+                            IdentityDeviceRow(device: device, detail: isThisPhone(device, identity: identity) ? Text("This phone") : nil)
                         }
                     }
                     if !others.isEmpty {
@@ -227,7 +225,7 @@ struct DesktopsPage: View {
             }.padding(PresentationTokens.spacePage)
         }
         .background(Color.suzentBackground)
-        .navigationTitle(model.identity == nil ? "Desktops" : "Identity").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(model.identity == nil ? "Desktops" : "My devices").navigationBarTitleDisplayMode(.inline)
         .alert("Forget this desktop?", isPresented: Binding(get: { forgetting != nil }, set: { if !$0 { forgetting = nil } }), presenting: forgetting) { desktop in
             Button("Cancel", role: .cancel) {}
             Button("Forget", role: .destructive) { model.forgetDesktop(desktop.id) }
@@ -236,19 +234,48 @@ struct DesktopsPage: View {
         }
     }
 
+    /// Who the devices belong to and how many there are. The star chart is drawn for a wide desktop panel, so on a
+    /// phone it opens full screen from a row instead of shrinking into the header.
     private func identityHeader(_ identity: IdentityRoster) -> some View {
-        VStack(alignment: .leading, spacing: PresentationTokens.spaceSmall) {
-            IdentityStarChartView(identity: identity, phoneKey: model.phoneKey)
-                .aspectRatio(524.0 / 304.0, contentMode: .fit)
-                .accessibilityLabel(Text("\(identity.name)'s star chart"))
-            Text(identity.name).suzentFont(PresentationTokens.typeTitle, weight: .bold).foregroundStyle(Color.suzentText)
-                .padding(.top, PresentationTokens.spaceSmall).padding(.bottom, PresentationTokens.spaceMedium)
+        let computers = identity.devices.filter { !$0.isPhone }.count
+        let phones = identity.devices.filter(\.isPhone).count
+        return VStack(alignment: .leading, spacing: PresentationTokens.spaceMedium) {
+            HStack(spacing: PresentationTokens.spaceMedium) {
+                CelestialAvatarView(userKey: identity.userKey, size: 56)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(identity.name).suzentFont(PresentationTokens.typeTitle, weight: .bold).foregroundStyle(Color.suzentText).lineLimit(1)
+                    Text("^[\(computers) computer](inflect: true) · ^[\(phones) phone](inflect: true)").suzentFont(PresentationTokens.typeLabel).foregroundStyle(Color.suzentMuted)
+                }
+            }.accessibilityElement(children: .combine)
+            Button { showingChart = true } label: {
+                HStack(spacing: PresentationTokens.spaceMedium) {
+                    Image(systemName: "sparkles").font(.system(size: 17)).foregroundStyle(Color.suzentText).frame(width: 24)
+                    Text("View star chart").suzentFont(PresentationTokens.typeControl, weight: .semibold).foregroundStyle(Color.suzentText)
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.suzentMuted)
+                }
+                .padding(.horizontal, PresentationTokens.spaceMedium).padding(.vertical, 12)
+                .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+                .background(Color.suzentSurface)
+                .overlay(Rectangle().strokeBorder(Color.suzentLine, lineWidth: 1))
+                .contentShape(Rectangle())
+            }.buttonStyle(.plain)
+        }
+        .fullScreenCover(isPresented: $showingChart) {
+            NavigationStack {
+                IdentityStarChartView(identity: identity, phoneKey: model.phoneKey)
+                    .aspectRatio(524.0 / 304.0, contentMode: .fit)
+                    .accessibilityLabel(Text("\(identity.name)'s star chart"))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color.suzentBackground)
+                    .navigationTitle(Text("\(identity.name)'s star chart")).navigationBarTitleDisplayMode(.inline)
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Close") { showingChart = false } } }
+            }
         }
     }
 
-    private func phoneDetail(_ device: IdentityRoster.Device, identity: IdentityRoster) -> Text {
-        if let key = model.phoneKey, identity.device(key)?.id == device.id { return Text("This phone") }
-        return identityOrigin(device.origin)
+    private func isThisPhone(_ device: IdentityRoster.Device, identity: IdentityRoster) -> Bool {
+        model.phoneKey.flatMap { identity.device($0)?.id } == device.id
     }
 
     private func rows(_ desktops: [SavedDesktop]) -> some View {
@@ -264,22 +291,12 @@ struct DesktopsPage: View {
         }
     }
 
-    /// One of the user's computers reached through the paired one, which can pass this phone on.
-    private func computerRow(_ device: IdentityRoster.Device, _ computer: OtherComputer) -> some View {
-        let current = model.shownComputer?.id == computer.id
-        let through = model.activeDesktop?.name ?? ""
-        return Button { if !current { Task { await model.switchComputer(computer) } } } label: {
-            IdentityDeviceRow(device: device,
-                              detail: computer.online ? Text("Through \(through)") : Text("Offline · through \(through)"),
-                              dimmed: !computer.online, current: current,
-                              checking: model.checkingComputerId == computer.id)
-        }.buttonStyle(.plain)
-            .disabled(model.busy || model.streaming || model.checkingDesktopId != nil)
-            .accessibilityAddTraits(current ? .isSelected : [])
-            .accessibilityHint(current ? Text("") : Text("Switch to \(computer.name)"))
+    @ViewBuilder private func row(_ desktop: SavedDesktop) -> some View {
+        // With an identity the page lists computers by status, as the home screen's switcher does.
+        if model.identity != nil { SavedDesktopChoice(model: model, desktop: desktop) } else { plainRow(desktop) }
     }
 
-    private func row(_ desktop: SavedDesktop) -> some View {
+    private func plainRow(_ desktop: SavedDesktop) -> some View {
         let active = desktop.id == model.activeDesktopId && model.connected
         // While another computer is shown through this one, tapping this one goes back to it.
         let showingOther = active && model.shownComputer != nil

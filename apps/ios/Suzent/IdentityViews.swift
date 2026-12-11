@@ -223,14 +223,10 @@ struct IdentityPendingNotice: View {
     }
 }
 
-/// A device from the roster that this phone does not connect to: one of the user's phones, or a
-/// computer this phone has not paired with.
+/// One of the user's phones in the roster, with what it may do.
 struct IdentityDeviceRow: View {
     let device: IdentityRoster.Device
-    let detail: Text
-    var dimmed = false
-    var current = false
-    var checking = false
+    let detail: Text?
 
     var body: some View {
         HStack(spacing: PresentationTokens.spaceMedium) {
@@ -238,21 +234,11 @@ struct IdentityDeviceRow: View {
                 .font(.system(size: 17)).foregroundStyle(Color.suzentText).frame(width: 24)
             VStack(alignment: .leading, spacing: 3) {
                 Text(device.name).suzentFont(PresentationTokens.typeControl, weight: .semibold).foregroundStyle(Color.suzentText).lineLimit(1)
-                detail.suzentFont(PresentationTokens.typeLabel, design: .monospaced).foregroundStyle(Color.suzentMuted).lineLimit(1)
+                if let detail { detail.suzentFont(PresentationTokens.typeLabel).foregroundStyle(Color.suzentMuted).lineLimit(1) }
             }
             Spacer(minLength: 8)
-            if checking {
-                ProgressView().controlSize(.small)
-            } else if current {
-                Text("Current").textCase(.uppercase).tracking(1)
-                    .suzentFont(PresentationTokens.typeSidebarSection, weight: .black).foregroundStyle(Color.black)
-                    .padding(.horizontal, 6).padding(.vertical, 2)
-                    .background(Color.suzentYellow).overlay(Rectangle().strokeBorder(Color.black, lineWidth: 1.5))
-            } else {
-                PresetTag(preset: device.preset)
-            }
+            PresetTag(preset: device.preset)
         }
-        .opacity(dimmed ? 0.55 : 1)
         .padding(.horizontal, PresentationTokens.spaceMedium).padding(.vertical, 12)
         .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
         .background(Color.suzentSurface)
@@ -261,11 +247,3 @@ struct IdentityDeviceRow: View {
     }
 }
 
-func identityOrigin(_ origin: IdentityRoster.Origin) -> Text {
-    switch origin {
-    case .first: Text("First device")
-    case .recoveryPhrase: Text("Joined with the recovery phrase")
-    case .addedBy(let name): Text("Added by \(name)")
-    case .addedByRemoved: Text("Added by a removed device")
-    }
-}
