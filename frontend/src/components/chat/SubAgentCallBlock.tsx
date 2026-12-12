@@ -172,7 +172,8 @@ const SubAgentCallBlockComponent: React.FC<SubAgentCallBlockProps> = ({
   const activity = useSubAgentActivity(childChatId, isBlocking && isRunning);
 
   const headerClassName = [
-    'group/agent-header hover-tint-text inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-mono font-bold uppercase tracking-wide rounded-sm cursor-pointer hover:bg-neutral-100 dark:hover:bg-zinc-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 transition-colors select-none max-w-full min-w-0',
+    'group/agent-header hover-tint-text items-center gap-1.5 px-2.5 py-1 text-[11px] font-mono font-bold uppercase tracking-wide rounded-sm cursor-pointer hover:bg-neutral-100 dark:hover:bg-zinc-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 transition-colors select-none max-w-full min-w-0',
+    isRunning ? 'flex w-full' : 'inline-flex',
     expanded
       ? 'bg-neutral-100 dark:bg-zinc-700 text-brutal-black dark:text-white'
       : 'bg-transparent text-neutral-500 dark:text-neutral-400 hover:text-brutal-black dark:hover:text-white',

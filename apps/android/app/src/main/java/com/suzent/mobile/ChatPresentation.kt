@@ -274,12 +274,33 @@ fun activityChunks(parts: List<MessagePart>): List<List<MessagePart>> {
     return chunks
 }
 
+private val activityPathDetailKeys = setOf("file_path", "path", "filePath", "filename")
+private val activityDetailKeys = listOf("description", "file_path", "path", "filePath", "filename", "query", "pattern", "command", "url")
+
+/** Last path segment for both POSIX and Windows separators, matching desktop `toolSummary.ts:basename`. */
+fun activityBasename(path: String): String {
+    val trimmed = path.trim()
+    val stripped = trimmed.trimEnd('/', '\\')
+    return stripped.split('/', '\\').lastOrNull { it.isNotEmpty() } ?: trimmed
+}
+
+/** True when the primary detail shown by [activityToolLabel] came from a file-path argument. */
+fun activityToolIsFilePath(part: MessagePart): Boolean {
+    val args = runCatching { org.json.JSONObject(part.args) }.getOrNull() ?: return false
+    val key = activityDetailKeys.firstOrNull { (args.opt(it) as? String)?.trim()?.isNotEmpty() == true } ?: return false
+    return key in activityPathDetailKeys
+}
+
 fun activityToolLabel(part: MessagePart): String {
     val name = canonicalActivityTool(part.toolName).replace('_', ' ')
     val args = runCatching { org.json.JSONObject(part.args) }.getOrNull()
-    val detail = listOf("description", "file_path", "path", "filePath", "filename", "query", "pattern", "command", "url")
-        .firstNotNullOfOrNull { (args?.opt(it) as? String)?.trim()?.takeIf(String::isNotEmpty) }
-    return if (detail == null) name else "$name: ${detail.lineSequence().first().take(80)}"
+    val entry = activityDetailKeys.firstNotNullOfOrNull { key ->
+        (args?.opt(key) as? String)?.trim()?.takeIf(String::isNotEmpty)?.let { key to it }
+    } ?: return name
+    val (key, raw) = entry
+    val firstLine = raw.lineSequence().first()
+    val detail = if (key in activityPathDetailKeys) activityBasename(firstLine) else firstLine
+    return "$name: ${detail.take(80)}"
 }
 
 fun activityStepCount(parts: List<MessagePart>): Int = parts.withIndex().count { (index, part) ->

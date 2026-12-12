@@ -45,13 +45,28 @@ private func ramp(_ u: Double, _ a: Double, _ b: Double) -> Double { clamp01((u 
 private func smooth(_ t: Double) -> Double { t * t * (3 - 2 * t) }
 private func easeOutBack(_ t: Double) -> Double { let c = 1.70158; let p = t - 1; return 1 + (c + 1) * p * p * p + c * p * p }
 
-/// Desktop's running-surface effects (RunningEffect.tsx + `.rs-*` CSS), drawn as marks for a `width`×`height` row.
+/// Layout bounds shared across desktop, iOS and Android for in-flow running tool sketches.
+public enum RunningSurfaceLayout {
+    public static let minSlotWidth: Double = 64
+    public static let maxSlotWidth: Double = 180
+}
+
+/// Row-wide ambient surfaces (`generic` sweep, `browser` top bar) stay on the row background;
+/// all other tool sketches live in an in-flow trailing slot so they never collide with text.
+public func runningSurfaceIsRowOverlay(_ kind: String) -> Bool {
+    kind == "generic" || kind == "browser"
+}
+
+/// Desktop's running-surface effects (RunningEffect.tsx + `.rs-*` CSS), drawn as marks for a `width`×`height` row or slot.
 /// `elapsed` is seconds since the tool started running, so a command's Enter flash and first output land on time.
-public func runningScene(_ kind: String, elapsed: Double, width: Double, height: Double) -> [RunningMark] {
+public func runningScene(_ kind: String, elapsed: Double, width: Double, height: Double, inSlot: Bool = false) -> [RunningMark] {
+    if inSlot && !runningSurfaceIsRowOverlay(kind) && width < RunningSurfaceLayout.minSlotWidth { return [] }
     var marks: [RunningMark] = []
-    let aw = min(width * 0.42, 220), ax = width - 8 - aw, ay = 2.0, ah = max(0, height - 4)
-    let fadeL = { (x: Double) in clamp01((x - ax) / (aw * 0.22)) }
-    let fadeV = { (y: Double) in min(clamp01((y - ay) / (ah * 0.3)), clamp01((ay + ah - y) / (ah * 0.25))) }
+    let aw = inSlot ? width : min(width * 0.42, 220)
+    let ax = inSlot ? 0.0 : width - 8 - aw
+    let ay = 2.0, ah = max(0, height - 4)
+    let fadeL = { (x: Double) in aw > 0 ? clamp01((x - ax) / (aw * 0.22)) : 0 }
+    let fadeV = { (y: Double) in ah > 0 ? min(clamp01((y - ay) / (ah * 0.3)), clamp01((ay + ah - y) / (ah * 0.25))) : 0 }
     func segments(_ widths: [Double], y: Double, alpha: Double, match: Int = -1, faded: Bool = true, vertical: Bool = false) {
         var x = ax
         for (i, w) in widths.enumerated() {
@@ -85,7 +100,7 @@ public func runningScene(_ kind: String, elapsed: Double, width: Double, height:
         let enter = kind == "command" ? 0.25 : 0
         if kind == "command", elapsed >= enter, elapsed < enter + 0.26 {
             let u = (elapsed - enter) / 0.26
-            marks.append(.rect(x: 0, y: 0, width: width, height: height, alpha: 0.14 * (u < 0.25 ? u / 0.25 : 1 - (u - 0.25) / 0.75), radius: 0))
+            marks.append(.rect(x: inSlot ? ax : 0, y: 0, width: inSlot ? aw : width, height: height, alpha: 0.14 * (u < 0.25 ? u / 0.25 : 1 - (u - 0.25) / 0.75), radius: 0))
         }
         if kind == "command" && elapsed < enter { break }
         let slide = kind == "command" ? (1 - smooth(ramp(elapsed - enter, 0, 0.22))) * ah : 0
@@ -102,11 +117,16 @@ public func runningScene(_ kind: String, elapsed: Double, width: Double, height:
         marks.append(.frame(x: ax + aw - 12, y: mid - 6, width: 12, height: 12, alpha: 0.8, lineWidth: 1.5, radius: 3))
         let received = u >= 0.78 && u < 0.92 ? 1.0 : u >= 0.70 && u < 0.78 ? ramp(u, 0.70, 0.78) : u >= 0.92 ? 1 - ramp(u, 0.92, 1) : 0
         if received > 0 { marks.append(.rect(x: ax + aw - 10, y: mid - 4, width: 8, height: 8, alpha: 0.9 * received)) }
-        let start = ax + 18, span = aw - 36 - 20
-        marks.append(.line(x1: start, y1: mid, x2: start + span + 20, y2: mid, alpha: 0.3, width: 1, dashed: true))
+        let wireInset = min(18.0, aw * 0.24)
+        let packetW = min(20.0, max(8.0, aw * 0.24))
+        let start = ax + wireInset, wireEnd = max(start, ax + aw - wireInset)
+        let span = max(0.0, wireEnd - start - packetW)
+        marks.append(.line(x1: start, y1: mid, x2: wireEnd, y2: mid, alpha: 0.3, width: 1, dashed: true))
         let travel = smooth(ramp(u, 0, 0.7))
         let alpha = u < 0.1 ? u / 0.1 : u < 0.7 ? 1 : 0
-        if alpha > 0 { marks.append(.rect(x: start + span * travel, y: mid - 3, width: 20, height: 6, alpha: 0.85 * alpha, radius: 3)) }
+        if alpha > 0 && wireEnd > start {
+            marks.append(.rect(x: start + span * travel, y: mid - 3, width: min(packetW, wireEnd - start), height: 6, alpha: 0.85 * alpha, radius: 3))
+        }
     case "skill":
         let current = Int(cycle(elapsed, 2.4) * 3)
         for (i, y) in centredRows(3, pitch: 9).enumerated() {
@@ -135,8 +155,9 @@ public func runningScene(_ kind: String, elapsed: Double, width: Double, height:
         let old = u < 0.15 ? 1 : u < 0.35 ? 1 - 0.88 * ramp(u, 0.15, 0.35) : 0.12
         segments([70], y: rows[1] + 2, alpha: 0.3 * old)
         let typed = (ramp(u, 0.35, 0.80) * 10).rounded(.down) / 10
-        if typed > 0 { marks.append(.rect(x: ax, y: rows[2] + 2, width: 100 * typed, height: 3, alpha: 0.7 * fadeL(ax + 50))) }
-        marks.append(.rect(x: ax + 102 * typed, y: rows[2] - 2, width: 2, height: 11, alpha: 0.95, radius: 0))
+        let lineMax = max(0.0, aw - 4) * 0.78
+        if typed > 0 { marks.append(.rect(x: ax, y: rows[2] + 2, width: lineMax * typed, height: 3, alpha: 0.7 * fadeL(ax + lineMax * 0.5))) }
+        marks.append(.rect(x: ax + lineMax * typed + 2, y: rows[2] - 2, width: 2, height: 11, alpha: 0.95, radius: 0))
     case "browser":
         let u = cycle(elapsed, 1.8)
         let grow = u < 0.7 ? 0.85 * (1 - pow(1 - u / 0.7, 2)) : u < 0.9 ? 0.85 + 0.15 * ramp(u, 0.7, 0.9) : 1

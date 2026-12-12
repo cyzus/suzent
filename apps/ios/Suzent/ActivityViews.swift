@@ -200,6 +200,11 @@ struct ActivityRail: View {
         if let tool = parts.last(where: { $0.type == "tool" && $0.state == "running" && ($0.output ?? "").isEmpty }) { return activityRunningSurface(tool.toolName ?? "") }
         return parts.contains { $0.type == "tool" } ? nil : "generic"
     }
+    private var headerOverlaySurface: String? { headerSurface.flatMap { runningSurfaceIsRowOverlay($0) ? $0 : nil } }
+    private var headerSlotSurface: String? { headerSurface.flatMap { runningSurfaceIsRowOverlay($0) ? nil : $0 } }
+    private var isFileSummary: Bool {
+        running && !expanded && !waiting && parts.last.map { $0.type == "tool" && activityToolIsFilePath($0) } == true
+    }
     private var totals: String { railTotals(parts, live: live) }
     private var summary: String {
         if waiting { return String(localized: "Approval required") }
@@ -222,14 +227,21 @@ struct ActivityRail: View {
                         ActivityToolIcon(part: tool, running: running && tool.state == "running", color: accent).frame(width: 20, height: 20)
                     }
                     // Desktop's collapsed header carries a streaming thought on the word itself.
-                    if running && !expanded && !waiting && parts.last?.type == "reasoning" { ThinkingLabel(text: summary) }
-                    else { Text(summary).lineLimit(1).truncationMode(.tail) }
-                    Spacer(minLength: 0)
+                    if running && !expanded && !waiting && parts.last?.type == "reasoning" {
+                        ThinkingLabel(text: summary).layoutPriority(1)
+                    } else {
+                        Text(summary).lineLimit(1).truncationMode(isFileSummary ? .middle : .tail).layoutPriority(1)
+                    }
+                    if let slotKind = headerSlotSurface {
+                        RunningSurfaceSlot(kind: slotKind)
+                    } else {
+                        Spacer(minLength: 0)
+                    }
                     Text("\(activityStepCount(parts)) steps").suzentFont(PresentationTokens.typeSidebarSection, design: .monospaced).fixedSize()
                     Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).rotationEffect(.degrees(expanded ? 90 : 0))
                 }.suzentFont(PresentationTokens.typeLabel, weight: .medium).foregroundStyle(accent)
                     .padding(.horizontal, 2).frame(minHeight: 44).contentShape(Rectangle())
-                    .background { RunningSurface(kind: headerSurface) }
+                    .background { RunningSurface(kind: headerOverlaySurface) }
             }.buttonStyle(.plain).accessibilityValue(expanded ? Text("Expanded") : Text("Collapsed"))
                 .overlay(alignment: .bottom) { Rectangle().fill(Color.suzentText.opacity(0.1)).frame(height: 1) }
                 .onChange(of: storedKey) { _, _ in localChoice = nil }
@@ -264,6 +276,8 @@ struct ToolActivityBlock: View {
     private var active: Bool { !failed && !pending && live && current && (part.state == "running" || (last && part.type == "reasoning")) }
     private var color: Color { activityToneColor(activityItemTone(failed: failed, pending: pending, active: active)) }
     private var surface: String? { part.type == "tool" && active && (part.output ?? "").isEmpty ? activityRunningSurface(part.toolName ?? "") : nil }
+    private var overlaySurface: String? { surface.flatMap { runningSurfaceIsRowOverlay($0) ? $0 : nil } }
+    private var slotSurface: String? { surface.flatMap { runningSurfaceIsRowOverlay($0) ? nil : $0 } }
     private var status: String { failed ? String(localized: "Failed") : pending ? String(localized: "Approval required") : active ? String(localized: "Running") : String(localized: "Completed") }
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
@@ -283,16 +297,22 @@ struct ToolActivityBlock: View {
                                     .suzentFont(PresentationTokens.typeLabel).foregroundStyle(Color.suzentMuted).lineLimit(1)
                             }
                             if part.type == "tool" {
-                                Text(activityToolLabel(part)).suzentFont(PresentationTokens.typeSidebarSection, design: .monospaced).foregroundStyle(Color.suzentMuted).lineLimit(1)
+                                Text(activityToolLabel(part)).suzentFont(PresentationTokens.typeSidebarSection, design: .monospaced)
+                                    .foregroundStyle(Color.suzentMuted).lineLimit(1)
+                                    .truncationMode(activityToolIsFilePath(part) ? .middle : .tail)
                             }
+                        }.layoutPriority(1)
+                        if let slotKind = slotSurface {
+                            RunningSurfaceSlot(kind: slotKind)
+                        } else {
+                            Spacer(minLength: 0)
                         }
-                        Spacer(minLength: 0)
                         if active || pending || failed {
-                            Text(status).suzentFont(9, weight: .medium).foregroundStyle(color).lineLimit(1)
+                            Text(status).suzentFont(9, weight: .medium).foregroundStyle(color).lineLimit(1).fixedSize()
                         }
                         Image(systemName: "chevron.right").font(.system(size: 9)).rotationEffect(.degrees(expanded ? 90 : 0)).foregroundStyle(Color.suzentMuted)
                     }.padding(.horizontal, 8).frame(minHeight: 46).contentShape(Rectangle())
-                        .background { RunningSurface(kind: surface) }
+                        .background { RunningSurface(kind: overlaySurface) }
                         .overlay {
                             if surface != nil {
                                 RoundedRectangle(cornerRadius: PresentationTokens.radiusControl, style: .continuous)
@@ -506,7 +526,33 @@ struct ActivityToolIcon: View {
     }
 }
 
-/// Desktop's running surface: the tool acts out what it is doing (see runningScene), timed from when it started.
+private func drawRunningMarks(_ marks: [RunningMark], in context: inout GraphicsContext, ink: Color) {
+    for mark in marks {
+        switch mark {
+        case let .rect(x, y, width, height, alpha, radius):
+            context.fill(Path(roundedRect: CGRect(x: x, y: y, width: width, height: height), cornerRadius: radius), with: .color(ink.opacity(alpha)))
+        case let .frame(x, y, width, height, alpha, lineWidth, radius):
+            let inset = lineWidth / 2
+            context.stroke(Path(roundedRect: CGRect(x: x + inset, y: y + inset, width: width - lineWidth, height: height - lineWidth), cornerRadius: radius),
+                           with: .color(ink.opacity(alpha)), lineWidth: lineWidth)
+        case let .dot(x, y, radius, alpha):
+            context.fill(Path(ellipseIn: CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2)), with: .color(ink.opacity(alpha)))
+        case let .ring(x, y, radius, alpha, lineWidth):
+            context.stroke(Path(ellipseIn: CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2)), with: .color(ink.opacity(alpha)), lineWidth: lineWidth)
+        case let .line(x1, y1, x2, y2, alpha, width, dashed):
+            var path = Path()
+            path.move(to: CGPoint(x: x1, y: y1))
+            path.addLine(to: CGPoint(x: x2, y: y2))
+            context.stroke(path, with: .color(ink.opacity(alpha)), style: StrokeStyle(lineWidth: width, lineCap: .round, dash: dashed ? [2, 3] : []))
+        case let .band(x, y, width, height, stops, alphas):
+            let gradient = Gradient(stops: zip(stops, alphas).map { .init(color: ink.opacity($1), location: $0) })
+            context.fill(Path(CGRect(x: x, y: y, width: width, height: height)),
+                         with: .linearGradient(gradient, startPoint: CGPoint(x: x, y: 0), endPoint: CGPoint(x: x + width, y: 0)))
+        }
+    }
+}
+
+/// Desktop's row-wide running surface (`generic` sweep / `browser` top bar), timed from when it started.
 struct RunningSurface: View {
     let kind: String?
     @State private var start = Date()
@@ -524,34 +570,39 @@ struct RunningSurface: View {
         TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion || scenePhase != .active)) { timeline in
             Canvas { context, size in
                 let elapsed = reduceMotion ? 1.2 : timeline.date.timeIntervalSince(start)
-                let ink = Color.suzentText
-                for mark in runningScene(kind, elapsed: elapsed, width: size.width, height: size.height) {
-                    switch mark {
-                    case let .rect(x, y, width, height, alpha, radius):
-                        context.fill(Path(roundedRect: CGRect(x: x, y: y, width: width, height: height), cornerRadius: radius), with: .color(ink.opacity(alpha)))
-                    case let .frame(x, y, width, height, alpha, lineWidth, radius):
-                        let inset = lineWidth / 2
-                        context.stroke(Path(roundedRect: CGRect(x: x + inset, y: y + inset, width: width - lineWidth, height: height - lineWidth), cornerRadius: radius),
-                                       with: .color(ink.opacity(alpha)), lineWidth: lineWidth)
-                    case let .dot(x, y, radius, alpha):
-                        context.fill(Path(ellipseIn: CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2)), with: .color(ink.opacity(alpha)))
-                    case let .ring(x, y, radius, alpha, lineWidth):
-                        context.stroke(Path(ellipseIn: CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2)), with: .color(ink.opacity(alpha)), lineWidth: lineWidth)
-                    case let .line(x1, y1, x2, y2, alpha, width, dashed):
-                        var path = Path()
-                        path.move(to: CGPoint(x: x1, y: y1))
-                        path.addLine(to: CGPoint(x: x2, y: y2))
-                        context.stroke(path, with: .color(ink.opacity(alpha)), style: StrokeStyle(lineWidth: width, lineCap: .round, dash: dashed ? [2, 3] : []))
-                    case let .band(x, y, width, height, stops, alphas):
-                        let gradient = Gradient(stops: zip(stops, alphas).map { .init(color: ink.opacity($1), location: $0) })
-                        context.fill(Path(CGRect(x: x, y: y, width: width, height: height)),
-                                     with: .linearGradient(gradient, startPoint: CGPoint(x: x, y: 0), endPoint: CGPoint(x: x + width, y: 0)))
-                    }
-                }
+                drawRunningMarks(runningScene(kind, elapsed: elapsed, width: size.width, height: size.height), in: &context, ink: Color.suzentText)
             }
         }
         .clipped()
         .accessibilityHidden(true)
+    }
+}
+
+/// In-flow running tool sketch slot: claims remaining row width (up to 180pt) and hides below 64pt so text never overlaps.
+struct RunningSurfaceSlot: View {
+    let kind: String
+    @State private var start = Date()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion || scenePhase != .active)) { timeline in
+            Canvas { context, size in
+                let availWidth = Double(size.width)
+                let slotWidth = min(availWidth, RunningSurfaceLayout.maxSlotWidth)
+                guard slotWidth >= RunningSurfaceLayout.minSlotWidth else { return }
+                let elapsed = reduceMotion ? 1.2 : timeline.date.timeIntervalSince(start)
+                var shifted = context
+                shifted.translateBy(x: CGFloat(availWidth - slotWidth), y: 0)
+                drawRunningMarks(runningScene(kind, elapsed: elapsed, width: slotWidth, height: Double(size.height), inSlot: true), in: &shifted, ink: Color.suzentText)
+            }
+        }
+        .frame(minWidth: 0, maxWidth: .infinity)
+        .frame(height: 24)
+        .clipped()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .onChange(of: kind) { _, _ in start = Date() }
     }
 }
 
