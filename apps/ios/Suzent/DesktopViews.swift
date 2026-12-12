@@ -7,17 +7,33 @@ enum HomeTab: Hashable, CaseIterable { case chats, inbox, files, settings }
 enum HomeListMode: String { case recent, projects }
 
 /// Compact-width home navigation: a floating capsule of icon-only tabs. It lives in the stack's root view,
-/// so pushed pages cover it. The selected tab's block slides between tabs and its icon plays once.
+/// so pushed pages cover it. The selected tab's block slides between tabs and its icon plays once. Dragging
+/// along the bar carries the block under the finger, and letting go settles it on the nearest tab.
 struct HomeTabBar: View {
     @Binding var selection: HomeTab
     var unread: Int = 0
-    @Namespace private var block
+    /// Where the block sits while a finger drags it, in tab widths from the first tab; nil when not dragging.
+    @State private var dragged: CGFloat?
+    @State private var width: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private static let tabs = HomeTab.allCases
+    private static let settle = Animation.spring(response: 0.32, dampingFraction: 0.82)
+
+    private var hovered: HomeTab {
+        guard let dragged else { return selection }
+        return Self.tabs[Int(dragged.rounded())]
+    }
 
     var body: some View {
         HStack(spacing: 0) {
-            ForEach(HomeTab.allCases, id: \.self) { item($0) }
+            ForEach(Self.tabs, id: \.self) { item($0) }
         }
+        .background(alignment: .leading) { block }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .highPriorityGesture(drag)
+        // A tick each time the dragged block crosses onto another tab, but not on pickup or release.
+        .suzentFeedback(trigger: dragged == nil ? nil : hovered) { old, new in old != nil && new != nil ? .selection : nil }
         .padding(.horizontal, 24).padding(.top, 6).padding(.bottom, 2)
         .frame(maxWidth: 440)
         .frame(maxWidth: .infinity)
@@ -25,22 +41,43 @@ struct HomeTabBar: View {
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }
 
+    private var block: some View {
+        let slot = width / CGFloat(Self.tabs.count)
+        let position = dragged ?? CGFloat(Self.tabs.firstIndex(of: selection) ?? 0)
+        return Capsule().fill(Color.suzentText.opacity(0.09))
+            .frame(width: 64, height: 44)
+            .scaleEffect(dragged == nil || reduceMotion ? 1 : 1.08)
+            .offset(x: slot * position + (slot - 64) / 2)
+    }
+
+    private var drag: some Gesture {
+        DragGesture(minimumDistance: 8)
+            .onChanged { value in
+                guard width > 0 else { return }
+                let slot = width / CGFloat(Self.tabs.count)
+                let position = min(max(value.location.x / slot - 0.5, 0), CGFloat(Self.tabs.count - 1))
+                withAnimation(reduceMotion ? nil : .interactiveSpring(response: 0.18, dampingFraction: 0.86)) { dragged = position }
+            }
+            .onEnded { _ in
+                let landing = hovered
+                withAnimation(reduceMotion ? nil : Self.settle) {
+                    dragged = nil
+                    selection = landing
+                }
+            }
+    }
+
     private func item(_ tab: HomeTab) -> some View {
         let selected = selection == tab
         return Button {
-            withAnimation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.82)) { selection = tab }
+            withAnimation(reduceMotion ? nil : Self.settle) { selection = tab }
         } label: {
             HomeTabIcon(tab: tab, selected: selected)
-                .foregroundStyle(selected ? Color.suzentText : Color.suzentMuted)
+                .foregroundStyle(hovered == tab ? Color.suzentText : Color.suzentMuted)
                 .overlay(alignment: .topTrailing) {
                     if tab == .inbox && unread > 0 { SuzentCountBadge(count: unread).offset(x: 12, y: -6) }
                 }
                 .frame(width: 64, height: 44)
-                .background {
-                    if selected {
-                        Capsule().fill(Color.suzentText.opacity(0.09)).matchedGeometryEffect(id: "block", in: block)
-                    }
-                }
                 .frame(maxWidth: .infinity, minHeight: 48)
                 .contentShape(Rectangle())
         }.buttonStyle(TabPressStyle(reduceMotion: reduceMotion))

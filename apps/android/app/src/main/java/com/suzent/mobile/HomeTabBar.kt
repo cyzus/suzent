@@ -2,6 +2,18 @@ package com.suzent.mobile
 
 import android.animation.ValueAnimator
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.animation.core.snap
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -84,20 +96,58 @@ internal enum class HomeTab(val label: Int) {
 private val PillWidth = 64.dp
 private val PillHeight = 44.dp
 
-/** Icon-only bottom bar: a soft pill slides to the chosen tab and that tab's glyph plays once. */
+/**
+ * Icon-only bottom bar: a soft pill slides to the chosen tab and that tab's glyph plays once. Dragging along
+ * the bar carries the pill under the finger, and letting go settles it on the nearest tab.
+ */
 @Composable
 internal fun HomeTabBar(tab: HomeTab, select: (HomeTab) -> Unit, unread: Int) {
     val reduceMotion = remember { !ValueAnimator.areAnimatorsEnabled() }
-    val position by animateFloatAsState(tab.ordinal.toFloat(),
-        if (reduceMotion) tween(0) else spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow), label = "tabPill")
+    val settle: AnimationSpec<Float> = if (reduceMotion) snap() else spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)
+    val follow: AnimationSpec<Float> = if (reduceMotion) snap() else spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessHigh)
+    val current by rememberUpdatedState(tab)
+    val choose by rememberUpdatedState(select)
+    val position = remember { Animatable(tab.ordinal.toFloat()) }
+    var dragging by remember { mutableStateOf(false) }
+    val lift by animateFloatAsState(if (dragging && !reduceMotion) 1.08f else 1f,
+        spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium), label = "tabLift")
+    LaunchedEffect(tab) { if (!dragging) position.animateTo(tab.ordinal.toFloat(), settle) }
+    val last = HomeTab.entries.lastIndex
+    val hovered = if (dragging) HomeTab.entries[position.targetValue.roundToInt().coerceIn(0, last)] else tab
+    val view = LocalView.current
+    LaunchedEffect(hovered) { if (dragging) view.suzentHaptic(SuzentHaptic.Tick) }
+    val scope = rememberCoroutineScope()
     val pill = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.09f)
     Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).navigationBarsPadding(),
         contentAlignment = Alignment.Center) {
         BoxWithConstraints(Modifier.widthIn(max = 440.dp).fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 6.dp, bottom = 2.dp)) {
             val itemWidth = maxWidth / HomeTab.entries.size
-            Box(Modifier.offset(x = itemWidth * position + (itemWidth - PillWidth) / 2, y = 2.dp)
-                .size(PillWidth, PillHeight).background(pill, RoundedCornerShape(50)))
-            Row(Modifier.fillMaxWidth().selectableGroup()) {
+            val slot = with(LocalDensity.current) { itemWidth.toPx() }
+            fun under(x: Float) = (x / slot - 0.5f).coerceIn(0f, last.toFloat())
+            Box(Modifier.offset { IntOffset((slot * position.value + (slot - PillWidth.toPx()) / 2).roundToInt(), 2.dp.roundToPx()) }
+                .size(PillWidth, PillHeight).graphicsLayer { scaleX = lift; scaleY = lift }
+                .background(pill, RoundedCornerShape(50)))
+            Row(Modifier.fillMaxWidth().selectableGroup().pointerInput(slot) {
+                detectHorizontalDragGestures(
+                    onDragStart = { start ->
+                        dragging = true
+                        scope.launch { position.animateTo(under(start.x), follow) }
+                    },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        scope.launch { position.animateTo(under(change.position.x), follow) }
+                    },
+                    onDragEnd = {
+                        val landing = HomeTab.entries[position.targetValue.roundToInt().coerceIn(0, last)]
+                        dragging = false
+                        scope.launch { position.animateTo(landing.ordinal.toFloat(), settle) }
+                        choose(landing)
+                    },
+                    onDragCancel = {
+                        dragging = false
+                        scope.launch { position.animateTo(current.ordinal.toFloat(), settle) }
+                    })
+            }) {
                 HomeTab.entries.forEach { item ->
                     val selected = item == tab
                     val label = stringResource(item.label)
@@ -113,7 +163,7 @@ internal fun HomeTabBar(tab: HomeTab, select: (HomeTab) -> Unit, unread: Int) {
                         contentAlignment = Alignment.Center) {
                         Box(Modifier.graphicsLayer { scaleX = pressScale; scaleY = pressScale }) {
                             HomeTabIcon(item, selected, reduceMotion,
-                                if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+                                if (item == hovered) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
                             if (item == HomeTab.INBOX && unread > 0)
                                 SuzentCountBadge(unread, Modifier.align(Alignment.TopStart).offset(x = 14.dp, y = (-6).dp))
                         }
