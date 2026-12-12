@@ -18,7 +18,7 @@ from starlette.responses import JSONResponse
 from suzent.logger import get_logger
 from suzent.config import CONFIG
 from suzent.database import get_database
-from suzent.memory.lancedb_store import matches_metadata
+from suzent.memory.lancedb_store import deduplicate_memory_results, matches_metadata
 from suzent.memory.lifecycle import get_memory_manager, init_memory_system
 
 logger = get_logger(__name__)
@@ -379,6 +379,7 @@ async def search_archival_memory(request: Request) -> JSONResponse:
                 chat_id=None,  # Always search user-level
                 limit=fetch_limit,
                 record_access=False,
+                deduplicate=not narrowed,
             )
             if min_importance is not None:
                 memories = [
@@ -403,6 +404,8 @@ async def search_archival_memory(request: Request) -> JSONResponse:
                         *filters,
                     )
                 ]
+            if narrowed:
+                memories = deduplicate_memory_results(memories)
             memories = memories[offset : offset + limit]
             manager.store.record_accesses(memories)
         else:

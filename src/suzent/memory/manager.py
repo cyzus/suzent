@@ -3,13 +3,18 @@ Memory Manager - orchestrates core and archival memory operations.
 """
 
 from collections import OrderedDict
+import inspect
 from pathlib import Path
 from typing import Dict, List, Any, Optional, TYPE_CHECKING
 from datetime import datetime, timedelta, timezone
 
 from suzent.logger import get_logger
 from suzent.llm import EmbeddingGenerator, LLMClient
-from .lancedb_store import LanceDBMemoryStore, matches_metadata
+from .lancedb_store import (
+    LanceDBMemoryStore,
+    deduplicate_memory_results,
+    matches_metadata,
+)
 from .markdown_store import MarkdownMemoryStore
 from .indexer import CoreMemoryFileIndexer
 from .classifier import classify_fact
@@ -475,6 +480,7 @@ class MemoryManager:
         kinds: Optional[List[str]] = None,
         use_hybrid: bool = True,
         record_access: bool = True,
+        deduplicate: bool = True,
     ) -> List[Dict[str, Any]]:
         """
         Semantic search for memories (agent-facing tool).
@@ -484,9 +490,26 @@ class MemoryManager:
 
         Only the returned memories are counted as accessed, never the deeper set
         ranked for a kind filter. A caller that trims the results further passes
-        ``record_access=False`` and records what it keeps.
+        ``record_access=False`` and records what it keeps. Callers that apply
+        additional metadata/importance post-filters pass ``deduplicate=False``
+        and deduplicate after filtering so distinct metadata rows are preserved.
         """
         depth = max(limit, FILTERED_SEARCH_DEPTH) if kinds else limit
+        store_dedup = deduplicate and not kinds
+
+        def _dedup_kwargs(fn: Any) -> Dict[str, Any]:
+            if store_dedup:
+                return {}
+            try:
+                params = inspect.signature(fn).parameters
+            except (TypeError, ValueError):
+                return {}
+            if "deduplicate" in params or any(
+                p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()
+            ):
+                return {"deduplicate": False}
+            return {}
+
         try:
             if not self.embedding_gen.model:
                 results = await self.store.fts_search(
@@ -495,6 +518,7 @@ class MemoryManager:
                     chat_id=chat_id,
                     limit=depth,
                     record_access=False,
+                    **_dedup_kwargs(self.store.fts_search),
                 )
             elif use_hybrid:
                 results = await self.store.hybrid_search(
@@ -504,6 +528,7 @@ class MemoryManager:
                     chat_id=chat_id,
                     limit=depth,
                     record_access=False,
+                    **_dedup_kwargs(self.store.hybrid_search),
                 )
             else:
                 results = await self.store.semantic_search(
@@ -512,14 +537,20 @@ class MemoryManager:
                     chat_id=chat_id,
                     limit=depth,
                     record_access=False,
+                    **_dedup_kwargs(self.store.semantic_search),
                 )
 
             if kinds:
-                results = [
+                filtered = [
                     r
                     for r in results
                     if matches_metadata(r.get("metadata") or {}, kinds=kinds)
-                ][:limit]
+                ]
+                results = (
+                    deduplicate_memory_results(filtered, limit)
+                    if deduplicate
+                    else filtered[:limit]
+                )
 
             if record_access:
                 self.store.record_accesses(results)

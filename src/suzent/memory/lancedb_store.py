@@ -72,11 +72,11 @@ def _metadata_kv_contains_clause(key: str, value: str) -> str:
     return parts[0] if len(parts) == 1 else f"({' OR '.join(parts)})"
 
 
-def _deduplicate_search_results(
-    results: List[Dict[str, Any]], limit: int
+def deduplicate_memory_results(
+    results: List[Dict[str, Any]], limit: Optional[int] = None
 ) -> List[Dict[str, Any]]:
     """Keep the highest-ranked entry per normalized content string up to *limit*."""
-    if limit <= 0 or not results:
+    if not results or (limit is not None and limit <= 0):
         return []
     seen: set[str] = set()
     deduped: List[Dict[str, Any]] = []
@@ -86,7 +86,7 @@ def _deduplicate_search_results(
             continue
         seen.add(key)
         deduped.append(item)
-        if len(deduped) >= limit:
+        if limit is not None and len(deduped) >= limit:
             break
     return deduped
 
@@ -543,6 +543,7 @@ class LanceDBMemoryStore:
         chat_id: Optional[str] = None,
         min_importance: float = 0.0,
         record_access: bool = True,
+        deduplicate: bool = True,
     ) -> List[Dict[str, Any]]:
         """Pure semantic search using vector similarity."""
         try:
@@ -553,17 +554,19 @@ class LanceDBMemoryStore:
             qb = await self.archival_table.search(
                 query_embedding, vector_column_name="vector"
             )
-            candidate_limit = max(limit * 3, limit + 10)
+            candidate_limit = max(limit * 3, limit + 10) if deduplicate else limit
             results = await (
                 qb.distance_type("cosine").where(where).limit(candidate_limit).to_list()
             )
 
-            formatted_results = _deduplicate_search_results(
-                [
-                    self._format_memory_result(r, similarity=1.0 - r["_distance"])
-                    for r in results
-                ],
-                limit,
+            formatted = [
+                self._format_memory_result(r, similarity=1.0 - r["_distance"])
+                for r in results
+            ]
+            formatted_results = (
+                deduplicate_memory_results(formatted, limit)
+                if deduplicate
+                else formatted[:limit]
             )
 
             if record_access:
@@ -608,17 +611,19 @@ class LanceDBMemoryStore:
         chat_id: Optional[str] = None,
         limit: int = 10,
         record_access: bool = True,
+        deduplicate: bool = True,
     ) -> List[Dict[str, Any]]:
         """Public FTS-only search (no embedding API call, purely local)."""
         where = self._build_user_chat_filter(user_id, chat_id)
-        candidate_limit = max(limit * 3, limit + 10)
+        candidate_limit = max(limit * 3, limit + 10) if deduplicate else limit
         results = await self._perform_fts_search(query_text, where, candidate_limit)
-        formatted_results = _deduplicate_search_results(
-            [
-                self._format_memory_result(r, score=r.get("_score", 0.0))
-                for r in results
-            ],
-            limit,
+        formatted = [
+            self._format_memory_result(r, score=r.get("_score", 0.0)) for r in results
+        ]
+        formatted_results = (
+            deduplicate_memory_results(formatted, limit)
+            if deduplicate
+            else formatted[:limit]
         )
         if record_access:
             self._schedule_access_recording(formatted_results)
@@ -745,6 +750,7 @@ class LanceDBMemoryStore:
         recency_boost: float = 0.1,
         importance_boost: float = 0.2,
         record_access: bool = True,
+        deduplicate: bool = True,
     ) -> List[Dict[str, Any]]:
         """
         Hybrid search combining semantic similarity, full-text search,
@@ -759,7 +765,7 @@ class LanceDBMemoryStore:
 
             # Execute searches in parallel with headroom so duplicate rows in
             # legacy tables cannot crowd out distinct top-K memories.
-            candidate_limit = max(limit * 4, limit + 10)
+            candidate_limit = max(limit * 4, limit + 10) if deduplicate else limit * 2
             sem_results, fts_results = await asyncio.gather(
                 self._perform_semantic_search_internal(
                     query_embedding, where, candidate_limit
@@ -774,9 +780,13 @@ class LanceDBMemoryStore:
             )
             scored_results = self._calculate_final_scores(combined, params)
 
-            # Sort, deduplicate by content, and limit
+            # Sort, optionally deduplicate by content, and limit
             scored_results.sort(key=lambda x: x["score"], reverse=True)
-            final_results = _deduplicate_search_results(scored_results, limit)
+            final_results = (
+                deduplicate_memory_results(scored_results, limit)
+                if deduplicate
+                else scored_results[:limit]
+            )
             if record_access:
                 self._schedule_access_recording(final_results)
 

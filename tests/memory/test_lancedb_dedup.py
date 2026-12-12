@@ -125,3 +125,71 @@ async def test_searches_deduplicate_identical_content_rows(tmp_path) -> None:
     )
     assert len(fts) == 3
     assert len({" ".join(r["content"].split()) for r in fts}) == 3
+
+
+@pytest.mark.asyncio
+async def test_kind_filtered_search_deduplicates_after_metadata_filter(
+    tmp_path,
+) -> None:
+    from types import SimpleNamespace
+
+    from suzent.memory.manager import MemoryManager
+
+    store = LanceDBMemoryStore(
+        uri=str(tmp_path / "lancedb"), embedding_dim=CONFIG.embedding_dimension
+    )
+    await store.connect()
+
+    # Identical text stored twice: a higher-importance world fact and a lower-importance
+    # experience lesson. Filtering by kinds=["experience"] must still find the lesson.
+    shared_text = "Always run ruff before pushing backend changes."
+    await store.add_memory(
+        content=shared_text,
+        embedding=_vec(1.0, 0.0, 0.0),
+        user_id="u1",
+        importance=0.95,
+        metadata={
+            "source_type": "archive_log",
+            "source_file": "2026-12-01.md",
+            "tags": ["kind:world"],
+        },
+    )
+    exp_id = await store.add_memory(
+        content=shared_text,
+        embedding=_vec(0.98, 0.02, 0.0),
+        user_id="u1",
+        importance=0.5,
+        metadata={
+            "source_type": "notebook",
+            "source_file": "2_Wiki/Experience/ci.md",
+            "category": "experience",
+        },
+    )
+    # Also add a duplicate experience row so post-filter deduplication collapses it.
+    await store.add_memory(
+        content=shared_text,
+        embedding=_vec(0.95, 0.05, 0.0),
+        user_id="u1",
+        importance=0.4,
+        metadata={
+            "source_type": "notebook",
+            "source_file": "2_Wiki/Experience/ci-old.md",
+            "category": "experience",
+        },
+    )
+
+    manager = MemoryManager.__new__(MemoryManager)
+    manager.store = store
+    manager.embedding_gen = SimpleNamespace(model=None)
+    manager._log_recalls = lambda *_args, **_kwargs: None
+
+    hits = await manager.search_memories(
+        query="ruff pushing backend",
+        limit=5,
+        user_id="u1",
+        kinds=["experience"],
+        record_access=False,
+    )
+    assert len(hits) == 1
+    assert hits[0]["id"] == exp_id
+    assert hits[0]["metadata"]["category"] == "experience"
