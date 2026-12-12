@@ -11,6 +11,12 @@ proxy forwards every request unchanged, except that it adds the run's
 ``reasoning_effort`` when Suzent did not set one: Suzent has no switch that
 sends a level such as ``max`` on this route.
 
+Suzent also follows the general evaluation rules in ``eval_rules.md`` next to
+this file (``suzent run --append-instructions``): follow written requirements
+literally, add nothing they don't call for, check the result against them, and
+do the work without looking up or installing a solution. The rules name no
+task. The agent keyword ``eval_rules=false`` leaves them out.
+
 Suzent is given Harbor's agent timeout, less a margin for the export, as its
 time budget (``suzent run --time-budget``), so it paces itself and stops before
 Harbor would kill it. The agent keyword ``time_budget_sec`` sets it directly.
@@ -18,6 +24,9 @@ Harbor would kill it. The agent keyword ``time_budget_sec`` sets it directly.
 The trajectory is rebuilt from Suzent's own conversation log, which records
 every model response with its parts (text, thinking, tool calls) and its token
 usage, and every tool result with the ID of the call it answers.
+
+The task text is uploaded to a file and fed to ``suzent run`` on stdin, so it
+appears on no command line the model's own ``pkill -f`` could match.
 """
 
 from __future__ import annotations
@@ -58,6 +67,11 @@ TOOLS = (
 SETUP_TIMEOUT_SEC = 1800
 DOWNLOAD_TIMEOUT_SEC = 60
 CLEANUP_TIMEOUT_SEC = 30
+EVAL_RULES = f"{SRC}/examples/harbor/eval_rules.md"
+# The task reaches suzent on stdin from this file, never on a command line:
+# a model's own `pkill -f <word from the task>` would otherwise match and kill
+# the shell running suzent.
+TASK_FILE = "/tmp/suzent-task.md"
 # Held back from Harbor's agent timeout for exporting the run after Suzent stops.
 BUDGET_MARGIN_SEC = 45
 ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
@@ -222,9 +236,9 @@ def agent_timeout_sec(logs_dir: Path | None, environment_dir: Any) -> float | No
 def run_script(
     target: Target,
     cwd: str,
-    instruction: str,
     effort: str | None,
     time_budget: int | None = None,
+    eval_rules: bool = True,
 ) -> str:
     """The task command; the key arrives only in the command's environment."""
     url = urlsplit(target.base_url)
@@ -235,6 +249,7 @@ def run_script(
     )
     py, suzent = f"{SRC}/.venv/bin/python", f"{SRC}/.venv/bin/suzent"
     budget = f" --time-budget {time_budget}" if time_budget else ""
+    rules = f' --append-instructions "{EVAL_RULES}"' if eval_rules else ""
     return f"""set -u
 export PATH="$HOME/.local/bin:$PATH" SUZENT_SECRET_BACKEND=encrypted_sqlite
 export OPENAI_BASE_URL={shlex.quote(f"http://127.0.0.1:{PROXY_PORT}{url.path.rstrip('/')}")}
@@ -246,8 +261,8 @@ printf %s {shlex.quote(settings)} > "$HOME/.suzent/config/local.yaml"
 proxy=$!
 "{suzent}" run --json --permission-mode full_access --cwd {shlex.quote(cwd)} \
   --model {shlex.quote(target.model)} --tools {TOOLS} --no-code-mode \
-  --keep-background-processes{budget} -- {shlex.quote(instruction)} \
-  > {LOGS}/suzent.json 2> {LOGS}/suzent.log
+  --keep-background-processes{budget}{rules} \
+  < {TASK_FILE} > {LOGS}/suzent.json 2> {LOGS}/suzent.log
 status=$?
 kill "$proxy" 2>/dev/null
 "{py}" -c {shlex.quote(_BUNDLE)} {LOGS}/suzent-chats.json || true
@@ -572,6 +587,17 @@ class CustomAgent(BaseAgent):
                 "Suzent installation failed: " + _tail(result.stderr or result.stdout)
             )
 
+    def _eval_rules(self) -> bool:
+        value = self._suzent_kwargs.get("eval_rules", True)
+        return str(value).strip().lower() not in {"0", "false", "no", "off"}
+
+    @staticmethod
+    async def _upload_task(environment, instruction: str) -> None:
+        with tempfile.TemporaryDirectory(prefix="suzent-task-") as directory:
+            local = Path(directory) / "task.md"
+            local.write_text(instruction, encoding="utf-8")
+            await environment.upload_file(local, TASK_FILE)
+
     def _time_budget(self, environment, entered: float) -> int | None:
         """Seconds Suzent may take, ending before Harbor's own timeout does."""
         timeout = _positive(self._suzent_kwargs.get("time_budget_sec"))
@@ -599,8 +625,15 @@ class CustomAgent(BaseAgent):
         try:
             started = True
             budget = self._time_budget(environment, entered)
+            await self._upload_task(environment, instruction)
             result = await environment.exec(
-                run_script(target, cwd, instruction, self._effort(), budget),
+                run_script(
+                    target,
+                    cwd,
+                    self._effort(),
+                    budget,
+                    self._eval_rules(),
+                ),
                 cwd=cwd,
                 env={"OPENAI_API_KEY": target.api_key},
             )
