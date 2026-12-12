@@ -2519,3 +2519,60 @@ def test_detail_names_the_external_agent_and_a_permitted_fork_source(
     shared_row = next(row for row in listed if row["id"] == "shared")
     assert shared_row["forkedFromChatId"] == "private"
     assert shared_row["forkedFromChatTitle"] == "Secret plan"
+
+
+def test_chat_states_are_scoped_to_shared_chats(
+    setup_client: tuple[TestClient, PairingStore], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, store = setup_client
+    rows = [
+        {"chatId": chat_id, "title": chat_id, "state": state}
+        for chat_id, state in (("shared", "waiting"), ("private", "running"))
+    ]
+    monkeypatch.setattr(
+        "suzent.core.chat_status.list_chat_states", lambda *args: list(rows)
+    )
+    for permissions, expected in [
+        ({"chat_ids": ["shared"]}, ["shared"]),
+        ({"all_chats": True}, ["shared", "private"]),
+        ({}, []),
+    ]:
+        result = grant(store, **permissions)
+        client.headers["Authorization"] = f"Bearer {result['token']}"
+        body = client.get("/mobile/client/chat-states").json()
+        assert [row["chatId"] for row in body["chats"]] == expected
+        assert sum(body["counts"].values()) == len(expected)
+    assert client.get("/mobile/client/session").json()["chat_states"] == 1
+    store.revoke(result["device"]["device_id"])
+    assert client.get("/mobile/client/chat-states").status_code == 401
+
+
+def test_resolving_a_chat_needs_management_and_scope(
+    setup_client: tuple[TestClient, PairingStore], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, store = setup_client
+    calls: list[tuple[str, bool]] = []
+    monkeypatch.setattr(
+        "suzent.core.chat_status.set_resolved",
+        lambda chat_id, resolved: calls.append((chat_id, resolved)) or True,
+    )
+    reader = grant(store, chat_ids=["shared"])
+    client.headers["Authorization"] = f"Bearer {reader['token']}"
+    body = {"chat_id": "shared", "action": "resolve"}
+    assert client.post("/mobile/client/manage", json=body).status_code == 403
+    manager = grant(store, chat_ids=["shared"], manage_chats=True)
+    client.headers["Authorization"] = f"Bearer {manager['token']}"
+    assert (
+        client.post(
+            "/mobile/client/manage", json={"chat_id": "private", "action": "resolve"}
+        ).status_code
+        == 403
+    )
+    assert client.post("/mobile/client/manage", json=body).json() == {"ok": True}
+    assert (
+        client.post(
+            "/mobile/client/manage", json={"chat_id": "shared", "action": "reopen"}
+        ).status_code
+        == 200
+    )
+    assert calls == [("shared", True), ("shared", False)]

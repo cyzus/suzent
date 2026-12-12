@@ -494,6 +494,8 @@ private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, o
     var showAllScheduled by rememberSaveable { mutableStateOf(false) }
     var scheduledExpanded by rememberSaveable { mutableStateOf(false) }
     var listMode by rememberSaveable { mutableStateOf(HomeListMode.RECENT) }
+    var boardWaitingExpanded by rememberSaveable { mutableStateOf(false) }
+    var boardResolvedOpen by rememberSaveable { mutableStateOf(false) }
     var expandedAgents by remember { mutableStateOf(setOf<String>()) }
     var collapsedAgents by remember { mutableStateOf(setOf<String>()) }
     LaunchedEffect(model.selected?.id, model.chats.map { it.id }) {
@@ -514,7 +516,15 @@ private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, o
         }
     }
     val searchQuery = ChatPageQuery("search", search.trim())
-    val recentRows = sidebarChats(model.pageChats(ChatPageQuery()), "", expandedAgents, collapsedAgents)
+    // The board lifts waiting, running and resolved chats out of Recent, like the desktop's left board.
+    val boardIds = model.board.filter { it.state != ChatBoardRow.State.IDLE }.map { it.chatId }.toSet()
+    val recentRows = withoutBoardChats(sidebarChats(model.pageChats(ChatPageQuery()), "", expandedAgents, collapsedAgents), boardIds)
+    val boardWaiting = model.board.withIndex().filter { it.value.state == ChatBoardRow.State.WAITING }
+        .sortedWith(compareBy({ if (it.value.blocksChat) 0 else 1 }, { it.index })).map { it.value }
+    val boardRunning = model.board.filter { it.state == ChatBoardRow.State.RUNNING }
+    val boardResolved = model.board.filter { it.state == ChatBoardRow.State.RESOLVED }
+    val boardPreview = 4
+    val canManage = model.device?.permissions?.manageChats == true
     val pinnedRows = sidebarChats(model.pageChats(ChatPageQuery("pinned")), "", expandedAgents, collapsedAgents)
     LaunchedEffect(search, model.navigationVersion) {
         if (search.isNotEmpty()) { kotlinx.coroutines.delay(300); model.loadPage(searchQuery) }
@@ -606,6 +616,42 @@ private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, o
                     SuzentEmptyState(stringResource(R.string.sidebar_no_results), R.drawable.ic_tool_magnifying_glass)
                 }
             } else if (listMode == HomeListMode.RECENT) {
+                // What waits on you first, then what is running, then a fold of what you resolved: the desktop
+                // Regent board's order, above the ordinary Recent list.
+                if (boardWaiting.isNotEmpty()) {
+                    item(key = "board-waiting-heading") { SidebarSectionHeading(stringResource(R.string.board_waiting), boardWaiting.size) }
+                    items(if (boardWaitingExpanded) boardWaiting else boardWaiting.take(boardPreview), key = { "board-waiting:${it.chatId}" }) { row ->
+                        BoardEntry(row, model, open, hideSelection, canManage)
+                    }
+                    if (boardWaiting.size > boardPreview) item(key = "board-waiting-more") {
+                        SuzentTextButton(onClick = { boardWaitingExpanded = !boardWaitingExpanded }, modifier = Modifier.fillMaxWidth().padding(start = 22.dp)) {
+                            Text(if (boardWaitingExpanded) stringResource(R.string.board_show_less)
+                                else stringResource(R.string.board_more, boardWaiting.size - boardPreview),
+                                fontSize = PresentationTokens.typeSidebarSection.sp, fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                            SuzentChevron(boardWaitingExpanded, size = 12.dp, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                if (boardRunning.isNotEmpty()) {
+                    item(key = "board-running-heading") { SidebarSectionHeading(stringResource(R.string.board_running), boardRunning.size) }
+                    items(boardRunning, key = { "board-running:${it.chatId}" }) { row -> BoardEntry(row, model, open, hideSelection, canManage) }
+                }
+                if (boardResolved.isNotEmpty()) {
+                    item(key = "board-resolved-heading") {
+                        Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { boardResolvedOpen = !boardResolvedOpen },
+                            verticalAlignment = Alignment.CenterVertically) {
+                            SuzentChevron(boardResolvedOpen, Modifier.padding(start = 12.dp, top = 6.dp), size = 12.dp,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Box(Modifier.weight(1f)) {
+                                SidebarSectionHeading(stringResource(R.string.board_resolved), boardResolved.size, start = 6.dp)
+                            }
+                        }
+                    }
+                    if (boardResolvedOpen) items(boardResolved, key = { "board-resolved:${it.chatId}" }) { row ->
+                        BoardEntry(row, model, open, hideSelection, canManage)
+                    }
+                }
                 if (pinnedRows.isNotEmpty()) {
                     item(key = "pinned-heading") { SidebarSectionHeading(stringResource(R.string.pinned_chats)) }
                     items(pinnedRows, key = { "pinned:${it.chat.id}" }) {
@@ -613,6 +659,8 @@ private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, o
                     }
                     item(key = "pinned-more") { ChatPageFooter(model, ChatPageQuery("pinned")) }
                     if (recentRows.isNotEmpty()) item(key = "recent-heading") { SidebarSectionHeading(stringResource(R.string.recent_chats)) }
+                } else if (recentRows.isNotEmpty() && boardIds.isNotEmpty()) {
+                    item(key = "recent-heading") { SidebarSectionHeading(stringResource(R.string.recent_chats)) }
                 }
                 items(recentRows, key = { "recent:${it.chat.id}" }) {
                     SidebarEntry(it, model.selected?.id == it.chat.id && !hideSelection, model, open, it.isExpanded) { toggleAgents(it.chat.id, it.isExpanded) }
@@ -691,6 +739,24 @@ private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, o
         }
         }
         if (!tabs) Spacer(Modifier.navigationBarsPadding())
+    }
+}
+
+@Composable
+private fun BoardEntry(row: ChatBoardRow, model: MobileModel, open: (Chat) -> Unit, hideSelection: Boolean, canManage: Boolean) {
+    ChatBoardRowView(row, selected = model.selected?.id == row.chatId && !hideSelection, enabled = !model.busy,
+        canManage = canManage, resolve = { model.resolveBoardChat(row.chatId, it) }) {
+        open(model.chats.firstOrNull { it.id == row.chatId } ?: Chat(row.chatId, row.title, row.state == ChatBoardRow.State.RUNNING, emptyList()))
+    }
+}
+
+/** Drops board chats from a flattened list, with any sub-agent rows unfolded beneath them. */
+private fun withoutBoardChats(entries: List<SidebarChatEntry>, ids: Set<String>): List<SidebarChatEntry> {
+    if (ids.isEmpty()) return entries
+    var skipping = false
+    return entries.filter { entry ->
+        if (entry.depth == 0) skipping = entry.chat.id in ids
+        !skipping
     }
 }
 
@@ -1324,22 +1390,6 @@ private fun ColumnScope.Conversation(model: MobileModel) {
         if (model.sentVersion > 0) {
             attachmentsExpanded = false; keyboard?.hide(); focus.clearFocus()
             following = true; settleUntil = System.nanoTime() + 1_500_000_000L; toEnd()
-        }
-    }
-    if (chat.isRegent) {
-        val sessions = model.chats.filter { it.parentChatId == chat.id }.take(5)
-        var sessionsExpanded by remember(chat.id) { mutableStateOf(false) }
-        if (sessions.isNotEmpty()) Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-            SuzentTextButton(onClick = { sessionsExpanded = !sessionsExpanded }) {
-                Text(stringResource(R.string.regent_sessions), fontSize = PresentationTokens.typeLabel.sp)
-                SuzentChevron(sessionsExpanded, Modifier.padding(start = 6.dp), size = 14.dp)
-            }
-            if (sessionsExpanded) sessions.forEach { session ->
-                SuzentTextButton(onClick = { model.open(session) }, enabled = !model.busy) {
-                    Text(session.title, fontSize = 13.sp, maxLines = 1, modifier = Modifier.weight(1f))
-                    SuzentChevron(false, size = 14.dp)
-                }
-            }
         }
     }
     val mediaLoader: suspend (MediaItem) -> java.io.File? = remember(chat.id) { { item -> model.mediaFile(chat.id, item) } }

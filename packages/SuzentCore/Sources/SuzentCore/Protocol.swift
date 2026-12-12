@@ -95,6 +95,33 @@ public struct ScheduledTask: Decodable, Identifiable, Sendable {
     public let lastRunFinishedAt: String?
 }
 
+/// One chat on Regent's board: where it stands for the user, as the desktop's left board shows it.
+public struct ChatBoardRow: Decodable, Identifiable, Sendable, Equatable {
+    public enum State: String, Decodable, Sendable { case waiting, running, idle, resolved }
+    public let chatId: String
+    public let title: String
+    public let projectName: String?
+    public let state: State
+    /// question, approval, task (blocked) or reply.
+    public let waitingKind: String?
+    public let waitingReason: String?
+    public let summary: String?
+    public let lastActiveAt: String?
+    public let openTasks: Int
+    public let doneTasks: Int
+    public var id: String { chatId }
+
+    public init(chatId: String, title: String, projectName: String? = nil, state: State, waitingKind: String? = nil,
+                waitingReason: String? = nil, summary: String? = nil, lastActiveAt: String? = nil, openTasks: Int = 0, doneTasks: Int = 0) {
+        self.chatId = chatId; self.title = title; self.projectName = projectName; self.state = state
+        self.waitingKind = waitingKind; self.waitingReason = waitingReason; self.summary = summary
+        self.lastActiveAt = lastActiveAt; self.openTasks = openTasks; self.doneTasks = doneTasks
+    }
+
+    /// A question or an approval stops the chat outright, so it sorts ahead of other waits.
+    public var blocksChat: Bool { waitingKind == "question" || waitingKind == "approval" }
+}
+
 /// A conversation's plan and context headline, as the desktop sidebar overview shows them.
 public struct ChatOverview: Decodable, Sendable, Equatable {
     public struct WorkChat: Decodable, Identifiable, Sendable, Equatable {

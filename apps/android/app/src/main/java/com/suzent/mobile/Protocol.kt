@@ -100,6 +100,40 @@ data class ScheduledTask(val id: String, val name: String, val chatId: String?, 
     }
 }
 
+/** One chat on Regent's board: where it stands for the user, as the desktop's left board shows it. */
+data class ChatBoardRow(
+    val chatId: String,
+    val title: String,
+    val projectName: String?,
+    val state: State,
+    /** question, approval, task (blocked) or reply. */
+    val waitingKind: String?,
+    val waitingReason: String?,
+    val summary: String?,
+    val lastActiveAt: String?,
+    val openTasks: Int,
+    val doneTasks: Int,
+) {
+    enum class State { WAITING, RUNNING, IDLE, RESOLVED }
+
+    /** A question or an approval stops the chat outright, so it sorts ahead of other waits. */
+    val blocksChat: Boolean get() = waitingKind == "question" || waitingKind == "approval"
+
+    companion object {
+        fun parse(json: JSONObject): ChatBoardRow? {
+            val state = runCatching { State.valueOf(json.optString("state").uppercase()) }.getOrNull() ?: return null
+            val id = json.optString("chatId").ifEmpty { return null }
+            return ChatBoardRow(id, json.optString("title"), json.opt("projectName") as? String, state,
+                json.opt("waitingKind") as? String, json.opt("waitingReason") as? String, json.opt("summary") as? String,
+                json.opt("lastActiveAt") as? String, json.optInt("openTasks"), json.optInt("doneTasks"))
+        }
+
+        fun parseList(json: JSONObject): List<ChatBoardRow> = json.optJSONArray("chats")?.let { rows ->
+            (0 until rows.length()).mapNotNull { rows.optJSONObject(it)?.let(::parse) }
+        }.orEmpty()
+    }
+}
+
 /** A conversation's plan and context headline, as the desktop sidebar overview shows them. */
 data class ChatOverview(val goal: Goal?, val tasks: List<PlanTask>, val context: Context, val workQueue: List<WorkChat>? = null) {
     data class WorkChat(val chatId: String, val title: String, val projectName: String?, val state: String,

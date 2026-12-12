@@ -213,9 +213,9 @@ first time also sets up its usual check-ins.
 The crowned mark moves while Regent works. An orange gem means something needs
 you, and a badge shows unread messages. Regent's separate replies and reactions
 appear in the conversation, alongside expandable activity and tool approvals.
-Animations pause in the background and respect reduced-motion settings. Expand
-**Recent delegated conversations** to jump to one of the latest project sessions
-Regent started.
+Animations pause in the background and respect reduced-motion settings. The
+chats Regent's board tracks lead the phone's **Recent** list, under **Waiting on
+you**, **Running** and **Resolved**.
 
 Phones restricted to selected conversations cannot open Regent, because Regent
 can read and coordinate work across projects. Sending, stopping and approving

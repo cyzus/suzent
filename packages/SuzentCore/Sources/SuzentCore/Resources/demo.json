@@ -944,6 +944,72 @@
         },
         "card": null
       }
+    ],
+    "board": [
+      {
+        "chatId": "demo-trip",
+        "title": "Lisbon weekend",
+        "projectName": "Travel",
+        "state": "waiting",
+        "waitingKind": "reply",
+        "waitingReason": "Pick one of the two hotels so I can book it",
+        "summary": "Itinerary drafted; two hotels shortlisted near Alfama.",
+        "minutesAgo": 12,
+        "openTasks": 3,
+        "doneTasks": 2
+      },
+      {
+        "chatId": "demo-failure",
+        "title": "Reading digest",
+        "projectName": "Home",
+        "state": "waiting",
+        "waitingKind": "task",
+        "waitingReason": "The reading feed needs you to sign in again",
+        "summary": "The weekly digest stopped at the feed login.",
+        "minutesAgo": 95,
+        "openTasks": 1,
+        "doneTasks": 0
+      },
+      {
+        "chatId": "demo-ui",
+        "title": "What changed this week",
+        "projectName": "Work",
+        "state": "idle",
+        "summary": "Summarised the week: three features shipped, one still in review.",
+        "minutesAgo": 180,
+        "openTasks": 0,
+        "doneTasks": 4
+      },
+      {
+        "chatId": "demo-note",
+        "title": "Tomorrow's priorities",
+        "projectName": "Home",
+        "state": "idle",
+        "summary": "Tomorrow's three priorities are written down.",
+        "minutesAgo": 420,
+        "openTasks": 0,
+        "doneTasks": 0
+      },
+      {
+        "chatId": "demo-welcome",
+        "title": "Welcome to Suzent",
+        "projectName": "Home",
+        "state": "idle",
+        "summary": "A tour of what Suzent can do from your phone.",
+        "minutesAgo": 1500,
+        "openTasks": 0,
+        "doneTasks": 0
+      },
+      {
+        "chatId": "demo-tools",
+        "title": "Tidy up Downloads",
+        "projectName": "Work",
+        "state": "resolved",
+        "summary": "Downloads sorted into four folders; 2 GB freed.",
+        "minutesAgo": 2900,
+        "openTasks": 0,
+        "doneTasks": 3
+      }
     ]
   },
   "zh": {
@@ -1890,6 +1956,72 @@
           "detail": null
         },
         "card": null
+      }
+    ],
+    "board": [
+      {
+        "chatId": "demo-trip",
+        "title": "里斯本周末",
+        "projectName": "旅行",
+        "state": "waiting",
+        "waitingKind": "reply",
+        "waitingReason": "两家酒店选一家，我就去订",
+        "summary": "行程已排好，阿尔法玛附近挑了两家酒店。",
+        "minutesAgo": 12,
+        "openTasks": 3,
+        "doneTasks": 2
+      },
+      {
+        "chatId": "demo-failure",
+        "title": "本周阅读摘要",
+        "projectName": "主页",
+        "state": "waiting",
+        "waitingKind": "task",
+        "waitingReason": "阅读订阅需要你重新登录",
+        "summary": "每周摘要卡在订阅源登录这一步。",
+        "minutesAgo": 95,
+        "openTasks": 1,
+        "doneTasks": 0
+      },
+      {
+        "chatId": "demo-ui",
+        "title": "本周项目变化",
+        "projectName": "工作",
+        "state": "idle",
+        "summary": "本周小结：上线三项功能，一项还在评审。",
+        "minutesAgo": 180,
+        "openTasks": 0,
+        "doneTasks": 4
+      },
+      {
+        "chatId": "demo-note",
+        "title": "明天的安排",
+        "projectName": "主页",
+        "state": "idle",
+        "summary": "明天的三件要事已经记下。",
+        "minutesAgo": 420,
+        "openTasks": 0,
+        "doneTasks": 0
+      },
+      {
+        "chatId": "demo-welcome",
+        "title": "欢迎使用 Suzent",
+        "projectName": "主页",
+        "state": "idle",
+        "summary": "带你看看在手机上能用 Suzent 做什么。",
+        "minutesAgo": 1500,
+        "openTasks": 0,
+        "doneTasks": 0
+      },
+      {
+        "chatId": "demo-tools",
+        "title": "整理下载文件夹",
+        "projectName": "工作",
+        "state": "resolved",
+        "summary": "下载文件夹已分进四个目录，腾出 2 GB。",
+        "minutesAgo": 2900,
+        "openTasks": 0,
+        "doneTasks": 3
       }
     ]
   }
