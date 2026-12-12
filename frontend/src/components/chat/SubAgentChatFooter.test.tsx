@@ -1,0 +1,125 @@
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { SentSteer } from '../../hooks/useSubAgentSteer';
+import { SubAgentChatFooter } from './SubAgentChatFooter';
+
+const mockSteers = vi.fn<(taskId: string | undefined) => SentSteer[]>(() => []);
+
+vi.mock('../../i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }));
+vi.mock('../../hooks/useSubAgentSteer', () => ({
+  useSentSteers: (taskId: string | undefined) => mockSteers(taskId),
+  sendSubAgentSteer: vi.fn(),
+}));
+
+describe('SubAgentChatFooter', () => {
+  beforeEach(() => {
+    mockSteers.mockReturnValue([]);
+  });
+
+  it('hides the footer once a sub-agent task completes with no sent steers', () => {
+    const html = renderToStaticMarkup(
+      <SubAgentChatFooter
+        taskId="task-1"
+        task={{ status: 'completed', error: null }}
+        streamingForCurrentChat={false}
+        onStop={() => {}}
+      />
+    );
+
+    expect(html).toBe('');
+  });
+
+  it('keeps active badge, stop button, and steer input while running or queued', () => {
+    for (const status of ['queued', 'running'] as const) {
+      const html = renderToStaticMarkup(
+        <SubAgentChatFooter
+          taskId="task-2"
+          task={{ status, error: null }}
+          streamingForCurrentChat={false}
+          onStop={() => {}}
+        />
+      );
+
+      expect(html).toContain(`subAgents.status.${status}`);
+      expect(html).toContain('subAgents.stop');
+      expect(html).toContain('subAgents.steerPlaceholder');
+    }
+  });
+
+  it('keeps the steer input available before task state loads', () => {
+    const html = renderToStaticMarkup(
+      <SubAgentChatFooter
+        taskId="task-loading"
+        task={undefined}
+        streamingForCurrentChat={false}
+        onStop={() => {}}
+      />
+    );
+
+    expect(html).toContain('subAgents.steerPlaceholder');
+    expect(html).not.toContain('subAgents.status.');
+  });
+
+  it('shows previously sent steers after completion without rendering a completed badge', () => {
+    mockSteers.mockReturnValue([
+      { enqueueId: 'q-1', text: 'Focus on the test suite', absorbed: true },
+    ]);
+
+    const html = renderToStaticMarkup(
+      <SubAgentChatFooter
+        taskId="task-3"
+        task={{ status: 'completed', error: null }}
+        streamingForCurrentChat={false}
+        onStop={() => {}}
+      />
+    );
+
+    expect(html).toContain('Focus on the test suite');
+    expect(html).toContain('subAgents.steerTaken');
+    expect(html).not.toContain('subAgents.status.completed');
+    expect(html).not.toContain('subAgents.steerPlaceholder');
+  });
+
+  it('shows failure and cancellation reasons when present, and hides empty terminal errors', () => {
+    for (const status of ['failed', 'cancelled'] as const) {
+      const withError = renderToStaticMarkup(
+        <SubAgentChatFooter
+          taskId="task-4"
+          task={{ status, error: 'Stopped by user' }}
+          streamingForCurrentChat={false}
+          onStop={() => {}}
+        />
+      );
+      expect(withError).toContain(`subAgents.status.${status}`);
+      expect(withError).toContain('Stopped by user');
+      expect(withError).not.toContain('subAgents.stop');
+
+      const withoutError = renderToStaticMarkup(
+        <SubAgentChatFooter
+          taskId="task-4"
+          task={{ status, error: null }}
+          streamingForCurrentChat={false}
+          onStop={() => {}}
+        />
+      );
+      expect(withoutError).toBe('');
+    }
+  });
+
+  it('hides terminal banners while a follow-up turn is streaming in the chat', () => {
+    mockSteers.mockReturnValue([{ enqueueId: 'q-2', text: 'Earlier redirect', absorbed: true }]);
+
+    for (const status of ['completed', 'failed', 'cancelled'] as const) {
+      const html = renderToStaticMarkup(
+        <SubAgentChatFooter
+          taskId="task-5"
+          task={{ status, error: status === 'completed' ? null : 'Previous error' }}
+          streamingForCurrentChat={true}
+          onStop={() => {}}
+        />
+      );
+      expect(html).toBe('');
+    }
+  });
+});
