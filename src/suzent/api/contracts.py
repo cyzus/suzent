@@ -36,6 +36,11 @@ class MailboxReadRequest(BaseModel):
         return self
 
 
+class MailboxUnreadRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ids: list[Annotated[StrictInt, Field(gt=0)]] = Field(min_length=1, max_length=100)
+
+
 class CreateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     title: str = Field(default="New conversation", min_length=1, max_length=200)

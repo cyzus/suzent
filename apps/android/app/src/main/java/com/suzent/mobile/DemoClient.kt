@@ -28,6 +28,39 @@ class DemoClient(fixture: String, private val storage: File? = null, language: S
     override val supportsSurfaces = true
     override val supportsSteer = true
     override val supportsToolDetail = true
+    override val supportsMailbox = true
+    override val supportsMailboxUnread = true
+    private val mailboxRead = mutableMapOf<Int, Boolean>()
+    private val opened = Instant.now()
+
+    /** Sample inbox events stamped relative to when the demo opened, so they fall under today, yesterday and earlier. */
+    override suspend fun mailboxPage(category: String, offset: Int): MailboxPage {
+        val all = objects(strings.optJSONArray("mailbox") ?: JSONArray()).map { fixture ->
+            val item = JSONObject(fixture.toString())
+            val id = item.getInt("id")
+            val created = opened.minusSeconds(60L * item.optInt("minutesAgo")).toString()
+            val read = mailboxRead[id] ?: item.optBoolean("read")
+            item.put("createdAt", created).put("readAt", if (read) created else JSONObject.NULL)
+            item.remove("minutesAgo"); item.remove("read")
+            MailboxItem.parse(item)
+        }
+        val items = all.filter { item ->
+            when (category) {
+                "notifications" -> item.status == "notified"
+                "agent" -> item.sourceKind == "agent_inbox"
+                "external" -> item.sourceKind != "agent_inbox"
+                else -> true
+            }
+        }
+        return MailboxPage(items.drop(offset).take(50), all.count { it.unread }, items.size > offset + 50)
+    }
+
+    override suspend fun readMailbox(ids: List<Int>?, all: Boolean) {
+        val every = objects(strings.optJSONArray("mailbox") ?: JSONArray()).map { it.getInt("id") }
+        (if (all) every else ids.orEmpty()).forEach { mailboxRead[it] = true }
+    }
+
+    override suspend fun unreadMailbox(ids: List<Int>) { ids.forEach { mailboxRead[it] = false } }
     override suspend fun toolDetail(chatId: String, toolCallId: String): ToolDetail {
         delay(400)
         val detail = strings.optJSONObject("toolDetails")?.optJSONObject(toolCallId) ?: throw BackendClient.HttpFailure(404)
@@ -90,7 +123,7 @@ class DemoClient(fixture: String, private val storage: File? = null, language: S
     override fun cancelLive() {}
 
     fun reset() {
-        runs.clear(); uploads.clear()
+        runs.clear(); uploads.clear(); mailboxRead.clear()
         records = JSONArray(strings.getJSONArray("chats").toString())
         save()
     }

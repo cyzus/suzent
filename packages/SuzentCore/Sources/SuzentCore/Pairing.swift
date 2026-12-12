@@ -26,6 +26,8 @@ public struct ClientSession: Decodable, Sendable {
     public let attachments: Int?
     public let scheduledTasks: Int?
     public var mailbox: Int? = nil
+    /// The desktop can mark inbox notifications unread again.
+    public var mailboxUnread: Int? = nil
     public var chatPagination: Int? = nil
     public var messagePagination: Int? = nil
     public var resourceApi: Int? = nil
@@ -52,6 +54,7 @@ public struct ClientSession: Decodable, Sendable {
     public var supportsArtifacts: Bool { artifacts == 1 }
     public var supportsMessagePagination: Bool { messagePagination == 1 }
     public var supportsVoiceNewChat: Bool { voiceNewChat == 1 }
+    public var supportsMailboxUnread: Bool { mailboxUnread == 1 }
 
     public func validate() throws {
         guard clientProtocol == 1, streamProtocols.contains(1) else { throw PairingError.incompatible }

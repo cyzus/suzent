@@ -679,7 +679,272 @@
         "android": "08011220b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4"
       },
       "desktop": "080112205a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
-    }
+    },
+    "mailbox": [
+      {
+        "id": 9,
+        "source": "GitHub",
+        "sourceKind": "webhook",
+        "eventType": "pull_request",
+        "summary": "Review requested: Add offline inbox demo",
+        "payload": "{}",
+        "status": "notified",
+        "chatId": null,
+        "minutesAgo": 12,
+        "read": false,
+        "presentation": {
+          "threadKey": "gh:pr:1042",
+          "title": "Review requested: Add offline inbox demo",
+          "source": "GitHub",
+          "context": "suzent #1042",
+          "icon": "code",
+          "activity": "review_ready",
+          "detail": null
+        },
+        "card": {
+          "github": true,
+          "badges": [
+            {
+              "label": "Review requested",
+              "tone": "warning",
+              "mono": false
+            }
+          ],
+          "facts": [
+            {
+              "label": "repo",
+              "value": "suzent-ai/suzent",
+              "mono": true,
+              "raw": false
+            },
+            {
+              "label": "branch",
+              "value": "feat/inbox-demo",
+              "mono": true,
+              "raw": false
+            }
+          ],
+          "commits": [],
+          "moreCommits": 0,
+          "body": "Adds sample inbox threads so the phone inbox can be tried without a desktop. Could you take a look before Friday's release?",
+          "link": "https://github.com/suzent-ai/suzent"
+        }
+      },
+      {
+        "id": 8,
+        "source": "Travel agent",
+        "sourceKind": "agent_inbox",
+        "eventType": "message",
+        "summary": "Hotel in Alfama has two rooms left. Book the one with the terrace for €142 a night?",
+        "payload": "{}",
+        "status": "notified",
+        "chatId": "demo-trip",
+        "minutesAgo": 40,
+        "read": false,
+        "presentation": {
+          "threadKey": "demo:8",
+          "title": "Hotel in Alfama has two rooms left. Book the one with the terrace for €142 a night?",
+          "source": "Travel agent",
+          "context": null,
+          "icon": "inbox",
+          "activity": null,
+          "detail": null
+        },
+        "card": {
+          "github": false,
+          "badges": [],
+          "facts": [],
+          "commits": [],
+          "moreCommits": 0,
+          "body": "Hotel in Alfama has two rooms left. Book the one with the terrace for €142 a night?",
+          "link": null
+        }
+      },
+      {
+        "id": 7,
+        "source": "Suzent",
+        "sourceKind": "schedule",
+        "eventType": "scheduled_task",
+        "summary": "Morning briefing is ready",
+        "payload": "{}",
+        "status": "routed",
+        "chatId": "demo-note",
+        "minutesAgo": 130,
+        "read": false,
+        "presentation": {
+          "threadKey": "demo:7",
+          "title": "Morning briefing is ready",
+          "source": "Suzent",
+          "context": null,
+          "icon": "inbox",
+          "activity": null,
+          "detail": null
+        },
+        "card": {
+          "github": false,
+          "badges": [],
+          "facts": [],
+          "commits": [],
+          "moreCommits": 0,
+          "body": "Three meetings today, rain after 4 pm, and the Lisbon flight check-in opens tonight.",
+          "link": null
+        }
+      },
+      {
+        "id": 6,
+        "source": "CI",
+        "sourceKind": "webhook",
+        "eventType": "check_run",
+        "summary": "Deploy check failed on main",
+        "payload": "{}",
+        "status": "error",
+        "chatId": null,
+        "minutesAgo": 1560,
+        "read": true,
+        "presentation": {
+          "threadKey": "demo:6",
+          "title": "Deploy check failed on main",
+          "source": "CI",
+          "context": "deploy.yml",
+          "icon": "inbox",
+          "activity": null,
+          "detail": null
+        },
+        "card": {
+          "github": false,
+          "badges": [
+            {
+              "label": "Failed",
+              "tone": "danger",
+              "mono": false
+            }
+          ],
+          "facts": [],
+          "commits": [],
+          "moreCommits": 0,
+          "body": "The smoke test timed out after 90 s while waiting for the health endpoint.",
+          "link": null
+        }
+      },
+      {
+        "id": 5,
+        "source": "Mail",
+        "sourceKind": "email",
+        "eventType": "message",
+        "summary": "Flight confirmation: TP 1351 to Lisbon",
+        "payload": "{}",
+        "status": "routed",
+        "chatId": "demo-trip",
+        "minutesAgo": 1800,
+        "read": false,
+        "presentation": {
+          "threadKey": "demo:5",
+          "title": "Flight confirmation: TP 1351 to Lisbon",
+          "source": "Mail",
+          "context": null,
+          "icon": "inbox",
+          "activity": null,
+          "detail": null
+        },
+        "card": {
+          "github": false,
+          "badges": [],
+          "facts": [],
+          "commits": [],
+          "moreCommits": 0,
+          "body": "Your booking is confirmed. Departure Friday 08:35, seat 14C, one cabin bag included.",
+          "link": null
+        }
+      },
+      {
+        "id": 4,
+        "source": "Statuspage",
+        "sourceKind": "webhook",
+        "eventType": "incident",
+        "summary": "Status page: latency above 800 ms",
+        "payload": "{}",
+        "status": "unrouted",
+        "chatId": null,
+        "minutesAgo": 4320,
+        "read": false,
+        "presentation": {
+          "threadKey": "demo:4",
+          "title": "Status page: latency above 800 ms",
+          "source": "Statuspage",
+          "context": null,
+          "icon": "inbox",
+          "activity": null,
+          "detail": null
+        },
+        "card": {
+          "github": false,
+          "badges": [],
+          "facts": [],
+          "commits": [],
+          "moreCommits": 0,
+          "body": "api.example.com responded slowly for 12 minutes. No rule picked this event up yet.",
+          "link": null
+        }
+      },
+      {
+        "id": 3,
+        "source": "GitHub",
+        "sourceKind": "webhook",
+        "eventType": "issues",
+        "summary": "Issue #88: Inbox rows need a preview",
+        "payload": "{}",
+        "status": "notified",
+        "chatId": null,
+        "minutesAgo": 5760,
+        "read": true,
+        "presentation": {
+          "threadKey": "gh:issue:88",
+          "title": "Issue #88: Inbox rows need a preview",
+          "source": "GitHub",
+          "context": "suzent #88",
+          "icon": "code",
+          "activity": "closed",
+          "detail": null
+        },
+        "card": {
+          "github": true,
+          "badges": [
+            {
+              "label": "Closed",
+              "tone": "success",
+              "mono": false
+            }
+          ],
+          "facts": [],
+          "commits": [],
+          "moreCommits": 0,
+          "body": "Closed by the redesign that shows a two-line snippet under each title.",
+          "link": "https://github.com/suzent-ai/suzent"
+        }
+      },
+      {
+        "id": 2,
+        "source": "GitHub",
+        "sourceKind": "webhook",
+        "eventType": "issues",
+        "summary": "Issue #88: Inbox rows need a preview",
+        "payload": "{}",
+        "status": "notified",
+        "chatId": null,
+        "minutesAgo": 7200,
+        "read": true,
+        "presentation": {
+          "threadKey": "gh:issue:88",
+          "title": "Issue #88: Inbox rows need a preview",
+          "source": "GitHub",
+          "context": "suzent #88",
+          "icon": "code",
+          "activity": "created",
+          "detail": null
+        },
+        "card": null
+      }
+    ]
   },
   "zh": {
     "home": "主页",
@@ -1361,6 +1626,271 @@
         "android": "08011220b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4"
       },
       "desktop": "080112205a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
-    }
+    },
+    "mailbox": [
+      {
+        "id": 9,
+        "source": "GitHub",
+        "sourceKind": "webhook",
+        "eventType": "pull_request",
+        "summary": "请求审阅：添加离线收件箱演示",
+        "payload": "{}",
+        "status": "notified",
+        "chatId": null,
+        "minutesAgo": 12,
+        "read": false,
+        "presentation": {
+          "threadKey": "gh:pr:1042",
+          "title": "请求审阅：添加离线收件箱演示",
+          "source": "GitHub",
+          "context": "suzent #1042",
+          "icon": "code",
+          "activity": "review_ready",
+          "detail": null
+        },
+        "card": {
+          "github": true,
+          "badges": [
+            {
+              "label": "请求审阅",
+              "tone": "warning",
+              "mono": false
+            }
+          ],
+          "facts": [
+            {
+              "label": "repo",
+              "value": "suzent-ai/suzent",
+              "mono": true,
+              "raw": false
+            },
+            {
+              "label": "branch",
+              "value": "feat/inbox-demo",
+              "mono": true,
+              "raw": false
+            }
+          ],
+          "commits": [],
+          "moreCommits": 0,
+          "body": "添加示例收件箱会话，无需桌面端即可试用手机收件箱。能在周五发布前看一下吗？",
+          "link": "https://github.com/suzent-ai/suzent"
+        }
+      },
+      {
+        "id": 8,
+        "source": "旅行助手",
+        "sourceKind": "agent_inbox",
+        "eventType": "message",
+        "summary": "阿尔法玛的酒店只剩两间房。要订带露台的那间吗？每晚 142 欧元。",
+        "payload": "{}",
+        "status": "notified",
+        "chatId": "demo-trip",
+        "minutesAgo": 40,
+        "read": false,
+        "presentation": {
+          "threadKey": "demo:8",
+          "title": "阿尔法玛的酒店只剩两间房。要订带露台的那间吗？每晚 142 欧元。",
+          "source": "旅行助手",
+          "context": null,
+          "icon": "inbox",
+          "activity": null,
+          "detail": null
+        },
+        "card": {
+          "github": false,
+          "badges": [],
+          "facts": [],
+          "commits": [],
+          "moreCommits": 0,
+          "body": "阿尔法玛的酒店只剩两间房。要订带露台的那间吗？每晚 142 欧元。",
+          "link": null
+        }
+      },
+      {
+        "id": 7,
+        "source": "Suzent",
+        "sourceKind": "schedule",
+        "eventType": "scheduled_task",
+        "summary": "晨间简报已就绪",
+        "payload": "{}",
+        "status": "routed",
+        "chatId": "demo-note",
+        "minutesAgo": 130,
+        "read": false,
+        "presentation": {
+          "threadKey": "demo:7",
+          "title": "晨间简报已就绪",
+          "source": "Suzent",
+          "context": null,
+          "icon": "inbox",
+          "activity": null,
+          "detail": null
+        },
+        "card": {
+          "github": false,
+          "badges": [],
+          "facts": [],
+          "commits": [],
+          "moreCommits": 0,
+          "body": "今天有三个会议，下午 4 点后有雨，里斯本航班今晚开放值机。",
+          "link": null
+        }
+      },
+      {
+        "id": 6,
+        "source": "CI",
+        "sourceKind": "webhook",
+        "eventType": "check_run",
+        "summary": "main 分支部署检查失败",
+        "payload": "{}",
+        "status": "error",
+        "chatId": null,
+        "minutesAgo": 1560,
+        "read": true,
+        "presentation": {
+          "threadKey": "demo:6",
+          "title": "main 分支部署检查失败",
+          "source": "CI",
+          "context": "deploy.yml",
+          "icon": "inbox",
+          "activity": null,
+          "detail": null
+        },
+        "card": {
+          "github": false,
+          "badges": [
+            {
+              "label": "失败",
+              "tone": "danger",
+              "mono": false
+            }
+          ],
+          "facts": [],
+          "commits": [],
+          "moreCommits": 0,
+          "body": "冒烟测试等待健康检查接口 90 秒后超时。",
+          "link": null
+        }
+      },
+      {
+        "id": 5,
+        "source": "邮件",
+        "sourceKind": "email",
+        "eventType": "message",
+        "summary": "航班确认：TP 1351 飞往里斯本",
+        "payload": "{}",
+        "status": "routed",
+        "chatId": "demo-trip",
+        "minutesAgo": 1800,
+        "read": false,
+        "presentation": {
+          "threadKey": "demo:5",
+          "title": "航班确认：TP 1351 飞往里斯本",
+          "source": "邮件",
+          "context": null,
+          "icon": "inbox",
+          "activity": null,
+          "detail": null
+        },
+        "card": {
+          "github": false,
+          "badges": [],
+          "facts": [],
+          "commits": [],
+          "moreCommits": 0,
+          "body": "预订已确认。周五 08:35 起飞，座位 14C，含一件随身行李。",
+          "link": null
+        }
+      },
+      {
+        "id": 4,
+        "source": "Statuspage",
+        "sourceKind": "webhook",
+        "eventType": "incident",
+        "summary": "状态页：延迟超过 800 毫秒",
+        "payload": "{}",
+        "status": "unrouted",
+        "chatId": null,
+        "minutesAgo": 4320,
+        "read": false,
+        "presentation": {
+          "threadKey": "demo:4",
+          "title": "状态页：延迟超过 800 毫秒",
+          "source": "Statuspage",
+          "context": null,
+          "icon": "inbox",
+          "activity": null,
+          "detail": null
+        },
+        "card": {
+          "github": false,
+          "badges": [],
+          "facts": [],
+          "commits": [],
+          "moreCommits": 0,
+          "body": "api.example.com 连续 12 分钟响应缓慢。尚无规则处理此事件。",
+          "link": null
+        }
+      },
+      {
+        "id": 3,
+        "source": "GitHub",
+        "sourceKind": "webhook",
+        "eventType": "issues",
+        "summary": "Issue #88：收件箱行需要预览",
+        "payload": "{}",
+        "status": "notified",
+        "chatId": null,
+        "minutesAgo": 5760,
+        "read": true,
+        "presentation": {
+          "threadKey": "gh:issue:88",
+          "title": "Issue #88：收件箱行需要预览",
+          "source": "GitHub",
+          "context": "suzent #88",
+          "icon": "code",
+          "activity": "closed",
+          "detail": null
+        },
+        "card": {
+          "github": true,
+          "badges": [
+            {
+              "label": "已关闭",
+              "tone": "success",
+              "mono": false
+            }
+          ],
+          "facts": [],
+          "commits": [],
+          "moreCommits": 0,
+          "body": "已由在每个标题下显示两行摘要的重新设计关闭。",
+          "link": "https://github.com/suzent-ai/suzent"
+        }
+      },
+      {
+        "id": 2,
+        "source": "GitHub",
+        "sourceKind": "webhook",
+        "eventType": "issues",
+        "summary": "Issue #88：收件箱行需要预览",
+        "payload": "{}",
+        "status": "notified",
+        "chatId": null,
+        "minutesAgo": 7200,
+        "read": true,
+        "presentation": {
+          "threadKey": "gh:issue:88",
+          "title": "Issue #88：收件箱行需要预览",
+          "source": "GitHub",
+          "context": "suzent #88",
+          "icon": "code",
+          "activity": "created",
+          "detail": null
+        },
+        "card": null
+      }
+    ]
   }
 }
