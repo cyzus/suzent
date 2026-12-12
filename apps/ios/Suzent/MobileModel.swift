@@ -1134,7 +1134,8 @@ import UserNotifications
         let boardRows = await boardSync
         guard generation == current else { return }
         boardSupported = session.supportsChatStates
-        if let boardRows { board = boardRows }
+        // A narrowed scope must not keep showing withdrawn chats from the last board.
+        if let boardRows { board = boardRows } else if scopeChanged { board = [] }
         device = session.device
         attachmentsSupported = session.supportsAttachments
         voiceSupported = session.voice == 1

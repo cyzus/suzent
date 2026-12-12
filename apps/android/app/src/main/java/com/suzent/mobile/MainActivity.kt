@@ -750,15 +750,9 @@ private fun BoardEntry(row: ChatBoardRow, model: MobileModel, open: (Chat) -> Un
     }
 }
 
-/** Drops board chats from a flattened list, with any sub-agent rows unfolded beneath them. */
-private fun withoutBoardChats(entries: List<SidebarChatEntry>, ids: Set<String>): List<SidebarChatEntry> {
-    if (ids.isEmpty()) return entries
-    var skipping = false
-    return entries.filter { entry ->
-        if (entry.depth == 0) skipping = entry.chat.id in ids
-        !skipping
-    }
-}
+/** Drops board chats from a flattened list. A chat with forks or sub-agents stays, since board rows cannot unfold them. */
+private fun withoutBoardChats(entries: List<SidebarChatEntry>, ids: Set<String>): List<SidebarChatEntry> =
+    if (ids.isEmpty()) entries else entries.filter { it.depth > 0 || it.childCount > 0 || it.chat.id !in ids }
 
 @Composable
 private fun ChatPageFooter(model: MobileModel, query: ChatPageQuery) {

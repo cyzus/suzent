@@ -1171,7 +1171,9 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             }
             mailboxJob.join()
             navJob.join()
-            boardDeferred.await()?.let { rows -> if (current == generation) board = rows }
+            // A narrowed scope must not keep showing withdrawn chats from the last board.
+            val rows = boardDeferred.await() ?: if (scopeChanged) emptyList() else null
+            if (rows != null && current == generation) board = rows
             tasksDeferred.await()
         }
         if (current != generation) return
