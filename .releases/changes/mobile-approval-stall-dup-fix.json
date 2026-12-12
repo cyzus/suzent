@@ -1,0 +1,7 @@
+{
+  "products": {
+    "desktop": "patch",
+    "mobile": "patch"
+  },
+  "summary": "Fix mobile tool approval stalling and duplicate approval prompts by resolving and clearing pending approvals before chat_send returns 202, hiding native tool approvals while a chat is streaming, forwarding chat config on mobile approval resume, caching permission-state history decodes, offloading history restore off the event loop, and guarding mobile approval polling with an epoch and decided-ID filter."
+}

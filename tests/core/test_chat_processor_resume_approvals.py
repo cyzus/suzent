@@ -369,3 +369,86 @@ def test_apply_permission_updates_refreshes_active_rules(monkeypatch) -> None:
     assert calls[0][0].id == "remember-edit"
     assert parsed[0].tool == "edit_file"
     assert parsed[0].behavior == "allow"
+
+
+def test_chat_send_clears_pending_approvals_before_returning_202(
+    temp_db, monkeypatch
+) -> None:
+    import asyncio
+    from starlette.applications import Starlette
+    from starlette.routing import Route
+    from starlette.testclient import TestClient
+
+    from suzent.routes import chat_routes
+
+    decision = build_approval_decision(
+        "run_command", {"content": "echo hi"}
+    ).model_dump(mode="json", by_alias=True)
+    chat_id = temp_db.create_chat(
+        title="Pending Approval",
+        config={
+            "_pending_approvals": [
+                {
+                    "approvalId": "call-1",
+                    "toolCallId": "call-1",
+                    "toolName": "run_command",
+                    "args": {"content": "echo hi"},
+                    "decision": decision,
+                }
+            ]
+        },
+        messages=[],
+    )
+
+    gate = asyncio.Event()
+    captured = {}
+
+    async def fake_process_turn(self, **kwargs):
+        captured.update(kwargs)
+        await gate.wait()
+        yield 'data: {"type":"RUN_FINISHED"}\n\n'
+
+    monkeypatch.setattr("suzent.core.chat_processor.get_database", lambda: temp_db)
+    monkeypatch.setattr("suzent.streaming.get_database", lambda: temp_db)
+    monkeypatch.setattr("suzent.routes.chat_routes.get_database", lambda: temp_db)
+    monkeypatch.setattr(
+        "suzent.core.chat_processor.ChatProcessor.process_turn", fake_process_turn
+    )
+    monkeypatch.setattr(
+        "suzent.agent_manager.build_agent_config",
+        lambda config, **_: dict(config or {}),
+    )
+    monkeypatch.setattr(
+        "suzent.routes.chat_routes._resolve_chat_runtime", lambda *_: "native"
+    )
+
+    app = Starlette(
+        routes=[Route("/chat/send", chat_routes.chat_send, methods=["POST"])]
+    )
+    with TestClient(app) as client:
+        response = client.post(
+            "/chat/send",
+            json={
+                "chat_id": chat_id,
+                "message": "",
+                "resume_approvals": [
+                    {
+                        "request_id": "call-1",
+                        "tool_call_id": "call-1",
+                        "approved": True,
+                        "action_id": "allow_once",
+                        "tool_name": "run_command",
+                    }
+                ],
+            },
+        )
+        assert response.status_code == 202
+        # _pending_approvals must already be cleared before 202 is returned,
+        # even though process_turn is still blocked behind `gate`.
+        stored_chat = temp_db.get_chat(chat_id)
+        assert (stored_chat.config or {}).get("_pending_approvals") == []
+        client.portal.call(gate.set)
+
+    assert captured["approvals_already_resolved"] is True
+    assert captured["resume_approvals"][0]["approved"] is True
+    assert captured["resume_approvals"][0]["args"] == {"content": "echo hi"}

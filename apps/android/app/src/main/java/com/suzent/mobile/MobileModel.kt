@@ -177,6 +177,8 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     var pendingApprovals by mutableStateOf<List<ApprovalRequest>>(emptyList())
     var approvalChoices by mutableStateOf<Map<String, String>>(emptyMap())
     var approvalBusy by mutableStateOf(false)
+    private var approvalEpoch = 0L
+    private var decidedApprovalIds: Set<String> = emptySet()
     var error by mutableStateOf<String?>(null)
     /** The last refresh could not reach the computer; polling keeps trying and clears it. */
     var connectionStalled by mutableStateOf(false)
@@ -595,7 +597,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         if (busy) return
         generation++
         streamJob?.cancel(); streaming = false; liveParts = emptyList()
-        pendingApprovals = emptyList(); approvalChoices = emptyMap(); approvalBusy = false; drafts.clear(); draft = ""; error = null
+        pendingApprovals = emptyList(); approvalChoices = emptyMap(); approvalBusy = false; decidedApprovalIds = emptySet(); approvalEpoch++; drafts.clear(); draft = ""; error = null
         discardAttachments(); discardQueues()
         viewModelScope.launch {
             try {
@@ -1267,6 +1269,8 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         streamJob?.cancel()
         streaming = false
         pendingApprovals = emptyList()
+        decidedApprovalIds = emptySet()
+        approvalEpoch++
         if (chat.id != selected?.id) discardAttachments()
         val desktopId = cacheDesktopId
         val memCached = desktopId?.let { chatCache.getMemory(it, chat.id) }
@@ -1451,6 +1455,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                 streamJob = null
                 streaming = false
                 pendingApprovals = emptyList(); approvalChoices = emptyMap()
+                decidedApprovalIds = emptySet(); approvalEpoch++
                 liveParts = emptyList()
                 selected = if (projectId == null) composer else composer.copy(projectId = projectId, projectName = projects.firstOrNull { it.id == projectId }?.name)
                 restoreModel(composer)
@@ -1720,7 +1725,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
 
     suspend fun watchApprovals(id: String) {
         if (id.isEmpty()) return
-        pendingApprovals = emptyList(); approvalChoices = emptyMap()
+        pendingApprovals = emptyList(); approvalChoices = emptyMap(); decidedApprovalIds = emptySet(); approvalEpoch++
         val current = generation
         var previousRunning = false
         var previousPending = false
@@ -1728,34 +1733,38 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             if (foreground && !approvalBusy) {
                 try {
                     val api = client ?: return
+                    val pollEpoch = approvalEpoch
                     val state = api.approvals(id)
                     currentCoroutineContext().ensureActive()
                     if (selected?.id != id || generation != current) return
-                    if (!approvalBusy) {
-                        if (state.pending != pendingApprovals) approvalChoices = emptyMap()
-                        pendingApprovals = state.pending
-                    }
-                    if (state.running && !streaming) {
-                        // A turn this phone did not start (sent from the desktop, or a trigger): its prompt is already
-                        // in the transcript, so load that before following the stream, as opening a running chat does.
-                        if (!previousRunning && !fetchedWithin(id, 3_000)) {
+                    if (!approvalBusy && approvalEpoch == pollEpoch) {
+                        val serverIds = state.pending.mapTo(mutableSetOf()) { it.id }
+                        decidedApprovalIds = decidedApprovalIds.intersect(serverIds)
+                        val visiblePending = state.pending.filterNot { it.id in decidedApprovalIds }
+                        if (visiblePending != pendingApprovals) approvalChoices = emptyMap()
+                        pendingApprovals = visiblePending
+                        if (state.running && !streaming) {
+                            // A turn this phone did not start (sent from the desktop, or a trigger): its prompt is already
+                            // in the transcript, so load that before following the stream, as opening a running chat does.
+                            if (!previousRunning && !fetchedWithin(id, 3_000)) {
+                                val fetched = fetchChat(api, id, includeModels = false)
+                                if (selected?.id != id || generation != current) return
+                                if (fetched is ChatFetch.Updated && !streaming) {
+                                    selected = applyFetchedChat(selected, fetched)
+                                    liveParts = emptyList()
+                                }
+                            }
+                            if (!streaming) observe(id)
+                        }
+                        if (!state.running && !streaming && (previousRunning || previousPending && visiblePending.isEmpty()) && !fetchedWithin(id, 3_000)) {
                             val fetched = fetchChat(api, id, includeModels = false)
-                            if (selected?.id != id || generation != current) return
-                            if (fetched is ChatFetch.Updated && !streaming) {
-                                selected = applyFetchedChat(selected, fetched)
+                            if (selected?.id == id && generation == current && !streaming) {
+                                if (fetched is ChatFetch.Updated) selected = applyFetchedChat(selected, fetched)
                                 liveParts = emptyList()
                             }
                         }
-                        if (!streaming) observe(id)
+                        previousRunning = state.running; previousPending = visiblePending.isNotEmpty()
                     }
-                    if (!state.running && !streaming && (previousRunning || previousPending && state.pending.isEmpty()) && !fetchedWithin(id, 3_000)) {
-                        val fetched = fetchChat(api, id, includeModels = false)
-                        if (selected?.id == id && generation == current && !streaming) {
-                            if (fetched is ChatFetch.Updated) selected = applyFetchedChat(selected, fetched)
-                            liveParts = emptyList()
-                        }
-                    }
-                    previousRunning = state.running; previousPending = state.pending.isNotEmpty()
                 } catch (failure: CancellationException) { throw failure }
                 catch (failure: Exception) {
                     if (failure is BackendClient.HttpFailure && failure.code in listOf(401, 403)) { pendingApprovals = emptyList(); handle(failure); return }
@@ -1776,12 +1785,19 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         val choices = approvalChoices
         val current = generation
         approvalBusy = true
+        approvalEpoch++
         viewModelScope.launch {
             try {
                 api.decideApprovals(id, pending, choices)
                 if (current == generation && selected?.id == id) {
+                    approvalEpoch++
+                    decidedApprovalIds = decidedApprovalIds + pending.map { it.id }
                     pendingApprovals = emptyList()
-                    if (pending.all { it.kind == "tool" }) observe(id)
+                    if (pending.all { it.kind == "tool" }) {
+                        selected?.takeIf { it.id == id }?.let { chat -> selected = chat.copy(running = true) }
+                        chats = chats.map { if (it.id == id) it.copy(running = true) else it }
+                        observe(id)
+                    }
                 }
             } catch (failure: CancellationException) { throw failure }
             catch (failure: Exception) { if (current == generation) handle(failure, R.string.approval_refresh) }
@@ -2066,7 +2082,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         mailboxBusy = false; mailboxError = null; mailboxRevision++; mailboxMutation++
         files = emptyList(); fileChats = emptyMap(); filesLoading = false; filesLoaded = false; filesError = null; filesSupported = false; filesRevision++
         projects = emptyList(); modelCatalog = null; modelCatalogBusy = false; modelCatalogError = null; selectedModel = null; drafts.clear(); discardAttachments(); discardQueues(); attachmentsSupported = false
-        pendingApprovals = emptyList(); approvalChoices = emptyMap(); approvalBusy = false
+        pendingApprovals = emptyList(); approvalChoices = emptyMap(); approvalBusy = false; decidedApprovalIds = emptySet(); approvalEpoch++
         generation++
         nodeEnabled = false
         disconnectNode()

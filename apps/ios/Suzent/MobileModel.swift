@@ -350,6 +350,8 @@ import UserNotifications
     var pendingApprovals: [ApprovalRequest] = []
     var approvalChoices: [String: String] = [:]
     var approvalBusy = false
+    private var approvalEpoch = 0
+    private var decidedApprovalIds: Set<String> = []
     var error: String?
     /// The last refresh could not reach the computer; polling keeps trying and clears it.
     private(set) var connectionStalled = false
@@ -573,7 +575,7 @@ import UserNotifications
         guard let demo = client as? DemoClient, !busy else { return }
         generation = UUID()
         streamTask?.cancel(); streaming = false; liveParts = []
-        pendingApprovals = []; approvalChoices = [:]; approvalBusy = false; drafts = [:]; draft = ""; error = nil
+        pendingApprovals = []; approvalChoices = [:]; approvalBusy = false; decidedApprovalIds = []; approvalEpoch += 1; drafts = [:]; draft = ""; error = nil
         discardAttachments(); discardQueues()
         do {
             try demo.reset()
@@ -1351,6 +1353,8 @@ import UserNotifications
         streamTask?.cancel()
         streaming = false
         pendingApprovals = []
+        decidedApprovalIds = []
+        approvalEpoch += 1
         if chat.id != selected?.id { discardAttachments() }
         let desktopID = cacheDesktopID
         let memCached = desktopID.flatMap { chatCache.getMemory(desktopID: $0, chatID: chat.id) }
@@ -1559,6 +1563,7 @@ import UserNotifications
             streamTask = nil
             streaming = false
             pendingApprovals = []; approvalChoices = [:]
+            decidedApprovalIds = []; approvalEpoch += 1
             liveParts = []
             selected = chat
             restoreModel(chat)
@@ -1838,49 +1843,53 @@ import UserNotifications
 
     func watchApprovals(_ id: String) async {
         guard !id.isEmpty else { return }
-        pendingApprovals = []; approvalChoices = [:]
+        pendingApprovals = []; approvalChoices = [:]; decidedApprovalIds = []; approvalEpoch += 1
         let current = generation
         var previousRunning = false
         var previousPending = false
         while !Task.isCancelled, selected?.id == id, generation == current {
             if foreground && !approvalBusy, let client {
                 do {
+                    let pollEpoch = approvalEpoch
                     let state = try await client.approvals(id)
                     guard !Task.isCancelled, selected?.id == id, generation == current else { return }
-                    if !approvalBusy {
-                        if state.pending != pendingApprovals { approvalChoices = [:] }
-                        pendingApprovals = state.pending
-                    }
-                    if state.isRunning && !streaming {
-                        // A turn this phone did not start (sent from the desktop, or a trigger): its prompt is already
-                        // in the transcript, so load that before following the stream, as opening a running chat does.
-                        if !previousRunning && !fetchedWithin(id, seconds: 3) {
+                    if !approvalBusy && approvalEpoch == pollEpoch {
+                        let serverIds = Set(state.pending.map(\.id))
+                        decidedApprovalIds.formIntersection(serverIds)
+                        let visiblePending = state.pending.filter { !decidedApprovalIds.contains($0.id) }
+                        if visiblePending != pendingApprovals { approvalChoices = [:] }
+                        pendingApprovals = visiblePending
+                        if state.isRunning && !streaming {
+                            // A turn this phone did not start (sent from the desktop, or a trigger): its prompt is already
+                            // in the transcript, so load that before following the stream, as opening a running chat does.
+                            if !previousRunning && !fetchedWithin(id, seconds: 3) {
+                                let fetched = try await fetchChat(client, id: id, includeModels: false)
+                                guard !Task.isCancelled, selected?.id == id, generation == current else { return }
+                                if case .updated(let rawChat, let etag, _) = fetched, !streaming {
+                                    let saved = applyFetchedChat(existing: selected, chat: rawChat, etag: etag)
+                                    selected = saved
+                                    transcriptVersion += 1
+                                    syncRunning(saved)
+                                    liveParts = []
+                                }
+                            }
+                            if !streaming { observe(id, client: client) }
+                        }
+                        if !state.isRunning && !streaming && (previousRunning || previousPending && visiblePending.isEmpty) && !fetchedWithin(id, seconds: 3) {
                             let fetched = try await fetchChat(client, id: id, includeModels: false)
                             guard !Task.isCancelled, selected?.id == id, generation == current else { return }
-                            if case .updated(let rawChat, let etag, _) = fetched, !streaming {
-                                let saved = applyFetchedChat(existing: selected, chat: rawChat, etag: etag)
-                                selected = saved
-                                transcriptVersion += 1
-                                syncRunning(saved)
+                            if !streaming {
+                                if case .updated(let rawChat, let etag, _) = fetched {
+                                    let saved = applyFetchedChat(existing: selected, chat: rawChat, etag: etag)
+                                    selected = saved
+                                    transcriptVersion += 1
+                                    syncRunning(saved)
+                                }
                                 liveParts = []
                             }
                         }
-                        if !streaming { observe(id, client: client) }
+                        previousRunning = state.isRunning; previousPending = !visiblePending.isEmpty
                     }
-                    if !state.isRunning && !streaming && (previousRunning || previousPending && state.pending.isEmpty) && !fetchedWithin(id, seconds: 3) {
-                        let fetched = try await fetchChat(client, id: id, includeModels: false)
-                        guard !Task.isCancelled, selected?.id == id, generation == current else { return }
-                        if !streaming {
-                            if case .updated(let rawChat, let etag, _) = fetched {
-                                let saved = applyFetchedChat(existing: selected, chat: rawChat, etag: etag)
-                                selected = saved
-                                transcriptVersion += 1
-                                syncRunning(saved)
-                            }
-                            liveParts = []
-                        }
-                    }
-                    previousRunning = state.isRunning; previousPending = !state.pending.isEmpty
                 } catch {
                     if Task.isCancelled { return }
                     if case ClientError.http(let code) = error, [401, 403, 404].contains(code) {
@@ -1901,12 +1910,22 @@ import UserNotifications
         let pending = pendingApprovals
         let current = generation
         approvalBusy = true
+        approvalEpoch += 1
         defer { if current == generation { approvalBusy = false; approvalChoices = [:] } }
         do {
             try await client.decideApprovals(id, pending: pending, choices: approvalChoices)
             guard current == generation, selected?.id == id else { return }
+            approvalEpoch += 1
+            decidedApprovalIds.formUnion(pending.map(\.id))
             pendingApprovals = []
-            if pending.allSatisfy({ $0.kind == "tool" }) { observe(id, client: client) }
+            if pending.allSatisfy({ $0.kind == "tool" }) {
+                if var chat = selected, chat.id == id {
+                    chat.isRunning = true
+                    selected = chat
+                    syncRunning(chat)
+                }
+                observe(id, client: client)
+            }
         } catch {
             if current == generation {
                 handle(error)
@@ -2196,7 +2215,7 @@ import UserNotifications
         mailboxBusy = false; mailboxError = nil; mailboxRevision = UUID(); mailboxMutation = UUID()
         projects = []; modelCatalog = nil; modelCatalogBusy = false; modelCatalogError = nil; selectedModel = nil; drafts = [:]; discardAttachments(); attachmentsSupported = false; overviewSupported = false; surfacesSupported = false; steerSupported = false; toolDetailSupported = false; artifactsSupported = false; desktopFiles = []; desktopFilesLoaded = false; desktopFilesFailed = false
         discardQueues()
-        pendingApprovals = []; approvalChoices = [:]; approvalBusy = false
+        pendingApprovals = []; approvalChoices = [:]; approvalBusy = false; decidedApprovalIds = []; approvalEpoch += 1
         generation = UUID()
         nodeEnabled = false
         disconnectNode()
