@@ -35,6 +35,8 @@ public struct ClientSession: Decodable, Sendable {
     /// The desktop creates a new call's chat itself and drops it if the call sends nothing.
     public var voiceNewChat: Int? = nil
     public var chatOverview: Int? = nil
+    /// The desktop serves Regent's board of chats by where they stand.
+    public var chatStates: Int? = nil
     public var surfaces: Int? = nil
     public var steer: Int? = nil
     public var toolDetail: Int? = nil
@@ -48,6 +50,7 @@ public struct ClientSession: Decodable, Sendable {
     public var supportsAttachments: Bool { attachments == 1 }
     public var supportsScheduledTasks: Bool { scheduledTasks == 1 }
     public var supportsChatOverview: Bool { chatOverview == 1 }
+    public var supportsChatStates: Bool { chatStates == 1 }
     public var supportsSurfaces: Bool { surfaces == 1 }
     public var supportsSteer: Bool { steer == 1 }
     public var supportsToolDetail: Bool { toolDetail == 1 }

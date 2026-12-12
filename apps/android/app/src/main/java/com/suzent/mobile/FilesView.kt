@@ -107,7 +107,10 @@ internal fun FilesTabView(model: MobileModel, openChat: (Chat) -> Unit) {
                         Text(error, color = MaterialTheme.colorScheme.error, fontSize = PresentationTokens.typeCaption.sp)
                     }
                 }
-                if (shown.isEmpty() && !model.filesLoading && model.filesError == null) {
+                // The first frame comes before the first load has even started, so "not loading" alone would
+                // flash the empty state on every visit; wait until a load has finished.
+                val settled = model.filesLoaded || !model.connected
+                if (shown.isEmpty() && settled && !model.filesLoading && model.filesError == null) {
                     item(span = { GridItemSpan(2) }) { FilesEmptyState(filter, supported || !model.filesLoaded) }
                 }
                 items(shown, key = { it.id }) { item ->

@@ -141,9 +141,10 @@ private fun InboxFilters(model: MobileModel) {
     val ink = MaterialTheme.colorScheme.onSurface
     val sourceLabel = stringResource(source.label)
     val clearLabel = stringResource(R.string.mailbox_clear_source)
-    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = if (source == InboxSource.ALL) 8.dp else 0.dp)) {
-        SuzentSegmentedTabs(MailboxScope.entries, model.mailboxScope, { model.mailboxScope = it }, { stringResource(it.label) },
-            Modifier.fillMaxWidth())
+    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = if (source == InboxSource.ALL) 4.dp else 0.dp)) {
+        // Plain text tabs like the Chats tab's list picker; a framed control outweighed the messages.
+        SuzentTextTabs(MailboxScope.entries, model.mailboxScope, { model.mailboxScope = it }, { stringResource(it.label) },
+            Modifier.offset(x = (-8).dp))
         if (source != InboxSource.ALL) Box(Modifier.heightIn(min = 44.dp)
             .clickable(enabled = !model.mailboxBusy, role = Role.Button) { model.changeMailbox(InboxSource.ALL.category) }
             .semantics(mergeDescendants = true) { contentDescription = clearLabel; stateDescription = sourceLabel },

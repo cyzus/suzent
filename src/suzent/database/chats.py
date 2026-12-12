@@ -1877,16 +1877,19 @@ class ChatOperationsMixin:
         if not chat_ids:
             return {}
         with self._session() as session:
-            statement = select(ChatModel.id, ChatModel.config).where(
-                ChatModel.id.in_(chat_ids)
-            )
+            statement = select(
+                ChatModel.id, ChatModel.config, ChatModel.updated_at
+            ).where(ChatModel.id.in_(chat_ids))
             result: dict[str, dict[str, str | int | None]] = {}
-            for chat_id, config in session.exec(statement).all():
+            for chat_id, config, updated_at in session.exec(statement).all():
                 cfg = config or {}
+                if updated_at is not None and updated_at.tzinfo is None:
+                    updated_at = updated_at.replace(tzinfo=timezone.utc)
                 entry: dict[str, str | int | None] = {
                     "platform": cfg.get("platform"),
                     "parentChatId": cfg.get("parent_chat_id"),
                     "unreadCount": int(cfg.get("unread_count") or 0),
+                    "updatedAt": updated_at.isoformat() if updated_at else None,
                 }
                 if source := cfg.get("forked_from_chat_id"):
                     entry["forkedFromChatId"] = source

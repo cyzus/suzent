@@ -230,7 +230,6 @@
     <string name="regent_unread">%1$d 条未读消息</string>
     <string name="regent_reaction">Regent 的回应：%1$s</string>
     <string name="regent_permission">Regent 可以统筹你所有项目中的工作。</string>
-    <string name="regent_sessions">最近委派的对话</string>
     <string name="activity_worked_for">用时 %1$s</string>
     <string name="activity_label">活动记录</string>
     <string name="activity_thinking">思考中</string>
@@ -238,6 +237,7 @@
     <string name="activity_copy_details">复制详情</string>
     <string name="activity_full_details">显示完整详情</string>
     <string name="recent_chats">最近对话</string>
+    <string name="other_chats">其他对话</string>
     <string name="home_list_view">对话显示方式</string>
     <string name="home_list_by_project">按项目</string>
     <string name="recent_view_all">查看全部</string>
@@ -530,4 +530,18 @@
     <string name="device_online">在线</string>
     <string name="device_offline">离线</string>
     <string name="demo_identity_footer">这是示例身份和示例设备。轻点星图或列表中的设备，查看它能做什么。</string>
+    <string name="board_waiting">等待你处理</string>
+    <string name="board_running">进行中</string>
+    <string name="board_idle">空闲</string>
+    <string name="board_resolved">已解决</string>
+    <string name="board_reason_question">在问你</string>
+    <string name="board_reason_approval">等你批准</string>
+    <string name="board_reason_task">已卡住</string>
+    <string name="board_reason_reply">轮到你</string>
+    <string name="board_tasks_progress">%1$d/%2$d 任务</string>
+    <string name="board_more">还有 %1$d 条</string>
+    <string name="board_show_less">收起</string>
+    <string name="board_mark_resolved">标记已解决</string>
+    <string name="board_resolve">解决</string>
+    <string name="board_reopen">重新打开</string>
 </resources>
