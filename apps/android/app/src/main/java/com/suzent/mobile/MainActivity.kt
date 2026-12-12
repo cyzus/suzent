@@ -619,8 +619,15 @@ private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, o
                     SuzentEmptyState(stringResource(R.string.sidebar_no_results), R.drawable.ic_tool_magnifying_glass)
                 }
             } else if (listMode == HomeListMode.RECENT) {
-                // What waits on you first, then what is running, then a fold of what you resolved: the desktop
-                // Regent board's order, above the ordinary Recent list.
+                // Pinned chats are the user's own picks, so they stay on top. Then what waits on you, what is
+                // running and a fold of what you resolved, in the desktop Regent board's order.
+                if (pinnedRows.isNotEmpty()) {
+                    item(key = "pinned-heading") { SidebarSectionHeading(stringResource(R.string.pinned_chats)) }
+                    items(pinnedRows, key = { "pinned:${it.chat.id}" }) {
+                        SidebarEntry(it, model.selected?.id == it.chat.id && !hideSelection, model, open, it.isExpanded) { toggleAgents(it.chat.id, it.isExpanded) }
+                    }
+                    item(key = "pinned-more") { ChatPageFooter(model, ChatPageQuery("pinned")) }
+                }
                 if (boardWaiting.isNotEmpty()) {
                     item(key = "board-waiting-heading") { SidebarSectionHeading(stringResource(R.string.board_waiting), boardWaiting.size) }
                     items(if (boardWaitingExpanded) boardWaiting else boardWaiting.take(boardPreview), key = { "board-waiting:${it.chatId}" }) { row ->
@@ -655,15 +662,8 @@ private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, o
                         BoardEntry(row, model, open, hideSelection, canManage)
                     }
                 }
-                if (pinnedRows.isNotEmpty()) {
-                    item(key = "pinned-heading") { SidebarSectionHeading(stringResource(R.string.pinned_chats)) }
-                    items(pinnedRows, key = { "pinned:${it.chat.id}" }) {
-                        SidebarEntry(it, model.selected?.id == it.chat.id && !hideSelection, model, open, it.isExpanded) { toggleAgents(it.chat.id, it.isExpanded) }
-                    }
-                    item(key = "pinned-more") { ChatPageFooter(model, ChatPageQuery("pinned")) }
-                    if (recentRows.isNotEmpty()) item(key = "recent-heading") { SidebarSectionHeading(stringResource(R.string.recent_chats)) }
-                } else if (recentRows.isNotEmpty() && boardIds.isNotEmpty()) {
-                    item(key = "recent-heading") { SidebarSectionHeading(stringResource(R.string.recent_chats)) }
+                if (recentRows.isNotEmpty() && (pinnedRows.isNotEmpty() || boardIds.isNotEmpty())) {
+                    item(key = "recent-heading") { SidebarSectionHeading(stringResource(R.string.other_chats)) }
                 }
                 items(recentRows, key = { "recent:${it.chat.id}" }) {
                     SidebarEntry(it, model.selected?.id == it.chat.id && !hideSelection, model, open, it.isExpanded) { toggleAgents(it.chat.id, it.isExpanded) }
