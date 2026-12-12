@@ -273,6 +273,8 @@ struct ContentView: View {
     @State private var boardWaitingExpanded = false
     @State private var boardResolvedOpen = false
     @State private var tab: HomeTab = .chats
+    /// Whether the last tab switch moved right along the bar, so the new page slides in from that side.
+    @State private var tabForward = true
     @State private var mailboxOpen = false
     @State private var mailboxPath: [String] = []
     @State private var sidebarVisibility: NavigationSplitViewVisibility = .all
@@ -364,13 +366,27 @@ struct ContentView: View {
             } else {
                 NavigationStack(path: $path) {
                     VStack(spacing: 0) {
-                        switch tab {
-                        case .chats: sidebar(home: true)
-                        case .inbox: MailboxView(model: model, openThread: { path.append(.mailbox($0)) }, tasks: { inboxTasks })
-                        case .files: FilesTabView(model: model, openChat: openSidebarChat)
-                        case .settings: settingsTab
-                        }
-                        HomeTabBar(selection: $tab, unread: model.mailbox.unread)
+                        // The new page slides a short way in from the side of the tab you tapped and fades in;
+                        // the old one fades out. Reduce Motion keeps only the fade.
+                        ZStack {
+                            Group {
+                                switch tab {
+                                case .chats: sidebar(home: true)
+                                case .inbox: MailboxView(model: model, openThread: { path.append(.mailbox($0)) }, tasks: { inboxTasks })
+                                case .files: FilesTabView(model: model, openChat: openSidebarChat)
+                                case .settings: settingsTab
+                                }
+                            }.id(tab)
+                                .transition(.asymmetric(
+                                    insertion: reduceMotion ? .opacity : .opacity.combined(with: .offset(x: tabForward ? 24 : -24)),
+                                    removal: .opacity))
+                        }.frame(maxHeight: .infinity).clipped()
+                            .animation(.easeOut(duration: 0.2), value: tab)
+                        HomeTabBar(selection: Binding(get: { tab }, set: { next in
+                            let order = HomeTab.allCases
+                            tabForward = (order.firstIndex(of: next) ?? 0) >= (order.firstIndex(of: tab) ?? 0)
+                            tab = next
+                        }), unread: model.mailbox.unread)
                     }.ignoresSafeArea(.keyboard, edges: .bottom)
                         .background(NavigationPopGuard())
                         .toolbar(.hidden, for: .navigationBar)

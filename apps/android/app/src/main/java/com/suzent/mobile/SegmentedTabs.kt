@@ -65,3 +65,26 @@ fun <T> SuzentSegmentedTabs(
         }
     }
 }
+
+/** Light text tabs for filtering a phone list: the chosen one in bold ink, the rest muted, no frame.
+ *  The Chats and Inbox tabs share it so their filters read the same way. */
+@Composable
+fun <T> SuzentTextTabs(
+    options: List<T>,
+    selection: T,
+    select: (T) -> Unit,
+    label: @Composable (T) -> String,
+    modifier: Modifier = Modifier,
+) {
+    Row(modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        options.forEach { option ->
+            val selected = option == selection
+            Text(label(option),
+                fontSize = 14.sp,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.selectable(selected = selected, role = Role.Tab, onClick = { select(option) })
+                    .heightIn(min = 48.dp).wrapContentHeight(Alignment.CenterVertically).padding(horizontal = 12.dp))
+        }
+    }
+}

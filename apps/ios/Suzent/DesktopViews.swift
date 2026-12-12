@@ -301,17 +301,7 @@ struct HomeListPicker: View {
     let modes: [HomeListMode]
 
     var body: some View {
-        HStack(spacing: 4) {
-            ForEach(modes, id: \.self) { mode in
-                Button { selection = mode } label: {
-                    Text(title(mode)).suzentFont(14, weight: selection == mode ? .bold : .medium)
-                        .foregroundStyle(selection == mode ? Color.suzentText : Color.suzentMuted)
-                        .padding(.horizontal, 12).frame(minHeight: 44).contentShape(Rectangle())
-                }.buttonStyle(.plain)
-                    .accessibilityAddTraits(selection == mode ? .isSelected : [])
-            }
-        }.frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityElement(children: .contain)
+        SuzentTextTabs(options: modes, selection: $selection, title: title)
             .accessibilityLabel(Text("Show conversations"))
     }
 

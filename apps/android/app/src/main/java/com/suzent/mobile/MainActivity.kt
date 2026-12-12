@@ -16,7 +16,12 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.expandVertically
@@ -1800,19 +1805,8 @@ private enum class HomeListMode(val label: Int) {
 }
 
 @Composable
-private fun HomeListPicker(selection: HomeListMode, select: (HomeListMode) -> Unit, modifier: Modifier = Modifier) {
-    Row(modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        HomeListMode.entries.forEach { mode ->
-            val selected = mode == selection
-            Text(stringResource(mode.label),
-                fontSize = 14.sp,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.selectable(selected = selected, role = Role.Tab, onClick = { select(mode) })
-                    .heightIn(min = 48.dp).wrapContentHeight(Alignment.CenterVertically).padding(horizontal = 12.dp))
-        }
-    }
-}
+private fun HomeListPicker(selection: HomeListMode, select: (HomeListMode) -> Unit, modifier: Modifier = Modifier) =
+    SuzentTextTabs(HomeListMode.entries, selection, select, { stringResource(it.label) }, modifier)
 
 /** Phone home: one page per tab above a bottom bar. A pushed conversation covers the bar entirely. */
 @Composable
@@ -1821,7 +1815,16 @@ private fun TabHome(tab: HomeTab, select: (HomeTab) -> Unit, unread: Int = 0, pa
     // not the animated height, so this recomposes once per keyboard change rather than every frame.
     @OptIn(ExperimentalLayoutApi::class) val keyboardVisible = WindowInsets.isImeVisible
     Column(Modifier.fillMaxSize()) {
-        Box(Modifier.weight(1f).fillMaxWidth()) { page(tab) }
+        // The new page slides a short way in from the side of the tab you tapped and fades in; the old one
+        // fades out. With animations off in system settings, the switch is instant.
+        val motion = ValueAnimator.areAnimatorsEnabled()
+        val shift = with(LocalDensity.current) { 24.dp.roundToPx() }
+        AnimatedContent(tab, Modifier.weight(1f).fillMaxWidth().clipToBounds(), transitionSpec = {
+            val forward = targetState.ordinal >= initialState.ordinal
+            if (motion) (fadeIn(tween(200)) + slideInHorizontally(tween(200, easing = FastOutSlowInEasing)) { if (forward) shift else -shift }) togetherWith
+                fadeOut(tween(120))
+            else EnterTransition.None togetherWith ExitTransition.None
+        }, label = "home tab") { page(it) }
         if (!keyboardVisible) HomeTabBar(tab, select, unread)
     }
 }

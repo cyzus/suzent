@@ -39,3 +39,28 @@ struct SuzentSegmentedTabs<Selection: Hashable>: View {
             .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }
 }
+
+/// Light text tabs for filtering a phone list: the chosen one in bold ink, the rest muted, no frame.
+/// The Chats and Inbox tabs share it so their filters read the same way.
+struct SuzentTextTabs<Selection: Hashable>: View {
+    let options: [Selection]
+    @Binding var selection: Selection
+    var enabled = true
+    let title: (Selection) -> LocalizedStringKey
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(options, id: \.self) { option in
+                let selected = selection == option
+                Button { selection = option } label: {
+                    Text(title(option)).suzentFont(14, weight: selected ? .bold : .medium)
+                        .foregroundStyle(selected ? Color.suzentText : Color.suzentMuted)
+                        .padding(.horizontal, 12).frame(minHeight: 44).contentShape(Rectangle())
+                }.buttonStyle(.plain).disabled(!enabled)
+                    .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
+            }
+        }.frame(maxWidth: .infinity, alignment: .leading)
+            .opacity(enabled ? 1 : PresentationTokens.disabledAlpha)
+            .accessibilityElement(children: .contain)
+    }
+}

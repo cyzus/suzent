@@ -107,8 +107,10 @@ struct MailboxView<TaskContent: View>: View {
 
     private var filters: some View {
         let source = InboxSource(rawValue: model.mailboxCategory) ?? .all
-        return VStack(alignment: .leading, spacing: 8) {
-            SuzentSegmentedTabs(options: MailboxScope.allCases, selection: $model.mailboxScope, title: \.title)
+        return VStack(alignment: .leading, spacing: 0) {
+            // Plain text tabs like the Chats tab's list picker; a framed control outweighed the messages.
+            SuzentTextTabs(options: MailboxScope.allCases, selection: $model.mailboxScope, title: \.title)
+                .padding(.leading, -6)
             if source != .all {
                 Button { Task { await model.changeMailbox(category: InboxSource.all.rawValue) } } label: {
                     HStack(spacing: 6) {
@@ -120,7 +122,7 @@ struct MailboxView<TaskContent: View>: View {
                 }.buttonStyle(.plain).disabled(model.mailboxBusy)
                     .accessibilityLabel("Clear source filter").accessibilityValue(Text(source.title))
             }
-        }.padding(.horizontal, 16).padding(.top, 8).padding(.bottom, source == .all ? 8 : 0)
+        }.padding(.horizontal, 16).padding(.top, 4).padding(.bottom, source == .all ? 4 : 0)
     }
 
     private var messages: some View {
