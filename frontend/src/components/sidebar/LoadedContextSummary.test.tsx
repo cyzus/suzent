@@ -45,7 +45,7 @@ const sampleRepoContext: RepositoryContextResponse = {
 };
 
 describe('LoadedContextSummary', () => {
-  it('extracts deduplicated skill names and ignores internal placeholders', () => {
+  it('extracts deduplicated skill names and ignores catalog hooks and internal placeholders', () => {
     const breakdown: ContextBreakdown = {
       method: 'character_estimate',
       categories: [
@@ -53,7 +53,9 @@ describe('LoadedContextSummary', () => {
           id: 'skills',
           tokens: 500,
           items: [
+            { name: 'skills_reminder_hook', tokens: 120 },
             { name: 'skill_invocation', tokens: 100 },
+            { name: 'skill_execute', tokens: 40 },
             { name: 'notebook', tokens: 200 },
             { name: 'frontend-design', tokens: 150 },
             { name: 'notebook', tokens: 50 },
