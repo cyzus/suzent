@@ -261,8 +261,9 @@ class FocalDispatchTool(AgentSendTool):
             Field(
                 description=(
                     "With agent_id='new' (native sessions only; omit with acp_agent_id): "
-                    "optional enabled model ID for the new session, exactly as listed "
-                    "in the Models prompt section (for example 'openai/gpt-4.1'). "
+                    "optional enabled model ID for the new session, from the Models prompt "
+                    "section or agent_list(status='models', query=...) (for example "
+                    "'openai/gpt-4.1'). "
                     "Invalid or disabled IDs are rejected instead of falling back."
                 )
             ),
@@ -409,16 +410,21 @@ class FocalDispatchTool(AgentSendTool):
         elif model_override:
             enabled_models = get_enabled_models_from_db()
             if model_override not in enabled_models:
-                models_list = ", ".join(f"'{m}'" for m in enabled_models)
+                if len(enabled_models) <= 15:
+                    models_list = ", ".join(f"'{m}'" for m in enabled_models)
+                    hint = f"Enabled models: {models_list}."
+                else:
+                    hint = (
+                        f"{len(enabled_models)} models are enabled; call "
+                        "agent_list(status='models', query=...) to look up valid IDs."
+                    )
                 return ToolResult.error_result(
                     ToolErrorCode.INVALID_ARGUMENT,
-                    (
-                        f"model_override '{model_override}' is not enabled. "
-                        f"Enabled models: {models_list}."
-                    ),
+                    f"model_override '{model_override}' is not enabled. {hint}",
                     metadata={
                         "model_override": model_override,
-                        "enabled_models": enabled_models,
+                        "enabled_models": enabled_models[:15],
+                        "total_enabled_models": len(enabled_models),
                     },
                 )
             config["model"] = model_override
