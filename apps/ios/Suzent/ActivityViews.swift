@@ -526,7 +526,7 @@ struct ActivityToolIcon: View {
     }
 }
 
-private func drawRunningMarks(_ marks: [RunningMark], in context: inout GraphicsContext, ink: Color) {
+private func drawRunningMarks(_ marks: [SuzentCore.RunningMark], in context: inout GraphicsContext, ink: Color) {
     for mark in marks {
         switch mark {
         case let .rect(x, y, width, height, alpha, radius):
