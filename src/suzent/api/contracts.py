@@ -152,6 +152,7 @@ class ApiChat(BaseModel):
     pinned: bool | None = None
     platform: str | None = None
     unreadCount: int | None = None
+    updatedAt: str | None = None
     parentChatId: str | None = None
     runtime: str | None = None
     acpAgentName: str | None = None

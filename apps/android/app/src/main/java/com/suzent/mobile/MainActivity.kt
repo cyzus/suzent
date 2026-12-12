@@ -915,10 +915,17 @@ private fun SidebarChat(chat: Chat, selected: Boolean, model: MobileModel, open:
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             val unread = chat.unread > 0 && !(model.chatVisible && chat.id == model.selected?.id)
             val displayTitle = if (clamped) "L${logicalDepth + 1} · ${chat.title}" else chat.title
-            Text(displayTitle, color = if (chat.isSubagent && nested && !pressed && !selected) MaterialTheme.colorScheme.onSurfaceVariant else foreground,
-                fontSize = 16.5.sp, lineHeight = 22.sp,
-                fontWeight = if (unread) FontWeight.ExtraBold else FontWeight.Medium, maxLines = 1,
-                overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(displayTitle, color = if (chat.isSubagent && nested && !pressed && !selected) MaterialTheme.colorScheme.onSurfaceVariant else foreground,
+                    fontSize = 16.5.sp, lineHeight = 22.sp,
+                    fontWeight = if (unread) FontWeight.ExtraBold else FontWeight.Medium, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                // Same age stamp as the board rows above, so every row reads the same way.
+                if (!chat.running) chat.updatedAt?.let {
+                    Text(relativeStamp(it), fontSize = 12.5.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+                        color = if (pressed) Color.Black else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp))
+                }
+            }
             val muted = if (pressed) Color.Black else MaterialTheme.colorScheme.onSurfaceVariant
             val meta = when {
                 chat.isSubagent && !nested -> model.chats.firstOrNull { it.id == chat.parentChatId }

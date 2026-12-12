@@ -156,13 +156,22 @@ class DemoClient(fixture: String, private val storage: File? = null, language: S
 
     override suspend fun chats(): List<Chat> {
         runs.keys.toList().forEach(::advance)
-        return objects(records).map { Chat.parse(it).copy(messages = emptyList()) }
+        // Sample chats carry an age relative to when the demo opened; chats used since carry their own time.
+        // Ages come from the fixture by id, so a demo saved before they existed still shows them.
+        val ages = objects(strings.getJSONArray("chats")).filter { it.has("minutesAgo") }
+            .associate { it.getString("id") to it.getInt("minutesAgo") }
+        return objects(records).map { item ->
+            val stamped = item.opt("updatedAt") as? String
+                ?: ages[item.getString("id")]?.let { opened.minusSeconds(60L * it).toString() }
+            Chat.parse(item).copy(messages = emptyList(), updatedAt = stamped)
+        }
     }
     override suspend fun composer() = Chat("", "", false, emptyList(), "demo-home", label("home"), label("model"), models())
     override suspend fun create(title: String, projectId: String?): Chat {
         val project = objects(strings.getJSONArray("projects")).firstOrNull { it.getString("id") == (projectId ?: "demo-home") }
             ?: throw BackendClient.HttpFailure(400)
         val item = JSONObject().put("id", UUID.randomUUID().toString()).put("title", title).put("messages", JSONArray())
+            .put("updatedAt", Instant.now().toString())
             .put("isRunning", false).put("projectId", project.getString("id")).put("projectName", project.getString("name"))
             .put("model", label("model")).put("models", JSONArray(models()))
         records = JSONArray(listOf(item) + objects(records)); save()
@@ -214,6 +223,7 @@ class DemoClient(fixture: String, private val storage: File? = null, language: S
         val messages = item.getJSONArray("messages")
         messages.put(message("user", text).put("files", JSONArray(attachments.map { uploads.getValue(it).second })))
         if (messages.length() == 1 && text.isNotEmpty()) item.put("title", text.take(60))
+        item.put("updatedAt", Instant.now().toString())
         val tool = item.optString("platform") != "focal" && matches(text, "keywords_tool")
         val reply = label(if (item.optString("platform") == "focal") "regent_reply" else if (attachments.isNotEmpty()) "attachment" else if (matches(text, "keywords_trip")) "plan" else "generic")
         runs[id] = Run(text = reply, pending = tool, tool = tool)

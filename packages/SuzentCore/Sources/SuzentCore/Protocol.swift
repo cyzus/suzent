@@ -62,6 +62,8 @@ public struct Chat: Decodable, Identifiable, Sendable {
     public var regent: RegentStatus?
     /// Finished turns nobody has viewed yet; older desktops omit it.
     public var unreadCount: Int?
+    /// When the chat last changed; older desktops omit it.
+    public var updatedAt: String?
     public var runtime: String?
     public var acpAgentName: String?
     /// The conversation this one was branched from, when this phone may open it.

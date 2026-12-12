@@ -1901,6 +1901,18 @@
             "default": null,
             "title": "Unreadcount"
           },
+          "updatedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Updatedat"
+          },
           "parentChatId": {
             "anyOf": [
               {

@@ -134,8 +134,19 @@ import Foundation
 
     public func chats() async throws -> [Chat] {
         for id in Array(runs.keys) { try advance(id) }
+        let stamp = ISO8601DateFormatter()
+        // Sample chats carry an age relative to when the demo opened; chats used since carry their own time.
+        // Ages come from the fixture by id, so a demo saved before they existed still shows them.
+        let ages = Dictionary((strings["chats"] as? [[String: Any]] ?? []).compactMap { fixture in
+            (fixture["id"] as? String).flatMap { id in (fixture["minutesAgo"] as? Int).map { (id, $0) } }
+        }, uniquingKeysWith: { first, _ in first })
         return try decode([Chat].self, records.map { item in
-            var summary = item; summary["messages"] = []; return summary
+            var summary = item; summary["messages"] = []
+            if summary["updatedAt"] == nil, let minutes = (item["id"] as? String).flatMap({ ages[$0] }) {
+                summary["updatedAt"] = stamp.string(from: opened.addingTimeInterval(-60 * Double(minutes)))
+            }
+            summary["minutesAgo"] = nil
+            return summary
         })
     }
 
@@ -149,6 +160,7 @@ import Foundation
         let project = (try await projects()).first { $0.id == (projectID ?? "demo-home") }
         guard let project else { throw ClientError.http(400) }
         let item: [String: Any] = ["id": UUID().uuidString, "title": title, "messages": [], "isRunning": false,
+                                  "updatedAt": ISO8601DateFormatter().string(from: .now),
                                   "projectId": project.id, "projectName": project.name, "model": label("model"),
                                   "models": [label("model"), label("alternate_model")]]
         records.insert(item, at: 0); try save()
@@ -282,6 +294,7 @@ import Foundation
         user["files"] = attachments.compactMap { uploads[$0]?.file }
         messages.append(user)
         records[i]["messages"] = messages
+        records[i]["updatedAt"] = ISO8601DateFormatter().string(from: .now)
         if messages.count == 1, !text.isEmpty { records[i]["title"] = String(text.prefix(60)) }
         let tool = records[i]["platform"] as? String != "focal" && matches(text, key: "keywords_tool")
         let reply = records[i]["platform"] as? String == "focal" ? label("regent_reply") : !attachments.isEmpty ? label("attachment") : matches(text, key: "keywords_trip") ? label("plan") : label("generic")

@@ -82,6 +82,7 @@ def setup_client(tmp_path, monkeypatch, request):
                 "platform": records[key].config.get("platform"),
                 "parentChatId": records[key].config.get("parent_chat_id"),
                 "unreadCount": records[key].config.get("unread_count", 0),
+                "updatedAt": records[key].updated_at.isoformat(),
                 **(
                     {
                         "forkedFromChatId": records[key].config.get(
@@ -151,6 +152,7 @@ def test_scoped_reads_and_host_endpoints(setup_client, monkeypatch):
             "projectName": "Shared",
             "platform": None,
             "unreadCount": 0,
+            "updatedAt": "2026-10-07T12:00:00",
             "parentChatId": None,
         }
     ]
@@ -1387,6 +1389,18 @@ def test_navigation_reports_unread_replies(
     client.headers["Authorization"] = f"Bearer {result['token']}"
     rows = client.get("/mobile/client/chats").json()["chats"]
     assert [(row["id"], row["unreadCount"]) for row in rows] == [("shared", 2)]
+
+
+def test_chat_summaries_report_when_each_chat_last_changed(
+    setup_client: tuple[TestClient, PairingStore],
+) -> None:
+    client, store = setup_client
+    result = grant(store, chat_ids=["shared"])
+    client.headers["Authorization"] = f"Bearer {result['token']}"
+    rows = client.get("/mobile/client/chats").json()["chats"]
+    assert [(row["id"], row["updatedAt"]) for row in rows] == [
+        ("shared", "2026-10-07T12:00:00")
+    ]
 
 
 def test_scheduled_tasks_are_scoped_and_safe(

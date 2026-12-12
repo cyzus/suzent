@@ -102,7 +102,7 @@ data class WireApiArtifacts(val items: List<WireApiArtifact>, val total: Int) {
     ) }
 }
 
-data class WireApiChat(val id: String, val title: String, val messages: List<Map<String, Any?>>? = null, val model: String? = null, val models: List<String>? = null, val isRunning: Boolean? = null, val projectId: String? = null, val projectName: String? = null, val pinned: Boolean? = null, val platform: String? = null, val unreadCount: Int? = null, val parentChatId: String? = null, val runtime: String? = null, val acpAgentName: String? = null, val forkedFromChatId: String? = null, val forkedFromChatTitle: String? = null, val totalMessages: Int? = null, val messageOffset: Int? = null, val hasMoreMessages: Boolean? = null, val regent: Map<String, Any?>? = null, val config: Map<String, Any?>? = null, val extraFields: Map<String, Any?> = emptyMap()) {
+data class WireApiChat(val id: String, val title: String, val messages: List<Map<String, Any?>>? = null, val model: String? = null, val models: List<String>? = null, val isRunning: Boolean? = null, val projectId: String? = null, val projectName: String? = null, val pinned: Boolean? = null, val platform: String? = null, val unreadCount: Int? = null, val updatedAt: String? = null, val parentChatId: String? = null, val runtime: String? = null, val acpAgentName: String? = null, val forkedFromChatId: String? = null, val forkedFromChatTitle: String? = null, val totalMessages: Int? = null, val messageOffset: Int? = null, val hasMoreMessages: Boolean? = null, val regent: Map<String, Any?>? = null, val config: Map<String, Any?>? = null, val extraFields: Map<String, Any?> = emptyMap()) {
     fun json(): JSONObject = JSONObject().apply {
         extraFields.forEach { (key, value) -> put(key, resourceEncodeValue(value)) }
         put("id", resourceEncodeValue(id))
@@ -116,6 +116,7 @@ data class WireApiChat(val id: String, val title: String, val messages: List<Map
         pinned?.let { put("pinned", resourceEncodeValue(it)) }
         platform?.let { put("platform", resourceEncodeValue(it)) }
         unreadCount?.let { put("unreadCount", resourceEncodeValue(it)) }
+        updatedAt?.let { put("updatedAt", resourceEncodeValue(it)) }
         parentChatId?.let { put("parentChatId", resourceEncodeValue(it)) }
         runtime?.let { put("runtime", resourceEncodeValue(it)) }
         acpAgentName?.let { put("acpAgentName", resourceEncodeValue(it)) }
@@ -139,6 +140,7 @@ data class WireApiChat(val id: String, val title: String, val messages: List<Map
         pinned = if (value.has("pinned") && !value.isNull("pinned")) (value.get("pinned") as Boolean) else null,
         platform = if (value.has("platform") && !value.isNull("platform")) (value.get("platform") as String) else null,
         unreadCount = if (value.has("unreadCount") && !value.isNull("unreadCount")) (value.get("unreadCount") as Number).toInt() else null,
+        updatedAt = if (value.has("updatedAt") && !value.isNull("updatedAt")) (value.get("updatedAt") as String) else null,
         parentChatId = if (value.has("parentChatId") && !value.isNull("parentChatId")) (value.get("parentChatId") as String) else null,
         runtime = if (value.has("runtime") && !value.isNull("runtime")) (value.get("runtime") as String) else null,
         acpAgentName = if (value.has("acpAgentName") && !value.isNull("acpAgentName")) (value.get("acpAgentName") as String) else null,
@@ -149,7 +151,7 @@ data class WireApiChat(val id: String, val title: String, val messages: List<Map
         hasMoreMessages = if (value.has("hasMoreMessages") && !value.isNull("hasMoreMessages")) (value.get("hasMoreMessages") as Boolean) else null,
         regent = if (value.has("regent") && !value.isNull("regent")) (value.get("regent") as JSONObject).let { obj0 -> obj0.keys().asSequence().associateWith { key0 -> resourceJsonValue(obj0.get(key0)) } } else null,
         config = if (value.has("config") && !value.isNull("config")) (value.get("config") as JSONObject).let { obj0 -> obj0.keys().asSequence().associateWith { key0 -> resourceJsonValue(obj0.get(key0)) } } else null,
-        extraFields = value.keys().asSequence().filter { it !in setOf("id", "title", "messages", "model", "models", "isRunning", "projectId", "projectName", "pinned", "platform", "unreadCount", "parentChatId", "runtime", "acpAgentName", "forkedFromChatId", "forkedFromChatTitle", "totalMessages", "messageOffset", "hasMoreMessages", "regent", "config") }.associateWith { resourceJsonValue(value.get(it)) },
+        extraFields = value.keys().asSequence().filter { it !in setOf("id", "title", "messages", "model", "models", "isRunning", "projectId", "projectName", "pinned", "platform", "unreadCount", "updatedAt", "parentChatId", "runtime", "acpAgentName", "forkedFromChatId", "forkedFromChatTitle", "totalMessages", "messageOffset", "hasMoreMessages", "regent", "config") }.associateWith { resourceJsonValue(value.get(it)) },
     ) }
 }
 

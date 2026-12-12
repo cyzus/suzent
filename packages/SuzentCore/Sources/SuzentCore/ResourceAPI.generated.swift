@@ -84,6 +84,7 @@ public struct WireApiChat: Codable, Sendable {
     public var pinned: Bool?
     public var platform: String?
     public var unreadCount: Int?
+    public var updatedAt: String?
     public var parentChatId: String?
     public var runtime: String?
     public var acpAgentName: String?
@@ -94,7 +95,7 @@ public struct WireApiChat: Codable, Sendable {
     public var hasMoreMessages: Bool?
     public var regent: [String: JSONValue]?
     public var config: [String: JSONValue]?
-    public init(id: String, title: String, messages: [[String: JSONValue]]? = nil, model: String? = nil, models: [String]? = nil, isRunning: Bool? = nil, projectId: String? = nil, projectName: String? = nil, pinned: Bool? = nil, platform: String? = nil, unreadCount: Int? = nil, parentChatId: String? = nil, runtime: String? = nil, acpAgentName: String? = nil, forkedFromChatId: String? = nil, forkedFromChatTitle: String? = nil, totalMessages: Int? = nil, messageOffset: Int? = nil, hasMoreMessages: Bool? = nil, regent: [String: JSONValue]? = nil, config: [String: JSONValue]? = nil, extraFields: [String: JSONValue] = [:]) {
+    public init(id: String, title: String, messages: [[String: JSONValue]]? = nil, model: String? = nil, models: [String]? = nil, isRunning: Bool? = nil, projectId: String? = nil, projectName: String? = nil, pinned: Bool? = nil, platform: String? = nil, unreadCount: Int? = nil, updatedAt: String? = nil, parentChatId: String? = nil, runtime: String? = nil, acpAgentName: String? = nil, forkedFromChatId: String? = nil, forkedFromChatTitle: String? = nil, totalMessages: Int? = nil, messageOffset: Int? = nil, hasMoreMessages: Bool? = nil, regent: [String: JSONValue]? = nil, config: [String: JSONValue]? = nil, extraFields: [String: JSONValue] = [:]) {
         self.extraFields = extraFields
         self.id = id
         self.title = title
@@ -107,6 +108,7 @@ public struct WireApiChat: Codable, Sendable {
         self.pinned = pinned
         self.platform = platform
         self.unreadCount = unreadCount
+        self.updatedAt = updatedAt
         self.parentChatId = parentChatId
         self.runtime = runtime
         self.acpAgentName = acpAgentName
@@ -130,6 +132,7 @@ public struct WireApiChat: Codable, Sendable {
         case pinned = "pinned"
         case platform = "platform"
         case unreadCount = "unreadCount"
+        case updatedAt = "updatedAt"
         case parentChatId = "parentChatId"
         case runtime = "runtime"
         case acpAgentName = "acpAgentName"
@@ -154,6 +157,7 @@ public struct WireApiChat: Codable, Sendable {
         self.pinned = try container.decodeIfPresent(Bool.self, forKey: .pinned)
         self.platform = try container.decodeIfPresent(String.self, forKey: .platform)
         self.unreadCount = try container.decodeIfPresent(Int.self, forKey: .unreadCount)
+        self.updatedAt = try container.decodeIfPresent(String.self, forKey: .updatedAt)
         self.parentChatId = try container.decodeIfPresent(String.self, forKey: .parentChatId)
         self.runtime = try container.decodeIfPresent(String.self, forKey: .runtime)
         self.acpAgentName = try container.decodeIfPresent(String.self, forKey: .acpAgentName)
@@ -164,7 +168,7 @@ public struct WireApiChat: Codable, Sendable {
         self.hasMoreMessages = try container.decodeIfPresent(Bool.self, forKey: .hasMoreMessages)
         self.regent = try container.decodeIfPresent([String: JSONValue].self, forKey: .regent)
         self.config = try container.decodeIfPresent([String: JSONValue].self, forKey: .config)
-        extraFields = try [String: JSONValue](from: decoder).filter { !["id", "title", "messages", "model", "models", "isRunning", "projectId", "projectName", "pinned", "platform", "unreadCount", "parentChatId", "runtime", "acpAgentName", "forkedFromChatId", "forkedFromChatTitle", "totalMessages", "messageOffset", "hasMoreMessages", "regent", "config"].contains($0.key) }
+        extraFields = try [String: JSONValue](from: decoder).filter { !["id", "title", "messages", "model", "models", "isRunning", "projectId", "projectName", "pinned", "platform", "unreadCount", "updatedAt", "parentChatId", "runtime", "acpAgentName", "forkedFromChatId", "forkedFromChatTitle", "totalMessages", "messageOffset", "hasMoreMessages", "regent", "config"].contains($0.key) }
     }
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: ResourceCodingKey.self)
@@ -180,6 +184,7 @@ public struct WireApiChat: Codable, Sendable {
         try container.encodeIfPresent(pinned, forKey: ResourceCodingKey("pinned"))
         try container.encodeIfPresent(platform, forKey: ResourceCodingKey("platform"))
         try container.encodeIfPresent(unreadCount, forKey: ResourceCodingKey("unreadCount"))
+        try container.encodeIfPresent(updatedAt, forKey: ResourceCodingKey("updatedAt"))
         try container.encodeIfPresent(parentChatId, forKey: ResourceCodingKey("parentChatId"))
         try container.encodeIfPresent(runtime, forKey: ResourceCodingKey("runtime"))
         try container.encodeIfPresent(acpAgentName, forKey: ResourceCodingKey("acpAgentName"))

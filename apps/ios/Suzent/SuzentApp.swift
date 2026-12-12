@@ -117,6 +117,7 @@ private struct ChatSidebarRow: View {
     private var running: Bool { chat.isRunning == true }
     private var unread: Bool { (chat.unreadCount ?? 0) > 0 && !selected }
     private var swipeable: Bool { enabled && canManage && !running }
+    private var stamp: String? { chat.updatedAt.flatMap(suzentParseDate).map(mailboxRelativeStamp) }
 
     private var meta: Text? {
         if chat.isSubagent && !nested { return parentTitle.map { Text("Sub-agent of \($0)") } ?? Text("Sub-agent") }
@@ -136,10 +137,18 @@ private struct ChatSidebarRow: View {
                     }
                 }.frame(width: ChatRowLead.width, height: 14).padding(.trailing, ChatRowLead.spacing - 6)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(clamped ? "L\(logicalDepth + 1) · \(chat.title)" : chat.title)
-                        .suzentFont(16.5, weight: unread ? .heavy : .medium)
-                        .foregroundStyle(chat.isSubagent && nested && !selected ? Color.suzentMuted : Color.suzentText)
-                        .lineLimit(1).truncationMode(.tail)
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(clamped ? "L\(logicalDepth + 1) · \(chat.title)" : chat.title)
+                            .suzentFont(16.5, weight: unread ? .heavy : .medium)
+                            .foregroundStyle(chat.isSubagent && nested && !selected ? Color.suzentMuted : Color.suzentText)
+                            .lineLimit(1).truncationMode(.tail)
+                        Spacer(minLength: 0)
+                        // Same age stamp as the board rows above, so every row reads the same way.
+                        if !running, let stamp {
+                            Text(stamp).suzentFont(12.5, weight: .medium).monospacedDigit()
+                                .foregroundStyle(Color.suzentMuted).lineLimit(1)
+                        }
+                    }
                     HStack(spacing: 0) {
                         if let meta { meta.lineLimit(1).truncationMode(.tail) }
                         if meta != nil && childCount > 0 { Text(" · ") }
@@ -152,8 +161,7 @@ private struct ChatSidebarRow: View {
                         .frame(minHeight: meta != nil || childCount > 0 ? 20 : 0)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                Spacer(minLength: 0)
-                if running { RunningMark() }
+                if running { Spacer(minLength: 0); RunningMark() }
             }.padding(.leading, CGFloat(12 + visualDepth * 14)).padding(.trailing, 12).padding(.vertical, 13)
                 .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading).contentShape(Rectangle())
         }.buttonStyle(ChatRowButtonStyle(selected: selected)).disabled(!enabled)
