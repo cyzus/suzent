@@ -50,6 +50,47 @@ def _escape_sql(value: Optional[str]) -> str:
     return value.replace("'", "''")
 
 
+def _metadata_kv_contains_clause(key: str, value: str) -> str:
+    """Build a DataFusion SQL predicate matching a JSON string key/value pair.
+
+    Uses `contains()` instead of `LIKE` so backslashes (`\\uXXXX` escapes from
+    `json.dumps(..., ensure_ascii=True)`), underscores (`2_Wiki`), and `%` are
+    matched literally, and covers both ASCII-escaped and raw UTF-8 JSON forms.
+    """
+    candidates = list(
+        dict.fromkeys(
+            (
+                json.dumps(value, ensure_ascii=True),
+                json.dumps(value, ensure_ascii=False),
+            )
+        )
+    )
+    parts = [
+        f"contains(metadata, '\"{_escape_sql(key)}\": {_escape_sql(lit)}')"
+        for lit in candidates
+    ]
+    return parts[0] if len(parts) == 1 else f"({' OR '.join(parts)})"
+
+
+def _deduplicate_search_results(
+    results: List[Dict[str, Any]], limit: int
+) -> List[Dict[str, Any]]:
+    """Keep the highest-ranked entry per normalized content string up to *limit*."""
+    if limit <= 0 or not results:
+        return []
+    seen: set[str] = set()
+    deduped: List[Dict[str, Any]] = []
+    for item in results:
+        key = " ".join(str(item.get("content") or "").split())
+        if key in seen:
+            continue
+        seen.add(key)
+        deduped.append(item)
+        if len(deduped) >= limit:
+            break
+    return deduped
+
+
 def matches_metadata(
     meta: Dict[str, Any],
     source_types: Optional[List[str]] = None,
@@ -512,14 +553,18 @@ class LanceDBMemoryStore:
             qb = await self.archival_table.search(
                 query_embedding, vector_column_name="vector"
             )
+            candidate_limit = max(limit * 3, limit + 10)
             results = await (
-                qb.distance_type("cosine").where(where).limit(limit).to_list()
+                qb.distance_type("cosine").where(where).limit(candidate_limit).to_list()
             )
 
-            formatted_results = [
-                self._format_memory_result(r, similarity=1.0 - r["_distance"])
-                for r in results
-            ]
+            formatted_results = _deduplicate_search_results(
+                [
+                    self._format_memory_result(r, similarity=1.0 - r["_distance"])
+                    for r in results
+                ],
+                limit,
+            )
 
             if record_access:
                 self._schedule_access_recording(formatted_results)
@@ -566,10 +611,15 @@ class LanceDBMemoryStore:
     ) -> List[Dict[str, Any]]:
         """Public FTS-only search (no embedding API call, purely local)."""
         where = self._build_user_chat_filter(user_id, chat_id)
-        results = await self._perform_fts_search(query_text, where, limit)
-        formatted_results = [
-            self._format_memory_result(r, score=r.get("_score", 0.0)) for r in results
-        ]
+        candidate_limit = max(limit * 3, limit + 10)
+        results = await self._perform_fts_search(query_text, where, candidate_limit)
+        formatted_results = _deduplicate_search_results(
+            [
+                self._format_memory_result(r, score=r.get("_score", 0.0))
+                for r in results
+            ],
+            limit,
+        )
         if record_access:
             self._schedule_access_recording(formatted_results)
         return formatted_results
@@ -707,12 +757,14 @@ class LanceDBMemoryStore:
 
             where = self._build_user_chat_filter(user_id, chat_id)
 
-            # Execute searches in parallel
+            # Execute searches in parallel with headroom so duplicate rows in
+            # legacy tables cannot crowd out distinct top-K memories.
+            candidate_limit = max(limit * 4, limit + 10)
             sem_results, fts_results = await asyncio.gather(
                 self._perform_semantic_search_internal(
-                    query_embedding, where, limit * 2
+                    query_embedding, where, candidate_limit
                 ),
-                self._perform_fts_search(query_text, where, limit * 2),
+                self._perform_fts_search(query_text, where, candidate_limit),
             )
 
             # Merge and score
@@ -722,9 +774,9 @@ class LanceDBMemoryStore:
             )
             scored_results = self._calculate_final_scores(combined, params)
 
-            # Sort and limit
+            # Sort, deduplicate by content, and limit
             scored_results.sort(key=lambda x: x["score"], reverse=True)
-            final_results = scored_results[:limit]
+            final_results = _deduplicate_search_results(scored_results, limit)
             if record_access:
                 self._schedule_access_recording(final_results)
 
@@ -821,23 +873,21 @@ class LanceDBMemoryStore:
     async def delete_memories_by_source_file(
         self, source_file: str, user_id: str
     ) -> bool:
-        """Delete all archival memories that originated from a specific core memory file.
+        """Delete all archival memories that originated from a specific source file.
 
         Used by CoreMemoryFileIndexer to clear stale chunks before re-indexing.
-        Matches on the JSON metadata field using a LIKE pattern.
+        Matches both ASCII-escaped (`\\uXXXX`) and UTF-8 JSON metadata forms
+        using literal `contains()` predicates so non-ASCII filenames and SQL
+        wildcards (`_`, `%`) are handled accurately.
 
         Args:
-            source_file: File name (e.g., 'persona.md', 'user.md', 'MEMORY.md')
+            source_file: File name or vault-relative path
             user_id: User scope
         """
         try:
             safe_user = _escape_sql(user_id)
-            # Escape double-quotes for SQL LIKE pattern (they appear in JSON)
-            safe_file = source_file.replace("'", "").replace('"', '\\"')
-            clause = (
-                f"user_id = '{safe_user}'"
-                f' AND metadata LIKE \'%"source_file": "{safe_file}"%\''
-            )
+            file_clause = _metadata_kv_contains_clause("source_file", source_file)
+            clause = f"user_id = '{safe_user}' AND {file_clause}"
             await self.archival_table.delete(clause)
             logger.debug(f"Deleted archival memories for source_file={source_file}")
             return True
@@ -858,13 +908,9 @@ class LanceDBMemoryStore:
         """
         try:
             safe_user = _escape_sql(user_id)
-            safe_date = date.replace("'", "")
-            safe_file = f"{safe_date}.md".replace('"', '\\"')
-            clause = (
-                f"user_id = '{safe_user}'"
-                f' AND (metadata LIKE \'%"source_date": "{safe_date}"%\''
-                f'   OR metadata LIKE \'%"source_file": "{safe_file}"%\')'
-            )
+            date_clause = _metadata_kv_contains_clause("source_date", date)
+            file_clause = _metadata_kv_contains_clause("source_file", f"{date}.md")
+            clause = f"user_id = '{safe_user}' AND ({date_clause} OR {file_clause})"
             await self.archival_table.delete(clause)
             logger.debug(f"Deleted archival memories for source_date={date}")
             return True
@@ -888,13 +934,11 @@ class LanceDBMemoryStore:
         """
         try:
             safe_user = _escape_sql(user_id)
-            safe_date = source_date.replace("'", "")
-            safe_file = f"{safe_date}.md".replace('"', '\\"')
-            clause = (
-                f"user_id = '{safe_user}'"
-                f' AND (metadata LIKE \'%"source_date": "{safe_date}"%\''
-                f'   OR metadata LIKE \'%"source_file": "{safe_file}"%\')'
+            date_clause = _metadata_kv_contains_clause("source_date", source_date)
+            file_clause = _metadata_kv_contains_clause(
+                "source_file", f"{source_date}.md"
             )
+            clause = f"user_id = '{safe_user}' AND ({date_clause} OR {file_clause})"
             res = await (
                 self.archival_table.query()
                 .where(clause)
