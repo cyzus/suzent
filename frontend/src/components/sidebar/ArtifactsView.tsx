@@ -182,32 +182,62 @@ export const ArtifactsView: React.FC<ArtifactsViewProps> = ({ artifacts, onOpen 
 };
 
 /** A row of the newest image thumbnails, or the newest file names, for the overview. */
-export const ArtifactsPreview: React.FC<{ artifacts: ChatArtifact[] }> = ({ artifacts }) => {
+export const ArtifactsPreview: React.FC<{
+  artifacts: ChatArtifact[];
+  onSelect?: (artifact: ChatArtifact) => void;
+}> = ({ artifacts, onSelect }) => {
   const serveUrl = useServeUrl();
   const images = artifacts.filter((artifact) => artifact.kind === 'image').slice(0, 4);
   if (images.length > 0) {
     return (
-      <div className="mt-1.5 flex gap-1">
-        {images.map((artifact) => (
-          <img
-            key={artifact.path}
-            src={serveUrl(artifact)}
-            alt={artifact.name}
-            loading="lazy"
-            className="h-10 w-10 shrink-0 border border-neutral-200 object-cover dark:border-zinc-700"
-          />
-        ))}
+      <div className="mt-1.5 grid grid-cols-4 gap-1.5">
+        {images.map((artifact) =>
+          onSelect ? (
+            <button
+              key={artifact.path}
+              type="button"
+              onClick={() => onSelect(artifact)}
+              title={artifact.name}
+              className="group relative h-12 overflow-hidden border border-neutral-200 bg-neutral-100 text-left transition-colors hover:border-brutal-black dark:border-zinc-700 dark:bg-zinc-800 dark:hover:border-white"
+            >
+              <img
+                src={serveUrl(artifact)}
+                alt={artifact.name}
+                loading="lazy"
+                className="h-full w-full object-cover"
+              />
+            </button>
+          ) : (
+            <img
+              key={artifact.path}
+              src={serveUrl(artifact)}
+              alt={artifact.name}
+              loading="lazy"
+              className="h-12 w-full border border-neutral-200 object-cover dark:border-zinc-700"
+            />
+          )
+        )}
       </div>
     );
   }
   return (
-    <ul className="mt-1.5 space-y-0.5">
-      {artifacts.slice(0, 2).map((artifact) => (
-        <li
-          key={artifact.path}
-          className="truncate font-mono text-xs text-neutral-500 dark:text-neutral-400"
-        >
-          {artifact.name}
+    <ul className="mt-1 space-y-0.5">
+      {artifacts.slice(0, 3).map((artifact) => (
+        <li key={artifact.path}>
+          {onSelect ? (
+            <button
+              type="button"
+              onClick={() => onSelect(artifact)}
+              title={artifact.name}
+              className="block w-full truncate rounded px-1 py-0.5 text-left font-mono text-xs text-neutral-600 transition-colors hover:bg-neutral-100 hover:text-brutal-black dark:text-neutral-300 dark:hover:bg-zinc-800 dark:hover:text-white"
+            >
+              {artifact.name}
+            </button>
+          ) : (
+            <div className="truncate font-mono text-xs text-neutral-500 dark:text-neutral-400">
+              {artifact.name}
+            </div>
+          )}
         </li>
       ))}
     </ul>

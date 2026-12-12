@@ -2,7 +2,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { tForLocale } from '../../i18n';
 import type { GitRepositoryStatus } from '../../lib/api';
-import { EnvironmentGitCard, EnvironmentGitPreviewLine } from './EnvironmentSummary';
+import {
+  EnvironmentGitCard,
+  EnvironmentGitPreviewLine,
+  splitDisplayPath,
+} from './EnvironmentSummary';
 
 vi.mock('../../i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../i18n')>()),
@@ -102,5 +106,20 @@ describe('EnvironmentSummary worktree & PR display', () => {
     expect(html).toContain('main');
     expect(html).not.toContain('Worktree');
     expect(html).not.toContain('#1019');
+  });
+
+  it('splits Windows and POSIX working directories into leaf name and parent directory', () => {
+    expect(splitDisplayPath('D:\\workspace\\suzent')).toEqual({
+      name: 'suzent',
+      parent: 'D:\\workspace',
+    });
+    expect(splitDisplayPath('/home/alice/projects/suzent/')).toEqual({
+      name: 'suzent',
+      parent: '/home/alice/projects',
+    });
+    expect(splitDisplayPath('suzent')).toEqual({
+      name: 'suzent',
+      parent: null,
+    });
   });
 });
