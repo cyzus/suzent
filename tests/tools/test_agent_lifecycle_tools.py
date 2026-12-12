@@ -562,3 +562,44 @@ async def test_agent_send_wait_is_rejected_for_remote_agents(
 
     assert not result.success
     assert result.error_code == ToolErrorCode.INVALID_ARGUMENT
+
+
+def test_agent_list_models_discovers_and_filters_enabled_models(monkeypatch):
+    enabled = [
+        "anthropic/claude-opus-5-5",
+        "anthropic/claude-sonnet-5-5",
+        "gemini/gemini-4-neon",
+        "openai/gpt-6-astra",
+    ]
+    monkeypatch.setattr(
+        "suzent.core.providers.helpers.get_enabled_models_from_db",
+        lambda: enabled,
+    )
+    ctx = SimpleNamespace(
+        deps=SimpleNamespace(chat_id="agent-current", model_id="gemini/gemini-4-neon")
+    )
+
+    res_all = AgentListTool().forward(ctx, status="models", limit=2)
+    assert res_all.success
+    assert res_all.metadata["models"] == enabled[:2]
+    assert res_all.metadata["total_enabled"] == 4
+    assert res_all.metadata["total_matched"] == 4
+    assert res_all.metadata["has_more"] is True
+    assert "current: gemini/gemini-4-neon" in res_all.message
+
+    res_filtered = AgentListTool().forward(
+        ctx, status="models", query="anthropic opus", limit=10
+    )
+    assert res_filtered.success
+    assert res_filtered.metadata["models"] == ["anthropic/claude-opus-5-5"]
+    assert res_filtered.metadata["has_more"] is False
+
+
+def test_agent_list_models_rejects_session_only_filters(monkeypatch):
+    monkeypatch.setattr(
+        "suzent.core.providers.helpers.get_enabled_models_from_db",
+        lambda: ["openai/gpt-6-astra"],
+    )
+    result = AgentListTool().forward(_ctx(), status="models", waiting_only=True)
+    assert not result.success
+    assert result.error_code == ToolErrorCode.INVALID_ARGUMENT

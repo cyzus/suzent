@@ -27,8 +27,9 @@ class RunCommandTool(ShellCommandBackend):
         "Shell is for shell/system commands only. run_command yields an ID "
         "after 10 seconds if still running; use check_command/stop_command "
         "with that ID. Use start_command for known long-running "
-        "processes. Never use Shell to read, search, or edit files; use the "
-        "dedicated filesystem tools instead."
+        "processes. Prefer dedicated filesystem tools (read_file, grep_search, "
+        "glob_search, edit_file, write_file) over shell for routine file "
+        "reading, searching, and editing."
     )
 
     def forward(
