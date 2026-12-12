@@ -59,6 +59,18 @@ class DemoClient(fixture: String, private val storage: File? = null, language: S
     }
     val prompts: List<String> get() = listOf(label("prompt"), label("tool_prompt"))
 
+    /** A sample identity for the demo's identity page: several devices, some online, one of them this phone. */
+    val identity: DemoIdentity? get() {
+        val sample = strings.optJSONObject("identity") ?: return null
+        val roster = IdentityRoster.parse(sample.optJSONObject("roster")) ?: return null
+        val presence = sample.optJSONObject("status")
+        val status = presence?.keys()?.asSequence()?.mapNotNull { key ->
+            runCatching { key to DevicePresence.valueOf(presence.getString(key).uppercase()) }.getOrNull()
+        }?.toMap().orEmpty()
+        return DemoIdentity(roster, sample.optJSONObject("phones")?.optString("android")?.ifEmpty { null },
+            sample.optString("desktop").ifEmpty { null }, status)
+    }
+
     init {
         if (storage?.exists() == true) {
             val saved = JSONObject(storage.readText())

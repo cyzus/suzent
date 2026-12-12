@@ -177,7 +177,7 @@ private fun MobileScreen(model: MobileModel) {
                     else if (searching) SearchPage(model, openChat, close = { focus.clearFocus(); searching = false })
                     else if (tab == HomeTab.SETTINGS && settingsSubpage != null) {
                         Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-                            SettingsSubpageView(model, settingsSubpage!!, back = { settingsSubpage = null })
+                            SettingsSubpageView(model, settingsSubpage!!, back = { settingsSubpage = null }, open = { settingsSubpage = it })
                         }
                     }
                     else TabHome(tab, { focus.clearFocus(); tab = it; settingsSubpage = null }, model.mailbox.unread) {
@@ -311,7 +311,7 @@ private fun DetailPane(model: MobileModel, showSettings: Boolean, settingsSubpag
             when {
                 !model.connected && model.canReconnect -> ReconnectView(model, repair)
                 !model.connected -> Box(Modifier.padding(horizontal = 16.dp)) { PairingView(model) }
-                showSettings && settingsSubpage != null -> SettingsSubpageView(model, settingsSubpage, back = { openSettingsSubpage(null) })
+                showSettings && settingsSubpage != null -> SettingsSubpageView(model, settingsSubpage, back = { openSettingsSubpage(null) }, open = { openSettingsSubpage(it) })
                 showSettings -> SettingsView(model, open = { openSettingsSubpage(it) })
                 selected != null && wide && infoOpen && infoAvailable -> Row(Modifier.weight(1f)) {
                     Column(Modifier.weight(1f).fillMaxHeight()) { ProvideSurfaceHandler(surfaceHandler(model, selected)) { Conversation(model) } }
@@ -891,6 +891,13 @@ private fun SettingsView(model: MobileModel, open: (SettingsSubpage) -> Unit) {
         AppearancePreference.DARK -> R.string.appearance_dark
     })
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState()).padding(bottom = PresentationTokens.spaceLarge.dp)) {
+        model.demoIdentity?.takeIf { model.isDemo }?.let { sample ->
+            SettingsSection(stringResource(R.string.identity), divider = false)
+            Box(Modifier.padding(horizontal = PresentationTokens.spacePage.dp).padding(top = 4.dp, bottom = PresentationTokens.spaceMedium.dp)) {
+                IdentityCard(sample.roster, sample.phoneKey?.let { sample.roster.device(it) }, onClick = { open(SettingsSubpage.DESKTOPS) })
+            }
+            HorizontalDivider(thickness = 1.dp, color = suzentLine)
+        }
         if (!model.isDemo) {
             model.identity?.let { identity ->
                 SettingsSection(stringResource(R.string.identity), divider = false)
@@ -956,7 +963,7 @@ private fun SettingsDirectoryRow(icon: Int, label: String, value: String? = null
 }
 
 @Composable
-private fun SettingsSubpageHeader(title: String, back: () -> Unit) {
+internal fun SettingsSubpageHeader(title: String, back: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         SuzentIconButton(onClick = back, label = stringResource(R.string.back)) {
             Icon(painterResource(R.drawable.ic_chat_back), contentDescription = null, modifier = Modifier.size(20.dp))
@@ -969,9 +976,11 @@ private fun SettingsSubpageHeader(title: String, back: () -> Unit) {
 }
 
 @Composable
-private fun SettingsSubpageView(model: MobileModel, page: SettingsSubpage, back: () -> Unit) {
+private fun SettingsSubpageView(model: MobileModel, page: SettingsSubpage, back: () -> Unit, open: (SettingsSubpage) -> Unit) {
     when (page) {
-        SettingsSubpage.DESKTOPS -> DesktopsView(model, back)
+        SettingsSubpage.DESKTOPS -> model.demoIdentity?.takeIf { model.isDemo }
+            ?.let { sample -> DemoIdentityView(sample, openDemoSettings = { open(SettingsSubpage.DEMO) }, back = back) }
+            ?: DesktopsView(model, back, openDesktopSettings = { open(SettingsSubpage.DESKTOP) })
         SettingsSubpage.DEMO -> DemoSettingsView(model, back)
         SettingsSubpage.DESKTOP -> DesktopSettingsView(model, back)
         SettingsSubpage.PREFERENCES -> PreferencesSettingsView(back)
@@ -1813,7 +1822,8 @@ internal fun InboxTasks(model: MobileModel, open: (Chat) -> Unit) {
 }
 
 @Composable
-private fun DesktopsView(model: MobileModel, back: () -> Unit) {
+private fun DesktopsView(model: MobileModel, back: () -> Unit, openDesktopSettings: () -> Unit) {
+    var selectedDevice by rememberSaveable { mutableStateOf<String?>(null) }
     var scanner by remember { mutableStateOf(false) }
     if (scanner) PairingScanner(model) { scanner = false }
     var forgetting by remember { mutableStateOf<SavedDesktop?>(null) }
@@ -1833,19 +1843,38 @@ private fun DesktopsView(model: MobileModel, back: () -> Unit) {
                 } else {
                     // With an identity this is the identity page: the user's computers, their phones,
                     // then desktops this phone reaches through someone else's setup.
-                    IdentityHeader(identity, model.phoneKey)
+                    val activeKey = model.desktops.active?.takeIf { model.connected }?.let { model.desktopKey(it.id) }
+                    val presence = activeKey?.let { identity.device(it) }?.let { mapOf(it.key to DevicePresence.ONLINE) }.orEmpty()
+                    val select: (String?) -> Unit = { selectedDevice = it }
+                    val tap: (IdentityRoster.Device) -> Unit = { device -> selectedDevice = if (selectedDevice == device.key) null else device.key }
+                    val thisDesktop = stringResource(R.string.this_desktop)
+                    IdentityHeader(identity, model.phoneKey, selectedDevice, select, presence) { device ->
+                        val desktop = model.desktops.desktops.firstOrNull { saved -> model.desktopKey(saved.id)?.let { identity.device(it) } == device }
+                        when {
+                            desktop == null -> null
+                            desktop.id == model.desktops.activeId -> DeviceCardAction(thisDesktop, R.drawable.ic_desktop, openDesktopSettings)
+                            else -> DeviceCardAction(stringResource(R.string.switch_to_desktop, desktop.name), R.drawable.ic_desktop) { model.switchDesktop(desktop.id) }
+                        }
+                    }
                     val (mine, others) = model.desktops.desktops.partition(model::isInIdentity)
                     val elsewhere = model.identityComputersElsewhere
                     val phones = identity.devices.filter { it.isPhone }
                     if (mine.isNotEmpty() || elsewhere.isNotEmpty()) {
                         DesktopListLabel(stringResource(R.string.identity_computers), Modifier.padding(bottom = 4.dp))
-                        mine.forEach { desktop -> key(desktop.id) { DesktopRow(model, desktop) { forgetting = desktop } } }
+                        mine.forEach { desktop ->
+                            val selected = selectedDevice != null && model.desktopKey(desktop.id)?.let { identity.device(it) }?.key == selectedDevice
+                            key(desktop.id) {
+                                Box(if (selected) Modifier.identitySelectionOutline(true) else Modifier) { DesktopRow(model, desktop) { forgetting = desktop } }
+                            }
+                        }
                         val notPaired = stringResource(R.string.identity_not_paired_here)
-                        elsewhere.forEach { device -> key(device.key) { IdentityDeviceRow(device, mine = false, detail = notPaired, dimmed = true) } }
+                        elsewhere.forEach { device -> key(device.key) { IdentityDeviceRow(device, mine = false, detail = notPaired, dimmed = true, selected = selectedDevice == device.key) { tap(device) } } }
                     }
                     if (phones.isNotEmpty()) {
                         DesktopListLabel(stringResource(R.string.identity_phones), Modifier.padding(top = PresentationTokens.spaceMedium.dp, bottom = 4.dp))
-                        phones.forEach { device -> key(device.key) { IdentityDeviceRow(device, mine = device == model.identityPhone) } }
+                        phones.forEach { device ->
+                            key(device.key) { IdentityDeviceRow(device, mine = device == model.identityPhone, selected = selectedDevice == device.key) { tap(device) } }
+                        }
                     }
                     if (others.isNotEmpty()) {
                         DesktopListLabel(stringResource(R.string.other_desktops), Modifier.padding(top = PresentationTokens.spaceMedium.dp, bottom = 4.dp))

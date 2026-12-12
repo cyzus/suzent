@@ -21,6 +21,18 @@ import Foundation
 
     public var prompts: [String] { [label("prompt"), label("tool_prompt")] }
 
+    /// A sample identity for the demo's identity page: several devices, some online, one of them
+    /// this phone and one the desktop the demo stands in for.
+    public var identity: DemoIdentity? {
+        guard let sample = strings["identity"] as? [String: Any],
+              let rosterObject = sample["roster"],
+              let data = try? JSONSerialization.data(withJSONObject: rosterObject),
+              let roster = IdentityRoster(json: data) else { return nil }
+        let status = (sample["status"] as? [String: String] ?? [:]).compactMapValues(DevicePresence.init(rawValue:))
+        return DemoIdentity(roster: roster, phoneKey: (sample["phones"] as? [String: String])?["ios"],
+                            desktopKey: sample["desktop"] as? String, status: status)
+    }
+
     public init(storageURL: URL? = nil, language: String = Locale.preferredLanguages.first ?? "en",
                 streamDuration: TimeInterval = 4) throws {
         let data = try Data(contentsOf: Bundle.module.url(forResource: "demo", withExtension: "json")!)

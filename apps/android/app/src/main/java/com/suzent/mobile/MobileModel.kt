@@ -182,6 +182,9 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         private set
     var demoPrompts by mutableStateOf<List<String>>(emptyList())
         private set
+    /** The demo's sample identity, so its star chart can be tried without a computer. */
+    var demoIdentity by mutableStateOf<DemoIdentity?>(null)
+        private set
     var connected by mutableStateOf(false)
     var nodeEnabled by mutableStateOf(false)
     var nodeStatus by mutableStateOf(text(R.string.node_off))
@@ -562,6 +565,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                 client = demo
                 isDemo = true
                 demoPrompts = demo.prompts
+                demoIdentity = demo.identity
                 origin = "demo://offline"
                 canReconnect = false
                 device = session
@@ -598,7 +602,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     fun exitDemo() {
         if (!isDemo || busy) return
         clearSession()
-        isDemo = false; demoPrompts = emptyList(); error = null
+        isDemo = false; demoPrompts = emptyList(); demoIdentity = null; error = null
     }
 
     /** Repairing re-pairs the active desktop; otherwise a scanned desktop that is already saved is recognised by its identity. */
@@ -1903,7 +1907,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         desktopKeys = desktopKeys + (id to key)
     }
 
-    private fun desktopKey(id: String): String? = desktopKeys[id] ?: identityStore.desktopKey(id)
+    fun desktopKey(id: String): String? = desktopKeys[id] ?: identityStore.desktopKey(id)
 
     /**
      * Whether the desktop is one of the user's computers: in the roster by its device key, or, for a
