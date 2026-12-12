@@ -1105,7 +1105,6 @@ export const en = {
       stalled: 'Stalled',
       stalledWarning: '{count} stalled',
       stalledEmpty: 'No stalled sessions',
-      openPeek: 'Peek',
       recentArtifacts: 'Recent artifacts',
       allArtifacts: 'All {count}',
       viewAll: 'View all',
