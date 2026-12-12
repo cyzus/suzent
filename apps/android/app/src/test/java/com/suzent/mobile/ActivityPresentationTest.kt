@@ -40,6 +40,18 @@ class ActivityPresentationTest {
         for (kind in listOf("commandWatch", "delegate", "skill", "schedule", "generic", "read", "edit", "browser", "image", "speech", "message", "tasks", "grep", "web", "recall", "vision", "list")) {
             assertTrue(kind, runningScene(kind, 1.3, 300.0, 46.0).isNotEmpty())
         }
+        assertTrue(runningSurfaceIsRowOverlay("generic"))
+        assertTrue(runningSurfaceIsRowOverlay("browser"))
+        assertFalse(runningSurfaceIsRowOverlay("edit"))
+        assertTrue(runningScene("edit", 1.8, RunningSurfaceLayout.MIN_SLOT_WIDTH - 1, 24.0, inSlot = true).isEmpty())
+        val narrowEdit = runningScene("edit", 1.8, RunningSurfaceLayout.MIN_SLOT_WIDTH, 24.0, inSlot = true)
+        assertTrue(narrowEdit.isNotEmpty())
+        for (mark in narrowEdit) {
+            if (mark is RunningMark.Rect) {
+                assertTrue(mark.x >= 0.0 && mark.x + mark.width <= RunningSurfaceLayout.MIN_SLOT_WIDTH + 0.01)
+            }
+        }
+        assertTrue(runningScene("delegate", 0.6, RunningSurfaceLayout.MIN_SLOT_WIDTH, 24.0, inSlot = true).isNotEmpty())
         assertEquals(ConveyorFrame(0.0, listOf(-10.0, 8.0, 26.0)), conveyorFrame(0.0))
         assertEquals(listOf(-1.0, 17.0, 35.0), conveyorFrame(Conveyor.PERIOD / 2).cubes.map { Math.round(it * 1e6) / 1e6 })
         assertTrue(conveyorFrame(Conveyor.PERIOD * .999).cubes.max() > Conveyor.WIDTH - 1)

@@ -1986,29 +1986,41 @@ code {
   --rs-chars: 1;
   --rs-enter: calc(var(--rs-type) + 250ms);
   position: relative;
-  overflow: hidden;
   isolation: isolate;
+}
+
+.running-surface--generic,
+.running-surface--browser {
+  overflow: hidden;
 }
 
 .dark .running-surface {
   --rs-ink: 255, 255, 255;
 }
 
-.rs-layer {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
+.rs-slot {
+  position: relative;
+  flex: 1 1 0%;
+  min-width: 0;
+  max-width: 180px;
+  height: 24px;
+  margin-left: auto;
+  overflow: hidden;
   pointer-events: none;
+  container: rs-slot / inline-size;
 }
 
 .rs-fx {
   position: absolute;
-  top: 2px;
-  right: 8px;
-  bottom: 2px;
-  width: 42%;
-  max-width: 220px;
+  inset: 0;
   overflow: hidden;
+}
+
+@container rs-slot (max-width: 63px) {
+  .rs-slot > .rs-fx,
+  .rs-slot > .rs-flash {
+    display: none;
+  }
 }
 
 .rs-fade-l {
@@ -2210,8 +2222,8 @@ code {
 .rs-delegate .rs-wire {
   position: absolute;
   top: 50%;
-  right: 18px;
-  left: 18px;
+  right: 16px;
+  left: 16px;
   height: 6px;
   margin-top: -3px;
 }
@@ -2231,7 +2243,7 @@ code {
   left: 0;
   width: 100%;
   height: 6px;
-  background: linear-gradient(rgba(var(--rs-ink), 0.85), rgba(var(--rs-ink), 0.85)) 0 0 / 20px 6px
+  background: linear-gradient(rgba(var(--rs-ink), 0.85), rgba(var(--rs-ink), 0.85)) 0 0 / 14px 6px
     no-repeat;
   animation: rs-message 1.6s ease-in-out infinite;
 }
@@ -2245,12 +2257,12 @@ code {
     opacity: 1;
   }
   70% {
-    transform: translateX(calc(100% - 20px));
+    transform: translateX(calc(100% - 14px));
     opacity: 1;
   }
   78%,
   100% {
-    transform: translateX(calc(100% - 20px));
+    transform: translateX(calc(100% - 14px));
     opacity: 0;
   }
 }
@@ -2529,8 +2541,16 @@ code {
   position: relative;
 }
 
+.rs-edit .rs-edit-line {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 78%;
+  height: 100%;
+}
+
 .rs-edit .rs-new b {
-  width: 100px;
+  width: 100%;
   background: rgba(var(--rs-ink), 0.7);
   transform-origin: left;
   animation: rs-edit-write 2.4s steps(10, end) infinite;
@@ -2540,9 +2560,10 @@ code {
   position: absolute;
   top: -2px;
   left: 0;
-  width: 2px;
+  width: 100%;
   height: 11px;
-  background: rgba(var(--rs-ink), 0.95);
+  background: linear-gradient(rgba(var(--rs-ink), 0.95), rgba(var(--rs-ink), 0.95)) 0 0 / 2px 100%
+    no-repeat;
   animation: rs-edit-caret 2.4s steps(10, end) infinite;
 }
 
@@ -2564,7 +2585,7 @@ code {
   }
   80%,
   100% {
-    transform: translateX(102px);
+    transform: translateX(calc(100% + 2px));
   }
 }
 

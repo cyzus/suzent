@@ -348,13 +348,39 @@ public func activityChunks(_ parts: [MessagePart]) -> [[MessagePart]] {
     return chunks
 }
 
+private let activityPathDetailKeys: Set<String> = ["file_path", "path", "filePath", "filename"]
+private let activityDetailKeys = ["description", "file_path", "path", "filePath", "filename", "query", "pattern", "command", "url"]
+
+/// Last path segment for both POSIX and Windows separators, matching desktop `toolSummary.ts:basename`.
+public func activityBasename(_ path: String) -> String {
+    let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
+    let stripped = trimmed.replacingOccurrences(of: #"[\\/]+$"#, with: "", options: .regularExpression)
+    let segments = stripped.split { $0 == "/" || $0 == "\\" }.filter { !$0.isEmpty }
+    return segments.last.map(String.init) ?? trimmed
+}
+
+/// True when the primary detail shown by `activityToolLabel` came from a file-path argument.
+public func activityToolIsFilePath(_ part: MessagePart) -> Bool {
+    let args = (part.args?.data(using: .utf8)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+    for key in activityDetailKeys {
+        if let value = (args[key] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty {
+            return activityPathDetailKeys.contains(key)
+        }
+    }
+    return false
+}
+
 public func activityToolLabel(_ part: MessagePart) -> String {
     let name = canonicalActivityTool(part.toolName ?? "").replacingOccurrences(of: "_", with: " ")
     let args = (part.args?.data(using: .utf8)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
-    let detail = ["description", "file_path", "path", "filePath", "filename", "query", "pattern", "command", "url"]
-        .compactMap { args[$0] as? String }.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.first { !$0.isEmpty }
-    guard let detail else { return name }
-    return name + ": " + String((detail.split(separator: "\n").first ?? "").prefix(80))
+    for key in activityDetailKeys {
+        if let raw = (args[key] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty {
+            let firstLine = String(raw.split(separator: "\n").first ?? "")
+            let detail = activityPathDetailKeys.contains(key) ? activityBasename(firstLine) : firstLine
+            return name + ": " + String(detail.prefix(80))
+        }
+    }
+    return name
 }
 
 public func activityStepCount(_ parts: [MessagePart]) -> Int {
