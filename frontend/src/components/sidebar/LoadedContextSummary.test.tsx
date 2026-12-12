@@ -45,7 +45,7 @@ const sampleRepoContext: RepositoryContextResponse = {
 };
 
 describe('LoadedContextSummary', () => {
-  it('extracts deduplicated skill names and ignores catalog hooks and internal placeholders', () => {
+  it('reads only backend-confirmed loaded_skills and ignores token-accounting items', () => {
     const breakdown: ContextBreakdown = {
       method: 'character_estimate',
       categories: [
@@ -54,11 +54,8 @@ describe('LoadedContextSummary', () => {
           tokens: 500,
           items: [
             { name: 'skills_reminder_hook', tokens: 120 },
-            { name: 'skill_invocation', tokens: 100 },
-            { name: 'skill_execute', tokens: 40 },
+            { name: 'missing-skill', tokens: 90 },
             { name: 'notebook', tokens: 200 },
-            { name: 'frontend-design', tokens: 150 },
-            { name: 'notebook', tokens: 50 },
           ],
         },
       ],
@@ -67,8 +64,10 @@ describe('LoadedContextSummary', () => {
       reserve_tokens: 100,
       measured_input_tokens: 500,
       has_unmeasured_media: false,
+      loaded_skills: ['notebook', 'frontend-design', 'notebook'],
     };
     expect(extractLoadedSkillNames(breakdown)).toEqual(['notebook', 'frontend-design']);
+    expect(extractLoadedSkillNames({ ...breakdown, loaded_skills: undefined })).toEqual([]);
   });
 
   it('renders project context, repository instructions, loaded skills, and active memory counts', () => {

@@ -633,6 +633,9 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
     skills: loadedSkills,
     memorySection,
   });
+  const hasLoadedContextFiles =
+    Boolean(loadedContext.repoContext?.project.content.trim()) ||
+    Boolean(loadedContext.repoContext?.instructions.length);
   const tabs: TabConfig[] = [
     {
       id: 'overview',
@@ -1040,6 +1043,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
     },
     loadedContext: {
       collapsible: false,
+      fullView: hasLoadedContextFiles,
       summary: loadedContextCount > 0 ? loadedContextCount : undefined,
       body: (
         <LoadedContextBody
@@ -1605,25 +1609,30 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
               <ChevronRightIcon className="h-3 w-3 shrink-0 text-neutral-400" aria-hidden="true" />
             </button>
 
-            <button
-              type="button"
-              onClick={() => openTabFromInspector('context')}
-              className="flex w-full items-center gap-2 px-1.5 py-1 text-left text-xs text-brutal-black transition-colors hover:bg-neutral-100 dark:text-white dark:hover:bg-zinc-800"
-            >
-              <BookOpenIcon
-                className="h-3.5 w-3.5 shrink-0 text-neutral-500 dark:text-zinc-400"
-                aria-hidden="true"
-              />
-              <span className="min-w-0 flex-1 truncate font-medium">
-                {t('sidebar.loadedContext.label')}
-              </span>
-              {loadedContextCount > 0 && (
-                <span className="font-mono text-[10px] text-neutral-500 dark:text-zinc-400">
-                  {loadedContextCount}
+            {hasLoadedContextFiles && (
+              <button
+                type="button"
+                onClick={() => openTabFromInspector('context')}
+                className="flex w-full items-center gap-2 px-1.5 py-1 text-left text-xs text-brutal-black transition-colors hover:bg-neutral-100 dark:text-white dark:hover:bg-zinc-800"
+              >
+                <BookOpenIcon
+                  className="h-3.5 w-3.5 shrink-0 text-neutral-500 dark:text-zinc-400"
+                  aria-hidden="true"
+                />
+                <span className="min-w-0 flex-1 truncate font-medium">
+                  {t('sidebar.loadedContext.label')}
                 </span>
-              )}
-              <ChevronRightIcon className="h-3 w-3 shrink-0 text-neutral-400" aria-hidden="true" />
-            </button>
+                {loadedContextCount > 0 && (
+                  <span className="font-mono text-[10px] text-neutral-500 dark:text-zinc-400">
+                    {loadedContextCount}
+                  </span>
+                )}
+                <ChevronRightIcon
+                  className="h-3 w-3 shrink-0 text-neutral-400"
+                  aria-hidden="true"
+                />
+              </button>
+            )}
 
             {hasChatTasks && (
               <button

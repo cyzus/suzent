@@ -18,23 +18,17 @@ import { memoryApi } from '../../lib/memoryApi';
 import type { ContextBreakdown } from '../../types/contextUsage';
 import type { RepositoryContextResponse } from '../../types/memory';
 
-// Exclude catalog advertisements (`skills_reminder_hook`) and legacy generic
-// markers so only actually loaded skill names are surfaced.
-const NON_LOADED_SKILL_ITEMS = new Set([
-  'skills_reminder_hook',
-  'skill_invocation',
-  'skill_execute',
-]);
+// Only surface skills explicitly confirmed as loaded by the backend breakdown.
 const MAX_INLINE_SAVED = 5;
 
 export function extractLoadedSkillNames(breakdown?: ContextBreakdown | null): string[] {
-  const skillsCategory = breakdown?.categories.find((cat) => cat.id === 'skills');
-  if (!skillsCategory) return [];
+  const raw = breakdown?.loaded_skills;
+  if (!Array.isArray(raw) || raw.length === 0) return [];
   const seen = new Set<string>();
   const names: string[] = [];
-  for (const item of skillsCategory.items) {
-    const name = item.name.trim();
-    if (!name || NON_LOADED_SKILL_ITEMS.has(name) || seen.has(name)) continue;
+  for (const item of raw) {
+    const name = item.trim();
+    if (!name || seen.has(name)) continue;
     seen.add(name);
     names.push(name);
   }
