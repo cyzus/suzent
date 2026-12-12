@@ -193,3 +193,60 @@ async def test_kind_filtered_search_deduplicates_after_metadata_filter(
     assert len(hits) == 1
     assert hits[0]["id"] == exp_id
     assert hits[0]["metadata"]["category"] == "experience"
+
+
+@pytest.mark.asyncio
+async def test_retraction_reindexes_every_archive_day_holding_duplicate_fact(
+    tmp_path,
+) -> None:
+    from types import SimpleNamespace
+
+    from suzent.memory.manager import MemoryManager
+
+    store = LanceDBMemoryStore(
+        uri=str(tmp_path / "lancedb"), embedding_dim=CONFIG.embedding_dimension
+    )
+    await store.connect()
+
+    fact = "User lives in London."
+    await store.add_memory(
+        content=fact,
+        embedding=_vec(1.0, 0.0, 0.0),
+        user_id="u1",
+        importance=0.8,
+        metadata={"source_type": "archive_log", "source_file": "2026-09-13.md"},
+    )
+    await store.add_memory(
+        content=fact,
+        embedding=_vec(1.0, 0.0, 0.0),
+        user_id="u1",
+        importance=0.8,
+        metadata={"source_type": "archive_log", "source_file": "2026-09-14.md"},
+    )
+
+    reindexed_days: list[str] = []
+
+    class _FakeMarkdownStore:
+        async def append_rejected(self, *_args, **_kwargs) -> None:
+            return None
+
+        async def append_tombstone(self, *_args, **_kwargs) -> None:
+            return None
+
+    manager = MemoryManager.__new__(MemoryManager)
+    manager.store = store
+    manager.markdown_store = _FakeMarkdownStore()
+    manager.embedding_gen = SimpleNamespace(model=None)
+    manager._log_recalls = lambda *_args, **_kwargs: None
+
+    async def _fake_index_daily_log(day: str, _user_id: str) -> None:
+        reindexed_days.append(day)
+
+    manager._index_daily_log = _fake_index_daily_log
+
+    await manager.apply_memory_update(
+        user_id="u1",
+        chat_id="c1",
+        retract=fact,
+    )
+    assert set(reindexed_days) == {"2026-09-13", "2026-09-14"}

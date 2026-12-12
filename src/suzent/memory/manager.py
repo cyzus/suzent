@@ -790,7 +790,10 @@ class MemoryManager:
                 await store.append_rejected(retract, date)
             key = capture.normalize(retract)
             matches = await self.search_memories(
-                query=retract, limit=KNOWN_FACTS_LIMIT, user_id=user_id
+                query=retract,
+                limit=KNOWN_FACTS_LIMIT,
+                user_id=user_id,
+                deduplicate=False,
             )
             archive_days: set = set()
             for row in matches:
