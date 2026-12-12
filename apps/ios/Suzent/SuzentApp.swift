@@ -801,7 +801,7 @@ struct ContentView: View {
                         Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
                             .rotationEffect(.degrees(boardWaitingExpanded ? 180 : 0))
                     }.suzentFont(PresentationTokens.typeSidebarSection, weight: .bold).foregroundStyle(Color.suzentMuted)
-                        .padding(.leading, 34).frame(maxWidth: .infinity, minHeight: 32, alignment: .leading).contentShape(Rectangle())
+                        .padding(.leading, ChatRowLead.edge).frame(maxWidth: .infinity, minHeight: 32, alignment: .leading).contentShape(Rectangle())
                 }.buttonStyle(.plain).sidebarListRow(0)
             }
         }
@@ -824,7 +824,7 @@ struct ContentView: View {
                     Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold)).padding(.leading, 6)
                         .rotationEffect(.degrees(boardResolvedOpen ? 90 : 0))
                 }.suzentFont(13, weight: .semibold).foregroundStyle(Color.suzentMuted)
-                    .padding(.leading, 12 + ChatRowLead.width + ChatRowLead.spacing)
+                    .padding(.leading, ChatRowLead.edge)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
             }.buttonStyle(.plain)
                 .accessibilityValue(boardResolvedOpen ? Text("Expanded") : Text("Collapsed"))

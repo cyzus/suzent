@@ -153,9 +153,11 @@ struct ChatBoardRowView: View {
 enum ChatRowLead {
     static let width: CGFloat = 12
     static let spacing: CGFloat = 10
+    /// The rows' left edge, where the leading column starts; headings line up with it.
+    static let edge: CGFloat = 12
 }
 
-/// A quiet sentence-case heading for the home list, with an optional count after a dot.
+/// A quiet sentence-case heading for the home list, on the rows' left edge, with an optional count after a dot.
 struct ChatListHeading: View {
     let title: LocalizedStringKey
     var count: Int? = nil
@@ -167,7 +169,7 @@ struct ChatListHeading: View {
         }
         .suzentFont(13, weight: .semibold)
         .foregroundStyle(Color.suzentMuted)
-        .padding(.leading, 12 + ChatRowLead.width + ChatRowLead.spacing)
+        .padding(.leading, ChatRowLead.edge)
         .padding(.top, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)

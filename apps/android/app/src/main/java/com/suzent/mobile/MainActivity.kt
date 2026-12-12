@@ -633,7 +633,7 @@ private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, o
                         BoardEntry(row, model, open, hideSelection, canManage)
                     }
                     if (boardWaiting.size > boardPreview) item(key = "board-waiting-more") {
-                        SuzentTextButton(onClick = { boardWaitingExpanded = !boardWaitingExpanded }, modifier = Modifier.fillMaxWidth().padding(start = ChatRowTextStart - 12.dp)) {
+                        SuzentTextButton(onClick = { boardWaitingExpanded = !boardWaitingExpanded }, modifier = Modifier.fillMaxWidth().padding(start = ChatRowEdge - 12.dp)) {
                             Text(if (boardWaitingExpanded) stringResource(R.string.board_show_less)
                                 else stringResource(R.string.board_more, boardWaiting.size - boardPreview),
                                 fontSize = PresentationTokens.typeSidebarSection.sp, fontWeight = FontWeight.Bold,
@@ -656,7 +656,7 @@ private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, o
                 if (boardResolved.isNotEmpty()) {
                     item(key = "board-resolved-heading") {
                         Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(role = Role.Button) { boardResolvedOpen = !boardResolvedOpen }
-                            .padding(start = ChatRowTextStart), verticalAlignment = Alignment.CenterVertically) {
+                            .padding(start = ChatRowEdge), verticalAlignment = Alignment.CenterVertically) {
                             Text("${stringResource(R.string.board_resolved)} · ${boardResolved.size}", fontWeight = FontWeight.SemiBold,
                                 fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             SuzentChevron(boardResolvedOpen, Modifier.padding(start = 6.dp), size = 12.dp,

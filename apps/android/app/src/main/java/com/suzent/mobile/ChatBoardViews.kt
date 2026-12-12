@@ -174,13 +174,13 @@ internal fun ChatBoardRowView(
 internal val ChatRowLeadWidth = 12.dp
 internal val ChatRowLeadSpacing = 10.dp
 
-/** Where a home row's title starts: the row's outer and inner padding plus the leading column. */
-internal val ChatRowTextStart = 8.dp + 12.dp + ChatRowLeadWidth + ChatRowLeadSpacing
+/** A home row's left edge, where its leading column starts: the row's outer and inner padding. Headings line up with it. */
+internal val ChatRowEdge = 8.dp + 12.dp
 
 /** A quiet sentence-case heading for the home list, with an optional count after a dot. */
 @Composable
 internal fun ChatListHeading(label: String, count: Int? = null) {
     Text(if (count != null) "$label · $count" else label, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.fillMaxWidth().padding(start = ChatRowTextStart, top = 14.dp, bottom = 4.dp).semantics { heading() })
+        modifier = Modifier.fillMaxWidth().padding(start = ChatRowEdge, top = 14.dp, bottom = 4.dp).semantics { heading() })
 }
