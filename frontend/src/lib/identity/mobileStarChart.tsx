@@ -8,11 +8,33 @@ import type { UserIdentity } from '../api';
 // The desktop's own `identity` strings, picked out at build time so the phones skip the whole catalog.
 declare const __STAR_CHART_MESSAGES__: Record<Locale, Record<string, string>>;
 
-/** What the phone apps send: the identity as the roster lists it, the theme and the app's language. */
+/**
+ * What the phone apps send: the identity as the roster lists it, the theme, the app's language,
+ * the device selected in the app's list, and which devices are reachable when the app knows.
+ */
 interface MobileStarChartState {
   identity: Omit<UserIdentity, 'fingerprint'>;
   dark?: boolean;
   locale?: Locale;
+  selected?: string | null;
+  status?: Record<string, 'online' | 'offline'>;
+}
+
+/** What the chart tells the app: the device the user tapped, or null when they cleared it. */
+interface StarChartMessage {
+  type: 'select';
+  device_key: string | null;
+}
+
+interface StarChartBridges {
+  webkit?: { messageHandlers?: { starChart?: { postMessage(message: StarChartMessage): void } } };
+  SuzentStarChart?: { postMessage(message: string): void };
+}
+
+function post(message: StarChartMessage): void {
+  const bridges = window as unknown as StarChartBridges;
+  bridges.webkit?.messageHandlers?.starChart?.postMessage(message);
+  bridges.SuzentStarChart?.postMessage(JSON.stringify(message));
 }
 
 function translator(locale: Locale): (key: string, params?: Record<string, unknown>) => string {
@@ -33,6 +55,34 @@ async function fingerprint(keyHex: string): Promise<string> {
 
 const container = document.getElementById('root');
 const root = container ? createRoot(container) : null;
+let shown: {
+  identity: UserIdentity;
+  locale: Locale;
+  status?: MobileStarChartState['status'];
+} | null = null;
+let selected: string | null = null;
+
+function render(): void {
+  if (!shown) return;
+  const { identity, locale, status } = shown;
+  root?.render(
+    <I18nContext.Provider value={{ locale, setLocale: () => {}, t: translator(locale) }}>
+      <IdentityStarChart
+        identity={identity}
+        canEdit={false}
+        onRename={() => {}}
+        stageOnly
+        selectedDeviceKey={selected}
+        deviceStatus={status}
+        onSelectDevice={(key) => {
+          selected = key;
+          render();
+          post({ type: 'select', device_key: key });
+        }}
+      />
+    </I18nContext.Provider>
+  );
+}
 
 Object.assign(window, {
   async updateStarChart(next: MobileStarChartState) {
@@ -42,10 +92,8 @@ Object.assign(window, {
       ...next.identity,
       fingerprint: await fingerprint(next.identity.user_key),
     };
-    root?.render(
-      <I18nContext.Provider value={{ locale, setLocale: () => {}, t: translator(locale) }}>
-        <IdentityStarChart identity={identity} canEdit={false} onRename={() => {}} stageOnly />
-      </I18nContext.Provider>
-    );
+    shown = { identity, locale, status: next.status };
+    selected = next.selected ?? null;
+    render();
   },
 });

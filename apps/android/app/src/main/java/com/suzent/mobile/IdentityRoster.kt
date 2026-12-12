@@ -62,6 +62,24 @@ data class IdentityRoster(val userKey: String, val name: String, val version: Lo
     }
 }
 
+/** Whether one of the user's devices can be reached right now. */
+enum class DevicePresence { ONLINE, OFFLINE }
+
+/** The offline demo's stand-in identity: [desktopKey] is the computer the demo plays the part of. */
+data class DemoIdentity(val roster: IdentityRoster, val phoneKey: String?, val desktopKey: String?, val status: Map<String, DevicePresence>)
+
+/** What the star chart reports when the user taps it: a device's key, or null when the selection is cleared. */
+data class StarChartSelection(val deviceKey: String?) {
+    companion object {
+        /** Null for a message that is not a selection. */
+        fun parse(message: String): StarChartSelection? {
+            val json = runCatching { JSONObject(message) }.getOrNull() ?: return null
+            if (json.optString("type") != "select") return null
+            return StarChartSelection(json.optString("device_key").takeUnless { json.isNull("device_key") || it.isEmpty() })
+        }
+    }
+}
+
 /**
  * The default identity avatar drawn from a user key: a small engraved star chart, as the desktop draws it
  * (`frontend/src/components/identity/celestialAvatar.ts`, "celestial" style version 1). The drawing is a list of

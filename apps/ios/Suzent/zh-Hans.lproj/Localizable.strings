@@ -542,3 +542,11 @@
 "Project library" = "项目资料库";
 "Open conversation" = "打开对话";
 "Downloading %lld%% of %@" = "正在下载 %1$lld%%，共 %2$@";
+"Online" = "在线";
+"Computer" = "电脑";
+"Android phone" = "Android 手机";
+"Phone" = "手机";
+"Everything, including adding devices" = "所有操作，包括添加设备";
+"Read and send messages" = "查看和发送消息";
+"Read conversations without sending" = "只能查看对话，不能发送";
+"A sample identity with sample devices. Tap a device in the star chart or in the list to see what it can do." = "这是示例身份和示例设备。轻点星图或列表中的设备，查看它能做什么。";

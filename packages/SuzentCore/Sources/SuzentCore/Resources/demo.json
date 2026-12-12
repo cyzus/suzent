@@ -594,6 +594,91 @@
         "args": "{\"command\": \"ls ~/Downloads\"}",
         "output": "{\"success\": true, \"files\": [\"receipt-2026-01-1.pdf\", \"receipt-2026-01-2.pdf\", \"receipt-2026-02-1.pdf\", \"receipt-2026-02-2.pdf\", \"receipt-2026-03-1.pdf\", \"receipt-2026-03-2.pdf\", \"receipt-2026-04-1.pdf\", \"receipt-2026-04-2.pdf\", \"receipt-2026-05-1.pdf\", \"receipt-2026-05-2.pdf\", \"receipt-2026-06-1.pdf\", \"receipt-2026-06-2.pdf\", \"receipt-2026-07-1.pdf\", \"receipt-2026-07-2.pdf\", \"Screenshot 2026-10-01 at 09.01.png\", \"Screenshot 2026-10-02 at 09.02.png\", \"Screenshot 2026-10-03 at 09.03.png\", \"Screenshot 2026-10-04 at 09.04.png\", \"Screenshot 2026-10-05 at 09.05.png\", \"Screenshot 2026-10-06 at 09.06.png\", \"Screenshot 2026-10-07 at 09.07.png\", \"Screenshot 2026-10-08 at 09.08.png\", \"Screenshot 2026-10-09 at 09.09.png\", \"Screenshot 2026-10-10 at 09.10.png\", \"Screenshot 2026-10-11 at 09.11.png\", \"Screenshot 2026-10-12 at 09.12.png\", \"Screenshot 2026-10-13 at 09.13.png\", \"Screenshot 2026-10-14 at 09.14.png\", \"Screenshot 2026-10-15 at 09.15.png\", \"Screenshot 2026-10-16 at 09.16.png\", \"Screenshot 2026-10-17 at 09.17.png\", \"Screenshot 2026-10-18 at 09.18.png\", \"Screenshot 2026-10-19 at 09.19.png\", \"Screenshot 2026-10-20 at 09.20.png\", \"Screenshot 2026-10-21 at 09.21.png\", \"Screenshot 2026-10-22 at 09.22.png\", \"Screenshot 2026-10-23 at 09.23.png\", \"Installer-Zoom.dmg\", \"Installer-Figma.dmg\", \"Installer-Slack.dmg\", \"Installer-Docker.dmg\", \"Installer-Notion.dmg\", \"Installer-Arc.dmg\", \"notes-1.txt\", \"notes-2.txt\", \"notes-3.txt\", \"notes-4.txt\", \"notes-5.txt\", \"notes-6.txt\", \"notes-7.txt\", \"notes-8.txt\", \"notes-9.txt\", \"notes-10.txt\", \"notes-11.txt\", \"notes-12.txt\", \"notes-13.txt\", \"notes-14.txt\", \"notes-15.txt\", \"notes-16.txt\", \"notes-17.txt\", \"notes-18.txt\"]}"
       }
+    },
+    "identity": {
+      "roster": {
+        "body": {
+          "user_key": "08011220d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2",
+          "version": 7,
+          "profile": {
+            "name": "Alex"
+          },
+          "devices": [
+            {
+              "device_key": "080112205a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+              "name": "Studio Mac",
+              "preset": "full",
+              "platform": null,
+              "added_at": 1760000000,
+              "chain": [
+                {
+                  "signer_pubkey_hex": "08011220d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2"
+                }
+              ]
+            },
+            {
+              "device_key": "080112207c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c",
+              "name": "Travel MacBook",
+              "preset": "chat",
+              "platform": null,
+              "added_at": 1762000000,
+              "chain": [
+                {
+                  "signer_pubkey_hex": "080112205a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+                }
+              ]
+            },
+            {
+              "device_key": "080112203e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e",
+              "name": "Home Server",
+              "preset": "read",
+              "platform": null,
+              "added_at": 1763000000,
+              "chain": [
+                {
+                  "signer_pubkey_hex": "080112205a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+                }
+              ]
+            },
+            {
+              "device_key": "080112209191919191919191919191919191919191919191919191919191919191919191",
+              "name": "Alex's iPhone",
+              "preset": "chat",
+              "platform": "ios",
+              "added_at": 1764000000,
+              "chain": [
+                {
+                  "signer_pubkey_hex": "080112205a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+                }
+              ]
+            },
+            {
+              "device_key": "08011220b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4",
+              "name": "Alex's Pixel",
+              "preset": "chat",
+              "platform": "android",
+              "added_at": 1765000000,
+              "chain": [
+                {
+                  "signer_pubkey_hex": "080112205a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "status": {
+        "080112205a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a": "online",
+        "080112207c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c": "offline",
+        "080112203e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e": "online",
+        "080112209191919191919191919191919191919191919191919191919191919191919191": "online",
+        "08011220b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4": "online"
+      },
+      "phones": {
+        "ios": "080112209191919191919191919191919191919191919191919191919191919191919191",
+        "android": "08011220b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4"
+      },
+      "desktop": "080112205a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
     }
   },
   "zh": {
@@ -1191,6 +1276,91 @@
         "args": "{\"command\": \"ls ~/Downloads\"}",
         "output": "{\"success\": true, \"files\": [\"receipt-2026-01-1.pdf\", \"receipt-2026-01-2.pdf\", \"receipt-2026-02-1.pdf\", \"receipt-2026-02-2.pdf\", \"receipt-2026-03-1.pdf\", \"receipt-2026-03-2.pdf\", \"receipt-2026-04-1.pdf\", \"receipt-2026-04-2.pdf\", \"receipt-2026-05-1.pdf\", \"receipt-2026-05-2.pdf\", \"receipt-2026-06-1.pdf\", \"receipt-2026-06-2.pdf\", \"receipt-2026-07-1.pdf\", \"receipt-2026-07-2.pdf\", \"Screenshot 2026-10-01 at 09.01.png\", \"Screenshot 2026-10-02 at 09.02.png\", \"Screenshot 2026-10-03 at 09.03.png\", \"Screenshot 2026-10-04 at 09.04.png\", \"Screenshot 2026-10-05 at 09.05.png\", \"Screenshot 2026-10-06 at 09.06.png\", \"Screenshot 2026-10-07 at 09.07.png\", \"Screenshot 2026-10-08 at 09.08.png\", \"Screenshot 2026-10-09 at 09.09.png\", \"Screenshot 2026-10-10 at 09.10.png\", \"Screenshot 2026-10-11 at 09.11.png\", \"Screenshot 2026-10-12 at 09.12.png\", \"Screenshot 2026-10-13 at 09.13.png\", \"Screenshot 2026-10-14 at 09.14.png\", \"Screenshot 2026-10-15 at 09.15.png\", \"Screenshot 2026-10-16 at 09.16.png\", \"Screenshot 2026-10-17 at 09.17.png\", \"Screenshot 2026-10-18 at 09.18.png\", \"Screenshot 2026-10-19 at 09.19.png\", \"Screenshot 2026-10-20 at 09.20.png\", \"Screenshot 2026-10-21 at 09.21.png\", \"Screenshot 2026-10-22 at 09.22.png\", \"Screenshot 2026-10-23 at 09.23.png\", \"Installer-Zoom.dmg\", \"Installer-Figma.dmg\", \"Installer-Slack.dmg\", \"Installer-Docker.dmg\", \"Installer-Notion.dmg\", \"Installer-Arc.dmg\", \"notes-1.txt\", \"notes-2.txt\", \"notes-3.txt\", \"notes-4.txt\", \"notes-5.txt\", \"notes-6.txt\", \"notes-7.txt\", \"notes-8.txt\", \"notes-9.txt\", \"notes-10.txt\", \"notes-11.txt\", \"notes-12.txt\", \"notes-13.txt\", \"notes-14.txt\", \"notes-15.txt\", \"notes-16.txt\", \"notes-17.txt\", \"notes-18.txt\"]}"
       }
+    },
+    "identity": {
+      "roster": {
+        "body": {
+          "user_key": "08011220d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2",
+          "version": 7,
+          "profile": {
+            "name": "小林"
+          },
+          "devices": [
+            {
+              "device_key": "080112205a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+              "name": "工作室 Mac",
+              "preset": "full",
+              "platform": null,
+              "added_at": 1760000000,
+              "chain": [
+                {
+                  "signer_pubkey_hex": "08011220d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2"
+                }
+              ]
+            },
+            {
+              "device_key": "080112207c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c",
+              "name": "出差 MacBook",
+              "preset": "chat",
+              "platform": null,
+              "added_at": 1762000000,
+              "chain": [
+                {
+                  "signer_pubkey_hex": "080112205a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+                }
+              ]
+            },
+            {
+              "device_key": "080112203e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e",
+              "name": "家庭服务器",
+              "preset": "read",
+              "platform": null,
+              "added_at": 1763000000,
+              "chain": [
+                {
+                  "signer_pubkey_hex": "080112205a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+                }
+              ]
+            },
+            {
+              "device_key": "080112209191919191919191919191919191919191919191919191919191919191919191",
+              "name": "小林的 iPhone",
+              "preset": "chat",
+              "platform": "ios",
+              "added_at": 1764000000,
+              "chain": [
+                {
+                  "signer_pubkey_hex": "080112205a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+                }
+              ]
+            },
+            {
+              "device_key": "08011220b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4",
+              "name": "小林的 Pixel",
+              "preset": "chat",
+              "platform": "android",
+              "added_at": 1765000000,
+              "chain": [
+                {
+                  "signer_pubkey_hex": "080112205a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "status": {
+        "080112205a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a": "online",
+        "080112207c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c": "offline",
+        "080112203e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e": "online",
+        "080112209191919191919191919191919191919191919191919191919191919191919191": "online",
+        "08011220b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4": "online"
+      },
+      "phones": {
+        "ios": "080112209191919191919191919191919191919191919191919191919191919191919191",
+        "android": "08011220b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4"
+      },
+      "desktop": "080112205a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
     }
   }
 }
