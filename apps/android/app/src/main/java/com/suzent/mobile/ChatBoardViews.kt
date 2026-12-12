@@ -65,7 +65,7 @@ internal fun ChatBoardMark(row: ChatBoardRow, modifier: Modifier = Modifier) {
         ChatBoardRow.State.IDLE -> Triple(muted.copy(alpha = .35f), Color.Transparent, 0.dp)
         ChatBoardRow.State.RESOLVED -> Triple(Color(PresentationTokens.green), Color.Black.copy(alpha = .15f), 1.dp)
     }
-    Box(modifier.size(10.dp).alpha(pulse).background(fill, shape).border(width, outline, shape))
+    Box(modifier.size(12.dp).alpha(pulse).background(fill, shape).border(width, outline, shape))
 }
 
 @Composable
@@ -142,29 +142,29 @@ internal fun ChatBoardRowView(
                         if (resolved) CustomAccessibilityAction(reopenLabel) { resolve(false); true } else null,
                     )
                 }
-                .heightIn(min = 44.dp).padding(horizontal = 4.dp, vertical = 9.dp),
+                .heightIn(min = 60.dp).padding(horizontal = 4.dp, vertical = 13.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Column(Modifier.width(12.dp).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    ChatBoardMark(row, Modifier.padding(top = 4.dp))
+                Column(Modifier.width(14.dp).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    ChatBoardMark(row, Modifier.padding(top = 6.dp))
                     Spacer(Modifier.height(5.dp))
                     Box(Modifier.width(1.5.dp).weight(1f).background(suzentLine))
                 }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(row.title, fontSize = PresentationTokens.typeCaption.sp, fontWeight = FontWeight.SemiBold,
+                        Text(row.title, fontSize = 16.5.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f))
                         row.lastActiveAt?.let {
-                            Text(relativeStamp(it), fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+                            Text(relativeStamp(it), fontSize = 12.5.sp, fontWeight = FontWeight.Medium, maxLines = 1,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp))
                         }
                     }
                     reason?.let {
-                        Text(it, fontSize = 12.5.sp, lineHeight = 17.sp, maxLines = if (waiting) 2 else 1, overflow = TextOverflow.Ellipsis,
+                        Text(it, fontSize = 15.sp, lineHeight = 21.sp, maxLines = if (waiting) 2 else 1, overflow = TextOverflow.Ellipsis,
                             color = if (waiting) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     meta?.let {
-                        Text(it, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        Text(it, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }

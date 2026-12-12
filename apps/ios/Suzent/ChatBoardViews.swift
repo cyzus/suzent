@@ -15,7 +15,7 @@ struct ChatBoardMark: View {
                 RoundedRectangle(cornerRadius: 2, style: .continuous)
                     .strokeBorder(outline, lineWidth: row.state == .waiting && !row.blocksChat ? 2 : 1)
             }
-            .frame(width: 10, height: 10)
+            .frame(width: 12, height: 12)
             .opacity(row.state == .running && dim ? 0.35 : 1)
             .onAppear {
                 guard row.state == .running, !reduceMotion else { return }
@@ -61,29 +61,29 @@ struct ChatBoardRowView: View {
         Button(action: open) {
             HStack(alignment: .top, spacing: 10) {
                 VStack(spacing: 5) {
-                    ChatBoardMark(row: row).padding(.top, 4)
+                    ChatBoardMark(row: row).padding(.top, 5)
                     Rectangle().fill(Color.suzentLine).frame(width: 1.5).frame(maxHeight: .infinity)
-                }.frame(width: 12)
-                VStack(alignment: .leading, spacing: 3) {
+                }.frame(width: 14)
+                VStack(alignment: .leading, spacing: 4) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(row.title).suzentFont(PresentationTokens.typeCaption, weight: .semibold)
+                        Text(row.title).suzentFont(16.5, weight: .semibold)
                             .foregroundStyle(Color.suzentText).lineLimit(1).truncationMode(.tail)
                         Spacer(minLength: 0)
-                        if let stamp { Text(stamp).suzentFont(11, weight: .medium).monospacedDigit().foregroundStyle(Color.suzentMuted).lineLimit(1) }
+                        if let stamp { Text(stamp).suzentFont(12.5, weight: .medium).monospacedDigit().foregroundStyle(Color.suzentMuted).lineLimit(1) }
                     }
                     if let reason {
-                        Text(reason).suzentFont(12.5)
+                        Text(reason).suzentFont(15)
                             .foregroundStyle(row.state == .waiting ? Color.suzentText : Color.suzentMuted)
                             .lineLimit(compact ? 1 : 2).fixedSize(horizontal: false, vertical: true)
                     }
                     if let meta {
-                        Text(meta).suzentFont(11, weight: .medium).monospacedDigit()
+                        Text(meta).suzentFont(13, weight: .medium).monospacedDigit()
                             .foregroundStyle(Color.suzentMuted).lineLimit(1).truncationMode(.tail)
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.horizontal, 12).padding(.vertical, 9)
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+            .padding(.horizontal, 12).padding(.vertical, 13)
+            .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading).contentShape(Rectangle())
         }.buttonStyle(ChatRowButtonStyle(selected: selected)).disabled(!enabled)
             .contentShape(.contextMenuPreview, Rectangle())
             .contextMenu {
@@ -162,7 +162,7 @@ struct ChatBoardHeading: View {
             Spacer()
             Text("\(count)").monospacedDigit()
         }
-        .suzentFont(PresentationTokens.typeSidebarSection, weight: .heavy)
+        .suzentFont(11.5, weight: .heavy)
         .foregroundStyle(Color.suzentMuted)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
