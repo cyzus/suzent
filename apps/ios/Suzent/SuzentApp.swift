@@ -129,7 +129,7 @@ private struct ChatSidebarRow: View {
             HStack(spacing: 6) {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(clamped ? "L\(logicalDepth + 1) · \(chat.title)" : chat.title)
-                        .suzentFont(PresentationTokens.typeCaption, weight: unread ? .heavy : .medium)
+                        .suzentFont(16.5, weight: unread ? .heavy : .medium)
                         .foregroundStyle(chat.isSubagent && nested && !selected ? Color.suzentMuted : Color.suzentText)
                         .lineLimit(1).truncationMode(.tail)
                     HStack(spacing: 0) {
@@ -139,15 +139,15 @@ private struct ChatSidebarRow: View {
                             SidebarFoldControl(count: childCount, expanded: childrenExpanded, toggle: {}).hidden()
                                 .anchorPreference(key: SidebarFoldAnchorKey.self, value: .bounds) { $0 }
                         }
-                    }.suzentFont(PresentationTokens.typeSidebarSection, weight: .medium)
+                    }.suzentFont(13, weight: .medium)
                         .foregroundStyle(Color.suzentMuted)
-                        .frame(minHeight: meta != nil || childCount > 0 ? 16 : 0)
+                        .frame(minHeight: meta != nil || childCount > 0 ? 20 : 0)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 Spacer(minLength: 0)
                 if running { RunningMark() }
-            }.padding(.leading, CGFloat(12 + visualDepth * 14)).padding(.trailing, 12).padding(.vertical, PresentationTokens.spaceRow)
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+            }.padding(.leading, CGFloat(12 + visualDepth * 14)).padding(.trailing, 12).padding(.vertical, 13)
+                .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading).contentShape(Rectangle())
         }.buttonStyle(ChatRowButtonStyle(selected: selected)).disabled(!enabled)
             // The fold control sits over a hidden placeholder so it is not a button nested inside the row button.
             .overlayPreferenceValue(SidebarFoldAnchorKey.self) { anchor in
@@ -641,6 +641,16 @@ struct ContentView: View {
         } else if !sidebarShown { SuzentWordmark() }
     }
 
+    private func regentHero(_ regent: Chat) -> some View {
+        Button { openSidebarChat(regent) } label: {
+            RegentHero(working: regent.isRunning == true || (model.selected?.isRegent == true && model.streaming),
+                       waiting: regent.regent?.waiting ?? 0, unread: model.selected?.isRegent == true ? 0 : regent.regent?.unread ?? 0,
+                       lastMessageAt: regent.regent?.lastMessageAt, coronation: regentPressed)
+                .frame(maxWidth: .infinity).padding(.vertical, 18).contentShape(Rectangle())
+                .overlay(alignment: .bottom) { Rectangle().fill(Color.suzentText.opacity(0.08)).frame(height: 1) }
+        }.buttonStyle(PressReportingButtonStyle(pressed: $regentPressed)).disabled(model.busy)
+    }
+
     private func sidebar(home: Bool) -> some View {
         let searchQuery = ChatPageQuery("search", value: search.trimmingCharacters(in: .whitespacesAndNewlines))
         // The board lifts waiting, running and resolved chats out of Recent, like the desktop's left board.
@@ -675,14 +685,9 @@ struct ContentView: View {
             if let desktop = model.activeDesktop, !model.isDemo {
                 activeDesktopLine(desktop).padding(.horizontal, 20).padding(.bottom, 4)
             }
-            if let regent = model.chats.first(where: { $0.isRegent }) {
-                Button { openSidebarChat(regent) } label: {
-                    RegentHero(working: regent.isRunning == true || (model.selected?.isRegent == true && model.streaming),
-                               waiting: regent.regent?.waiting ?? 0, unread: model.selected?.isRegent == true ? 0 : regent.regent?.unread ?? 0,
-                               lastMessageAt: regent.regent?.lastMessageAt, coronation: regentPressed)
-                        .frame(maxWidth: .infinity).padding(.vertical, 18).contentShape(Rectangle())
-                        .overlay(alignment: .bottom) { Rectangle().fill(Color.suzentText.opacity(0.08)).frame(height: 1) }
-                }.buttonStyle(PressReportingButtonStyle(pressed: $regentPressed)).disabled(model.busy).padding(.horizontal, 16)
+            // The phone scrolls Regent and the list picker away with the chats, so the rows get the screen.
+            if !home, let regent = model.chats.first(where: { $0.isRegent }) {
+                regentHero(regent).padding(.horizontal, 16)
             }
             if !home {
                 HStack(spacing: 8) {
@@ -699,13 +704,18 @@ struct ContentView: View {
                         .strokeBorder(Color.suzentOutline, lineWidth: 1))
                     .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 12)
             }
-            if search.isEmpty {
-                HomeListPicker(selection: $listMode, modes: [.recent, .projects])
-                    .padding(.horizontal, 16).padding(.top, home ? 4 : 0)
+            if search.isEmpty && !home {
+                HomeListPicker(selection: $listMode, modes: [.recent, .projects]).padding(.horizontal, 16)
             }
             ScrollViewReader { reader in
                 List {
                     Color.clear.frame(height: 0).id("sidebar-top").sidebarListRow(0).accessibilityHidden(true)
+                    if home {
+                        if let regent = model.chats.first(where: { $0.isRegent }) { regentHero(regent).sidebarListRow(0) }
+                        if search.isEmpty {
+                            HomeListPicker(selection: $listMode, modes: [.recent, .projects]).sidebarListRow(4)
+                        }
+                    }
                     if !search.isEmpty {
                         sidebarHeading("Search results").sidebarListRow()
                         let rows = sidebarChats(model.pageChats(searchQuery), search: search, expanded: expandedAgents, collapsed: collapsedAgents)
@@ -962,7 +972,7 @@ struct ContentView: View {
 
     private func sidebarHeading(_ title: LocalizedStringKey) -> some View {
         Text(title).textCase(.uppercase).tracking(1.6)
-            .suzentFont(PresentationTokens.typeSidebarSection, weight: .heavy)
+            .suzentFont(11.5, weight: .heavy)
             .foregroundStyle(Color.suzentMuted)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityAddTraits(.isHeader)

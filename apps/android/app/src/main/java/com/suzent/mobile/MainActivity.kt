@@ -570,18 +570,12 @@ private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, o
         }
         // Under the phone's left-aligned wordmark; centred under the tablet's centred one.
         ActiveDesktopLabel(model, if (openSearch != null) Modifier.padding(horizontal = 16.dp) else Modifier.align(Alignment.CenterHorizontally))
-        model.chats.firstOrNull { it.isRegent }?.let { regent ->
-            val selected = model.selected?.isRegent == true && !hideSelection
-            val regentInteraction = remember { MutableInteractionSource() }
-            val regentPressed by regentInteraction.collectIsPressedAsState()
-            RegentHero(working = regent.running || (model.selected?.isRegent == true && model.streaming),
-                waiting = regent.regent?.waiting ?: 0, unread = if (selected) 0 else regent.regent?.unread ?: 0,
-                lastMessageAt = regent.regent?.lastMessageAt, coronation = regentPressed,
-                modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth()
-                    .clickable(interactionSource = regentInteraction, indication = null,
-                        enabled = !model.busy, role = Role.Button) { open(regent) }.padding(vertical = 18.dp))
+        // The phone scrolls Regent and the list picker away with the chats, so the rows get the screen.
+        val phone = openSearch != null
+        if (!phone) {
+            RegentEntry(model, hideSelection, open, Modifier.padding(horizontal = 16.dp))
+            HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = .08f))
         }
-        HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = .08f))
         if (openSearch == null) Button(onClick = { create(null) },
             enabled = !model.busy && model.device?.permissions?.createChats == true,
             shape = androidx.compose.foundation.shape.RoundedCornerShape(PresentationTokens.radiusControl.dp),
@@ -599,12 +593,21 @@ private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, o
                 focusedContainerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = .04f),
                 unfocusedContainerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = .04f)),
             modifier = Modifier.padding(horizontal = 16.dp).padding(top = 12.dp).fillMaxWidth())
-        if (search.isEmpty()) HomeListPicker(listMode, { listMode = it }, Modifier.padding(horizontal = 16.dp).padding(top = 4.dp))
+        if (search.isEmpty() && !phone) HomeListPicker(listMode, { listMode = it }, Modifier.padding(horizontal = 16.dp).padding(top = 4.dp))
         PullToRefreshBox(isRefreshing = refreshing, modifier = Modifier.weight(1f).fillMaxWidth(), onRefresh = {
             refreshing = true
             scope.launch { try { model.refresh().join() } finally { refreshing = false } }
         }) {
         LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), state = listState, contentPadding = PaddingValues(top = 4.dp, bottom = 12.dp)) {
+            if (phone) {
+                item(key = "regent") {
+                    Column {
+                        RegentEntry(model, hideSelection, open)
+                        HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = .08f))
+                    }
+                }
+                if (search.isEmpty()) item(key = "list-picker") { HomeListPicker(listMode, { listMode = it }, Modifier.padding(top = 4.dp)) }
+            }
             if (search.isNotEmpty()) {
                 item(key = "search-heading") { SidebarSectionHeading(stringResource(R.string.search_results)) }
                 val results = sidebarChats(model.pageChats(searchQuery), search, expandedAgents, collapsedAgents)
@@ -769,6 +772,20 @@ private fun ChatPageFooter(model: MobileModel, query: ChatPageQuery) {
 }
 
 @Composable
+private fun RegentEntry(model: MobileModel, hideSelection: Boolean, open: (Chat) -> Unit, modifier: Modifier = Modifier) {
+    val regent = model.chats.firstOrNull { it.isRegent } ?: return
+    val selected = model.selected?.isRegent == true && !hideSelection
+    val regentInteraction = remember { MutableInteractionSource() }
+    val regentPressed by regentInteraction.collectIsPressedAsState()
+    RegentHero(working = regent.running || (model.selected?.isRegent == true && model.streaming),
+        waiting = regent.regent?.waiting ?: 0, unread = if (selected) 0 else regent.regent?.unread ?: 0,
+        lastMessageAt = regent.regent?.lastMessageAt, coronation = regentPressed,
+        modifier = modifier.fillMaxWidth()
+            .clickable(interactionSource = regentInteraction, indication = null,
+                enabled = !model.busy, role = Role.Button) { open(regent) }.padding(vertical = 18.dp))
+}
+
+@Composable
 private fun SidebarEntry(entry: SidebarChatEntry, selected: Boolean, model: MobileModel, open: (Chat) -> Unit,
                          expanded: Boolean, toggle: () -> Unit) {
     SidebarChat(entry.chat, selected, model, open, entry.childCount, expanded, toggle, entry.visualDepth, entry.depth)
@@ -889,14 +906,13 @@ private fun SidebarChat(chat: Chat, selected: Boolean, model: MobileModel, open:
                 moving = false
                 menu = true
             }, onClick = { open(chat) })
-        .heightIn(min = 44.dp).padding(start = (12 + visualDepth * 14).dp, end = 12.dp,
-            top = PresentationTokens.spaceRow.dp, bottom = PresentationTokens.spaceRow.dp),
+        .heightIn(min = 60.dp).padding(start = (12 + visualDepth * 14).dp, end = 12.dp, top = 13.dp, bottom = 13.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             val unread = chat.unread > 0 && !(model.chatVisible && chat.id == model.selected?.id)
             val displayTitle = if (clamped) "L${logicalDepth + 1} · ${chat.title}" else chat.title
             Text(displayTitle, color = if (chat.isSubagent && nested && !pressed && !selected) MaterialTheme.colorScheme.onSurfaceVariant else foreground,
-                fontSize = PresentationTokens.typeCaption.sp, lineHeight = 18.sp,
+                fontSize = 16.5.sp, lineHeight = 22.sp,
                 fontWeight = if (unread) FontWeight.ExtraBold else FontWeight.Medium, maxLines = 1,
                 overflow = TextOverflow.Ellipsis)
             val muted = if (pressed) Color.Black else MaterialTheme.colorScheme.onSurfaceVariant
@@ -906,12 +922,12 @@ private fun SidebarChat(chat: Chat, selected: Boolean, model: MobileModel, open:
                 chat.isScheduled -> stringResource(R.string.scheduled_task)
                 else -> chat.projectName
             }
-            if (meta != null || childCount > 0) Row(Modifier.heightIn(min = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (meta != null) Text(meta, fontSize = PresentationTokens.typeSidebarSection.sp, lineHeight = 14.sp,
+            if (meta != null || childCount > 0) Row(Modifier.heightIn(min = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (meta != null) Text(meta, fontSize = 13.sp, lineHeight = 18.sp,
                     fontWeight = FontWeight.Medium, color = muted,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (meta != null && childCount > 0) Text(" · ", fontSize = PresentationTokens.typeSidebarSection.sp,
-                    lineHeight = 14.sp, color = muted)
+                if (meta != null && childCount > 0) Text(" · ", fontSize = 13.sp,
+                    lineHeight = 18.sp, color = muted)
                 if (childCount > 0) SidebarFoldControl(childCount, expanded, toggle, muted)
             }
         }
@@ -1760,10 +1776,10 @@ private fun SidebarSectionHeading(label: String, count: Int? = null, start: Dp =
     Row(Modifier.fillMaxWidth().padding(start = start, top = 12.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Text(label.uppercase(java.util.Locale.getDefault()), fontWeight = FontWeight.ExtraBold,
-            fontSize = PresentationTokens.typeSidebarSection.sp, letterSpacing = 1.6.sp,
+            fontSize = 11.5.sp, letterSpacing = 1.6.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
         if (count != null) Text(count.toString(), fontWeight = FontWeight.Bold,
-            fontSize = PresentationTokens.typeSidebarSection.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
