@@ -192,6 +192,7 @@
     ".releases/changes/headless-run-command.json",
     ".releases/changes/headless-run-fidelity.json",
     ".releases/changes/hide-empty-sidebar-sections.json",
+    ".releases/changes/hide-subagent-completed-banner.json",
     ".releases/changes/history-header-and-file-preview-reset.json",
     ".releases/changes/hover-tooltip-length.json",
     ".releases/changes/hybrid-key-exchange.json",
