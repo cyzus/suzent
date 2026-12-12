@@ -242,7 +242,6 @@ def test_build_session_guidance_section_tool_aware_rules():
     )
     assert [entry["tool_name"] for entry in entries] == [
         "RunCommandTool",
-        "ReadFileTool",
         "SkillTool",
         "AskQuestionTool",
     ]
@@ -254,9 +253,9 @@ def test_build_session_guidance_section_tool_aware_rules():
 
     assert "# Session Guidance" in guidance
     assert "Shell is for shell/system commands only" in guidance
-    assert "Read files with ReadFileTool" in guidance or "read_file" in guidance.lower()
-    assert "load it with SkillTool before starting" in guidance
-    assert "AskQuestionTool" in guidance
+    assert "read_file" in guidance.lower()
+    assert "load it with skill_execute before starting" in guidance
+    assert "ask_question" in guidance
 
 
 def test_build_enabled_models_section_lists_current_and_available_models():
@@ -270,6 +269,24 @@ def test_build_enabled_models_section_lists_current_and_available_models():
     assert "Available models" in section
     assert "`openai/gpt-4.1`" in section
     assert "`gemini/gemini-2.5-pro`" in section
+
+
+def test_build_enabled_models_section_summarizes_large_catalogues():
+    models = [f"openai/gpt-{i}" for i in range(10)] + [
+        f"anthropic/claude-{i}" for i in range(10)
+    ]
+    section = build_enabled_models_section(
+        models,
+        current_model_id="openai/gpt-0",
+    )
+
+    assert "# Models" in section
+    assert "Current model: `openai/gpt-0`" in section
+    assert "20 enabled models" in section
+    assert "`anthropic`" in section
+    assert "`openai`" in section
+    assert "agent_list(status='models'" in section
+    assert "`openai/gpt-9`" not in section
 
 
 def test_format_session_guidance_debug_shows_order():

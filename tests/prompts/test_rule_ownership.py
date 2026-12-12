@@ -13,9 +13,14 @@ Ownership, per the audit:
 * what is available right now      → reminders
 """
 
-from suzent.prompts import STATIC_INSTRUCTIONS
+from suzent.prompts import (
+    INLINE_MODELS_MAX,
+    STATIC_INSTRUCTIONS,
+    build_enabled_models_section,
+)
 from suzent.skills.hooks import CATALOG_HEADER
 from suzent.tools.agents.agent_tool import AgentTool
+from suzent.tools.filesystem.read_file_tool import ReadFileTool
 from suzent.tools.shell.shell_tools import RunCommandTool
 from suzent.tools.skill_tool import SkillTool
 
@@ -24,6 +29,7 @@ def _layers() -> dict[str, str]:
     return {
         "static": STATIC_INSTRUCTIONS,
         "shell_guidance": RunCommandTool.session_guidance or "",
+        "read_file_guidance": ReadFileTool.session_guidance or "",
         "agent_guidance": AgentTool.session_guidance or "",
         "skill_guidance": SkillTool.session_guidance or "",
         "skill_catalog_header": CATALOG_HEADER,
@@ -41,9 +47,13 @@ def _layers_mentioning(*needles: str) -> set[str]:
 def test_shell_is_not_told_twice_to_leave_files_alone():
     """A tool-usage rule, so it belongs to the tool that would break it — and it
     should only be in the prompt when that tool is equipped."""
-    assert _layers_mentioning("never use shell to read", "never** use bash") == {
-        "shell_guidance"
-    }
+    assert _layers_mentioning(
+        "dedicated filesystem tools",
+        "never use shell to read",
+        "never use bash",
+        "never** use bash",
+    ) == {"shell_guidance"}
+    assert ReadFileTool.session_guidance is None
 
 
 def test_verification_policy_is_defined_in_static_instructions():
@@ -58,31 +68,44 @@ def test_when_to_use_a_skill_is_stated_once():
     """The catalog reminder fires only when the skill set changes, so a standing
     instruction placed there disappears after the first advertisement."""
     owners = _layers_mentioning(
-        "skilltool", "matches a skill", "matches an available skill"
+        "skill_execute", "skilltool", "matches a skill", "matches an available skill"
     )
     owners.discard("agent_guidance")  # unrelated: lists subagent profiles
 
     assert owners == {"skill_guidance", "skill_catalog_header"}
     assert "before starting" in SkillTool.session_guidance
+    assert "skill_execute" in SkillTool.session_guidance
     # The header names the resource; it does not instruct.
     assert "immediately" not in CATALOG_HEADER.lower()
 
 
-def test_diagnose_before_retry_is_stated_once():
-    """It was a Behavioral Guidelines bullet and step 1-2 of the Failure SOP."""
-    assert STATIC_INSTRUCTIONS.lower().count("diagnose") == 1
+def test_failure_handling_sop_is_not_in_static_instructions():
+    """Prescriptive retry checklists add static tokens without helping modern models."""
+    assert "# Failure Handling SOP" not in STATIC_INSTRUCTIONS
+    assert STATIC_INSTRUCTIONS.lower().count("diagnose") == 0
 
 
 def test_static_instructions_stay_within_budget():
     """A ceiling, so trimmed rules cannot quietly creep back.
 
-    Raised twice, both times in the commit that needed it and with the reason:
-    3000 -> 3450 for the Context Precedence block, and 3450 -> 3500 when that
-    block gained a rank for runtime facts (a repository file cannot make a path
-    exist, and without a rank that conflict had no stated resolution).
-
-    The point of a ceiling is that growth is argued for in a diff. That only
-    works while the raises stay small and reasoned; a jump to 5000 "for
-    headroom" would end it.
+    Lowered from 3500 -> 2300 after removing prescriptive Failure Handling SOP
+    and consolidating redundant behavioral/output/authorization bullets.
     """
-    assert len(STATIC_INSTRUCTIONS) < 3500, len(STATIC_INSTRUCTIONS)
+    assert len(STATIC_INSTRUCTIONS) < 2300, len(STATIC_INSTRUCTIONS)
+
+
+def test_agent_guidance_stays_within_budget():
+    """Prevent AgentTool.session_guidance from re-duplicating tool schemas."""
+    guidance = AgentTool.session_guidance or ""
+    assert len(guidance) < 900, len(guidance)
+
+
+def test_large_model_catalogue_stays_compact():
+    """Multi-provider setups with dozens/hundreds of models must not dump every
+    ID into the system prompt on every turn."""
+    many_models = [f"provider{i % 4}/model-{i}" for i in range(INLINE_MODELS_MAX + 50)]
+    section = build_enabled_models_section(many_models, current_model_id=many_models[0])
+
+    assert len(section) < 400, len(section)
+    assert "agent_list(status='models'" in section
+    assert f"{len(many_models)} enabled models" in section
