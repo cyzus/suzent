@@ -1,12 +1,14 @@
 # Mobile changelog
 
-## [mobile-v0.15.0] - 2026-12-11
+## [mobile-v0.15.0] - 2026-12-12
 
 ### Release notes
 - Nest forked conversations and sub-agents under their originating root chat in a real multi-level tree capped at 3 visual levels across desktop, Android, and iOS, with semantic fold defaults, recursive status rollup, and fork-safe cascade deletion.
 - The phone's Files tab now lists the images and documents the agent made, with previews, sharing and a link back to each file's conversation.
 - The phone app's bottom bar is now an icon-only bar with a sliding highlight and small animated icons, and adds a Files tab.
 - Move concrete desktop, preference, demo, and about settings off the top-level Me tab into dedicated subpages on iOS and Android.
+- On phones, tap a device in the identity star chart to pause it and see a readable card with its status and permissions, in sync with the device list; the offline demo now shows a sample identity's star chart.
+- Redrawn tab bar icons on the phone app: two chat bubbles that answer each other, a letter that settles into the inbox tray, fanned files, and a ringed planet whose moon circles it, each with a light press feedback.
 
 ## [mobile-v0.14.0] - 2026-12-10
 
