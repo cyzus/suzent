@@ -1,7 +1,7 @@
 import SwiftUI
 import SuzentCore
 
-/// Server categories by source, reachable from the filter menu beside the primary scope.
+/// Server categories by source, chosen from the header menu so the scope tabs keep the full width.
 private enum InboxSource: String, CaseIterable {
     case all, notifications, external, agent
     var title: LocalizedStringKey {
@@ -82,6 +82,14 @@ struct MailboxView<TaskContent: View>: View {
                 if !showTasks {
                     Menu {
                         if model.mailboxSupported {
+                            Section("Source") {
+                                Picker("Source", selection: Binding(
+                                    get: { InboxSource(rawValue: model.mailboxCategory) ?? .all },
+                                    set: { next in Task { await model.changeMailbox(category: next.rawValue) } }
+                                )) {
+                                    ForEach(InboxSource.allCases, id: \.self) { Text($0.title).tag($0) }
+                                }.pickerStyle(.inline).disabled(model.mailboxBusy)
+                            }
                             Button { Task { await model.readMailbox() } } label: { Label("Mark all read", systemImage: "envelope.open") }
                                 .disabled(model.mailbox.unread == 0 || model.mailboxBusy)
                             Button { Task { await model.refresh() } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
@@ -99,22 +107,20 @@ struct MailboxView<TaskContent: View>: View {
 
     private var filters: some View {
         let source = InboxSource(rawValue: model.mailboxCategory) ?? .all
-        return HStack(spacing: 4) {
+        return VStack(alignment: .leading, spacing: 8) {
             SuzentSegmentedTabs(options: MailboxScope.allCases, selection: $model.mailboxScope, title: \.title)
-            Menu {
-                Picker("Source", selection: Binding(
-                    get: { source },
-                    set: { next in Task { await model.changeMailbox(category: next.rawValue) } }
-                )) {
-                    ForEach(InboxSource.allCases, id: \.self) { Text($0.title).tag($0) }
-                }
-            } label: {
-                Image(systemName: source == .all ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
-                    .font(.system(size: 20, weight: .medium)).foregroundStyle(Color.suzentText)
-                    .frame(width: 44, height: 44).contentShape(Rectangle())
-            }.buttonStyle(SuzentIconButtonStyle()).disabled(model.mailboxBusy)
-                .accessibilityLabel("Filter by source").accessibilityValue(Text(source.title))
-        }.padding(.leading, 16).padding(.trailing, 8).padding(.vertical, 8)
+            if source != .all {
+                Button { Task { await model.changeMailbox(category: InboxSource.all.rawValue) } } label: {
+                    HStack(spacing: 6) {
+                        Text(source.title).suzentFont(PresentationTokens.typeCaption, weight: .semibold)
+                        Image(systemName: "xmark").font(.system(size: 10, weight: .bold))
+                    }.foregroundStyle(Color.suzentText).padding(.horizontal, 10).frame(minHeight: 30)
+                        .overlay(Rectangle().stroke(Color.suzentText, lineWidth: 2))
+                        .frame(minHeight: 44).contentShape(Rectangle())
+                }.buttonStyle(.plain).disabled(model.mailboxBusy)
+                    .accessibilityLabel("Clear source filter").accessibilityValue(Text(source.title))
+            }
+        }.padding(.horizontal, 16).padding(.top, 8).padding(.bottom, source == .all ? 8 : 0)
     }
 
     private var messages: some View {

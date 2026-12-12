@@ -11,6 +11,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -29,6 +30,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -40,7 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 
-/** Server categories by source, reachable from the filter menu beside the primary scope. */
+/** Server categories by source, chosen from the header menu so the scope tabs keep the full width. */
 private enum class InboxSource(val category: String, val label: Int) {
     ALL("all", R.string.mailbox_all_sources),
     NOTIFICATIONS("notifications", R.string.mailbox_notifications),
@@ -111,9 +114,19 @@ private fun InboxHeader(model: MobileModel, showTasks: Boolean, toggleTasks: () 
             }
             SuzentMenu(menu, { menu = false }) {
                 if (model.mailboxSupported) {
+                    val source = InboxSource.entries.firstOrNull { it.category == model.mailboxCategory } ?: InboxSource.ALL
+                    InboxSource.entries.forEach { option ->
+                        SuzentMenuItem(stringResource(option.label), sourceIcon(option), enabled = !model.mailboxBusy,
+                            selected = option == source) {
+                            menu = false
+                            if (option != source) model.changeMailbox(option.category)
+                        }
+                    }
+                    SuzentMenuDivider()
                     SuzentMenuItem(stringResource(R.string.mailbox_read_all), R.drawable.ic_mail_open,
                         enabled = model.mailbox.unread > 0 && !model.mailboxBusy) { menu = false; model.readMailbox() }
                     SuzentMenuItem(stringResource(R.string.refresh), R.drawable.ic_message_retry) { menu = false; model.refresh() }
+                    SuzentMenuDivider()
                 }
                 SuzentMenuItem(stringResource(R.string.scheduled_tasks), R.drawable.ic_clock) { menu = false; toggleTasks() }
             }
@@ -125,29 +138,20 @@ private fun InboxHeader(model: MobileModel, showTasks: Boolean, toggleTasks: () 
 @Composable
 private fun InboxFilters(model: MobileModel) {
     val source = InboxSource.entries.firstOrNull { it.category == model.mailboxCategory } ?: InboxSource.ALL
-    var menu by remember { mutableStateOf(false) }
+    val ink = MaterialTheme.colorScheme.onSurface
     val sourceLabel = stringResource(source.label)
-    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    val clearLabel = stringResource(R.string.mailbox_clear_source)
+    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = if (source == InboxSource.ALL) 8.dp else 0.dp)) {
         SuzentSegmentedTabs(MailboxScope.entries, model.mailboxScope, { model.mailboxScope = it }, { stringResource(it.label) },
-            Modifier.weight(1f))
-        Box {
-            SuzentIconButton({ menu = true }, stringResource(R.string.mailbox_filter_source),
-                Modifier.semantics { stateDescription = sourceLabel }, enabled = !model.mailboxBusy) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(painterResource(R.drawable.ic_filter), null, Modifier.size(22.dp))
-                    if (source != InboxSource.ALL) Box(Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-2).dp).size(8.dp)
-                        .background(suzentYellow(), androidx.compose.foundation.shape.CircleShape)
-                        .border(1.dp, MaterialTheme.colorScheme.outline, androidx.compose.foundation.shape.CircleShape))
-                }
-            }
-            SuzentMenu(menu, { menu = false }) {
-                InboxSource.entries.forEach { option ->
-                    SuzentMenuItem(stringResource(option.label), sourceIcon(option), selected = option == source) {
-                        menu = false
-                        if (option != source) model.changeMailbox(option.category)
-                    }
-                }
+            Modifier.fillMaxWidth())
+        if (source != InboxSource.ALL) Box(Modifier.heightIn(min = 44.dp)
+            .clickable(enabled = !model.mailboxBusy, role = Role.Button) { model.changeMailbox(InboxSource.ALL.category) }
+            .semantics(mergeDescendants = true) { contentDescription = clearLabel; stateDescription = sourceLabel },
+            contentAlignment = Alignment.CenterStart) {
+            Row(Modifier.heightIn(min = 30.dp).border(2.dp, ink).padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(sourceLabel, fontSize = PresentationTokens.typeCaption.sp, fontWeight = FontWeight.SemiBold, color = ink)
+                Icon(painterResource(R.drawable.ic_close), null, Modifier.size(12.dp), tint = ink)
             }
         }
     }

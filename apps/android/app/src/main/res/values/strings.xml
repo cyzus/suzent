@@ -405,7 +405,7 @@
     <string name="mailbox_scope_unread">Unread</string>
     <string name="mailbox_scope_needs_you">Needs you</string>
     <string name="mailbox_all_sources">All sources</string>
-    <string name="mailbox_filter_source">Filter by source</string>
+    <string name="mailbox_clear_source">Clear source filter</string>
     <string name="mailbox_more">More</string>
     <string name="mailbox_today">Today</string>
     <string name="mailbox_yesterday">Yesterday</string>

@@ -403,7 +403,7 @@
     <string name="mailbox_scope_unread">未读</string>
     <string name="mailbox_scope_needs_you">待你处理</string>
     <string name="mailbox_all_sources">所有来源</string>
-    <string name="mailbox_filter_source">按来源筛选</string>
+    <string name="mailbox_clear_source">清除来源筛选</string>
     <string name="mailbox_more">更多</string>
     <string name="mailbox_today">今天</string>
     <string name="mailbox_yesterday">昨天</string>
