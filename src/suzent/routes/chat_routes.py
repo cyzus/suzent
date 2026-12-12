@@ -480,8 +480,12 @@ async def chat_send(request: Request) -> JSONResponse:
         )
     if not message and not files_list and not resume_approvals:
         return JSONResponse({"error": "Empty message"}, status_code=400)
-    from suzent.core.chat_processor import ChatProcessor
+    from suzent.core.chat_processor import (
+        ChatProcessor,
+        _resolve_resume_approval_actions,
+    )
     from suzent.agent_manager import build_agent_config
+    from suzent.streaming import remove_pending_approvals
 
     processor = ChatProcessor()
     config_override = build_agent_config(
@@ -515,6 +519,29 @@ async def chat_send(request: Request) -> JSONResponse:
     stream_queue = register_background_stream(chat_id)
     attach_client_token(chat_id, stream_queue.replay, data.get("client_run_token"))
 
+    approvals_already_resolved = False
+    if resume_approvals:
+        # Resolve offered actions and clear _pending_approvals before returning
+        # 202 so polling clients cannot re-read the just-decided approval while
+        # process_turn is still restoring history and building prompts.
+        try:
+            resolved_approvals = await asyncio.to_thread(
+                _resolve_resume_approval_actions, chat_id, resume_approvals
+            )
+            resolved_tool_call_ids = {
+                str(app.get("tool_call_id") or app.get("request_id") or "")
+                for app in resolved_approvals
+                if app.get("tool_call_id") or app.get("request_id")
+            }
+            if resolved_tool_call_ids:
+                await remove_pending_approvals(chat_id, resolved_tool_call_ids)
+            if resolved_approvals:
+                resume_approvals = resolved_approvals
+                approvals_already_resolved = True
+        except Exception:
+            await stream_queue.put(None)
+            raise
+
     async def _run() -> None:
         bind_producer_replay(stream_queue.replay)
         try:
@@ -539,6 +566,7 @@ async def chat_send(request: Request) -> JSONResponse:
                     file_mentions=file_mentions,
                     config_override=config_override,
                     resume_approvals=resume_approvals or [],
+                    approvals_already_resolved=approvals_already_resolved,
                 )
             async for chunk in generator:
                 await stream_queue.put(chunk)

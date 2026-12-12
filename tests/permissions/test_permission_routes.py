@@ -400,3 +400,91 @@ def test_permission_poll_preserves_newer_history_during_decode(monkeypatch) -> N
         .json()["pendingApprovals"][0]["approvalId"]
         == "new"
     )
+
+
+def test_permission_poll_caches_unanswered_ids_for_unchanged_state(
+    monkeypatch,
+) -> None:
+    db = FakeDatabase()
+    db.chat.config = {
+        "_pending_approvals": [
+            {
+                "approvalId": "call-pending",
+                "toolCallId": "call-pending",
+                "toolName": "bash_execute",
+                "args": {"content": "python --version"},
+            }
+        ]
+    }
+    state_pending = serialize_state(
+        [
+            ModelResponse(
+                parts=[
+                    ToolCallPart(
+                        tool_name="bash_execute",
+                        tool_call_id="call-pending",
+                        args={"content": "python --version"},
+                    )
+                ]
+            )
+        ]
+    )
+    state_answered = serialize_state(
+        [
+            ModelResponse(
+                parts=[
+                    ToolCallPart(
+                        tool_name="bash_execute",
+                        tool_call_id="call-pending",
+                        args={"content": "python --version"},
+                    )
+                ]
+            ),
+            ModelRequest(
+                parts=[
+                    ToolReturnPart(
+                        tool_name="bash_execute",
+                        tool_call_id="call-pending",
+                        content="Python 3.12.9",
+                    )
+                ]
+            ),
+        ]
+    )
+    db.chat.agent_state = state_pending
+    monkeypatch.setattr(permission_routes, "get_database", lambda: db)
+    permission_routes._unanswered_ids_cache.clear()
+
+    decode_calls = 0
+    real_deserialize = permission_routes.deserialize_state
+
+    def counting_deserialize(blob):
+        nonlocal decode_calls
+        decode_calls += 1
+        return real_deserialize(blob)
+
+    monkeypatch.setattr(permission_routes, "deserialize_state", counting_deserialize)
+
+    app = Starlette(
+        routes=[
+            Route(
+                "/chats/{chat_id}/permission-state",
+                permission_routes.get_chat_permission_state,
+                methods=["GET"],
+            )
+        ]
+    )
+    client = TestClient(app)
+
+    r1 = client.get("/chats/chat-1/permission-state")
+    r2 = client.get("/chats/chat-1/permission-state")
+    assert r1.status_code == 200 and r2.status_code == 200
+    assert [a["toolCallId"] for a in r2.json()["pendingApprovals"]] == ["call-pending"]
+    assert decode_calls == 1
+
+    # Changing agent_state invalidates the cache immediately.
+    db.chat.agent_state = state_answered
+    r3 = client.get("/chats/chat-1/permission-state")
+    assert r3.status_code == 200
+    assert r3.json()["pendingApprovals"] == []
+    assert decode_calls == 2
