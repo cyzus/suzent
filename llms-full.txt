@@ -7696,6 +7696,7 @@ again when the task is done.
 | `--json` | Print one JSON object when the task is done, with the reply, the token usage, and the conversation ID. |
 | `--keep-background-processes` | Leave commands the agent started in the background running after the run ends, for example a server the task asks for. Without it they stop with the run. Only applies when the command starts Suzent itself. |
 | `--startup-timeout <seconds>` | How long to wait for Suzent to start when the command has to start it. |
+| `--append-instructions <file>` | A text file of extra instructions for this run only. The agent follows them after your own instructions from Settings, which stay as they are. |
 | `--time-budget <seconds>` | How long the run may take. The agent is told how much time it has and is reminded as it runs low, so it saves a working result early and wraps up in time. Shortly before the time is up the run is stopped, and whatever the agent saved by then is kept. You can also set it with the `SUZENT_TIME_BUDGET` environment variable. |
 
 Leave out the task to read it from standard input, for example
