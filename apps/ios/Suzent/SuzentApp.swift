@@ -818,14 +818,11 @@ struct ContentView: View {
         }
     }
 
-    /// Drops board chats from a flattened list, with any sub-agent rows unfolded beneath them.
+    /// Drops board chats from a flattened list. A chat with forks or sub-agents stays, since board rows
+    /// cannot unfold what sits beneath it.
     private func withoutBoardChats(_ entries: [SidebarChatEntry], _ ids: Set<String>) -> [SidebarChatEntry] {
         guard !ids.isEmpty else { return entries }
-        var skipping = false
-        return entries.filter { entry in
-            if entry.depth == 0 { skipping = ids.contains(entry.chat.id) }
-            return !skipping
-        }
+        return entries.filter { $0.depth > 0 || $0.childCount > 0 || !ids.contains($0.chat.id) }
     }
 
     /// The sidebar header's create button, shared by the phone home and the iPad sidebar; drawn like the
