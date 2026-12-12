@@ -24,6 +24,9 @@ Harbor would kill it. The agent keyword ``time_budget_sec`` sets it directly.
 The trajectory is rebuilt from Suzent's own conversation log, which records
 every model response with its parts (text, thinking, tool calls) and its token
 usage, and every tool result with the ID of the call it answers.
+
+The task text is uploaded to a file and fed to ``suzent run`` on stdin, so it
+appears on no command line the model's own ``pkill -f`` could match.
 """
 
 from __future__ import annotations
@@ -65,6 +68,10 @@ SETUP_TIMEOUT_SEC = 1800
 DOWNLOAD_TIMEOUT_SEC = 60
 CLEANUP_TIMEOUT_SEC = 30
 EVAL_RULES = f"{SRC}/examples/harbor/eval_rules.md"
+# The task reaches suzent on stdin from this file, never on a command line:
+# a model's own `pkill -f <word from the task>` would otherwise match and kill
+# the shell running suzent.
+TASK_FILE = "/tmp/suzent-task.md"
 # Held back from Harbor's agent timeout for exporting the run after Suzent stops.
 BUDGET_MARGIN_SEC = 45
 ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
@@ -229,7 +236,6 @@ def agent_timeout_sec(logs_dir: Path | None, environment_dir: Any) -> float | No
 def run_script(
     target: Target,
     cwd: str,
-    instruction: str,
     effort: str | None,
     time_budget: int | None = None,
     eval_rules: bool = True,
@@ -255,8 +261,8 @@ printf %s {shlex.quote(settings)} > "$HOME/.suzent/config/local.yaml"
 proxy=$!
 "{suzent}" run --json --permission-mode full_access --cwd {shlex.quote(cwd)} \
   --model {shlex.quote(target.model)} --tools {TOOLS} --no-code-mode \
-  --keep-background-processes{budget}{rules} -- {shlex.quote(instruction)} \
-  > {LOGS}/suzent.json 2> {LOGS}/suzent.log
+  --keep-background-processes{budget}{rules} \
+  < {TASK_FILE} > {LOGS}/suzent.json 2> {LOGS}/suzent.log
 status=$?
 kill "$proxy" 2>/dev/null
 "{py}" -c {shlex.quote(_BUNDLE)} {LOGS}/suzent-chats.json || true
@@ -585,6 +591,13 @@ class CustomAgent(BaseAgent):
         value = self._suzent_kwargs.get("eval_rules", True)
         return str(value).strip().lower() not in {"0", "false", "no", "off"}
 
+    @staticmethod
+    async def _upload_task(environment, instruction: str) -> None:
+        with tempfile.TemporaryDirectory(prefix="suzent-task-") as directory:
+            local = Path(directory) / "task.md"
+            local.write_text(instruction, encoding="utf-8")
+            await environment.upload_file(local, TASK_FILE)
+
     def _time_budget(self, environment, entered: float) -> int | None:
         """Seconds Suzent may take, ending before Harbor's own timeout does."""
         timeout = _positive(self._suzent_kwargs.get("time_budget_sec"))
@@ -612,11 +625,11 @@ class CustomAgent(BaseAgent):
         try:
             started = True
             budget = self._time_budget(environment, entered)
+            await self._upload_task(environment, instruction)
             result = await environment.exec(
                 run_script(
                     target,
                     cwd,
-                    instruction,
                     self._effort(),
                     budget,
                     self._eval_rules(),

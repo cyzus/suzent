@@ -129,13 +129,13 @@ def test_unusable_connections_fail_clearly(agent_module, name, kwargs, env, mess
 def test_the_run_script_never_contains_the_key(agent_module):
     target = agent_module.Target("openai/m", _URL, "secret-key-123", "K")
 
-    script = agent_module.run_script(target, "/app", "Fix it; don't stop", "max")
+    script = agent_module.run_script(target, "/app", "max")
 
     assert "secret-key-123" not in script
     assert "OPENAI_BASE_URL=http://127.0.0.1:8899/inference/v1" in script
     assert """SUZENT_PROXY_BODY_DEFAULTS='{"reasoning_effort": "max"}'""" in script
     assert "--cwd /app" in script
-    assert "-- 'Fix it; don'\"'\"'t stop'" in script
+    assert f"< {agent_module.TASK_FILE} >" in script
     subprocess.run(["bash", "-n", "-c", script], check=True)
 
 
@@ -282,7 +282,10 @@ def test_a_missing_log_gives_an_unavailable_export(agent_module):
 class _Environment:
     def __init__(self, run_code=0, files=None, hang=False):
         self.run_code, self.files, self.hang = run_code, files or {}, hang
-        self.commands, self.envs = [], []
+        self.commands, self.envs, self.uploads = [], [], {}
+
+    async def upload_file(self, source, target):
+        self.uploads[target] = Path(source).read_text()
 
     async def exec(self, command, cwd=None, env=None, timeout_sec=None, user=None):
         self.commands.append(command)
@@ -357,6 +360,20 @@ def test_a_run_passes_the_key_in_the_environment_and_records_usage(
     saved = _saved(tmp_path)
     assert saved["extra"]["execution_status"] == "completed"
     assert saved["extra"]["export_status"] == "complete"
+
+
+def test_the_task_reaches_suzent_on_stdin_and_on_no_command_line(
+    agent_module, tmp_path
+):
+    environment = _Environment(files={"suzent-chats.json": json.dumps({})})
+    task = "Kill every vim benchmark, then write :wq"
+
+    asyncio.run(_agent(agent_module, tmp_path).run(task, environment, _context()))
+
+    assert environment.uploads == {agent_module.TASK_FILE: task}
+    assert not any("vim benchmark" in command for command in environment.commands)
+    run = next(c for c in environment.commands if "run --json" in c)
+    assert f"< {agent_module.TASK_FILE} >" in run
 
 
 def test_a_failed_run_raises_without_the_key_and_keeps_the_history(
@@ -488,8 +505,8 @@ def test_a_run_without_a_known_timeout_has_no_budget(agent_module, tmp_path):
 def test_the_run_script_appends_the_evaluation_rules(agent_module):
     target = agent_module.Target("openai/m", _URL, "k", "K")
 
-    script = agent_module.run_script(target, "/app", "Do it", "max")
-    bare = agent_module.run_script(target, "/app", "Do it", "max", eval_rules=False)
+    script = agent_module.run_script(target, "/app", "max")
+    bare = agent_module.run_script(target, "/app", "max", eval_rules=False)
 
     assert f'--append-instructions "{agent_module.EVAL_RULES}"' in script
     assert "--append-instructions" not in bare
