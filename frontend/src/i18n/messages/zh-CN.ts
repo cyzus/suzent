@@ -1038,7 +1038,6 @@ export const zhCN = {
       stalled: '停滞',
       stalledWarning: '{count} 个停滞',
       stalledEmpty: '无停滞会话',
-      openPeek: '旁栏看',
       recentArtifacts: '近期跨项目产物',
       allArtifacts: '全部 {count}',
       viewAll: '查看全部',

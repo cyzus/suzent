@@ -690,27 +690,18 @@ export const RegentRightPanel: React.FC<RegentRightPanelProps> = ({
                                     : ''}
                                 </div>
                               </button>
-                              <div className="flex shrink-0 items-center gap-1">
+                              {canMarkDone && (
                                 <button
                                   type="button"
-                                  onClick={() => openThread(row.chatId)}
-                                  className="border border-neutral-300 bg-white px-1.5 py-0.5 font-mono text-[9.5px] font-bold text-neutral-700 transition-colors hover:border-brutal-black hover:text-brutal-black dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:border-white dark:hover:text-white"
+                                  disabled={resolvingId === row.chatId}
+                                  onClick={() => void handleResolveChat(row.chatId)}
+                                  title={t('chatBoard.resolve')}
+                                  aria-label={t('chatBoard.resolve')}
+                                  className="flex h-5 w-5 shrink-0 items-center justify-center border border-neutral-300 bg-white text-neutral-500 transition-colors hover:border-brutal-black hover:text-brutal-black disabled:opacity-40 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:border-white dark:hover:text-white"
                                 >
-                                  {t('sidebar.regentPanel.openPeek')}
+                                  <CheckIcon className="h-3 w-3 stroke-2" aria-hidden="true" />
                                 </button>
-                                {canMarkDone && (
-                                  <button
-                                    type="button"
-                                    disabled={resolvingId === row.chatId}
-                                    onClick={() => void handleResolveChat(row.chatId)}
-                                    title={t('chatBoard.resolve')}
-                                    aria-label={t('chatBoard.resolve')}
-                                    className="flex h-5 w-5 items-center justify-center border border-neutral-300 bg-white text-neutral-500 transition-colors hover:border-brutal-black hover:text-brutal-black disabled:opacity-40 dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:border-white dark:hover:text-white"
-                                  >
-                                    <CheckIcon className="h-3 w-3 stroke-2" aria-hidden="true" />
-                                  </button>
-                                )}
-                              </div>
+                              )}
                             </div>
                           );
                         })
