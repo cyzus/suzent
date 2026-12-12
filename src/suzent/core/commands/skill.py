@@ -32,18 +32,12 @@ def _split_invocation(message: str) -> tuple[str, str] | None:
     return parts[1], parts[2] if len(parts) > 2 else ""
 
 
-def skill_invocation_context(
+def resolve_skill_invocation(
     message: str, skill_manager: Any, *, sandbox_enabled: bool = True
-) -> str | None:
-    """The skill a ``/skill`` turn names, with its instructions, for the model.
+) -> tuple[str, str] | None:
+    """Resolve a ``/skill <name> ...`` turn to ``(skill_name, context_block)``.
 
-    The user chose the skill, so its content goes in with the turn rather than
-    as an instruction to call skill_execute: the model cannot skip the load, and
-    the turn saves a round trip. Codex and Claude Code inject explicit skill
-    invocations the same way.
-
-    None when the message is not such a turn, or names a skill that is missing,
-    disabled or unreadable; those fall through to the command, which says why.
+    Returns None when the message is not a valid enabled-skill invocation.
     """
     invocation = _split_invocation(message)
     if invocation is None or skill_manager is None:
@@ -60,7 +54,7 @@ def skill_invocation_context(
         if task
         else "Briefly say what it can do and ask what they want done with it."
     )
-    return (
+    context = (
         f"The user invoked the `{skill.metadata.name}` skill with /skill. Its "
         f"instructions are below, already loaded: do not load it again with "
         f"skill_execute. {follow_up}\n\n"
@@ -68,6 +62,26 @@ def skill_invocation_context(
         f"{content.strip()}\n"
         f"</skill>"
     )
+    return skill.metadata.name, context
+
+
+def skill_invocation_context(
+    message: str, skill_manager: Any, *, sandbox_enabled: bool = True
+) -> str | None:
+    """The skill a ``/skill`` turn names, with its instructions, for the model.
+
+    The user chose the skill, so its content goes in with the turn rather than
+    as an instruction to call skill_execute: the model cannot skip the load, and
+    the turn saves a round trip. Codex and Claude Code inject explicit skill
+    invocations the same way.
+
+    None when the message is not such a turn, or names a skill that is missing,
+    disabled or unreadable; those fall through to the command, which says why.
+    """
+    resolved = resolve_skill_invocation(
+        message, skill_manager, sandbox_enabled=sandbox_enabled
+    )
+    return resolved[1] if resolved is not None else None
 
 
 @register_command(
