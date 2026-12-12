@@ -531,6 +531,9 @@ export const en = {
     devicesLabel: 'devices',
     manageDevices: 'Manage in Devices',
     moreDevices: '+{count} more',
+    chartLegend: 'Your identity is at the center · tap a device',
+    statusOnline: 'Online',
+    statusOffline: 'Offline',
     knownTitle: 'What Suzent knows about you',
     knownDescription:
       'From user.md in your memory vault, which Suzent reads in every chat. Editing here edits that file.',
