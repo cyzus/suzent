@@ -385,6 +385,10 @@ def create_agent(config: Dict[str, Any]) -> Agent[AgentDeps, str]:
 
     # --- Build instructions ---
     base_instructions = config.get("instructions", CONFIG.instructions)
+    if appended := config.get("append_instructions"):
+        base_instructions = "\n\n".join(
+            part for part in (base_instructions, appended) if part
+        )
     session_guidance_items = get_tool_session_guidance(sorted(enabled_tool_names))
     # A caller-supplied prompt replaces STATIC_INSTRUCTIONS outright, so the
     # precedence rules have to be prepended or a custom agent has nothing to

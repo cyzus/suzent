@@ -421,3 +421,36 @@ def test_run_answers_even_when_the_budget_stop_hangs(invoke):
     summary = json.loads(result.stdout)
     assert summary["stop_reason"] == "time_budget"
     assert summary["result"] == "partial result"
+
+
+def test_run_appends_instructions_from_a_file(invoke, tmp_path: Path):
+    rules = tmp_path / "rules.md"
+    rules.write_text("  Follow the task literally.\n", encoding="utf-8")
+    backend = FakeBackend([_text("done")])
+
+    result = invoke(backend, "Do it", "--append-instructions", str(rules))
+
+    assert result.exit_code == 0
+    assert (
+        backend.payloads[0]["config"]["append_instructions"]
+        == "Follow the task literally."
+    )
+
+
+def test_run_rejects_a_missing_instructions_file(invoke, tmp_path: Path):
+    backend = FakeBackend([_text("done")])
+
+    result = invoke(
+        backend, "Do it", "--append-instructions", str(tmp_path / "missing.md")
+    )
+
+    assert result.exit_code != 0
+    assert backend.payloads == []
+
+
+def test_run_without_appended_instructions_sends_none(invoke):
+    backend = FakeBackend([_text("done")])
+
+    invoke(backend, "Do it")
+
+    assert "append_instructions" not in backend.payloads[0]["config"]
