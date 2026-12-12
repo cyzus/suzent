@@ -96,13 +96,12 @@ export const ToolSequenceGroup: React.FC<{
           hasPending ? 'active-approval' : ''
         } ${
           isAnyRunning
-            ? `${runningSurfaceClass(runningSurfaceKind)} border-2 !border-brutal-black dark:!border-white`
+            ? `${runningSurfaceClass(runningSurfaceKind)} flex w-full border-2 !border-brutal-black dark:!border-white`
             : 'border-2 border-transparent'
         }`}
       >
-        {isAnyRunning && <RunningEffect kind={runningSurfaceKind} />}
         <div
-          className={`flex items-center gap-2 w-full ${isAnyRunning ? 'text-brutal-black dark:text-white' : 'text-neutral-500 dark:text-neutral-400 group-hover/tools:text-brutal-black dark:group-hover/tools:text-white transition-colors'}`}
+          className={`flex items-center gap-2 w-full min-w-0 ${isAnyRunning ? 'text-brutal-black dark:text-white' : 'text-neutral-500 dark:text-neutral-400 group-hover/tools:text-brutal-black dark:group-hover/tools:text-white transition-colors'}`}
         >
           {!expanded ? (
             <>
@@ -123,18 +122,23 @@ export const ToolSequenceGroup: React.FC<{
                   <span className="text-[10px] font-mono font-bold ml-1">+{tools.length - 4}</span>
                 )}
               </div>
-              <span className="text-[10px] font-mono font-bold uppercase tracking-tight">
+              <span className="text-[10px] font-mono font-bold uppercase tracking-tight shrink-0">
                 {isAnyRunning ? 'Running' : tools.length} Steps
               </span>
             </>
           ) : (
-            <span className="text-[10px] font-mono font-bold uppercase tracking-tight">
+            <span className="text-[10px] font-mono font-bold uppercase tracking-tight shrink-0">
               {isAnyRunning ? 'Running' : 'Hide'} {tools.length} Steps
             </span>
           )}
+          {isAnyRunning && <RunningEffect kind={runningSurfaceKind} />}
           <DisclosureChevron
             expanded={expanded}
-            className="w-3 h-3 transition-transform duration-200 ml-auto"
+            className={`w-3 h-3 shrink-0 transition-transform duration-200 ${
+              isAnyRunning && runningSurfaceKind !== 'generic' && runningSurfaceKind !== 'browser'
+                ? ''
+                : 'ml-auto'
+            }`}
           />
         </div>
       </button>
