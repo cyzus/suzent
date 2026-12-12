@@ -8,7 +8,8 @@ enum HomeListMode: String { case recent, projects }
 
 /// Compact-width home navigation: a floating capsule of icon-only tabs. It lives in the stack's root view,
 /// so pushed pages cover it. The selected tab's block slides between tabs and its icon plays once. Dragging
-/// along the bar carries the block under the finger, and letting go settles it on the nearest tab.
+/// along the bar carries the block under the finger, switching pages as it crosses each tab, and letting go
+/// settles it on the nearest tab.
 struct HomeTabBar: View {
     @Binding var selection: HomeTab
     var unread: Int = 0
@@ -57,13 +58,12 @@ struct HomeTabBar: View {
                 let slot = width / CGFloat(Self.tabs.count)
                 let position = min(max(value.location.x / slot - 0.5, 0), CGFloat(Self.tabs.count - 1))
                 withAnimation(reduceMotion ? nil : .interactiveSpring(response: 0.18, dampingFraction: 0.86)) { dragged = position }
+                // The page follows the block, so what is under the finger is already showing when it lets go.
+                let under = Self.tabs[Int(position.rounded())]
+                if under != selection { withAnimation(reduceMotion ? nil : Self.settle) { selection = under } }
             }
             .onEnded { _ in
-                let landing = hovered
-                withAnimation(reduceMotion ? nil : Self.settle) {
-                    dragged = nil
-                    selection = landing
-                }
+                withAnimation(reduceMotion ? nil : Self.settle) { dragged = nil }
             }
     }
 

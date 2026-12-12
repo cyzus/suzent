@@ -98,7 +98,8 @@ private val PillHeight = 44.dp
 
 /**
  * Icon-only bottom bar: a soft pill slides to the chosen tab and that tab's glyph plays once. Dragging along
- * the bar carries the pill under the finger, and letting go settles it on the nearest tab.
+ * the bar carries the pill under the finger, switching pages as it crosses each tab, and letting go settles it
+ * on the nearest tab.
  */
 @Composable
 internal fun HomeTabBar(tab: HomeTab, select: (HomeTab) -> Unit, unread: Int) {
@@ -135,13 +136,17 @@ internal fun HomeTabBar(tab: HomeTab, select: (HomeTab) -> Unit, unread: Int) {
                     },
                     onHorizontalDrag = { change, _ ->
                         change.consume()
-                        scope.launch { position.animateTo(under(change.position.x), follow) }
+                        val x = under(change.position.x)
+                        scope.launch { position.animateTo(x, follow) }
+                        // The page follows the pill, so what is under the finger is already showing when it lets go.
+                        val crossed = HomeTab.entries[x.roundToInt()]
+                        if (crossed != current) choose(crossed)
                     },
                     onDragEnd = {
                         val landing = HomeTab.entries[position.targetValue.roundToInt().coerceIn(0, last)]
                         dragging = false
                         scope.launch { position.animateTo(landing.ordinal.toFloat(), settle) }
-                        choose(landing)
+                        if (landing != current) choose(landing)
                     },
                     onDragCancel = {
                         dragging = false
