@@ -21,6 +21,30 @@ class DemoClientTest {
         }
     }
 
+    @Test fun boardShowsWaitsAndMovesResolvedChats() = runBlocking {
+        val demo = client()
+        assertTrue(demo.supportsChatStates)
+        val board = demo.chatBoard()
+        assertEquals(listOf("demo-trip", "demo-failure"), board.filter { it.state == ChatBoardRow.State.WAITING }.map { it.chatId })
+        assertTrue(board.all { it.lastActiveAt != null && java.time.Instant.parse(it.lastActiveAt) != null })
+        demo.manageChat("demo-trip", "resolve")
+        val resolved = demo.chatBoard().first { it.chatId == "demo-trip" }
+        assertEquals(ChatBoardRow.State.RESOLVED, resolved.state)
+        assertNull(resolved.waitingReason)
+        demo.manageChat("demo-tools", "reopen")
+        assertEquals(ChatBoardRow.State.IDLE, demo.chatBoard().first { it.chatId == "demo-tools" }.state)
+        assertEquals("里斯本周末", client(language = "zh").chatBoard().first().title)
+    }
+
+    @Test fun boardRowsSkipUnknownStates() {
+        val json = org.json.JSONObject("""{"chats": [{"chatId": "a", "title": "A", "state": "waiting", "waitingKind": "approval", "openTasks": 1},
+            {"chatId": "b", "state": "archived"}, {"state": "idle"}], "counts": {}}""")
+        val rows = ChatBoardRow.parseList(json)
+        assertEquals(listOf("a"), rows.map { it.chatId })
+        assertTrue(rows.single().blocksChat)
+        assertNull(rows.single().projectName)
+    }
+
     @Test fun overviewHasSamplePlanOnlyForTrip() = runBlocking {
         for (language in listOf("en", "zh")) {
             val demo = client(language = language)

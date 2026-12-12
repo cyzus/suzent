@@ -231,7 +231,6 @@
     <string name="regent_unread">%1$d unread messages</string>
     <string name="regent_reaction">Regent reacted %1$s</string>
     <string name="regent_permission">Regent can coordinate work across all your projects.</string>
-    <string name="regent_sessions">Recent delegated conversations</string>
     <string name="activity_worked_for">Worked for %1$s</string>
     <string name="activity_label">Activity</string>
     <string name="activity_thinking">Thinking</string>
@@ -239,6 +238,7 @@
     <string name="activity_copy_details">Copy details</string>
     <string name="activity_full_details">Show full details</string>
     <string name="recent_chats">Recent</string>
+    <string name="other_chats">Other chats</string>
     <string name="home_list_view">Show conversations</string>
     <string name="home_list_by_project">By project</string>
     <string name="recent_view_all">View all</string>
@@ -533,4 +533,18 @@
     <string name="device_online">Online</string>
     <string name="device_offline">Offline</string>
     <string name="demo_identity_footer">A sample identity with sample devices. Tap a device in the star chart or in the list to see what it can do.</string>
+    <string name="board_waiting">Waiting on you</string>
+    <string name="board_running">Running</string>
+    <string name="board_idle">Idle</string>
+    <string name="board_resolved">Resolved</string>
+    <string name="board_reason_question">Asked you</string>
+    <string name="board_reason_approval">Needs approval</string>
+    <string name="board_reason_task">Blocked</string>
+    <string name="board_reason_reply">Your turn</string>
+    <string name="board_tasks_progress">%1$d/%2$d tasks</string>
+    <string name="board_more">%1$d more</string>
+    <string name="board_show_less">Show less</string>
+    <string name="board_mark_resolved">Mark resolved</string>
+    <string name="board_resolve">Resolve</string>
+    <string name="board_reopen">Reopen</string>
 </resources>

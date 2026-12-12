@@ -362,6 +362,11 @@ public final class SuzentClient: Sendable {
         try JSONDecoder().decode(ChatOverview.self, from: await data(ResourceRequests.overview(chatId: id)))
     }
 
+    public func chatBoard() async throws -> [ChatBoardRow] {
+        struct Board: Decodable { let chats: [ChatBoardRow] }
+        return try JSONDecoder().decode(Board.self, from: await data(ResourceRequests.chatStates())).chats
+    }
+
     public func mailboxPage(category: String, offset: Int) async throws -> MailboxPage {
         try JSONDecoder().decode(MailboxPage.self, from: await data(ResourceRequests.mailboxPage(body: .init(offset: offset, limit: 50, category: category))))
     }

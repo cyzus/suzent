@@ -19,6 +19,7 @@ import Foundation
     private var runs: [String: Run] = [:]
     private var uploads: [String: (chat: String, file: [String: String])] = [:]
     private var mailboxRead: [Int: Bool] = [:]
+    private var boardResolved: [String: Bool] = [:]
     private let opened = Date()
 
     public var prompts: [String] { [label("prompt"), label("tool_prompt")] }
@@ -63,7 +64,7 @@ import Foundation
     public nonisolated func close() {}
 
     public func reset() throws {
-        runs = [:]; uploads = [:]; mailboxRead = [:]
+        runs = [:]; uploads = [:]; mailboxRead = [:]; boardResolved = [:]
         records = strings["chats"] as! [[String: Any]]
         try save()
     }
@@ -72,7 +73,7 @@ import Foundation
         let permissions = ClientPermissions(chatIds: [], allChats: true, createChats: true, manageChats: true,
                                             send: true, stop: true, approveTools: true)
         return ClientSession(device: ClientDevice(deviceId: "offline-demo", displayName: "Suzent Demo", platform: "demo", permissions: permissions),
-                             clientProtocol: 1, streamProtocols: [1], pairingRepair: nil, attachments: 1, scheduledTasks: 1, mailbox: 1, mailboxUnread: 1, chatOverview: 1, surfaces: 1, steer: 1, toolDetail: 1, artifacts: 1)
+                             clientProtocol: 1, streamProtocols: [1], pairingRepair: nil, attachments: 1, scheduledTasks: 1, mailbox: 1, mailboxUnread: 1, chatOverview: 1, chatStates: 1, surfaces: 1, steer: 1, toolDetail: 1, artifacts: 1)
     }
 
     public func projects() async throws -> [Project] { try decode([Project].self, strings["projects"]!) }
@@ -101,6 +102,27 @@ import Foundation
         return MailboxPage(items: Array(items.dropFirst(offset).prefix(50)), unread: all.count { $0.unread }, hasMore: items.count > offset + 50)
     }
 
+    /// Sample board rows stamped relative to when the demo opened; resolving one moves it to Resolved.
+    public func chatBoard() async throws -> [ChatBoardRow] {
+        let stamp = ISO8601DateFormatter()
+        let present = Set(records.compactMap { $0["id"] as? String })
+        return try (strings["board"] as? [[String: Any]] ?? []).compactMap { fixture -> ChatBoardRow? in
+            var row = fixture
+            let id = row["chatId"] as! String
+            guard present.contains(id) else { return nil }
+            if let title = records.first(where: { $0["id"] as? String == id })?["title"] { row["title"] = title }
+            row["lastActiveAt"] = stamp.string(from: opened.addingTimeInterval(-60 * Double(row["minutesAgo"] as? Int ?? 0)))
+            row["minutesAgo"] = nil
+            if runs[id] != nil { row["state"] = "running" }
+            switch boardResolved[id] {
+            case true?: row["state"] = "resolved"; row["waitingKind"] = nil; row["waitingReason"] = nil
+            case false?: if row["state"] as? String == "resolved" { row["state"] = "idle" }
+            case nil: break
+            }
+            return try decode(ChatBoardRow.self, row)
+        }
+    }
+
     public func readMailbox(ids: [Int]?, all: Bool) async throws {
         let every = (strings["mailbox"] as? [[String: Any]] ?? []).compactMap { $0["id"] as? Int }
         for id in all ? every : ids ?? [] { mailboxRead[id] = true }
@@ -112,8 +134,19 @@ import Foundation
 
     public func chats() async throws -> [Chat] {
         for id in Array(runs.keys) { try advance(id) }
+        let stamp = ISO8601DateFormatter()
+        // Sample chats carry an age relative to when the demo opened; chats used since carry their own time.
+        // Ages come from the fixture by id, so a demo saved before they existed still shows them.
+        let ages = Dictionary((strings["chats"] as? [[String: Any]] ?? []).compactMap { fixture in
+            (fixture["id"] as? String).flatMap { id in (fixture["minutesAgo"] as? Int).map { (id, $0) } }
+        }, uniquingKeysWith: { first, _ in first })
         return try decode([Chat].self, records.map { item in
-            var summary = item; summary["messages"] = []; return summary
+            var summary = item; summary["messages"] = []
+            if summary["updatedAt"] == nil, let minutes = (item["id"] as? String).flatMap({ ages[$0] }) {
+                summary["updatedAt"] = stamp.string(from: opened.addingTimeInterval(-60 * Double(minutes)))
+            }
+            summary["minutesAgo"] = nil
+            return summary
         })
     }
 
@@ -127,6 +160,7 @@ import Foundation
         let project = (try await projects()).first { $0.id == (projectID ?? "demo-home") }
         guard let project else { throw ClientError.http(400) }
         let item: [String: Any] = ["id": UUID().uuidString, "title": title, "messages": [], "isRunning": false,
+                                  "updatedAt": ISO8601DateFormatter().string(from: .now),
                                   "projectId": project.id, "projectName": project.name, "model": label("model"),
                                   "models": [label("model"), label("alternate_model")]]
         records.insert(item, at: 0); try save()
@@ -222,6 +256,7 @@ import Foundation
         guard runs[id] == nil else { throw ClientError.http(409) }
         switch action {
         case "pin", "unpin": records[i]["pinned"] = action == "pin"
+        case "resolve", "reopen": boardResolved[id] = action == "resolve"
         case "rename":
             guard let value, !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw ClientError.http(400) }
             records[i]["title"] = value
@@ -259,6 +294,7 @@ import Foundation
         user["files"] = attachments.compactMap { uploads[$0]?.file }
         messages.append(user)
         records[i]["messages"] = messages
+        records[i]["updatedAt"] = ISO8601DateFormatter().string(from: .now)
         if messages.count == 1, !text.isEmpty { records[i]["title"] = String(text.prefix(60)) }
         let tool = records[i]["platform"] as? String != "focal" && matches(text, key: "keywords_tool")
         let reply = records[i]["platform"] as? String == "focal" ? label("regent_reply") : !attachments.isEmpty ? label("attachment") : matches(text, key: "keywords_trip") ? label("plan") : label("generic")

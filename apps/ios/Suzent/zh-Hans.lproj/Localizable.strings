@@ -244,7 +244,6 @@
 "%lld unread messages" = "%lld 条未读消息";
 "Regent reacted %@" = "Regent 的回应：%@";
 "Regent can coordinate work across all your projects." = "Regent 可以统筹你所有项目中的工作。";
-"Recent delegated conversations" = "最近委派的对话";
 
 "Worked for %@" = "用时 %@";
 "Thinking" = "思考中";
@@ -253,6 +252,7 @@
 "Show full details" = "显示完整详情";
 
 "Recent" = "最近对话";
+"Other chats" = "其他对话";
 
 "View all" = "查看全部";
 
@@ -570,3 +570,17 @@
 "Read and send messages" = "查看和发送消息";
 "Read conversations without sending" = "只能查看对话，不能发送";
 "A sample identity with sample devices. Tap a device in the star chart or in the list to see what it can do." = "这是示例身份和示例设备。轻点星图或列表中的设备，查看它能做什么。";
+
+/* Home board, after the desktop Regent board */
+"Waiting on you" = "等待你处理";
+"Resolved" = "已解决";
+"Idle" = "空闲";
+"Asked you" = "在问你";
+"Needs approval" = "等你批准";
+"Your turn" = "轮到你";
+"%lld/%lld tasks" = "%1$lld/%2$lld 任务";
+"%lld more" = "还有 %lld 条";
+"Mark resolved" = "标记已解决";
+"Reopen" = "重新打开";
+"Resolve" = "解决";
+"Open chat" = "打开会话";
