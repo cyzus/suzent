@@ -176,6 +176,7 @@ async def session(request: Request) -> JSONResponse:
             "chat_pagination": 1,
             "message_pagination": 1,
             "chat_overview": 1,
+            "chat_states": 1,
             "surfaces": 1,
             "voice": 1,
             # /voice without chat_id creates the call's chat and drops it if unused.
@@ -278,6 +279,17 @@ def chat_summaries(
         }
         for chat_id, title in records
     ]
+
+
+async def chat_states(request: Request) -> JSONResponse:
+    """Regent's board, limited to the chats shared with this phone."""
+    from suzent.core.chat_status import count_states, list_chat_states
+
+    grant = authorize(request)
+    # Polled with every chat list refresh: keep its queries off the event loop.
+    rows = await asyncio.to_thread(list_chat_states)
+    rows = [row for row in rows if grant.permissions.permits_chat(row["chatId"])]
+    return reply({"chats": rows, "counts": count_states(rows)})
 
 
 async def chat_page(request: Request) -> JSONResponse:
@@ -1409,6 +1421,12 @@ async def manage(request: Request) -> JSONResponse:
         target = forwarded(request, {"project_id": body.value})
         target.scope["path_params"] = {"chat_id": body.chat_id}
         return await move_chat_to_project(target)
+    if body.action in {"resolve", "reopen"}:
+        from suzent.core.chat_status import set_resolved
+
+        if not set_resolved(body.chat_id, body.action == "resolve"):
+            raise HTTPException(404, "Conversation unavailable")
+        return reply({"ok": True})
     if body.action == "delete":
         from suzent.routes.chat_routes import delete_chat
 

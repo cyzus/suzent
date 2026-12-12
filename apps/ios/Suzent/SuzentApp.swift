@@ -129,7 +129,7 @@ private struct ChatSidebarRow: View {
             HStack(spacing: 6) {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(clamped ? "L\(logicalDepth + 1) · \(chat.title)" : chat.title)
-                        .suzentFont(PresentationTokens.typeCaption, weight: unread ? .heavy : .medium)
+                        .suzentFont(16.5, weight: unread ? .heavy : .medium)
                         .foregroundStyle(chat.isSubagent && nested && !selected ? Color.suzentMuted : Color.suzentText)
                         .lineLimit(1).truncationMode(.tail)
                     HStack(spacing: 0) {
@@ -139,15 +139,15 @@ private struct ChatSidebarRow: View {
                             SidebarFoldControl(count: childCount, expanded: childrenExpanded, toggle: {}).hidden()
                                 .anchorPreference(key: SidebarFoldAnchorKey.self, value: .bounds) { $0 }
                         }
-                    }.suzentFont(PresentationTokens.typeSidebarSection, weight: .medium)
+                    }.suzentFont(13, weight: .medium)
                         .foregroundStyle(Color.suzentMuted)
-                        .frame(minHeight: meta != nil || childCount > 0 ? 16 : 0)
+                        .frame(minHeight: meta != nil || childCount > 0 ? 20 : 0)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 Spacer(minLength: 0)
                 if running { RunningMark() }
-            }.padding(.leading, CGFloat(12 + visualDepth * 14)).padding(.trailing, 12).padding(.vertical, PresentationTokens.spaceRow)
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+            }.padding(.leading, CGFloat(12 + visualDepth * 14)).padding(.trailing, 12).padding(.vertical, 13)
+                .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading).contentShape(Rectangle())
         }.buttonStyle(ChatRowButtonStyle(selected: selected)).disabled(!enabled)
             // The fold control sits over a hidden placeholder so it is not a button nested inside the row button.
             .overlayPreferenceValue(SidebarFoldAnchorKey.self) { anchor in
@@ -254,6 +254,8 @@ struct ContentView: View {
     @State private var expandedAgents: Set<String> = []
     @State private var collapsedAgents: Set<String> = []
     @State private var regentPressed = false
+    @State private var boardWaitingExpanded = false
+    @State private var boardResolvedOpen = false
     @State private var tab: HomeTab = .chats
     @State private var mailboxOpen = false
     @State private var mailboxPath: [String] = []
@@ -639,9 +641,21 @@ struct ContentView: View {
         } else if !sidebarShown { SuzentWordmark() }
     }
 
+    private func regentHero(_ regent: Chat) -> some View {
+        Button { openSidebarChat(regent) } label: {
+            RegentHero(working: regent.isRunning == true || (model.selected?.isRegent == true && model.streaming),
+                       waiting: regent.regent?.waiting ?? 0, unread: model.selected?.isRegent == true ? 0 : regent.regent?.unread ?? 0,
+                       lastMessageAt: regent.regent?.lastMessageAt, coronation: regentPressed)
+                .frame(maxWidth: .infinity).padding(.vertical, 18).contentShape(Rectangle())
+                .overlay(alignment: .bottom) { Rectangle().fill(Color.suzentText.opacity(0.08)).frame(height: 1) }
+        }.buttonStyle(PressReportingButtonStyle(pressed: $regentPressed)).disabled(model.busy)
+    }
+
     private func sidebar(home: Bool) -> some View {
         let searchQuery = ChatPageQuery("search", value: search.trimmingCharacters(in: .whitespacesAndNewlines))
-        let recentRows = sidebarChats(model.pageChats(ChatPageQuery()), search: "", expanded: expandedAgents, collapsed: collapsedAgents)
+        // The board lifts waiting, running and resolved chats out of Recent, like the desktop's left board.
+        let boardIDs = Set(model.board.filter { $0.state != .idle }.map(\.chatId))
+        let recentRows = withoutBoardChats(sidebarChats(model.pageChats(ChatPageQuery()), search: "", expanded: expandedAgents, collapsed: collapsedAgents), boardIDs)
         let pinnedRows = sidebarChats(model.pageChats(ChatPageQuery("pinned")), search: "", expanded: expandedAgents, collapsed: collapsedAgents)
         let mode = listMode
         return VStack(alignment: .leading, spacing: 0) {
@@ -671,14 +685,9 @@ struct ContentView: View {
             if let desktop = model.activeDesktop, !model.isDemo {
                 activeDesktopLine(desktop).padding(.horizontal, 20).padding(.bottom, 4)
             }
-            if let regent = model.chats.first(where: { $0.isRegent }) {
-                Button { openSidebarChat(regent) } label: {
-                    RegentHero(working: regent.isRunning == true || (model.selected?.isRegent == true && model.streaming),
-                               waiting: regent.regent?.waiting ?? 0, unread: model.selected?.isRegent == true ? 0 : regent.regent?.unread ?? 0,
-                               lastMessageAt: regent.regent?.lastMessageAt, coronation: regentPressed)
-                        .frame(maxWidth: .infinity).padding(.vertical, 18).contentShape(Rectangle())
-                        .overlay(alignment: .bottom) { Rectangle().fill(Color.suzentText.opacity(0.08)).frame(height: 1) }
-                }.buttonStyle(PressReportingButtonStyle(pressed: $regentPressed)).disabled(model.busy).padding(.horizontal, 16)
+            // The phone scrolls Regent and the list picker away with the chats, so the rows get the screen.
+            if !home, let regent = model.chats.first(where: { $0.isRegent }) {
+                regentHero(regent).padding(.horizontal, 16)
             }
             if !home {
                 HStack(spacing: 8) {
@@ -695,13 +704,18 @@ struct ContentView: View {
                         .strokeBorder(Color.suzentOutline, lineWidth: 1))
                     .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 12)
             }
-            if search.isEmpty {
-                HomeListPicker(selection: $listMode, modes: [.recent, .projects])
-                    .padding(.horizontal, 16).padding(.top, home ? 4 : 0)
+            if search.isEmpty && !home {
+                HomeListPicker(selection: $listMode, modes: [.recent, .projects]).padding(.horizontal, 16)
             }
             ScrollViewReader { reader in
                 List {
                     Color.clear.frame(height: 0).id("sidebar-top").sidebarListRow(0).accessibilityHidden(true)
+                    if home {
+                        if let regent = model.chats.first(where: { $0.isRegent }) { regentHero(regent).sidebarListRow(0) }
+                        if search.isEmpty {
+                            HomeListPicker(selection: $listMode, modes: [.recent, .projects]).sidebarListRow(4)
+                        }
+                    }
                     if !search.isEmpty {
                         sidebarHeading("Search results").sidebarListRow()
                         let rows = sidebarChats(model.pageChats(searchQuery), search: search, expanded: expandedAgents, collapsed: collapsedAgents)
@@ -713,11 +727,15 @@ struct ContentView: View {
                     } else {
                         switch mode {
                         case .recent:
+                            // Pinned chats are the user's own picks, so they stay on top; the board follows.
                             if !pinnedRows.isEmpty {
                                 sidebarHeading("Pinned").sidebarListRow()
                                 conversationRows(pinnedRows, scope: "pinned")
                                 pageFooter(ChatPageQuery("pinned"))
-                                if !recentRows.isEmpty { sidebarHeading("Recent").sidebarListRow() }
+                            }
+                            boardSections
+                            if !recentRows.isEmpty && (!pinnedRows.isEmpty || !boardIDs.isEmpty) {
+                                sidebarHeading("Other chats").sidebarListRow()
                             }
                             conversationRows(recentRows, scope: "recent")
                             pageFooter(ChatPageQuery())
@@ -754,6 +772,68 @@ struct ContentView: View {
         .background(Color.suzentBackground)
         // The list keeps its branded header; pushed pages use the system bar and its back gesture.
         .toolbar(.hidden, for: .navigationBar)
+    }
+
+    /// What waits on you first, then what is running, then a fold of what you resolved: the desktop
+    /// Regent board's order, above the ordinary Recent list.
+    @ViewBuilder private var boardSections: some View {
+        let waiting = model.board.filter { $0.state == .waiting }.enumerated()
+            .sorted { ($0.element.blocksChat ? 0 : 1, $0.offset) < ($1.element.blocksChat ? 0 : 1, $1.offset) }.map(\.element)
+        let running = model.board.filter { $0.state == .running }
+        let resolved = model.board.filter { $0.state == .resolved }
+        let preview = 4
+        if !waiting.isEmpty {
+            ChatBoardHeading(title: "Waiting on you", count: waiting.count).sidebarListRow()
+            boardRows(boardWaitingExpanded ? waiting : Array(waiting.prefix(preview)), scope: "board-waiting")
+            if waiting.count > preview {
+                Button {
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) { boardWaitingExpanded.toggle() }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(boardWaitingExpanded ? "Show less" : "\(waiting.count - preview) more")
+                        Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
+                            .rotationEffect(.degrees(boardWaitingExpanded ? 180 : 0))
+                    }.suzentFont(PresentationTokens.typeSidebarSection, weight: .bold).foregroundStyle(Color.suzentMuted)
+                        .padding(.leading, 34).frame(maxWidth: .infinity, minHeight: 32, alignment: .leading).contentShape(Rectangle())
+                }.buttonStyle(.plain).sidebarListRow(0)
+            }
+        }
+        if !running.isEmpty {
+            ChatBoardHeading(title: "Running", count: running.count).sidebarListRow()
+            boardRows(running, scope: "board-running")
+        }
+        if !resolved.isEmpty {
+            Button {
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) { boardResolvedOpen.toggle() }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold))
+                        .rotationEffect(.degrees(boardResolvedOpen ? 90 : 0))
+                    ChatBoardHeading(title: "Resolved", count: resolved.count)
+                }.frame(maxWidth: .infinity, minHeight: 32).contentShape(Rectangle())
+            }.buttonStyle(.plain).foregroundStyle(Color.suzentMuted)
+                .accessibilityValue(boardResolvedOpen ? Text("Expanded") : Text("Collapsed"))
+                .sidebarListRow()
+            if boardResolvedOpen { boardRows(resolved, scope: "board-resolved") }
+        }
+    }
+
+    private func boardRows(_ rows: [ChatBoardRow], scope: String) -> some View {
+        ForEach(rows.map { ("\(scope):\($0.id)", $0) }, id: \.0) { item in
+            let row = item.1
+            ChatBoardRowView(row: row, selected: wide && model.selected?.id == row.chatId && !showSettings,
+                             enabled: !model.busy, canManage: model.device?.permissions.manageChats == true,
+                             resolve: { resolved in Task { await model.resolveBoardChat(row.chatId, resolved: resolved) } }) {
+                openSidebarChat(model.chats.first { $0.id == row.chatId } ?? Chat(id: row.chatId, title: row.title))
+            }.sidebarListRow(2)
+        }
+    }
+
+    /// Drops board chats from a flattened list. A chat with forks or sub-agents stays, since board rows
+    /// cannot unfold what sits beneath it.
+    private func withoutBoardChats(_ entries: [SidebarChatEntry], _ ids: Set<String>) -> [SidebarChatEntry] {
+        guard !ids.isEmpty else { return entries }
+        return entries.filter { $0.depth > 0 || $0.childCount > 0 || !ids.contains($0.chat.id) }
     }
 
     /// The sidebar header's create button, shared by the phone home and the iPad sidebar; drawn like the
@@ -893,7 +973,7 @@ struct ContentView: View {
 
     private func sidebarHeading(_ title: LocalizedStringKey) -> some View {
         Text(title).textCase(.uppercase).tracking(1.6)
-            .suzentFont(PresentationTokens.typeSidebarSection, weight: .heavy)
+            .suzentFont(11.5, weight: .heavy)
             .foregroundStyle(Color.suzentMuted)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityAddTraits(.isHeader)
@@ -1283,22 +1363,6 @@ struct ContentView: View {
         return GeometryReader { viewport in
         ZStack(alignment: .bottom) {
         VStack(spacing: 0) {
-            if chat.isRegent {
-                let sessions = Array(model.chats.filter { $0.parentChatId == chat.id }.prefix(5))
-                if !sessions.isEmpty {
-                    DisclosureGroup("Recent delegated conversations") {
-                        ForEach(sessions) { session in
-                            Button { Task { await model.open(session) } } label: {
-                                HStack {
-                                    Text(session.title).lineLimit(1)
-                                    Spacer()
-                                    Image(systemName: "chevron.right")
-                                }.suzentFont(PresentationTokens.typeCaption).frame(minHeight: 44)
-                            }.buttonStyle(.plain).disabled(model.busy)
-                        }
-                    }.suzentFont(PresentationTokens.typeLabel).padding(.horizontal, 16).padding(.vertical, 8)
-                }
-            }
             FollowingChatScrollView(openedVersion: tailPositionVersion, sentVersion: model.sentVersion,
                                    startsAtBottom: !chat.id.isEmpty, live: model.streaming || !model.liveParts.isEmpty,
                                    prependedVersion: prependedAnchorVersion, prependedAnchorID: prependedAnchorID,

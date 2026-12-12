@@ -209,6 +209,33 @@ public struct WireApiChatList: Codable, Sendable {
     }
 }
 
+public struct WireApiChatStates: Codable, Sendable {
+    public var extraFields: [String: JSONValue]
+    public var chats: [[String: JSONValue]]
+    public var counts: [String: Int]
+    public init(chats: [[String: JSONValue]], counts: [String: Int], extraFields: [String: JSONValue] = [:]) {
+        self.extraFields = extraFields
+        self.chats = chats
+        self.counts = counts
+    }
+    enum CodingKeys: String, CodingKey {
+        case chats = "chats"
+        case counts = "counts"
+    }
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.chats = try container.decode([[String: JSONValue]].self, forKey: .chats)
+        self.counts = try container.decode([String: Int].self, forKey: .counts)
+        extraFields = try [String: JSONValue](from: decoder).filter { !["chats", "counts"].contains($0.key) }
+    }
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: ResourceCodingKey.self)
+        for (key, value) in extraFields { try container.encode(value, forKey: ResourceCodingKey(key)) }
+        try container.encode(chats, forKey: ResourceCodingKey("chats"))
+        try container.encode(counts, forKey: ResourceCodingKey("counts"))
+    }
+}
+
 public struct WireApiMailboxPage: Codable, Sendable {
     public var items: [[String: JSONValue]]
     public var unread: Int
@@ -885,7 +912,7 @@ public enum ResourceRequests {
         ResourceRequest(path: try path("api/v1/voice", [:]), legacyPath: try path("mobile/client/voice", [:]), method: "GET", body: nil, readOnly: true)
     }
     public static func chatStates() throws -> ResourceRequest {
-        ResourceRequest(path: try path("api/v1/chat-states", [:]), legacyPath: nil, method: "GET", body: nil, readOnly: true)
+        ResourceRequest(path: try path("api/v1/chat-states", [:]), legacyPath: try path("mobile/client/chat-states", [:]), method: "GET", body: nil, readOnly: true)
     }
     public static func setResolved(chatId: String, body: WireHostFieldsRequest) throws -> ResourceRequest {
         ResourceRequest(path: try path("api/v1/chats/{chat_id}/resolved", ["chat_id": chatId]), legacyPath: nil, method: "POST", body: try JSONEncoder().encode(body), readOnly: false)
@@ -1022,8 +1049,8 @@ public struct ResourceClient: Sendable {
     public func answerSurface(body: WireSurfaceAnswerRequest) async throws -> WireApiResult {
         try JSONDecoder().decode(WireApiResult.self, from: await transport(ResourceRequests.answerSurface(body: body)))
     }
-    public func chatStates() async throws -> WireHostFieldsRequest {
-        try JSONDecoder().decode(WireHostFieldsRequest.self, from: await transport(ResourceRequests.chatStates()))
+    public func chatStates() async throws -> WireApiChatStates {
+        try JSONDecoder().decode(WireApiChatStates.self, from: await transport(ResourceRequests.chatStates()))
     }
     public func setResolved(chatId: String, body: WireHostFieldsRequest) async throws -> WireApiResult {
         try JSONDecoder().decode(WireApiResult.self, from: await transport(ResourceRequests.setResolved(chatId: chatId, body: body)))

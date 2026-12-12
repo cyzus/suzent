@@ -195,8 +195,14 @@ old one; pair the phone again afterwards. The same relay also gives
   and **Me** (where **Settings** lives; scheduled tasks live inside **Inbox**
   behind the top-right clock icon). **Chats** opens on your conversations, with
   a search icon and a yellow **New conversation** icon at the top right and
-  **SUZENT Regent** below them. Switch between **Recent** (pinned chats, then
-  your conversations newest first) and **Projects** (tap one to open it). **Load
+  **SUZENT Regent** below them. Switch between **Recent** and **Projects** (tap
+  one to open it). **Recent** starts with your pinned chats, then follows
+  Regent's board on the computer: **Waiting on you** lists project chats that
+  need an answer, an approval or your next step, with the reason and how many of
+  their tasks are done; then **Running**; then a folded **Resolved** list.
+  **Other chats** come last, newest first. Swipe a board chat left to mark it
+  resolved, or a resolved one right to reopen it (long-press works too); a chat
+  that asked a question or wants approval has to be answered first. **Load
   more** brings in older chats. The app remembers which list you last used. Tap
   the search icon to open a search page that looks through the titles of every
   chat the phone may read, not only the ones already loaded. Going back from a

@@ -494,6 +494,8 @@ private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, o
     var showAllScheduled by rememberSaveable { mutableStateOf(false) }
     var scheduledExpanded by rememberSaveable { mutableStateOf(false) }
     var listMode by rememberSaveable { mutableStateOf(HomeListMode.RECENT) }
+    var boardWaitingExpanded by rememberSaveable { mutableStateOf(false) }
+    var boardResolvedOpen by rememberSaveable { mutableStateOf(false) }
     var expandedAgents by remember { mutableStateOf(setOf<String>()) }
     var collapsedAgents by remember { mutableStateOf(setOf<String>()) }
     LaunchedEffect(model.selected?.id, model.chats.map { it.id }) {
@@ -514,7 +516,15 @@ private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, o
         }
     }
     val searchQuery = ChatPageQuery("search", search.trim())
-    val recentRows = sidebarChats(model.pageChats(ChatPageQuery()), "", expandedAgents, collapsedAgents)
+    // The board lifts waiting, running and resolved chats out of Recent, like the desktop's left board.
+    val boardIds = model.board.filter { it.state != ChatBoardRow.State.IDLE }.map { it.chatId }.toSet()
+    val recentRows = withoutBoardChats(sidebarChats(model.pageChats(ChatPageQuery()), "", expandedAgents, collapsedAgents), boardIds)
+    val boardWaiting = model.board.withIndex().filter { it.value.state == ChatBoardRow.State.WAITING }
+        .sortedWith(compareBy({ if (it.value.blocksChat) 0 else 1 }, { it.index })).map { it.value }
+    val boardRunning = model.board.filter { it.state == ChatBoardRow.State.RUNNING }
+    val boardResolved = model.board.filter { it.state == ChatBoardRow.State.RESOLVED }
+    val boardPreview = 4
+    val canManage = model.device?.permissions?.manageChats == true
     val pinnedRows = sidebarChats(model.pageChats(ChatPageQuery("pinned")), "", expandedAgents, collapsedAgents)
     LaunchedEffect(search, model.navigationVersion) {
         if (search.isNotEmpty()) { kotlinx.coroutines.delay(300); model.loadPage(searchQuery) }
@@ -560,18 +570,12 @@ private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, o
         }
         // Under the phone's left-aligned wordmark; centred under the tablet's centred one.
         ActiveDesktopLabel(model, if (openSearch != null) Modifier.padding(horizontal = 16.dp) else Modifier.align(Alignment.CenterHorizontally))
-        model.chats.firstOrNull { it.isRegent }?.let { regent ->
-            val selected = model.selected?.isRegent == true && !hideSelection
-            val regentInteraction = remember { MutableInteractionSource() }
-            val regentPressed by regentInteraction.collectIsPressedAsState()
-            RegentHero(working = regent.running || (model.selected?.isRegent == true && model.streaming),
-                waiting = regent.regent?.waiting ?: 0, unread = if (selected) 0 else regent.regent?.unread ?: 0,
-                lastMessageAt = regent.regent?.lastMessageAt, coronation = regentPressed,
-                modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth()
-                    .clickable(interactionSource = regentInteraction, indication = null,
-                        enabled = !model.busy, role = Role.Button) { open(regent) }.padding(vertical = 18.dp))
+        // The phone scrolls Regent and the list picker away with the chats, so the rows get the screen.
+        val phone = openSearch != null
+        if (!phone) {
+            RegentEntry(model, hideSelection, open, Modifier.padding(horizontal = 16.dp))
+            HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = .08f))
         }
-        HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = .08f))
         if (openSearch == null) Button(onClick = { create(null) },
             enabled = !model.busy && model.device?.permissions?.createChats == true,
             shape = androidx.compose.foundation.shape.RoundedCornerShape(PresentationTokens.radiusControl.dp),
@@ -589,12 +593,21 @@ private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, o
                 focusedContainerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = .04f),
                 unfocusedContainerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = .04f)),
             modifier = Modifier.padding(horizontal = 16.dp).padding(top = 12.dp).fillMaxWidth())
-        if (search.isEmpty()) HomeListPicker(listMode, { listMode = it }, Modifier.padding(horizontal = 16.dp).padding(top = 4.dp))
+        if (search.isEmpty() && !phone) HomeListPicker(listMode, { listMode = it }, Modifier.padding(horizontal = 16.dp).padding(top = 4.dp))
         PullToRefreshBox(isRefreshing = refreshing, modifier = Modifier.weight(1f).fillMaxWidth(), onRefresh = {
             refreshing = true
             scope.launch { try { model.refresh().join() } finally { refreshing = false } }
         }) {
         LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), state = listState, contentPadding = PaddingValues(top = 4.dp, bottom = 12.dp)) {
+            if (phone) {
+                item(key = "regent") {
+                    Column {
+                        RegentEntry(model, hideSelection, open)
+                        HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = .08f))
+                    }
+                }
+                if (search.isEmpty()) item(key = "list-picker") { HomeListPicker(listMode, { listMode = it }, Modifier.padding(top = 4.dp)) }
+            }
             if (search.isNotEmpty()) {
                 item(key = "search-heading") { SidebarSectionHeading(stringResource(R.string.search_results)) }
                 val results = sidebarChats(model.pageChats(searchQuery), search, expandedAgents, collapsedAgents)
@@ -606,13 +619,51 @@ private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, o
                     SuzentEmptyState(stringResource(R.string.sidebar_no_results), R.drawable.ic_tool_magnifying_glass)
                 }
             } else if (listMode == HomeListMode.RECENT) {
+                // Pinned chats are the user's own picks, so they stay on top. Then what waits on you, what is
+                // running and a fold of what you resolved, in the desktop Regent board's order.
                 if (pinnedRows.isNotEmpty()) {
                     item(key = "pinned-heading") { SidebarSectionHeading(stringResource(R.string.pinned_chats)) }
                     items(pinnedRows, key = { "pinned:${it.chat.id}" }) {
                         SidebarEntry(it, model.selected?.id == it.chat.id && !hideSelection, model, open, it.isExpanded) { toggleAgents(it.chat.id, it.isExpanded) }
                     }
                     item(key = "pinned-more") { ChatPageFooter(model, ChatPageQuery("pinned")) }
-                    if (recentRows.isNotEmpty()) item(key = "recent-heading") { SidebarSectionHeading(stringResource(R.string.recent_chats)) }
+                }
+                if (boardWaiting.isNotEmpty()) {
+                    item(key = "board-waiting-heading") { SidebarSectionHeading(stringResource(R.string.board_waiting), boardWaiting.size) }
+                    items(if (boardWaitingExpanded) boardWaiting else boardWaiting.take(boardPreview), key = { "board-waiting:${it.chatId}" }) { row ->
+                        BoardEntry(row, model, open, hideSelection, canManage)
+                    }
+                    if (boardWaiting.size > boardPreview) item(key = "board-waiting-more") {
+                        SuzentTextButton(onClick = { boardWaitingExpanded = !boardWaitingExpanded }, modifier = Modifier.fillMaxWidth().padding(start = 22.dp)) {
+                            Text(if (boardWaitingExpanded) stringResource(R.string.board_show_less)
+                                else stringResource(R.string.board_more, boardWaiting.size - boardPreview),
+                                fontSize = PresentationTokens.typeSidebarSection.sp, fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                            SuzentChevron(boardWaitingExpanded, size = 12.dp, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                if (boardRunning.isNotEmpty()) {
+                    item(key = "board-running-heading") { SidebarSectionHeading(stringResource(R.string.board_running), boardRunning.size) }
+                    items(boardRunning, key = { "board-running:${it.chatId}" }) { row -> BoardEntry(row, model, open, hideSelection, canManage) }
+                }
+                if (boardResolved.isNotEmpty()) {
+                    item(key = "board-resolved-heading") {
+                        Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { boardResolvedOpen = !boardResolvedOpen },
+                            verticalAlignment = Alignment.CenterVertically) {
+                            SuzentChevron(boardResolvedOpen, Modifier.padding(start = 12.dp, top = 6.dp), size = 12.dp,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Box(Modifier.weight(1f)) {
+                                SidebarSectionHeading(stringResource(R.string.board_resolved), boardResolved.size, start = 6.dp)
+                            }
+                        }
+                    }
+                    if (boardResolvedOpen) items(boardResolved, key = { "board-resolved:${it.chatId}" }) { row ->
+                        BoardEntry(row, model, open, hideSelection, canManage)
+                    }
+                }
+                if (recentRows.isNotEmpty() && (pinnedRows.isNotEmpty() || boardIds.isNotEmpty())) {
+                    item(key = "recent-heading") { SidebarSectionHeading(stringResource(R.string.other_chats)) }
                 }
                 items(recentRows, key = { "recent:${it.chat.id}" }) {
                     SidebarEntry(it, model.selected?.id == it.chat.id && !hideSelection, model, open, it.isExpanded) { toggleAgents(it.chat.id, it.isExpanded) }
@@ -695,6 +746,18 @@ private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, o
 }
 
 @Composable
+private fun BoardEntry(row: ChatBoardRow, model: MobileModel, open: (Chat) -> Unit, hideSelection: Boolean, canManage: Boolean) {
+    ChatBoardRowView(row, selected = model.selected?.id == row.chatId && !hideSelection, enabled = !model.busy,
+        canManage = canManage, resolve = { model.resolveBoardChat(row.chatId, it) }) {
+        open(model.chats.firstOrNull { it.id == row.chatId } ?: Chat(row.chatId, row.title, row.state == ChatBoardRow.State.RUNNING, emptyList()))
+    }
+}
+
+/** Drops board chats from a flattened list. A chat with forks or sub-agents stays, since board rows cannot unfold them. */
+private fun withoutBoardChats(entries: List<SidebarChatEntry>, ids: Set<String>): List<SidebarChatEntry> =
+    if (ids.isEmpty()) entries else entries.filter { it.depth > 0 || it.childCount > 0 || it.chat.id !in ids }
+
+@Composable
 private fun ChatPageFooter(model: MobileModel, query: ChatPageQuery) {
     val scope = rememberCoroutineScope()
     if (query in model.loadingPages) {
@@ -706,6 +769,20 @@ private fun ChatPageFooter(model: MobileModel, query: ChatPageQuery) {
             Text(stringResource(R.string.load_more_chats), fontSize = PresentationTokens.typeLabel.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
+}
+
+@Composable
+private fun RegentEntry(model: MobileModel, hideSelection: Boolean, open: (Chat) -> Unit, modifier: Modifier = Modifier) {
+    val regent = model.chats.firstOrNull { it.isRegent } ?: return
+    val selected = model.selected?.isRegent == true && !hideSelection
+    val regentInteraction = remember { MutableInteractionSource() }
+    val regentPressed by regentInteraction.collectIsPressedAsState()
+    RegentHero(working = regent.running || (model.selected?.isRegent == true && model.streaming),
+        waiting = regent.regent?.waiting ?: 0, unread = if (selected) 0 else regent.regent?.unread ?: 0,
+        lastMessageAt = regent.regent?.lastMessageAt, coronation = regentPressed,
+        modifier = modifier.fillMaxWidth()
+            .clickable(interactionSource = regentInteraction, indication = null,
+                enabled = !model.busy, role = Role.Button) { open(regent) }.padding(vertical = 18.dp))
 }
 
 @Composable
@@ -829,14 +906,13 @@ private fun SidebarChat(chat: Chat, selected: Boolean, model: MobileModel, open:
                 moving = false
                 menu = true
             }, onClick = { open(chat) })
-        .heightIn(min = 44.dp).padding(start = (12 + visualDepth * 14).dp, end = 12.dp,
-            top = PresentationTokens.spaceRow.dp, bottom = PresentationTokens.spaceRow.dp),
+        .heightIn(min = 60.dp).padding(start = (12 + visualDepth * 14).dp, end = 12.dp, top = 13.dp, bottom = 13.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             val unread = chat.unread > 0 && !(model.chatVisible && chat.id == model.selected?.id)
             val displayTitle = if (clamped) "L${logicalDepth + 1} · ${chat.title}" else chat.title
             Text(displayTitle, color = if (chat.isSubagent && nested && !pressed && !selected) MaterialTheme.colorScheme.onSurfaceVariant else foreground,
-                fontSize = PresentationTokens.typeCaption.sp, lineHeight = 18.sp,
+                fontSize = 16.5.sp, lineHeight = 22.sp,
                 fontWeight = if (unread) FontWeight.ExtraBold else FontWeight.Medium, maxLines = 1,
                 overflow = TextOverflow.Ellipsis)
             val muted = if (pressed) Color.Black else MaterialTheme.colorScheme.onSurfaceVariant
@@ -846,12 +922,12 @@ private fun SidebarChat(chat: Chat, selected: Boolean, model: MobileModel, open:
                 chat.isScheduled -> stringResource(R.string.scheduled_task)
                 else -> chat.projectName
             }
-            if (meta != null || childCount > 0) Row(Modifier.heightIn(min = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (meta != null) Text(meta, fontSize = PresentationTokens.typeSidebarSection.sp, lineHeight = 14.sp,
+            if (meta != null || childCount > 0) Row(Modifier.heightIn(min = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (meta != null) Text(meta, fontSize = 13.sp, lineHeight = 18.sp,
                     fontWeight = FontWeight.Medium, color = muted,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (meta != null && childCount > 0) Text(" · ", fontSize = PresentationTokens.typeSidebarSection.sp,
-                    lineHeight = 14.sp, color = muted)
+                if (meta != null && childCount > 0) Text(" · ", fontSize = 13.sp,
+                    lineHeight = 18.sp, color = muted)
                 if (childCount > 0) SidebarFoldControl(childCount, expanded, toggle, muted)
             }
         }
@@ -1326,22 +1402,6 @@ private fun ColumnScope.Conversation(model: MobileModel) {
             following = true; settleUntil = System.nanoTime() + 1_500_000_000L; toEnd()
         }
     }
-    if (chat.isRegent) {
-        val sessions = model.chats.filter { it.parentChatId == chat.id }.take(5)
-        var sessionsExpanded by remember(chat.id) { mutableStateOf(false) }
-        if (sessions.isNotEmpty()) Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-            SuzentTextButton(onClick = { sessionsExpanded = !sessionsExpanded }) {
-                Text(stringResource(R.string.regent_sessions), fontSize = PresentationTokens.typeLabel.sp)
-                SuzentChevron(sessionsExpanded, Modifier.padding(start = 6.dp), size = 14.dp)
-            }
-            if (sessionsExpanded) sessions.forEach { session ->
-                SuzentTextButton(onClick = { model.open(session) }, enabled = !model.busy) {
-                    Text(session.title, fontSize = 13.sp, maxLines = 1, modifier = Modifier.weight(1f))
-                    SuzentChevron(false, size = 14.dp)
-                }
-            }
-        }
-    }
     val mediaLoader: suspend (MediaItem) -> java.io.File? = remember(chat.id) { { item -> model.mediaFile(chat.id, item) } }
     val railSheet = remember(chat.id) { RailSheetState() }
     val toolDetails: suspend (String) -> ToolDetail? = remember(chat.id) { { id -> model.toolDetail(chat.id, id) } }
@@ -1716,10 +1776,10 @@ private fun SidebarSectionHeading(label: String, count: Int? = null, start: Dp =
     Row(Modifier.fillMaxWidth().padding(start = start, top = 12.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Text(label.uppercase(java.util.Locale.getDefault()), fontWeight = FontWeight.ExtraBold,
-            fontSize = PresentationTokens.typeSidebarSection.sp, letterSpacing = 1.6.sp,
+            fontSize = 11.5.sp, letterSpacing = 1.6.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
         if (count != null) Text(count.toString(), fontWeight = FontWeight.Bold,
-            fontSize = PresentationTokens.typeSidebarSection.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

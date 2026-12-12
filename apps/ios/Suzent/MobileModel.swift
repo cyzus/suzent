@@ -157,6 +157,9 @@ import UserNotifications
     @ObservationIgnored private var voiceComposer: Chat?
     @ObservationIgnored private var voiceChatID: String?
     var overviewSupported = false
+    /// Regent's board of chats by where they stand; empty when the desktop doesn't serve it.
+    var board: [ChatBoardRow] = []
+    var boardSupported = false
     var surfacesSupported = false
     var steerSupported = false
     var toolDetailSupported = false
@@ -560,6 +563,8 @@ import UserNotifications
             steerSupported = true
             toolDetailSupported = true
             artifactsSupported = true
+            boardSupported = true
+            board = (try? await demo.chatBoard()) ?? []
             mailboxSupported = session.mailbox == 1
             mailboxUnreadSupported = session.supportsMailboxUnread
             applyNavigation(navigation); scheduledTasks = taskList
@@ -1121,10 +1126,16 @@ import UserNotifications
         async let mailboxSync: Void = refreshMailbox()
         async let navSync: Void = refreshNavigation(client, poll: poll && !scopeChanged)
         async let taskListSync: [ScheduledTask] = session.supportsScheduledTasks ? client.scheduledTasks() : []
+        // The board only reorders chats the list already has, so a failed fetch keeps the last one.
+        async let boardSync: [ChatBoardRow]? = session.supportsChatStates ? try? client.chatBoard() : []
         _ = await mailboxSync
         try await navSync
         let taskList = try await taskListSync
+        let boardRows = await boardSync
         guard generation == current else { return }
+        boardSupported = session.supportsChatStates
+        // A narrowed scope must not keep showing withdrawn chats from the last board.
+        if let boardRows { board = boardRows } else if scopeChanged { board = [] }
         device = session.device
         attachmentsSupported = session.supportsAttachments
         voiceSupported = session.voice == 1
@@ -1329,6 +1340,7 @@ import UserNotifications
             }
             try await refreshNavigation(client, poll: false)
             guard generation == current else { return }
+            if boardSupported, let rows = try? await client.chatBoard(), generation == current { board = rows }
             let listing = chats
             if action == "pin", listing.contains(where: { $0.id == chat.id && $0.pinned == true }) { pinnedVersion += 1 }
             if let updated = listing.first(where: { $0.id == selected?.id }) {
@@ -1338,6 +1350,28 @@ import UserNotifications
                 selected?.pinned = updated.pinned
             }
         } catch { if generation == current { handle(error) } }
+    }
+
+    /// Resolves a board chat for the user, or reopens it. The row moves at once and goes back if the desktop refuses.
+    func resolveBoardChat(_ chatID: String, resolved: Bool) async {
+        guard let client, device?.permissions.manageChats == true,
+              let index = board.firstIndex(where: { $0.chatId == chatID }) else { return }
+        let previous = board
+        let row = board[index]
+        board[index] = ChatBoardRow(chatId: row.chatId, title: row.title, projectName: row.projectName,
+                                    state: resolved ? .resolved : .idle, summary: row.summary, lastActiveAt: row.lastActiveAt,
+                                    openTasks: row.openTasks, doneTasks: row.doneTasks)
+        let current = generation
+        do {
+            try await client.manageChat(chatID, action: resolved ? "resolve" : "reopen", value: nil)
+            let rows = try await client.chatBoard()
+            guard generation == current else { return }
+            board = rows
+        } catch {
+            guard generation == current else { return }
+            board = previous
+            handle(error)
+        }
     }
 
     func open(_ chat: Chat) async {
@@ -2194,7 +2228,7 @@ import UserNotifications
         mailbox = .empty; mailboxLoading = false; mailboxChats = [:]; mailboxSupported = false; mailboxOffset = 0; mailboxCategory = "all"
         mailboxScope = .all; mailboxUnreadSupported = false; mailboxUndo = nil
         mailboxBusy = false; mailboxError = nil; mailboxRevision = UUID(); mailboxMutation = UUID()
-        projects = []; modelCatalog = nil; modelCatalogBusy = false; modelCatalogError = nil; selectedModel = nil; drafts = [:]; discardAttachments(); attachmentsSupported = false; overviewSupported = false; surfacesSupported = false; steerSupported = false; toolDetailSupported = false; artifactsSupported = false; desktopFiles = []; desktopFilesLoaded = false; desktopFilesFailed = false
+        projects = []; board = []; boardSupported = false; modelCatalog = nil; modelCatalogBusy = false; modelCatalogError = nil; selectedModel = nil; drafts = [:]; discardAttachments(); attachmentsSupported = false; overviewSupported = false; surfacesSupported = false; steerSupported = false; toolDetailSupported = false; artifactsSupported = false; desktopFiles = []; desktopFilesLoaded = false; desktopFilesFailed = false
         discardQueues()
         pendingApprovals = []; approvalChoices = [:]; approvalBusy = false
         generation = UUID()
