@@ -483,3 +483,36 @@ def test_a_run_without_a_known_timeout_has_no_budget(agent_module, tmp_path):
     asyncio.run(_agent(agent_module, tmp_path).run("Fix it", environment, _context()))
 
     assert "--time-budget" not in _run_command(environment)
+
+
+def test_the_run_script_appends_the_evaluation_rules(agent_module):
+    target = agent_module.Target("openai/m", _URL, "k", "K")
+
+    script = agent_module.run_script(target, "/app", "Do it", "max")
+    bare = agent_module.run_script(target, "/app", "Do it", "max", eval_rules=False)
+
+    assert f'--append-instructions "{agent_module.EVAL_RULES}"' in script
+    assert "--append-instructions" not in bare
+    subprocess.run(["bash", "-n", "-c", script], check=True)
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [(None, True), ("false", False), ("0", False), ("true", True)],
+)
+def test_eval_rules_can_be_turned_off(agent_module, value, expected):
+    agent = agent_module.CustomAgent.__new__(agent_module.CustomAgent)
+    agent._suzent_kwargs = {} if value is None else {"eval_rules": value}
+
+    assert agent._eval_rules() is expected
+
+
+def test_the_evaluation_rules_name_no_task():
+    from pathlib import Path
+
+    rules = (
+        Path(__file__).resolve().parents[2] / "examples/harbor/eval_rules.md"
+    ).read_text(encoding="utf-8")
+
+    for task_word in ("chess", "stockfish", "vim", "wq", "normaliz", "mnist", "csv"):
+        assert task_word not in rules.lower()

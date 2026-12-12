@@ -143,6 +143,7 @@ async def _chat_config(
     permission_mode: str | None,
     tools: list[str] | None,
     code_mode: bool | None,
+    append_instructions: str | None = None,
 ) -> dict[str, Any]:
     """Build the per-turn config binding the run to ``cwd``."""
     from suzent.acp.server import WORKSPACE_MOUNT
@@ -187,6 +188,8 @@ async def _chat_config(
         config["exact_tools"] = True
     if code_mode is not None:
         config["code_mode"] = code_mode
+    if append_instructions:
+        config["append_instructions"] = append_instructions
     return config
 
 
@@ -390,6 +393,17 @@ def register_run_command(app: typer.Typer) -> None:
             "--startup-timeout",
             help="Seconds to wait for a server this command has to start",
         ),
+        append_instructions: Path = typer.Option(
+            None,
+            "--append-instructions",
+            exists=True,
+            dir_okay=False,
+            readable=True,
+            help=(
+                "A text file of extra instructions the agent follows for this "
+                "run, added after your own instructions"
+            ),
+        ),
         time_budget: float = typer.Option(
             None,
             "--time-budget",
@@ -422,6 +436,11 @@ def register_run_command(app: typer.Typer) -> None:
         workdir = (cwd or Path.cwd()).resolve()
         if not workdir.is_dir():
             raise _fail(f"'{workdir}' is not a folder.", EXIT_USAGE)
+        extra_instructions = (
+            append_instructions.read_text(encoding="utf-8").strip()
+            if append_instructions
+            else None
+        )
 
         async def _execute() -> RunResult:
             tool_names = [name.strip() for name in (tools or "").split(",")]
@@ -431,6 +450,7 @@ def register_run_command(app: typer.Typer) -> None:
                 permission_mode,
                 [n for n in tool_names if n] or None,
                 code_mode,
+                extra_instructions,
             )
             return await _run(prompt.strip(), config, as_json, deadline, time_budget)
 
