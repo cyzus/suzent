@@ -113,6 +113,8 @@ def test_trajectory_evaluators_pass_and_catch_regressions():
 
 
 def test_trajectory_from_messages_counts_errors_and_turns():
+    from suzent.tools.base import ToolErrorCode, ToolResult
+
     messages = [
         ModelResponse(
             parts=[
@@ -125,15 +127,32 @@ def test_trajectory_from_messages_counts_errors_and_turns():
                     tool_name="read_file",
                     content='{"success": false, "error_code": "file_not_found"}',
                     tool_call_id="1",
-                )
+                ),
+                ToolReturnPart(
+                    tool_name="agent_list",
+                    content=ToolResult.error_result(
+                        ToolErrorCode.INVALID_ARGUMENT, "bad filter"
+                    ),
+                    tool_call_id="2",
+                ),
             ]
         ),
         ModelResponse(parts=[]),
     ]
     traj = eval_prompts.trajectory_from_messages("done", messages)
     assert traj.turns == 2
-    assert traj.tool_errors == 1
+    assert traj.tool_errors == 2
     assert traj.tool_names() == ["read_file"]
+
+
+def test_validate_requested_models_rejects_disabled_or_mistyped_ids():
+    enabled = ["gemini/gemini-4-neon", "openai/gpt-5.4-mini"]
+    assert (
+        eval_prompts.validate_requested_models(["gemini/gemini-4-neon"], enabled) == []
+    )
+    assert eval_prompts.validate_requested_models(
+        ["gemini/gemini-4-neon", "openai/typo-model"], enabled
+    ) == ["openai/typo-model"]
 
 
 def test_summarize_results_renders_markdown_table():

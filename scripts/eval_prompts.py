@@ -325,6 +325,10 @@ def resolve_profile_prompt(profile: str, candidate_file: Path | None = None) -> 
 
 
 def _extract_tool_return_error(content: Any) -> bool:
+    success_attr = getattr(content, "success", None)
+    error_attr = getattr(content, "error_code", None)
+    if success_attr is False or bool(error_attr):
+        return True
     if isinstance(content, dict):
         return content.get("success") is False or bool(content.get("error_code"))
     if isinstance(content, str):
@@ -509,7 +513,27 @@ def run_dry_run(profiles: list[str], candidate_file: Path | None) -> int:
     return 0
 
 
+def validate_requested_models(
+    requested: list[str], enabled_models: list[str]
+) -> list[str]:
+    """Return any requested model IDs not present in *enabled_models*."""
+    enabled_set = set(enabled_models)
+    return [model_id for model_id in requested if model_id not in enabled_set]
+
+
 async def _run_live(args: argparse.Namespace) -> int:
+    from suzent.core.providers.helpers import get_enabled_models_from_db
+
+    enabled_models = get_enabled_models_from_db()
+    invalid_models = validate_requested_models(args.models, enabled_models)
+    if invalid_models:
+        print(
+            "Unknown or disabled model(s) requested (refusing silent fallback): "
+            + ", ".join(invalid_models),
+            file=sys.stderr,
+        )
+        return 2
+
     case_filter = set(args.cases or [])
     cases = [c for c in CANARY_CASES if not case_filter or c.case_id in case_filter]
     if not cases:
