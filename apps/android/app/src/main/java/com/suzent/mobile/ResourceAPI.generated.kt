@@ -19,6 +19,7 @@ private fun resourceEncodeValue(value: Any?): Any = when (value) {
     is WireApiArtifacts -> value.json()
     is WireApiChat -> value.json()
     is WireApiChatList -> value.json()
+    is WireApiChatStates -> value.json()
     is WireApiMailboxPage -> value.json()
     is WireApiMailboxRead -> value.json()
     is WireApiModels -> value.json()
@@ -162,6 +163,19 @@ data class WireApiChatList(val chats: List<WireApiChat>, val total: Int? = null,
         chats = (value.get("chats") as org.json.JSONArray).let { array0 -> (0 until array0.length()).map { item0 -> WireApiChat.fromJson(array0.get(item0) as JSONObject) } },
         total = if (value.has("total") && !value.isNull("total")) (value.get("total") as Number).toInt() else null,
         nextOffset = if (value.has("nextOffset") && !value.isNull("nextOffset")) (value.get("nextOffset") as Number).toInt() else null,
+    ) }
+}
+
+data class WireApiChatStates(val chats: List<Map<String, Any?>>, val counts: Map<String, Int>, val extraFields: Map<String, Any?> = emptyMap()) {
+    fun json(): JSONObject = JSONObject().apply {
+        extraFields.forEach { (key, value) -> put(key, resourceEncodeValue(value)) }
+        put("chats", resourceEncodeValue(chats))
+        put("counts", resourceEncodeValue(counts))
+    }
+    companion object { fun fromJson(value: JSONObject): WireApiChatStates = WireApiChatStates(
+        chats = (value.get("chats") as org.json.JSONArray).let { array0 -> (0 until array0.length()).map { item0 -> (array0.get(item0) as JSONObject).let { obj1 -> obj1.keys().asSequence().associateWith { key1 -> resourceJsonValue(obj1.get(key1)) } } } },
+        counts = (value.get("counts") as JSONObject).let { obj0 -> obj0.keys().asSequence().associateWith { key0 -> (obj0.get(key0) as Number).toInt() } },
+        extraFields = value.keys().asSequence().filter { it !in setOf("chats", "counts") }.associateWith { resourceJsonValue(value.get(it)) },
     ) }
 }
 
@@ -613,7 +627,7 @@ object ResourceRequests {
     fun decideApprovals(body: WireApprovalBatch): ResourceRequest = ResourceRequest(path("api/v1/approvals", mapOf()), path("mobile/client/approvals", mapOf()), "POST", body.json(), false)
     fun answerSurface(body: WireSurfaceAnswerRequest): ResourceRequest = ResourceRequest(path("api/v1/surface-answer", mapOf()), path("mobile/client/surface-answer", mapOf()), "POST", body.json(), false)
     fun voice(): ResourceRequest = ResourceRequest(path("api/v1/voice", mapOf()), path("mobile/client/voice", mapOf()), "GET", null, true)
-    fun chatStates(): ResourceRequest = ResourceRequest(path("api/v1/chat-states", mapOf()), null, "GET", null, true)
+    fun chatStates(): ResourceRequest = ResourceRequest(path("api/v1/chat-states", mapOf()), path("mobile/client/chat-states", mapOf()), "GET", null, true)
     fun setResolved(chatId: String, body: WireHostFieldsRequest): ResourceRequest = ResourceRequest(path("api/v1/chats/{chat_id}/resolved", mapOf("chat_id" to chatId)), null, "POST", body.json(), false)
     fun permissionMode(chatId: String): ResourceRequest = ResourceRequest(path("api/v1/chats/{chat_id}/permission-mode", mapOf("chat_id" to chatId)), null, "GET", null, true)
     fun setPermissionMode(chatId: String, body: WireHostFieldsRequest): ResourceRequest = ResourceRequest(path("api/v1/chats/{chat_id}/permission-mode", mapOf("chat_id" to chatId)), null, "PUT", body.json(), false)
@@ -659,7 +673,7 @@ class ResourceClient(private val transport: suspend (ResourceRequest) -> JSONObj
     suspend fun approvals(chatId: String): WireApiApprovals = WireApiApprovals.fromJson(transport(ResourceRequests.approvals(chatId)))
     suspend fun decideApprovals(body: WireApprovalBatch): WireApiResult = WireApiResult.fromJson(transport(ResourceRequests.decideApprovals(body)))
     suspend fun answerSurface(body: WireSurfaceAnswerRequest): WireApiResult = WireApiResult.fromJson(transport(ResourceRequests.answerSurface(body)))
-    suspend fun chatStates(): WireHostFieldsRequest = WireHostFieldsRequest.fromJson(transport(ResourceRequests.chatStates()))
+    suspend fun chatStates(): WireApiChatStates = WireApiChatStates.fromJson(transport(ResourceRequests.chatStates()))
     suspend fun setResolved(chatId: String, body: WireHostFieldsRequest): WireApiResult = WireApiResult.fromJson(transport(ResourceRequests.setResolved(chatId, body)))
     suspend fun permissionMode(chatId: String): WireHostFieldsRequest = WireHostFieldsRequest.fromJson(transport(ResourceRequests.permissionMode(chatId)))
     suspend fun setPermissionMode(chatId: String, body: WireHostFieldsRequest): WireHostFieldsRequest = WireHostFieldsRequest.fromJson(transport(ResourceRequests.setPermissionMode(chatId, body)))

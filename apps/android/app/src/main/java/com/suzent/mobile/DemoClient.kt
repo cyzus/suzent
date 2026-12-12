@@ -25,6 +25,27 @@ class DemoClient(fixture: String, private val storage: File? = null, language: S
     override val supportsAttachments = true
     override val supportsScheduledTasks = true
     override val supportsChatOverview = true
+    override val supportsChatStates = true
+    private val boardResolved = mutableMapOf<String, Boolean>()
+
+    /** Sample board rows stamped relative to when the demo opened; resolving one moves it to Resolved. */
+    override suspend fun chatBoard(): List<ChatBoardRow> {
+        val present = objects(records).associateBy { it.getString("id") }
+        return objects(strings.optJSONArray("board") ?: JSONArray()).mapNotNull { fixture ->
+            val row = JSONObject(fixture.toString())
+            val id = row.getString("chatId")
+            val record = present[id] ?: return@mapNotNull null
+            row.put("title", record.optString("title"))
+            row.put("lastActiveAt", opened.minusSeconds(60L * row.optInt("minutesAgo")).toString()); row.remove("minutesAgo")
+            if (runs.containsKey(id)) row.put("state", "running")
+            when (boardResolved[id]) {
+                true -> { row.put("state", "resolved"); row.remove("waitingKind"); row.remove("waitingReason") }
+                false -> if (row.optString("state") == "resolved") row.put("state", "idle")
+                null -> {}
+            }
+            ChatBoardRow.parse(row)
+        }
+    }
     override val supportsSurfaces = true
     override val supportsSteer = true
     override val supportsToolDetail = true
@@ -123,7 +144,7 @@ class DemoClient(fixture: String, private val storage: File? = null, language: S
     override fun cancelLive() {}
 
     fun reset() {
-        runs.clear(); uploads.clear(); mailboxRead.clear()
+        runs.clear(); uploads.clear(); mailboxRead.clear(); boardResolved.clear()
         records = JSONArray(strings.getJSONArray("chats").toString())
         save()
     }
@@ -161,6 +182,7 @@ class DemoClient(fixture: String, private val storage: File? = null, language: S
         if (runs.containsKey(id)) throw BackendClient.HttpFailure(409)
         when (action) {
             "pin", "unpin" -> item.put("pinned", action == "pin")
+            "resolve", "reopen" -> boardResolved[id] = action == "resolve"
             "rename" -> { require(!value.isNullOrBlank()); item.put("title", value) }
             "move" -> {
                 val project = objects(strings.getJSONArray("projects")).firstOrNull { it.getString("id") == value }

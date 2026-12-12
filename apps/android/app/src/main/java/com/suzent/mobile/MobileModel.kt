@@ -68,6 +68,9 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     private var mailboxMutation = 0
     var scheduledTasks by mutableStateOf<List<ScheduledTask>>(emptyList())
         private set
+    /** Regent's board of chats by where they stand; empty when the desktop doesn't serve it. */
+    var board by mutableStateOf<List<ChatBoardRow>>(emptyList())
+        private set
     var projects by mutableStateOf<List<Project>>(emptyList())
     var modelCatalog by mutableStateOf<ModelCatalog?>(null)
     var modelCatalogBusy by mutableStateOf(false)
@@ -581,6 +584,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                 mailboxSupported = demo.supportsMailbox
                 mailboxUnreadSupported = demo.supportsMailboxUnread
                 applyNavigation(navigation); scheduledTasks = taskList
+                board = runCatching { demo.chatBoard() }.getOrDefault(emptyList())
                 selected = composer
                 connected = true
                 openedVersion++
@@ -1160,8 +1164,14 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             val mailboxJob = launch { refreshMailboxNow() }
             val navJob = launch { refreshNavigation(api, poll && !scopeChanged) }
             val tasksDeferred = async { api.scheduledTasks() }
+            // The board only reorders chats the list already has, so a failed fetch keeps the last one.
+            val boardDeferred = async {
+                if (!api.supportsChatStates) emptyList()
+                else try { api.chatBoard() } catch (failure: CancellationException) { throw failure } catch (_: Exception) { null }
+            }
             mailboxJob.join()
             navJob.join()
+            boardDeferred.await()?.let { rows -> if (current == generation) board = rows }
             tasksDeferred.await()
         }
         if (current != generation) return
@@ -1252,6 +1262,27 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             } catch (failure: CancellationException) { throw failure }
             catch (failure: Exception) { if (generation == current) handle(failure) }
             finally { busy = false }
+        }
+    }
+
+    /** Resolves a board chat for the user, or reopens it. The row moves at once and goes back if the desktop refuses. */
+    fun resolveBoardChat(chatId: String, resolved: Boolean) {
+        val api = client ?: return
+        if (device?.permissions?.manageChats != true) return
+        val previous = board
+        val row = previous.firstOrNull { it.chatId == chatId } ?: return
+        board = previous.map {
+            if (it.chatId != chatId) it
+            else it.copy(state = if (resolved) ChatBoardRow.State.RESOLVED else ChatBoardRow.State.IDLE, waitingKind = null, waitingReason = null)
+        }
+        val current = generation
+        viewModelScope.launch {
+            try {
+                api.manageChat(row.chatId, if (resolved) "resolve" else "reopen")
+                val rows = api.chatBoard()
+                if (generation == current) board = rows
+            } catch (failure: CancellationException) { throw failure }
+            catch (failure: Exception) { if (generation == current) { board = previous; handle(failure) } }
         }
     }
 
@@ -2061,6 +2092,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         retiredClients.clear()
         voice.stop()
         scheduledTasks = emptyList()
+        board = emptyList()
         mailbox = MailboxPage(); mailboxLoading = false; mailboxChats = emptyMap(); mailboxSupported = false; mailboxOffset = 0; mailboxCategory = "all"
         mailboxScope = MailboxScope.ALL; mailboxUnreadSupported = false; mailboxUndo = null
         mailboxBusy = false; mailboxError = null; mailboxRevision++; mailboxMutation++

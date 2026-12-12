@@ -25,6 +25,8 @@ public protocol MobileClient: Sendable {
     func fetchChat(_ id: String, includeModels: Bool, limit: Int?, before: Int?, ifNoneMatch: String?) async throws -> ChatFetch
     func markRead(_ id: String) async throws
     func overview(_ id: String) async throws -> ChatOverview
+    /// Regent's board: the shared chats that are waiting, running or recently active, newest first.
+    func chatBoard() async throws -> [ChatBoardRow]
     func manageChat(_ id: String, action: String, value: String?) async throws
     func messageAction(_ id: String, index: Int, action: String, text: String?, model: String?) async throws -> String
     func upload(_ attachments: [PendingAttachment], chatID: String) async throws -> [String]
@@ -75,6 +77,7 @@ public extension MobileClient {
     func media(_ chatID: String, mediaID: String, to destination: URL) async throws { throw ClientError.invalidResponse }
     func toolDetail(_ chatID: String, toolCallID: String) async throws -> ToolDetail { throw ClientError.invalidResponse }
     func desktopFiles() async throws -> [DesktopFile] { throw ClientError.invalidResponse }
+    func chatBoard() async throws -> [ChatBoardRow] { throw ClientError.invalidResponse }
     func desktopFile(_ id: String, to destination: URL, progress: @escaping @Sendable (Double) -> Void) async throws { throw ClientError.invalidResponse }
 }
 

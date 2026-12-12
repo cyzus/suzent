@@ -1457,10 +1457,10 @@
     "/api/v1/chat-states": {
       "get": {
         "operationId": "chatStates",
-        "x-legacy-path": null,
+        "x-legacy-path": "/mobile/client/chat-states",
         "x-actions": [],
         "x-chat-scope": null,
-        "x-host-only": true,
+        "x-host-only": false,
         "x-transport": "json",
         "x-read-only": true,
         "responses": {
@@ -1469,11 +1469,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HostFieldsRequest"
+                  "$ref": "#/components/schemas/ApiChatStates"
                 }
               }
             }
           }
+        },
+        "x-host-request": {
+          "$ref": "#/components/schemas/HostFieldsRequest"
         }
       }
     },
@@ -2479,7 +2482,9 @@
               "unpin",
               "rename",
               "move",
-              "delete"
+              "delete",
+              "resolve",
+              "reopen"
             ],
             "title": "Action",
             "type": "string"
@@ -3156,6 +3161,33 @@
           "surface_id"
         ],
         "title": "SurfaceAnswerRequest",
+        "type": "object"
+      },
+      "ApiChatStates": {
+        "additionalProperties": true,
+        "description": "Regent's board: tracked chats by where they stand for the user.",
+        "properties": {
+          "chats": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Chats",
+            "type": "array"
+          },
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Counts",
+            "type": "object"
+          }
+        },
+        "required": [
+          "chats",
+          "counts"
+        ],
+        "title": "ApiChatStates",
         "type": "object"
       }
     }
