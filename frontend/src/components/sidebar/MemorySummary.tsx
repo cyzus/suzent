@@ -4,8 +4,6 @@
  */
 
 import { useEffect, useState } from 'react';
-import { ChevronRightIcon } from '@heroicons/react/24/outline';
-import { useChatCoreStore } from '../../hooks/useChatStore';
 import { useDreamStatus } from '../../hooks/useDreamStatus';
 import { savedFactKey, type MemorySection } from '../../hooks/useMemorySection';
 import { useI18n } from '../../i18n';
@@ -45,7 +43,7 @@ export function MemoryPreview({ section }: { section: MemorySection }): JSX.Elem
 
 function Group({ title, children }: { title: string; children: React.ReactNode }): JSX.Element {
   return (
-    <div className="mb-2">
+    <div className="mb-2 last:mb-0">
       <div className="mb-0.5 text-[10px] uppercase tracking-wide text-neutral-400 dark:text-neutral-500">
         {title}
       </div>
@@ -132,7 +130,6 @@ function OrganizeHint(): JSX.Element {
 
 export function MemoryDetails({ section }: { section: MemorySection }): JSX.Element | null {
   const { t } = useI18n();
-  const { switchToView } = useChatCoreStore();
   if (!section.enabled) return null;
   const recalled = section.activity?.recalled?.items ?? [];
   const saved = section.activity?.saved ?? [];
@@ -191,14 +188,6 @@ export function MemoryDetails({ section }: { section: MemorySection }): JSX.Elem
       <Group title={t('sidebar.memory.organize')}>
         <OrganizeHint />
       </Group>
-      <button
-        type="button"
-        onClick={() => switchToView?.('memory')}
-        className="inline-flex items-center gap-0.5 text-xs text-neutral-400 hover:text-brutal-black dark:hover:text-white"
-      >
-        {t('sidebar.memory.openPage')}
-        <ChevronRightIcon className="h-3 w-3" />
-      </button>
     </div>
   );
 }

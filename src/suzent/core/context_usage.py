@@ -59,6 +59,31 @@ class ContextBreakdown(BaseModel):
     #: Text estimate of instructions and tool schemas, used before calibration.
     overhead_estimate: int = Field(default=0, ge=0)
     has_unmeasured_media: bool = False
+    #: Canonical names of skills whose full instructions were successfully loaded.
+    loaded_skills: list[str] = Field(default_factory=list)
+
+
+_NON_LOADED_SKILL_SOURCES = frozenset(
+    {"skills_reminder_hook", "skill_invocation", "skill_execute"}
+)
+
+
+def _skill_load_succeeded(raw_return: Any) -> bool:
+    """Return True only when a `skill_execute` tool return succeeded."""
+    success = getattr(raw_return, "success", None)
+    if isinstance(success, bool):
+        return success
+    if isinstance(raw_return, dict):
+        return raw_return.get("success") is True
+    if isinstance(raw_return, str):
+        text = raw_return.strip()
+        if text.startswith("{"):
+            try:
+                parsed = json.loads(text)
+            except ValueError:
+                return False
+            return isinstance(parsed, dict) and parsed.get("success") is True
+    return False
 
 
 def source_key(text: str) -> str:
@@ -131,6 +156,20 @@ def build_context_breakdown(
         group = (deferred if hidden else buckets).setdefault(category, {})
         group[name] = group.get(name, 0) + estimate_text(text)
 
+    loaded_skills: list[str] = []
+    loaded_skills_seen: set[str] = set()
+
+    def record_loaded_skill(skill_name: str | None) -> None:
+        cleaned = (skill_name or "").strip()
+        if (
+            not cleaned
+            or cleaned in _NON_LOADED_SKILL_SOURCES
+            or cleaned in loaded_skills_seen
+        ):
+            return
+        loaded_skills_seen.add(cleaned)
+        loaded_skills.append(cleaned)
+
     def add_text(
         text: str, category: Category, name: str, provenance: dict[str, Any]
     ) -> None:
@@ -139,6 +178,8 @@ def build_context_breakdown(
         source = provenance.get(source_key(text))
         if source:
             parsed = ContextSource.model_validate(source)
+            if parsed.category == "skills":
+                record_loaded_skill(parsed.name)
             if parsed.category == "memory" and parsed.name == "core_memory":
                 core = re.search(
                     r"## Core Memory \(Always Visible\)\n.*?\n"
@@ -209,6 +250,8 @@ def build_context_breakdown(
                 source = provenance.get(source_key(fragment.strip()))
                 if source:
                     parsed = ContextSource.model_validate(source)
+                    if parsed.category == "skills":
+                        record_loaded_skill(parsed.name)
                     add(parsed.category, parsed.name, fragment.strip())
                     text = text.replace(fragment.strip(), "", 1)
         add(category, name, text)
@@ -221,26 +264,32 @@ def build_context_breakdown(
             if kind == "system-prompt":
                 add_text(part.content, "system_prompt", "system_prompt", provenance)
             elif kind in ("tool-call", "tool-return", "retry-prompt"):
-                name = getattr(part, "tool_name", None) or "tool_results"
+                tool_name = getattr(part, "tool_name", None) or "tool_results"
+                name = tool_name
                 category: Category = (
-                    "skills" if name == "skill_execute" else "tool_results"
+                    "skills" if tool_name == "skill_execute" else "tool_results"
                 )
-                content = getattr(part, "content", None)
+                raw_content = getattr(part, "content", None)
+                content = raw_content
                 if kind == "tool-call":
                     content = part.args
-                    if name == "skill_execute":
+                    if tool_name == "skill_execute":
                         try:
                             args = part.args_as_dict()
                             skill_calls[part.tool_call_id] = str(
-                                args.get("skill_name") or name
+                                args.get("skill_name") or tool_name
                             )
                         except (ValueError, TypeError):
                             pass
                 elif kind == "tool-return":
                     content, media = part.model_response_str_and_user_content()
                     has_media = has_media or bool(media)
-                if name == "skill_execute":
-                    name = skill_calls.get(part.tool_call_id, name)
+                    if tool_name == "skill_execute" and _skill_load_succeeded(
+                        raw_content
+                    ):
+                        record_loaded_skill(skill_calls.get(part.tool_call_id))
+                if tool_name == "skill_execute":
+                    name = skill_calls.get(part.tool_call_id, tool_name)
                 add(category, name, _text(content))
             elif kind in ("user-prompt", "text", "thinking"):
                 content = part.content
@@ -333,6 +382,7 @@ def build_context_breakdown(
         reserve_tokens=round(limit * (1 - max(0, min(1, trigger)))),
         measured_input_tokens=measured_input_tokens,
         has_unmeasured_media=has_media,
+        loaded_skills=loaded_skills,
     )
 
 

@@ -4,9 +4,6 @@ import { MemoryCount, MemoryDetails, MemoryPreview } from './MemorySummary';
 import { savedFactKey, type MemorySection } from '../../hooks/useMemorySection';
 import { tForLocale } from '../../i18n';
 
-vi.mock('../../hooks/useChatStore', () => ({
-  useChatCoreStore: () => ({ switchToView: () => undefined }),
-}));
 vi.mock('../../hooks/useDreamStatus', () => ({
   useDreamStatus: () => ({ status: null, loading: true }),
 }));
@@ -59,7 +56,7 @@ describe('MemorySummary', () => {
     expect(html).toContain('Updated');
     expect(html).toContain('Prefers warm grey themes after all');
     expect(html).toContain('Organizing');
-    expect(html).toContain('Open memory');
+    expect(html).not.toContain('Open memory');
   });
 
   it('keeps only the newest saved facts and counts the rest', () => {

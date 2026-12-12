@@ -152,9 +152,12 @@ def inspect_git_repository(
     worktree_base_commit: str | None = None,
 ) -> dict[str, Any] | None:
     """Inspect a single Git repository's branch, worktree, PR, and working tree."""
+    # Match VS Code's Git status behavior: expand ordinary untracked directories
+    # (`-uall`) and skip trailing-slash entries, which only represent nested
+    # Git repositories under `-uall`.
     status_out = _run_git(
         repo_root,
-        ["status", "--porcelain=v2", "--branch", "-unormal"],
+        ["status", "--porcelain=v2", "--branch", "-uall"],
     )
     if status_out is None:
         return None
@@ -226,9 +229,14 @@ def inspect_git_repository(
             if len(files) < _MAX_FILES_PER_REPO:
                 files.append({"path": path, "status": "U"})
         elif line.startswith("? "):
+            path = line[2:]
+            # Under `-uall`, only unregistered nested Git repos end with `/`.
+            if path.endswith("/") or (
+                len(path) >= 2 and path[0] == '"' and path.endswith('/"')
+            ):
+                continue
             untracked += 1
             total_changed += 1
-            path = line[2:]
             if len(files) < _MAX_FILES_PER_REPO:
                 files.append({"path": path, "status": "?"})
 
