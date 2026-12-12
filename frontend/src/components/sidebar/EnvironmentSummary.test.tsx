@@ -5,6 +5,7 @@ import type { GitRepositoryStatus } from '../../lib/api';
 import {
   EnvironmentGitCard,
   EnvironmentGitPreviewLine,
+  resolveEnvironmentDirectoryPath,
   splitDisplayPath,
 } from './EnvironmentSummary';
 
@@ -121,5 +122,23 @@ describe('EnvironmentSummary worktree & PR display', () => {
       name: 'suzent',
       parent: null,
     });
+  });
+
+  it('preserves the configured subdirectory working directory instead of replacing it with the repo root', () => {
+    const repoRoot: GitRepositoryStatus = {
+      ...baseRepo,
+      path: 'D:\\workspace\\suzent',
+      is_worktree: false,
+      main_repo_path: null,
+    };
+    expect(resolveEnvironmentDirectoryPath('D:\\workspace\\suzent\\frontend', repoRoot)).toBe(
+      'D:\\workspace\\suzent\\frontend'
+    );
+    expect(resolveEnvironmentDirectoryPath('D:\\workspace\\notes', undefined)).toBe(
+      'D:\\workspace\\notes'
+    );
+    expect(resolveEnvironmentDirectoryPath('D:\\workspace\\suzent', baseRepo)).toBe(
+      'D:/workspace/suzent'
+    );
   });
 });

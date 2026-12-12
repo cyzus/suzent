@@ -49,6 +49,16 @@ function folderName(path: string): string {
   return path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 }
 
+export function resolveEnvironmentDirectoryPath(
+  workingDirectory: string | null | undefined,
+  primaryRepo: GitRepositoryStatus | undefined
+): string | null {
+  if (primaryRepo?.is_worktree && primaryRepo.main_repo_path) {
+    return primaryRepo.main_repo_path;
+  }
+  return workingDirectory || null;
+}
+
 export function splitDisplayPath(fullPath: string): { name: string; parent: string | null } {
   const trimmed = fullPath.replace(/[\\/]+$/, '');
   if (!trimmed) return { name: fullPath, parent: null };
@@ -475,11 +485,8 @@ export function EnvironmentSummary({
   const pulse = useHeartbeatPulse();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const workingDirectory = project?.workingDirectory;
-  const primaryRepo = repositories.find((repo) => repo.primary) ?? repositories[0];
-  const displayDirectoryPath =
-    primaryRepo?.is_worktree && primaryRepo.main_repo_path
-      ? primaryRepo.main_repo_path
-      : primaryRepo?.path || workingDirectory || null;
+  const primaryRepo = repositories.find((repo) => repo.primary);
+  const displayDirectoryPath = resolveEnvironmentDirectoryPath(workingDirectory, primaryRepo);
   const splitDir = displayDirectoryPath ? splitDisplayPath(displayDirectoryPath) : null;
   const folders = [...new Set([...(project?.extraFolders ?? []), ...env.volumes])].filter(
     (folder) => folder !== workingDirectory
