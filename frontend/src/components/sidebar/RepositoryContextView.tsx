@@ -16,7 +16,6 @@ import type { RepositoryContextResponse, RepositoryInstruction } from '../../typ
 import { BrutalButton, BrutalIconButton } from '../BrutalButton';
 import { WorkspacePanel } from '../WorkspacePanel';
 import { MarkdownRenderer } from '../chat/MarkdownRenderer';
-import { ContextUsageSummary } from './ContextUsageSummary';
 
 interface RepositoryContextViewProps {
   chatId: string;
@@ -300,7 +299,7 @@ export function RepositoryContextView({ chatId }: RepositoryContextViewProps) {
       <header className="flex items-center gap-3 border-b-2 border-brutal-black bg-white px-4 py-3 dark:bg-zinc-800">
         <div className="min-w-0 flex-1">
           <h2 className="font-brutal text-lg uppercase leading-none text-neutral-900 dark:text-white">
-            {t('repositoryContext.title')}
+            {t('sidebar.loadedContext.label')}
           </h2>
           <p className="mt-1 truncate font-mono text-[10px] leading-none text-neutral-500 dark:text-neutral-400">
             {data?.project.projectName || t('repositoryContext.description')}
@@ -309,7 +308,6 @@ export function RepositoryContextView({ chatId }: RepositoryContextViewProps) {
       </header>
 
       <div className="scrollbar-thin flex-1 space-y-4 overflow-y-auto overflow-x-hidden p-4">
-        <ContextUsageSummary chatId={chatId} />
         {error && (
           <div className="border-2 border-brutal-red bg-white p-3 font-mono text-xs text-brutal-red dark:bg-zinc-800">
             <p>{error}</p>

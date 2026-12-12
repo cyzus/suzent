@@ -4,7 +4,10 @@ from unittest.mock import patch
 import pytest
 
 from suzent.core.commands import CommandContext, dispatch
-from suzent.core.commands.skill import skill_invocation_context
+from suzent.core.commands.skill import (
+    resolve_skill_invocation,
+    skill_invocation_context,
+)
 from suzent.skills.manager import SkillManager
 
 
@@ -125,3 +128,21 @@ def test_context_keeps_the_requested_source(tmp_path: Path) -> None:
     assert f'id="{requested}"' in context
     assert "first body" in context
     assert "second body" not in context
+
+
+def test_resolve_skill_invocation_returns_canonical_name_and_context(
+    tmp_path: Path,
+) -> None:
+    skills_dir = tmp_path / "skills"
+    _write_skill(skills_dir, "notebook", "Vault skill", "vault instructions")
+    manager = SkillManager(skills_dir=skills_dir)
+    manager.persistence_file = tmp_path / "config" / "skills.json"
+    manager.enable_skill("notebook")
+
+    resolved = resolve_skill_invocation("/skill notebook summarize", manager)
+    assert resolved is not None
+    skill_name, context = resolved
+    assert skill_name == "notebook"
+    assert '<skill name="notebook"' in context
+    assert "vault instructions" in context
+    assert resolve_skill_invocation("/skill missing", manager) is None

@@ -1069,6 +1069,7 @@ class ChatProcessor:
 
         # `/skill <name> ...` runs the agent rather than answering the turn, so
         # it bypasses dispatch and rides in with that skill's instructions.
+        invoked_skill_name: str | None = None
         skill_context = None
         if (
             message_content
@@ -1076,13 +1077,15 @@ class ChatProcessor:
             and not resume_approvals
             and not is_heartbeat
         ):
-            from suzent.core.commands.skill import skill_invocation_context
+            from suzent.core.commands.skill import resolve_skill_invocation
 
-            skill_context = skill_invocation_context(
+            resolved_skill = resolve_skill_invocation(
                 message_content,
                 deps.skill_manager,
                 sandbox_enabled=deps.sandbox_enabled,
             )
+            if resolved_skill is not None:
+                invoked_skill_name, skill_context = resolved_skill
 
         # Universal slash command dispatch (before history is modified or agent runs)
         if (
@@ -1321,7 +1324,7 @@ class ChatProcessor:
                 deps,
                 sanitize_untrusted_text(skill_context).strip(),
                 "skills",
-                "skill_invocation",
+                invoked_skill_name or "skill_invocation",
             )
             message_content = (
                 f"{message_content}\n{wrap_in_system_reminder(skill_context)}"
