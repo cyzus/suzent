@@ -5,6 +5,26 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.32.0] - 2026-12-12
+
+### Release notes
+- Move streaming tool activity animations into a space-aware in-flow slot across desktop, iOS, and Android, middle-truncate long filenames, and use basenames in mobile tool labels so narrow panes never overlap text or step counts.
+- Redesign the normal Agent right status bar (Environment with working directory and branch on top, flat non-collapsible sections with View all actions, Instructions & skills with inline expandable session memory replacing the standalone Memory block, and standalone Git status at the bottom) and align backend git status with VS Code by ignoring untracked nested Git repositories under -uall.
+- OpenAI-compatible providers such as Fireworks now keep each chat on the same server, so more of every request is read from the prompt cache.
+- Render canvas selections and form submissions as readable structured receipts in chat history instead of raw JSON.
+- Nest forked conversations and sub-agents under their originating root chat in a real multi-level tree capped at 3 visual levels across desktop, Android, and iOS, with semantic fold defaults, recursive status rollup, and fork-safe cascade deletion.
+- Runs limited to a named set of tools no longer carry prompt sections for memory, citations, sub-agent models, to-dos or tool search that they cannot use.
+- The phone's Files tab now lists the images and documents the agent made, with previews, sharing and a link back to each file's conversation.
+- The phone inbox is easier to read and triage: Unread, All and Needs you views, day sections, message previews, swipe to mark read or archive with undo, and a clearer detail page with an Open conversation button.
+- New conversations started from the phone now begin on the same model as new chats on your desktop, instead of the first model of the first connected provider.
+- On phones, tap a device in the identity star chart to pause it and see a readable card with its status and permissions, in sync with the device list; the offline demo now shows a sample identity's star chart.
+- Narrow desktop windows now keep the active conversation visible and open the modern sidebar as a slide-over drawer instead of switching to the full-screen mobile home layout.
+- Redesign Regent's left thread board and right Activity & Assets / Runtime & Context status panel with pinned morphing 3D hero, interactive project-scoped Watching filter, and Option A status base plate + compact agent status overlay behavior.
+- Align Regent right-sidebar task summaries, full board group/row markers, and header status pill with ChatStatusMark so only explicit approvals and questions light up yellow.
+- Removing a device now only warns about API keys that device actually received, and the shared API keys card on Settings → Devices is folded into one line.
+- `suzent run --time-budget` gives a one-shot run a time limit: the agent is told how much time it has, saves a working result early, wraps up before the limit, and the run stops cleanly with what it saved.
+- Unified Git worktree storage under ~/.suzent/worktrees/<repo_key>/<slug> across sub-agents, regular chats, and Regent agent_dispatch, added non-blocking PR status lookup with live event-bus refresh and automatic safe worktree reclamation, and surfaced calm monochrome worktree and PR status in the right sidebar Environment panel with an opt-in NewChatView toggle for Git projects.
+
 ## [v0.31.0] - 2026-12-10
 
 ### Release notes
