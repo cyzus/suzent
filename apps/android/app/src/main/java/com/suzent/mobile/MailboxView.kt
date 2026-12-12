@@ -191,7 +191,7 @@ private fun ColumnScope.InboxList(model: MobileModel, open: (String) -> Unit) {
                 }
                 items(section.threads, key = { it.key }) { thread ->
                     InboxRow(model, thread, open)
-                    if (thread.key == threads.last().key) LaunchedEffect(thread.key, model.mailbox.hasMore) {
+                    if (thread.key == threads.last().key) LaunchedEffect(thread.key, model.mailbox.hasMore, model.mailboxOffset, model.mailboxBusy || model.mailboxLoading) {
                         if (model.mailbox.hasMore) model.loadMoreMailbox()
                     }
                 }

@@ -1045,7 +1045,12 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             delay(undoMillis)
             if (mailboxUndo?.token == undo.token) mailboxUndo = null
         }
-        if (undo.unread.isNotEmpty()) readMailbox(undo.unread)
+        if (undo.unread.isNotEmpty()) {
+            val current = generation
+            viewModelScope.launch {
+                if (awaitMailboxIdle(current) && undo.latest in mailboxArchived) readMailbox(undo.unread)
+            }
+        }
     }
 
     fun undoMailboxArchive() {
@@ -1053,10 +1058,16 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         mailboxUndo = null
         mailboxArchived = mailboxArchived - undo.latest
         saveMailboxArchive()
-        if (undo.unread.isNotEmpty() && mailboxUnreadSupported) viewModelScope.launch {
-            while (mailboxBusy) delay(50)
-            unreadMailbox(undo.unread)
+        if (undo.unread.isNotEmpty() && mailboxUnreadSupported) {
+            val current = generation
+            viewModelScope.launch { if (awaitMailboxIdle(current)) unreadMailbox(undo.unread) }
         }
+    }
+
+    /** Archive and undo queue behind a running read or unread, which would otherwise drop them at its busy guard. */
+    private suspend fun awaitMailboxIdle(current: Int): Boolean {
+        while (mailboxBusy && current == generation) delay(50)
+        return current == generation
     }
 
     private val mailboxArchivePreferences by lazy { getApplication<Application>().getSharedPreferences("mailbox_archive", android.content.Context.MODE_PRIVATE) }

@@ -1249,7 +1249,8 @@ import UserNotifications
             try? await Task.sleep(for: .seconds(UIAccessibility.isVoiceOverRunning ? 10 : 4))
             if self?.mailboxUndo?.token == undo.token { self?.mailboxUndo = nil }
         }
-        if !undo.unread.isEmpty { await readMailbox(undo.unread) }
+        guard !undo.unread.isEmpty, await awaitMailboxIdle(), mailboxArchived.contains(undo.latest) else { return }
+        await readMailbox(undo.unread)
     }
 
     func undoMailboxArchive() async {
@@ -1257,7 +1258,15 @@ import UserNotifications
         mailboxUndo = nil
         mailboxArchived.remove(undo.latest)
         saveMailboxArchive()
-        if !undo.unread.isEmpty && mailboxUnreadSupported { await unreadMailbox(undo.unread) }
+        guard !undo.unread.isEmpty, mailboxUnreadSupported, await awaitMailboxIdle() else { return }
+        await unreadMailbox(undo.unread)
+    }
+
+    /// Archive and undo queue behind a running read or unread, which would otherwise drop them at its busy guard.
+    private func awaitMailboxIdle() async -> Bool {
+        let current = generation
+        while mailboxBusy && current == generation { try? await Task.sleep(for: .milliseconds(50)) }
+        return current == generation
     }
 
     private var mailboxArchiveKey: String { "suzent.mailboxArchived.\(origin)" }

@@ -134,7 +134,9 @@ struct MailboxView<TaskContent: View>: View {
                 ForEach(sections) { section in
                     Section {
                         ForEach(section.threads) { thread in
-                            row(thread).onAppear { if thread.id == threads.last?.id { Task { await model.loadMoreMailbox() } } }
+                            row(thread).task(id: "\(model.mailboxOffset)-\(model.mailboxBusy || model.mailboxLoading)") {
+                                if thread.id == threads.last?.id { Task { await model.loadMoreMailbox() } }
+                            }
                         }
                     } header: {
                         Text(section.day.title).suzentFont(11, weight: .semibold, design: .monospaced).foregroundStyle(Color.suzentMuted)
