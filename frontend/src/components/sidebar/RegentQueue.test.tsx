@@ -78,4 +78,124 @@ describe("Regent's sidebar queue", () => {
       expect(render([row('a', { waitingKind })])).toContain('border-2 border-neutral-500');
     }
   });
+
+  it('renders vertical-spine PR badges, active peek highlight, and tiered artifact thumbnails', () => {
+    const waitingRow = row('wait-1', {
+      title: 'Open identity protocol',
+      waitingReason: 'Ready to squash merge PR 1024',
+      pr: { number: 1024, state: 'OPEN' },
+      hasWorktree: true,
+    });
+    const idleRow = row('idle-1', {
+      title: 'Electron migration',
+      state: 'idle',
+      waitingKind: null,
+      summary: 'PR 990 merged',
+    });
+    const resolvedRow = row('done-1', {
+      title: 'Old completed thread',
+      state: 'resolved',
+      waitingKind: null,
+      resolvedAt: '2026-12-10T10:00:00Z',
+    });
+    const artifactsByChat = new Map([
+      [
+        'wait-1',
+        [
+          {
+            name: 'spec-v0.md',
+            path: 'artifacts/spec-v0.md',
+            project_id: 'p',
+            chat_id: 'wait-1',
+            chat_title: 'Open identity protocol',
+            serve_chat_id: 'wait-1',
+            kind: 'file' as const,
+            size: 1200,
+            modified: 1700000001,
+          },
+          {
+            name: 'diagram.png',
+            path: 'artifacts/diagram.png',
+            project_id: 'p',
+            chat_id: 'wait-1',
+            chat_title: 'Open identity protocol',
+            serve_chat_id: 'wait-1',
+            kind: 'image' as const,
+            size: 2400,
+            modified: 1700000002,
+          },
+          {
+            name: 'third-hidden.txt',
+            path: 'artifacts/third-hidden.txt',
+            project_id: 'p',
+            chat_id: 'wait-1',
+            chat_title: 'Open identity protocol',
+            serve_chat_id: 'wait-1',
+            kind: 'file' as const,
+            size: 800,
+            modified: 1700000003,
+          },
+        ],
+      ],
+      [
+        'idle-1',
+        [
+          {
+            name: 'idle-cover.png',
+            path: 'artifacts/idle-cover.png',
+            project_id: 'p',
+            chat_id: 'idle-1',
+            chat_title: 'Electron migration',
+            serve_chat_id: 'idle-1',
+            kind: 'image' as const,
+            size: 1000,
+            modified: 1700000004,
+          },
+          {
+            name: 'idle-second-hidden.md',
+            path: 'artifacts/idle-second-hidden.md',
+            project_id: 'p',
+            chat_id: 'idle-1',
+            chat_title: 'Electron migration',
+            serve_chat_id: 'idle-1',
+            kind: 'file' as const,
+            size: 500,
+            modified: 1700000005,
+          },
+        ],
+      ],
+    ]);
+
+    const html = renderToStaticMarkup(
+      <RegentQueueView
+        rows={[waitingRow, idleRow, resolvedRow]}
+        onOpenChat={() => {}}
+        activePeekChatId="wait-1"
+        artifactsByChatId={artifactsByChat}
+        showIdle
+      />
+    );
+    expect(html).toContain('#1024');
+    expect(html).toContain('spec-v0.md');
+    expect(html).toContain('diagram.png');
+    expect(html).not.toContain('third-hidden.txt');
+    expect(html).toContain('idle-cover.png');
+    expect(html).not.toContain('idle-second-hidden.md');
+    expect(html).toContain('shadow-[inset_3px_0_0_var(--brutal-yellow)]');
+  });
+
+  it('filters threads by controlled projectFilter', () => {
+    const html = renderToStaticMarkup(
+      <RegentQueueView
+        rows={[
+          row('a', { projectId: 'p1', projectName: 'Alpha' }),
+          row('b', { projectId: 'p2', projectName: 'Beta' }),
+        ]}
+        projectFilter="p2"
+        onOpenChat={() => {}}
+      />
+    );
+    expect(html).toContain('Chat b');
+    expect(html).not.toContain('Chat a');
+  });
 });

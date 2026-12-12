@@ -21,6 +21,18 @@ import Foundation
 
     public var prompts: [String] { [label("prompt"), label("tool_prompt")] }
 
+    /// A sample identity for the demo's identity page: several devices, some online, one of them
+    /// this phone and one the desktop the demo stands in for.
+    public var identity: DemoIdentity? {
+        guard let sample = strings["identity"] as? [String: Any],
+              let rosterObject = sample["roster"],
+              let data = try? JSONSerialization.data(withJSONObject: rosterObject),
+              let roster = IdentityRoster(json: data) else { return nil }
+        let status = (sample["status"] as? [String: String] ?? [:]).compactMapValues(DevicePresence.init(rawValue:))
+        return DemoIdentity(roster: roster, phoneKey: (sample["phones"] as? [String: String])?["ios"],
+                            desktopKey: sample["desktop"] as? String, status: status)
+    }
+
     public init(storageURL: URL? = nil, language: String = Locale.preferredLanguages.first ?? "en",
                 streamDuration: TimeInterval = 4) throws {
         let data = try Data(contentsOf: Bundle.module.url(forResource: "demo", withExtension: "json")!)
@@ -58,7 +70,7 @@ import Foundation
         let permissions = ClientPermissions(chatIds: [], allChats: true, createChats: true, manageChats: true,
                                             send: true, stop: true, approveTools: true)
         return ClientSession(device: ClientDevice(deviceId: "offline-demo", displayName: "Suzent Demo", platform: "demo", permissions: permissions),
-                             clientProtocol: 1, streamProtocols: [1], pairingRepair: nil, attachments: 1, scheduledTasks: 1, chatOverview: 1, surfaces: 1, steer: 1, toolDetail: 1)
+                             clientProtocol: 1, streamProtocols: [1], pairingRepair: nil, attachments: 1, scheduledTasks: 1, chatOverview: 1, surfaces: 1, steer: 1, toolDetail: 1, artifacts: 1)
     }
 
     public func projects() async throws -> [Project] { try decode([Project].self, strings["projects"]!) }
@@ -110,6 +122,59 @@ import Foundation
         guard let details = strings["toolDetails"] as? [String: [String: String]], let detail = details[toolCallID],
               let args = detail["args"], let output = detail["output"] else { throw ClientError.invalidResponse }
         return ToolDetail(args: args, output: output)
+    }
+
+    /// Sample deliverables bundled with the app, each linked to the demo conversation that made it.
+    private static let sampleFiles: [(resource: String, chat: String, daysAgo: Double)] = [
+        ("demo-file-tram-28-route.png", "demo-trip", 0.1),
+        ("demo-file-lisbon-itinerary.pdf", "demo-trip", 0.2),
+        ("demo-file-weekend-budget.csv", "demo-trip", 0.3),
+        ("demo-file-azulejo-palette.png", "demo-trip", 1.2),
+        ("demo-file-tomorrow-priorities.md", "demo-note", 2.5),
+    ]
+
+    private func sampleURL(_ resource: String) -> URL? {
+        let name = resource as NSString
+        return Bundle.module.url(forResource: name.deletingPathExtension, withExtension: name.pathExtension)
+    }
+
+    /// A stable 32-hex id, the shape the desktop issues.
+    private static func sampleID(_ resource: String) -> String {
+        func fnv(_ bytes: some Sequence<UInt8>) -> UInt64 {
+            bytes.reduce(UInt64(14_695_981_039_346_656_037)) { ($0 ^ UInt64($1)) &* 1_099_511_628_211 }
+        }
+        return String(format: "%016llx%016llx", fnv(resource.utf8), fnv(resource.utf8.reversed()))
+    }
+
+    private static let sampleTypes = ["png": "image/png", "pdf": "application/pdf", "csv": "text/csv", "md": "text/markdown"]
+
+    public func desktopFiles() async throws -> [DesktopFile] {
+        let projects = try await self.projects()
+        let now = Date()
+        return Self.sampleFiles.compactMap { sample in
+            guard let url = sampleURL(sample.resource),
+                  let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+                  let chat = records.first(where: { $0["id"] as? String == sample.chat }) else { return nil }
+            let name = String(sample.resource.dropFirst("demo-file-".count))
+            let kind = name.hasSuffix(".png") ? "image" : "file"
+            return DesktopFile(id: Self.sampleID(sample.resource), name: name, kind: kind,
+                               contentType: Self.sampleTypes[(name as NSString).pathExtension] ?? "application/octet-stream", size: size,
+                               modified: now.addingTimeInterval(-sample.daysAgo * 86_400),
+                               projectName: projects.first { $0.id == chat["projectId"] as? String }?.name,
+                               chatId: sample.chat, chatTitle: chat["title"] as? String)
+        }
+    }
+
+    public func desktopFile(_ id: String, to destination: URL, progress: @escaping @Sendable (Double) -> Void) async throws {
+        guard let sample = Self.sampleFiles.first(where: { Self.sampleID($0.resource) == id }),
+              let source = sampleURL(sample.resource) else { throw ClientError.http(404) }
+        // A short, visible download, so the preview's progress can be seen offline.
+        for step in 1...5 {
+            try await Task.sleep(for: .milliseconds(120))
+            progress(Double(step) / 5)
+        }
+        try? FileManager.default.removeItem(at: destination)
+        try FileManager.default.copyItem(at: source, to: destination)
     }
 
     public func chat(_ id: String) async throws -> Chat {

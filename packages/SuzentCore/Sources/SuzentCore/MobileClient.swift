@@ -39,6 +39,10 @@ public protocol MobileClient: Sendable {
     func media(_ chatID: String, mediaID: String, to destination: URL) async throws
     /// The whole input and output of a tool call the history shortened.
     func toolDetail(_ chatID: String, toolCallID: String) async throws -> ToolDetail
+    /// The files the agent made that this phone may see, newest first.
+    func desktopFiles() async throws -> [DesktopFile]
+    /// Downloads one listed file to `destination`, reporting the fraction received when the size is known.
+    func desktopFile(_ id: String, to destination: URL, progress: @escaping @Sendable (Double) -> Void) async throws
 }
 
 public struct ToolDetail: Sendable, Equatable {
@@ -68,6 +72,8 @@ public extension MobileClient {
 
     func media(_ chatID: String, mediaID: String, to destination: URL) async throws { throw ClientError.invalidResponse }
     func toolDetail(_ chatID: String, toolCallID: String) async throws -> ToolDetail { throw ClientError.invalidResponse }
+    func desktopFiles() async throws -> [DesktopFile] { throw ClientError.invalidResponse }
+    func desktopFile(_ id: String, to destination: URL, progress: @escaping @Sendable (Double) -> Void) async throws { throw ClientError.invalidResponse }
 }
 
 extension SuzentClient: MobileClient {}

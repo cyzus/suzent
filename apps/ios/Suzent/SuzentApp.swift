@@ -350,6 +350,7 @@ struct ContentView: View {
                         switch tab {
                         case .chats: sidebar(home: true)
                         case .inbox: MailboxView(model: model, openThread: { path.append(.mailbox($0)) }, tasks: { inboxTasks })
+                        case .files: FilesTabView(model: model, openChat: openSidebarChat)
                         case .settings: settingsTab
                         }
                         HomeTabBar(selection: $tab, unread: model.mailbox.unread)
@@ -370,7 +371,7 @@ struct ContentView: View {
         .background(Color.suzentBackground)
         .foregroundStyle(Color.suzentText)
         // The compact home keeps its tab bar uncovered.
-        .overlay(alignment: .bottom) { toastHost(!conversationVisible).padding(.bottom, !wide && model.connected && path.isEmpty ? 56 : 0) }
+        .overlay(alignment: .bottom) { toastHost(!conversationVisible).padding(.bottom, !wide && model.connected && path.isEmpty ? 64 : 0) }
         .task { if model.canReconnect && !model.connected { await model.connect() } }
         .tint(Color.suzentText)
         .task(id: model.connected) { if model.connected { await model.watchNavigation() } }
@@ -979,6 +980,18 @@ struct ContentView: View {
 
     private var settings: some View {
         Form {
+            if model.isDemo, let sample = model.demoIdentity {
+                Section {
+                } header: {
+                    VStack(alignment: .leading, spacing: PresentationTokens.spaceSmall) {
+                        settingsHeader("Identity")
+                        NavigationLink(value: Route.settings(.desktops)) {
+                            IdentityCard(identity: sample.roster, phone: sample.phoneKey.flatMap(sample.roster.device))
+                        }.buttonStyle(.plain).textCase(nil)
+                            .padding(.horizontal, -PresentationTokens.spacePage)
+                    }
+                }
+            }
             if !model.isDemo {
                 if let identity = model.identity {
                     Section {
@@ -1071,9 +1084,18 @@ struct ContentView: View {
         }
     }
 
+    private func openSettings(_ page: SettingsPage) {
+        if wide { detailPath.append(.settings(page)) } else { path.append(.settings(page)) }
+    }
+
     @ViewBuilder private func settingsSubpage(_ page: SettingsPage) -> some View {
         switch page {
-        case .desktops: DesktopsPage(model: model) { repairScanner = true }
+        case .desktops:
+            if model.isDemo, let sample = model.demoIdentity {
+                DemoIdentityPage(sample: sample) { openSettings(.demo) }
+            } else {
+                DesktopsPage(model: model, openDesktopSettings: { openSettings(.desktop) }) { repairScanner = true }
+            }
         case .demo: demoSettingsPage
         case .desktop: desktopSettingsPage
         case .preferences: preferencesSettingsPage

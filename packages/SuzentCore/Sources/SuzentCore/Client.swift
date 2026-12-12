@@ -503,6 +503,53 @@ public final class SuzentClient: Sendable {
         }
     }
 
+    public func desktopFiles() async throws -> [DesktopFile] {
+        try JSONDecoder().decode(WireApiArtifacts.self, from: await data(ResourceRequests.artifacts()))
+            .items.map(DesktopFile.init).filter(\.media.isValid)
+    }
+
+    public func desktopFile(_ id: String, to destination: URL, progress: @escaping @Sendable (Double) -> Void) async throws {
+        guard MediaItem(id: id, kind: "file", name: "").isValid else { throw ClientError.invalidResponse }
+        let request = try request(ResourceRequests.artifactFile(artifactId: id))
+        let fileManager = FileManager.default
+        try? fileManager.removeItem(at: destination)
+        if tunnel != nil {
+            // The relay's URLProtocol answers data tasks whole, so there is no partial progress to show.
+            let (data, response) = try await session.data(for: request)
+            try validate(response)
+            try data.write(to: destination, options: .atomic)
+            progress(1)
+            return
+        }
+        let (bytes, response) = try await session.bytes(for: request)
+        try validate(response)
+        let expected = response.expectedContentLength
+        let partial = destination.appendingPathExtension("part")
+        fileManager.createFile(atPath: partial.path, contents: nil)
+        let handle = try FileHandle(forWritingTo: partial)
+        do {
+            var buffer = Data(capacity: 1 << 16)
+            var received: Int64 = 0
+            for try await byte in bytes {
+                buffer.append(byte)
+                if buffer.count >= 1 << 16 {
+                    try handle.write(contentsOf: buffer)
+                    received += Int64(buffer.count)
+                    buffer.removeAll(keepingCapacity: true)
+                    if expected > 0 { progress(min(Double(received) / Double(expected), 1)) }
+                }
+            }
+            try handle.write(contentsOf: buffer)
+            try handle.close()
+        } catch {
+            try? handle.close()
+            try? fileManager.removeItem(at: partial)
+            throw error
+        }
+        try fileManager.moveItem(at: partial, to: destination)
+        progress(1)
+    }
+
     /// Uploads files for one conversation and returns the ids the backend issued for them.
     public func upload(_ attachments: [PendingAttachment], chatID: String) async throws -> [String] {
         guard !chatID.contains("/"), chatID != ".", chatID != ".." else { throw ClientError.invalidResponse }

@@ -12,7 +12,9 @@ import org.json.JSONObject
 
 /** A local workspace with scripted replies. It has no HTTP client, model key, or pairing token. */
 class DemoClient(fixture: String, private val storage: File? = null, language: String = Locale.getDefault().language,
-                 private val streamDurationMillis: Long = 4000) : MobileClient {
+                 private val streamDurationMillis: Long = 4000,
+                 /** Opens a bundled sample file by asset name; without it the demo lists no files. */
+                 private val asset: ((String) -> java.io.InputStream)? = null) : MobileClient {
     private data class Run(val id: String = UUID.randomUUID().toString(), var text: String,
         var started: Long = System.nanoTime(), var pending: Boolean, val tool: Boolean,
         var decision: Boolean? = null, var visible: Int = 0)
@@ -31,7 +33,43 @@ class DemoClient(fixture: String, private val storage: File? = null, language: S
         val detail = strings.optJSONObject("toolDetails")?.optJSONObject(toolCallId) ?: throw BackendClient.HttpFailure(404)
         return ToolDetail(detail.getString("args"), detail.getString("output"))
     }
+    override val supportsArtifacts = true
+    override suspend fun artifacts(): List<Artifact> {
+        val open = asset ?: return emptyList()
+        val now = System.currentTimeMillis() / 1000.0
+        return DEMO_FILES.mapIndexed { index, (name, chatId) ->
+            val record = objects(records).firstOrNull { it.optString("id") == chatId }
+            val size = open("demo-file-$name").use { it.readBytes().size.toLong() }
+            val extension = name.substringAfterLast('.')
+            Artifact(id = "%032x".format(index + 1), name = name,
+                kind = if (extension == "png") "image" else "file",
+                contentType = DEMO_TYPES[extension] ?: "application/octet-stream", size = size,
+                modified = now - 3600.0 * (index + 1), projectId = record?.optString("projectId") ?: "demo-home",
+                projectName = record?.optString("projectName")?.ifBlank { null },
+                chatId = chatId.takeIf { record != null }, chatTitle = record?.optString("title"))
+        }
+    }
+    override suspend fun artifactFile(id: String, destination: File, progress: (Float?) -> Unit) {
+        val open = asset ?: throw BackendClient.HttpFailure(404)
+        val name = DEMO_FILES.getOrNull(id.toInt(16) - 1)?.first ?: throw BackendClient.HttpFailure(404)
+        val bytes = open("demo-file-$name").use { it.readBytes() }
+        // Paced like a slow link, so the preview's progress shows offline too.
+        for (step in 1..5) { delay(120); progress(step / 5f) }
+        destination.writeBytes(bytes)
+    }
     val prompts: List<String> get() = listOf(label("prompt"), label("tool_prompt"))
+
+    /** A sample identity for the demo's identity page: several devices, some online, one of them this phone. */
+    val identity: DemoIdentity? get() {
+        val sample = strings.optJSONObject("identity") ?: return null
+        val roster = IdentityRoster.parse(sample.optJSONObject("roster")) ?: return null
+        val presence = sample.optJSONObject("status")
+        val status = presence?.keys()?.asSequence()?.mapNotNull { key ->
+            runCatching { key to DevicePresence.valueOf(presence.getString(key).uppercase()) }.getOrNull()
+        }?.toMap().orEmpty()
+        return DemoIdentity(roster, sample.optJSONObject("phones")?.optString("android")?.ifEmpty { null },
+            sample.optString("desktop").ifEmpty { null }, status)
+    }
 
     init {
         if (storage?.exists() == true) {
@@ -248,3 +286,13 @@ class DemoClient(fixture: String, private val storage: File? = null, language: S
         check(temporary.renameTo(target)) { "Could not save demo workspace" }
     }
 }
+
+/** Sample files bundled beside demo.json, with the conversation that "made" each one. */
+private val DEMO_FILES = listOf(
+    "tram-28-route.png" to "demo-trip",
+    "lisbon-itinerary.pdf" to "demo-trip",
+    "azulejo-palette.png" to "demo-trip",
+    "weekend-budget.csv" to "demo-trip",
+    "tomorrow-priorities.md" to "demo-note",
+)
+private val DEMO_TYPES = mapOf("png" to "image/png", "pdf" to "application/pdf", "csv" to "text/csv", "md" to "text/markdown")

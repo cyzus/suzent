@@ -14,6 +14,7 @@ import {
   openDialog,
 } from './lib/desktop';
 import {
+  ArrowLeftIcon,
   ArrowPathIcon,
   CheckCircleIcon,
   ExclamationTriangleIcon,
@@ -730,7 +731,9 @@ function AppInner(): React.ReactElement {
   }
 
   React.useEffect(() => {
-    setViewSwitcher?.(setMainView as (view: 'chat' | 'memory') => void);
+    setViewSwitcher?.(
+      setMainView as (view: 'chat' | 'memory' | 'mailbox' | 'artifacts' | 'skills') => void
+    );
   }, [setViewSwitcher, setMainView]);
 
   const taskProjectId = currentChatProjectId;
@@ -926,10 +929,45 @@ function AppInner(): React.ReactElement {
                     )}
                   </button>
                 )}
-                {/* The header names the conversation; a new chat keeps the brand title. */}
+                {/* The header names the conversation; secondary views get a clear back button. */}
                 {isSettingsOpen ? (
                   <HeaderTitle text={t('settings.title')} />
-                ) : mainView === 'chat' && currentChatId ? (
+                ) : mainView !== 'chat' ? (
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setMainView('chat')}
+                      className="-ml-2 inline-flex h-7 shrink-0 items-center gap-1.5 rounded px-2 text-xs font-bold text-neutral-700 transition-colors hover:bg-neutral-100 hover:text-brutal-black dark:text-zinc-200 dark:hover:bg-zinc-700 dark:hover:text-white"
+                      aria-label={
+                        currentChatId === FOCAL_CHAT_ID
+                          ? t('chatList.focal.back')
+                          : t('sidebar.backToChats')
+                      }
+                    >
+                      <ArrowLeftIcon className="h-3.5 w-3.5 shrink-0 stroke-2" aria-hidden="true" />
+                      <span>
+                        {currentChatId === FOCAL_CHAT_ID
+                          ? t('chatList.focal.back')
+                          : t('sidebar.backToChats')}
+                      </span>
+                    </button>
+                    <span
+                      aria-hidden="true"
+                      className="h-3.5 w-px shrink-0 bg-neutral-200 dark:bg-zinc-700"
+                    />
+                    <span className="truncate text-xs font-semibold text-neutral-500 dark:text-zinc-400">
+                      {mainView === 'artifacts'
+                        ? t('nav.artifacts')
+                        : mainView === 'mailbox'
+                          ? t('nav.mailbox')
+                          : mainView === 'memory'
+                            ? t('nav.memory')
+                            : mainView === 'skills'
+                              ? t('nav.plugins')
+                              : 'SUZENT'}
+                    </span>
+                  </div>
+                ) : currentChatId ? (
                   <ConversationIdentity />
                 ) : (
                   <HeaderTitle text="SUZENT" onUnlock={() => setMainView('emotes')} />

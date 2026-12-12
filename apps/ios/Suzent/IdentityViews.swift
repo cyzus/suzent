@@ -3,10 +3,14 @@ import WebKit
 import SuzentCore
 
 /// The desktop's living star chart, the same code in a web view: the identity's body with the
-/// user's devices orbiting it. Taps reach it as pointer events, so a device shows its label.
+/// user's devices orbiting it. A tap on a moon selects its device, reported through the
+/// `starChart` message handler; the selection made in the app is sent back with the identity.
 struct IdentityStarChartView: UIViewRepresentable {
     let identity: IdentityRoster
     let phoneKey: String?
+    var selected: String?
+    var status: [String: DevicePresence] = [:]
+    var onSelect: (String?) -> Void = { _ in }
     @Environment(\.colorScheme) private var colorScheme
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -14,6 +18,7 @@ struct IdentityStarChartView: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
+        configuration.userContentController.add(context.coordinator, name: "starChart")
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.isOpaque = false
         view.backgroundColor = .clear
@@ -27,7 +32,9 @@ struct IdentityStarChartView: UIViewRepresentable {
 
     func updateUIView(_ view: WKWebView, context: Context) {
         let chinese = Bundle.main.preferredLocalizations.first?.hasPrefix("zh") == true
-        let state = IdentityStarChartBundle.state(identity, phoneKey: phoneKey, dark: colorScheme == .dark, chinese: chinese)
+        let state = IdentityStarChartBundle.state(identity, phoneKey: phoneKey, dark: colorScheme == .dark, chinese: chinese,
+                                                  selected: selected, status: status)
+        context.coordinator.onSelect = onSelect
         context.coordinator.script = "window.updateStarChart?.(\(state))"
         context.coordinator.update(view)
     }
@@ -35,20 +42,127 @@ struct IdentityStarChartView: UIViewRepresentable {
     static func dismantleUIView(_ view: WKWebView, coordinator: Coordinator) {
         view.stopLoading()
         view.navigationDelegate = nil
+        view.configuration.userContentController.removeScriptMessageHandler(forName: "starChart")
     }
 
-    final class Coordinator: NSObject, WKNavigationDelegate {
+    final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
         var script = ""
+        var onSelect: (String?) -> Void = { _ in }
         private var loaded = false
+        private var sent = ""
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             loaded = true
             update(webView)
         }
         func update(_ view: WKWebView) {
-            if loaded { view.evaluateJavaScript(script, completionHandler: nil) }
+            guard loaded, script != sent else { return }
+            sent = script
+            view.evaluateJavaScript(script, completionHandler: nil)
         }
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
             decisionHandler(action.navigationType == .other ? .allow : .cancel)
+        }
+        func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+            if let selection = StarChartSelection(message: message.body) { onSelect(selection.deviceKey) }
+        }
+    }
+}
+
+/// What a selected device's card offers: its settings, or switching to it.
+struct DeviceCardAction {
+    let title: LocalizedStringKey
+    let systemImage: String
+    let perform: () -> Void
+}
+
+/// The device selected in the star chart, at a size a phone can read: what it is, whether it is
+/// reachable, and what it may do.
+struct IdentityDeviceCard: View {
+    let device: IdentityRoster.Device
+    let thisPhone: Bool
+    let presence: DevicePresence?
+    var action: DeviceCardAction?
+    let close: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PresentationTokens.spaceSmall) {
+            HStack(alignment: .top, spacing: PresentationTokens.spaceMedium) {
+                Image(systemName: device.isPhone ? "iphone" : "laptopcomputer")
+                    .font(.system(size: 20)).foregroundStyle(Color.suzentText).frame(width: 28, height: 28)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(device.name).suzentFont(PresentationTokens.typeControl, weight: .bold)
+                        .foregroundStyle(Color.suzentText).lineLimit(2)
+                    HStack(spacing: 6) {
+                        if thisPhone || presence != nil {
+                            Rectangle().fill(presence == .offline ? Color.suzentMuted : Color(presentation: PresentationTokens.green))
+                                .frame(width: 8, height: 8).overlay(Rectangle().strokeBorder(Color.black, lineWidth: 1))
+                        }
+                        statusLine.suzentFont(PresentationTokens.typeLabel, design: .monospaced)
+                            .foregroundStyle(Color.suzentMuted).lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 0)
+                Button(action: close) {
+                    Image(systemName: "xmark").font(.system(size: 14, weight: .semibold))
+                }.buttonStyle(SuzentIconButtonStyle()).accessibilityLabel(Text("Close"))
+                    .padding(.top, -10).padding(.trailing, -10)
+            }
+            HStack(spacing: PresentationTokens.spaceSmall) {
+                PresetTag(preset: device.preset)
+                Text(device.preset.hint).suzentFont(PresentationTokens.typeCaption).foregroundStyle(Color.suzentText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let action {
+                Button(action: action.perform) { Label(action.title, systemImage: action.systemImage) }
+                    .buttonStyle(SuzentButtonStyle()).padding(.top, 4)
+            }
+        }
+        .padding(PresentationTokens.spaceMedium)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.suzentSurface)
+        .overlay(Rectangle().strokeBorder(Color.suzentOutline, lineWidth: PresentationTokens.borderWidth))
+        .accessibilityElement(children: .contain)
+    }
+
+    private var statusLine: Text {
+        let kind: Text = switch device.platform {
+        case "ios": Text("iPhone")
+        case "android": Text("Android phone")
+        case nil: Text("Computer")
+        default: Text("Phone")
+        }
+        if thisPhone { return Text("\(kind) · \(Text("This phone"))") }
+        switch presence {
+        case .online: return Text("\(kind) · \(Text("Online"))")
+        case .offline: return Text("\(kind) · \(Text("Offline"))")
+        case nil: return kind
+        }
+    }
+}
+
+/// The star chart with the card of the device selected in it or in the list below.
+struct IdentityChartSection: View {
+    let identity: IdentityRoster
+    let phoneKey: String?
+    var status: [String: DevicePresence] = [:]
+    @Binding var selection: String?
+    var action: (IdentityRoster.Device) -> DeviceCardAction? = { _ in nil }
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PresentationTokens.spaceSmall) {
+            IdentityStarChartView(identity: identity, phoneKey: phoneKey, selected: selection, status: status) { key in
+                withAnimation(reduceMotion ? nil : .snappy) { selection = key }
+            }
+            .aspectRatio(524.0 / 304.0, contentMode: .fit)
+            .accessibilityLabel(Text("\(identity.name)'s star chart"))
+            if let key = selection, let device = identity.device(key) {
+                IdentityDeviceCard(device: device, thisPhone: phoneKey.flatMap(identity.device)?.id == device.id,
+                                   presence: status[device.key], action: action(device)) {
+                    withAnimation(reduceMotion ? nil : .snappy) { selection = nil }
+                }
+                .transition(.opacity)
+            }
         }
     }
 }
@@ -160,6 +274,14 @@ extension IdentityRoster.Preset {
         case .read: "Read only"
         }
     }
+
+    var hint: LocalizedStringKey {
+        switch self {
+        case .full: "Everything, including adding devices"
+        case .chat: "Read and send messages"
+        case .read: "Read conversations without sending"
+        }
+    }
 }
 
 /// A small spaced-capitals tag, the device list's preset marker.
@@ -223,10 +345,13 @@ struct IdentityPendingNotice: View {
     }
 }
 
-/// One of the user's phones in the roster, with what it may do.
+/// A device from the roster that this phone does not connect to: one of the user's phones, or a
+/// computer this phone has not paired with.
 struct IdentityDeviceRow: View {
     let device: IdentityRoster.Device
-    let detail: Text?
+    let detail: Text
+    var dimmed = false
+    var selected = false
 
     var body: some View {
         HStack(spacing: PresentationTokens.spaceMedium) {
@@ -234,16 +359,90 @@ struct IdentityDeviceRow: View {
                 .font(.system(size: 17)).foregroundStyle(Color.suzentText).frame(width: 24)
             VStack(alignment: .leading, spacing: 3) {
                 Text(device.name).suzentFont(PresentationTokens.typeControl, weight: .semibold).foregroundStyle(Color.suzentText).lineLimit(1)
-                if let detail { detail.suzentFont(PresentationTokens.typeLabel).foregroundStyle(Color.suzentMuted).lineLimit(1) }
+                detail.suzentFont(PresentationTokens.typeLabel, design: .monospaced).foregroundStyle(Color.suzentMuted).lineLimit(1)
             }
             Spacer(minLength: 8)
             PresetTag(preset: device.preset)
         }
+        .opacity(dimmed ? 0.55 : 1)
         .padding(.horizontal, PresentationTokens.spaceMedium).padding(.vertical, 12)
         .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
         .background(Color.suzentSurface)
-        .overlay(Rectangle().strokeBorder(Color.suzentLine, lineWidth: 1))
+        .overlay(IdentitySelectionOutline(selected: selected))
         .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
+/// A row's hairline, or a solid outline while its device is selected in the star chart.
+struct IdentitySelectionOutline: View {
+    let selected: Bool
+
+    var body: some View {
+        Rectangle().strokeBorder(selected ? Color.suzentOutline : Color.suzentLine,
+                                 lineWidth: selected ? PresentationTokens.borderWidth : 1)
+    }
+}
+
+/// The offline demo's identity page: a sample identity's star chart and devices, so the chart can
+/// be tried without a computer.
+struct DemoIdentityPage: View {
+    let sample: DemoIdentity
+    let openDemoSettings: () -> Void
+    @State private var selection: String?
+
+    var body: some View {
+        let identity = sample.roster
+        ScrollViewReader { scroller in
+            ScrollView {
+                VStack(alignment: .leading, spacing: PresentationTokens.spaceSmall) {
+                    IdentityChartSection(identity: identity, phoneKey: sample.phoneKey, status: sample.status,
+                                         selection: $selection) { device in
+                        device.key == sample.desktopKey
+                            ? DeviceCardAction(title: "Offline demo", systemImage: "play.circle", perform: openDemoSettings) : nil
+                    }.id("chart")
+                    Text(identity.name).suzentFont(PresentationTokens.typeTitle, weight: .bold).foregroundStyle(Color.suzentText)
+                        .padding(.top, PresentationTokens.spaceSmall).padding(.bottom, PresentationTokens.spaceMedium)
+                    DesktopListLabel(title: "Your computers").padding(.bottom, 4)
+                    rows(identity.devices.filter { !$0.isPhone }, scroller: scroller)
+                    DesktopListLabel(title: "Your phones").padding(.top, PresentationTokens.spaceMedium).padding(.bottom, 4)
+                    rows(identity.devices.filter(\.isPhone), scroller: scroller)
+                    Text("A sample identity with sample devices. Tap a device in the star chart or in the list to see what it can do.")
+                        .suzentFont(PresentationTokens.typeCaption).foregroundStyle(Color.suzentMuted)
+                        .padding(.top, PresentationTokens.spaceSmall)
+                }.padding(PresentationTokens.spacePage)
+            }
+            .background(Color.suzentBackground)
+            .navigationTitle("Identity").navigationBarTitleDisplayMode(.inline)
+        }
+    }
+
+    private func rows(_ devices: [IdentityRoster.Device], scroller: ScrollViewProxy) -> some View {
+        ForEach(devices) { device in
+            Button {
+                selection = selection == device.id ? nil : device.id
+                if selection != nil { withAnimation { scroller.scrollTo("chart", anchor: .top) } }
+            } label: {
+                IdentityDeviceRow(device: device, detail: detail(device), selected: selection == device.id)
+            }.buttonStyle(.plain)
+        }
+    }
+
+    private func detail(_ device: IdentityRoster.Device) -> Text {
+        if device.key == sample.phoneKey { return Text("This phone") }
+        switch sample.status[device.key] {
+        case .online: return Text("Online")
+        case .offline: return Text("Offline")
+        case nil: return identityOrigin(device.origin)
+        }
+    }
+}
+
+func identityOrigin(_ origin: IdentityRoster.Origin) -> Text {
+    switch origin {
+    case .first: Text("First device")
+    case .recoveryPhrase: Text("Joined with the recovery phrase")
+    case .addedBy(let name): Text("Added by \(name)")
+    case .addedByRemoved: Text("Added by a removed device")
+    }
+}

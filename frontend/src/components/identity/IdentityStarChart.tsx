@@ -31,6 +31,14 @@ import {
   type StarChartRenderFrame,
   type StarChartSimState,
 } from './starChartSim';
+import {
+  TOUCH_HIT_RADIUS,
+  moonIndexForKey,
+  nextSelection,
+  pickMoonAt,
+  stagePoint,
+  type MoonPoint,
+} from './starChartSelection';
 
 const MEDALLION_SCALE = (PLANET_SIZE * 1.1) / 128;
 const ROMAN_ORBITS = ['I', 'II', 'III'] as const;
@@ -159,6 +167,14 @@ interface IdentityStarChartProps {
   justCreated?: boolean;
   /** Only the chart, without the name and recovery-phrase panel beside it: the phone apps' identity page. */
   stageOnly?: boolean;
+  /**
+   * Turns on tap-to-select for touch screens: a tap on a moon selects its device, which holds
+   * still and is reported here; a tap on empty space, or on the selected moon, reports null.
+   */
+  onSelectDevice?: (deviceKey: string | null) => void;
+  selectedDeviceKey?: string | null;
+  /** Whether each device is reachable, by device key, when the host knows. */
+  deviceStatus?: Record<string, 'online' | 'offline'>;
 }
 
 /**
@@ -174,6 +190,9 @@ export function IdentityStarChart({
   onOpenDevices,
   justCreated = false,
   stageOnly = false,
+  onSelectDevice,
+  selectedDeviceKey = null,
+  deviceStatus,
 }: IdentityStarChartProps): React.ReactElement {
   const { t } = useI18n();
   const { reducedMotion } = useAppearancePreferences();
@@ -198,6 +217,8 @@ export function IdentityStarChart({
     return sorted.slice(0, MAX_MOONS);
   }, [identity.devices]);
 
+  const selectable = onSelectDevice !== undefined;
+  const selectedIndex = selectable ? moonIndexForKey(moons, selectedDeviceKey) : null;
   const overflowCount = Math.max(0, identity.devices.length - moons.length);
   const thisDeviceIndex = useMemo(() => moons.findIndex((device) => device.this_device), [moons]);
   const denseConstellation = moons.length >= 4;
@@ -260,6 +281,10 @@ export function IdentityStarChart({
   );
   const pointerTargetRef = useRef({ x: 0, y: 0 });
   const hoveredMoonRef = useRef<number | null>(null);
+  const selectedMoonRef = useRef<number | null>(selectedIndex);
+  selectedMoonRef.current = selectedIndex;
+  const moonPointsRef = useRef<MoonPoint[]>([]);
+  const touchDownRef = useRef<MoonPoint | null>(null);
   const planetHoveredRef = useRef(false);
   const fpHoveredRef = useRef(false);
   const stageBoundsRef = useRef<DOMRect | null>(null);
@@ -311,6 +336,7 @@ export function IdentityStarChart({
   };
 
   useEffect(() => {
+    const focusedMoon = (): number | null => selectedMoonRef.current ?? hoveredMoonRef.current;
     const species = celestial?.kindName ?? 'planet';
     const meta = celestial?.meta ?? null;
 
@@ -398,7 +424,7 @@ export function IdentityStarChart({
           for (let i = 0; i < frame.moons.length; i++) {
             const m = frame.moons[i];
             if (m.focused) continue;
-            const op = centerActive ? 0.5 : hoveredMoonRef.current !== null ? 0.12 : 0.32;
+            const op = centerActive ? 0.5 : focusedMoon() !== null ? 0.12 : 0.32;
             chords += `<line x1="${m.anchorStar[0].toFixed(1)}" y1="${m.anchorStar[1].toFixed(1)}" x2="${m.x.toFixed(1)}" y2="${m.y.toFixed(1)}" stroke="currentColor" stroke-width="1" stroke-dasharray="3 4" opacity="${op}"/>`;
           }
           chordsLayerRef.current.innerHTML = chords;
@@ -407,6 +433,7 @@ export function IdentityStarChart({
         }
       }
 
+      moonPointsRef.current = frame.moons.map((m) => ({ x: m.x, y: m.y }));
       for (let i = 0; i < frame.moons.length; i++) {
         const m = frame.moons[i];
         const refs = moonRefs.current[i];
@@ -495,8 +522,9 @@ export function IdentityStarChart({
     const currentInput = () => ({
       pointerTargetX: pointerTargetRef.current.x,
       pointerTargetY: pointerTargetRef.current.y,
-      hoveredMoonIndex: hoveredMoonRef.current,
+      hoveredMoonIndex: focusedMoon(),
       sealEngaged: planetHoveredRef.current || fpHoveredRef.current,
+      paused: selectedMoonRef.current !== null,
       thisDeviceIndex,
       species,
       meta,
@@ -539,8 +567,14 @@ export function IdentityStarChart({
     ultraDenseConstellation,
   ]);
 
+  useEffect(() => {
+    if (reducedMotion) renderNowRef.current();
+  }, [reducedMotion, selectedIndex]);
+
   const handleStagePointerMove = (event: React.PointerEvent<HTMLDivElement>): void => {
-    if (reducedMotion || event.pointerType !== 'mouse') return;
+    if (reducedMotion) return;
+    // On a touch screen the sky follows a finger held on it; on a computer it follows the mouse.
+    if (event.pointerType !== 'mouse' && !(selectable && touchDownRef.current)) return;
     const rect = stageBoundsRef.current ?? event.currentTarget.getBoundingClientRect();
     stageBoundsRef.current = rect;
     if (rect.width <= 0 || rect.height <= 0) return;
@@ -552,6 +586,40 @@ export function IdentityStarChart({
       -1,
       Math.min(1, ((event.clientY - rect.top) / rect.height - 0.5) * 2)
     );
+  };
+
+  const handleStagePointerDown = (event: React.PointerEvent<HTMLDivElement>): void => {
+    if (!selectable) return;
+    stageBoundsRef.current = event.currentTarget.getBoundingClientRect();
+    touchDownRef.current = { x: event.clientX, y: event.clientY };
+  };
+
+  const handleStagePointerUp = (event: React.PointerEvent<HTMLDivElement>): void => {
+    const down = touchDownRef.current;
+    touchDownRef.current = null;
+    if (!selectable || !down) return;
+    if (event.pointerType !== 'mouse') {
+      pointerTargetRef.current.x = 0;
+      pointerTargetRef.current.y = 0;
+    }
+    // A drag across the sky is parallax, not a tap.
+    if (Math.hypot(event.clientX - down.x, event.clientY - down.y) > 12) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const point = stagePoint(event.clientX, event.clientY, rect, CHART_W, CHART_H);
+    if (!point) return;
+    const hit = pickMoonAt(moonPointsRef.current, point.x, point.y, TOUCH_HIT_RADIUS);
+    if (hit === null && Math.hypot(point.x - CHART_CX, point.y - CHART_CY) < PLANET_SIZE / 2) {
+      simRef.current.pulseAge = 0;
+    }
+    const tapped = hit === null ? null : (moons[hit]?.device_key ?? null);
+    const next = nextSelection(selectedDeviceKey, tapped);
+    if (next !== selectedDeviceKey) onSelectDevice?.(next);
+  };
+
+  const handleStagePointerCancel = (): void => {
+    touchDownRef.current = null;
+    pointerTargetRef.current.x = 0;
+    pointerTargetRef.current.y = 0;
   };
 
   const handleStagePointerLeave = (): void => {
@@ -621,6 +689,10 @@ export function IdentityStarChart({
         }}
         onPointerMove={handleStagePointerMove}
         onPointerLeave={handleStagePointerLeave}
+        onPointerDown={handleStagePointerDown}
+        onPointerUp={handleStagePointerUp}
+        onPointerCancel={handleStagePointerCancel}
+        style={selectable ? { touchAction: 'pan-y' } : undefined}
       >
         <svg
           viewBox={`0 0 ${CHART_W} ${CHART_H}`}
@@ -755,9 +827,16 @@ export function IdentityStarChart({
           {/* Layer 9: Crisp device labels */}
           <g style={{ pointerEvents: 'none' }}>
             {moons.map((device, i) => {
-              const sub = device.this_device
-                ? `${t('identity.thisDevice')} · ${t(`identity.preset_${device.preset}`)}`
-                : t(`identity.preset_${device.preset}`);
+              const status = deviceStatus?.[device.device_key];
+              const state = device.this_device
+                ? t('identity.thisDevice')
+                : status === 'online'
+                  ? t('identity.statusOnline')
+                  : status === 'offline'
+                    ? t('identity.statusOffline')
+                    : null;
+              const preset = t(`identity.preset_${device.preset}`);
+              const sub = state ? `${state} · ${preset}` : preset;
               return (
                 <g
                   key={`label-${device.device_key}`}
@@ -771,7 +850,7 @@ export function IdentityStarChart({
                       if (!moonRefs.current[i]) moonRefs.current[i] = emptyMoonRefs();
                       moonRefs.current[i].nameText = node;
                     }}
-                    fontSize={13}
+                    fontSize={selectable ? 17 : 13}
                     fontWeight={700}
                     fill="currentColor"
                     stroke="var(--identity-chart-bg)"
@@ -786,9 +865,9 @@ export function IdentityStarChart({
                       if (!moonRefs.current[i]) moonRefs.current[i] = emptyMoonRefs();
                       moonRefs.current[i].subText = node;
                     }}
-                    fontSize={10.5}
+                    fontSize={selectable ? 13.5 : 10.5}
                     fill="currentColor"
-                    fillOpacity={0.7}
+                    fillOpacity={selectable ? 0.78 : 0.7}
                     stroke="var(--identity-chart-bg)"
                     strokeWidth={6.5}
                     strokeLinejoin="round"
@@ -810,8 +889,9 @@ export function IdentityStarChart({
                   if (!moonRefs.current[i]) moonRefs.current[i] = emptyMoonRefs();
                   moonRefs.current[i].hitCircle = node;
                 }}
-                r={24}
+                r={selectable ? TOUCH_HIT_RADIUS : 24}
                 fill="transparent"
+                style={selectable ? { pointerEvents: 'none' } : undefined}
                 className={onOpenDevices ? 'cursor-pointer' : 'cursor-default'}
                 onPointerEnter={() => {
                   hoveredMoonRef.current = i;
@@ -842,6 +922,12 @@ export function IdentityStarChart({
         >
           {hudText ?? ''}
         </div>
+
+        {selectable && selectedIndex === null && (
+          <div className="pointer-events-none absolute left-3 top-2 max-w-[80%] truncate text-xs font-semibold opacity-70">
+            {t('identity.chartLegend')}
+          </div>
+        )}
 
         {overflowCount > 0 &&
           (onOpenDevices ? (

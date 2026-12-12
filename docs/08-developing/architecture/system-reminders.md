@@ -71,6 +71,39 @@ Keep per-turn reminders in the user-prompt suffix so the stable system-prompt
 prefix can be cached. Do not move mutable context into that prefix as a shortcut
 for establishing trust.
 
+### Mid-run notes: the run time budget
+
+Hooks run once per user turn, so anything the model must hear between tool calls
+comes from a pydantic-ai capability instead. `suzent run --time-budget` is the
+one that does: the CLI records its start, and every stream it sends (the first
+and each approval resume) carries `time_budget_sec` and a freshly computed
+`time_budget_remaining_sec` in the turn config. Both keys are in
+`_TRANSIENT_KEYS`, so they never change the cached agent. `build_agent_deps`
+turns them into `AgentDeps.run_deadline` (a `time.monotonic()` value) and
+`run_budget_total`.
+
+`RunBudgetCapability` (`core/run_budget.py`) checks the budget in
+`before_model_request`. When the run newly reaches a point (start, half used,
+three quarters used, or the final stretch of `max(10% of total, 120s)`) it
+appends one runtime-authored reminder part to the last `ModelRequest`, both in
+the outgoing messages and in the stored history when they are different
+objects. Earlier messages stay byte-identical, so the prompt-cache prefix
+holds, and the note stays in history for later requests. Points crossed in one
+step merge into the latest. `after_tool_execute` notes a successful
+`write_file` or `edit_file`, which picks the half-way wording. A resumed stream
+has fresh deps, so the capability reads the notes and saved files back from
+history on its first request. The wording lives in `prompts.py`
+(`RUN_BUDGET_*`), never in the static instructions.
+
+Other pieces share the deadline. A foreground `run_command` timeout is clamped
+to 30 seconds before it (never below 5). `AgentTool` hands the parent's
+deadline to its sub-agents, which receive the remaining time in their own turn
+config; forks drop the parent's budget keys through `_FORK_OWN_KEYS`. The CLI
+stops the turn through `/chat/stop` 15 seconds before the deadline, keeps the
+partial reply, reports `stop_reason: "time_budget"` and exits `0`. A backend
+started with `--keep-background-processes` leaves background commands running
+on that stop.
+
 ### Display and parsing
 
 A `display_trigger` is the user-visible explanation for a hidden action. Callers

@@ -423,6 +423,7 @@ def create_agent(config: Dict[str, Any]) -> Agent[AgentDeps, str]:
     from suzent.core.system_reminder import (
         make_tool_output_sanitizer_history_processor,
     )
+    from suzent.core.run_budget import RunBudgetCapability
 
     capabilities = [
         # Error hooks run last-to-first, so listing this ahead of our other
@@ -434,6 +435,9 @@ def create_agent(config: Dict[str, Any]) -> Agent[AgentDeps, str]:
         ProcessHistory(make_compaction_history_processor(model_id=model_id)),
         ToolSearch(),
         ToolDenyCapability(denied_names=denied_tools),
+        # After compaction, so its notes land on the request that is sent, and
+        # before the prompt-cache recorders, so they see the request as sent.
+        RunBudgetCapability(),
     ]
     project_context_dir = config.get("_project_context_dir")
     working_context_dir = config.get("_working_context_dir")
@@ -566,7 +570,15 @@ def build_agent_config(
 #
 # `_chat_id` / `_user_id` are safe to exclude only because every scoped section
 # is now resolved per run from `ctx.deps` rather than captured at construction.
-_TRANSIENT_KEYS = {"_runtime", "_chat_id", "_user_id", "_retry_expected_revision"}
+_TRANSIENT_KEYS = {
+    "_runtime",
+    "_chat_id",
+    "_user_id",
+    "_retry_expected_revision",
+    # A time budget is per run and only reaches the deps, never the agent.
+    "time_budget_sec",
+    "time_budget_remaining_sec",
+}
 
 
 def invalidate_agent() -> None:

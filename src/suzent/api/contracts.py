@@ -231,6 +231,24 @@ class ApiUploads(BaseModel):
     attachments: list[dict]
 
 
+class ApiArtifact(BaseModel):
+    id: str
+    name: str
+    kind: Literal["image", "video", "audio", "file"]
+    contentType: str
+    size: int
+    modified: float
+    projectId: str
+    projectName: str | None = None
+    chatId: str | None = None
+    chatTitle: str | None = None
+
+
+class ApiArtifacts(BaseModel):
+    items: list[ApiArtifact]
+    total: int
+
+
 class ApiSession(BaseModel):
     model_config = ConfigDict(extra="allow")
     device: dict

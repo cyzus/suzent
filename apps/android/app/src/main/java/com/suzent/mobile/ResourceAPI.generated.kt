@@ -15,6 +15,8 @@ private fun resourceEncodeValue(value: Any?): Any = when (value) {
     is List<*> -> org.json.JSONArray().apply { value.forEach { put(resourceEncodeValue(it)) } }
 
     is WireApiApprovals -> value.json()
+    is WireApiArtifact -> value.json()
+    is WireApiArtifacts -> value.json()
     is WireApiChat -> value.json()
     is WireApiChatList -> value.json()
     is WireApiMailboxPage -> value.json()
@@ -57,6 +59,44 @@ data class WireApiApprovals(val pending: List<Map<String, Any?>>, val isRunning:
     companion object { fun fromJson(value: JSONObject): WireApiApprovals = WireApiApprovals(
         pending = (value.get("pending") as org.json.JSONArray).let { array0 -> (0 until array0.length()).map { item0 -> (array0.get(item0) as JSONObject).let { obj1 -> obj1.keys().asSequence().associateWith { key1 -> resourceJsonValue(obj1.get(key1)) } } } },
         isRunning = (value.get("isRunning") as Boolean),
+    ) }
+}
+
+data class WireApiArtifact(val id: String, val name: String, val kind: String, val contentType: String, val size: Int, val modified: Double, val projectId: String, val projectName: String? = null, val chatId: String? = null, val chatTitle: String? = null) {
+    fun json(): JSONObject = JSONObject().apply {
+        put("id", resourceEncodeValue(id))
+        put("name", resourceEncodeValue(name))
+        put("kind", resourceEncodeValue(kind))
+        put("contentType", resourceEncodeValue(contentType))
+        put("size", resourceEncodeValue(size))
+        put("modified", resourceEncodeValue(modified))
+        put("projectId", resourceEncodeValue(projectId))
+        projectName?.let { put("projectName", resourceEncodeValue(it)) }
+        chatId?.let { put("chatId", resourceEncodeValue(it)) }
+        chatTitle?.let { put("chatTitle", resourceEncodeValue(it)) }
+    }
+    companion object { fun fromJson(value: JSONObject): WireApiArtifact = WireApiArtifact(
+        id = (value.get("id") as String),
+        name = (value.get("name") as String),
+        kind = (value.get("kind") as String),
+        contentType = (value.get("contentType") as String),
+        size = (value.get("size") as Number).toInt(),
+        modified = (value.get("modified") as Number).toDouble(),
+        projectId = (value.get("projectId") as String),
+        projectName = if (value.has("projectName") && !value.isNull("projectName")) (value.get("projectName") as String) else null,
+        chatId = if (value.has("chatId") && !value.isNull("chatId")) (value.get("chatId") as String) else null,
+        chatTitle = if (value.has("chatTitle") && !value.isNull("chatTitle")) (value.get("chatTitle") as String) else null,
+    ) }
+}
+
+data class WireApiArtifacts(val items: List<WireApiArtifact>, val total: Int) {
+    fun json(): JSONObject = JSONObject().apply {
+        put("items", resourceEncodeValue(items))
+        put("total", resourceEncodeValue(total))
+    }
+    companion object { fun fromJson(value: JSONObject): WireApiArtifacts = WireApiArtifacts(
+        items = (value.get("items") as org.json.JSONArray).let { array0 -> (0 until array0.length()).map { item0 -> WireApiArtifact.fromJson(array0.get(item0) as JSONObject) } },
+        total = (value.get("total") as Number).toInt(),
     ) }
 }
 
@@ -547,6 +587,8 @@ object ResourceRequests {
     fun toolDetail(chatId: String, toolCallId: String): ResourceRequest = ResourceRequest(path("api/v1/chats/{chat_id}/tools/{tool_call_id}", mapOf("chat_id" to chatId, "tool_call_id" to toolCallId)), path("mobile/client/chats/{chat_id}/tools/{tool_call_id}", mapOf("chat_id" to chatId, "tool_call_id" to toolCallId)), "GET", null, true)
     fun media(chatId: String, mediaId: String): ResourceRequest = ResourceRequest(path("api/v1/chats/{chat_id}/media/{media_id}", mapOf("chat_id" to chatId, "media_id" to mediaId)), path("mobile/client/chats/{chat_id}/media/{media_id}", mapOf("chat_id" to chatId, "media_id" to mediaId)), "GET", null, true)
     fun projects(): ResourceRequest = ResourceRequest(path("api/v1/projects", mapOf()), path("mobile/client/projects", mapOf()), "GET", null, true)
+    fun artifacts(): ResourceRequest = ResourceRequest(path("api/v1/artifacts", mapOf()), path("mobile/client/artifacts", mapOf()), "GET", null, true)
+    fun artifactFile(artifactId: String): ResourceRequest = ResourceRequest(path("api/v1/artifacts/{artifact_id}", mapOf("artifact_id" to artifactId)), path("mobile/client/artifacts/{artifact_id}", mapOf("artifact_id" to artifactId)), "GET", null, true)
     fun createProject(body: WireHostFieldsRequest): ResourceRequest = ResourceRequest(path("api/v1/projects", mapOf()), null, "POST", body.json(), false)
     fun updateProject(projectId: String, body: WireHostFieldsRequest): ResourceRequest = ResourceRequest(path("api/v1/projects/{project_id}", mapOf("project_id" to projectId)), null, "PATCH", body.json(), false)
     fun deleteProject(projectId: String): ResourceRequest = ResourceRequest(path("api/v1/projects/{project_id}", mapOf("project_id" to projectId)), null, "DELETE", null, false)
@@ -592,6 +634,7 @@ class ResourceClient(private val transport: suspend (ResourceRequest) -> JSONObj
     suspend fun steer(body: WireSteerRequest): WireApiResult = WireApiResult.fromJson(transport(ResourceRequests.steer(body)))
     suspend fun toolDetail(chatId: String, toolCallId: String): WireApiToolDetail = WireApiToolDetail.fromJson(transport(ResourceRequests.toolDetail(chatId, toolCallId)))
     suspend fun projects(): WireApiProjects = WireApiProjects.fromJson(transport(ResourceRequests.projects()))
+    suspend fun artifacts(): WireApiArtifacts = WireApiArtifacts.fromJson(transport(ResourceRequests.artifacts()))
     suspend fun createProject(body: WireHostFieldsRequest): WireApiProject = WireApiProject.fromJson(transport(ResourceRequests.createProject(body)))
     suspend fun updateProject(projectId: String, body: WireHostFieldsRequest): WireApiProject = WireApiProject.fromJson(transport(ResourceRequests.updateProject(projectId, body)))
     suspend fun deleteProject(projectId: String): WireApiResult = WireApiResult.fromJson(transport(ResourceRequests.deleteProject(projectId)))

@@ -378,8 +378,10 @@ interface ChatCoreContextValue {
   updateMessage: (index: number, update: Partial<Message>, chatId?: string | null) => void;
   truncateMessagesFrom: (fromIndex: number, chatId?: string | null) => void;
   markChatRollbackExpected: (chatId?: string | null) => void;
-  setViewSwitcher?: (switcher: (view: 'chat' | 'memory') => void) => void;
-  switchToView?: (view: 'chat' | 'memory') => void;
+  setViewSwitcher?: (
+    switcher: (view: 'chat' | 'memory' | 'mailbox' | 'artifacts' | 'skills') => void
+  ) => void;
+  switchToView?: (view: 'chat' | 'memory' | 'mailbox' | 'artifacts' | 'skills') => void;
   hideToolCalls: boolean;
   toggleHideToolCalls: () => void;
 }
@@ -694,7 +696,9 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
   const backgroundLoadControllersRef = useRef<Map<string, AbortController>>(new Map());
   const messagesByChatRef = useRef(messagesByChat);
   const configByChatRef = useRef(configByChat);
-  const viewSwitcherRef = useRef<((view: 'chat' | 'memory') => void) | null>(null);
+  const viewSwitcherRef = useRef<
+    ((view: 'chat' | 'memory' | 'mailbox' | 'artifacts' | 'skills') => void) | null
+  >(null);
   const [hideToolCalls, setHideToolCalls] = useState(() => {
     try {
       const stored = localStorage.getItem('suzent_hide_tool_calls');
@@ -731,15 +735,21 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
     configByChatRef.current = configByChat;
   }, [configByChat]);
 
-  const setViewSwitcher = useCallback((switcher: (view: 'chat' | 'memory') => void) => {
-    viewSwitcherRef.current = switcher;
-  }, []);
+  const setViewSwitcher = useCallback(
+    (switcher: (view: 'chat' | 'memory' | 'mailbox' | 'artifacts' | 'skills') => void) => {
+      viewSwitcherRef.current = switcher;
+    },
+    []
+  );
 
-  const switchToView = useCallback((view: 'chat' | 'memory') => {
-    if (viewSwitcherRef.current) {
-      viewSwitcherRef.current(view);
-    }
-  }, []);
+  const switchToView = useCallback(
+    (view: 'chat' | 'memory' | 'mailbox' | 'artifacts' | 'skills') => {
+      if (viewSwitcherRef.current) {
+        viewSwitcherRef.current(view);
+      }
+    },
+    []
+  );
 
   const getMessagesForChat = useCallback(
     (chatId: string | null) => {

@@ -256,6 +256,24 @@
     <string name="tab_chats">Chats</string>
     <string name="tab_me">Me</string>
     <string name="tab_tasks">Tasks</string>
+    <string name="tab_files">Files</string>
+    <string name="files_empty_title">No files yet</string>
+    <string name="files_empty_body">Images, documents and other files Suzent makes will appear here.</string>
+    <string name="files_filter_all">All</string>
+    <string name="files_filter_images">Images</string>
+    <string name="files_filter_documents">Documents</string>
+    <string name="files_empty_images">No images yet</string>
+    <string name="files_empty_documents">No documents yet</string>
+    <string name="files_unsupported">Update Suzent on your computer to see its files here.</string>
+    <string name="files_sync_error">Couldn\'t load files from your computer.</string>
+    <string name="files_open">Open</string>
+    <string name="files_open_conversation">Open conversation</string>
+    <string name="files_downloading">Downloading…</string>
+    <string name="files_downloading_percent">Downloading… %1$d%%</string>
+    <string name="files_download_failed">Couldn\'t download this file.</string>
+    <string name="files_no_viewer">No app on this phone can open this file. Try Share instead.</string>
+    <string name="files_share">Share</string>
+    <string name="files_retry">Try again</string>
     <string name="tasks_empty">No scheduled tasks on this desktop yet.</string>
     <string name="desktops">Desktops</string>
     <string name="paired_desktops">Paired desktops</string>
@@ -454,6 +472,10 @@
     <string name="identity_this_phone">This phone</string>
     <string name="identity_this_phone_preset">This phone · %1$s</string>
     <string name="identity_phone_not_member">This phone is not one of your devices</string>
+    <string name="identity_origin_first">First device</string>
+    <string name="identity_origin_phrase">Joined with the recovery phrase</string>
+    <string name="identity_origin_by">Added by %1$s</string>
+    <string name="identity_origin_removed">Added by a removed device</string>
     <string name="identity_pending_title">Waiting for %1$s to add this phone</string>
     <string name="identity_pending_help">On the computer, open Settings → Devices and click Add to my devices next to this phone.</string>
     <string name="identity_not_paired_here">Not paired here</string>
@@ -461,8 +483,6 @@
     <string name="computer_through_offline">Offline · through %1$s</string>
     <string name="computer_shown_through">%1$s · through %2$s</string>
     <string name="my_devices">My devices</string>
-    <string name="view_star_chart">View star chart</string>
-    <string name="close_star_chart">Close</string>
     <string name="switch_computer">Switch computer</string>
     <string name="switch_computer_hint">Chats and projects come from the computer you pick.</string>
     <string name="computer_in_use">In use</string>
@@ -471,14 +491,6 @@
     <string name="computer_needs_full">This phone needs Full control to switch</string>
     <string name="manage_my_devices">Manage my devices</string>
     <string name="current_computer">Computer: %1$s. Tap to switch</string>
-    <plurals name="computer_count">
-        <item quantity="one">%d computer</item>
-        <item quantity="other">%d computers</item>
-    </plurals>
-    <plurals name="phone_count">
-        <item quantity="one">%d phone</item>
-        <item quantity="other">%d phones</item>
-    </plurals>
     <string name="identity_desktops_footer">Change your name, avatar, recovery phrase and device permissions on one of your computers. Each desktop keeps its own chats and tasks. Swipe left on a desktop to forget it.</string>
     <string name="identity_star_chart">%1$s’s star chart</string>
     <string name="load_earlier_messages">Load earlier messages</string>
@@ -502,4 +514,14 @@
     <string name="push_alerts_inbox">Inbox</string>
     <string name="push_alerts_categories_reenable">Turn Alerts off and on again to choose these.</string>
     <string name="push_alerts_inbox_help">Inbox messages, scheduled task results and Regent reports</string>
+    <string name="preset_full_hint">Everything, including adding devices</string>
+    <string name="preset_chat_hint">Read and send messages</string>
+    <string name="preset_read_hint">Read conversations without sending</string>
+    <string name="device_kind_computer">Computer</string>
+    <string name="device_kind_iphone">iPhone</string>
+    <string name="device_kind_android">Android phone</string>
+    <string name="device_kind_phone">Phone</string>
+    <string name="device_online">Online</string>
+    <string name="device_offline">Offline</string>
+    <string name="demo_identity_footer">A sample identity with sample devices. Tap a device in the star chart or in the list to see what it can do.</string>
 </resources>

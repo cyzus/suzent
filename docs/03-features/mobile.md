@@ -232,6 +232,15 @@ old one; pair the phone again afterwards. The same relay also gives
   player. For other files, tap the download button, then share or open them. Each file is
   fetched from your computer the first time you see it, so it needs the
   computer to be reachable then, and it works through your relay too.
+- **Browse every file.** On a phone, open **Files** in the tab bar to see the
+  images, documents and other files the agent made, newest first, with the
+  chat each came from. Filter by **All**, **Images** or **Documents**, and pull
+  down to refresh. Tap an image to view it full screen; tap a document to
+  download and preview it. Each preview has **Share** and **Open
+  conversation**. A phone that may read only some conversations sees only the
+  files those conversations made; files in a project's library that no chat
+  produced appear only on phones that may read every conversation. The tab
+  needs your computer to be on a Suzent version that lists files for phones.
 - **Pick the model.** **Desktop model** lists the models you've enabled on
   your computer.
 - **Answer approvals.** When the agent needs permission, **Approval required**
@@ -329,12 +338,11 @@ QR code. This needs the latest version of the app.
   separate guest and doesn't join.
 
 Once the phone is one of your devices, the app's **Settings** opens with your
-avatar and name, and tapping it opens **My devices**: how many computers and
-phones you have, **View star chart** (the same living star chart as on your
-computers, full screen), then **Your computers** with each one's status (in
-use, online, offline), **Your phones**, and **Other desktops** for computers
-that only share some conversations with this phone. **Pair another desktop** is
-at the bottom.
+avatar and name, and tapping it opens **My devices**: your star chart (tap a
+device in it, or in the list below, to see its card), then **Your computers**
+with each one's status (in use, online, offline), **Your phones**, and **Other
+desktops** for computers that only share some conversations with this phone.
+**Pair another desktop** is at the bottom.
 
 To switch computers quickly, tap the computer name under the Suzent logo on the
 home screen. **Switch computer** lists the same computers with their status;

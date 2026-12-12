@@ -41,7 +41,7 @@ interface ContextFileCardProps {
   onSave?: (content: string) => Promise<void>;
 }
 
-function ContextFileCard({
+export function ContextFileCard({
   name,
   content,
   sourceLabel,
