@@ -1,14 +1,20 @@
 package com.suzent.mobile
 
 import android.animation.ValueAnimator
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -61,8 +67,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.pow
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 internal enum class HomeTab(val label: Int) {
     CHATS(R.string.tab_chats),
@@ -91,12 +101,17 @@ internal fun HomeTabBar(tab: HomeTab, select: (HomeTab) -> Unit, unread: Int) {
                 HomeTab.entries.forEach { item ->
                     val selected = item == tab
                     val label = stringResource(item.label)
+                    val press = remember { MutableInteractionSource() }
+                    val pressed by press.collectIsPressedAsState()
+                    // Presses the icon in slightly, so a tap registers before the tab's own motion plays.
+                    val pressScale by animateFloatAsState(if (pressed && !reduceMotion) 0.9f else 1f,
+                        spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium), label = "tabPress")
                     Box(Modifier.weight(1f).height(48.dp)
                         .selectable(selected, role = Role.Tab, indication = null,
-                            interactionSource = null) { select(item) }
+                            interactionSource = press) { select(item) }
                         .semantics { contentDescription = label },
                         contentAlignment = Alignment.Center) {
-                        Box {
+                        Box(Modifier.graphicsLayer { scaleX = pressScale; scaleY = pressScale }) {
                             HomeTabIcon(item, selected, reduceMotion,
                                 if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
                             if (item == HomeTab.INBOX && unread > 0)
@@ -109,98 +124,178 @@ internal fun HomeTabBar(tab: HomeTab, select: (HomeTab) -> Unit, unread: Int) {
     }
 }
 
+private const val IconMargin = 6f
+private const val MotionLength = 1.6f
+
 @Composable
 private fun HomeTabIcon(tab: HomeTab, selected: Boolean, reduceMotion: Boolean, color: Color) {
-    val play = remember { Animatable(1f) }
+    var t by remember { mutableFloatStateOf(Float.POSITIVE_INFINITY) }
+    var shown by remember { mutableStateOf(false) }
     LaunchedEffect(selected) {
-        if (!selected || reduceMotion || play.isRunning) return@LaunchedEffect
-        play.snapTo(0f)
-        play.animateTo(1f, if (tab == HomeTab.SETTINGS) tween(800, easing = FastOutSlowInEasing)
-            else spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMediumLow))
+        // The tab that is already selected when the bar first appears rests instead of playing.
+        val first = !shown
+        shown = true
+        if (!selected || first || reduceMotion) return@LaunchedEffect
+        val begin = withFrameNanos { it }
+        do {
+            val now = withFrameNanos { it }
+            t = (now - begin) / 1_000_000_000f
+        } while (t < MotionLength)
+        t = Float.POSITIVE_INFINITY
     }
-    // Offscreen so the cut-outs where parts overlap clear only this glyph's strokes, not the bar behind it.
-    Canvas(Modifier.size(24.dp).graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)) {
-        val p = play.value
-        scale(size.width / 24f, pivot = Offset.Zero) {
-            val line = Stroke(width = if (selected) 2f else 1.7f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-            when (tab) {
-                HomeTab.CHATS -> chats(p, color, line)
-                HomeTab.INBOX -> inbox(p, color, line)
-                HomeTab.FILES -> files(p, color, line)
-                HomeTab.SETTINGS -> orbit(p, color, line)
+    Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+        // The canvas leaves a margin around the 24dp icon so parts can swing past its edge mid-motion, and draws
+        // offscreen so the cut-outs where parts overlap clear only this glyph's strokes, not the bar behind it.
+        Canvas(Modifier.requiredSize((24f + 2 * IconMargin).dp).graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)) {
+            scale(size.width / (24f + 2 * IconMargin), pivot = Offset.Zero) {
+                translate(IconMargin, IconMargin) {
+                    val now = t
+                    when (tab) {
+                        HomeTab.CHATS -> chats(now, color)
+                        HomeTab.INBOX -> inbox(now, color)
+                        HomeTab.FILES -> files(now, color)
+                        HomeTab.SETTINGS -> planet(now, color)
+                    }
+                }
             }
         }
     }
 }
 
+private fun DrawScope.line(path: Path, color: Color, width: Float = 1.8f) =
+    drawPath(path, color, style = Stroke(width = width, cap = StrokeCap.Round, join = StrokeJoin.Round))
+
+/** Clears what is already drawn under [path], so an overlapping part cuts out the strokes beneath it. */
 private fun DrawScope.knockout(path: Path) = drawPath(path, Color.Black, blendMode = BlendMode.Clear)
 
-private fun DrawScope.chats(p: Float, color: Color, line: Stroke) {
-    drawPath(bubble(Rect(2f, 3.5f, 16f, 14.5f), tailLeft = true), color, style = line)
-    val pop = 0.2f + 0.8f * p
-    withTransform({ scale(pop, pop, pivot = Offset(22f, 20f)) }) {
-        val front = bubble(Rect(9f, 10f, 22f, 20f), tailLeft = false)
-        knockout(front)
-        drawPath(front, color, style = line)
-        for (dx in listOf(-4f, 0f, 4f)) drawCircle(color, radius = 1f, center = Offset(15.5f + dx, 14f))
+private fun DrawScope.chats(t: Float, color: Color) {
+    withTransform({ scale(gather(t, 0.78f, 0.09f, 20f, 0.4f), pivot = Offset(4.4f, 15.5f)) }) {
+        line(bubble(2f, 3f, 13f, 9.5f, tailRight = false), color)
+        val typed = inOut((t - 0.05f) / 0.25f)
+        if (typed > 0f) line(Path().apply {
+            moveTo(5.5f, 6.7f); lineTo(5.5f + 6f * typed, 6.7f)
+            moveTo(5.5f, 9.3f); lineTo(5.5f + 3f * typed, 9.3f)
+        }, color, 1.6f)
     }
-}
-
-private fun DrawScope.inbox(p: Float, color: Color, line: Stroke) {
-    val drop = -8f * (1f - p)
-    if (drop >= -6f) {
-        val r = Rect(7f, 3.5f + drop, 17f, 10.5f + drop)
-        knockout(Path().apply { addRect(r) })
-        drawPath(Path().apply {
-            addRect(r)
-            moveTo(r.left, r.top); lineTo(r.center.x, r.center.y); lineTo(r.right, r.top)
-        }, color, style = line)
-    }
-    drawPath(tray(Rect(3f, 11f, 21f, 21f)), color, style = line)
-}
-
-private fun DrawScope.files(p: Float, color: Color, line: Stroke) {
-    rotate(-9f * p, pivot = Offset(9.5f, 18.5f)) {
-        drawRoundRect(color, Offset(4.5f, 4.5f), Size(10f, 14f), CornerRadius(1.5f), style = line)
-    }
-    rotate(6f * p, pivot = Offset(14.5f, 19.5f)) {
-        val card = Path().apply { addRoundRect(RoundRect(Rect(9.5f, 5.5f, 19.5f, 19.5f), CornerRadius(1.5f))) }
-        knockout(card)
-        drawPath(card, color, style = line)
-        listOf(9.5f to 5f, 13.4f to 5f, 17.3f to 3f).forEach { (y, w) ->
-            drawRoundRect(color, Offset(12f, y), Size(w, 1.4f), CornerRadius(0.7f))
+    // The reply answers a beat after the first bubble, then its dots appear one by one.
+    withTransform({ scale(gather(t - 0.13f, 0.68f, 0.09f, 20f, 0.4f), pivot = Offset(19.6f, 21.5f)) }) {
+        val reply = bubble(9f, 10f, 13f, 8.5f, tailRight = true)
+        knockout(reply)
+        line(reply, color)
+        listOf(12.3f, 15.5f, 18.7f).forEachIndexed { i, x ->
+            val r = 1.1f * clamp(settle(t - 0.3f - i * 0.07f, 0f, 1f, 26f, 0.4f))
+            if (r > 0f) drawCircle(color, radius = r, center = Offset(x, 14.25f))
         }
     }
 }
 
-private fun DrawScope.orbit(p: Float, color: Color, line: Stroke) {
+private fun DrawScope.inbox(t: Float, color: Color) {
+    line(Path().apply { moveTo(3f, 13.5f); lineTo(5.2f, 9.5f); lineTo(18.8f, 9.5f); lineTo(21f, 13.5f) }, color)
+    // The letter tips in from above and settles into the tray, behind its front wall.
+    withTransform({
+        translate(0f, settle(t, -9f, 0f, 15f, 0.55f))
+        rotate(settle(t, -28f, 0f, 13f, 0.42f), pivot = Offset(12f, 14.5f))
+    }) {
+        val envelope = Path().apply { addRect(Rect(7f, 6f, 17f, 14.5f)) }
+        knockout(envelope)
+        line(envelope, color)
+        line(Path().apply { moveTo(7f, 6f); lineTo(12f, 9.6f); lineTo(17f, 6f) }, color)
+    }
+    val wall = Path().apply {
+        moveTo(3f, 13.5f); lineTo(8.2f, 13.5f); lineTo(9.6f, 16.2f); lineTo(14.4f, 16.2f); lineTo(15.8f, 13.5f)
+        lineTo(21f, 13.5f); lineTo(21f, 19f); quadraticTo(21f, 21f, 19f, 21f)
+        lineTo(5f, 21f); quadraticTo(3f, 21f, 3f, 19f); close()
+    }
+    knockout(wall)
+    line(wall, color)
+}
+
+private fun DrawScope.files(t: Float, color: Color) {
+    val fan = gather(t, 0.3f, 0.1f, 20f, 0.4f)
+    rotate(-9f * fan, pivot = Offset(9.5f, 18.5f)) {
+        line(Path().apply { addRoundRect(RoundRect(Rect(4.5f, 4.5f, 14.5f, 18.5f), CornerRadius(1.8f))) }, color)
+    }
+    withTransform({
+        translate(0f, kick(t, -3f, 15f, 0.35f))
+        rotate(6f * fan, pivot = Offset(14.5f, 19.5f))
+    }) {
+        val card = Path().apply { addRoundRect(RoundRect(Rect(9.5f, 5.5f, 19.5f, 19.5f), CornerRadius(1.8f))) }
+        knockout(card)
+        line(card, color)
+        line(Path().apply {
+            listOf(10.2f to 4.4f, 13.1f to 4.4f, 16f to 2.4f).forEach { (y, w) -> moveTo(12.3f, y); lineTo(12.3f + w, y) }
+        }, color, 1.5f)
+    }
+}
+
+private fun DrawScope.planet(t: Float, color: Color) {
     val center = Offset(12f, 12f)
-    // The moon rests up and to the right of the planet so it never sits clipped at the ring's tip.
-    val angle = Math.toRadians(-35.0 + 360.0 * p)
-    rotate(-20f, pivot = center) {
-        drawOval(color.copy(alpha = color.alpha * 0.55f), Offset(1.5f, 8f), Size(21f, 8f), style = Stroke(1.1f))
+    // The moon rests up and to the right; the planet hides it while it passes behind.
+    val angle = Math.toRadians(-22.0 + 360.0 * inOut(t / 0.8f))
+    val moon = Offset(12f + 10.5f * cos(angle).toFloat(), 12f + 3f * sin(angle).toFloat())
+    val behind = sin(angle) < 0
+    fun DrawScope.drawMoon() {
+        drawCircle(Color.Black, radius = 2.7f, center = moon, blendMode = BlendMode.Clear)
+        drawCircle(color, radius = 2f, center = moon)
     }
-    drawCircle(Color.Black, radius = 5f, center = center, blendMode = BlendMode.Clear)
-    drawCircle(color, radius = 5f, center = center, style = line)
     rotate(-20f, pivot = center) {
-        drawCircle(color, radius = 1.8f, center = Offset(12f + 10.5f * cos(angle).toFloat(), 12f + 4f * sin(angle).toFloat()))
+        drawOval(color, Offset(1.5f, 9f), Size(21f, 6f), style = Stroke(1.5f))
+        if (behind) drawMoon()
+    }
+    withTransform({ scale(gather(t, 0.86f, 0.08f, 20f, 0.4f), pivot = center) }) {
+        drawCircle(Color.Black, radius = 5.8f, center = center, blendMode = BlendMode.Clear)
+        drawCircle(color, radius = 5.8f, center = center, style = Stroke(1.8f))
+    }
+    // The near half of the ring crosses in front of the planet, with a gap cut either side of it.
+    rotate(-20f, pivot = center) {
+        val near = Path().apply {
+            for (step in 0..24) {
+                val a = Math.PI * (1 - step / 24.0)
+                val x = 12f + 10.5f * cos(a).toFloat()
+                val y = 12f + 3f * sin(a).toFloat()
+                if (step == 0) moveTo(x, y) else lineTo(x, y)
+            }
+        }
+        drawPath(near, Color.Black, style = Stroke(3.2f, cap = StrokeCap.Butt), blendMode = BlendMode.Clear)
+        line(near, color, 1.5f)
+        if (!behind) drawMoon()
     }
 }
 
-private fun bubble(r: Rect, tailLeft: Boolean): Path = Path().apply {
-    val baseY = r.top + r.height * 0.8f
-    addRoundRect(RoundRect(Rect(r.left, r.top, r.right, baseY), CornerRadius(2.5f)))
-    val x = if (tailLeft) r.left + r.width * 0.25f else r.right - r.width * 0.25f
-    moveTo(x - 2f, baseY)
-    lineTo(if (tailLeft) x - 1.5f else x + 1.5f, r.bottom)
-    lineTo(x + if (tailLeft) 2f else -2f, baseY)
+private fun bubble(x: Float, y: Float, w: Float, h: Float, tailRight: Boolean): Path = Path().apply {
+    val r = 3f
+    moveTo(x + r, y); lineTo(x + w - r, y); quadraticTo(x + w, y, x + w, y + r)
+    lineTo(x + w, y + h - r); quadraticTo(x + w, y + h, x + w - r, y + h)
+    if (tailRight) {
+        lineTo(x + w - r + 0.6f, y + h + 3f); lineTo(x + w - r - 3.4f, y + h)
+    } else {
+        lineTo(x + r + 3.4f, y + h); lineTo(x + r - 0.6f, y + h + 3f)
+    }
+    lineTo(x + r, y + h); quadraticTo(x, y + h, x, y + h - r)
+    lineTo(x, y + r); quadraticTo(x, y, x + r, y); close()
 }
 
-private fun tray(r: Rect): Path = Path().apply {
-    val lip = r.top + r.height * 0.4f
-    val well = r.top + r.height * 0.65f
-    moveTo(r.left + 2f, r.top); lineTo(r.left, lip); lineTo(r.left, r.bottom)
-    lineTo(r.right, r.bottom); lineTo(r.right, lip); lineTo(r.right - 2f, r.top)
-    moveTo(r.left, lip); lineTo(r.left + r.width * 0.3f, lip); lineTo(r.left + r.width * 0.38f, well)
-    lineTo(r.right - r.width * 0.38f, well); lineTo(r.right - r.width * 0.3f, lip); lineTo(r.right, lip)
+/** A damped spring from [from] to [to], [t] seconds after release. */
+private fun settle(t: Float, from: Float, to: Float, w: Float, z: Float): Float = when {
+    t < 0f -> from
+    t.isInfinite() -> to
+    else -> to + (from - to) * exp(-z * w * t) * cos(w * sqrt(1 - z * z) * t)
 }
+
+/** Eases from rest to [pulled] over [d] seconds, then springs back to 1 past rest. */
+private fun gather(t: Float, pulled: Float, d: Float, w: Float, z: Float): Float = when {
+    t < 0f -> 1f
+    t < d -> 1f + (pulled - 1f) * sin(t / d * PI.toFloat() / 2)
+    else -> settle(t - d, pulled, 1f, w, z)
+}
+
+/** A push that swings out to about [a] and dies back to zero. */
+private fun kick(t: Float, a: Float, w: Float, z: Float): Float =
+    if (t < 0f || t.isInfinite()) 0f else a * exp(-z * w * t) * sin(w * sqrt(1 - z * z) * t)
+
+private fun inOut(x: Float): Float {
+    val c = clamp(x)
+    return if (c < 0.5f) 2 * c * c else 1 - (-2 * c + 2).pow(2) / 2
+}
+
+private fun clamp(x: Float): Float = x.coerceIn(0f, 1f)
