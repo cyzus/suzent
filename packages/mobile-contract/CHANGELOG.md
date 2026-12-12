@@ -3,6 +3,7 @@
 ## [mobile-v0.15.0] - 2026-12-12
 
 ### Release notes
+- Move streaming tool activity animations into a space-aware in-flow slot across desktop, iOS, and Android, middle-truncate long filenames, and use basenames in mobile tool labels so narrow panes never overlap text or step counts.
 - Nest forked conversations and sub-agents under their originating root chat in a real multi-level tree capped at 3 visual levels across desktop, Android, and iOS, with semantic fold defaults, recursive status rollup, and fork-safe cascade deletion.
 - The phone's Files tab now lists the images and documents the agent made, with previews, sharing and a link back to each file's conversation.
 - The phone app's bottom bar is now an icon-only bar with a sliding highlight and small animated icons, and adds a Files tab.
