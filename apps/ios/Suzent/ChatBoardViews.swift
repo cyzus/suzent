@@ -42,8 +42,8 @@ struct ChatBoardMark: View {
     }
 }
 
-/// One chat on the home board: its mark and thread spine, title and age, why it waits or where it stands,
-/// and its task progress. Swipe to resolve it, or to reopen a resolved one.
+/// One chat on the home board, drawn like every other chat row: its mark in the shared leading column,
+/// title and age, why it waits or where it stands, and its task progress. Swipe to resolve it, or to reopen a resolved one.
 struct ChatBoardRowView: View {
     let row: ChatBoardRow
     var selected = false
@@ -59,20 +59,17 @@ struct ChatBoardRowView: View {
 
     var body: some View {
         Button(action: open) {
-            HStack(alignment: .top, spacing: 10) {
-                VStack(spacing: 5) {
-                    ChatBoardMark(row: row).padding(.top, 5)
-                    Rectangle().fill(Color.suzentLine).frame(width: 1.5).frame(maxHeight: .infinity)
-                }.frame(width: 14)
-                VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .top, spacing: ChatRowLead.spacing) {
+                ChatBoardMark(row: row).padding(.top, 5).frame(width: ChatRowLead.width)
+                VStack(alignment: .leading, spacing: 3) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(row.title).suzentFont(16.5, weight: .semibold)
+                        Text(row.title).suzentFont(16.5, weight: .medium)
                             .foregroundStyle(Color.suzentText).lineLimit(1).truncationMode(.tail)
                         Spacer(minLength: 0)
                         if let stamp { Text(stamp).suzentFont(12.5, weight: .medium).monospacedDigit().foregroundStyle(Color.suzentMuted).lineLimit(1) }
                     }
                     if let reason {
-                        Text(reason).suzentFont(15)
+                        Text(reason).suzentFont(14.5)
                             .foregroundStyle(row.state == .waiting ? Color.suzentText : Color.suzentMuted)
                             .lineLimit(compact ? 1 : 2).fixedSize(horizontal: false, vertical: true)
                     }
@@ -151,19 +148,28 @@ struct ChatBoardRowView: View {
     }
 }
 
-/// A board section's heading, like the desktop's: a label and how many chats it holds.
-struct ChatBoardHeading: View {
+/// Every chat row on the home list shares one leading column, so pins and board marks line up and
+/// plain chats start at the same edge.
+enum ChatRowLead {
+    static let width: CGFloat = 12
+    static let spacing: CGFloat = 10
+}
+
+/// A quiet sentence-case heading for the home list, with an optional count after a dot.
+struct ChatListHeading: View {
     let title: LocalizedStringKey
-    let count: Int
+    var count: Int? = nil
 
     var body: some View {
-        HStack {
-            Text(title).textCase(.uppercase).tracking(1.6)
-            Spacer()
-            Text("\(count)").monospacedDigit()
+        HStack(spacing: 0) {
+            Text(title)
+            if let count { Text(" · \(count)").monospacedDigit() }
         }
-        .suzentFont(11.5, weight: .heavy)
+        .suzentFont(13, weight: .semibold)
         .foregroundStyle(Color.suzentMuted)
+        .padding(.leading, 12 + ChatRowLead.width + ChatRowLead.spacing)
+        .padding(.top, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
     }

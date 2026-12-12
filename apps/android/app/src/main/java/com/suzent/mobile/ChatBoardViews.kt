@@ -15,8 +15,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -38,6 +36,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -142,16 +141,14 @@ internal fun ChatBoardRowView(
                         if (resolved) CustomAccessibilityAction(reopenLabel) { resolve(false); true } else null,
                     )
                 }
-                .heightIn(min = 60.dp).padding(horizontal = 4.dp, vertical = 13.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Column(Modifier.width(14.dp).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    ChatBoardMark(row, Modifier.padding(top = 6.dp))
-                    Spacer(Modifier.height(5.dp))
-                    Box(Modifier.width(1.5.dp).weight(1f).background(suzentLine))
+                .heightIn(min = 60.dp).padding(horizontal = 12.dp, vertical = 13.dp),
+                horizontalArrangement = Arrangement.spacedBy(ChatRowLeadSpacing)) {
+                Box(Modifier.width(ChatRowLeadWidth), contentAlignment = Alignment.TopCenter) {
+                    ChatBoardMark(row, Modifier.padding(top = 5.dp))
                 }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(row.title, fontSize = 16.5.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold,
+                        Text(row.title, fontSize = 16.5.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium,
                             color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f))
                         row.lastActiveAt?.let {
@@ -160,7 +157,7 @@ internal fun ChatBoardRowView(
                         }
                     }
                     reason?.let {
-                        Text(it, fontSize = 15.sp, lineHeight = 21.sp, maxLines = if (waiting) 2 else 1, overflow = TextOverflow.Ellipsis,
+                        Text(it, fontSize = 14.5.sp, lineHeight = 20.sp, maxLines = if (waiting) 2 else 1, overflow = TextOverflow.Ellipsis,
                             color = if (waiting) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     meta?.let {
@@ -171,4 +168,19 @@ internal fun ChatBoardRowView(
             }
         }
     }
+}
+
+/** Every chat row on the home list shares one leading column, so pins and board marks line up. */
+internal val ChatRowLeadWidth = 12.dp
+internal val ChatRowLeadSpacing = 10.dp
+
+/** Where a home row's title starts: the row's outer and inner padding plus the leading column. */
+internal val ChatRowTextStart = 8.dp + 12.dp + ChatRowLeadWidth + ChatRowLeadSpacing
+
+/** A quiet sentence-case heading for the home list, with an optional count after a dot. */
+@Composable
+internal fun ChatListHeading(label: String, count: Int? = null) {
+    Text(if (count != null) "$label · $count" else label, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.fillMaxWidth().padding(start = ChatRowTextStart, top = 14.dp, bottom = 4.dp).semantics { heading() })
 }

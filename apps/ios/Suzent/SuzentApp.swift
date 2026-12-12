@@ -127,6 +127,14 @@ private struct ChatSidebarRow: View {
     var body: some View {
         Button(action: open) {
             HStack(spacing: 6) {
+                // The shared leading column: a pin for pinned chats, blank otherwise, so titles line up with board rows.
+                ZStack {
+                    Color.clear
+                    if pinned && !nested {
+                        Image(systemName: "pin.fill").font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Color.suzentMuted).accessibilityLabel("Pinned")
+                    }
+                }.frame(width: ChatRowLead.width, height: 14).padding(.trailing, ChatRowLead.spacing - 6)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(clamped ? "L\(logicalDepth + 1) · \(chat.title)" : chat.title)
                         .suzentFont(16.5, weight: unread ? .heavy : .medium)
@@ -717,7 +725,7 @@ struct ContentView: View {
                         }
                     }
                     if !search.isEmpty {
-                        sidebarHeading("Search results").sidebarListRow()
+                        ChatListHeading(title: "Search results").sidebarListRow()
                         let rows = sidebarChats(model.pageChats(searchQuery), search: search, expanded: expandedAgents, collapsed: collapsedAgents)
                         conversationRows(rows, scope: "search")
                         pageFooter(searchQuery)
@@ -729,17 +737,17 @@ struct ContentView: View {
                         case .recent:
                             // Pinned chats are the user's own picks, so they stay on top; the board follows.
                             if !pinnedRows.isEmpty {
-                                sidebarHeading("Pinned").sidebarListRow()
                                 conversationRows(pinnedRows, scope: "pinned")
                                 pageFooter(ChatPageQuery("pinned"))
                             }
                             boardSections
                             if !recentRows.isEmpty && (!pinnedRows.isEmpty || !boardIDs.isEmpty) {
-                                sidebarHeading("Other chats").sidebarListRow()
+                                ChatListHeading(title: "Other chats").sidebarListRow()
                             }
                             conversationRows(recentRows, scope: "recent")
                             pageFooter(ChatPageQuery())
-                            if pinnedRows.isEmpty && recentRows.isEmpty {
+                            resolvedFold
+                            if pinnedRows.isEmpty && recentRows.isEmpty && boardIDs.isEmpty {
                                 SuzentEmptyState(systemImage: "bubble.left.and.bubble.right", message: "No chats yet").sidebarListRow()
                             }
                         case .projects:
@@ -774,16 +782,15 @@ struct ContentView: View {
         .toolbar(.hidden, for: .navigationBar)
     }
 
-    /// What waits on you first, then what is running, then a fold of what you resolved: the desktop
-    /// Regent board's order, above the ordinary Recent list.
+    /// What waits on you first, then what is running: the desktop Regent board's order, above the
+    /// ordinary Recent list. Resolved chats fold away at the bottom of the list.
     @ViewBuilder private var boardSections: some View {
         let waiting = model.board.filter { $0.state == .waiting }.enumerated()
             .sorted { ($0.element.blocksChat ? 0 : 1, $0.offset) < ($1.element.blocksChat ? 0 : 1, $1.offset) }.map(\.element)
         let running = model.board.filter { $0.state == .running }
-        let resolved = model.board.filter { $0.state == .resolved }
         let preview = 4
         if !waiting.isEmpty {
-            ChatBoardHeading(title: "Waiting on you", count: waiting.count).sidebarListRow()
+            ChatListHeading(title: "Waiting on you", count: waiting.count).sidebarListRow()
             boardRows(boardWaitingExpanded ? waiting : Array(waiting.prefix(preview)), scope: "board-waiting")
             if waiting.count > preview {
                 Button {
@@ -799,19 +806,27 @@ struct ContentView: View {
             }
         }
         if !running.isEmpty {
-            ChatBoardHeading(title: "Running", count: running.count).sidebarListRow()
+            ChatListHeading(title: "Running", count: running.count).sidebarListRow()
             boardRows(running, scope: "board-running")
         }
+    }
+
+    /// Resolved board chats, folded behind a quiet link at the end of the list.
+    @ViewBuilder private var resolvedFold: some View {
+        let resolved = model.board.filter { $0.state == .resolved }
         if !resolved.isEmpty {
             Button {
                 withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) { boardResolvedOpen.toggle() }
             } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold))
+                HStack(spacing: 0) {
+                    Text("Resolved")
+                    Text(" · \(resolved.count)").monospacedDigit()
+                    Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold)).padding(.leading, 6)
                         .rotationEffect(.degrees(boardResolvedOpen ? 90 : 0))
-                    ChatBoardHeading(title: "Resolved", count: resolved.count)
-                }.frame(maxWidth: .infinity, minHeight: 32).contentShape(Rectangle())
-            }.buttonStyle(.plain).foregroundStyle(Color.suzentMuted)
+                }.suzentFont(13, weight: .semibold).foregroundStyle(Color.suzentMuted)
+                    .padding(.leading, 12 + ChatRowLead.width + ChatRowLead.spacing)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+            }.buttonStyle(.plain)
                 .accessibilityValue(boardResolvedOpen ? Text("Expanded") : Text("Collapsed"))
                 .sidebarListRow()
             if boardResolvedOpen { boardRows(resolved, scope: "board-resolved") }
@@ -937,7 +952,7 @@ struct ContentView: View {
         }
     }
 
-    private func conversationRows(_ entries: [SidebarChatEntry], scope: String, spacing: CGFloat = 6) -> some View {
+    private func conversationRows(_ entries: [SidebarChatEntry], scope: String, spacing: CGFloat = 2) -> some View {
         ForEach(entries.map { ("\(scope):\($0.id)", $0) }, id: \.0) { item in
             let entry = item.1
             let chat = entry.chat
@@ -969,14 +984,6 @@ struct ContentView: View {
         let parents = sidebarAncestorIDs(for: selectedID, in: model.chats)
         expandedAgents.formUnion(parents)
         collapsedAgents.subtract(parents)
-    }
-
-    private func sidebarHeading(_ title: LocalizedStringKey) -> some View {
-        Text(title).textCase(.uppercase).tracking(1.6)
-            .suzentFont(11.5, weight: .heavy)
-            .foregroundStyle(Color.suzentMuted)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityAddTraits(.isHeader)
     }
 
     /// Desktop status line order: paused (with failure) → failed → next run → active;

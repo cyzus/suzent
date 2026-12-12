@@ -609,7 +609,7 @@ private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, o
                 if (search.isEmpty()) item(key = "list-picker") { HomeListPicker(listMode, { listMode = it }, Modifier.padding(top = 4.dp)) }
             }
             if (search.isNotEmpty()) {
-                item(key = "search-heading") { SidebarSectionHeading(stringResource(R.string.search_results)) }
+                item(key = "search-heading") { ChatListHeading(stringResource(R.string.search_results)) }
                 val results = sidebarChats(model.pageChats(searchQuery), search, expandedAgents, collapsedAgents)
                 items(results, key = { "search:${it.chat.id}" }) {
                     SidebarEntry(it, model.selected?.id == it.chat.id && !hideSelection, model, open, it.isExpanded) { toggleAgents(it.chat.id, it.isExpanded) }
@@ -619,22 +619,21 @@ private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, o
                     SuzentEmptyState(stringResource(R.string.sidebar_no_results), R.drawable.ic_tool_magnifying_glass)
                 }
             } else if (listMode == HomeListMode.RECENT) {
-                // Pinned chats are the user's own picks, so they stay on top. Then what waits on you, what is
-                // running and a fold of what you resolved, in the desktop Regent board's order.
+                // Pinned chats are the user's own picks, so they stay on top, marked by their pin. Then what waits
+                // on you and what is running, in the desktop Regent board's order. Resolved chats fold away at the end.
                 if (pinnedRows.isNotEmpty()) {
-                    item(key = "pinned-heading") { SidebarSectionHeading(stringResource(R.string.pinned_chats)) }
                     items(pinnedRows, key = { "pinned:${it.chat.id}" }) {
                         SidebarEntry(it, model.selected?.id == it.chat.id && !hideSelection, model, open, it.isExpanded) { toggleAgents(it.chat.id, it.isExpanded) }
                     }
                     item(key = "pinned-more") { ChatPageFooter(model, ChatPageQuery("pinned")) }
                 }
                 if (boardWaiting.isNotEmpty()) {
-                    item(key = "board-waiting-heading") { SidebarSectionHeading(stringResource(R.string.board_waiting), boardWaiting.size) }
+                    item(key = "board-waiting-heading") { ChatListHeading(stringResource(R.string.board_waiting), boardWaiting.size) }
                     items(if (boardWaitingExpanded) boardWaiting else boardWaiting.take(boardPreview), key = { "board-waiting:${it.chatId}" }) { row ->
                         BoardEntry(row, model, open, hideSelection, canManage)
                     }
                     if (boardWaiting.size > boardPreview) item(key = "board-waiting-more") {
-                        SuzentTextButton(onClick = { boardWaitingExpanded = !boardWaitingExpanded }, modifier = Modifier.fillMaxWidth().padding(start = 22.dp)) {
+                        SuzentTextButton(onClick = { boardWaitingExpanded = !boardWaitingExpanded }, modifier = Modifier.fillMaxWidth().padding(start = ChatRowTextStart - 12.dp)) {
                             Text(if (boardWaitingExpanded) stringResource(R.string.board_show_less)
                                 else stringResource(R.string.board_more, boardWaiting.size - boardPreview),
                                 fontSize = PresentationTokens.typeSidebarSection.sp, fontWeight = FontWeight.Bold,
@@ -644,31 +643,30 @@ private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, o
                     }
                 }
                 if (boardRunning.isNotEmpty()) {
-                    item(key = "board-running-heading") { SidebarSectionHeading(stringResource(R.string.board_running), boardRunning.size) }
+                    item(key = "board-running-heading") { ChatListHeading(stringResource(R.string.board_running), boardRunning.size) }
                     items(boardRunning, key = { "board-running:${it.chatId}" }) { row -> BoardEntry(row, model, open, hideSelection, canManage) }
                 }
+                if (recentRows.isNotEmpty() && (pinnedRows.isNotEmpty() || boardIds.isNotEmpty())) {
+                    item(key = "recent-heading") { ChatListHeading(stringResource(R.string.other_chats)) }
+                }
+                items(recentRows, key = { "recent:${it.chat.id}" }) {
+                    SidebarEntry(it, model.selected?.id == it.chat.id && !hideSelection, model, open, it.isExpanded) { toggleAgents(it.chat.id, it.isExpanded) }
+                }
+                item(key = "recent-more") { ChatPageFooter(model, ChatPageQuery()) }
                 if (boardResolved.isNotEmpty()) {
                     item(key = "board-resolved-heading") {
-                        Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { boardResolvedOpen = !boardResolvedOpen },
-                            verticalAlignment = Alignment.CenterVertically) {
-                            SuzentChevron(boardResolvedOpen, Modifier.padding(start = 12.dp, top = 6.dp), size = 12.dp,
+                        Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(role = Role.Button) { boardResolvedOpen = !boardResolvedOpen }
+                            .padding(start = ChatRowTextStart), verticalAlignment = Alignment.CenterVertically) {
+                            Text("${stringResource(R.string.board_resolved)} · ${boardResolved.size}", fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            SuzentChevron(boardResolvedOpen, Modifier.padding(start = 6.dp), size = 12.dp,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Box(Modifier.weight(1f)) {
-                                SidebarSectionHeading(stringResource(R.string.board_resolved), boardResolved.size, start = 6.dp)
-                            }
                         }
                     }
                     if (boardResolvedOpen) items(boardResolved, key = { "board-resolved:${it.chatId}" }) { row ->
                         BoardEntry(row, model, open, hideSelection, canManage)
                     }
                 }
-                if (recentRows.isNotEmpty() && (pinnedRows.isNotEmpty() || boardIds.isNotEmpty())) {
-                    item(key = "recent-heading") { SidebarSectionHeading(stringResource(R.string.other_chats)) }
-                }
-                items(recentRows, key = { "recent:${it.chat.id}" }) {
-                    SidebarEntry(it, model.selected?.id == it.chat.id && !hideSelection, model, open, it.isExpanded) { toggleAgents(it.chat.id, it.isExpanded) }
-                }
-                item(key = "recent-more") { ChatPageFooter(model, ChatPageQuery()) }
             } else if (projects.isEmpty()) item(key = "projects-empty") {
                 SuzentEmptyState(stringResource(R.string.sidebar_no_projects), R.drawable.ic_tool_folder)
             }
@@ -908,6 +906,12 @@ private fun SidebarChat(chat: Chat, selected: Boolean, model: MobileModel, open:
             }, onClick = { open(chat) })
         .heightIn(min = 60.dp).padding(start = (12 + visualDepth * 14).dp, end = 12.dp, top = 13.dp, bottom = 13.dp),
         verticalAlignment = Alignment.CenterVertically) {
+        // The shared leading column: a pin for pinned chats, blank otherwise, so titles line up with board rows.
+        Box(Modifier.width(ChatRowLeadWidth), contentAlignment = Alignment.Center) {
+            if (chat.pinned && !nested) Icon(painterResource(R.drawable.ic_chat_pin), stringResource(R.string.pinned_chats),
+                modifier = Modifier.size(13.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Spacer(Modifier.width(ChatRowLeadSpacing))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             val unread = chat.unread > 0 && !(model.chatVisible && chat.id == model.selected?.id)
             val displayTitle = if (clamped) "L${logicalDepth + 1} · ${chat.title}" else chat.title
