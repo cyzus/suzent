@@ -73,7 +73,7 @@ class SteerRequest(ChatRequest):
 
 
 class ManageRequest(ChatRequest):
-    action: Literal["pin", "unpin", "rename", "move", "delete"]
+    action: Literal["pin", "unpin", "rename", "move", "delete", "resolve", "reopen"]
     value: str | None = Field(default=None, min_length=1, max_length=200)
 
 
@@ -152,6 +152,7 @@ class ApiChat(BaseModel):
     pinned: bool | None = None
     platform: str | None = None
     unreadCount: int | None = None
+    updatedAt: str | None = None
     parentChatId: str | None = None
     runtime: str | None = None
     acpAgentName: str | None = None
@@ -218,6 +219,14 @@ class ApiMailboxRead(BaseModel):
 
 class ApiTasks(BaseModel):
     tasks: list[dict]
+
+
+class ApiChatStates(BaseModel):
+    """Regent's board: tracked chats by where they stand for the user."""
+
+    model_config = ConfigDict(extra="allow")
+    chats: list[dict]
+    counts: dict[str, int]
 
 
 class ApiOverview(BaseModel):

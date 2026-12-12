@@ -173,6 +173,11 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
     override var supportsArtifacts = false
         private set
 
+    override var supportsChatStates = false
+        private set
+
+    override suspend fun chatBoard(): List<ChatBoardRow> = ChatBoardRow.parseList(json(ResourceRequests.chatStates()))
+
     override suspend fun artifacts(): List<Artifact> = resourceAPI.artifacts().items.map(Artifact::from)
 
     override suspend fun artifactFile(id: String, destination: File, progress: (Float?) -> Unit) = withContext(Dispatchers.IO) {
@@ -242,6 +247,7 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
         supportsVoice = value.optInt("voice") == 1
         supportsVoiceNewChat = value.optInt("voice_new_chat") == 1
         supportsChatOverview = value.optInt("chat_overview") == 1
+        supportsChatStates = value.optInt("chat_states") == 1
         supportsSurfaces = value.optInt("surfaces") == 1
         supportsSteer = value.optInt("steer") == 1
         supportsToolDetail = value.optInt("tool_detail") == 1

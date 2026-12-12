@@ -41,7 +41,10 @@ class TestChatOperations:
         db.update_chat(
             shared, config={"platform": "subagent", "parent_chat_id": "parent"}
         )
-        assert db.get_chat_navigation([shared, "missing"]) == {
+        navigation = db.get_chat_navigation([shared, "missing"])
+        updated_at = navigation[shared].pop("updatedAt")
+        assert datetime.fromisoformat(updated_at).utcoffset() is not None
+        assert navigation == {
             shared: {"platform": "subagent", "parentChatId": "parent", "unreadCount": 0}
         }
         forked = db.create_chat(
@@ -51,7 +54,9 @@ class TestChatOperations:
                 "forked_from_chat_title": "Shared",
             },
         )
-        assert db.get_chat_navigation([forked]) == {
+        navigation = db.get_chat_navigation([forked])
+        navigation[forked].pop("updatedAt")
+        assert navigation == {
             forked: {
                 "platform": None,
                 "parentChatId": None,

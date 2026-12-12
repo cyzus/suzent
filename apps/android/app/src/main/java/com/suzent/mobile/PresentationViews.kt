@@ -176,12 +176,13 @@ val suzentLink: Color
 val PressedAlpha = PresentationTokens.pressedAlpha.toFloat()
 val DisabledAlpha = PresentationTokens.disabledAlpha.toFloat()
 
-enum class SuzentHaptic { Light, LongPress, Confirm, Reject }
+enum class SuzentHaptic { Light, Tick, LongPress, Confirm, Reject }
 
 fun View.suzentHaptic(kind: SuzentHaptic) {
     if (!AppPreferences.haptics) return
     performHapticFeedback(when (kind) {
         SuzentHaptic.Light -> HapticFeedbackConstants.VIRTUAL_KEY
+        SuzentHaptic.Tick -> HapticFeedbackConstants.CLOCK_TICK
         SuzentHaptic.LongPress -> HapticFeedbackConstants.LONG_PRESS
         SuzentHaptic.Confirm -> if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY
         SuzentHaptic.Reject -> if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.LONG_PRESS

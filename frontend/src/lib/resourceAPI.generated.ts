@@ -34,6 +34,7 @@ export interface WireApiChat {
   pinned?: boolean | null;
   platform?: string | null;
   unreadCount?: number | null;
+  updatedAt?: string | null;
   parentChatId?: string | null;
   runtime?: string | null;
   acpAgentName?: string | null;
@@ -51,6 +52,12 @@ export interface WireApiChatList {
   chats: Array<WireApiChat>;
   total?: number | null;
   nextOffset?: number | null;
+}
+
+export interface WireApiChatStates {
+  chats: Array<Record<string, unknown>>;
+  counts: Record<string, number>;
+  [key: string]: unknown;
 }
 
 export interface WireApiMailboxPage {
@@ -190,7 +197,7 @@ export interface WireMailboxUnreadRequest {
 
 export interface WireManageRequest {
   chat_id: string;
-  action: "pin" | "unpin" | "rename" | "move" | "delete";
+  action: "pin" | "unpin" | "rename" | "move" | "delete" | "resolve" | "reopen";
   value?: string | null;
 }
 
@@ -394,7 +401,7 @@ export class ResourceClient {
   approvals(chatId: string): Promise<WireApiApprovals> { return this.json(resourceRequests.approvals(chatId)); }
   decideApprovals(body: WireApprovalBatch): Promise<WireApiResult> { return this.json(resourceRequests.decideApprovals(body)); }
   answerSurface(body: WireSurfaceAnswerRequest): Promise<WireApiResult> { return this.json(resourceRequests.answerSurface(body)); }
-  chatStates(): Promise<WireHostFieldsRequest> { return this.json(resourceRequests.chatStates()); }
+  chatStates(): Promise<WireApiChatStates> { return this.json(resourceRequests.chatStates()); }
   setResolved(chatId: string, body: WireHostFieldsRequest): Promise<WireApiResult> { return this.json(resourceRequests.setResolved(chatId, body)); }
   permissionMode(chatId: string): Promise<WireHostFieldsRequest> { return this.json(resourceRequests.permissionMode(chatId)); }
   setPermissionMode(chatId: string, body: WireHostFieldsRequest): Promise<WireHostFieldsRequest> { return this.json(resourceRequests.setPermissionMode(chatId, body)); }
