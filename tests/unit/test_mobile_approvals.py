@@ -242,3 +242,79 @@ def test_acp_resolves_existing_broker_once(approval_client):
         == 409
     )
     assert f.calls == []
+
+
+def test_listing_hides_tool_approvals_while_streaming_but_keeps_acp(
+    approval_client, monkeypatch
+):
+    from suzent.acp.permissions import PendingPermission
+
+    f = approval_client
+    f.authorize(approve_tools=True)
+    monkeypatch.setattr(
+        "suzent.core.stream_registry.is_background_streaming",
+        lambda cid: cid == "shared",
+    )
+
+    async def add_acp():
+        future = asyncio.get_running_loop().create_future()
+        f.broker._pending["acp-1"] = PendingPermission(
+            "acp-1",
+            "shared",
+            "session",
+            {"title": "Edit file", "rawInput": {"path": "README.md"}},
+            [{"optionId": "once", "kind": "allow_once", "name": "Allow once"}],
+            future,
+        )
+        return future
+
+    f.client.portal.call(add_acp)
+    res = f.client.get("/mobile/client/chats/shared/approvals")
+    assert res.status_code == 200
+    body = res.json()
+    assert body["isRunning"] is True
+    assert [(item["kind"], item["id"]) for item in body["pending"]] == [
+        ("acp", "acp-1")
+    ]
+
+
+def test_decide_forwards_chat_config_without_internal_keys(
+    approval_client, monkeypatch
+):
+    f = approval_client
+    f.authorize(approve_tools=True)
+    chat = SimpleNamespace(
+        config={
+            "model": "gemini/gemini-4-neon",
+            "sandbox_enabled": False,
+            "permission_mode": "auto",
+            "tool_approval_policy": {
+                "read_file": "always_allow",
+                "run_command": "always_deny",
+            },
+            "_pending_approvals": f.records,
+            "_summary_last_message": "internal",
+        },
+        agent_state=None,
+    )
+    monkeypatch.setattr(
+        "suzent.routes.permission_routes.get_database",
+        lambda: SimpleNamespace(get_chat=lambda _: chat),
+    )
+    monkeypatch.setattr(
+        "suzent.database.get_database",
+        lambda: SimpleNamespace(get_chat=lambda _: chat),
+    )
+    assert (
+        f.client.post(
+            "/mobile/client/approvals", json=decision("allow_once")
+        ).status_code
+        == 202
+    )
+    forwarded_config = f.calls[0]["config"]
+    assert forwarded_config == {
+        "model": "gemini/gemini-4-neon",
+        "sandbox_enabled": False,
+        "permission_mode": "auto",
+        "tool_approval_policy": {"read_file": "always_allow"},
+    }

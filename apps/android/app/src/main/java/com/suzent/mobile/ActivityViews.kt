@@ -57,9 +57,12 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
@@ -72,6 +75,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.TextUnit
@@ -80,6 +84,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import kotlin.math.max
 import kotlin.math.sin
 
 val LocalRailChoices = staticCompositionLocalOf<RailChoices?> { null }
@@ -228,23 +233,47 @@ fun ActivityRail(parts: List<MessagePart>, live: Boolean, current: Boolean, expa
             parts.none { it.type == "tool" } -> "generic"
             else -> null
         }
+        val headerOverlaySurface = headerSurface?.takeIf(::runningSurfaceIsRowOverlay)
+        val headerSlotSurface = headerSurface?.takeUnless(::runningSurfaceIsRowOverlay)
+        val isFileStatus = running && !expanded && !waiting && latest != null && latest.type == "tool" && activityToolIsFilePath(latest)
         SuzentTextButton(onClick = {
             if (sheet != null) { sheet.open(RailSheetTarget(sheetKey, parts, live, current)); return@SuzentTextButton }
             val next = !expanded
             if (storedKey.isNotEmpty()) store?.set(storedKey, next)
             localChoice = next
-        }, modifier = Modifier.fillMaxWidth().runningSurface(headerSurface, ink).semantics { stateDescription = expandedLabel }, contentPadding = PaddingValues(horizontal = 2.dp)) {
-            if (showBot && current && (!expanded || waiting)) {
-                RobotBadge(parts, streaming = live)
-                Spacer(Modifier.width(8.dp))
-            } else if (!expanded && latest?.type != "reasoning") {
-                parts.lastOrNull { it.type == "tool" }?.let { tool -> ActivityToolIcon(tool, tool.state == "running" && running, accent); Spacer(Modifier.width(8.dp)) }
-            }
-            // Desktop's collapsed header carries a streaming thought on the word itself.
-            if (running && !expanded && !waiting && latest?.type == "reasoning") ThinkingLabel(status, accent, PresentationTokens.typeLabel.sp, FontWeight.Medium, Modifier.weight(1f))
-            else Text(status, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = PresentationTokens.typeLabel.sp, fontWeight = FontWeight.Medium, color = accent)
-            Text(stringResource(R.string.activity_steps, activityStepCount(parts)), fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = accent)
-            ActivityChevron(expanded)
+        }, modifier = Modifier.fillMaxWidth().runningSurface(headerOverlaySurface, ink).semantics { stateDescription = expandedLabel }, contentPadding = PaddingValues(horizontal = 2.dp)) {
+            ActivityHeaderLayout(
+                modifier = Modifier.fillMaxWidth(),
+                leading = {
+                    if (showBot && current && (!expanded || waiting)) {
+                        RobotBadge(parts, streaming = live)
+                    } else if (!expanded && latest?.type != "reasoning") {
+                        parts.lastOrNull { it.type == "tool" }?.let { tool -> ActivityToolIcon(tool, tool.state == "running" && running, accent) }
+                    }
+                },
+                label = {
+                    // Desktop's collapsed header carries a streaming thought on the word itself.
+                    if (running && !expanded && !waiting && latest?.type == "reasoning") {
+                        ThinkingLabel(status, accent, PresentationTokens.typeLabel.sp, FontWeight.Medium)
+                    } else {
+                        Text(
+                            status,
+                            maxLines = 1,
+                            overflow = if (isFileStatus) TextOverflow.MiddleEllipsis else TextOverflow.Ellipsis,
+                            fontSize = PresentationTokens.typeLabel.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = accent,
+                        )
+                    }
+                },
+                slot = { RunningSurfaceSlot(headerSlotSurface, ink) },
+                trailing = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.activity_steps, activityStepCount(parts)), fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = accent)
+                        ActivityChevron(expanded)
+                    }
+                },
+            )
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(ink.copy(alpha = .1f)))
         ActivityDisclosure(expanded) {
@@ -295,19 +324,37 @@ fun ToolActivityBlock(part: MessagePart, live: Boolean, last: Boolean = true, cu
         Column(Modifier.weight(1f)) {
             val expandedLabel = stringResource(if (expanded) R.string.reminder_expanded else R.string.reminder_collapsed)
             val surface = if (part.type == "tool" && active && part.output.isEmpty()) activityRunningSurface(part.toolName) else null
+            val overlaySurface = surface?.takeIf(::runningSurfaceIsRowOverlay)
+            val slotSurface = surface?.takeUnless(::runningSurfaceIsRowOverlay)
             SuzentTextButton(onClick = { expanded = !expanded }, modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp)
-                .then(if (surface != null) Modifier.border(2.dp, ink, androidx.compose.foundation.shape.RoundedCornerShape(PresentationTokens.radiusControl.dp)) else Modifier).runningSurface(surface, ink)
+                .then(if (surface != null) Modifier.border(2.dp, ink, androidx.compose.foundation.shape.RoundedCornerShape(PresentationTokens.radiusControl.dp)) else Modifier).runningSurface(overlaySurface, ink)
                 .semantics { stateDescription = "$status, $expandedLabel" }, contentPadding = PaddingValues(horizontal = 8.dp)) {
-                ActivityToolIcon(part, active, color)
-                Spacer(Modifier.width(8.dp))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    // Desktop names a thought "Thinking" while it streams and "Thought" once it lands.
-                    if (part.type == "reasoning" && active) ThinkingLabel(stringResource(R.string.activity_thinking), ink, PresentationTokens.typeLabel.sp, FontWeight.Normal)
-                    else Text(if (part.type == "reasoning") stringResource(R.string.activity_thought) else canonicalActivityTool(part.toolName).replace('_', ' '), fontSize = PresentationTokens.typeLabel.sp, fontWeight = FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (part.type == "tool") Text(activityToolLabel(part), fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                if (active || pending || failed) Text(status, fontSize = 9.sp, color = color, maxLines = 1)
-                ActivityChevron(expanded)
+                ActivityHeaderLayout(
+                    modifier = Modifier.fillMaxWidth(),
+                    leading = { ActivityToolIcon(part, active, color) },
+                    label = {
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            // Desktop names a thought "Thinking" while it streams and "Thought" once it lands.
+                            if (part.type == "reasoning" && active) ThinkingLabel(stringResource(R.string.activity_thinking), ink, PresentationTokens.typeLabel.sp, FontWeight.Normal)
+                            else Text(if (part.type == "reasoning") stringResource(R.string.activity_thought) else canonicalActivityTool(part.toolName).replace('_', ' '), fontSize = PresentationTokens.typeLabel.sp, fontWeight = FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (part.type == "tool") Text(
+                                activityToolLabel(part),
+                                fontSize = 10.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = if (activityToolIsFilePath(part)) TextOverflow.MiddleEllipsis else TextOverflow.Ellipsis,
+                            )
+                        }
+                    },
+                    slot = { RunningSurfaceSlot(slotSurface, ink) },
+                    trailing = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (active || pending || failed) Text(status, fontSize = 9.sp, color = color, maxLines = 1)
+                            ActivityChevron(expanded)
+                        }
+                    },
+                )
             }
             if (!expanded && failed) Text(activityDetail(part.output, true).take(180), fontSize = PresentationTokens.typeMeta.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.error, maxLines = 2, modifier = Modifier.padding(horizontal = 8.dp).padding(bottom = 8.dp))
             ActivityDisclosure(expanded) {
@@ -497,7 +544,105 @@ private fun ToolGlyph(tool: String, animation: String, color: Color, reduced: Bo
     Canvas(Modifier.size(18.dp)) { frame.value?.let { drawSuzentBot(it, color) } }
 }
 
-/** Desktop's running surface: the tool acts out what it is doing (see [runningScene]), timed from when it started. */
+/**
+ * Single-pass header row layout: measures fixed leading/trailing chrome first, gives [label]
+ * priority up to all remaining width (never squashing it), and hands leftover space to [slot]
+ * (which draws only when >= 64.dp, capped at 180.dp).
+ */
+@Composable
+private fun ActivityHeaderLayout(
+    modifier: Modifier = Modifier,
+    gap: Dp = 8.dp,
+    leading: @Composable () -> Unit,
+    label: @Composable () -> Unit,
+    slot: @Composable () -> Unit,
+    trailing: @Composable () -> Unit,
+) {
+    Layout(
+        content = {
+            Box { leading() }
+            Box { label() }
+            Box { slot() }
+            Box { trailing() }
+        },
+        modifier = modifier,
+    ) { measurables, constraints ->
+        val gapPx = gap.roundToPx()
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val leadingPlaceable = measurables[0].measure(loose)
+        val trailingPlaceable = measurables[3].measure(loose)
+        val hasLeading = leadingPlaceable.width > 0
+        val hasTrailing = trailingPlaceable.width > 0
+        val leadingSpace = if (hasLeading) leadingPlaceable.width + gapPx else 0
+        val trailingSpace = if (hasTrailing) trailingPlaceable.width + gapPx else 0
+        val labelMax = if (constraints.hasBoundedWidth) {
+            (constraints.maxWidth - leadingSpace - trailingSpace).coerceAtLeast(0)
+        } else {
+            Constraints.Infinity
+        }
+        val labelPlaceable = measurables[1].measure(loose.copy(maxWidth = labelMax))
+        val leftover = if (constraints.hasBoundedWidth) {
+            (labelMax - labelPlaceable.width - gapPx).coerceAtLeast(0)
+        } else {
+            0
+        }
+        val slotPlaceable = measurables[2].measure(
+            Constraints(minWidth = leftover, maxWidth = leftover, minHeight = 0, maxHeight = loose.maxHeight)
+        )
+        val width = if (constraints.hasBoundedWidth) {
+            constraints.maxWidth
+        } else {
+            leadingSpace + labelPlaceable.width + (if (hasTrailing) trailingSpace else 0)
+        }
+        val height = max(
+            constraints.minHeight,
+            max(max(leadingPlaceable.height, labelPlaceable.height), max(slotPlaceable.height, trailingPlaceable.height)),
+        )
+        layout(width, height) {
+            var x = 0
+            if (hasLeading) {
+                leadingPlaceable.placeRelative(x, (height - leadingPlaceable.height) / 2)
+                x += leadingPlaceable.width + gapPx
+            }
+            labelPlaceable.placeRelative(x, (height - labelPlaceable.height) / 2)
+            if (leftover > 0 && slotPlaceable.width > 0) {
+                val slotX = (width - trailingSpace - slotPlaceable.width).coerceAtLeast(x + labelPlaceable.width + gapPx)
+                slotPlaceable.placeRelative(slotX, (height - slotPlaceable.height) / 2)
+            }
+            if (hasTrailing) {
+                trailingPlaceable.placeRelative(width - trailingPlaceable.width, (height - trailingPlaceable.height) / 2)
+            }
+        }
+    }
+}
+
+private fun DrawScope.drawRunningMarks(marks: List<RunningMark>, ink: Color) {
+    val px = 1.dp.toPx()
+    for (mark in marks) when (mark) {
+        is RunningMark.Rect -> drawRoundRect(ink.copy(alpha = mark.alpha.toFloat()), Offset(mark.x.toFloat() * px, mark.y.toFloat() * px),
+            Size(mark.width.toFloat() * px, mark.height.toFloat() * px), CornerRadius(mark.radius.toFloat() * px))
+        is RunningMark.Frame -> {
+            val inset = mark.lineWidth.toFloat() * px / 2
+            drawRoundRect(ink.copy(alpha = mark.alpha.toFloat()), Offset(mark.x.toFloat() * px + inset, mark.y.toFloat() * px + inset),
+                Size((mark.width - mark.lineWidth).toFloat() * px, (mark.height - mark.lineWidth).toFloat() * px), CornerRadius(mark.radius.toFloat() * px),
+                style = Stroke(mark.lineWidth.toFloat() * px))
+        }
+        is RunningMark.Dot -> drawCircle(ink.copy(alpha = mark.alpha.toFloat()), mark.radius.toFloat() * px, Offset(mark.x.toFloat() * px, mark.y.toFloat() * px))
+        is RunningMark.Ring -> drawCircle(ink.copy(alpha = mark.alpha.toFloat()), mark.radius.toFloat() * px, Offset(mark.x.toFloat() * px, mark.y.toFloat() * px),
+            style = Stroke(mark.lineWidth.toFloat() * px))
+        is RunningMark.Line -> drawLine(ink.copy(alpha = mark.alpha.toFloat()), Offset(mark.x1.toFloat() * px, mark.y1.toFloat() * px),
+            Offset(mark.x2.toFloat() * px, mark.y2.toFloat() * px), mark.width.toFloat() * px, StrokeCap.Round,
+            if (mark.dashed) PathEffect.dashPathEffect(floatArrayOf(2 * px, 3 * px)) else null)
+        is RunningMark.Band -> {
+            val start = mark.x.toFloat() * px
+            val stops = mark.stops.zip(mark.alphas).map { (stop, alpha) -> stop.toFloat() to ink.copy(alpha = alpha.toFloat()) }.toTypedArray()
+            drawRect(Brush.horizontalGradient(*stops, startX = start, endX = start + mark.width.toFloat() * px),
+                Offset(start, mark.y.toFloat() * px), Size(mark.width.toFloat() * px, mark.height.toFloat() * px))
+        }
+    }
+}
+
+/** Desktop's row-wide running surface (`generic` sweep / `browser` top bar), timed from when it started. */
 @Composable
 private fun Modifier.runningSurface(kind: String?, ink: Color): Modifier {
     if (kind == null) return this
@@ -521,27 +666,39 @@ private fun Modifier.runningSurface(kind: String?, ink: Color): Modifier {
     }
     return clipToBounds().drawBehind {
         val px = 1.dp.toPx()
-        for (mark in runningScene(kind, seconds, size.width / px.toDouble(), size.height / px.toDouble())) when (mark) {
-            is RunningMark.Rect -> drawRoundRect(ink.copy(alpha = mark.alpha.toFloat()), Offset(mark.x.toFloat() * px, mark.y.toFloat() * px),
-                Size(mark.width.toFloat() * px, mark.height.toFloat() * px), CornerRadius(mark.radius.toFloat() * px))
-            is RunningMark.Frame -> {
-                val inset = mark.lineWidth.toFloat() * px / 2
-                drawRoundRect(ink.copy(alpha = mark.alpha.toFloat()), Offset(mark.x.toFloat() * px + inset, mark.y.toFloat() * px + inset),
-                    Size((mark.width - mark.lineWidth).toFloat() * px, (mark.height - mark.lineWidth).toFloat() * px), CornerRadius(mark.radius.toFloat() * px),
-                    style = Stroke(mark.lineWidth.toFloat() * px))
+        drawRunningMarks(runningScene(kind, seconds, size.width / px.toDouble(), size.height / px.toDouble()), ink)
+    }
+}
+
+/** In-flow running tool sketch slot: claims remaining row width (up to 180.dp) and hides below 64.dp so text never overlaps. */
+@Composable
+private fun RunningSurfaceSlot(kind: String?, ink: Color) {
+    if (kind == null) return
+    val reduced = !ValueAnimator.areAnimatorsEnabled()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var seconds by remember(kind) { mutableDoubleStateOf(if (reduced) 1.2 else 0.0) }
+    LaunchedEffect(kind, reduced, lifecycle) {
+        if (!reduced) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            var previous = 0L
+            var pending = 0.0
+            while (true) withFrameNanos { now ->
+                if (previous != 0L) pending += ((now - previous) / 1_000_000_000.0).coerceAtMost(.05)
+                previous = now
+                if (pending >= 1.0 / 30) {
+                    seconds += pending
+                    pending = 0.0
+                }
             }
-            is RunningMark.Dot -> drawCircle(ink.copy(alpha = mark.alpha.toFloat()), mark.radius.toFloat() * px, Offset(mark.x.toFloat() * px, mark.y.toFloat() * px))
-            is RunningMark.Ring -> drawCircle(ink.copy(alpha = mark.alpha.toFloat()), mark.radius.toFloat() * px, Offset(mark.x.toFloat() * px, mark.y.toFloat() * px),
-                style = Stroke(mark.lineWidth.toFloat() * px))
-            is RunningMark.Line -> drawLine(ink.copy(alpha = mark.alpha.toFloat()), Offset(mark.x1.toFloat() * px, mark.y1.toFloat() * px),
-                Offset(mark.x2.toFloat() * px, mark.y2.toFloat() * px), mark.width.toFloat() * px, StrokeCap.Round,
-                if (mark.dashed) PathEffect.dashPathEffect(floatArrayOf(2 * px, 3 * px)) else null)
-            is RunningMark.Band -> {
-                val start = mark.x.toFloat() * px
-                val stops = mark.stops.zip(mark.alphas).map { (stop, alpha) -> stop.toFloat() to ink.copy(alpha = alpha.toFloat()) }.toTypedArray()
-                drawRect(Brush.horizontalGradient(*stops, startX = start, endX = start + mark.width.toFloat() * px),
-                    Offset(start, mark.y.toFloat() * px), Size(mark.width.toFloat() * px, mark.height.toFloat() * px))
-            }
+        }
+    }
+    Canvas(Modifier.fillMaxWidth().height(24.dp).clipToBounds()) {
+        val px = 1.dp.toPx()
+        val availDp = size.width / px.toDouble()
+        val slotDp = minOf(availDp, RunningSurfaceLayout.MAX_SLOT_WIDTH)
+        if (slotDp < RunningSurfaceLayout.MIN_SLOT_WIDTH) return@Canvas
+        val offsetPx = ((availDp - slotDp) * px).toFloat()
+        translate(left = offsetPx) {
+            drawRunningMarks(runningScene(kind, seconds, slotDp, size.height / px.toDouble(), inSlot = true), ink)
         }
     }
 }

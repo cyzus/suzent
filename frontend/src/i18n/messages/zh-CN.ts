@@ -1003,6 +1003,14 @@ export const zhCN = {
       organize: '整理',
       openPage: '打开记忆页',
     },
+    loadedContext: {
+      label: '指令与技能',
+      projectSource: '项目',
+      skills: '技能',
+      memoryActivity: '记忆',
+      recalledCount: '召回 {count} 条',
+      savedCount: '新记 {count} 条',
+    },
     tabs: {
       overview: '概览',
       chats: '对话列表',
@@ -1030,7 +1038,6 @@ export const zhCN = {
       stalled: '停滞',
       stalledWarning: '{count} 个停滞',
       stalledEmpty: '无停滞会话',
-      openPeek: '旁栏看',
       recentArtifacts: '近期跨项目产物',
       allArtifacts: '全部 {count}',
       viewAll: '查看全部',

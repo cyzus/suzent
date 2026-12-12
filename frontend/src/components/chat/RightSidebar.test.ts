@@ -96,6 +96,35 @@ describe('RightSidebar overview', () => {
     const html = renderSidebar({ currentChatId: 'chat-b', goalChatId: 'chat-a', tasks: [task] });
     expect(html).not.toContain('>Tasks</span>');
   });
+
+  it('orders Environment before Context, Tasks, and Background tasks without redundant fold toggles', () => {
+    vi.mocked(useChatBackgroundTasks).mockReturnValue({
+      loading: false,
+      tasks: [
+        {
+          task_id: 'shell_1',
+          parent_chat_id: 'chat-a',
+          chat_id: 'chat-a',
+          description: 'Run tests',
+          tools_allowed: [],
+          status: 'running',
+          started_at: null,
+        },
+      ],
+    });
+    const html = renderSidebar({ tasks: [task] });
+    const envIdx = html.indexOf('>Environment</span>');
+    const ctxIdx = html.indexOf('>Context</span>');
+    const tasksIdx = html.indexOf('>Tasks</span>');
+    const bgIdx = html.indexOf('>Background tasks</span>');
+    expect(envIdx).toBeGreaterThan(-1);
+    expect(ctxIdx).toBeGreaterThan(envIdx);
+    expect(tasksIdx).toBeGreaterThan(ctxIdx);
+    expect(bgIdx).toBeGreaterThan(tasksIdx);
+    // Only Context renders as a collapsible disclosure button; flat sections offer View all.
+    expect((html.match(/aria-expanded=/g) ?? []).length).toBe(1);
+    expect(html).toContain('View all');
+  });
 });
 
 const baseFlags = (overrides: Partial<AutoOpenFlags> = {}): AutoOpenFlags => ({

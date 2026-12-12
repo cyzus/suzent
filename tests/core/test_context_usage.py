@@ -371,3 +371,67 @@ def test_context_element_matches_both_wrapper_names(tag: str) -> None:
     text = f'<{tag} id="capability:repo_context">\nbody text\n</{tag}>\ntrailing note'
     match = _CONTEXT_ELEMENT.fullmatch(text)
     assert match is not None and match.group("body") == "body text"
+
+
+def test_loaded_skills_only_tracks_successful_loads_and_slash_invocations() -> None:
+    from pydantic_ai.messages import ToolCallPart, ToolReturnPart
+    from suzent.core.system_reminder import wrap_in_system_reminder
+    from suzent.tools.base import ToolErrorCode, ToolResult
+
+    catalog_text = "Available Skills: notebook, writer"
+    invoked_text = '<skill name="writer" id="writer">\nWrite clearly.\n</skill>'
+    deps = AgentDeps()
+    register_context_source(deps, catalog_text, "skills", "skills_reminder_hook")
+    register_context_source(deps, invoked_text, "skills", "writer")
+
+    user_prompt = (
+        f"/skill writer draft\n"
+        f"{wrap_in_system_reminder(catalog_text)}\n"
+        f"{wrap_in_system_reminder(invoked_text)}"
+    )
+    messages = [
+        ModelRequest(
+            parts=[UserPromptPart(user_prompt)],
+            metadata={"context_sources": dict(deps.context_sources)},
+        ),
+        ModelResponse(
+            parts=[
+                ToolCallPart(
+                    "skill_execute",
+                    {"skill_name": "missing-skill"},
+                    tool_call_id="c1",
+                ),
+                ToolCallPart(
+                    "skill_execute",
+                    {"skill_name": "notebook"},
+                    tool_call_id="c2",
+                ),
+            ]
+        ),
+        ModelRequest(
+            parts=[
+                ToolReturnPart(
+                    "skill_execute",
+                    ToolResult.error_result(
+                        ToolErrorCode.INVALID_ARGUMENT,
+                        "Skill 'missing-skill' not found.",
+                        metadata={"skill_name": "missing-skill"},
+                    ),
+                    tool_call_id="c1",
+                ),
+                ToolReturnPart(
+                    "skill_execute",
+                    ToolResult.success_result(
+                        "Notebook skill instructions",
+                        metadata={"skill_name": "notebook"},
+                    ),
+                    tool_call_id="c2",
+                ),
+            ]
+        ),
+    ]
+
+    result = build_context_breakdown(
+        messages, ModelRequestParameters(), {}, 100_000, 0.8
+    )
+    assert result.loaded_skills == ["writer", "notebook"]

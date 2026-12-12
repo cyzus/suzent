@@ -9,9 +9,16 @@ interface MobileClient {
     val supportsMailbox: Boolean get() = false
     suspend fun mailboxPage(category: String, offset: Int): MailboxPage = MailboxPage()
     suspend fun readMailbox(ids: List<Int>?, all: Boolean): Unit = throw UnsupportedOperationException()
+    /** The desktop can mark inbox notifications unread again. */
+    val supportsMailboxUnread: Boolean get() = false
+    suspend fun unreadMailbox(ids: List<Int>): Unit = throw UnsupportedOperationException()
     val supportsAttachments: Boolean
     val supportsScheduledTasks: Boolean
     val supportsChatOverview: Boolean
+    /** Whether the desktop serves Regent's board of chats by where they stand. */
+    val supportsChatStates: Boolean get() = false
+    /** Regent's board: the shared chats that are waiting, running or recently active, newest first. */
+    suspend fun chatBoard(): List<ChatBoardRow> = throw UnsupportedOperationException()
     val supportsSurfaces: Boolean
     val supportsSteer: Boolean
     fun close()

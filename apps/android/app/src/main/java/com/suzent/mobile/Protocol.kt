@@ -30,6 +30,8 @@ data class RegentStatus(val waiting: Int = 0, val unread: Int = 0, val lastMessa
 
 data class Chat(val id: String, val title: String, val running: Boolean, val messages: List<ChatMessage>,
     val projectId: String? = null, val projectName: String? = null, val model: String? = null, val models: List<String> = emptyList(), val pinned: Boolean = false, val platform: String? = null, val parentChatId: String? = null, val regent: RegentStatus? = null, val unread: Int = 0,
+    /** When the chat last changed; older desktops omit it. */
+    val updatedAt: String? = null,
     /** The external agent an ACP chat runs on; null for Suzent's own runtime. */
     val acpAgent: String? = null,
     /** The conversation this one was branched from, when this phone may open it. */
@@ -78,6 +80,7 @@ data class Chat(val id: String, val title: String, val running: Boolean, val mes
                 }, projectId = json.opt("projectId") as? String, projectName = json.opt("projectName") as? String,
                 regent = json.optJSONObject("regent")?.let { RegentStatus(it.optInt("waiting"), it.optInt("unread"), it.opt("lastMessageAt") as? String) },
                 platform = json.opt("platform") as? String, parentChatId = json.opt("parentChatId") as? String,
+                updatedAt = json.opt("updatedAt") as? String,
                 pinned = json.optBoolean("pinned"), unread = json.optInt("unreadCount"), model = json.opt("model") as? String, models = json.optJSONArray("models")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList(),
                 acpAgent = (json.opt("acpAgentName") as? String)?.takeIf { json.optString("runtime") == "acp" && it.isNotBlank() },
                 forkedFromId = (json.opt("forkedFromChatId") as? String)?.takeIf(String::isNotBlank),
@@ -97,6 +100,40 @@ data class ScheduledTask(val id: String, val name: String, val chatId: String?, 
             json.opt("chatId") as? String, json.getBoolean("active"), json.optBoolean("isRunning"),
             json.opt("nextRunAt") as? String, json.opt("lastRunAt") as? String, json.optBoolean("hasError"),
             json.opt("chatUpdatedAt") as? String, json.opt("lastRunFinishedAt") as? String)
+    }
+}
+
+/** One chat on Regent's board: where it stands for the user, as the desktop's left board shows it. */
+data class ChatBoardRow(
+    val chatId: String,
+    val title: String,
+    val projectName: String?,
+    val state: State,
+    /** question, approval, task (blocked) or reply. */
+    val waitingKind: String?,
+    val waitingReason: String?,
+    val summary: String?,
+    val lastActiveAt: String?,
+    val openTasks: Int,
+    val doneTasks: Int,
+) {
+    enum class State { WAITING, RUNNING, IDLE, RESOLVED }
+
+    /** A question or an approval stops the chat outright, so it sorts ahead of other waits. */
+    val blocksChat: Boolean get() = waitingKind == "question" || waitingKind == "approval"
+
+    companion object {
+        fun parse(json: JSONObject): ChatBoardRow? {
+            val state = runCatching { State.valueOf(json.optString("state").uppercase()) }.getOrNull() ?: return null
+            val id = json.optString("chatId").ifEmpty { return null }
+            return ChatBoardRow(id, json.optString("title"), json.opt("projectName") as? String, state,
+                json.opt("waitingKind") as? String, json.opt("waitingReason") as? String, json.opt("summary") as? String,
+                json.opt("lastActiveAt") as? String, json.optInt("openTasks"), json.optInt("doneTasks"))
+        }
+
+        fun parseList(json: JSONObject): List<ChatBoardRow> = json.optJSONArray("chats")?.let { rows ->
+            (0 until rows.length()).mapNotNull { rows.optJSONObject(it)?.let(::parse) }
+        }.orEmpty()
     }
 }
 

@@ -24,4 +24,5 @@ export interface ContextBreakdown {
   measured_input_tokens: number | null;
   overhead_estimate?: number;
   has_unmeasured_media: boolean;
+  loaded_skills?: string[];
 }

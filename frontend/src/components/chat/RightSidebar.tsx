@@ -13,7 +13,7 @@ import { BackgroundTaskView } from '../sidebar/BackgroundTaskView';
 import { useChatBackgroundTasks } from '../../hooks/useBackgroundTasks';
 import { BackgroundTaskList } from '../sidebar/BackgroundTaskList';
 import { RepositoryContextView } from '../sidebar/RepositoryContextView';
-import { ARTIFACT_KIND_ICONS, ArtifactsPreview, ArtifactsView } from '../sidebar/ArtifactsView';
+import { ArtifactsPreview, ArtifactsView } from '../sidebar/ArtifactsView';
 import { collectChatArtifacts } from '../../lib/chatArtifacts';
 import type { Message, Goal, Task } from '../../types/api';
 import type { KanbanData } from '../../hooks/useGoalTasks';
@@ -28,6 +28,7 @@ import {
 import {
   ChevronDoubleRightIcon,
   ChevronRightIcon,
+  CodeBracketIcon,
   FolderIcon,
   GlobeAltIcon,
   RectangleGroupIcon,
@@ -37,7 +38,7 @@ import {
   DocumentTextIcon,
   ListBulletIcon,
   ServerStackIcon,
-  CircleStackIcon,
+  BookOpenIcon,
   EllipsisHorizontalIcon,
   RectangleStackIcon,
 } from '@heroicons/react/24/outline';
@@ -61,11 +62,16 @@ import {
   ContextWindowStats,
 } from '../sidebar/ContextWindowStats';
 import {
-  EnvironmentPreview,
-  EnvironmentProjectName,
   EnvironmentSummary,
+  GitStatusSection,
+  useChatGitRepositories,
 } from '../sidebar/EnvironmentSummary';
-import { MemoryCount, MemoryDetails, MemoryPreview } from '../sidebar/MemorySummary';
+import {
+  LoadedContextBody,
+  countLoadedContextItems,
+  extractLoadedSkillNames,
+  useLoadedContext,
+} from '../sidebar/LoadedContextSummary';
 import { useMemorySection } from '../../hooks/useMemorySection';
 import { useContextUsageStats } from '../../hooks/useContextUsageStats';
 import {
@@ -88,7 +94,8 @@ export type TabId =
   | 'plan'
   | 'project'
   | 'environment'
-  | 'memory'
+  | 'loadedContext'
+  | 'git'
   | 'tools';
 
 export interface AutoOpenFlags {
@@ -613,7 +620,22 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
 
   // ── Tab definitions ─────────────────────────────────────────────────
   const isFocal = currentChatId === FOCAL_CHAT_ID;
-  const memorySection = useMemorySection(currentChatId);
+  const contextStats = useContextUsageStats(currentChatId);
+  const memorySection = useMemorySection(isFocal ? null : currentChatId);
+  const loadedContext = useLoadedContext(isFocal ? null : currentChatId);
+  const gitRepositories = useChatGitRepositories(!isFocal);
+  const loadedSkills = useMemo(
+    () => extractLoadedSkillNames(contextStats.breakdown),
+    [contextStats.breakdown]
+  );
+  const loadedContextCount = countLoadedContextItems({
+    repoContext: loadedContext.repoContext,
+    skills: loadedSkills,
+    memorySection,
+  });
+  const hasLoadedContextFiles =
+    Boolean(loadedContext.repoContext?.project.content.trim()) ||
+    Boolean(loadedContext.repoContext?.instructions.length);
   const tabs: TabConfig[] = [
     {
       id: 'overview',
@@ -660,7 +682,9 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
       labelKey: 'sidebar.tabs.plan',
       fallbackLabel: 'Tasks',
       hasContent: !isFocal && hasChatTasks,
-      hasActivity: hasChatTasks,
+      hasActivity: chatTasks.some(
+        (task) => task.status !== 'completed' && task.status !== 'cancelled'
+      ),
       activityClass: 'bg-brutal-yellow',
       pinned: false,
     },
@@ -703,13 +727,23 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
       pinned: false,
     },
     {
-      id: 'memory',
-      icon: CircleStackIcon,
-      labelKey: 'sidebar.tabs.memory',
-      fallbackLabel: 'Memory',
-      hasContent: !isFocal && Boolean(currentChatId),
+      id: 'loadedContext',
+      icon: BookOpenIcon,
+      labelKey: 'sidebar.loadedContext.label',
+      fallbackLabel: 'Instructions & skills',
+      hasContent: !isFocal && Boolean(currentChatId) && loadedContextCount > 0,
       hasActivity: memorySection.extracting,
       activityClass: 'bg-brutal-blue animate-pulse',
+      pinned: false,
+    },
+    {
+      id: 'git',
+      icon: CodeBracketIcon,
+      labelKey: 'status.gitHeaderOne',
+      fallbackLabel: 'Git',
+      hasContent: !isFocal && gitRepositories.length > 0,
+      hasActivity: gitRepositories.some((repo) => !repo.clean),
+      activityClass: 'bg-amber-500',
       pinned: false,
     },
     {
@@ -884,10 +918,6 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
     (task) => task.status === 'running' || task.status === 'queued'
   ).length;
   const activeAgents = backgroundTasks.filter((task) => isSubAgentActive(task.status));
-  const previewAgents = (
-    activeAgents.length > 0 ? activeAgents : backgroundTasks.slice(0, 1)
-  ).slice(0, 2);
-  const contextStats = useContextUsageStats(currentChatId);
   // The Files panel takes over once an external file is confirmed to exist;
   // closing that preview restores the sidebar state it interrupted.
   const externalFileReturn = useRef<{ open: boolean; tab: TabId } | null>(null);
@@ -908,9 +938,42 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
       onClose();
     }
   };
+  const overviewAgents = [
+    ...activeAgents,
+    ...backgroundTasks.filter((task) => !isSubAgentActive(task.status)),
+  ].slice(0, 3);
+  const dirtyRepoCount = gitRepositories.filter((repo) => !repo.clean).length;
   const overviewContent: Partial<
-    Record<TabId, Pick<OverviewSection, 'summary' | 'detail' | 'preview' | 'body' | 'fullView'>>
+    Record<
+      TabId,
+      Pick<OverviewSection, 'summary' | 'detail' | 'preview' | 'body' | 'fullView' | 'collapsible'>
+    >
   > = {
+    environment: {
+      collapsible: false,
+      fullView: false,
+      body: (
+        <EnvironmentSummary
+          repositories={gitRepositories}
+          onOpenFiles={() => setActiveTab('files')}
+        />
+      ),
+    },
+    context: {
+      collapsible: true,
+      fullView: false,
+      summary:
+        contextStats.measuredPercent != null
+          ? formatPercent(contextStats.measuredPercent)
+          : undefined,
+      preview: currentChatId ? <ContextUsageHeadline chatId={currentChatId} /> : null,
+      body: currentChatId ? (
+        <>
+          <ContextWindowStats chatId={currentChatId} />
+          <ContextUsageSummary chatId={currentChatId} plain />
+        </>
+      ) : null,
+    },
     plan: isFocal
       ? {
           summary: <RegentWaitingCount />,
@@ -918,6 +981,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
           body: <RegentBoardList onOpenChat={(chatId) => void openChatFromBoard(chatId)} />,
         }
       : {
+          collapsible: false,
           summary: `${doneTaskCount}/${chatTasks.length}`,
           detail: (
             <PlanProgress
@@ -927,7 +991,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
           ),
           body: (
             <OverviewList
-              items={chatTasks}
+              items={chatTasks.slice(0, 4)}
               empty={t('sidebar.overview.noPlan')}
               getKey={(task) => task.id}
               muted={(task) => task.status === 'completed' || task.status === 'cancelled'}
@@ -939,36 +1003,15 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
           ),
         },
     agents: {
+      collapsible: false,
       summary: runningAgentCount
         ? t('sidebar.overview.running', { count: runningAgentCount })
         : backgroundTasks.length > 0
           ? String(backgroundTasks.length)
           : undefined,
-      preview:
-        previewAgents.length > 0 ? (
-          <ul className="mt-1.5 space-y-0.5">
-            {previewAgents.map((task) => (
-              <li
-                key={task.task_id}
-                className="flex items-center gap-2 text-xs text-neutral-500 dark:text-neutral-400"
-              >
-                <span
-                  className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                    isSubAgentActive(task.status)
-                      ? 'bg-brutal-blue animate-pulse'
-                      : task.status === 'failed'
-                        ? 'bg-brutal-red'
-                        : 'bg-neutral-300 dark:bg-zinc-600'
-                  }`}
-                />
-                <span className="truncate">{task.description}</span>
-              </li>
-            ))}
-          </ul>
-        ) : undefined,
       body: (
         <OverviewList
-          items={backgroundTasks}
+          items={overviewAgents}
           empty={t('backgroundTasks.empty')}
           getKey={(task) => task.task_id}
           muted={(task) => !isSubAgentActive(task.status)}
@@ -989,64 +1032,70 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
       ),
     },
     artifacts: {
+      collapsible: false,
       summary: artifacts.length > 0 ? artifacts.length : undefined,
-      preview: artifacts.length > 0 ? <ArtifactsPreview artifacts={artifacts} /> : undefined,
       body: (
-        <OverviewList
-          items={artifacts.slice(0, 6)}
-          empty={t('artifacts.empty')}
-          getKey={(artifact) => artifact.path}
-          renderMarker={(artifact) => {
-            const KindIcon = ARTIFACT_KIND_ICONS[artifact.kind];
-            return <KindIcon className="h-3 w-3 text-neutral-400" />;
-          }}
-          renderLabel={(artifact) => artifact.name}
+        <ArtifactsPreview
+          artifacts={artifacts}
           onSelect={(artifact) => openArtifact(artifact.path, artifact.name)}
         />
       ),
     },
-    context: {
+    loadedContext: {
+      collapsible: false,
+      fullView: hasLoadedContextFiles,
+      summary: loadedContextCount > 0 ? loadedContextCount : undefined,
+      body: (
+        <LoadedContextBody
+          repoContext={loadedContext.repoContext}
+          skills={loadedSkills}
+          memorySection={memorySection}
+        />
+      ),
+    },
+    git: {
+      collapsible: false,
+      fullView: false,
       summary:
-        contextStats.measuredPercent != null
-          ? formatPercent(contextStats.measuredPercent)
-          : undefined,
-      preview: currentChatId ? <ContextUsageHeadline chatId={currentChatId} /> : null,
-      body: currentChatId ? (
-        <>
-          <ContextWindowStats chatId={currentChatId} />
-          <ContextUsageSummary chatId={currentChatId} plain />
-        </>
-      ) : null,
-    },
-    environment: {
-      // Once expanded, the project row names the project.
-      summary: expandedSections.has('environment') ? undefined : <EnvironmentProjectName />,
-      preview: <EnvironmentPreview />,
-      body: <EnvironmentSummary />,
-      fullView: false,
-    },
-    memory: {
-      summary: <MemoryCount section={memorySection} />,
-      preview: <MemoryPreview section={memorySection} />,
-      body: <MemoryDetails section={memorySection} />,
-      fullView: false,
+        dirtyRepoCount > 0 ? (
+          <span className="text-amber-700 dark:text-amber-300">
+            {t('status.gitDirtyCount', { count: String(dirtyRepoCount) })}
+          </span>
+        ) : (
+          <span className="text-emerald-700 dark:text-emerald-400">{t('status.gitAllClean')}</span>
+        ),
+      body: <GitStatusSection repositories={gitRepositories} />,
     },
   };
-  const overviewSections: OverviewSection[] = tabs
-    .filter(
-      (tab) =>
-        (!tab.pinned || tab.id === 'plan' || tab.id === 'artifacts') &&
-        tab.hasContent &&
-        !isTabLocked(tab.id)
-    )
-    .map((tab) => ({
-      id: tab.id,
-      icon: tab.icon,
-      label: t(tab.labelKey) || tab.fallbackLabel,
-      activityClass: tab.hasActivity ? tab.activityClass : undefined,
-      body: null,
-      ...overviewContent[tab.id],
-    }));
+  const OVERVIEW_ORDER: readonly TabId[] = [
+    'environment',
+    'context',
+    'plan',
+    'agents',
+    'artifacts',
+    'loadedContext',
+    'git',
+  ];
+  const overviewSections: OverviewSection[] = OVERVIEW_ORDER.flatMap((sectionId) => {
+    const tab = tabs.find((entry) => entry.id === sectionId);
+    if (!tab || !tab.hasContent || isTabLocked(tab.id)) return [];
+    const label =
+      tab.id === 'git'
+        ? t(gitRepositories.length === 1 ? 'status.gitHeaderOne' : 'status.gitHeaderMany', {
+            count: String(gitRepositories.length),
+          })
+        : t(tab.labelKey) || tab.fallbackLabel;
+    return [
+      {
+        id: tab.id,
+        icon: tab.icon,
+        label,
+        activityClass: tab.hasActivity ? tab.activityClass : undefined,
+        body: null,
+        ...overviewContent[tab.id],
+      },
+    ];
+  });
   const headerTabs = tabs.filter((tab) => tab.pinned && tab.hasContent && !isTabLocked(tab.id));
   // Next to the overview, so the board never lands in the overflow menu.
   if (isFocal) {
@@ -1128,7 +1177,9 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
         sections={overviewSections}
         expanded={expandedSections}
         onToggle={toggleSection}
-        onOpenFull={setActiveTab}
+        onOpenFull={(sectionId) =>
+          setActiveTab(sectionId === 'loadedContext' ? 'context' : sectionId)
+        }
         openFullLabel={t('sidebar.overview.viewAll')}
         emptyLabel={t('sidebar.overview.empty')}
       />
@@ -1558,41 +1609,30 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
               <ChevronRightIcon className="h-3 w-3 shrink-0 text-neutral-400" aria-hidden="true" />
             </button>
 
-            <button
-              type="button"
-              onClick={() => openTabFromInspector('context')}
-              className="flex w-full items-center gap-2 px-1.5 py-1 text-left text-xs text-brutal-black transition-colors hover:bg-neutral-100 dark:text-white dark:hover:bg-zinc-800"
-            >
-              <DocumentTextIcon
-                className="h-3.5 w-3.5 shrink-0 text-neutral-500 dark:text-zinc-400"
-                aria-hidden="true"
-              />
-              <span className="min-w-0 flex-1 truncate font-medium">
-                {t('sidebar.tabs.context')}
-              </span>
-              <span className="font-mono text-[10px] text-neutral-400 dark:text-zinc-500">
-                context.md
-              </span>
-              <ChevronRightIcon className="h-3 w-3 shrink-0 text-neutral-400" aria-hidden="true" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => openTabFromInspector('memory')}
-              className="flex w-full items-center gap-2 px-1.5 py-1 text-left text-xs text-brutal-black transition-colors hover:bg-neutral-100 dark:text-white dark:hover:bg-zinc-800"
-            >
-              <CircleStackIcon
-                className="h-3.5 w-3.5 shrink-0 text-neutral-500 dark:text-zinc-400"
-                aria-hidden="true"
-              />
-              <span className="min-w-0 flex-1 truncate font-medium">
-                {t('sidebar.tabs.memory')}
-              </span>
-              <span className="font-mono text-[10px] text-neutral-500 dark:text-zinc-400">
-                <MemoryCount section={memorySection} />
-              </span>
-              <ChevronRightIcon className="h-3 w-3 shrink-0 text-neutral-400" aria-hidden="true" />
-            </button>
+            {hasLoadedContextFiles && (
+              <button
+                type="button"
+                onClick={() => openTabFromInspector('context')}
+                className="flex w-full items-center gap-2 px-1.5 py-1 text-left text-xs text-brutal-black transition-colors hover:bg-neutral-100 dark:text-white dark:hover:bg-zinc-800"
+              >
+                <BookOpenIcon
+                  className="h-3.5 w-3.5 shrink-0 text-neutral-500 dark:text-zinc-400"
+                  aria-hidden="true"
+                />
+                <span className="min-w-0 flex-1 truncate font-medium">
+                  {t('sidebar.loadedContext.label')}
+                </span>
+                {loadedContextCount > 0 && (
+                  <span className="font-mono text-[10px] text-neutral-500 dark:text-zinc-400">
+                    {loadedContextCount}
+                  </span>
+                )}
+                <ChevronRightIcon
+                  className="h-3 w-3 shrink-0 text-neutral-400"
+                  aria-hidden="true"
+                />
+              </button>
+            )}
 
             {hasChatTasks && (
               <button

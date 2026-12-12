@@ -47,44 +47,37 @@ struct MailboxSourceMark: View {
     }
 }
 
-/// Where an inbox event went, styled by what happened to it.
-struct MailboxStatusPill: View {
+/// Where an inbox event went, as a small coloured mark rather than a boxed pill.
+struct MailboxStatusMark: View {
     let status: String
     let target: Chat?
 
     var body: some View {
         HStack(spacing: 4) {
-            if let icon { Image(systemName: icon).font(.system(size: 9, weight: .semibold)) }
-            label.lineLimit(1)
+            Image(systemName: icon).font(.system(size: 9, weight: .bold)).accessibilityHidden(true)
+            label.lineLimit(1).truncationMode(.tail)
         }
-        .suzentFont(10, design: .monospaced)
+        .suzentFont(11, weight: .medium)
         .foregroundStyle(tint)
-        .padding(.horizontal, 6).frame(minHeight: 20)
-        .background(status == "routed" || status == "unrouted" ? Color.clear : tint.opacity(0.08))
-        .overlay {
-            if status == "unrouted" { Rectangle().strokeBorder(tint.opacity(0.6), style: StrokeStyle(lineWidth: 1, dash: [3, 2])) }
-            else { Rectangle().strokeBorder(status == "routed" ? Color.suzentRowDivider : tint.opacity(0.6), lineWidth: 1) }
-        }
-        .fixedSize(horizontal: false, vertical: true)
     }
 
     private var label: Text {
         switch status {
-        case "error": Text("Error")
+        case "error": Text("Delivery failed")
         case "queued": Text("Queued")
-        case "notified": Text("Notified")
-        case "unrouted": Text("Unrouted")
+        case "notified": Text("For you")
+        case "unrouted": Text("Not routed")
         default: target.flatMap { $0.title.isEmpty ? nil : Text($0.title) } ?? Text("Delivered")
         }
     }
 
-    private var icon: String? {
+    private var icon: String {
         switch status {
-        case "error": "exclamationmark.triangle"
+        case "error": "exclamationmark.triangle.fill"
         case "queued": "tray.full"
         case "notified": "bell"
-        case "routed": "arrow.turn.down.right"
-        default: nil
+        case "unrouted": "questionmark.circle"
+        default: "arrow.turn.down.right"
         }
     }
 
@@ -92,8 +85,7 @@ struct MailboxStatusPill: View {
         switch status {
         case "error": .suzentDanger
         case "queued": .suzentWarning
-        case "notified": .suzentInfo
-        case "routed": .suzentText
+        case "unrouted": .suzentWarning
         default: .suzentMuted
         }
     }
@@ -103,33 +95,46 @@ struct MailboxThreadRow: View {
     let thread: MailboxThread
     let target: Chat?
 
-    /// Like the desktop row: the title first, then where it came from, how many and how long ago.
+    /// Who sent it and when, the title, a two-line preview, then where it went.
     var body: some View {
         let latest = thread.latest
-        let unread = !thread.unreadIds.isEmpty
-        HStack(alignment: .top, spacing: 12) {
+        let unread = thread.isUnread
+        HStack(alignment: .top, spacing: 10) {
+            Circle().fill(unread ? Color.suzentYellow : Color.clear)
+                .overlay(Circle().strokeBorder(unread ? Color.suzentOutline : Color.clear, lineWidth: 1))
+                .frame(width: 10, height: 10).padding(.top, 13).accessibilityHidden(true)
             MailboxSourceMark(item: latest, size: 36)
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    if unread {
-                        Rectangle().fill(Color.suzentYellow).frame(width: 9, height: 9)
-                            .overlay(Rectangle().strokeBorder(Color.suzentOutline, lineWidth: 1)).accessibilityLabel("Unread")
+                    Text(source(latest)).suzentFont(12, weight: .semibold).foregroundStyle(unread ? Color.suzentText : Color.suzentMuted)
+                        .lineLimit(1)
+                    if thread.items.count > 1 {
+                        Text("\(thread.items.count)").suzentFont(11, design: .monospaced).foregroundStyle(Color.suzentMuted)
                     }
-                    Text(latest.display.title).suzentFont(15, weight: unread ? .semibold : .medium).lineSpacing(3)
-                        .foregroundStyle(Color.suzentText).lineLimit(2).multilineTextAlignment(.leading)
+                    Spacer(minLength: 4)
+                    if let date = mailboxDate(latest.createdAt) {
+                        Text(mailboxRelativeStamp(date)).suzentFont(11, design: .monospaced).foregroundStyle(Color.suzentMuted).lineLimit(1)
+                    }
                 }
-                Text(meta(latest)).suzentFont(11, design: .monospaced).foregroundStyle(Color.suzentMuted).lineLimit(1)
-                MailboxStatusPill(status: latest.status, target: target).padding(.top, 2)
+                Text(latest.display.title).suzentFont(15, weight: unread ? .bold : .regular).lineSpacing(2)
+                    .foregroundStyle(Color.suzentText).lineLimit(2).multilineTextAlignment(.leading)
+                if let snippet = mailboxSnippet(latest) {
+                    Text(snippet).suzentFont(13).lineSpacing(2).foregroundStyle(Color.suzentMuted).lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                }
+                MailboxStatusMark(status: latest.status, target: target).padding(.top, 3)
             }.frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, 20).padding(.vertical, 14).contentShape(Rectangle())
-        .overlay(alignment: .bottom) { Rectangle().fill(Color.suzentRowDivider).frame(height: 1).padding(.leading, 68).padding(.trailing, 20) }
+        .padding(.leading, 10).padding(.trailing, 20).padding(.vertical, 12)
+        .background(Color.suzentBackground)
+        .contentShape(Rectangle())
+        .overlay(alignment: .bottom) { Rectangle().fill(Color.suzentLine).frame(height: 1).padding(.leading, 68) }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(unread ? Text("Unread") + Text(", ") + Text(latest.display.title) : Text(latest.display.title))
     }
 
-    private func meta(_ latest: MailboxItem) -> String {
-        [latest.display.context ?? latest.display.source,
-         thread.items.count > 1 ? "×\(thread.items.count)" : nil,
-         suzentParseDate(latest.createdAt).map(mailboxRelativeStamp)].compactMap { $0 }.joined(separator: " · ")
+    private func source(_ latest: MailboxItem) -> String {
+        latest.display.context.map { "\(latest.display.source) · \($0)" } ?? latest.display.source
     }
 }
 
@@ -138,24 +143,44 @@ struct MailboxThreadRow: View {
 func mailboxRelativeStamp(_ date: Date) -> String {
     let now = Date()
     if now.timeIntervalSince(date) > 7 * 86_400 { return date.suzentStamp }
+    if now.timeIntervalSince(date) < 60 { return String(localized: "now") }
     let formatter = RelativeDateTimeFormatter()
     formatter.unitsStyle = .abbreviated
     return formatter.localizedString(for: min(date, now), relativeTo: now)
 }
 
-/// One inbox thread on its own page: what it is, where it went, its history and the latest raw event.
+/// One inbox thread on its own page: where it came from, what it says, and what to do next.
 struct MailboxThreadDetail: View {
     @Bindable var model: MobileModel
     let key: String
     let openChat: (Chat) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
+        let thread = mailboxThreads(model.mailbox.items).first(where: { $0.id == key })
         Group {
-            if let thread = mailboxThreads(model.mailbox.items).first(where: { $0.id == key }) { content(thread) }
+            if let thread { content(thread) }
             else { ContentUnavailableView("Event unavailable", systemImage: "tray") }
         }
         .background(Color.suzentBackground)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if let thread {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        if thread.isUnread {
+                            Button { Task { await model.readMailbox(thread.unreadIds) } } label: { Label("Mark read", systemImage: "envelope.open") }
+                        } else if model.mailboxUnreadSupported && thread.latest.status == "notified" {
+                            Button { Task { await model.unreadMailbox([thread.latest.id]); dismiss() } } label: {
+                                Label("Mark unread", systemImage: "envelope.badge")
+                            }
+                        }
+                        Button { Task { await model.archiveMailbox(thread) }; dismiss() } label: { Label("Archive", systemImage: "archivebox") }
+                    } label: { Image(systemName: "ellipsis") }.accessibilityLabel("More")
+                }
+            }
+        }
         .task(id: key) {
             let unread = mailboxThreads(model.mailbox.items).first { $0.id == key }?.unreadIds ?? []
             if !unread.isEmpty { await model.readMailbox(unread) }
@@ -165,90 +190,107 @@ struct MailboxThreadDetail: View {
     private func content(_ thread: MailboxThread) -> some View {
         let latest = thread.latest
         let target = latest.chatId.flatMap { model.mailboxChats[$0] }
+        let card = latest.card.flatMap { $0.isEmpty ? nil : $0 }
         return ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 12) {
                     MailboxSourceMark(item: latest, size: 36)
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(latest.display.source).suzentFont(12, weight: .semibold)
-                        if let context = latest.display.context {
-                            Text(context).suzentFont(11, design: .monospaced).foregroundStyle(Color.suzentMuted).lineLimit(1)
-                        }
+                        Text(latest.display.source).suzentFont(13, weight: .semibold)
+                        Text(context(latest, target: target)).suzentFont(12).foregroundStyle(Color.suzentMuted).lineLimit(2)
                     }
                 }
-                Text(latest.display.title).suzentFont(18, weight: .semibold).lineSpacing(3).foregroundStyle(Color.suzentText)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 16).textSelection(.enabled)
-                HStack(spacing: 8) {
-                    MailboxStatusPill(status: latest.status, target: target)
-                    if let date = suzentParseDate(latest.createdAt) {
-                        Text(date.suzentStamp).suzentFont(11, design: .monospaced).foregroundStyle(Color.suzentMuted)
+                Text(latest.display.title).suzentFont(22, weight: .bold).lineSpacing(4).foregroundStyle(Color.suzentText)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 18).textSelection(.enabled)
+                HStack(spacing: 10) {
+                    MailboxStatusMark(status: latest.status, target: target)
+                    if let date = mailboxDate(latest.createdAt) {
+                        Text(date.suzentStamp).suzentFont(12, design: .monospaced).foregroundStyle(Color.suzentMuted)
                     }
                 }.padding(.top, 10)
-                if latest.chatId != nil {
-                    section(Text("Related conversation"))
-                    conversation(target)
+                if card?.body == nil, let snippet = mailboxSnippet(latest) {
+                    Text(snippet).suzentFont(16).lineSpacing(5).foregroundStyle(Color.suzentText).textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 20)
                 }
+                if let card { MailboxCardView(card: card, eventType: latest.eventType).padding(.top, 20) }
                 if thread.items.count > 1 {
                     section(Text("Activity · \(thread.items.count)"))
                     VStack(spacing: 0) {
                         ForEach(Array(thread.items.enumerated()), id: \.element.id) { index, item in timelineRow(item, first: index == 0) }
                     }
                 }
-                let card = latest.card.flatMap { $0.isEmpty ? nil : $0 }
-                if let card { MailboxCardView(card: card, eventType: latest.eventType).padding(.top, 20) }
-                if !latest.payload.isEmpty {
-                    MailboxRawPayload(payload: latest.payload, collapsed: card != nil).padding(.top, 20)
+                if !latest.payload.isEmpty && latest.payload != "{}" {
+                    MailboxRawPayload(payload: latest.payload, collapsed: true).padding(.top, 24)
                 }
-            }.padding(16).padding(.bottom, 24)
+            }.padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 24)
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) { actions(latest, target: target, link: card?.link, github: card?.github == true) }
+    }
+
+    /// The source's context and the conversation it went to, in one line under the sender.
+    private func context(_ latest: MailboxItem, target: Chat?) -> String {
+        let chat = target.flatMap { $0.title.isEmpty ? nil : String(localized: "In \($0.title)") }
+        return [latest.display.context, chat].compactMap { $0 }.joined(separator: " · ").ifEmpty(latest.eventType)
+    }
+
+    /// The next step: open or reply in the conversation, else open the source; nothing when neither exists.
+    @ViewBuilder private func actions(_ latest: MailboxItem, target: Chat?, link: String?, github: Bool) -> some View {
+        let url = link.flatMap(URL.init(string:))
+        if target != nil || url != nil {
+            VStack(spacing: 10) {
+                if let target {
+                    Button { openChat(target) } label: {
+                        Label(latest.sourceKind == "agent_inbox" ? "Reply in conversation" : "Open conversation",
+                              systemImage: latest.sourceKind == "agent_inbox" ? "arrowshape.turn.up.left" : "bubble.left")
+                    }.buttonStyle(SuzentButtonStyle(prominent: true))
+                }
+                if let url {
+                    Button { openURL(url) } label: {
+                        Label(github ? "Open on GitHub" : "Open source", systemImage: "arrow.up.right.square")
+                    }.buttonStyle(SuzentButtonStyle(prominent: target == nil, quiet: target != nil))
+                }
+            }.padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 8)
+                .background(Color.suzentBackground)
+                .overlay(alignment: .top) { Rectangle().fill(Color.suzentLine).frame(height: 1) }
         }
     }
 
-    /// The related conversation, drawn like a row in the conversation list.
-    private func conversation(_ target: Chat?) -> some View {
-        Button { if let target { openChat(target) } } label: {
-            HStack(spacing: 6) {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(target.flatMap { $0.title.isEmpty ? nil : $0.title } ?? String(localized: "Conversation unavailable"))
-                        .suzentFont(PresentationTokens.typeCaption, weight: .medium).lineLimit(1).truncationMode(.tail)
-                        .opacity(target == nil ? 0.6 : 1)
-                    if let project = target?.projectName, !project.isEmpty {
-                        Text(project).suzentFont(PresentationTokens.typeSidebarSection, weight: .medium)
-                            .foregroundStyle(Color.suzentMuted).lineLimit(1).frame(minHeight: 16)
-                    }
-                }
-                Spacer(minLength: 0)
-                if target?.isRunning == true { RunningMark() }
-            }.padding(.vertical, PresentationTokens.spaceRow)
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
-        }.buttonStyle(ChatRowButtonStyle(selected: false, divider: true)).disabled(target == nil)
-    }
-
     private func section(_ title: Text) -> some View {
-        title.suzentFont(11, design: .monospaced).foregroundStyle(Color.suzentMuted).padding(.top, 24).padding(.bottom, 8)
+        title.suzentFont(11, design: .monospaced).foregroundStyle(Color.suzentMuted).padding(.top, 28).padding(.bottom, 8)
     }
 
     private func timelineRow(_ item: MailboxItem, first: Bool) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Rectangle().fill(first ? Color.suzentText : Color.suzentMuted.opacity(0.5)).frame(width: 6, height: 6)
-            mailboxActivityText(item).suzentFont(13, weight: item.unread ? .semibold : .regular).foregroundStyle(Color.suzentText)
+            mailboxActivityText(item).suzentFont(14, weight: item.unread ? .semibold : .regular).foregroundStyle(Color.suzentText)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            if let date = suzentParseDate(item.createdAt) {
+            if let date = mailboxDate(item.createdAt) {
                 Text(date.suzentStamp).suzentFont(11, design: .monospaced).foregroundStyle(Color.suzentMuted)
             }
-        }.padding(.vertical, 8)
-            .overlay(alignment: .bottom) { Rectangle().fill(Color.suzentRowDivider.opacity(0.6)).frame(height: 1) }
+        }.padding(.vertical, 10)
+            .overlay(alignment: .bottom) { Rectangle().fill(Color.suzentLine).frame(height: 1) }
     }
 }
 
-/// The desktop's summary of an event: status badges, labelled facts, commits, the text and a link out.
+/// The desktop's summary of an event: the text first, then status badges, labelled facts and commits.
 struct MailboxCardView: View {
     let card: MailboxCard
     let eventType: String
     @State private var expanded = false
-    @Environment(\.openURL) private var openURL
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 14) {
+            if let body = card.body {
+                let long = body.count > 900 || body.split(separator: "\n", omittingEmptySubsequences: false).count > 14
+                VStack(alignment: .leading, spacing: 4) {
+                    SuzentMarkdown(text: expanded || !long ? body : String(body.prefix(900)))
+                        .frame(maxHeight: expanded || !long ? nil : 320, alignment: .top).clipped()
+                    if long {
+                        Button(expanded ? String(localized: "Show less") : String(localized: "Show full text")) { expanded.toggle() }
+                            .suzentFont(13, weight: .semibold).foregroundStyle(Color.suzentLink).buttonStyle(.plain).frame(minHeight: 44)
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }
             if !card.badges.isEmpty || !eventType.isEmpty {
                 WrapLayout(spacing: 6) {
                     if !eventType.isEmpty {
@@ -283,30 +325,6 @@ struct MailboxCardView: View {
                         Text("+\(card.moreCommits) more commits").suzentFont(12).foregroundStyle(Color.suzentMuted)
                     }
                 }
-            }
-            if let body = card.body {
-                let long = body.count > 560 || body.split(separator: "\n", omittingEmptySubsequences: false).count > 8
-                VStack(alignment: .leading, spacing: 4) {
-                    SuzentMarkdown(text: expanded || !long ? body : String(body.prefix(560)))
-                        .frame(maxHeight: expanded || !long ? nil : 180, alignment: .top).clipped()
-                    if long {
-                        Button(expanded ? String(localized: "Show less") : String(localized: "Show full text")) { expanded.toggle() }
-                            .font(.caption.bold()).foregroundStyle(Color.suzentLink).buttonStyle(.plain).frame(minHeight: 32)
-                    }
-                }
-                .padding(.leading, 14).padding(.trailing, 12).padding(.vertical, 10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.suzentText.opacity(0.04))
-                .overlay(alignment: .leading) { Rectangle().fill(Color.suzentYellow).frame(width: 3) }
-            }
-            if let raw = card.link, let url = URL(string: raw) {
-                Button { openURL(url) } label: {
-                    HStack(spacing: 6) {
-                        if card.github { Image("GitHub").resizable().renderingMode(.template).frame(width: 14, height: 14) }
-                        else { Image(systemName: "arrow.up.right.square").font(.system(size: 13)) }
-                        Text(card.github ? "Open on GitHub" : "Open source").suzentFont(13, weight: .semibold)
-                    }.foregroundStyle(Color.suzentLink)
-                }.buttonStyle(.plain).frame(minHeight: 32)
             }
         }
     }

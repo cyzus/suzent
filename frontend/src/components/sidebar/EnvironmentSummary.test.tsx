@@ -2,7 +2,12 @@ import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { tForLocale } from '../../i18n';
 import type { GitRepositoryStatus } from '../../lib/api';
-import { EnvironmentGitCard, EnvironmentGitPreviewLine } from './EnvironmentSummary';
+import {
+  EnvironmentGitCard,
+  EnvironmentGitPreviewLine,
+  resolveEnvironmentDirectoryPath,
+  splitDisplayPath,
+} from './EnvironmentSummary';
 
 vi.mock('../../i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../i18n')>()),
@@ -102,5 +107,38 @@ describe('EnvironmentSummary worktree & PR display', () => {
     expect(html).toContain('main');
     expect(html).not.toContain('Worktree');
     expect(html).not.toContain('#1019');
+  });
+
+  it('splits Windows and POSIX working directories into leaf name and parent directory', () => {
+    expect(splitDisplayPath('D:\\workspace\\suzent')).toEqual({
+      name: 'suzent',
+      parent: 'D:\\workspace',
+    });
+    expect(splitDisplayPath('/home/alice/projects/suzent/')).toEqual({
+      name: 'suzent',
+      parent: '/home/alice/projects',
+    });
+    expect(splitDisplayPath('suzent')).toEqual({
+      name: 'suzent',
+      parent: null,
+    });
+  });
+
+  it('preserves the configured subdirectory working directory instead of replacing it with the repo root', () => {
+    const repoRoot: GitRepositoryStatus = {
+      ...baseRepo,
+      path: 'D:\\workspace\\suzent',
+      is_worktree: false,
+      main_repo_path: null,
+    };
+    expect(resolveEnvironmentDirectoryPath('D:\\workspace\\suzent\\frontend', repoRoot)).toBe(
+      'D:\\workspace\\suzent\\frontend'
+    );
+    expect(resolveEnvironmentDirectoryPath('D:\\workspace\\notes', undefined)).toBe(
+      'D:\\workspace\\notes'
+    );
+    expect(resolveEnvironmentDirectoryPath('D:\\workspace\\suzent', baseRepo)).toBe(
+      'D:/workspace/suzent'
+    );
   });
 });

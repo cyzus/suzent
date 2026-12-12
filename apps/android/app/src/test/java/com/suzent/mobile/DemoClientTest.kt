@@ -21,6 +21,30 @@ class DemoClientTest {
         }
     }
 
+    @Test fun boardShowsWaitsAndMovesResolvedChats() = runBlocking {
+        val demo = client()
+        assertTrue(demo.supportsChatStates)
+        val board = demo.chatBoard()
+        assertEquals(listOf("demo-trip", "demo-failure"), board.filter { it.state == ChatBoardRow.State.WAITING }.map { it.chatId })
+        assertTrue(board.all { it.lastActiveAt != null && java.time.Instant.parse(it.lastActiveAt) != null })
+        demo.manageChat("demo-trip", "resolve")
+        val resolved = demo.chatBoard().first { it.chatId == "demo-trip" }
+        assertEquals(ChatBoardRow.State.RESOLVED, resolved.state)
+        assertNull(resolved.waitingReason)
+        demo.manageChat("demo-tools", "reopen")
+        assertEquals(ChatBoardRow.State.IDLE, demo.chatBoard().first { it.chatId == "demo-tools" }.state)
+        assertEquals("里斯本周末", client(language = "zh").chatBoard().first().title)
+    }
+
+    @Test fun boardRowsSkipUnknownStates() {
+        val json = org.json.JSONObject("""{"chats": [{"chatId": "a", "title": "A", "state": "waiting", "waitingKind": "approval", "openTasks": 1},
+            {"chatId": "b", "state": "archived"}, {"state": "idle"}], "counts": {}}""")
+        val rows = ChatBoardRow.parseList(json)
+        assertEquals(listOf("a"), rows.map { it.chatId })
+        assertTrue(rows.single().blocksChat)
+        assertNull(rows.single().projectName)
+    }
+
     @Test fun overviewHasSamplePlanOnlyForTrip() = runBlocking {
         for (language in listOf("en", "zh")) {
             val demo = client(language = language)
@@ -190,5 +214,24 @@ class DemoClientTest {
             reopened.reset()
             assertEquals(7, reopened.chats().size)
         } finally { directory.deleteRecursively() }
+    }
+
+    @Test fun demoInboxHasSampleThreadsAndKeepsReadState() = runBlocking {
+        for (language in listOf("en", "zh")) {
+            val demo = client(language = language)
+            assertTrue(demo.supportsMailbox)
+            assertTrue(demo.supportsMailboxUnread)
+            val page = demo.mailboxPage("all", 0)
+            val threads = mailboxThreads(page.items)
+            assertTrue(threads.size >= 5)
+            assertTrue(threads.any { it.items.size > 1 })
+            assertEquals(page.items.count { it.unread }, page.unread)
+            assertTrue(page.unread > 0)
+            val unread = page.items.first { it.unread }.id
+            demo.readMailbox(listOf(unread), false)
+            assertFalse(demo.mailboxPage("all", 0).items.first { it.id == unread }.unread)
+            demo.unreadMailbox(listOf(unread))
+            assertTrue(demo.mailboxPage("all", 0).items.first { it.id == unread }.unread)
+        }
     }
 }

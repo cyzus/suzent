@@ -163,6 +163,8 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
 
     override var supportsMailbox = false
         private set
+    override var supportsMailboxUnread = false
+        private set
     override var supportsScheduledTasks = false
         private set
 
@@ -183,6 +185,11 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
 
     override var supportsArtifacts = false
         private set
+
+    override var supportsChatStates = false
+        private set
+
+    override suspend fun chatBoard(): List<ChatBoardRow> = ChatBoardRow.parseList(json(ResourceRequests.chatStates()))
 
     override suspend fun artifacts(): List<Artifact> = resourceAPI.artifacts().items.map(Artifact::from)
 
@@ -246,12 +253,14 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
         sharedResources = value.optInt("resource_api") == 1
         supportsAttachments = value.optInt("attachments") == 1
         supportsMailbox = value.optInt("mailbox") == 1
+        supportsMailboxUnread = value.optInt("mailbox_unread") == 1
         supportsScheduledTasks = value.optInt("scheduled_tasks") == 1
         supportsPagination = value.optInt("chat_pagination") == 1
         supportsMessagePagination = value.optInt("message_pagination") == 1
         supportsVoice = value.optInt("voice") == 1
         supportsVoiceNewChat = value.optInt("voice_new_chat") == 1
         supportsChatOverview = value.optInt("chat_overview") == 1
+        supportsChatStates = value.optInt("chat_states") == 1
         supportsSurfaces = value.optInt("surfaces") == 1
         supportsSteer = value.optInt("steer") == 1
         supportsToolDetail = value.optInt("tool_detail") == 1
@@ -326,6 +335,10 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
 
     override suspend fun readMailbox(ids: List<Int>?, all: Boolean) {
         json(ResourceRequests.readMailbox(WireMailboxReadRequest(ids ?: emptyList(), all)))
+    }
+
+    override suspend fun unreadMailbox(ids: List<Int>) {
+        json(ResourceRequests.unreadMailbox(WireMailboxUnreadRequest(ids)))
     }
 
     override suspend fun scheduledTasks(): List<ScheduledTask> {

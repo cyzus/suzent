@@ -34,3 +34,80 @@ public func mailboxThreads(_ items: [MailboxItem]) -> [MailboxThread] {
     }
     return order.map { MailboxThread(id: $0, items: groups[$0]!) }
 }
+
+/// The inbox's primary view of its threads: what is still unread, everything, or what waits on the user.
+public enum MailboxScope: String, CaseIterable, Sendable {
+    case unread, all, needsYou
+}
+
+public extension MailboxThread {
+    var isUnread: Bool { !unreadIds.isEmpty }
+    /// An unread notification, a failed hand-off, or an event no rule picked up: each waits on the user.
+    var needsYou: Bool { isUnread || latest.status == "error" || latest.status == "unrouted" }
+
+    func matches(_ scope: MailboxScope) -> Bool {
+        switch scope {
+        case .unread: isUnread
+        case .all: true
+        case .needsYou: needsYou
+        }
+    }
+}
+
+public enum MailboxDay: Sendable, Equatable { case today, yesterday, earlier }
+
+public struct MailboxSection: Identifiable, Sendable {
+    public let day: MailboxDay
+    public let threads: [MailboxThread]
+    public var id: MailboxDay { day }
+}
+
+/// Parses the desktop's ISO 8601 stamps, with or without fractional seconds.
+public func mailboxDate(_ raw: String) -> Date? {
+    let fractional = ISO8601DateFormatter()
+    fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    return fractional.date(from: raw) ?? ISO8601DateFormatter().date(from: raw)
+}
+
+/// Threads in their existing order, grouped by the day of their latest event. A stamp a little ahead of the
+/// phone's clock still counts as today, and one that cannot be read falls under earlier.
+public func mailboxSections(_ threads: [MailboxThread], now: Date = Date(), calendar: Calendar = .current) -> [MailboxSection] {
+    let today = calendar.startOfDay(for: now)
+    let yesterday = calendar.date(byAdding: .day, value: -1, to: today) ?? today
+    var buckets: [MailboxDay: [MailboxThread]] = [:]
+    for thread in threads {
+        let day: MailboxDay = switch mailboxDate(thread.latest.createdAt) {
+        case let date? where date >= today: .today
+        case let date? where date >= yesterday: .yesterday
+        default: .earlier
+        }
+        buckets[day, default: []].append(thread)
+    }
+    return [MailboxDay.today, .yesterday, .earlier].compactMap { day in
+        buckets[day].map { MailboxSection(day: day, threads: $0) }
+    }
+}
+
+/// Threads to list for a scope, leaving out those archived on this phone at their current latest event.
+public func mailboxVisibleThreads(_ threads: [MailboxThread], scope: MailboxScope, archived: Set<Int>) -> [MailboxThread] {
+    threads.filter { $0.matches(scope) && !archived.contains($0.latest.id) }
+}
+
+/// A short plain-text preview of what an event says, beyond its title.
+public func mailboxSnippet(_ item: MailboxItem) -> String? {
+    let title = item.display.title
+    if let body = item.card?.body.map(mailboxPlainText), !body.isEmpty, body != title { return body }
+    let summary = mailboxPlainText(item.summary)
+    if !summary.isEmpty, summary != title { return summary }
+    let facts = item.card?.facts.prefix(3).map(\.value).filter { !$0.isEmpty } ?? []
+    return facts.isEmpty ? nil : facts.joined(separator: " · ")
+}
+
+/// Markdown reduced to its words on one line: no headings, quotes, list marks, emphasis or link targets.
+public func mailboxPlainText(_ markdown: String) -> String {
+    var text = markdown.replacingOccurrences(of: #"!?\[([^\]]*)\]\([^)]*\)"#, with: "$1", options: .regularExpression)
+    text = text.replacingOccurrences(of: #"(?m)^\s{0,3}(#{1,6}|>|[-*+]|\d+[.)])\s+"#, with: "", options: .regularExpression)
+    text = text.replacingOccurrences(of: #"[*`~]{1,3}"#, with: "", options: .regularExpression)
+    text = text.replacingOccurrences(of: #"<[^>]+>"#, with: "", options: .regularExpression)
+    return text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+}

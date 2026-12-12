@@ -34,6 +34,7 @@ export interface WireApiChat {
   pinned?: boolean | null;
   platform?: string | null;
   unreadCount?: number | null;
+  updatedAt?: string | null;
   parentChatId?: string | null;
   runtime?: string | null;
   acpAgentName?: string | null;
@@ -51,6 +52,12 @@ export interface WireApiChatList {
   chats: Array<WireApiChat>;
   total?: number | null;
   nextOffset?: number | null;
+}
+
+export interface WireApiChatStates {
+  chats: Array<Record<string, unknown>>;
+  counts: Record<string, number>;
+  [key: string]: unknown;
 }
 
 export interface WireApiMailboxPage {
@@ -184,9 +191,13 @@ export interface WireMailboxReadRequest {
   all?: boolean;
 }
 
+export interface WireMailboxUnreadRequest {
+  ids: Array<number>;
+}
+
 export interface WireManageRequest {
   chat_id: string;
-  action: "pin" | "unpin" | "rename" | "move" | "delete";
+  action: "pin" | "unpin" | "rename" | "move" | "delete" | "resolve" | "reopen";
   value?: string | null;
 }
 
@@ -279,6 +290,7 @@ export const resourceRequests = {
   scheduledTasks: (): ResourceRequest => ({path: resourcePath("/api/v1/scheduled-tasks", {}), method: "GET", readOnly: true}),
   mailboxPage: (body: WireMailboxPageRequest): ResourceRequest => ({path: resourcePath("/api/v1/mailbox/page", {}), method: "POST", readOnly: true, body}),
   readMailbox: (body: WireMailboxReadRequest): ResourceRequest => ({path: resourcePath("/api/v1/mailbox/read", {}), method: "POST", readOnly: false, body}),
+  unreadMailbox: (body: WireMailboxUnreadRequest): ResourceRequest => ({path: resourcePath("/api/v1/mailbox/unread", {}), method: "POST", readOnly: false, body}),
   approvals: (chatId: string): ResourceRequest => ({path: resourcePath("/api/v1/chats/{chat_id}/approvals", {chat_id: chatId}), method: "GET", readOnly: true}),
   decideApprovals: (body: WireApprovalBatch): ResourceRequest => ({path: resourcePath("/api/v1/approvals", {}), method: "POST", readOnly: false, body}),
   answerSurface: (body: WireSurfaceAnswerRequest): ResourceRequest => ({path: resourcePath("/api/v1/surface-answer", {}), method: "POST", readOnly: false, body}),
@@ -329,6 +341,7 @@ export const resourcePaths = {
   scheduledTasks: (): string => resourcePath("/api/v1/scheduled-tasks", {}),
   mailboxPage: (): string => resourcePath("/api/v1/mailbox/page", {}),
   readMailbox: (): string => resourcePath("/api/v1/mailbox/read", {}),
+  unreadMailbox: (): string => resourcePath("/api/v1/mailbox/unread", {}),
   approvals: (chatId: string): string => resourcePath("/api/v1/chats/{chat_id}/approvals", {chat_id: chatId}),
   decideApprovals: (): string => resourcePath("/api/v1/approvals", {}),
   answerSurface: (): string => resourcePath("/api/v1/surface-answer", {}),
@@ -384,10 +397,11 @@ export class ResourceClient {
   scheduledTasks(): Promise<WireApiTasks> { return this.json(resourceRequests.scheduledTasks()); }
   mailboxPage(body: WireMailboxPageRequest): Promise<WireApiMailboxPage> { return this.json(resourceRequests.mailboxPage(body)); }
   readMailbox(body: WireMailboxReadRequest): Promise<WireApiMailboxRead> { return this.json(resourceRequests.readMailbox(body)); }
+  unreadMailbox(body: WireMailboxUnreadRequest): Promise<WireApiMailboxRead> { return this.json(resourceRequests.unreadMailbox(body)); }
   approvals(chatId: string): Promise<WireApiApprovals> { return this.json(resourceRequests.approvals(chatId)); }
   decideApprovals(body: WireApprovalBatch): Promise<WireApiResult> { return this.json(resourceRequests.decideApprovals(body)); }
   answerSurface(body: WireSurfaceAnswerRequest): Promise<WireApiResult> { return this.json(resourceRequests.answerSurface(body)); }
-  chatStates(): Promise<WireHostFieldsRequest> { return this.json(resourceRequests.chatStates()); }
+  chatStates(): Promise<WireApiChatStates> { return this.json(resourceRequests.chatStates()); }
   setResolved(chatId: string, body: WireHostFieldsRequest): Promise<WireApiResult> { return this.json(resourceRequests.setResolved(chatId, body)); }
   permissionMode(chatId: string): Promise<WireHostFieldsRequest> { return this.json(resourceRequests.permissionMode(chatId)); }
   setPermissionMode(chatId: string, body: WireHostFieldsRequest): Promise<WireHostFieldsRequest> { return this.json(resourceRequests.setPermissionMode(chatId, body)); }

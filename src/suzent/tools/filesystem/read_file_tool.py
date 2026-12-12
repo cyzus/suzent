@@ -62,9 +62,7 @@ class ReadFileTool(Tool):
     model_excluded_metadata = frozenset({"abs_path"})
     group = ToolGroup.FILESYSTEM
     builtin = True
-    session_guidance = (
-        "Always use read_file to read files. Never use bash cat/head/tail/sed for this."
-    )
+    session_guidance = None
     guidance_priority = 20
 
     def forward(

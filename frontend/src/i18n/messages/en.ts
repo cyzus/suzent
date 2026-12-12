@@ -1070,6 +1070,14 @@ export const en = {
       organize: 'Organizing',
       openPage: 'Open memory',
     },
+    loadedContext: {
+      label: 'Instructions & skills',
+      projectSource: 'Project',
+      skills: 'Skills',
+      memoryActivity: 'Memory',
+      recalledCount: '{count} recalled',
+      savedCount: '{count} saved',
+    },
     tabs: {
       overview: 'Overview',
       chats: 'Chats',
@@ -1097,7 +1105,6 @@ export const en = {
       stalled: 'Stalled',
       stalledWarning: '{count} stalled',
       stalledEmpty: 'No stalled sessions',
-      openPeek: 'Peek',
       recentArtifacts: 'Recent artifacts',
       allArtifacts: 'All {count}',
       viewAll: 'View all',
