@@ -16,7 +16,7 @@ class SkillTool(Tool):
     # announces what is available, and only when that set changes, so a standing
     # instruction cannot live there.
     session_guidance = (
-        "When the task matches an available skill, load it with SkillTool before "
+        "When the task matches an available skill, load it with skill_execute before "
         "starting, rather than reconstructing the workflow from scratch."
     )
     guidance_priority = 30
@@ -40,8 +40,8 @@ class SkillTool(Tool):
         """Load a skill to gain specialized knowledge for a task.
 
         Use this tool IMMEDIATELY when the user's task matches a skill description,
-        before attempting domain-specific work. The available skills are listed in
-        the system prompt under 'Available Skills'.
+        before attempting domain-specific work. Available skills are announced in the
+        session's skills catalog.
 
         Args:
             skill_name: The stable skill ID or unambiguous skill name to load.

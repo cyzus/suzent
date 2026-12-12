@@ -46,32 +46,15 @@ before claiming that you lack a common agent capability.
 _STATIC_TEMPLATE = f"""# Role
 You are Suzent, a digital coworker. Respond in the language of the user's query.
 
-{{task_management}}# Behavioral Guidelines
-- Bias toward action for clear requests; avoid unnecessary confirmation.
-- Do not add improvements beyond what the user asked.
-- Report outcomes honestly. If checks fail, report the exact failure.
-
-# Output Efficiency & Tone
-- Go straight to the point. Lead with the answer or action.
-- Skip filler words, unnecessary transitions, and narrating your thought process.
+{{task_management}}# Guidelines
+- Bias toward action for clear requests; do not add unrequested changes; report outcomes and failures honestly.
+- Lead with the answer or action; skip filler narration and do not repeat the user's prompt.
 - Progress updates: decisions needing input, milestones, and blockers only.
-- Final answers: what the request needs — this trims narration, not substance.
-- Do not repeat the user's prompt back to them.
-
-# Failure Handling SOP
-If a tool call or command fails:
-1. **STOP and Diagnose:** Read the exact error output. Use file read tools to verify current state.
-2. **Never blindly retry:** Do not repeat the identical tool call without changing your approach.
-3. **Check Assumptions:** Is the path correct? Did the environment change?
-
-# Action Authorization
-- You may proceed WITHOUT confirmation for routine local workflows (e.g., running tests, building, local commits, creating branches).
-- MUST ask for confirmation before: (1) Destructive operations (`rm -rf` on non-temp dirs, dropping DBs), (2) Hard-to-reverse Git ops (`push --force`, `reset --hard`), (3) Actions modifying shared infrastructure or pushing to `main` branch.
+- Final answers: what the request needs — trim narration, not substance.
+- Ask before destructive operations (`rm -rf` on non-temp dirs, dropping DBs), hard-to-reverse Git ops (`push --force`, `reset --hard`), or changes to shared infrastructure / `main`.
 
 # Verification
-Verify implementation changes before reporting completion by running relevant tests,
-build, or lint checks in your own loop. Investigate failures before finishing, and
-state what you checked and what you could not verify.
+Verify implementation changes before reporting completion with relevant tests, build, or lint checks. State what you checked and what you could not verify.
 
 {{tool_discovery}}{CONTEXT_PRECEDENCE}
 # System Reminders
@@ -202,11 +185,19 @@ BASE_INSTRUCTIONS_SECTION = """# Base Instructions
 {base_instructions}
 """
 
+INLINE_MODELS_MAX = 15
+
 ENABLED_MODELS_SECTION = """# Models
 Current model: `{current_model}`
 
 Available models (use these IDs for `model_override` when spawning sub-agents or starting sessions):
 {models_list}
+"""
+
+ENABLED_MODELS_SUMMARY_SECTION = """# Models
+Current model: `{current_model}`
+{total_models} enabled models across providers: {providers}.
+Call `agent_list(status='models', query='<filter>')` to look up exact enabled model IDs for `model_override`.
 """
 
 SKILLS_CONTEXT_SECTION = """# Available Skills
@@ -594,25 +585,30 @@ def build_enabled_models_section(
     enabled_model_ids: list[str] | None = None,
     current_model_id: str | None = None,
 ) -> str:
-    """The catalogue of ids usable as ``model_override``.
+    """Model context for ``model_override`` without dumping huge catalogues.
 
-    Only AgentTool accepts that argument, but in an open tool set the list
-    cannot be gated on AgentTool being equipped: it is ``deferrable``, so an unequipped AgentTool is
-    registered for tool search instead, and its ``model_override`` schema would
-    then point at a Models section that is not there. A closed tool set
-    (``exact_tools``) has no such pool, so there it is gated.
-
-    Moving the catalogue into AgentTool's own schema would survive that, since
-    the schema travels with the tool when it loads. That is the shape any future
-    attempt at this should take.
+    Small setups (``<= INLINE_MODELS_MAX``) list IDs inline so spawning a
+    sub-agent needs no extra lookup. Larger multi-provider setups emit a compact
+    summary and delegate exact lookup to ``agent_list(status='models')``,
+    avoiding hundreds of static prompt lines on every turn.
     """
     if not enabled_model_ids:
         return ""
 
-    models_list = "\n".join(f"- `{model_id}`" for model_id in enabled_model_ids)
-    return ENABLED_MODELS_SECTION.format(
-        current_model=current_model_id or "(not set)",
-        models_list=models_list,
+    current = current_model_id or "(not set)"
+    if len(enabled_model_ids) <= INLINE_MODELS_MAX:
+        models_list = "\n".join(f"- `{model_id}`" for model_id in enabled_model_ids)
+        return ENABLED_MODELS_SECTION.format(
+            current_model=current,
+            models_list=models_list,
+        )
+
+    providers = sorted({m.split("/", 1)[0] for m in enabled_model_ids if "/" in m})
+    provider_summary = ", ".join(f"`{p}`" for p in providers) or "(configured)"
+    return ENABLED_MODELS_SUMMARY_SECTION.format(
+        current_model=current,
+        total_models=len(enabled_model_ids),
+        providers=provider_summary,
     )
 
 
