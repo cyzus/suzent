@@ -671,6 +671,7 @@ class ChatProcessor:
         incoming_citation_sources: list[dict] = None,
         counts_toward_goal: Optional[bool] = None,
         prompt_context: list[str] | None = None,
+        approvals_already_resolved: bool = False,
     ) -> AsyncGenerator[str, None]:
         """
         Process a user message turn:
@@ -804,38 +805,61 @@ class ChatProcessor:
         _messages_before: list = []
         if message_history is None:
             try:
-                db = get_database()
-                chat = db.get_chat(chat_id)
-                if chat:
-                    _agent_state_before = chat.agent_state
-                    _messages_before = list(chat.messages or [])
-                    deps.historical_citation_sources = collect_citation_sources(
-                        _messages_before
-                    )
+
+                def _restore_history():
+                    db = get_database()
+                    chat = db.get_chat(chat_id)
+                    if not chat:
+                        return None, [], [], None, False
+                    agent_state_before = chat.agent_state
+                    messages_before = list(chat.messages or [])
+                    citation_sources = collect_citation_sources(messages_before)
+                    restored_history = None
+                    synthesized_used = False
                     if chat.agent_state:
                         state = deserialize_state(chat.agent_state)
                         if state and state.get("message_history"):
-                            message_history = _drop_unanswered_scheduled_triggers(
+                            restored_history = _drop_unanswered_scheduled_triggers(
                                 state["message_history"]
                             )
-                            deps.last_messages = message_history
-                            logger.debug(
-                                f"Restored {len(message_history)} messages for chat {chat_id}"
-                            )
-                    elif _messages_before:
+                    elif messages_before:
                         from suzent.core.fork import _state_from_display_messages
 
-                        synthesized = _state_from_display_messages(_messages_before)
+                        synthesized = _state_from_display_messages(messages_before)
                         if synthesized:
                             state = deserialize_state(synthesized)
                             if state and state.get("message_history"):
-                                message_history = _drop_unanswered_scheduled_triggers(
+                                restored_history = _drop_unanswered_scheduled_triggers(
                                     state["message_history"]
                                 )
-                                deps.last_messages = message_history
-                                logger.debug(
-                                    f"Synthesized {len(message_history)} messages from display rows for chat {chat_id}"
-                                )
+                                synthesized_used = True
+                    return (
+                        agent_state_before,
+                        messages_before,
+                        citation_sources,
+                        restored_history,
+                        synthesized_used,
+                    )
+
+                (
+                    _agent_state_before,
+                    _messages_before,
+                    _historical_citations,
+                    _restored_history,
+                    _synthesized_used,
+                ) = await asyncio.to_thread(_restore_history)
+                deps.historical_citation_sources = _historical_citations
+                if _restored_history:
+                    message_history = _restored_history
+                    deps.last_messages = message_history
+                    if _synthesized_used:
+                        logger.debug(
+                            f"Synthesized {len(message_history)} messages from display rows for chat {chat_id}"
+                        )
+                    else:
+                        logger.debug(
+                            f"Restored {len(message_history)} messages for chat {chat_id}"
+                        )
             except Exception as e:
                 logger.error(f"Error restoring message history: {e}")
 
@@ -1397,16 +1421,17 @@ class ChatProcessor:
                 for app in resume_approvals
                 if app.get("tool_call_id") or app.get("request_id")
             ]
-            resume_approvals = _resolve_resume_approval_actions(
-                chat_id, resume_approvals
-            )
-            resolved_tool_call_ids = {
-                str(app.get("tool_call_id") or app.get("request_id") or "")
-                for app in resume_approvals
-                if app.get("tool_call_id") or app.get("request_id")
-            }
-            if resolved_tool_call_ids:
-                await remove_pending_approvals(chat_id, resolved_tool_call_ids)
+            if not approvals_already_resolved:
+                resume_approvals = await asyncio.to_thread(
+                    _resolve_resume_approval_actions, chat_id, resume_approvals
+                )
+                resolved_tool_call_ids = {
+                    str(app.get("tool_call_id") or app.get("request_id") or "")
+                    for app in resume_approvals
+                    if app.get("tool_call_id") or app.get("request_id")
+                }
+                if resolved_tool_call_ids:
+                    await remove_pending_approvals(chat_id, resolved_tool_call_ids)
             deps.permission_feedback = [
                 str(app.get("feedback")).strip()
                 for app in resume_approvals

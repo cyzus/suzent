@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+from collections import OrderedDict
+import hashlib
+import threading
 from typing import Any
 
 from pydantic import ValidationError
@@ -61,6 +64,41 @@ def _unanswered_tool_call_ids(agent_state: bytes | None) -> set[str] | None:
     }
 
 
+_DEFAULT_UNANSWERED_TOOL_CALL_IDS = _unanswered_tool_call_ids
+_MAX_UNANSWERED_CACHE_ENTRIES = 64
+_CACHE_NONE = object()
+_unanswered_ids_cache: OrderedDict[tuple[str, int, bytes], Any] = OrderedDict()
+_unanswered_ids_cache_lock = threading.Lock()
+
+
+def _resolve_unanswered_tool_call_ids(
+    chat_id: str, agent_state: bytes | None
+) -> set[str] | None:
+    """Return unanswered call IDs, caching decodes per unchanged agent_state blob."""
+    if not agent_state:
+        return None
+    if _unanswered_tool_call_ids is not _DEFAULT_UNANSWERED_TOOL_CALL_IDS:
+        return _unanswered_tool_call_ids(agent_state)
+    key = (
+        chat_id,
+        len(agent_state),
+        hashlib.blake2b(agent_state, digest_size=16).digest(),
+    )
+    with _unanswered_ids_cache_lock:
+        cached = _unanswered_ids_cache.get(key)
+        if cached is not None:
+            _unanswered_ids_cache.move_to_end(key)
+            return None if cached is _CACHE_NONE else set(cached)
+    result = _unanswered_tool_call_ids(agent_state)
+    entry: Any = _CACHE_NONE if result is None else frozenset(result)
+    with _unanswered_ids_cache_lock:
+        _unanswered_ids_cache[key] = entry
+        _unanswered_ids_cache.move_to_end(key)
+        while len(_unanswered_ids_cache) > _MAX_UNANSWERED_CACHE_ENTRIES:
+            _unanswered_ids_cache.popitem(last=False)
+    return result
+
+
 def _serialized_rules(raw_rules: Any) -> list[dict[str, Any]]:
     return [
         rule.model_dump(mode="json", by_alias=True) for rule in parse_rules(raw_rules)
@@ -98,18 +136,23 @@ async def get_chat_permission_state(request: Request) -> JSONResponse:
     """Return the mode and exact pending approval contracts for one chat."""
 
     chat_id = str(request.path_params["chat_id"])
-    chat = get_database().get_chat(chat_id)
+    chat = await asyncio.to_thread(get_database().get_chat, chat_id)
     if chat is None:
         return JSONResponse({"error": "Chat not found"}, status_code=404)
     config = dict(chat.config or {})
     stored_pending = config.get("_pending_approvals") or []
     agent_state = getattr(chat, "agent_state", None)
     unanswered_ids = (
-        await asyncio.to_thread(_unanswered_tool_call_ids, agent_state)
+        await asyncio.to_thread(_resolve_unanswered_tool_call_ids, chat_id, agent_state)
         if stored_pending
         else None
     )
-    if unanswered_ids is not None:
+    if unanswered_ids is not None and any(
+        not isinstance(item, dict)
+        or str(item.get("toolCallId") or item.get("approvalId") or "")
+        not in unanswered_ids
+        for item in stored_pending
+    ):
         # Prune answered approvals under the per-chat approval lock so this
         # read-modify-write cannot race a concurrent stream writer (which
         # appends a newly-suspended approval via the same lock) and drop it.
