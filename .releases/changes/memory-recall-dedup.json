@@ -1,0 +1,6 @@
+{
+  "products": {
+    "desktop": "patch"
+  },
+  "summary": "Fix LanceDB delete_memories_by_source_file for non-ASCII filenames (matching both ASCII-escaped and UTF-8 JSON via literal contains()) and deduplicate identical content rows in archival memory search results so duplicate chunks cannot monopolize top-K recall slots."
+}
