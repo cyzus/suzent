@@ -370,6 +370,10 @@ public final class SuzentClient: Sendable {
         _ = try await data(ResourceRequests.readMailbox(body: .init(ids: ids ?? [], all: all)))
     }
 
+    public func unreadMailbox(ids: [Int]) async throws {
+        _ = try await data(ResourceRequests.unreadMailbox(body: .init(ids: ids)))
+    }
+
     public func scheduledTasks() async throws -> [ScheduledTask] {
         struct Listing: Decodable { let tasks: [ScheduledTask] }
         return try JSONDecoder().decode(Listing.self, from: await data(ResourceRequests.scheduledTasks())).tasks

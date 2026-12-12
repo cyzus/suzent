@@ -32,7 +32,10 @@ import okhttp3.WebSocketListener
 import org.json.JSONObject
 
 class MobileModel(application: Application) : AndroidViewModel(application) {
-    var origin by mutableStateOf("")
+    private var originState by mutableStateOf("")
+    var origin: String
+        get() = originState
+        set(value) { if (value != originState) { originState = value; loadMailboxArchive() } }
     var invitationText by mutableStateOf("")
     var pairingInvitation by mutableStateOf<PairingInvitation?>(null)
     var pairingPreview by mutableStateOf<PairingPreview?>(null)
@@ -51,6 +54,11 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     var mailboxChats by mutableStateOf<Map<String, Chat>>(emptyMap())
     var mailboxSupported by mutableStateOf(false)
     var mailboxCategory by mutableStateOf("all")
+    var mailboxScope by mutableStateOf(MailboxScope.ALL)
+    var mailboxUnreadSupported by mutableStateOf(false)
+    /** Latest event ids of threads archived on this phone; a newer event brings the thread back. */
+    var mailboxArchived by mutableStateOf<Set<Int>>(emptySet())
+    var mailboxUndo by mutableStateOf<MailboxUndo?>(null)
     var mailboxLoading by mutableStateOf(false)
         private set
     var mailboxOffset by mutableStateOf(0)
@@ -570,6 +578,8 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                 canReconnect = false
                 device = session
                 attachmentsSupported = true
+                mailboxSupported = demo.supportsMailbox
+                mailboxUnreadSupported = demo.supportsMailboxUnread
                 applyNavigation(navigation); scheduledTasks = taskList
                 selected = composer
                 connected = true
@@ -820,6 +830,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             client = candidate
             connectionStalled = false
             mailboxSupported = candidate.supportsMailbox
+            mailboxUnreadSupported = candidate.supportsMailboxUnread
             mailbox = MailboxPage(); mailboxLoading = false; mailboxOffset = 0; mailboxRevision++
             device = session
             attachmentsSupported = candidate.supportsAttachments
@@ -999,6 +1010,76 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         refreshMailbox()
     }
 
+    fun unreadMailbox(ids: List<Int>) {
+        val api = client ?: return
+        if (!mailboxSupported || !mailboxUnreadSupported || mailboxBusy || ids.isEmpty()) return
+        val current = generation
+        mailboxRevision++; mailboxLoading = false; mailboxBusy = true
+        val mutation = ++mailboxMutation
+        viewModelScope.launch {
+            try {
+                for (batch in ids.chunked(100)) {
+                    if (current != generation) return@launch
+                    api.unreadMailbox(batch)
+                }
+                if (current != generation) return@launch
+                mailboxBusy = false
+                refreshMailboxNow()
+            } catch (failure: CancellationException) { throw failure }
+            catch (failure: Exception) {
+                if (current == generation) {
+                    mailboxError = text(R.string.mailbox_unread_error)
+                    if (failure is BackendClient.HttpFailure && failure.code == 401) handle(failure)
+                }
+            } finally { if (mailboxMutation == mutation) mailboxBusy = false }
+        }
+    }
+
+    /** Hides a thread on this phone only and marks it read; the desktop keeps it. Undo stays offered for four seconds. */
+    fun archiveMailbox(thread: MailboxThread, undoMillis: Long = 4000) {
+        val undo = MailboxUndo(thread.latest.id, thread.unreadIds)
+        mailboxArchived = mailboxArchived + undo.latest
+        saveMailboxArchive()
+        mailboxUndo = undo
+        viewModelScope.launch {
+            delay(undoMillis)
+            if (mailboxUndo?.token == undo.token) mailboxUndo = null
+        }
+        if (undo.unread.isNotEmpty()) {
+            val current = generation
+            viewModelScope.launch {
+                if (awaitMailboxIdle(current) && undo.latest in mailboxArchived) readMailbox(undo.unread)
+            }
+        }
+    }
+
+    fun undoMailboxArchive() {
+        val undo = mailboxUndo ?: return
+        mailboxUndo = null
+        mailboxArchived = mailboxArchived - undo.latest
+        saveMailboxArchive()
+        if (undo.unread.isNotEmpty() && mailboxUnreadSupported) {
+            val current = generation
+            viewModelScope.launch { if (awaitMailboxIdle(current)) unreadMailbox(undo.unread) }
+        }
+    }
+
+    /** Archive and undo queue behind a running read or unread, which would otherwise drop them at its busy guard. */
+    private suspend fun awaitMailboxIdle(current: Int): Boolean {
+        while (mailboxBusy && current == generation) delay(50)
+        return current == generation
+    }
+
+    private val mailboxArchivePreferences by lazy { getApplication<Application>().getSharedPreferences("mailbox_archive", android.content.Context.MODE_PRIVATE) }
+
+    private fun loadMailboxArchive() {
+        mailboxArchived = mailboxArchivePreferences.getStringSet(origin, null).orEmpty().mapNotNull(String::toIntOrNull).toSet()
+    }
+
+    private fun saveMailboxArchive() {
+        mailboxArchivePreferences.edit().putStringSet(origin, mailboxArchived.sorted().takeLast(500).map(Int::toString).toSet()).apply()
+    }
+
     fun readMailbox(ids: List<Int>? = null) {
         val api = client ?: return
         if (!mailboxSupported || mailboxBusy) return
@@ -1073,6 +1154,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         if (current != generation) return
         if (scopeChanged) { mailbox = MailboxPage(); mailboxLoading = false; mailboxOffset = 0; mailboxRevision++ }
         mailboxSupported = api.supportsMailbox
+        mailboxUnreadSupported = api.supportsMailboxUnread
         if (!mailboxSupported) mailbox = MailboxPage()
         val taskList = coroutineScope {
             val mailboxJob = launch { refreshMailboxNow() }
@@ -1980,6 +2062,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         voice.stop()
         scheduledTasks = emptyList()
         mailbox = MailboxPage(); mailboxLoading = false; mailboxChats = emptyMap(); mailboxSupported = false; mailboxOffset = 0; mailboxCategory = "all"
+        mailboxScope = MailboxScope.ALL; mailboxUnreadSupported = false; mailboxUndo = null
         mailboxBusy = false; mailboxError = null; mailboxRevision++; mailboxMutation++
         files = emptyList(); fileChats = emptyMap(); filesLoading = false; filesLoaded = false; filesError = null; filesSupported = false; filesRevision++
         projects = emptyList(); modelCatalog = null; modelCatalogBusy = false; modelCatalogError = null; selectedModel = null; drafts.clear(); discardAttachments(); discardQueues(); attachmentsSupported = false
@@ -2026,3 +2109,6 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         voice.stop(); disconnectNode(); client?.close()
     }
 }
+
+/** The last archive, which the inbox offers to undo. */
+data class MailboxUndo(val latest: Int, val unread: List<Int>, val token: Long = System.nanoTime())

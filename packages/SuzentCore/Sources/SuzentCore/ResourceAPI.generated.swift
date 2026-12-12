@@ -601,6 +601,16 @@ public struct WireMailboxReadRequest: Codable, Sendable {
     }
 }
 
+public struct WireMailboxUnreadRequest: Codable, Sendable {
+    public var ids: [Int]
+    public init(ids: [Int]) {
+        self.ids = ids
+    }
+    enum CodingKeys: String, CodingKey {
+        case ids = "ids"
+    }
+}
+
 public struct WireManageRequest: Codable, Sendable {
     public var chatId: String
     public var action: String
@@ -859,6 +869,9 @@ public enum ResourceRequests {
     public static func readMailbox(body: WireMailboxReadRequest) throws -> ResourceRequest {
         ResourceRequest(path: try path("api/v1/mailbox/read", [:]), legacyPath: try path("mobile/client/mailbox/read", [:]), method: "POST", body: try JSONEncoder().encode(body), readOnly: false)
     }
+    public static func unreadMailbox(body: WireMailboxUnreadRequest) throws -> ResourceRequest {
+        ResourceRequest(path: try path("api/v1/mailbox/unread", [:]), legacyPath: try path("mobile/client/mailbox/unread", [:]), method: "POST", body: try JSONEncoder().encode(body), readOnly: false)
+    }
     public static func approvals(chatId: String) throws -> ResourceRequest {
         ResourceRequest(path: try path("api/v1/chats/{chat_id}/approvals", ["chat_id": chatId]), legacyPath: try path("mobile/client/chats/{chat_id}/approvals", ["chat_id": chatId]), method: "GET", body: nil, readOnly: true)
     }
@@ -996,6 +1009,9 @@ public struct ResourceClient: Sendable {
     }
     public func readMailbox(body: WireMailboxReadRequest) async throws -> WireApiMailboxRead {
         try JSONDecoder().decode(WireApiMailboxRead.self, from: await transport(ResourceRequests.readMailbox(body: body)))
+    }
+    public func unreadMailbox(body: WireMailboxUnreadRequest) async throws -> WireApiMailboxRead {
+        try JSONDecoder().decode(WireApiMailboxRead.self, from: await transport(ResourceRequests.unreadMailbox(body: body)))
     }
     public func approvals(chatId: String) async throws -> WireApiApprovals {
         try JSONDecoder().decode(WireApiApprovals.self, from: await transport(ResourceRequests.approvals(chatId: chatId)))
