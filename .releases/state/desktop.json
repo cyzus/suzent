@@ -256,6 +256,7 @@
     ".releases/changes/memory-git-aware-tidy-up.json",
     ".releases/changes/memory-in-synced-notebook.json",
     ".releases/changes/memory-index-metadata-reads.json",
+    ".releases/changes/memory-recall-dedup.json",
     ".releases/changes/memory-recent-saved.json",
     ".releases/changes/memory-search-experience.json",
     ".releases/changes/memory-sidebar-polish.json",
