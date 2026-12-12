@@ -423,7 +423,7 @@ extension DesktopSwitchCard where Trailing == EmptyView {
     }
 }
 
-/// Every desktop this phone knows. With an identity it is the identity page: the star chart, then
+/// Every desktop this phone knows. With an identity it is the "My devices" page: who they belong to, then
 /// the user's computers, their phones, and desktops shared with this phone by someone else's setup.
 struct DesktopsPage: View {
     @Bindable var model: MobileModel
@@ -442,10 +442,10 @@ struct DesktopsPage: View {
                     let phones = identity.devices.filter(\.isPhone)
                     let others = model.desktops.filter { !model.isInIdentity($0) }
                     if !mine.isEmpty || !elsewhere.isEmpty {
-                        DesktopListLabel(title: "Your computers").padding(.bottom, 4)
+                        DesktopListLabel(title: "Your computers").padding(.top, PresentationTokens.spaceMedium).padding(.bottom, 4)
                         rows(mine)
                         ForEach(elsewhere) { device in
-                            selectable(device) { IdentityDeviceRow(device: device, detail: Text("Not paired here"), dimmed: true, selected: $0) }
+                            selectable(device) { IdentityDeviceRow(device: device, detail: elsewhereStatus(device), dimmed: model.computer(for: device)?.online != true, selected: $0) }
                         }
                     }
                     if !phones.isEmpty {
@@ -474,7 +474,7 @@ struct DesktopsPage: View {
             }.padding(PresentationTokens.spacePage)
         }
         .background(Color.suzentBackground)
-        .navigationTitle(model.identity == nil ? "Desktops" : "Identity").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(model.identity == nil ? "Desktops" : "My devices").navigationBarTitleDisplayMode(.inline)
         .alert("Forget this desktop?", isPresented: Binding(get: { forgetting != nil }, set: { if !$0 { forgetting = nil } }), presenting: forgetting) { desktop in
             Button("Cancel", role: .cancel) {}
             Button("Forget", role: .destructive) { model.forgetDesktop(desktop.id) }
@@ -483,6 +483,8 @@ struct DesktopsPage: View {
         }
     }
 
+    /// Who the devices belong to and how many there are. The star chart is drawn for a wide desktop panel, so on a
+    /// phone it opens full screen from a row instead of shrinking into the header.
     private func identityHeader(_ identity: IdentityRoster) -> some View {
         VStack(alignment: .leading, spacing: PresentationTokens.spaceSmall) {
             IdentityChartSection(identity: identity, phoneKey: model.phoneKey, status: presence(identity),
@@ -499,13 +501,33 @@ struct DesktopsPage: View {
 
     /// Only the desktop this phone is connected to is known to be online.
     private func presence(_ identity: IdentityRoster) -> [String: DevicePresence] {
-        guard model.connected, let active = model.activeDesktop,
-              let device = PhoneIdentityStore.desktopKey(active.id).flatMap(identity.device) else { return [:] }
-        return [device.key: .online]
+        // Computers reached through the paired one report their own reachability.
+        var status: [String: DevicePresence] = [:]
+        for device in identity.devices {
+            if let computer = model.computer(for: device) { status[device.key] = computer.online ? .online : .offline }
+        }
+        if model.connected, let active = model.activeDesktop,
+           let device = PhoneIdentityStore.desktopKey(active.id).flatMap(identity.device) { status[device.key] = .online }
+        return status
+    }
+
+    /// How a roster computer this phone never paired with can be reached: through the paired one, or why not.
+    private func elsewhereStatus(_ device: IdentityRoster.Device) -> Text {
+        guard let computer = model.computer(for: device) else {
+            return model.identityPhone?.preset != .full ? Text("This phone needs Full control to switch") : Text("Not paired here")
+        }
+        if model.shownComputer?.id == computer.id { return Text("In use") }
+        let through = model.activeDesktop?.name ?? ""
+        return computer.online ? Text("Through \(through)") : Text("Offline · through \(through)")
     }
 
     private func cardAction(_ device: IdentityRoster.Device, identity: IdentityRoster) -> DeviceCardAction? {
-        guard let desktop = pairedDesktop(device, identity: identity) else { return nil }
+        guard let desktop = pairedDesktop(device, identity: identity) else {
+            guard let computer = model.computer(for: device), computer.online, model.shownComputer?.id != computer.id else { return nil }
+            return DeviceCardAction(title: "Switch to \(computer.name)", systemImage: "arrow.left.arrow.right") {
+                Task { await model.switchComputer(computer) }
+            }
+        }
         if desktop.id == model.activeDesktopId { return DeviceCardAction(title: "This desktop", systemImage: "desktopcomputer", perform: openDesktopSettings) }
         return DeviceCardAction(title: "Switch to \(desktop.name)", systemImage: "arrow.left.arrow.right") {
             Task { await model.switchDesktop(desktop.id) }
@@ -541,10 +563,21 @@ struct DesktopsPage: View {
         return PhoneIdentityStore.desktopKey(desktop.id).flatMap(identity.device)?.id == selectedDevice
     }
 
-    private func row(_ desktop: SavedDesktop) -> some View {
+    @ViewBuilder private func row(_ desktop: SavedDesktop) -> some View {
+        // With an identity the page lists computers by status, as the home screen's switcher does.
+        if model.identity != nil { SavedDesktopChoice(model: model, desktop: desktop) } else { plainRow(desktop) }
+    }
+
+    private func plainRow(_ desktop: SavedDesktop) -> some View {
         let active = desktop.id == model.activeDesktopId && model.connected
-        return Button { if !active { Task { await model.switchDesktop(desktop.id) } } } label: {
-            DesktopSwitchCard(desktop: desktop, active: active, checking: model.checkingDesktopId == desktop.id, connected: active)
+        // While another computer is shown through this one, tapping this one goes back to it.
+        let showingOther = active && model.shownComputer != nil
+        let checking = model.checkingDesktopId == desktop.id && (model.checkingComputerId ?? "").isEmpty
+        return Button {
+            if showingOther { Task { await model.switchComputer(nil) } }
+            else if !active { Task { await model.switchDesktop(desktop.id) } }
+        } label: {
+            DesktopSwitchCard(desktop: desktop, active: active && !showingOther, checking: checking, connected: active)
         }.buttonStyle(.plain)
             // Not disabled when active: a disabled row renders dimmed and reads as unavailable.
             .disabled(model.busy || model.checkingDesktopId != nil)

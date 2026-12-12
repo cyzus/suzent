@@ -282,7 +282,6 @@
 "This desktop" = "当前桌面端";
 "Connected" = "已连接";
 "%lld desktops" = "%lld 台桌面端";
-"Desktop: %@" = "桌面端：%@";
 "Pair another desktop" = "配对其他桌面端";
 "Other desktops" = "其他桌面端";
 "Paired desktops" = "已配对的桌面端";
@@ -509,6 +508,18 @@
 "%@'s star chart" = "%@ 的星图";
 "Your phones" = "我的手机";
 "Not paired here" = "这台手机未配对";
+"My devices" = "我的设备";
+"Switch computer" = "切换电脑";
+"Chats and projects come from the computer you pick." = "切过去后，对话和项目都是那台电脑上的。";
+"In use" = "正在使用";
+"Paired with this phone · tap to go back" = "手机配对的这台 · 点按切回";
+"Paired with this phone" = "已和这部手机配对";
+"This phone needs Full control to switch" = "手机需要完全控制才能切换";
+"Manage my devices" = "管理我的设备";
+"Computer: %@. Tap to switch" = "电脑：%@，点按切换";
+"Through %@" = "经 %@ 使用";
+"Offline · through %@" = "离线 · 经 %@";
+"%@ · through %@" = "%1$@ · 经 %2$@";
 "Change your name, avatar, recovery phrase and device permissions on one of your computers. Each desktop keeps its own conversations and Node pairing." = "在任意一台电脑上修改名字、头像、恢复短语和设备权限。每台桌面各自保留对话和 Node 配对。";
 "Load earlier messages" = "加载更早的消息";
 "Suzent" = "Suzent";

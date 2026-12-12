@@ -162,7 +162,11 @@ private fun MobileScreen(model: MobileModel) {
             Sidebar(model, showSettings || !wide, tabs = !wide, open = openChat,
                 openSearch = if (wide) null else ({ focus.clearFocus(); searching = true }),
                 create = { projectId -> focus.clearFocus(); model.create(projectId); showSettings = false; settingsSubpage = null; showHome = false },
-                settings = { focus.clearFocus(); showSettings = true; showHome = false; settingsSubpage = null })
+                settings = { focus.clearFocus(); showSettings = true; showHome = false; settingsSubpage = null },
+                devices = {
+                    focus.clearFocus(); settingsSubpage = SettingsSubpage.DESKTOPS
+                    if (wide) { showSettings = true; showHome = false } else tab = HomeTab.SETTINGS
+                })
         }
         val home: @Composable () -> Unit = {
             pageState.SaveableStateProvider("home") {
@@ -480,8 +484,10 @@ private fun SearchPage(model: MobileModel, open: (Chat) -> Unit, close: () -> Un
 
 @Composable
 private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, open: (Chat) -> Unit, create: (String?) -> Unit, settings: () -> Unit,
-                    openSearch: (() -> Unit)? = null) {
+                    devices: () -> Unit, openSearch: (() -> Unit)? = null) {
     var search by rememberSaveable { mutableStateOf("") }
+    var switchingComputer by rememberSaveable { mutableStateOf(false) }
+    if (switchingComputer) ComputerSwitchSheet(model, manage = devices) { switchingComputer = false }
     val listState = rememberLazyListState()
     var observedPinVersion by remember { mutableIntStateOf(model.pinnedVersion) }
     LaunchedEffect(model.pinnedVersion) {
@@ -559,7 +565,8 @@ private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, o
             }
         }
         // Under the phone's left-aligned wordmark; centred under the tablet's centred one.
-        ActiveDesktopLabel(model, if (openSearch != null) Modifier.padding(horizontal = 16.dp) else Modifier.align(Alignment.CenterHorizontally))
+        ActiveDesktopLabel(model, if (openSearch != null) Modifier.padding(horizontal = 16.dp) else Modifier.align(Alignment.CenterHorizontally),
+            onClick = { switchingComputer = true })
         model.chats.firstOrNull { it.isRegent }?.let { regent ->
             val selected = model.selected?.isRegent == true && !hideSelection
             val regentInteraction = remember { MutableInteractionSource() }
@@ -1770,19 +1777,30 @@ internal fun TabTitle(title: String, model: MobileModel? = null, subtleDivider: 
 }
 
 @Composable
-internal fun ActiveDesktopLabel(model: MobileModel, modifier: Modifier = Modifier) {
+internal fun ActiveDesktopLabel(model: MobileModel, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
     val desktop = model.desktops.active ?: return
     if (model.isDemo) return
-    Row(modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    val shownName = model.shownComputer?.let { stringResource(R.string.computer_shown_through, it.name, desktop.name) } ?: desktop.name
+    // On the home screen the name is the way to switch computers, so it looks and reads as a button there.
+    val chip = if (onClick == null) Modifier else Modifier
+        .border(PresentationTokens.borderWidth.dp, MaterialTheme.colorScheme.outline)
+        .background(MaterialTheme.colorScheme.surface)
+        .clickable(role = Role.Button, onClickLabel = stringResource(R.string.switch_computer), onClick = onClick)
+        .padding(horizontal = 10.dp, vertical = 6.dp)
+    val switchLabel = stringResource(R.string.current_computer, shownName)
+    Row(modifier.then(chip).semantics(mergeDescendants = true) { if (onClick != null) contentDescription = switchLabel },
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Icon(painterResource(R.drawable.ic_desktop), contentDescription = null, modifier = Modifier.size(14.dp),
             tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(desktop.name, Modifier.weight(1f, fill = false), fontSize = PresentationTokens.typeLabel.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(shownName, Modifier.weight(1f, fill = false), fontSize = PresentationTokens.typeLabel.sp,
+            color = if (onClick != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+            fontWeight = if (onClick != null) FontWeight.SemiBold else null, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (model.connectionStalled) {
             Text("· " + stringResource(R.string.connection_retrying), fontSize = PresentationTokens.typeLabel.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         }
+        if (onClick != null) Icon(painterResource(R.drawable.ic_chevron_down), contentDescription = null, modifier = Modifier.size(12.dp),
+            tint = MaterialTheme.colorScheme.onSurface)
     }
 }
 
@@ -1833,7 +1851,7 @@ private fun DesktopsView(model: MobileModel, back: () -> Unit, openDesktopSettin
             destructive = true, enabled = !model.busy)
     }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        SettingsSubpageHeader(stringResource(if (model.identity == null) R.string.desktops else R.string.identity), back)
+        SettingsSubpageHeader(stringResource(if (model.identity == null) R.string.desktops else R.string.my_devices), back)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             Column(Modifier.padding(PresentationTokens.spacePage.dp), verticalArrangement = Arrangement.spacedBy(PresentationTokens.spaceSmall.dp)) {
                 val identity = model.identity
@@ -1844,13 +1862,20 @@ private fun DesktopsView(model: MobileModel, back: () -> Unit, openDesktopSettin
                     // With an identity this is the identity page: the user's computers, their phones,
                     // then desktops this phone reaches through someone else's setup.
                     val activeKey = model.desktops.active?.takeIf { model.connected }?.let { model.desktopKey(it.id) }
-                    val presence = activeKey?.let { identity.device(it) }?.let { mapOf(it.key to DevicePresence.ONLINE) }.orEmpty()
+                    // Computers reached through the paired one report their own reachability.
+                    val presence = identity.devices.mapNotNull { device ->
+                        model.computerFor(device)?.let { device.key to if (it.online) DevicePresence.ONLINE else DevicePresence.OFFLINE }
+                    }.toMap() +
+                        activeKey?.let { identity.device(it) }?.let { mapOf(it.key to DevicePresence.ONLINE) }.orEmpty()
                     val select: (String?) -> Unit = { selectedDevice = it }
                     val tap: (IdentityRoster.Device) -> Unit = { device -> selectedDevice = if (selectedDevice == device.key) null else device.key }
                     val thisDesktop = stringResource(R.string.this_desktop)
                     IdentityHeader(identity, model.phoneKey, selectedDevice, select, presence) { device ->
                         val desktop = model.desktops.desktops.firstOrNull { saved -> model.desktopKey(saved.id)?.let { identity.device(it) } == device }
+                        val computer = model.computerFor(device)
                         when {
+                            desktop == null && computer != null && computer.online && model.shownComputer?.id != computer.id ->
+                                DeviceCardAction(stringResource(R.string.switch_to_desktop, computer.name), R.drawable.ic_desktop) { model.switchComputer(computer) }
                             desktop == null -> null
                             desktop.id == model.desktops.activeId -> DeviceCardAction(thisDesktop, R.drawable.ic_desktop, openDesktopSettings)
                             else -> DeviceCardAction(stringResource(R.string.switch_to_desktop, desktop.name), R.drawable.ic_desktop) { model.switchDesktop(desktop.id) }
@@ -1867,8 +1892,13 @@ private fun DesktopsView(model: MobileModel, back: () -> Unit, openDesktopSettin
                                 Box(if (selected) Modifier.identitySelectionOutline(true) else Modifier) { DesktopRow(model, desktop) { forgetting = desktop } }
                             }
                         }
-                        val notPaired = stringResource(R.string.identity_not_paired_here)
-                        elsewhere.forEach { device -> key(device.key) { IdentityDeviceRow(device, mine = false, detail = notPaired, dimmed = true, selected = selectedDevice == device.key) { tap(device) } } }
+                        elsewhere.forEach { device ->
+                            val computer = model.computerFor(device)
+                            key(device.key) {
+                                IdentityDeviceRow(device, mine = false, detail = elsewhereStatus(model, device), dimmed = computer?.online != true,
+                                    selected = selectedDevice == device.key) { tap(device) }
+                            }
+                        }
                     }
                     if (phones.isNotEmpty()) {
                         DesktopListLabel(stringResource(R.string.identity_phones), Modifier.padding(top = PresentationTokens.spaceMedium.dp, bottom = 4.dp))
@@ -1891,12 +1921,24 @@ private fun DesktopsView(model: MobileModel, back: () -> Unit, openDesktopSettin
     }
 }
 
+/** How a roster computer this phone never paired with can be reached: through the paired one, or why not. */
+@Composable
+private fun elsewhereStatus(model: MobileModel, device: IdentityRoster.Device): String {
+    val computer = model.computerFor(device)
+        ?: return stringResource(if (model.identityPhone?.preset != IdentityRoster.Preset.FULL) R.string.computer_needs_full else R.string.identity_not_paired_here)
+    if (model.shownComputer?.id == computer.id) return stringResource(R.string.computer_in_use)
+    val through = model.desktops.active?.name.orEmpty()
+    return stringResource(if (computer.online) R.string.computer_through else R.string.computer_through_offline, through)
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DesktopRow(model: MobileModel, desktop: SavedDesktop, forget: () -> Unit) {
     val view = LocalView.current
     val active = desktop.id == model.desktops.activeId
-    val checking = model.checkingDesktop == desktop.id
+    // While another computer is shown through this one, tapping this one goes back to it.
+    val showingOther = active && model.shownComputer != null
+    val checking = model.checkingDesktop == desktop.id && model.checkingComputer.isNullOrEmpty()
     val forgetLabel = stringResource(R.string.forget_desktop)
     val latestForget by rememberUpdatedState(forget)
     // The swipe only asks; the dialog does the forgetting, so the row always springs back.
@@ -1907,10 +1949,13 @@ private fun DesktopRow(model: MobileModel, desktop: SavedDesktop, forget: () -> 
         trailing = {
             Text(forgetLabel, color = MaterialTheme.colorScheme.onError, fontWeight = FontWeight.SemiBold)
         }) {
-        DesktopCard(desktop, active, checking, enabled = !active && model.checkingDesktop == null && !model.streaming,
+        val forgetAction = Modifier.semantics { customActions = listOf(CustomAccessibilityAction(forgetLabel) { latestForget(); true }) }
+        // With an identity the page lists computers by status, as the home screen's switcher does.
+        if (model.identity != null) Box(forgetAction) { SavedDesktopChoice(model, desktop) }
+        else DesktopCard(desktop, active && !showingOther, checking, enabled = (!active || showingOther) && model.checkingDesktop == null && !model.streaming,
             connected = active && model.connected,
-            onClick = { model.switchDesktop(desktop.id) },
-            modifier = Modifier.semantics { customActions = listOf(CustomAccessibilityAction(forgetLabel) { latestForget(); true }) },
-            onClickLabel = if (active) null else stringResource(R.string.switch_to_desktop, desktop.name))
+            onClick = { if (showingOther) model.switchComputer(null) else model.switchDesktop(desktop.id) },
+            modifier = forgetAction,
+            onClickLabel = if (active && !showingOther) null else stringResource(R.string.switch_to_desktop, desktop.name))
     }
 }

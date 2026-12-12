@@ -244,6 +244,7 @@ struct ContentView: View {
     @State private var tailPositionVersion = 0
     @State private var showSettings = false
     @State private var repairScanner = false
+    @State private var switchingComputer = false
     @State private var showConnectionHelp = false
     @State private var confirmForget = false
     @State private var search = ""
@@ -669,7 +670,26 @@ struct ContentView: View {
             }.frame(minHeight: 44).padding(.leading, 20).padding(.trailing, home ? 20 : 14).padding(.top, 4).padding(.bottom, home ? 0 : 4)
                 .dynamicTypeSize(...DynamicTypeSize.accessibility3)
             if let desktop = model.activeDesktop, !model.isDemo {
-                activeDesktopLine(desktop).padding(.horizontal, 20).padding(.bottom, 4)
+                // The computer name is the way to switch computers, so it looks and reads as a button here.
+                Button { switchingComputer = true } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "desktopcomputer").font(.system(size: 11, weight: .medium))
+                        Text(model.shownDesktopName ?? desktop.name).lineLimit(1).truncationMode(.tail)
+                        if model.connectionStalled { Text("· \(String(localized: "Reconnecting…"))").lineLimit(1).fixedSize() }
+                        Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold))
+                    }
+                    .suzentFont(PresentationTokens.typeSidebarSection, weight: .semibold).foregroundStyle(Color.suzentText)
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .background(Color.suzentSurface)
+                    .overlay(Rectangle().strokeBorder(Color.suzentText, lineWidth: 2))
+                    .contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                    .accessibilityLabel(Text("Computer: \(model.shownDesktopName ?? desktop.name). Tap to switch"))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 20).padding(.bottom, 4)
+                    .sheet(isPresented: $switchingComputer) {
+                        ComputerSwitchSheet(model: model) { repairScanner = true }
+                    }
             }
             if let regent = model.chats.first(where: { $0.isRegent }) {
                 Button { openSidebarChat(regent) } label: {
@@ -1207,17 +1227,6 @@ struct ContentView: View {
         .tint(Color.suzentText)
         .navigationTitle("About")
         .navigationBarTitleDisplayMode(.inline)
-    }
-
-    private func activeDesktopLine(_ desktop: SavedDesktop) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: "desktopcomputer").font(.system(size: 11, weight: .medium))
-            Text(desktop.name).lineLimit(1).truncationMode(.tail)
-            if model.connectionStalled { Text("· \(String(localized: "Reconnecting…"))").lineLimit(1).fixedSize() }
-        }.suzentFont(PresentationTokens.typeSidebarSection, weight: .semibold).foregroundStyle(Color.suzentMuted)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel(Text("Desktop: \(desktop.name)"))
     }
 
     private func tabHeader(_ title: LocalizedStringKey) -> some View {

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 from dataclasses import dataclass
 
@@ -15,8 +16,13 @@ from suzent.auth_boundary import (
     is_loopback,
     token_scope,
 )
-from suzent.mobile.pairing import ClientGrant, ClientPermissions
+from suzent.mobile.pairing import ClientGrant, ClientPermissions, PairingStore
 from suzent.routes.mobile_routes import get_mobile_store
+
+# Set by another of the user's computers when it passes on a request from a
+# phone paired with it, so this computer answers as it would answer that phone.
+# Holds the phone's grant as base64url JSON; header values can't carry its name.
+FOR_PHONE_HEADER = "x-suzent-for-phone"
 
 _HOST_PERMISSIONS = ClientPermissions(
     all_chats=True,
@@ -31,6 +37,9 @@ _HOST_PERMISSIONS = ClientPermissions(
 @dataclass(frozen=True)
 class Principal:
     grant: ClientGrant | None = None
+    # A phone paired with another of the user's computers, reaching this one
+    # through it. Its grant lives there, not in this computer's store.
+    passed_on: bool = False
 
     @property
     def permissions(self) -> ClientPermissions:
@@ -65,12 +74,31 @@ def principal(connection: HTTPConnection) -> Principal:
     grant = get_mobile_store(connection).verify(token)
     if grant is not None:
         return Principal(grant)
-    if not legacy and connection.client and connection.client.host != "mobile-gateway":
+    if connection.client and connection.client.host != "mobile-gateway":
         manager = getattr(connection.app.state, "node_manager", None)
         store = getattr(manager, "device_store", None)
         if token_scope(token, store) == "full":
-            return Principal()
+            phone = connection.headers.get(FOR_PHONE_HEADER)
+            if phone:
+                return Principal(_passed_on_grant(phone), passed_on=True)
+            if not legacy:
+                return Principal()
     raise HTTPException(401, "Credential revoked or invalid")
+
+
+def _passed_on_grant(header: str) -> ClientGrant:
+    try:
+        return ClientGrant.model_validate_json(base64.urlsafe_b64decode(header))
+    except (ValidationError, ValueError):
+        raise HTTPException(400, "Invalid phone description") from None
+
+
+def paired_store(connection: HTTPConnection) -> PairingStore | None:
+    """This computer's phone store, when the caller is a phone paired here."""
+    identity = principal(connection)
+    if identity.grant is None or identity.passed_on:
+        return None
+    return get_mobile_store(connection)
 
 
 def is_host(connection: HTTPConnection) -> bool:

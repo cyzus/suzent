@@ -338,12 +338,24 @@ QR code. This needs the latest version of the app.
   separate guest and doesn't join.
 
 Once the phone is one of your devices, the app's **Settings** opens with your
-avatar and name, and tapping it takes you to every desktop the phone knows. At
-the top is the same living star chart as on your computers. Below it,
-**Your computers** lists your own computers; tap one to switch to it. A computer
-in your identity that this phone hasn't paired with yet is greyed out. Then come
-**Your phones**, and **Other desktops** for computers that only share some
-conversations with this phone. **Pair another desktop** is at the bottom.
+avatar and name, and tapping it opens **My devices**: your star chart (tap a
+device in it, or in the list below, to see its card), then **Your computers**
+with each one's status (in use, online, offline), **Your phones**, and **Other
+desktops** for computers that only share some conversations with this phone.
+**Pair another desktop** is at the bottom.
+
+To switch computers quickly, tap the computer name under the Suzent logo on the
+home screen. **Switch computer** lists the same computers with their status;
+tap one to switch, and the list closes once it has.
+
+If the phone has **Full control**, a computer under **Your computers** that it
+hasn't paired with can still be picked when the paired computer can reach it,
+on the same network or through your relay. The app then shows that computer's
+chats and projects, passing through the paired computer, and the desktop line
+reads like **Office PC · through Laptop**. Tap the paired computer to go back.
+This needs **Full control** for the paired computer too, and the paired
+computer has to stay on. Voice calls and alerts only work with the paired
+computer.
 
 The device list is read only on the phone: change names, permissions and your
 recovery phrase on one of your computers. While a computer has yet to add the

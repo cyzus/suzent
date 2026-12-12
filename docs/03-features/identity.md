@@ -161,6 +161,11 @@ projects, memory, and settings—over the local network or through your relay.
 Switching requires **Full control** on the computer you are sitting at. See
 [Switch to another computer](./nodes.md#switch-to-another-computer).
 
+A phone with **Full control** can switch too: in the app's device list, tap
+one of your computers it hasn't paired with. It goes through the computer the
+phone paired with, so that one has to stay on. See
+[Mobile app](./mobile.md#your-phone-as-one-of-your-devices).
+
 ## Automatic API-key sharing
 
 Computers in your identity with **Full control** keep your model provider API

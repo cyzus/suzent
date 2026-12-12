@@ -13,6 +13,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import okhttp3.HttpUrl
 import okhttp3.ConnectionPool
 import okhttp3.Callback
 import okhttp3.Response
@@ -57,8 +58,20 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
     private val reads = http.newBuilder().connectionPool(ConnectionPool()).retryOnConnectionFailure(true).build()
     @Volatile private var liveCall: Call? = null
 
+    /**
+     * Another of the user's computers that the paired computer passes this client's requests on
+     * to, or null for the paired computer itself. Only the shared resource API is passed on.
+     */
+    @Volatile var computer: String? = null
+
+    private fun endpoint(path: String): HttpUrl {
+        val id = computer
+        val passedOn = id != null && path.startsWith("api/v1/") && !path.startsWith("api/v1/computers")
+        return backend.endpoint(if (passedOn) "api/v1/computers/$id/" + path.removePrefix("api/v1/") else path)
+    }
+
     private fun request(path: String, body: JSONObject? = null): Request = Request.Builder()
-        .url(backend.endpoint(path)).apply { if (token.isNotEmpty()) header("Authorization", "Bearer $token") }
+        .url(endpoint(path)).apply { if (token.isNotEmpty()) header("Authorization", "Bearer $token") }
         .apply { if (body != null) post(body.toString().toRequestBody("application/json".toMediaType())) }
         .build()
 
@@ -68,7 +81,7 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
     @Volatile private var sharedResources = false
 
     private fun request(call: ResourceRequest): Request {
-        val url = backend.endpoint(call.path(sharedResources)).newBuilder().apply {
+        val url = endpoint(call.path(sharedResources)).newBuilder().apply {
             call.query.forEach { (key, value) -> addQueryParameter(key, value) }
         }.build()
         return request(call.path(sharedResources), call.body).newBuilder().url(url)
@@ -269,6 +282,12 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
         json("PUT", "mobile/client/push", body)
     }
     suspend fun clearPushSendToken() { json("DELETE", "mobile/client/push") }
+    /** The user's other computers the paired computer can pass this phone on to; empty when it can't. */
+    suspend fun computers(): List<OtherComputer> {
+        if (!sharedResources) return emptyList()
+        return try { OtherComputer.parseList(json("api/v1/computers")) }
+        catch (failure: HttpFailure) { if (failure.code in setOf(403, 404, 405)) emptyList() else throw failure }
+    }
     suspend fun identity(): IdentityStatus = IdentityStatus.parse(json("mobile/client/identity"))
     suspend fun joinIdentity(key: PhoneKey, deviceId: String): IdentityStatus = IdentityStatus.parse(json("mobile/client/identity/join",
         JSONObject().put("device_key", key.publicHex).put("key_proof", key.proof("join", deviceId))))
@@ -401,7 +420,7 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
         val form = MultipartBody.Builder().setType(MultipartBody.FORM).apply {
             attachments.forEach { addFormDataPart("files", it.name, it.file.asRequestBody(it.mimeType.toMediaTypeOrNull())) }
         }.build()
-        val url = backend.endpoint(ResourceRequests.upload().path(sharedResources)).newBuilder().addQueryParameter("chat_id", id).build()
+        val url = endpoint(ResourceRequests.upload().path(sharedResources)).newBuilder().addQueryParameter("chat_id", id).build()
         val request = Request.Builder().url(url).apply { if (token.isNotEmpty()) header("Authorization", "Bearer $token") }.post(form).build()
         val issued = execute(request, http).getJSONArray("attachments")
         return (0 until issued.length()).map { issued.getJSONObject(it).getString("id") }
