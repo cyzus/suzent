@@ -727,14 +727,15 @@ struct ContentView: View {
                     } else {
                         switch mode {
                         case .recent:
-                            boardSections
+                            // Pinned chats are the user's own picks, so they stay on top; the board follows.
                             if !pinnedRows.isEmpty {
                                 sidebarHeading("Pinned").sidebarListRow()
                                 conversationRows(pinnedRows, scope: "pinned")
                                 pageFooter(ChatPageQuery("pinned"))
-                                if !recentRows.isEmpty { sidebarHeading("Recent").sidebarListRow() }
-                            } else if !recentRows.isEmpty && model.board.contains(where: { $0.state != .idle }) {
-                                sidebarHeading("Recent").sidebarListRow()
+                            }
+                            boardSections
+                            if !recentRows.isEmpty && (!pinnedRows.isEmpty || !boardIDs.isEmpty) {
+                                sidebarHeading("Other chats").sidebarListRow()
                             }
                             conversationRows(recentRows, scope: "recent")
                             pageFooter(ChatPageQuery())
