@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Narrow desktop windows now keep the active conversation visible and open the modern sidebar as a slide-over drawer instead of switching to the full-screen mobile home layout.
 - Redesign Regent's left thread board and right Activity & Assets / Runtime & Context status panel with pinned morphing 3D hero, interactive project-scoped Watching filter, and Option A status base plate + compact agent status overlay behavior.
 - Align Regent right-sidebar task summaries, full board group/row markers, and header status pill with ChatStatusMark so only explicit approvals and questions light up yellow.
+- Removed the duplicate Peek button from the global overview so chat titles have more room. Select a title to open the side panel.
 - Removing a device now only warns about API keys that device actually received, and the shared API keys card on Settings → Devices is folded into one line.
 - `suzent run --time-budget` gives a one-shot run a time limit: the agent is told how much time it has, saves a working result early, wraps up before the limit, and the run stops cleanly with what it saved.
 - Slim static system instructions, AgentTool session guidance, and large enabled-model prompt sections with on-demand model discovery via agent_list(status='models').
