@@ -43,9 +43,19 @@ struct HomeTabBar: View {
                 }
                 .frame(maxWidth: .infinity, minHeight: 48)
                 .contentShape(Rectangle())
-        }.buttonStyle(.plain)
+        }.buttonStyle(TabPressStyle(reduceMotion: reduceMotion))
             .accessibilityLabel(tab.title)
             .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
+    }
+}
+
+/// Presses the icon in slightly, so a tap registers before the tab's own motion plays.
+private struct TabPressStyle: ButtonStyle {
+    let reduceMotion: Bool
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.9 : 1)
+            .animation(.spring(response: 0.25, dampingFraction: 0.7), value: configuration.isPressed)
     }
 }
 
@@ -60,137 +70,228 @@ extension HomeTab {
     }
 }
 
-/// A tab's 24pt line icon. Each plays one short motion when its tab is chosen: a reply pops up, a letter
-/// drops into the tray, the files fan out, the moon circles the planet.
+/// A tab's 24pt line icon. Each plays one short motion when its tab is chosen: the two bubbles answer each
+/// other, a letter flutters into the tray, the files fan out, the moon circles the planet.
 struct HomeTabIcon: View {
     let tab: HomeTab
     let selected: Bool
-    @State private var plays = 0
+    @State private var start: Date?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        KeyframeAnimator(initialValue: Motion(), trigger: plays) { motion in
-            // Overlapping parts cut the strokes beneath them out, whatever sits behind the bar.
-            glyph(motion).frame(width: 24, height: 24).compositingGroup()
-        } keyframes: { _ in
-            KeyframeTrack(\.pop) {
-                CubicKeyframe(0.2, duration: 0.01)
-                SpringKeyframe(1, duration: 0.4, spring: .bouncy)
+        TimelineView(.animation(paused: start == nil)) { context in
+            let t = start.map { context.date.timeIntervalSince($0) } ?? .infinity
+            Canvas { ctx, _ in
+                // The canvas leaves a margin around the 24pt icon so parts can swing past its edge mid-motion.
+                ctx.translateBy(x: TabGlyph.margin, y: TabGlyph.margin)
+                TabGlyph(t: t < TabGlyph.length ? t : .infinity).draw(tab, in: ctx)
             }
-            KeyframeTrack(\.drop) {
-                CubicKeyframe(-8, duration: 0.01)
-                SpringKeyframe(0, duration: 0.45, spring: .bouncy)
-            }
-            KeyframeTrack(\.fan) {
-                CubicKeyframe(0, duration: 0.01)
-                SpringKeyframe(1, duration: 0.45, spring: .bouncy)
-            }
-            KeyframeTrack(\.orbit) {
-                CubicKeyframe(0, duration: 0.01)
-                CubicKeyframe(1, duration: 0.8)
-            }
+            .frame(width: 24 + 2 * TabGlyph.margin, height: 24 + 2 * TabGlyph.margin)
         }
-        .onChange(of: selected) { _, now in if now && !reduceMotion { plays += 1 } }
+        .frame(width: 24, height: 24)
+        .onChange(of: selected) { _, now in if now && !reduceMotion { start = .now } }
+        .task(id: start) {
+            guard start != nil else { return }
+            try? await Task.sleep(for: .seconds(TabGlyph.length))
+            if !Task.isCancelled { start = nil }
+        }
         .accessibilityHidden(true)
     }
+}
 
-    struct Motion {
-        var pop: Double = 1
-        var drop: Double = 0
-        var fan: Double = 1
-        var orbit: Double = 1
-    }
+/// Draws one tab glyph `t` seconds into its motion, in 24pt icon space; `.infinity` is the resting pose.
+private struct TabGlyph {
+    static let margin: CGFloat = 6
+    static let length: Double = 1.6
+    let t: Double
 
-    private var line: StrokeStyle { StrokeStyle(lineWidth: selected ? 2 : 1.7, lineCap: .round, lineJoin: .round) }
-
-    @ViewBuilder private func glyph(_ m: Motion) -> some View {
+    func draw(_ tab: HomeTab, in ctx: GraphicsContext) {
         switch tab {
-        case .chats:
-            ZStack {
-                Bubble(tailLeft: true).stroke(style: line).frame(width: 14, height: 11).position(x: 9, y: 9)
-                ZStack {
-                    Bubble(tailLeft: false).fill(.black).blendMode(.destinationOut).frame(width: 13, height: 10)
-                    Bubble(tailLeft: false).stroke(style: line).frame(width: 13, height: 10)
-                    HStack(spacing: 2) { ForEach(0..<3, id: \.self) { _ in Circle().frame(width: 2, height: 2) } }.offset(y: -1)
-                }.scaleEffect(m.pop, anchor: .bottomTrailing).position(x: 15.5, y: 15)
-            }
-        case .inbox:
-            ZStack {
-                ZStack {
-                    Rectangle().fill(.black).blendMode(.destinationOut).frame(width: 10, height: 7)
-                    Envelope().stroke(style: line).frame(width: 10, height: 7)
-                }.offset(y: m.drop).opacity(m.drop < -6 ? 0 : 1).position(x: 12, y: 7)
-                Tray().stroke(style: line).frame(width: 18, height: 10).position(x: 12, y: 16)
-            }
-        case .files:
-            ZStack {
-                RoundedRectangle(cornerRadius: 1.5).stroke(style: line).frame(width: 10, height: 14)
-                    .rotationEffect(.degrees(-9 * m.fan), anchor: .bottom).position(x: 9.5, y: 11.5)
-                ZStack(alignment: .topLeading) {
-                    RoundedRectangle(cornerRadius: 1.5).fill(.black).blendMode(.destinationOut)
-                    RoundedRectangle(cornerRadius: 1.5).stroke(style: line)
-                    VStack(alignment: .leading, spacing: 2.5) {
-                        Capsule().frame(width: 5, height: 1.4)
-                        Capsule().frame(width: 5, height: 1.4)
-                        Capsule().frame(width: 3, height: 1.4)
-                    }.padding(.leading, 2.5).padding(.top, 4)
-                }.frame(width: 10, height: 14)
-                    .rotationEffect(.degrees(6 * m.fan), anchor: .bottom).position(x: 14.5, y: 12.5)
-            }
-        case .settings:
-            // The moon rests up and to the right of the planet so it never sits clipped at the ring's tip.
-            let angle = (-35 + 360 * m.orbit) * .pi / 180
-            ZStack {
-                Ellipse().stroke(lineWidth: 1.1).opacity(0.55).frame(width: 21, height: 8).position(x: 12, y: 12)
-                    .rotationEffect(.degrees(-20))
-                Circle().fill(.black).blendMode(.destinationOut).frame(width: 10, height: 10).position(x: 12, y: 12)
-                Circle().stroke(style: line).frame(width: 10, height: 10).position(x: 12, y: 12)
-                Circle().frame(width: 3.6, height: 3.6).position(x: 12 + 10.5 * cos(angle), y: 12 + 4 * sin(angle))
-                    .rotationEffect(.degrees(-20))
-            }
+        case .chats: chats(ctx)
+        case .inbox: inbox(ctx)
+        case .files: files(ctx)
+        case .settings: planet(ctx)
         }
     }
-}
 
-private struct Bubble: Shape {
-    let tailLeft: Bool
-    func path(in r: CGRect) -> Path {
-        var p = Path(roundedRect: CGRect(x: r.minX, y: r.minY, width: r.width, height: r.height * 0.8), cornerRadius: 2.5)
-        let baseY = r.minY + r.height * 0.8
-        let x = tailLeft ? r.minX + r.width * 0.25 : r.maxX - r.width * 0.25
-        p.move(to: CGPoint(x: x - 2, y: baseY))
-        p.addLine(to: CGPoint(x: tailLeft ? x - 1.5 : x + 1.5, y: r.maxY))
-        p.addLine(to: CGPoint(x: x + (tailLeft ? 2 : -2), y: baseY))
-        return p
+    private func chats(_ ctx: GraphicsContext) {
+        let back = ctx.scaled(gather(t, 0.78, 0.09, 20, 0.4), about: CGPoint(x: 4.4, y: 15.5))
+        stroke(back, bubble(x: 2, y: 3, w: 13, h: 9.5, tailRight: false))
+        let typed = inOut((t - 0.05) / 0.25)
+        if typed > 0 {
+            var text = Path()
+            text.move(to: CGPoint(x: 5.5, y: 6.7)); text.addLine(to: CGPoint(x: 5.5 + 6 * typed, y: 6.7))
+            text.move(to: CGPoint(x: 5.5, y: 9.3)); text.addLine(to: CGPoint(x: 5.5 + 3 * typed, y: 9.3))
+            stroke(back, text, width: 1.6)
+        }
+        // The reply answers a beat after the first bubble, then its dots appear one by one.
+        let front = ctx.scaled(gather(t - 0.13, 0.68, 0.09, 20, 0.4), about: CGPoint(x: 19.6, y: 21.5))
+        let reply = bubble(x: 9, y: 10, w: 13, h: 8.5, tailRight: true)
+        clear(front, reply)
+        stroke(front, reply)
+        for (i, x) in [12.3, 15.5, 18.7].enumerated() {
+            let r = 1.1 * clamp(spring(t - 0.3 - Double(i) * 0.07, 0, 1, 26, 0.4))
+            if r > 0 { front.fill(circle(CGPoint(x: x, y: 14.25), r), with: .foreground) }
+        }
     }
-}
 
-private struct Envelope: Shape {
-    func path(in r: CGRect) -> Path {
-        var p = Path(r)
-        p.move(to: CGPoint(x: r.minX, y: r.minY))
-        p.addLine(to: CGPoint(x: r.midX, y: r.midY))
-        p.addLine(to: CGPoint(x: r.maxX, y: r.minY))
-        return p
+    private func inbox(_ ctx: GraphicsContext) {
+        var rim = Path()
+        rim.move(to: CGPoint(x: 3, y: 13.5)); rim.addLine(to: CGPoint(x: 5.2, y: 9.5))
+        rim.addLine(to: CGPoint(x: 18.8, y: 9.5)); rim.addLine(to: CGPoint(x: 21, y: 13.5))
+        stroke(ctx, rim)
+        // The letter tips in from above and settles into the tray, behind its front wall.
+        let letter = ctx.moved(0, spring(t, -9, 0, 15, 0.55))
+            .rotated(spring(t, -28, 0, 13, 0.42), about: CGPoint(x: 12, y: 14.5))
+        let envelope = Path(CGRect(x: 7, y: 6, width: 10, height: 8.5))
+        clear(letter, envelope)
+        stroke(letter, envelope)
+        var flap = Path()
+        flap.move(to: CGPoint(x: 7, y: 6)); flap.addLine(to: CGPoint(x: 12, y: 9.6)); flap.addLine(to: CGPoint(x: 17, y: 6))
+        stroke(letter, flap)
+        var wall = Path()
+        wall.move(to: CGPoint(x: 3, y: 13.5)); wall.addLine(to: CGPoint(x: 8.2, y: 13.5))
+        wall.addLine(to: CGPoint(x: 9.6, y: 16.2)); wall.addLine(to: CGPoint(x: 14.4, y: 16.2))
+        wall.addLine(to: CGPoint(x: 15.8, y: 13.5)); wall.addLine(to: CGPoint(x: 21, y: 13.5))
+        wall.addLine(to: CGPoint(x: 21, y: 19)); wall.addQuadCurve(to: CGPoint(x: 19, y: 21), control: CGPoint(x: 21, y: 21))
+        wall.addLine(to: CGPoint(x: 5, y: 21)); wall.addQuadCurve(to: CGPoint(x: 3, y: 19), control: CGPoint(x: 3, y: 21))
+        wall.closeSubpath()
+        clear(ctx, wall)
+        stroke(ctx, wall)
     }
-}
 
-private struct Tray: Shape {
-    func path(in r: CGRect) -> Path {
+    private func files(_ ctx: GraphicsContext) {
+        let fan = gather(t, 0.3, 0.1, 20, 0.4)
+        stroke(ctx.rotated(-9 * fan, about: CGPoint(x: 9.5, y: 18.5)),
+               Path(roundedRect: CGRect(x: 4.5, y: 4.5, width: 10, height: 14), cornerRadius: 1.8))
+        let front = ctx.moved(0, kick(t, -3, 15, 0.35)).rotated(6 * fan, about: CGPoint(x: 14.5, y: 19.5))
+        let card = Path(roundedRect: CGRect(x: 9.5, y: 5.5, width: 10, height: 14), cornerRadius: 1.8)
+        clear(front, card)
+        stroke(front, card)
+        var text = Path()
+        for (y, w) in [(10.2, 4.4), (13.1, 4.4), (16, 2.4)] {
+            text.move(to: CGPoint(x: 12.3, y: y)); text.addLine(to: CGPoint(x: 12.3 + w, y: y))
+        }
+        stroke(front, text, width: 1.5)
+    }
+
+    private func planet(_ ctx: GraphicsContext) {
+        let center = CGPoint(x: 12, y: 12)
+        let ring = ctx.rotated(-20, about: center)
+        stroke(ring, Path(ellipseIn: CGRect(x: 1.5, y: 9, width: 21, height: 6)), width: 1.5)
+        // The moon rests up and to the right; the planet hides it while it passes behind.
+        let angle = (-22 + 360 * inOut(t / 0.8)) * .pi / 180
+        let moon = CGPoint(x: 12 + 10.5 * cos(angle), y: 12 + 3 * sin(angle))
+        let behind = sin(angle) < 0
+        func drawMoon() {
+            clear(ring, circle(moon, 2.7))
+            ring.fill(circle(moon, 2), with: .foreground)
+        }
+        if behind { drawMoon() }
+        let body = ctx.scaled(gather(t, 0.86, 0.08, 20, 0.4), about: center)
+        clear(body, circle(center, 5.8))
+        stroke(body, circle(center, 5.8))
+        // The near half of the ring crosses in front of the planet, with a gap cut either side of it.
+        var near = Path()
+        for step in 0...24 {
+            let a = Double.pi * (1 - Double(step) / 24)
+            let p = CGPoint(x: 12 + 10.5 * cos(a), y: 12 + 3 * sin(a))
+            if step == 0 { near.move(to: p) } else { near.addLine(to: p) }
+        }
+        var gap = ring
+        gap.blendMode = .clear
+        gap.stroke(near, with: .color(.black), style: StrokeStyle(lineWidth: 3.2, lineCap: .butt))
+        stroke(ring, near, width: 1.5)
+        if !behind { drawMoon() }
+    }
+
+    private func stroke(_ ctx: GraphicsContext, _ path: Path, width: CGFloat = 1.8) {
+        ctx.stroke(path, with: .foreground, style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
+    }
+
+    /// Clears what is already drawn under `path`, so an overlapping part cuts out the strokes beneath it.
+    private func clear(_ ctx: GraphicsContext, _ path: Path) {
+        var ctx = ctx
+        ctx.blendMode = .clear
+        ctx.fill(path, with: .color(.black))
+    }
+
+    private func circle(_ c: CGPoint, _ r: CGFloat) -> Path {
+        Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r))
+    }
+
+    private func bubble(x: CGFloat, y: CGFloat, w: CGFloat, h: CGFloat, tailRight: Bool) -> Path {
+        let r: CGFloat = 3
         var p = Path()
-        p.move(to: CGPoint(x: r.minX + 2, y: r.minY))
-        p.addLine(to: CGPoint(x: r.minX, y: r.minY + r.height * 0.4))
-        p.addLine(to: CGPoint(x: r.minX, y: r.maxY))
-        p.addLine(to: CGPoint(x: r.maxX, y: r.maxY))
-        p.addLine(to: CGPoint(x: r.maxX, y: r.minY + r.height * 0.4))
-        p.addLine(to: CGPoint(x: r.maxX - 2, y: r.minY))
-        p.move(to: CGPoint(x: r.minX, y: r.minY + r.height * 0.4))
-        p.addLine(to: CGPoint(x: r.minX + r.width * 0.3, y: r.minY + r.height * 0.4))
-        p.addLine(to: CGPoint(x: r.minX + r.width * 0.38, y: r.minY + r.height * 0.65))
-        p.addLine(to: CGPoint(x: r.maxX - r.width * 0.38, y: r.minY + r.height * 0.65))
-        p.addLine(to: CGPoint(x: r.maxX - r.width * 0.3, y: r.minY + r.height * 0.4))
-        p.addLine(to: CGPoint(x: r.maxX, y: r.minY + r.height * 0.4))
+        p.move(to: CGPoint(x: x + r, y: y))
+        p.addLine(to: CGPoint(x: x + w - r, y: y))
+        p.addQuadCurve(to: CGPoint(x: x + w, y: y + r), control: CGPoint(x: x + w, y: y))
+        p.addLine(to: CGPoint(x: x + w, y: y + h - r))
+        p.addQuadCurve(to: CGPoint(x: x + w - r, y: y + h), control: CGPoint(x: x + w, y: y + h))
+        if tailRight {
+            p.addLine(to: CGPoint(x: x + w - r + 0.6, y: y + h + 3))
+            p.addLine(to: CGPoint(x: x + w - r - 3.4, y: y + h))
+        } else {
+            p.addLine(to: CGPoint(x: x + r + 3.4, y: y + h))
+            p.addLine(to: CGPoint(x: x + r - 0.6, y: y + h + 3))
+        }
+        p.addLine(to: CGPoint(x: x + r, y: y + h))
+        p.addQuadCurve(to: CGPoint(x: x, y: y + h - r), control: CGPoint(x: x, y: y + h))
+        p.addLine(to: CGPoint(x: x, y: y + r))
+        p.addQuadCurve(to: CGPoint(x: x + r, y: y), control: CGPoint(x: x, y: y))
+        p.closeSubpath()
         return p
+    }
+
+    /// A damped spring from `from` to `to`, `t` seconds after release.
+    private func spring(_ t: Double, _ from: Double, _ to: Double, _ w: Double, _ z: Double) -> Double {
+        if t < 0 { return from }
+        if !t.isFinite { return to }
+        return to + (from - to) * exp(-z * w * t) * cos(w * (1 - z * z).squareRoot() * t)
+    }
+
+    /// Eases from rest to `pulled` over `d` seconds, then springs back to 1 past rest.
+    private func gather(_ t: Double, _ pulled: Double, _ d: Double, _ w: Double, _ z: Double) -> Double {
+        if t < 0 { return 1 }
+        if t < d { return 1 + (pulled - 1) * sin(t / d * .pi / 2) }
+        return spring(t - d, pulled, 1, w, z)
+    }
+
+    /// A push that swings out to about `a` and dies back to zero.
+    private func kick(_ t: Double, _ a: Double, _ w: Double, _ z: Double) -> Double {
+        guard t >= 0, t.isFinite else { return 0 }
+        return a * exp(-z * w * t) * sin(w * (1 - z * z).squareRoot() * t)
+    }
+
+    private func inOut(_ x: Double) -> Double {
+        let x = clamp(x)
+        return x < 0.5 ? 2 * x * x : 1 - pow(-2 * x + 2, 2) / 2
+    }
+
+    private func clamp(_ x: Double) -> Double { min(max(x, 0), 1) }
+}
+
+private extension GraphicsContext {
+    func moved(_ dx: CGFloat, _ dy: CGFloat) -> GraphicsContext {
+        var c = self
+        c.translateBy(x: dx, y: dy)
+        return c
+    }
+
+    func rotated(_ degrees: Double, about p: CGPoint) -> GraphicsContext {
+        var c = self
+        c.translateBy(x: p.x, y: p.y)
+        c.rotate(by: .degrees(degrees))
+        c.translateBy(x: -p.x, y: -p.y)
+        return c
+    }
+
+    func scaled(_ s: CGFloat, about p: CGPoint) -> GraphicsContext {
+        var c = self
+        c.translateBy(x: p.x, y: p.y)
+        c.scaleBy(x: s, y: s)
+        c.translateBy(x: -p.x, y: -p.y)
+        return c
     }
 }
 
