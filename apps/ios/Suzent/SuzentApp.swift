@@ -378,8 +378,8 @@ struct ContentView: View {
                                 }
                             }.id(tab)
                                 .transition(.asymmetric(
-                                    insertion: reduceMotion ? .opacity : .opacity.combined(with: .offset(x: tabForward ? 24 : -24)),
-                                    removal: .opacity))
+                                    insertion: reduceMotion ? .identity : .offset(x: tabForward ? 24 : -24),
+                                    removal: .identity))
                         }.frame(maxHeight: .infinity).clipped()
                             .animation(.easeOut(duration: 0.2), value: tab)
                         HomeTabBar(selection: Binding(get: { tab }, set: { next in

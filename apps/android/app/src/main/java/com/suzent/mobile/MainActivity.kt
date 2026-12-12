@@ -1821,8 +1821,9 @@ private fun TabHome(tab: HomeTab, select: (HomeTab) -> Unit, unread: Int = 0, pa
         val shift = with(LocalDensity.current) { 24.dp.roundToPx() }
         AnimatedContent(tab, Modifier.weight(1f).fillMaxWidth().clipToBounds(), transitionSpec = {
             val forward = targetState.ordinal >= initialState.ordinal
-            if (motion) (fadeIn(tween(200)) + slideInHorizontally(tween(200, easing = FastOutSlowInEasing)) { if (forward) shift else -shift }) togetherWith
-                fadeOut(tween(120))
+            // The old page leaves at once, so only the new one moves and nothing cross-fades.
+            if (motion) slideInHorizontally(tween(200, easing = FastOutSlowInEasing)) { if (forward) shift else -shift } togetherWith
+                fadeOut(snap())
             else EnterTransition.None togetherWith ExitTransition.None
         }, label = "home tab") { page(it) }
         if (!keyboardVisible) HomeTabBar(tab, select, unread)
