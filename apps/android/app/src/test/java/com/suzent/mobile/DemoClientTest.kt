@@ -191,4 +191,23 @@ class DemoClientTest {
             assertEquals(7, reopened.chats().size)
         } finally { directory.deleteRecursively() }
     }
+
+    @Test fun demoInboxHasSampleThreadsAndKeepsReadState() = runBlocking {
+        for (language in listOf("en", "zh")) {
+            val demo = client(language = language)
+            assertTrue(demo.supportsMailbox)
+            assertTrue(demo.supportsMailboxUnread)
+            val page = demo.mailboxPage("all", 0)
+            val threads = mailboxThreads(page.items)
+            assertTrue(threads.size >= 5)
+            assertTrue(threads.any { it.items.size > 1 })
+            assertEquals(page.items.count { it.unread }, page.unread)
+            assertTrue(page.unread > 0)
+            val unread = page.items.first { it.unread }.id
+            demo.readMailbox(listOf(unread), false)
+            assertFalse(demo.mailboxPage("all", 0).items.first { it.id == unread }.unread)
+            demo.unreadMailbox(listOf(unread))
+            assertTrue(demo.mailboxPage("all", 0).items.first { it.id == unread }.unread)
+        }
+    }
 }

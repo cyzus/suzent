@@ -5,7 +5,7 @@ import SuzentCore
 import UserNotifications
 
 @MainActor @Observable final class MobileModel {
-    var origin = ""
+    var origin = "" { didSet { if origin != oldValue { loadMailboxArchive() } } }
     var invitationText = ""
     var pairingInvitation: PairingInvitation?
     var pairingPreview: PairingPreview?
@@ -121,6 +121,11 @@ import UserNotifications
     var mailboxChats: [String: Chat] = [:]
     var mailboxSupported = false
     var mailboxCategory = "all"
+    var mailboxScope: MailboxScope = .all
+    var mailboxUnreadSupported = false
+    /// Latest event ids of threads archived on this phone; a newer event brings the thread back.
+    var mailboxArchived: Set<Int> = []
+    var mailboxUndo: MailboxUndo?
     var mailboxLoading = false
     var mailboxOffset = 0
     var mailboxBusy = false
@@ -555,6 +560,8 @@ import UserNotifications
             steerSupported = true
             toolDetailSupported = true
             artifactsSupported = true
+            mailboxSupported = session.mailbox == 1
+            mailboxUnreadSupported = session.supportsMailboxUnread
             applyNavigation(navigation); scheduledTasks = taskList
             selected = composer
             connected = true
@@ -825,6 +832,7 @@ import UserNotifications
             client?.close()
             client = candidate
             mailboxSupported = session.mailbox == 1
+            mailboxUnreadSupported = session.supportsMailboxUnread
             mailbox = .empty; mailboxLoading = false; mailboxOffset = 0; mailboxRevision = UUID()
             device = session.device
             attachmentsSupported = session.supportsAttachments
@@ -1108,6 +1116,7 @@ import UserNotifications
         guard current == generation else { return }
         if scopeChanged { mailbox = .empty; mailboxLoading = false; mailboxOffset = 0; mailboxRevision = UUID() }
         mailboxSupported = session.mailbox == 1
+        mailboxUnreadSupported = session.supportsMailboxUnread
         if !mailboxSupported { mailbox = .empty }
         async let mailboxSync: Void = refreshMailbox()
         async let navSync: Void = refreshNavigation(client, poll: poll && !scopeChanged)
@@ -1203,6 +1212,71 @@ import UserNotifications
         mailboxOffset = max(0, offset)
         mailbox = .empty
         await refreshMailbox()
+    }
+
+    func unreadMailbox(_ ids: [Int]) async {
+        guard let client, mailboxSupported, mailboxUnreadSupported, !mailboxBusy, !ids.isEmpty else { return }
+        let current = generation
+        mailboxRevision = UUID()
+        mailboxLoading = false
+        let mutation = UUID()
+        mailboxMutation = mutation
+        mailboxBusy = true
+        defer { if mailboxMutation == mutation { mailboxBusy = false } }
+        do {
+            for start in stride(from: 0, to: ids.count, by: 100) {
+                guard current == generation, mailboxMutation == mutation else { return }
+                try await client.unreadMailbox(ids: Array(ids.dropFirst(start).prefix(100)))
+            }
+            guard current == generation, mailboxMutation == mutation else { return }
+            mailboxBusy = false
+            await refreshMailbox()
+        } catch {
+            guard current == generation, mailboxMutation == mutation else { return }
+            mailboxBusy = false
+            mailboxError = String(localized: "Could not mark inbox messages unread. Please try again.")
+            if case ClientError.http(401) = error { handle(error) }
+        }
+    }
+
+    /// Hides a thread on this phone only and marks it read; the desktop keeps it. Undo stays offered for four seconds.
+    func archiveMailbox(_ thread: MailboxThread) async {
+        let undo = MailboxUndo(latest: thread.latest.id, unread: thread.unreadIds)
+        mailboxArchived.insert(undo.latest)
+        saveMailboxArchive()
+        mailboxUndo = undo
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(UIAccessibility.isVoiceOverRunning ? 10 : 4))
+            if self?.mailboxUndo?.token == undo.token { self?.mailboxUndo = nil }
+        }
+        guard !undo.unread.isEmpty, await awaitMailboxIdle(), mailboxArchived.contains(undo.latest) else { return }
+        await readMailbox(undo.unread)
+    }
+
+    func undoMailboxArchive() async {
+        guard let undo = mailboxUndo else { return }
+        mailboxUndo = nil
+        mailboxArchived.remove(undo.latest)
+        saveMailboxArchive()
+        guard !undo.unread.isEmpty, mailboxUnreadSupported, await awaitMailboxIdle() else { return }
+        await unreadMailbox(undo.unread)
+    }
+
+    /// Archive and undo queue behind a running read or unread, which would otherwise drop them at its busy guard.
+    private func awaitMailboxIdle() async -> Bool {
+        let current = generation
+        while mailboxBusy && current == generation { try? await Task.sleep(for: .milliseconds(50)) }
+        return current == generation
+    }
+
+    private var mailboxArchiveKey: String { "suzent.mailboxArchived.\(origin)" }
+
+    private func loadMailboxArchive() {
+        mailboxArchived = Set(UserDefaults.standard.array(forKey: mailboxArchiveKey) as? [Int] ?? [])
+    }
+
+    private func saveMailboxArchive() {
+        UserDefaults.standard.set(Array(mailboxArchived.sorted().suffix(500)), forKey: mailboxArchiveKey)
     }
 
     func readMailbox(_ ids: [Int]? = nil) async {
@@ -2118,6 +2192,7 @@ import UserNotifications
         voiceNewChatSupported = false
         scheduledTasks = []
         mailbox = .empty; mailboxLoading = false; mailboxChats = [:]; mailboxSupported = false; mailboxOffset = 0; mailboxCategory = "all"
+        mailboxScope = .all; mailboxUnreadSupported = false; mailboxUndo = nil
         mailboxBusy = false; mailboxError = nil; mailboxRevision = UUID(); mailboxMutation = UUID()
         projects = []; modelCatalog = nil; modelCatalogBusy = false; modelCatalogError = nil; selectedModel = nil; drafts = [:]; discardAttachments(); attachmentsSupported = false; overviewSupported = false; surfacesSupported = false; steerSupported = false; toolDetailSupported = false; artifactsSupported = false; desktopFiles = []; desktopFilesLoaded = false; desktopFilesFailed = false
         discardQueues()
@@ -2154,4 +2229,11 @@ import UserNotifications
         invitationText = ""
         origin = connection?.origin ?? ""
     }
+}
+
+/// The last archive, which the inbox offers to undo.
+struct MailboxUndo: Equatable {
+    let latest: Int
+    let unread: [Int]
+    let token = UUID()
 }

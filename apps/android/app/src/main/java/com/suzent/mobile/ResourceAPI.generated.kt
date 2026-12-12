@@ -42,6 +42,7 @@ private fun resourceEncodeValue(value: Any?): Any = when (value) {
     is WireHostFieldsRequest -> value.json()
     is WireMailboxPageRequest -> value.json()
     is WireMailboxReadRequest -> value.json()
+    is WireMailboxUnreadRequest -> value.json()
     is WireManageRequest -> value.json()
     is WireMessageActionRequest -> value.json()
     is WireObserveRequest -> value.json()
@@ -445,6 +446,15 @@ data class WireMailboxReadRequest(val ids: List<Int>? = null, val all: Boolean? 
     ) }
 }
 
+data class WireMailboxUnreadRequest(val ids: List<Int>) {
+    fun json(): JSONObject = JSONObject().apply {
+        put("ids", resourceEncodeValue(ids))
+    }
+    companion object { fun fromJson(value: JSONObject): WireMailboxUnreadRequest = WireMailboxUnreadRequest(
+        ids = (value.get("ids") as org.json.JSONArray).let { array0 -> (0 until array0.length()).map { item0 -> (array0.get(item0) as Number).toInt() } },
+    ) }
+}
+
 data class WireManageRequest(val chatId: String, val action: String, val value: String? = null) {
     fun json(): JSONObject = JSONObject().apply {
         put("chat_id", resourceEncodeValue(chatId))
@@ -598,6 +608,7 @@ object ResourceRequests {
     fun scheduledTasks(): ResourceRequest = ResourceRequest(path("api/v1/scheduled-tasks", mapOf()), path("mobile/client/scheduled-tasks", mapOf()), "GET", null, true)
     fun mailboxPage(body: WireMailboxPageRequest): ResourceRequest = ResourceRequest(path("api/v1/mailbox/page", mapOf()), path("mobile/client/mailbox/page", mapOf()), "POST", body.json(), true)
     fun readMailbox(body: WireMailboxReadRequest): ResourceRequest = ResourceRequest(path("api/v1/mailbox/read", mapOf()), path("mobile/client/mailbox/read", mapOf()), "POST", body.json(), false)
+    fun unreadMailbox(body: WireMailboxUnreadRequest): ResourceRequest = ResourceRequest(path("api/v1/mailbox/unread", mapOf()), path("mobile/client/mailbox/unread", mapOf()), "POST", body.json(), false)
     fun approvals(chatId: String): ResourceRequest = ResourceRequest(path("api/v1/chats/{chat_id}/approvals", mapOf("chat_id" to chatId)), path("mobile/client/chats/{chat_id}/approvals", mapOf("chat_id" to chatId)), "GET", null, true)
     fun decideApprovals(body: WireApprovalBatch): ResourceRequest = ResourceRequest(path("api/v1/approvals", mapOf()), path("mobile/client/approvals", mapOf()), "POST", body.json(), false)
     fun answerSurface(body: WireSurfaceAnswerRequest): ResourceRequest = ResourceRequest(path("api/v1/surface-answer", mapOf()), path("mobile/client/surface-answer", mapOf()), "POST", body.json(), false)
@@ -644,6 +655,7 @@ class ResourceClient(private val transport: suspend (ResourceRequest) -> JSONObj
     suspend fun scheduledTasks(): WireApiTasks = WireApiTasks.fromJson(transport(ResourceRequests.scheduledTasks()))
     suspend fun mailboxPage(body: WireMailboxPageRequest): WireApiMailboxPage = WireApiMailboxPage.fromJson(transport(ResourceRequests.mailboxPage(body)))
     suspend fun readMailbox(body: WireMailboxReadRequest): WireApiMailboxRead = WireApiMailboxRead.fromJson(transport(ResourceRequests.readMailbox(body)))
+    suspend fun unreadMailbox(body: WireMailboxUnreadRequest): WireApiMailboxRead = WireApiMailboxRead.fromJson(transport(ResourceRequests.unreadMailbox(body)))
     suspend fun approvals(chatId: String): WireApiApprovals = WireApiApprovals.fromJson(transport(ResourceRequests.approvals(chatId)))
     suspend fun decideApprovals(body: WireApprovalBatch): WireApiResult = WireApiResult.fromJson(transport(ResourceRequests.decideApprovals(body)))
     suspend fun answerSurface(body: WireSurfaceAnswerRequest): WireApiResult = WireApiResult.fromJson(transport(ResourceRequests.answerSurface(body)))

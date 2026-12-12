@@ -294,6 +294,14 @@ OPERATIONS = (
         c.ApiMailboxRead,
     ),
     Operation(
+        "unreadMailbox",
+        "POST",
+        "/mailbox/unread",
+        "mailbox_unread",
+        c.MailboxUnreadRequest,
+        c.ApiMailboxRead,
+    ),
+    Operation(
         "approvals",
         "GET",
         "/chats/{chat_id}/approvals",

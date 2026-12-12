@@ -305,3 +305,29 @@ def test_page_exposes_source_kind_and_failed_delivery(
     assert row["id"] == failed.id
     assert row["sourceKind"] == "email"
     assert row["status"] == "error"
+
+
+def test_unread_restores_only_scoped_notifications(
+    mailbox_client: MailboxClient,
+) -> None:
+    client, store, db = mailbox_client
+    shared = item(db, "shared")
+    private = item(db, "private")
+    db.mark_mailbox_notifications_read()
+    auth = headers(store, chat_ids=["shared"])
+    result = client.post(
+        "/mobile/client/mailbox/unread",
+        headers=auth,
+        json={"ids": [shared.id, private.id]},
+    ).json()
+    assert result == {"marked": 1, "unread": 1}
+    assert db.get_mailbox_item(shared.id).read_at is None
+    assert db.get_mailbox_item(private.id).read_at is not None
+    assert (
+        client.post(
+            "/mobile/client/mailbox/unread", headers=auth, json={"ids": []}
+        ).status_code
+        == 400
+    )
+    session = client.get("/mobile/client/session", headers=auth).json()
+    assert session["mailbox_unread"] == 1

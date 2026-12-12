@@ -9,6 +9,9 @@ interface MobileClient {
     val supportsMailbox: Boolean get() = false
     suspend fun mailboxPage(category: String, offset: Int): MailboxPage = MailboxPage()
     suspend fun readMailbox(ids: List<Int>?, all: Boolean): Unit = throw UnsupportedOperationException()
+    /** The desktop can mark inbox notifications unread again. */
+    val supportsMailboxUnread: Boolean get() = false
+    suspend fun unreadMailbox(ids: List<Int>): Unit = throw UnsupportedOperationException()
     val supportsAttachments: Boolean
     val supportsScheduledTasks: Boolean
     val supportsChatOverview: Boolean

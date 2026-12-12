@@ -14,6 +14,7 @@ public protocol MobileClient: Sendable {
     func projects() async throws -> [Project]
     func mailboxPage(category: String, offset: Int) async throws -> MailboxPage
     func readMailbox(ids: [Int]?, all: Bool) async throws
+    func unreadMailbox(ids: [Int]) async throws
     func scheduledTasks() async throws -> [ScheduledTask]
     func modelCatalog(refresh: Bool) async throws -> ModelCatalog
     func starModel(_ model: String, starred: Bool) async throws -> ModelCatalog
@@ -69,6 +70,7 @@ public extension MobileClient {
     func starModel(_ model: String, starred: Bool) async throws -> ModelCatalog { throw ClientError.invalidResponse }
     func mailboxPage(category: String, offset: Int) async throws -> MailboxPage { .empty }
     func readMailbox(ids: [Int]?, all: Bool) async throws { throw ClientError.invalidResponse }
+    func unreadMailbox(ids: [Int]) async throws { throw ClientError.invalidResponse }
 
     func media(_ chatID: String, mediaID: String, to destination: URL) async throws { throw ClientError.invalidResponse }
     func toolDetail(_ chatID: String, toolCallID: String) async throws -> ToolDetail { throw ClientError.invalidResponse }
