@@ -238,6 +238,13 @@ private struct ChatSidebarRow: View {
     }
 }
 
+private struct HiddenAtOnce: ViewModifier {
+    let hidden: Bool
+    func body(content: Content) -> some View {
+        content.opacity(hidden ? 0 : 1).animation(nil, value: hidden)
+    }
+}
+
 private struct TranscriptTaskKey: Equatable {
     let chatID: String
     let version: Int
@@ -366,8 +373,9 @@ struct ContentView: View {
             } else {
                 NavigationStack(path: $path) {
                     VStack(spacing: 0) {
-                        // The new page slides a short way in from the side of the tab you tapped and fades in;
-                        // the old one fades out. Reduce Motion keeps only the fade.
+                        // The new page slides a short way in from the side of the tab you tapped. SwiftUI keeps a
+                        // removed view on screen until the animation ends, so the old page is hidden without
+                        // animating rather than left under the new one. Reduce Motion switches at once.
                         ZStack {
                             Group {
                                 switch tab {
@@ -379,7 +387,7 @@ struct ContentView: View {
                             }.id(tab)
                                 .transition(.asymmetric(
                                     insertion: reduceMotion ? .identity : .offset(x: tabForward ? 24 : -24),
-                                    removal: .identity))
+                                    removal: .modifier(active: HiddenAtOnce(hidden: true), identity: HiddenAtOnce(hidden: false))))
                         }.frame(maxHeight: .infinity).clipped()
                             .animation(.easeOut(duration: 0.2), value: tab)
                         HomeTabBar(selection: Binding(get: { tab }, set: { next in

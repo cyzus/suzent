@@ -17,6 +17,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -1815,17 +1816,20 @@ private fun TabHome(tab: HomeTab, select: (HomeTab) -> Unit, unread: Int = 0, pa
     // not the animated height, so this recomposes once per keyboard change rather than every frame.
     @OptIn(ExperimentalLayoutApi::class) val keyboardVisible = WindowInsets.isImeVisible
     Column(Modifier.fillMaxSize()) {
-        // The new page slides a short way in from the side of the tab you tapped and fades in; the old one
-        // fades out. With animations off in system settings, the switch is instant.
+        // The new page slides a short way in from the side of the tab you tapped. With animations off in
+        // system settings, the switch is instant.
         val motion = ValueAnimator.areAnimatorsEnabled()
         val shift = with(LocalDensity.current) { 24.dp.roundToPx() }
         AnimatedContent(tab, Modifier.weight(1f).fillMaxWidth().clipToBounds(), transitionSpec = {
             val forward = targetState.ordinal >= initialState.ordinal
-            // The old page leaves at once, so only the new one moves and nothing cross-fades.
             if (motion) slideInHorizontally(tween(200, easing = FastOutSlowInEasing)) { if (forward) shift else -shift } togetherWith
-                fadeOut(snap())
+                ExitTransition.None
             else EnterTransition.None togetherWith ExitTransition.None
-        }, label = "home tab") { page(it) }
+        }, label = "home tab") {
+            // An exit spec still leaves the old page drawn for the length of the slide, under the new one,
+            // so hide it as soon as it starts leaving.
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (transition.targetState == EnterExitState.PostExit) 0f else 1f }) { page(it) }
+        }
         if (!keyboardVisible) HomeTabBar(tab, select, unread)
     }
 }
