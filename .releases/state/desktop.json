@@ -1,5 +1,5 @@
 {
-  "version": "0.32.0",
+  "version": "0.32.1",
   "consumed": [
     ".releases/changes/3d-loading-redesign.json",
     ".releases/changes/about-install-identity.json",
@@ -600,6 +600,7 @@
     ".releases/changes/windows-powershell-utf8.json",
     ".releases/changes/windows-repo-context.json",
     ".releases/changes/windows-titlebar-hover-feedback.json",
+    ".releases/changes/windows-titlebar-native-theme-hover.json",
     ".releases/changes/windows-updater-locked.json",
     ".releases/changes/windows-updater-process-identity.json",
     ".releases/changes/windows-utf8-file-reads.json",
