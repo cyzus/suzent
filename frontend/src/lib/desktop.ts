@@ -88,8 +88,10 @@ export async function listen<T>(event: string, callback: (payload: T) => void): 
 }
 
 export const desktopWindow = {
-  async setTitleBarTheme(dark: boolean): Promise<void> {
-    if (hasNativeWindowsControls()) await invoke<void>('window_set_titlebar_theme', { dark });
+  async setTitleBarTheme(dark: boolean, color?: string): Promise<void> {
+    if (hasNativeWindowsControls()) {
+      await invoke<void>('window_set_titlebar_theme', color ? { dark, color } : { dark });
+    }
   },
   async minimize(): Promise<void> {
     const bridge = electron();

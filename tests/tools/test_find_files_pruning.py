@@ -68,3 +68,40 @@ def test_find_files_non_recursive_pattern_still_works(tmp_path):
 
     assert any(v.endswith("README.md") for v in vpaths)
     assert not any(v.endswith("main.py") for v in vpaths)
+
+
+def test_find_files_respects_gitignore_when_requested(tmp_path):
+    import pygit2
+
+    workspace = tmp_path / "workspace"
+    _build_tree(workspace)
+    pygit2.init_repository(str(workspace))
+    (workspace / ".gitignore").write_text(
+        "/.uv-cache-service/\n*.log\n", encoding="utf-8"
+    )
+    cache_dir = workspace / ".uv-cache-service" / "nested"
+    cache_dir.mkdir(parents=True)
+    (cache_dir / "cached.py").write_text("x = 1\n", encoding="utf-8")
+    (workspace / "debug.log").write_text("log\n", encoding="utf-8")
+    resolver = _make_resolver(tmp_path)
+
+    # Default behavior keeps gitignored entries unless respect_gitignore=True.
+    default_found = {v for _, v in resolver.find_files("**/*", str(workspace))}
+    assert any(v.endswith("cached.py") for v in default_found)
+
+    filtered = {
+        v
+        for _, v in resolver.find_files("**/*", str(workspace), respect_gitignore=True)
+    }
+    assert any(v.endswith("src/main.py") for v in filtered)
+    assert not any(v.endswith("cached.py") for v in filtered)
+    assert not any(v.endswith("debug.log") for v in filtered)
+
+    # Explicitly targeting a gitignored directory still descends into it.
+    explicit = {
+        v
+        for _, v in resolver.find_files(
+            "**/*.py", str(workspace / ".uv-cache-service"), respect_gitignore=True
+        )
+    }
+    assert any(v.endswith("cached.py") for v in explicit)
