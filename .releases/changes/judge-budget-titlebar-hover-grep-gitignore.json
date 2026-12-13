@@ -1,0 +1,6 @@
+{
+  "products": {
+    "desktop": "patch"
+  },
+  "summary": "Raise chat status judgement token budget, restore Windows title bar minimize/maximize hover feedback across themes, and make grep search respect .gitignore."
+}

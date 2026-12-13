@@ -242,8 +242,221 @@ def test_grep_tool_preserves_ripgrep_search_semantics(tmp_path, monkeypatch):
     assert result.success
     assert result.metadata["engine"] == "ripgrep"
     assert "--hidden" in captured_args
-    assert "--no-ignore" in captured_args
+    assert "--no-ignore" not in captured_args
     assert "!**/node_modules/**" in captured_args
+
+
+def test_grep_tool_ripgrep_respects_gitignore_and_explicit_targets(
+    tmp_path, monkeypatch
+):
+    import pygit2
+    import shutil
+    from suzent.tools.filesystem.path_resolver import PathResolver
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    pygit2.init_repository(str(repo))
+    (repo / ".gitignore").write_text(
+        "/.uv-cache-service/\n*.log\n",
+        encoding="utf-8",
+    )
+    (repo / "src").mkdir()
+    src_file = repo / "src" / "app.py"
+    src_file.write_text("needle\n", encoding="utf-8")
+    (repo / ".github").mkdir()
+    hidden_file = repo / ".github" / "ci.yml"
+    hidden_file.write_text("needle\n", encoding="utf-8")
+    (repo / ".uv-cache-service").mkdir()
+    cache_file = repo / ".uv-cache-service" / "cached.py"
+    cache_file.write_text("needle\n", encoding="utf-8")
+    log_file = repo / "debug.log"
+    log_file.write_text("needle\n", encoding="utf-8")
+    (repo / "node_modules" / "pkg").mkdir(parents=True)
+    nm_file = repo / "node_modules" / "pkg" / "index.js"
+    nm_file.write_text("needle\n", encoding="utf-8")
+
+    resolver = PathResolver(
+        chat_id="chat-1",
+        sandbox_enabled=False,
+        sandbox_data_path=str(tmp_path / "sandbox"),
+        workspace_root=str(repo),
+        cwd=str(repo),
+    )
+    ctx = SimpleNamespace(
+        deps=SimpleNamespace(
+            chat_id="chat-1",
+            sandbox_enabled=False,
+            custom_volumes=[],
+            workspace_root=str(repo),
+            cwd=str(repo),
+            path_resolver=resolver,
+        )
+    )
+
+    # First verify argument construction regardless of host rg availability.
+    captured_calls = []
+    real_run = subprocess.run
+
+    def capture_run(args, **kwargs):
+        captured_calls.append(list(args))
+        return subprocess.CompletedProcess(args, 1, "", "")
+
+    tool = GrepTool()
+    monkeypatch.setattr(tool, "_ripgrep_checked", True)
+    monkeypatch.setattr(tool, "_ripgrep_path", "rg")
+    monkeypatch.setattr(subprocess, "run", capture_run)
+
+    tool.forward(ctx, pattern="needle")
+    assert "--no-ignore" not in captured_calls[-1]
+    assert "--hidden" in captured_calls[-1]
+    assert "!**/node_modules/**" in captured_calls[-1]
+
+    tool.forward(ctx, pattern="needle", path=".uv-cache-service")
+    assert "--no-ignore" in captured_calls[-1]
+
+    tool.forward(ctx, pattern="needle", path="node_modules")
+    assert "!**/node_modules/**" not in captured_calls[-1]
+
+    # Exercise real ripgrep when present on the host.
+    rg_bin = shutil.which("rg")
+    if rg_bin:
+        monkeypatch.setattr(subprocess, "run", real_run)
+        monkeypatch.setattr(tool, "_ripgrep_path", rg_bin)
+
+        root_res = tool.forward(ctx, pattern="needle")
+        assert root_res.success
+        assert root_res.metadata["engine"] == "ripgrep"
+        matched_paths = {m["path"] for m in root_res.metadata["matches"]}
+        assert str(src_file.resolve()) in matched_paths
+        assert str(hidden_file.resolve()) in matched_paths
+        assert str(cache_file.resolve()) not in matched_paths
+        assert str(log_file.resolve()) not in matched_paths
+        assert str(nm_file.resolve()) not in matched_paths
+
+        cache_res = tool.forward(ctx, pattern="needle", path=".uv-cache-service")
+        assert cache_res.success
+        assert str(cache_file.resolve()) in {
+            m["path"] for m in cache_res.metadata["matches"]
+        }
+
+        nm_res = tool.forward(ctx, pattern="needle", path="node_modules")
+        assert nm_res.success
+        assert str(nm_file.resolve()) in {m["path"] for m in nm_res.metadata["matches"]}
+
+
+def test_grep_tool_python_fallback_respects_gitignore_and_explicit_targets(
+    tmp_path, monkeypatch
+):
+    import pygit2
+    from suzent.tools.filesystem.path_resolver import PathResolver
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    pygit2.init_repository(str(repo))
+    (repo / ".gitignore").write_text(
+        "/.uv-cache-service/\n*.log\n",
+        encoding="utf-8",
+    )
+    (repo / "src").mkdir()
+    src_file = repo / "src" / "app.py"
+    src_file.write_text("needle\n", encoding="utf-8")
+    (repo / ".github").mkdir()
+    hidden_file = repo / ".github" / "ci.yml"
+    hidden_file.write_text("needle\n", encoding="utf-8")
+    (repo / ".uv-cache-service").mkdir()
+    cache_file = repo / ".uv-cache-service" / "cached.py"
+    cache_file.write_text("needle\n", encoding="utf-8")
+    log_file = repo / "debug.log"
+    log_file.write_text("needle\n", encoding="utf-8")
+    (repo / "node_modules" / "pkg").mkdir(parents=True)
+    nm_file = repo / "node_modules" / "pkg" / "index.js"
+    nm_file.write_text("needle\n", encoding="utf-8")
+
+    resolver = PathResolver(
+        chat_id="chat-1",
+        sandbox_enabled=False,
+        sandbox_data_path=str(tmp_path / "sandbox"),
+        workspace_root=str(repo),
+        cwd=str(repo),
+    )
+    ctx = SimpleNamespace(
+        deps=SimpleNamespace(
+            chat_id="chat-1",
+            sandbox_enabled=False,
+            custom_volumes=[],
+            workspace_root=str(repo),
+            cwd=str(repo),
+            path_resolver=resolver,
+        )
+    )
+
+    tool = GrepTool()
+    monkeypatch.setattr(tool, "_ripgrep_checked", True)
+    monkeypatch.setattr(tool, "_ripgrep_path", None)
+
+    root_res = tool.forward(ctx, pattern="needle")
+    assert root_res.success
+    assert root_res.metadata["engine"] == "python"
+    matched_paths = {m["path"] for m in root_res.metadata["matches"]}
+    assert str(src_file.resolve()) in matched_paths
+    assert str(hidden_file.resolve()) in matched_paths
+    assert str(cache_file.resolve()) not in matched_paths
+    assert str(log_file.resolve()) not in matched_paths
+    assert str(nm_file.resolve()) not in matched_paths
+
+    cache_res = tool.forward(ctx, pattern="needle", path=".uv-cache-service")
+    assert cache_res.success
+    assert str(cache_file.resolve()) in {
+        m["path"] for m in cache_res.metadata["matches"]
+    }
+
+    nm_res = tool.forward(ctx, pattern="needle", path="node_modules")
+    assert nm_res.success
+    assert str(nm_file.resolve()) in {m["path"] for m in nm_res.metadata["matches"]}
+
+
+def test_grep_tool_distinguishes_ripgrep_timeout_from_unavailable(
+    tmp_path, monkeypatch
+):
+    from suzent.tools.filesystem import grep_tool
+
+    source = tmp_path / "example.py"
+    source.write_text("needle\n", encoding="utf-8")
+    tool = GrepTool()
+    tool._resolver = _DummyRipgrepResolver([(source, str(source))])
+    ctx = SimpleNamespace(
+        deps=SimpleNamespace(
+            chat_id="chat-1",
+            sandbox_enabled=False,
+            custom_volumes=[],
+            workspace_root=str(tmp_path),
+            path_resolver=tool._resolver,
+        )
+    )
+    warnings: list[str] = []
+    monkeypatch.setattr(grep_tool.logger, "warning", lambda msg: warnings.append(msg))
+    monkeypatch.setattr(tool, "_ripgrep_checked", True)
+    monkeypatch.setattr(tool, "_ripgrep_path", "rg")
+
+    def raise_timeout(*args, **kwargs):
+        raise subprocess.TimeoutExpired(args[0], 10)
+
+    monkeypatch.setattr(subprocess, "run", raise_timeout)
+    res_timeout = tool.forward(ctx, pattern="needle", path=str(tmp_path))
+    assert res_timeout.success
+    assert res_timeout.metadata["engine"] == "python"
+    assert any("timed out" in w and "unavailable" not in w for w in warnings)
+
+    warnings.clear()
+
+    def raise_oserror(*args, **kwargs):
+        raise FileNotFoundError("rg missing")
+
+    monkeypatch.setattr(subprocess, "run", raise_oserror)
+    res_oserror = tool.forward(ctx, pattern="needle", path=str(tmp_path))
+    assert res_oserror.success
+    assert res_oserror.metadata["engine"] == "python"
+    assert any("unavailable" in w and "timed out" not in w for w in warnings)
 
 
 def test_grep_tool_searches_all_virtual_roots_for_slash_path(tmp_path, monkeypatch):
