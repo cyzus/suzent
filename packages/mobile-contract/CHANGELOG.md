@@ -1,6 +1,6 @@
 # Mobile changelog
 
-## [mobile-v0.15.0] - 2026-12-12
+## [mobile-v0.15.0] - 2026-12-13
 
 ### Release notes
 - Move streaming tool activity animations into a space-aware in-flow slot across desktop, iOS, and Android, middle-truncate long filenames, and use basenames in mobile tool labels so narrow panes never overlap text or step counts.
