@@ -40,6 +40,11 @@ export const SCHEME_SURFACES: Record<Scheme, { bg1: string; bg2: string; bg3: st
   ember: { bg1: '#18181b', bg2: '#27272a', bg3: '#3f3f46' },
 };
 
+/** Opaque header background matching `bg-brutal-white dark:bg-zinc-800` across color schemes. */
+export function getTitleBarOverlayColor(theme: Theme, scheme: Scheme): string {
+  return theme === 'dark' ? SCHEME_SURFACES[scheme].bg2 : presentation.colors.white.toLowerCase();
+}
+
 const SYSTEM_DARK = '(prefers-color-scheme: dark)';
 
 function prefersDark(): boolean {
@@ -114,8 +119,13 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark');
-    void desktopWindow.setTitleBarTheme(theme === 'dark').catch(() => undefined);
   }, [theme]);
+
+  useEffect(() => {
+    void desktopWindow
+      .setTitleBarTheme(theme === 'dark', getTitleBarOverlayColor(theme, scheme))
+      .catch(() => undefined);
+  }, [theme, scheme]);
 
   useEffect(() => {
     applyAppearancePreferencesToDocument(readAppearancePreferences());

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   desktopShell,
+  desktopWindow,
   dismissMigrationNotice,
   getMigrationNotice,
   hasNativeWindowsControls,
@@ -101,6 +102,25 @@ describe('desktop bridge', () => {
 
     vi.stubGlobal('navigator', { windowControlsOverlay: { visible: true } });
     expect(hasNativeWindowsControls()).toBe(true);
+  });
+
+  it('forwards opaque titlebar colors when native Windows controls are active', async () => {
+    const { bridge } = electronBridge();
+    vi.stubGlobal('window', {
+      suzentDesktop: { ...bridge, nativeWindowsControls: true },
+    });
+    vi.stubGlobal('navigator', { windowControlsOverlay: { visible: true } });
+
+    await desktopWindow.setTitleBarTheme(true, '#1e222e');
+    expect(bridge.invoke).toHaveBeenCalledWith('window_set_titlebar_theme', {
+      dark: true,
+      color: '#1e222e',
+    });
+
+    await desktopWindow.setTitleBarTheme(false);
+    expect(bridge.invoke).toHaveBeenCalledWith('window_set_titlebar_theme', {
+      dark: false,
+    });
   });
 
   it('reads and dismisses the migration notice on Electron and no-ops elsewhere', async () => {
