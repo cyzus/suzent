@@ -40,6 +40,54 @@ DEFAULT_PRUNED_DIRS = frozenset(
 )
 
 
+def _open_gitignore_repo(path: Path):
+    """Return ``(repo, resolved_workdir)`` for the git repo containing ``path``, or None."""
+    try:
+        import pygit2
+    except Exception:
+        return None
+    try:
+        probe = path.resolve()
+        if not probe.exists():
+            return None
+        start = probe if probe.is_dir() else probe.parent
+        repo_path = pygit2.discover_repository(str(start))
+        if not repo_path:
+            return None
+        repo = pygit2.Repository(repo_path)
+        if not repo.workdir:
+            return None
+        return repo, Path(repo.workdir).resolve()
+    except Exception:
+        return None
+
+
+def _repo_rel_is_ignored(repo, rel_posix: str, *, is_dir: bool) -> bool:
+    """Check whether a workdir-relative POSIX path is ignored by ``repo``."""
+    if not rel_posix or rel_posix == ".":
+        return False
+    check_path = (
+        f"{rel_posix}/" if is_dir and not rel_posix.endswith("/") else rel_posix
+    )
+    try:
+        return bool(repo.path_is_ignored(check_path))
+    except Exception:
+        return False
+
+
+def is_gitignored(path: Path) -> bool:
+    """True when ``path`` sits inside a git repository and matches its ignore rules."""
+    opened = _open_gitignore_repo(path)
+    if opened is None:
+        return False
+    repo, workdir = opened
+    try:
+        rel = path.resolve().relative_to(workdir).as_posix()
+    except ValueError:
+        return False
+    return _repo_rel_is_ignored(repo, rel, is_dir=path.is_dir())
+
+
 class PathResolver:
     """
     Unified path resolution for sandbox and non-sandbox contexts.
@@ -542,7 +590,12 @@ class PathResolver:
         return best_candidate
 
     def _glob_with_pruning(
-        self, root: Path, pattern: str, allow_pruned: bool
+        self,
+        root: Path,
+        pattern: str,
+        allow_pruned: bool,
+        *,
+        respect_gitignore: bool = False,
     ) -> List[Path]:
         """Glob ``pattern`` under ``root``, pruning heavy directories.
 
@@ -554,10 +607,41 @@ class PathResolver:
 
         ``allow_pruned`` keeps the pruned directories when the caller explicitly
         targeted a path inside one (e.g. root already sits in node_modules).
+        When ``respect_gitignore`` is True and ``root`` itself is not already
+        gitignored, gitignored directories are pruned before descending and
+        gitignored files are skipped.
         """
+        git_repo = None
+        git_workdir: Optional[Path] = None
+        if respect_gitignore:
+            opened = _open_gitignore_repo(root)
+            if opened is not None:
+                candidate_repo, candidate_workdir = opened
+                try:
+                    root_rel = root.resolve().relative_to(candidate_workdir).as_posix()
+                except ValueError:
+                    root_rel = ""
+                if not _repo_rel_is_ignored(candidate_repo, root_rel, is_dir=True):
+                    git_repo = candidate_repo
+                    git_workdir = candidate_workdir
+
+        def _filter_non_recursive(paths: List[Path]) -> List[Path]:
+            if git_repo is None or git_workdir is None:
+                return paths
+            filtered: List[Path] = []
+            for p in paths:
+                try:
+                    rel = p.resolve().relative_to(git_workdir).as_posix()
+                except ValueError:
+                    filtered.append(p)
+                    continue
+                if not _repo_rel_is_ignored(git_repo, rel, is_dir=p.is_dir()):
+                    filtered.append(p)
+            return filtered
+
         if "**" not in pattern:
             try:
-                return list(root.glob(pattern))
+                return _filter_non_recursive(list(root.glob(pattern)))
             except Exception:
                 return []
 
@@ -573,18 +657,57 @@ class PathResolver:
             if not start.is_dir():
                 # Prefix may itself contain wildcards; fall back to plain glob.
                 try:
-                    return list(root.glob(pattern))
+                    return _filter_non_recursive(list(root.glob(pattern)))
                 except Exception:
                     return []
 
+        start_resolved = start.resolve()
+        start_git_rel: Optional[str] = None
+        if git_repo is not None and git_workdir is not None:
+            try:
+                rel = start_resolved.relative_to(git_workdir).as_posix()
+                start_git_rel = "" if rel == "." else rel
+            except ValueError:
+                git_repo = None
+                git_workdir = None
+
         results: List[Path] = []
         for dirpath, dirnames, filenames in os.walk(start):
+            base = Path(dirpath)
+            dir_git_rel: Optional[str] = None
+            if git_repo is not None and start_git_rel is not None:
+                try:
+                    sub_rel = Path(os.path.relpath(dirpath, start)).as_posix()
+                except ValueError:
+                    sub_rel = "."
+                if sub_rel == ".":
+                    dir_git_rel = start_git_rel
+                elif start_git_rel:
+                    dir_git_rel = f"{start_git_rel}/{sub_rel}"
+                else:
+                    dir_git_rel = sub_rel
+
             if not allow_pruned:
                 # Prune in place so os.walk never descends into these dirs.
                 dirnames[:] = [d for d in dirnames if d not in DEFAULT_PRUNED_DIRS]
-            base = Path(dirpath)
+            if git_repo is not None and dir_git_rel is not None:
+                kept_dirs: List[str] = []
+                for d in dirnames:
+                    rel_d = f"{dir_git_rel}/{d}" if dir_git_rel else d
+                    if not _repo_rel_is_ignored(git_repo, rel_d, is_dir=True):
+                        kept_dirs.append(d)
+                dirnames[:] = kept_dirs
+
             # "**/x" matches across directories, so test both files and dirs.
-            for name in filenames + dirnames:
+            for name in filenames:
+                if not fnmatch.fnmatch(name, suffix):
+                    continue
+                if git_repo is not None and dir_git_rel is not None:
+                    rel_f = f"{dir_git_rel}/{name}" if dir_git_rel else name
+                    if _repo_rel_is_ignored(git_repo, rel_f, is_dir=False):
+                        continue
+                results.append(base / name)
+            for name in dirnames:
                 if fnmatch.fnmatch(name, suffix):
                     results.append(base / name)
             # A bare "**" (suffix defaulted to "*") should also yield the dirs
@@ -592,7 +715,11 @@ class PathResolver:
         return results
 
     def find_files(
-        self, pattern: str, search_path: Optional[str] = "/"
+        self,
+        pattern: str,
+        search_path: Optional[str] = "/",
+        *,
+        respect_gitignore: bool = False,
     ) -> List[Tuple[Path, str]]:
         """
         Find files matching a glob pattern, handling virtual roots transparently.
@@ -672,7 +799,12 @@ class PathResolver:
 
             # Glob with directory pruning so heavy trees (.git, node_modules,
             # .venv, target, ...) are never walked unless explicitly targeted.
-            matches = self._glob_with_pruning(h_root, local_pattern, allow_pruned)
+            matches = self._glob_with_pruning(
+                h_root,
+                local_pattern,
+                allow_pruned,
+                respect_gitignore=respect_gitignore,
+            )
 
             # h_root was already validated as inside an allowed boundary and the
             # walker only descends within it, so every match is allowed — skip
