@@ -1,0 +1,1 @@
+{"products": {"desktop": "patch"}, "summary": "Long tasks no longer stop after 50 model requests, and a reply whose reasoning runs out of output tokens is retried instead of ending the turn."}
