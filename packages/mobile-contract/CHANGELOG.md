@@ -2,6 +2,22 @@
 
 ## [mobile-v0.15.0] - 2026-12-13
 
+<!-- highlights -->
+### Highlights
+
+- **A phone app built for triage.** The chat list opens like Regent's board on your computer, with chats waiting on you and running first and swipe to resolve or reopen. The inbox has Unread, All and Needs you views, day sections, previews and swipe to mark read or archive with undo.
+- **New Files tab and animated tab bar.** The bottom bar is icon-only with a sliding highlight and small animated icons, and a new Files tab lists the images and documents the agent made, with previews, sharing and a link back to each conversation.
+- **Approvals that don't stall.** Approving a tool from your phone no longer stalls the chat or shows the same prompt twice, and new chats start on your desktop's default model.
+- **Forks and sub-agents nest under their chat.** Forked conversations and sub-agents sit under the chat they came from, up to three levels deep, with status rolled up to the parent; tap a device in your identity's star chart to see its status and permissions.
+
+**中文版：**
+
+- **为快速处理而设计的手机端。** 对话列表像电脑上的 Regent 看板一样排列，等你处理的和正在运行的排在前面，左右滑动即可标记解决或重新打开。收件箱新增"未读""全部""需要你"视图、按天分组、消息预览，滑动可标为已读或归档并支持撤销。
+- **新的 Files 标签和动画底栏。** 底栏改为纯图标，带滑动高亮和小动画；新增 Files 标签，列出 Agent 生成的图片和文档，可预览、分享并跳回所在对话。
+- **审批不再卡住。** 在手机上批准工具调用不会再卡住对话或重复弹出，新对话也会使用电脑上的默认模型。
+- **分叉对话和子代理归到原对话下面。** 分叉出的对话和子代理嵌套在来源对话下，最多三层，状态汇总到上层；在身份星图里点一台设备即可查看它的状态和权限。
+<!-- /highlights -->
+
 ### Release notes
 - Move streaming tool activity animations into a space-aware in-flow slot across desktop, iOS, and Android, middle-truncate long filenames, and use basenames in mobile tool labels so narrow panes never overlap text or step counts.
 - Nest forked conversations and sub-agents under their originating root chat in a real multi-level tree capped at 3 visual levels across desktop, Android, and iOS, with semantic fold defaults, recursive status rollup, and fork-safe cascade deletion.
