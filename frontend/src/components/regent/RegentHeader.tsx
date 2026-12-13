@@ -56,7 +56,7 @@ export function RegentIdentity({
         {t('chatList.focal.name')}
       </span>
       {pill && (
-        <span className="ml-1 inline-flex min-w-0 items-center gap-1.5 self-center border-2 border-brutal-black bg-white px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-brutal-black dark:bg-zinc-700 dark:text-white">
+        <span className="ml-1 inline-flex min-w-0 items-center gap-1.5 self-center px-2 py-1 font-mono text-[10px] font-bold uppercase tracking-wider text-brutal-black dark:text-white">
           <ChatStatusMark status={pill.mark} decorative />
           <span className="truncate">{pill.label}</span>
         </span>

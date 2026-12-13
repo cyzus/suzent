@@ -303,7 +303,10 @@ interface ChatStreamingContextValue {
   earlierOutlineByChat: Record<string, ChatOutlineEntry[]>;
 }
 
+type LoadedChatMetadata = Record<string, Pick<Chat, 'title' | 'projectId'>>;
+
 interface ChatCoreContextValue {
+  loadedChatMetadata: LoadedChatMetadata;
   config: ChatConfig;
   setConfig: (c: ChatConfig | ((prev: ChatConfig) => ChatConfig)) => void;
   setChatConfigForId: (chatId: string, config: ChatConfig) => Promise<void>;
@@ -657,13 +660,13 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
   const [chats, setChats] = useState<ChatSummary[]>([]);
   const [pinnedChats, setPinnedChats] = useState<ChatSummary[]>([]);
   const [archivedCount, setArchivedCount] = useState(0);
-  const [loadedChatProjects, setLoadedChatProjects] = useState<Record<string, string | null>>({});
+  const [loadedChatMetadata, setLoadedChatMetadata] = useState<LoadedChatMetadata>({});
   const currentChatProjectId = currentChatId
     ? ((
         chats.find((chat) => chat.id === currentChatId) ??
         pinnedChats.find((chat) => chat.id === currentChatId)
       )?.projectId ??
-      loadedChatProjects[currentChatId] ??
+      loadedChatMetadata[currentChatId]?.projectId ??
       null)
     : null;
   const [chatTotal, setChatTotal] = useState<number>(0);
@@ -1166,6 +1169,9 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
     (chatId: string, title: string) => {
       setChats((prev) => prev.map((c) => (c.id === chatId ? { ...c, title } : c)));
       setPinnedChats((prev) => prev.map((c) => (c.id === chatId ? { ...c, title } : c)));
+      setLoadedChatMetadata((prev) =>
+        prev[chatId] ? { ...prev, [chatId]: { ...prev[chatId], title } } : prev
+      );
       if (chatId === currentChatId) setCurrentChatTitle(title);
     },
     [currentChatId]
@@ -1848,7 +1854,10 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
           if (controller?.signal.aborted) return;
           const ownsActiveChat = !background && currentChatIdRef.current === chatId;
           markChatLoad(chatId, false);
-          setLoadedChatProjects((previous) => ({ ...previous, [chatId]: chat.projectId ?? null }));
+          setLoadedChatMetadata((prev) => ({
+            ...prev,
+            [chatId]: { projectId: chat.projectId, title: chat.title },
+          }));
           if (ownsActiveChat) setCurrentChatTitle(chat.title);
 
           if (chat.contextUsage || chat.contextTokens) {
@@ -2296,7 +2305,10 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
         if (responseEtag) {
           chatEtagsRef.current.set(chatId, responseEtag);
         }
-        setLoadedChatProjects((prev) => ({ ...prev, [chatId]: chat.projectId ?? null }));
+        setLoadedChatMetadata((prev) => ({
+          ...prev,
+          [chatId]: { projectId: chat.projectId, title: chat.title },
+        }));
         setConfigByChat((prev) => (key in prev ? prev : { ...prev, [key]: loadedConfig }));
         setMessagesByChat((prev) => (key in prev ? prev : { ...prev, [key]: mapped }));
         setPaginationByChat((prev) =>
@@ -2507,6 +2519,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
       prefetchChat,
       chats,
       pinnedChats,
+      loadedChatMetadata,
       archivedCount,
       currentChatProjectId,
       chatTotal,
@@ -2563,6 +2576,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
       prefetchChat,
       chats,
       pinnedChats,
+      loadedChatMetadata,
       archivedCount,
       currentChatProjectId,
       chatTotal,
