@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [v0.32.0] - 2026-12-13
 
+<!-- highlights -->
+### Highlights
+
+- **Regent's board and status console, redesigned.** Regent's left thread board and right status panel are rebuilt around what needs you: only real approvals and questions light up yellow, and chats opened beside Regent always show their title. The normal agent's right sidebar now puts the working folder and branch on top, with Git status that matches VS Code.
+- **Forks and sub-agents nest under their chat.** Forked conversations and sub-agents sit under the chat they came from in a tree up to three levels deep, on desktop, Android and iOS, with status rolled up to the parent.
+- **Longer, steadier runs.** Long tasks no longer stop after 50 model requests, replies cut off mid-reasoning are retried, `suzent run --time-budget` gives a one-shot run a time limit, and OpenAI-compatible providers such as Fireworks keep each chat on one server so more of every request comes from the prompt cache.
+- **Phone approvals that don't stall, and a refreshed phone app.** Approving a tool from your phone no longer stalls the chat or asks twice. The phone app gets a triage-friendly inbox, a Files tab with everything the agent made, a chat list that opens like Regent's board, and new chats that start on your desktop's model.
+
+**中文版：**
+
+- **Regent 看板与状态面板全新设计。** Regent 左侧会话看板和右侧状态面板围绕"需要你处理的事"重做：只有真正的审批和提问才会亮黄色，在 Regent 旁边打开的对话总能显示标题。普通对话的右侧栏把工作目录和分支放在最上面，Git 状态与 VS Code 保持一致。
+- **分叉对话和子代理归到原对话下面。** 桌面、Android 和 iOS 上，分叉出的对话和子代理都会嵌套在它们来自的对话下，最多三层，状态汇总到上层。
+- **运行更久、更稳。** 长任务不再在 50 次模型请求后停下，推理被截断的回复会自动重试；`suzent run --time-budget` 可以给单次运行设时间上限；Fireworks 等 OpenAI 兼容服务会让同一对话固定在同一台服务器上，更多请求能命中提示缓存。
+- **手机审批不再卡住，手机端全面更新。** 在手机上批准工具调用不会再卡住或重复询问。手机端新增便于分拣的收件箱、列出 Agent 产出的 Files 标签、像 Regent 看板一样排列的对话列表，新对话也会使用电脑上的默认模型。
+<!-- /highlights -->
+
 ### Release notes
 - Move streaming tool activity animations into a space-aware in-flow slot across desktop, iOS, and Android, middle-truncate long filenames, and use basenames in mobile tool labels so narrow panes never overlap text or step counts.
 - Redesign the normal Agent right status bar (Environment with working directory and branch on top, flat non-collapsible sections with View all actions, Instructions & skills with inline expandable session memory replacing the standalone Memory block, and standalone Git status at the bottom) and align backend git status with VS Code by ignoring untracked nested Git repositories under -uall.
