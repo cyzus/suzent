@@ -287,6 +287,7 @@ export const zhCN = {
       connection: '与模型的连接中断',
       rate_limit: '服务商限流',
       overloaded: '服务商繁忙或出错',
+      output_limit: '模型在思考阶段就用完了回复长度',
       other: '模型请求失败',
     },
   },

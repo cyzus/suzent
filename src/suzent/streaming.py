@@ -33,7 +33,7 @@ from pydantic_ai.messages import (
     ToolReturnPart,
 )
 from pydantic_ai.run import AgentRunResultEvent
-from pydantic_ai.usage import RunUsage
+from pydantic_ai.usage import RunUsage, UsageLimits
 from pydantic_ai.tools import DeferredToolRequests, DeferredToolResults, ToolDenied
 from pydantic_ai.ui.ag_ui._event_stream import AGUIEventStream
 from ag_ui.core import (
@@ -1732,7 +1732,13 @@ async def stream_agent_responses(
             async with agent:  # MCP server context management
                 logger.debug("[Streaming] Agent context ready. Starting run loop.")
                 while not control.cancel_event.is_set():
-                    run_kwargs: Dict[str, Any] = {"deps": deps}
+                    # pydantic-ai caps a run at 50 model requests by default,
+                    # which ends long tasks partway; the time budget and Stop
+                    # bound a turn instead.
+                    run_kwargs: Dict[str, Any] = {
+                        "deps": deps,
+                        "usage_limits": UsageLimits(request_limit=None),
+                    }
                     # A retried run carries on the failed run's usage, so the
                     # requests that finished before the failure are still
                     # counted in the turn's usage and cost.

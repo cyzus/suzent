@@ -3,7 +3,7 @@ import React from 'react';
 import { useI18n } from '../../i18n';
 import type { ModelRecoveryNotice as Notice } from '../../types/agui';
 
-const REASONS = new Set(['timeout', 'connection', 'rate_limit', 'overloaded']);
+const REASONS = new Set(['timeout', 'connection', 'rate_limit', 'overloaded', 'output_limit']);
 
 /** Says that a model request failed and was sent again, and why. */
 export const ModelRecoveryNotice: React.FC<{ notice: Notice }> = ({ notice }) => {

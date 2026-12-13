@@ -309,6 +309,7 @@ export const en = {
       connection: 'The connection to the model dropped',
       rate_limit: 'The provider was rate limiting requests',
       overloaded: 'The provider was overloaded or having trouble',
+      output_limit: 'The model used up its reply length on reasoning alone',
       other: 'The model request failed',
     },
   },
