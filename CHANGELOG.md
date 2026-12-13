@@ -5,13 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [v0.32.0] - 2026-12-12
+## [v0.32.0] - 2026-12-13
 
 ### Release notes
 - Move streaming tool activity animations into a space-aware in-flow slot across desktop, iOS, and Android, middle-truncate long filenames, and use basenames in mobile tool labels so narrow panes never overlap text or step counts.
 - Redesign the normal Agent right status bar (Environment with working directory and branch on top, flat non-collapsible sections with View all actions, Instructions & skills with inline expandable session memory replacing the standalone Memory block, and standalone Git status at the bottom) and align backend git status with VS Code by ignoring untracked nested Git repositories under -uall.
 - OpenAI-compatible providers such as Fireworks now keep each chat on the same server, so more of every request is read from the prompt cache.
 - Render canvas selections and form submissions as readable structured receipts in chat history instead of raw JSON.
+- Chats opened beside Regent now show their title even when missing from the sidebar list.
 - Nest forked conversations and sub-agents under their originating root chat in a real multi-level tree capped at 3 visual levels across desktop, Android, and iOS, with semantic fold defaults, recursive status rollup, and fork-safe cascade deletion.
 - Runs limited to a named set of tools no longer carry prompt sections for memory, citations, sub-agent models, to-dos or tool search that they cannot use.
 - Removed the redundant Completed status banner above the composer in finished sub-agent conversations.
