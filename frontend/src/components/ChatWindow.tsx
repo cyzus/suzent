@@ -1062,6 +1062,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     activeStreamingChatId,
     chats,
     pinnedChats,
+    loadedChatMetadata,
     refreshChatListSilently,
     updateChatTitleLocally,
   } = useChatStore();
@@ -2560,6 +2561,10 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   });
 
   const [peekChatId, setPeekChatId] = useState<string | null>(null);
+  const peekSummary = peekChatId
+    ? (pinnedChats.find((chat) => chat.id === peekChatId) ??
+      chats.find((chat) => chat.id === peekChatId))
+    : undefined;
   const peekParents = useRef<string[]>([]);
   const openChild = (chatId: string): void => {
     if (peekChatId === chatId) return;
@@ -4565,12 +4570,11 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                 key="chat-peek"
                 chatId={peekChatId}
                 title={
-                  [...pinnedChats, ...chats].find((chat) => chat.id === peekChatId)?.title ??
+                  peekSummary?.title?.trim() ||
+                  loadedChatMetadata[peekChatId]?.title?.trim() ||
                   (peekChatId.startsWith('subagent-') ? t('subAgents.title') : undefined)
                 }
-                projectName={
-                  [...pinnedChats, ...chats].find((chat) => chat.id === peekChatId)?.projectName
-                }
+                projectName={peekSummary?.projectName}
                 maxWidthPx={peekMaxWidthPx}
                 onClose={closePeekChat}
                 onExpand={(chatId) => {
