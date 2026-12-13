@@ -13,8 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - OpenAI-compatible providers such as Fireworks now keep each chat on the same server, so more of every request is read from the prompt cache.
 - Render canvas selections and form submissions as readable structured receipts in chat history instead of raw JSON.
 - Chats opened beside Regent now show their title even when missing from the sidebar list.
+- Raise chat status turn judgement token budget so multibyte JSON responses are not truncated.
 - Nest forked conversations and sub-agents under their originating root chat in a real multi-level tree capped at 3 visual levels across desktop, Android, and iOS, with semantic fold defaults, recursive status rollup, and fork-safe cascade deletion.
 - Runs limited to a named set of tools no longer carry prompt sections for memory, citations, sub-agent models, to-dos or tool search that they cannot use.
+- Make grep_search respect .gitignore in both ripgrep and Python fallback to avoid timing out on cache directories.
 - Removed the redundant Completed status banner above the composer in finished sub-agent conversations.
 - Fix LanceDB delete_memories_by_source_file for non-ASCII filenames (matching both ASCII-escaped and UTF-8 JSON via literal contains()) and deduplicate identical content rows in archival memory search results so duplicate chunks cannot monopolize top-K recall slots.
 - Fix mobile tool approval stalling and duplicate approval prompts by resolving and clearing pending approvals before chat_send returns 202, hiding native tool approvals while a chat is streaming, forwarding chat config on mobile approval resume, caching permission-state history decodes, offloading history restore off the event loop, and guarding mobile approval polling with an epoch and decided-ID filter.
@@ -33,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `suzent run --time-budget` gives a one-shot run a time limit: the agent is told how much time it has, saves a working result early, wraps up before the limit, and the run stops cleanly with what it saved.
 - Slim static system instructions, AgentTool session guidance, and large enabled-model prompt sections with on-demand model discovery via agent_list(status='models').
 - Unified Git worktree storage under ~/.suzent/worktrees/<repo_key>/<slug> across sub-agents, regular chats, and Regent agent_dispatch, added non-blocking PR status lookup with live event-bus refresh and automatic safe worktree reclamation, and surfaced calm monochrome worktree and PR status in the right sidebar Environment panel with an opt-in NewChatView toggle for Git projects.
+- Use an opaque Windows title bar overlay color matched to the active theme and scheme so minimize and maximize buttons show native hover feedback.
 
 ## [v0.31.0] - 2026-12-10
 
