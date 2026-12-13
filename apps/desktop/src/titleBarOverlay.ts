@@ -4,6 +4,8 @@ export const LIGHT_HEADER_COLOR = '#ffffff';
 export const DARK_HEADER_COLOR = '#27272a';
 const OPAQUE_HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
 
+export type NativeThemeSource = 'system' | 'light' | 'dark';
+
 export interface WindowsTitleBarOverlayOptions {
   height: number;
   color: string;
@@ -11,13 +13,29 @@ export interface WindowsTitleBarOverlayOptions {
 }
 
 /**
+ * Resolves Electron's `nativeTheme.themeSource` for the app's active theme.
+ *
+ * On Windows, Electron's `WinCaptionButton::OnPaintBackground` paints the
+ * minimize and maximize/restore hover/pressed highlight using Chromium's
+ * `kColorCaptionButtonForegroundActive` color from `ColorProvider` rather than
+ * deriving contrast from `titleBarOverlay.color`. If the OS is in dark mode
+ * while Suzent renders in light mode and `nativeTheme.themeSource` stays
+ * `'system'`, `ColorProvider` supplies white hover tint on a white header,
+ * making hover feedback invisible.
+ */
+export function resolveNativeThemeSource(dark: boolean, mode?: unknown): NativeThemeSource {
+  if (mode === 'system' || mode === 'light' || mode === 'dark') {
+    return mode;
+  }
+  return dark ? 'dark' : 'light';
+}
+
+/**
  * Returns opaque Window Controls Overlay colors for Windows.
  *
- * Chromium derives the hover/pressed fill of the native minimize and
- * maximize/restore buttons by blending against `color`; passing a transparent
- * color (`#00000000`) makes those hover states invisible. Keeping `color`
- * opaque and matched to the header surface preserves native hover feedback
- * without altering the header appearance or covering its bottom border.
+ * Keeping `color` opaque and matched to the header surface keeps the overlay
+ * layer opaque (`theme_alpha > 0` so Chromium applies its 1.3x hover alpha
+ * scale) without altering the header appearance or covering its bottom border.
  */
 export function windowsTitleBarOverlay(
   dark: boolean,

@@ -5,6 +5,7 @@ import {
   DARK_HEADER_COLOR,
   LIGHT_HEADER_COLOR,
   WINDOWS_TITLE_BAR_HEIGHT,
+  resolveNativeThemeSource,
   windowsTitleBarOverlay,
 } from '../src/titleBarOverlay';
 
@@ -44,4 +45,14 @@ test('windowsTitleBarOverlay rejects transparent or malformed colors', () => {
   assert.equal(windowsTitleBarOverlay(true, '#27272a80').color, DARK_HEADER_COLOR);
   assert.equal(windowsTitleBarOverlay(true, 'transparent').color, DARK_HEADER_COLOR);
   assert.equal(windowsTitleBarOverlay(false, '#fff').color, LIGHT_HEADER_COLOR);
+});
+
+test('resolveNativeThemeSource honors explicit theme mode and falls back to dark flag', () => {
+  assert.equal(resolveNativeThemeSource(false, 'light'), 'light');
+  assert.equal(resolveNativeThemeSource(true, 'dark'), 'dark');
+  assert.equal(resolveNativeThemeSource(false, 'system'), 'system');
+  assert.equal(resolveNativeThemeSource(true, 'system'), 'system');
+  assert.equal(resolveNativeThemeSource(false, undefined), 'light');
+  assert.equal(resolveNativeThemeSource(true, undefined), 'dark');
+  assert.equal(resolveNativeThemeSource(false, 'invalid'), 'light');
 });
