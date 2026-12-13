@@ -28,6 +28,10 @@ STATES: tuple[ChatState, ...] = ("waiting", "running", "idle", "resolved")
 RECENT_WINDOW = timedelta(days=7)
 SUMMARY_MAX_CHARS = 160
 REASON_MAX_CHARS = 120
+# Generous headroom for 4-field multibyte/CJK JSON and reasoning models whose
+# provider either maps reasoning_effort="none" to minimal thinking or drops the
+# parameter on retry, charging thinking tokens against max_tokens.
+JUDGE_MAX_TOKENS = 800
 
 JUDGE_SYSTEM_PROMPT = (
     "You read the end of an AI agent's turn in a conversation with its user and "
@@ -215,7 +219,7 @@ async def judge_turn(
             raw = await LLMClient(model=model).complete(
                 prompt=prompt,
                 system=JUDGE_SYSTEM_PROMPT,
-                max_tokens=200,
+                max_tokens=JUDGE_MAX_TOKENS,
                 reasoning_effort="none",
             )
     except Exception as exc:
