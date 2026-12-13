@@ -122,10 +122,19 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   }, [theme]);
 
   useEffect(() => {
+    let cancelled = false;
     void desktopWindow
-      .setTitleBarTheme(theme === 'dark', getTitleBarOverlayColor(theme, scheme))
+      .setTitleBarTheme(theme === 'dark', getTitleBarOverlayColor(theme, scheme), mode)
+      .then(() => {
+        if (!cancelled && mode === 'system') {
+          setSystemDark(prefersDark());
+        }
+      })
       .catch(() => undefined);
-  }, [theme, scheme]);
+    return () => {
+      cancelled = true;
+    };
+  }, [theme, scheme, mode]);
 
   useEffect(() => {
     applyAppearancePreferencesToDocument(readAppearancePreferences());

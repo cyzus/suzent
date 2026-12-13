@@ -51,7 +51,7 @@ import {
   type StartupTaskAction,
 } from './storeStartup';
 import { SuzentTray } from './tray';
-import { windowsTitleBarOverlay } from './titleBarOverlay';
+import { resolveNativeThemeSource, windowsTitleBarOverlay } from './titleBarOverlay';
 import { DesktopUpdater } from './updater';
 import { verifyUser } from './userVerification';
 
@@ -490,7 +490,12 @@ const commands: Record<string, Handler> = {
     else mainWindow?.hide();
   },
   window_set_titlebar_theme: (args) => {
-    if (process.platform === 'win32' && typeof args.dark === 'boolean') {
+    if (typeof args.dark !== 'boolean') return;
+    const themeSource = resolveNativeThemeSource(args.dark, args.mode);
+    if (nativeTheme.themeSource !== themeSource) {
+      nativeTheme.themeSource = themeSource;
+    }
+    if (process.platform === 'win32') {
       const color = typeof args.color === 'string' ? args.color : undefined;
       mainWindow?.setTitleBarOverlay(windowsTitleBarOverlay(args.dark, color));
     }
