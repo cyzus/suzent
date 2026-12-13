@@ -13609,8 +13609,15 @@ Timeouts, dropped connections, rate limits and 5xx/overloaded responses are
 retried in the same stream after 2, 5 and 15 seconds, or after the provider's
 `retry_after` when it is longer (up to 60 seconds; a longer wait ends the run).
 A first-event timeout is retried only once, since each wait already lasts
-minutes. The retry count resets whenever a tool batch finishes. Authentication,
+minutes. A response that reached its output token limit with only reasoning and
+no reply (`output_limit`) is retried the same way, since another sample usually
+answers; a tool call cut off by the limit is not, as it would be cut off again.
+The retry count resets whenever a tool batch finishes. Authentication,
 quota, unknown model, context window and other rejected requests are not retried.
+
+A run sets no request limit (`UsageLimits(request_limit=None)`): pydantic-ai's
+default of 50 model requests per run would end long tasks partway. A turn is
+bounded by the user's Stop and, for `suzent run`, its time budget.
 
 A retry resumes from `deps.model_request_history`, the request that failed, so
 finished tool results are kept and only the broken reply is requested again.
