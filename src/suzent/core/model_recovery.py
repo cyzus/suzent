@@ -22,6 +22,7 @@ class FailureKind(StrEnum):
     QUOTA = "quota"
     NOT_FOUND = "not_found"
     CONTEXT = "context"
+    OUTPUT_LIMIT = "output_limit"
     REJECTED = "rejected"
     UNKNOWN = "unknown"
 
@@ -33,6 +34,9 @@ TRANSIENT_KINDS = frozenset(
         FailureKind.CONNECTION,
         FailureKind.RATE_LIMIT,
         FailureKind.OVERLOADED,
+        # Reasoning that ran into the output limit before any reply: sampling
+        # differs on each attempt, so the next one usually answers.
+        FailureKind.OUTPUT_LIMIT,
     }
 )
 
@@ -115,6 +119,11 @@ def classify_model_failure(error: BaseException) -> ModelFailure | None:
 
     # Order matters: categories nest (a timeout is a connection error, an
     # authentication error is a rejected request).
+    # A truncated tool call would be cut off again at the same length.
+    if isinstance(error, ex.OutputTokenLimitExceeded) and not isinstance(
+        error, ex.IncompleteToolCall
+    ):
+        return failure(FailureKind.OUTPUT_LIMIT)
     if isinstance(error, ex.ModelTimeoutError | ex.ModelRequestTimeout | TimeoutError):
         return failure(FailureKind.TIMEOUT)
     if isinstance(error, ex.ModelConnectionError):
