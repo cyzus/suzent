@@ -1,0 +1,6 @@
+{
+  "products": {
+    "desktop": "patch"
+  },
+  "summary": "Use an opaque Windows title bar overlay color matched to the active theme and scheme so minimize and maximize buttons show native hover feedback."
+}
