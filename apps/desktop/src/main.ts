@@ -51,6 +51,7 @@ import {
   type StartupTaskAction,
 } from './storeStartup';
 import { SuzentTray } from './tray';
+import { windowsTitleBarOverlay } from './titleBarOverlay';
 import { DesktopUpdater } from './updater';
 import { verifyUser } from './userVerification';
 
@@ -58,8 +59,6 @@ const APP_ID = 'com.suzent.app';
 const SCHEME = 'suzent';
 const APP_ORIGIN = `${SCHEME}://app`;
 const CLOSE_PROMPT_ACK_MS = 1500;
-// The 48px app header reserves its bottom 3px for the divider.
-const WINDOWS_TITLE_BAR_HEIGHT = 45;
 const NATIVE_WINDOWS_CONTROLS_FLAG = '--suzent-native-windows-controls';
 const CSP = [
   "default-src 'self'",
@@ -492,7 +491,8 @@ const commands: Record<string, Handler> = {
   },
   window_set_titlebar_theme: (args) => {
     if (process.platform === 'win32' && typeof args.dark === 'boolean') {
-      mainWindow?.setTitleBarOverlay(windowsTitleBarOverlay(args.dark));
+      const color = typeof args.color === 'string' ? args.color : undefined;
+      mainWindow?.setTitleBarOverlay(windowsTitleBarOverlay(args.dark, color));
     }
   },
   window_minimize: () => mainWindow?.minimize(),
@@ -633,14 +633,6 @@ function windowIcon(): string | undefined {
   if (process.platform === 'linux') return iconPath('icon.png');
   if (process.platform === 'win32' && !app.isPackaged) return iconPath('icon.ico');
   return undefined;
-}
-
-function windowsTitleBarOverlay(dark: boolean): Electron.TitleBarOverlay {
-  return {
-    height: WINDOWS_TITLE_BAR_HEIGHT,
-    color: '#00000000',
-    symbolColor: dark ? '#ffffff' : '#18181b',
-  };
 }
 
 function createWindow(): BrowserWindow {
