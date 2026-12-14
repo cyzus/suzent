@@ -191,9 +191,9 @@ old one; pair the phone again afterwards. The same relay also gives
 
 ## What you can do on the phone
 
-- **Find a chat.** On a phone, the bar at the bottom has **Chats**, **Inbox**,
-  and **Me** (where **Settings** lives; scheduled tasks live inside **Inbox**
-  behind the top-right clock icon). **Chats** opens on your conversations, with
+- **Find a chat.** On a phone, the icons at the bottom open **Chats**,
+  **Inbox**, **Files**, and **Me** (where the settings live; scheduled tasks
+  are in the Inbox's **⋯** menu). **Chats** opens on your conversations, with
   a search icon and a yellow **New conversation** icon at the top right and
   **SUZENT Regent** below them. Switch between **Recent** and **Projects** (tap
   one to open it). **Recent** starts with your pinned chats, marked with a pin,
@@ -271,13 +271,15 @@ old one; pair the phone again afterwards. The same relay also gives
   updates while the agent works. Regent's chat doesn't have it; its board stays
   on the computer.
 - **Follow background work.** Sub-agent chats fold under the chat that
-  started them. To check scheduled tasks on a phone or tablet, open **Inbox**
-  and tap the clock icon in the top right: it shows failed tasks first, then
+  started them. To check scheduled tasks on a phone or tablet, open **Inbox**,
+  tap **⋯** in the top right and choose **Scheduled tasks**: it shows failed tasks first, then
   active and paused ones, with their status and next run. You can open a task's
   chat but not change the task from the phone.
 
-The app is in English and Simplified Chinese. Under **Settings → Preferences**
-you can choose **Appearance** (match the phone, light, or dark), **Text size**,
+The app is in English and Simplified Chinese. On a phone, **Me** has three
+pages: **This desktop** for the computer you're connected to, **Preferences**,
+and **About**; tap the card at the top to see your identity and switch
+computers. On a tablet they're under **Settings**. Under **Preferences** you can choose **Appearance** (match the phone, light, or dark), **Text size**,
 whether to use **Haptics**, and the **Language** (on iPhone this opens iOS
 Settings for Suzent; on Android it needs Android 13 or later). These apply to
 the phone only. If the connection drops, it reconnects when you open it again and
@@ -290,8 +292,9 @@ computer you've paired.
 Your phone can buzz when a chat stops to wait for your approval or your answer,
 even when the Suzent app is closed.
 
-1. On the phone, open **Settings** in the Suzent app.
-2. Under **This desktop**, turn on **Alerts** and allow notifications when the
+1. In the Suzent app, open **Me** (**Settings** on a tablet) and tap **This
+   desktop**.
+2. Turn on **Alerts** and allow notifications when the
    phone asks.
 
 Under **Alerts** you can also choose what else to hear about from that computer:

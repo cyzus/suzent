@@ -175,22 +175,29 @@ the service.
 ## On your phone
 
 Open **Inbox** in the iOS or Android app to see events from the connected
-desktop. The filters at the top are **All** (where the inbox opens),
-**Notifications** (with the unread count), **External**, and **Agent** (on
-desktop, this filter is labeled **Agents** and there is also an **Unrouted**
-filter). Tap the clock in the top right to check scheduled tasks, their next run
-and current status; the check mark in the top left marks everything read.
+desktop, grouped under **Today**, **Yesterday** and **Earlier**. The tabs at the
+top are **Unread**, **All** (where the inbox opens) and **Needs you**: unread
+events, events that failed to reach their conversation, and events no rule
+picked up. The **⋯** menu in the top right filters by source (**Notifications**,
+**External** or **Agent**), and has **Mark all read**, **Refresh** and
+**Scheduled tasks**, which shows your scheduled tasks with their next run and
+current status.
 
 Each row shows where the event came from (GitHub, email, a schedule, an agent or
-another device), its title, the time and where it went: the conversation it was
-handed to, or **Notified**, **Queued**, **Error** or **Unrouted**. Unread rows
-have a yellow marker and a bold title. Older events load as you scroll.
+another device), its title, a two-line preview and the time. Unread rows have a
+dot and a bold title. Swipe a row right to mark it read or unread, or left to
+archive it, with **Undo** for a few seconds; touch and hold a row for the same
+actions. Archiving hides the thread on this phone only, until something new
+arrives in it; the desktop keeps every event. Older events load as you scroll.
 
 Related updates are grouped into threads using the same rules on desktop and
 mobile. GitHub updates group by pull request or issue; other sources group by
-their topic or event rule. Tap a thread to open it: the page shows the
-**Related conversation** card, the thread's activity (including the specific
-label for label changes) and the latest event's **Original content**. Opening a
+their topic or event rule. Tap a thread to open it: the page shows where it
+came from and the conversation it went to, the thread's activity (including the
+specific label for label changes) and the latest event's **Original content**.
+At the bottom, **Open conversation** (**Reply in conversation** for messages
+from an agent) opens the linked chat, and **Open on GitHub** or **Open source**
+opens where the event came from. Opening a
 thread marks its unread notifications read together, and going back from its
 conversation returns you to the thread.
 On iPad, use the Inbox button above the sidebar; on an Android tablet, switch
@@ -209,5 +216,6 @@ global notifications without a linked conversation, the desktop must grant it
 access to all conversations. If the app asks you to update the desktop, update
 Suzent on that desktop before using the inbox.
 
-This inbox refreshes while the app is open and connected. It does not yet send
-system push notifications while the phone app is closed.
+This inbox refreshes while the app is open and connected. To hear about new
+inbox events while the app is closed, turn on **Inbox** under
+[alerts on your phone](./mobile.md#get-alerts-on-your-phone).

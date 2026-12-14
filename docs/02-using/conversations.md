@@ -173,8 +173,9 @@ Under **Settings → Voice & audio → Hands-free start**:
 | The model stopped responding or the connection dropped | Usually nothing: Suzent sends the request again by itself, up to three times, and says so in the reply. Work the agent already finished is kept. If it still fails, the message under the reply says why; fix that and press **Retry**. |
 
 Only the most recent turn can be retried or edited. If the chat's folder is a
-Git repository, the chat's right side panel under **Overview → Environment**
-shows its branch and how many files have changed; click it to see which. See
+Git repository, the chat's right side panel shows its branch under
+**Environment**, and the **Git Status** card at the bottom shows how many files
+have changed; click it to see which. See
 [Retrying the last turn](../03-features/filesystem.md#undoing-the-last-turn-retry).
 
 ## Bring in another coding agent

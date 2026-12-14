@@ -31,6 +31,22 @@ new-chat screen. To start a chat in a project straight away, hover over the
 project in the sidebar and click the pencil button next to its name. A chat can be moved to another project later; deleting a
 project moves its chats to **Home**.
 
+In the sidebar, branches you make with **Branch from here** or `/fork`, and
+chats the agent's [helpers](../03-features/tools/sub-agents.md) work in, sit
+under the chat they came from. A chat with branches starts expanded; one with
+only helper chats starts folded, and its status mark shows if a helper needs
+you. Deleting a chat also deletes its helper chats, but never its branches.
+
+When the project's working directory is a Git repository, the new-chat screen
+shows a **Worktree** switch beside the project picker. Turn it on to give the
+chat its own branch in a separate copy of the repository (a Git worktree under
+`~/.suzent/worktrees`), so its changes stay out of your main checkout. The
+chat's side panel then shows **Worktree** next to the branch, **Worktree ·
+merged** once the branch is merged, and the branch's pull request if it has
+one. When you archive or delete the chat, Suzent removes its copy only if
+nothing in it is left unmerged; otherwise the copy and branch stay for you to
+review.
+
 To move or delete several chats at once, select them the way you would select
 files on your computer:
 
