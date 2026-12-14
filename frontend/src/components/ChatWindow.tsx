@@ -90,8 +90,8 @@ import { moveQueuedItem } from './chat/moveQueuedItem';
 import { formatQuestionAnswer } from '../lib/questionAnswer';
 import { useI18n } from '../i18n';
 import { useHeartbeatRunning } from '../hooks/useHeartbeatRunning';
-import { SubAgentSteerBox } from './chat/SubAgentSteerBox';
-import { isSubAgentActive, isSubAgentTerminal, SubAgentStatusBadge } from './chat/subAgentStatus';
+import { SubAgentChatFooter } from './chat/SubAgentChatFooter';
+import { isSubAgentTerminal } from './chat/subAgentStatus';
 import { useSubAgentActivity } from '../hooks/useSubAgentActivity';
 import { useSubAgentStatus, watchSubAgentTask } from '../hooks/useSubAgentStatus';
 import {
@@ -1062,6 +1062,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     activeStreamingChatId,
     chats,
     pinnedChats,
+    loadedChatMetadata,
     refreshChatListSilently,
     updateChatTitleLocally,
   } = useChatStore();
@@ -2560,6 +2561,10 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   });
 
   const [peekChatId, setPeekChatId] = useState<string | null>(null);
+  const peekSummary = peekChatId
+    ? (pinnedChats.find((chat) => chat.id === peekChatId) ??
+      chats.find((chat) => chat.id === peekChatId))
+    : undefined;
   const peekParents = useRef<string[]>([]);
   const openChild = (chatId: string): void => {
     if (peekChatId === chatId) return;
@@ -4469,31 +4474,12 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                 </div>
 
                 {childTaskId && (
-                  <div className="shrink-0 space-y-2 border-t border-neutral-200 p-3 dark:border-zinc-700">
-                    {childTask && (
-                      <div className="flex items-center justify-between">
-                        <SubAgentStatusBadge status={childTask.status} t={t} />
-                        {isSubAgentActive(childTask.status) && (
-                          <button
-                            type="button"
-                            className="px-2 py-1 text-xs font-bold text-red-600"
-                            onClick={() => void handleStopSubAgent(childTaskId)}
-                          >
-                            {t('subAgents.stop')}
-                          </button>
-                        )}
-                      </div>
-                    )}
-                    {childTask?.error && (
-                      <p className="max-h-24 overflow-y-auto break-words text-xs text-neutral-600 dark:text-neutral-300">
-                        {childTask.error}
-                      </p>
-                    )}
-                    <SubAgentSteerBox
-                      taskId={childTaskId}
-                      canSend={!childTask || isSubAgentActive(childTask.status)}
-                    />
-                  </div>
+                  <SubAgentChatFooter
+                    taskId={childTaskId}
+                    task={childTask}
+                    streamingForCurrentChat={streamingForCurrentChat}
+                    onStop={(taskId) => void handleStopSubAgent(taskId)}
+                  />
                 )}
                 {(childTaskId
                   ? isSubAgentTerminal(childTask?.status)
@@ -4584,12 +4570,11 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                 key="chat-peek"
                 chatId={peekChatId}
                 title={
-                  [...pinnedChats, ...chats].find((chat) => chat.id === peekChatId)?.title ??
+                  peekSummary?.title?.trim() ||
+                  loadedChatMetadata[peekChatId]?.title?.trim() ||
                   (peekChatId.startsWith('subagent-') ? t('subAgents.title') : undefined)
                 }
-                projectName={
-                  [...pinnedChats, ...chats].find((chat) => chat.id === peekChatId)?.projectName
-                }
+                projectName={peekSummary?.projectName}
                 maxWidthPx={peekMaxWidthPx}
                 onClose={closePeekChat}
                 onExpand={(chatId) => {

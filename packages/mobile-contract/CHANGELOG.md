@@ -1,5 +1,40 @@
 # Mobile changelog
 
+## [mobile-v0.15.1] - 2026-12-14
+
+### Release notes
+- Fix the Android app showing "Could not access secure credentials" on every launch after pairing, which also kept the reconnect button and archived inbox threads from loading.
+
+## [mobile-v0.15.0] - 2026-12-13
+
+<!-- highlights -->
+### Highlights
+
+- **A phone app built for triage.** The chat list opens like Regent's board on your computer, with chats waiting on you and running first and swipe to resolve or reopen. The inbox has Unread, All and Needs you views, day sections, previews and swipe to mark read or archive with undo.
+- **New Files tab and animated tab bar.** The bottom bar is icon-only with a sliding highlight and small animated icons, and a new Files tab lists the images and documents the agent made, with previews, sharing and a link back to each conversation.
+- **Approvals that don't stall.** Approving a tool from your phone no longer stalls the chat or shows the same prompt twice, and new chats start on your desktop's default model.
+- **Forks and sub-agents nest under their chat.** Forked conversations and sub-agents sit under the chat they came from, up to three levels deep, with status rolled up to the parent; tap a device in your identity's star chart to see its status and permissions.
+
+**中文版：**
+
+- **为快速处理而设计的手机端。** 对话列表像电脑上的 Regent 看板一样排列，等你处理的和正在运行的排在前面，左右滑动即可标记解决或重新打开。收件箱新增"未读""全部""需要你"视图、按天分组、消息预览，滑动可标为已读或归档并支持撤销。
+- **新的 Files 标签和动画底栏。** 底栏改为纯图标，带滑动高亮和小动画；新增 Files 标签，列出 Agent 生成的图片和文档，可预览、分享并跳回所在对话。
+- **审批不再卡住。** 在手机上批准工具调用不会再卡住对话或重复弹出，新对话也会使用电脑上的默认模型。
+- **分叉对话和子代理归到原对话下面。** 分叉出的对话和子代理嵌套在来源对话下，最多三层，状态汇总到上层；在身份星图里点一台设备即可查看它的状态和权限。
+<!-- /highlights -->
+
+### Release notes
+- Move streaming tool activity animations into a space-aware in-flow slot across desktop, iOS, and Android, middle-truncate long filenames, and use basenames in mobile tool labels so narrow panes never overlap text or step counts.
+- Nest forked conversations and sub-agents under their originating root chat in a real multi-level tree capped at 3 visual levels across desktop, Android, and iOS, with semantic fold defaults, recursive status rollup, and fork-safe cascade deletion.
+- Fix mobile tool approval stalling and duplicate approval prompts by resolving and clearing pending approvals before chat_send returns 202, hiding native tool approvals while a chat is streaming, forwarding chat config on mobile approval resume, caching permission-state history decodes, offloading history restore off the event loop, and guarding mobile approval polling with an epoch and decided-ID filter.
+- The phone's chat list now opens like Regent's board on the computer: chats waiting on you, running and resolved come first, and you can swipe to resolve or reopen them; Regent's conversation no longer shows the recent delegated conversations list.
+- The phone's Files tab now lists the images and documents the agent made, with previews, sharing and a link back to each file's conversation.
+- The phone app's bottom bar is now an icon-only bar with a sliding highlight and small animated icons, and adds a Files tab.
+- The phone inbox is easier to read and triage: Unread, All and Needs you views, day sections, message previews, swipe to mark read or archive with undo, and a clearer detail page with an Open conversation button.
+- Move concrete desktop, preference, demo, and about settings off the top-level Me tab into dedicated subpages on iOS and Android.
+- On phones, tap a device in the identity star chart to pause it and see a readable card with its status and permissions, in sync with the device list; the offline demo now shows a sample identity's star chart.
+- Redrawn tab bar icons on the phone app: two chat bubbles that answer each other, a letter that settles into the inbox tray, fanned files, and a ringed planet whose moon circles it, each with a light press feedback.
+
 ## [mobile-v0.14.0] - 2026-12-10
 
 ### Release notes

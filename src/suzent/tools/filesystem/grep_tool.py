@@ -17,7 +17,11 @@ from suzent.tools.base import Tool, ToolErrorCode, ToolGroup, ToolResult
 
 from suzent.logger import get_logger
 from suzent.tools.filesystem.file_tool_utils import get_or_create_path_resolver
-from suzent.tools.filesystem.path_resolver import DEFAULT_PRUNED_DIRS, PathResolver
+from suzent.tools.filesystem.path_resolver import (
+    DEFAULT_PRUNED_DIRS,
+    PathResolver,
+    is_gitignored,
+)
 
 logger = get_logger(__name__)
 
@@ -194,8 +198,47 @@ class GrepTool(Tool):
             # Collect files to search
             glob_pattern = include or "**/*"
 
+            explicit_target = bool(path and path not in {"/", "."})
+            resolved_target: Optional[Path] = None
+            if explicit_target and hasattr(self._resolver, "resolve"):
+                try:
+                    candidate = self._resolver.resolve(path)
+                    if isinstance(candidate, Path):
+                        resolved_target = candidate
+                except Exception:
+                    resolved_target = None
+
+            allow_ignored = bool(
+                resolved_target is not None and is_gitignored(resolved_target)
+            )
+            explicit_excluded_dirs = (
+                {
+                    part
+                    for part in resolved_target.parts
+                    if part in DEFAULT_EXCLUDED_DIRS
+                }
+                if resolved_target is not None
+                else set()
+            )
+
             # Use unified finder
-            found_files = self._resolver.find_files(glob_pattern, path)
+            if isinstance(self._resolver, PathResolver):
+                if resolved_target is not None and resolved_target.is_file():
+                    virtual_target = (
+                        self._resolver.to_virtual_path(resolved_target)
+                        or str(resolved_target)
+                        if self._resolver.sandbox_enabled
+                        else str(resolved_target)
+                    )
+                    found_files = [(resolved_target, virtual_target)]
+                else:
+                    found_files = self._resolver.find_files(
+                        glob_pattern,
+                        path,
+                        respect_gitignore=not allow_ignored,
+                    )
+            else:
+                found_files = self._resolver.find_files(glob_pattern, path)
 
             # Search files
             results: List[Tuple[str, int, str]] = []  # (file, line_num, content)
@@ -217,7 +260,10 @@ class GrepTool(Tool):
                 if not file_path.is_file() or not self._is_text_file(file_path):
                     continue
 
-                if any(part in DEFAULT_EXCLUDED_DIRS for part in file_path.parts):
+                if any(
+                    part in DEFAULT_EXCLUDED_DIRS and part not in explicit_excluded_dirs
+                    for part in file_path.parts
+                ):
                     skipped_excluded_files += 1
                     continue
 
@@ -314,6 +360,22 @@ class GrepTool(Tool):
         if not targets:
             return [], 0, 0, False
 
+        explicit_target = bool(path and path not in {"/", "."})
+        allow_ignored = explicit_target and any(
+            isinstance(target, Path) and is_gitignored(target) for target in targets
+        )
+        explicit_excluded_dirs = (
+            {
+                part
+                for target in targets
+                if isinstance(target, Path)
+                for part in target.parts
+                if part in DEFAULT_EXCLUDED_DIRS
+            }
+            if explicit_target
+            else set()
+        )
+
         args = [
             self._ripgrep_path or "rg",
             "--json",
@@ -321,13 +383,14 @@ class GrepTool(Tool):
             "--color",
             "never",
             "--hidden",
-            "--no-ignore",
             "--max-filesize",
             "2M",
         ]
+        if allow_ignored:
+            args.append("--no-ignore")
         if include:
             args.extend(["--glob", include])
-        for excluded_dir in sorted(DEFAULT_EXCLUDED_DIRS):
+        for excluded_dir in sorted(DEFAULT_EXCLUDED_DIRS - explicit_excluded_dirs):
             args.extend(["--glob", f"!**/{excluded_dir}/**"])
         if case_insensitive:
             args.append("--ignore-case")
@@ -344,8 +407,16 @@ class GrepTool(Tool):
                 errors="replace",
                 timeout=RIPGREP_TIMEOUT_SECONDS,
             )
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            logger.warning(f"ripgrep unavailable during search; using Python: {exc}")
+        except subprocess.TimeoutExpired as exc:
+            logger.warning(
+                f"ripgrep timed out after {RIPGREP_TIMEOUT_SECONDS}s during search; "
+                f"using Python fallback: {exc}"
+            )
+            return None
+        except OSError as exc:
+            logger.warning(
+                f"ripgrep unavailable during search; using Python fallback: {exc}"
+            )
             return None
 
         if completed.returncode not in (0, 1):

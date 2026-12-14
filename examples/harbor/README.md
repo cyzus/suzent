@@ -148,6 +148,12 @@ the agent sets `reasoning_effort` through the usage proxy, which adds the keys
 in `SUZENT_PROXY_BODY_DEFAULTS` (a JSON object) to every chat completion request
 that leaves them out.
 
+The agent also passes `eval_rules.md` to `suzent run --append-instructions`.
+It holds general rules for graded work: follow written requirements literally,
+add nothing they don't call for, check the result against them, and don't look
+up or install a ready-made solution. It names no task. Publish it with any
+result, and set the agent option `eval_rules=false` to run without it.
+
 ## What ends up in the trial's agent logs
 
 | File | Content |
