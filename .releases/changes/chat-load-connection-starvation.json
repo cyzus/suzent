@@ -2,5 +2,5 @@
   "products": {
     "desktop": "patch"
   },
-  "summary": "Conversations no longer get stuck on the loading screen while other chats are running; a chat that still fails to load now offers a retry."
+  "summary": "Conversations no longer get stuck on the loading screen while other chats are running or right after the backend restarts; a chat that still fails to load now offers a retry."
 }

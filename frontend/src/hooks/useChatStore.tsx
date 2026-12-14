@@ -811,6 +811,11 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
     }
     return defaultConfig;
   }, [backendConfig]);
+  // A chat load outlives the render that started it: the backend's config
+  // listing can land while it is in flight, and the load must fill the chat's
+  // config from that listing, not from the empty defaults it started with.
+  const computeDefaultConfigRef = useRef(computeDefaultConfig);
+  computeDefaultConfigRef.current = computeDefaultConfig;
 
   const beginNewChat = useCallback(() => {
     const defaultConfig = computeDefaultConfig();
@@ -967,6 +972,32 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
   const refreshBackendConfig = useCallback(async () => {
     await fetchConfigWithRetry();
   }, [fetchConfigWithRetry]);
+
+  // A chat opened before the backend's config listing arrived was filled in
+  // with the empty built-in defaults, and a chat with no model or agent stays
+  // behind its loading screen. Complete those configs once the listing is here.
+  useEffect(() => {
+    if (!backendConfig) return;
+    const defaults = computeDefaultConfig();
+    if (!defaults.model || !defaults.agent) return;
+    const complete = (chatConfig: ChatConfig): ChatConfig =>
+      chatConfig.model && chatConfig.agent
+        ? chatConfig
+        : {
+            ...chatConfig,
+            model: chatConfig.model || defaults.model,
+            agent: chatConfig.agent || defaults.agent,
+          };
+    setConfigByChat((prev) => {
+      let next: typeof prev | null = null;
+      for (const [key, chatConfig] of Object.entries(prev)) {
+        const completed = complete(chatConfig);
+        if (completed !== chatConfig) (next ??= { ...prev })[key] = completed;
+      }
+      return next ?? prev;
+    });
+    setConfigState(complete);
+  }, [backendConfig, computeDefaultConfig]);
 
   // Fetch backend config once on mount
   useEffect(() => {
@@ -1897,7 +1928,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
           }
           const loadedConfig = hydrateChatConfig(
             stripDenyApprovalPolicies(chat.config),
-            computeDefaultConfig()
+            computeDefaultConfigRef.current()
           );
           setConfigByChat((prev) => ({ ...prev, [key]: loadedConfig }));
           if (ownsActiveChat) setConfigState(loadedConfig);
