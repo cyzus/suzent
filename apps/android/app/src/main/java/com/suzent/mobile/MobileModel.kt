@@ -636,7 +636,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
      */
     fun connectComputer(device: IdentityRoster.Device) {
         val computer = computerFor(device) ?: return
-        val api = client ?: return
+        val api = client as? BackendClient ?: return
         if (busy || streaming || connectingComputer != null || checkingDesktop != null) return
         connectingComputer = device.key
         error = null
