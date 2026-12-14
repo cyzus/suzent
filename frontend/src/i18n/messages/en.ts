@@ -3082,6 +3082,7 @@ export const en = {
     connecting: 'Connecting to Neural Core...',
     chatLoadFailed: 'This conversation did not load.',
     chatLoadRetry: 'Try again',
+    chatLoadSlow: 'This is taking longer than usual.',
     outputValidationRetryError:
       'The model response format failed validation too many times. Please retry this message.',
     streamRecoveryUnavailable:

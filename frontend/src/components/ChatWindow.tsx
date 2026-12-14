@@ -79,6 +79,7 @@ import {
   ChatMinimap,
   DragOverlay,
   ChatLoadFailed,
+  ChatLoadSlow,
   LoadingIndicator,
   TriggerRow,
   TriggerReference,
@@ -141,6 +142,8 @@ const LOAD_MORE_MESSAGES = 20;
 // instead of at the moment they hit the top, so the page lands before they
 // arrive rather than as a visible stall once they have nowhere left to scroll.
 const LOAD_MORE_SCROLL_THRESHOLD_PX = 600;
+// How long the loading screen shows before it also offers to try again.
+const CHAT_LOAD_SLOW_MS = 8_000;
 
 interface ForkRequest {
   messageIndex?: number;
@@ -1060,6 +1063,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     createNewChat,
     beginNewChat,
     loadChat,
+    retryBackendConfigNow,
     isStreaming,
     activeStreamingChatId,
     chats,
@@ -2945,6 +2949,26 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     currentChatLoadFailed &&
     !showTransientAssistant &&
     safeMessages.length === 0;
+  // The load keeps running; past this point the user also gets a way to kick it.
+  const [loadSlow, setLoadSlow] = useState(false);
+  const [slowLoadRetries, setSlowLoadRetries] = useState(0);
+  useEffect(() => {
+    setLoadSlow(false);
+    if (!showConnectionOverlay) return;
+    const timer = window.setTimeout(() => setLoadSlow(true), CHAT_LOAD_SLOW_MS);
+    return () => window.clearTimeout(timer);
+  }, [showConnectionOverlay, currentChatId, slowLoadRetries]);
+  const retrySlowLoad = useCallback(() => {
+    setSlowLoadRetries((n) => n + 1);
+    if (!safeBackendConfig) retryBackendConfigNow();
+    if (currentChatId && !currentChatMessagesLoaded) void loadChat(currentChatId, { force: true });
+  }, [
+    safeBackendConfig,
+    retryBackendConfigNow,
+    currentChatId,
+    currentChatMessagesLoaded,
+    loadChat,
+  ]);
   const isBackgroundChat = !!currentChatSummary?.platform || !!currentChatSummary?.heartbeatEnabled;
   // Keep useEventBus subscribed so the singleton EventSource stays open.
   const { memoryChats } = useEventBus();
@@ -4369,8 +4393,9 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
               {/* Main Chat Column */}
               <div className="chat-column flex flex-col flex-1 min-w-0 min-h-0 h-full relative">
                 {showConnectionOverlay && (
-                  <div className="absolute inset-0 z-20 flex items-center justify-center bg-neutral-50 dark:bg-zinc-900">
+                  <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-neutral-50 dark:bg-zinc-900">
                     <LoadingIndicator />
+                    {loadSlow && <ChatLoadSlow onRetry={retrySlowLoad} />}
                   </div>
                 )}
                 {showChatLoadFailed && (

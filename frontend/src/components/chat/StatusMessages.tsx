@@ -97,6 +97,20 @@ export const ChatLoadFailed: React.FC<{ onRetry: () => void }> = ({ onRetry }) =
   );
 };
 
+export const ChatLoadSlow: React.FC<{ onRetry: () => void }> = ({ onRetry }) => {
+  const { t } = useI18n();
+  return (
+    <div className="flex flex-col items-center gap-3 text-center">
+      <p className="text-sm text-neutral-600 dark:text-neutral-300">
+        {t('chatWindow.chatLoadSlow')}
+      </p>
+      <BrutalButton size="sm" onClick={onRetry}>
+        {t('chatWindow.chatLoadRetry')}
+      </BrutalButton>
+    </div>
+  );
+};
+
 export const LoadingIndicator: React.FC = () => {
   const { t } = useI18n();
   const [slots, setSlots] = React.useState<number[]>(() => [0, 1, 2, 3, 4, 5, 7]);

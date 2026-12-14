@@ -107,6 +107,8 @@ const DESKTOP_INITIAL_MESSAGE_LIMIT = 60;
 // A load the backend never answers would keep the chat behind its loading
 // screen for good; past this it counts as failed and the chat offers a retry.
 const CHAT_LOAD_TIMEOUT_MS = 20_000;
+// A config request the backend never answers would otherwise end the retries.
+const CONFIG_ATTEMPT_TIMEOUT_MS = 10_000;
 const DESKTOP_OLDER_MESSAGE_LIMIT = 60;
 const NO_CITATIONS: CitationSource[] = [];
 const NO_OUTLINE: ChatOutlineEntry[] = [];
@@ -321,6 +323,8 @@ interface ChatCoreContextValue {
   updateAssistantStreaming: (delta: string, chatId?: string | null) => void;
   backendConfig: ConfigOptions | null;
   refreshBackendConfig: () => Promise<void>;
+  /** Run the waiting retry of the config listing now instead of after its backoff. */
+  retryBackendConfigNow: () => void;
   newAssistantMessage: (chatId?: string | null) => void;
   resetChat: () => void;
   shouldResetNext: boolean;
@@ -905,10 +909,20 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
   // resolves after a chat's own config was installed, so applying defaults there
   // would silently switch the open chat's model and tools — and the next message
   // would run with them.
+  const pendingConfigRetryRef = useRef<{ timer: number; run: () => void } | null>(null);
   const fetchConfigWithRetry = useCallback(
     async (attempt = 1, maxAttempts = 5, applyDefaults = true) => {
+      const scheduleRetry = (delay: number) => {
+        const run = () => {
+          pendingConfigRetryRef.current = null;
+          void fetchConfigWithRetry(attempt + 1, maxAttempts, applyDefaults);
+        };
+        pendingConfigRetryRef.current = { timer: window.setTimeout(run, delay), run };
+      };
+      const controller = new AbortController();
+      const deadline = abortAfter(controller, CONFIG_ATTEMPT_TIMEOUT_MS);
       try {
-        const res = await fetch(`${getApiBase()}/config`);
+        const res = await fetch(`${getApiBase()}/config`, { signal: controller.signal });
         if (res.ok) {
           const data: ConfigOptions = await res.json();
 
@@ -943,7 +957,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
           console.log(
             `Backend not ready (${res.status}), retrying in ${delay}ms... (attempt ${attempt}/${maxAttempts})`
           );
-          setTimeout(() => fetchConfigWithRetry(attempt + 1, maxAttempts, applyDefaults), delay);
+          scheduleRetry(delay);
         } else {
           console.error(
             'Failed to fetch config after',
@@ -960,14 +974,25 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
           console.log(
             `Error fetching config, retrying in ${delay}ms... (attempt ${attempt}/${maxAttempts})`
           );
-          setTimeout(() => fetchConfigWithRetry(attempt + 1, maxAttempts, applyDefaults), delay);
+          scheduleRetry(delay);
         } else {
           console.error('Error fetching config after', maxAttempts, 'attempts:', error);
         }
+      } finally {
+        deadline.clear();
       }
     },
     []
   );
+
+  const retryBackendConfigNow = useCallback(() => {
+    const pending = pendingConfigRetryRef.current;
+    if (!pending) return;
+    window.clearTimeout(pending.timer);
+    pending.run();
+  }, []);
+
+  useEffect(() => () => window.clearTimeout(pendingConfigRetryRef.current?.timer), []);
 
   const refreshBackendConfig = useCallback(async () => {
     await fetchConfigWithRetry();
@@ -999,10 +1024,11 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
     setConfigState(complete);
   }, [backendConfig, computeDefaultConfig]);
 
-  // Fetch backend config once on mount
+  // Fetch backend config once on mount. Nothing can be sent without it, so keep
+  // trying for as long as the backend stays away.
   useEffect(() => {
     if (!enabled) return;
-    fetchConfigWithRetry();
+    fetchConfigWithRetry(1, Infinity);
   }, [enabled, fetchConfigWithRetry]);
 
   // The event bus sends a snapshot every time it (re)connects. A snapshot after
@@ -2547,6 +2573,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
       updateAssistantStreaming,
       backendConfig,
       refreshBackendConfig,
+      retryBackendConfigNow,
       newAssistantMessage,
       resetChat,
       shouldResetNext,
@@ -2604,6 +2631,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
       updateAssistantStreaming,
       backendConfig,
       refreshBackendConfig,
+      retryBackendConfigNow,
       newAssistantMessage,
       resetChat,
       shouldResetNext,
