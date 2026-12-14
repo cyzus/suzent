@@ -63,4 +63,17 @@ describe('auth token', () => {
     expect(new Headers(ours?.headers).get('Authorization')).toBe('Bearer secret');
     expect(theirs?.headers).toBeUndefined();
   });
+
+  it('sends the token to the stream host of the same backend', async () => {
+    stubWindow('http://127.0.0.1:8000/?token=secret');
+    captureAuthTokenFromUrl();
+
+    const original = (window as unknown as { fetch: ReturnType<typeof vi.fn> }).fetch;
+    installAuthenticatedFetch();
+
+    await window.fetch('http://localhost:8000/api/v1/live', { method: 'POST' });
+
+    const [[, init]] = original.mock.calls;
+    expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer secret');
+  });
 });
