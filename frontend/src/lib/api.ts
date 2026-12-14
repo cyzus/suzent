@@ -137,6 +137,21 @@ export function getApiBase(): string {
   return computer ? `${local}/computers/${encodeURIComponent(computer)}` : local;
 }
 
+const LOOPBACK_IP_ORIGIN = /^http:\/\/127\.0\.0\.1(?=:\d+)/;
+
+/**
+ * The backend base for connections that stay open: event streams and a turn's
+ * live stream. Chromium opens at most six connections per host, and these can
+ * hold several of them for as long as an agent runs; every other request then
+ * queues behind them with no end, which is how a chat sat on its loading screen.
+ * `localhost` reaches the same loopback backend under a host name of its own,
+ * so the long-lived connections get their own six and ordinary requests keep
+ * theirs. Any other backend address is used as is.
+ */
+export function getStreamApiBase(): string {
+  return getApiBase().replace(LOOPBACK_IP_ORIGIN, 'http://localhost');
+}
+
 /**
  * A `ws:`/`wss:` URL for a backend socket path. Built from the origin, not the
  * page address: the console routes with `#/...`, and a WebSocket URL that keeps

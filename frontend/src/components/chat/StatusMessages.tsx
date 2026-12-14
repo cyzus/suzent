@@ -5,6 +5,7 @@ import { MarkdownRenderer } from './MarkdownRenderer';
 import { CompactionDivider } from './CompactionDivider';
 import { compactionNoticeDetails } from '../../lib/compactionNotices';
 import { DisclosureChevron } from '../DisclosureChevron';
+import { BrutalButton } from '../BrutalButton';
 import {
   ArrowPathIcon,
   ArrowTurnDownRightIcon,
@@ -81,6 +82,20 @@ const KLOTSKI_NEIGHBORS: ReadonlyArray<readonly number[]> = KLOTSKI_VERTICES.map
     return acc;
   }, [])
 );
+
+export const ChatLoadFailed: React.FC<{ onRetry: () => void }> = ({ onRetry }) => {
+  const { t } = useI18n();
+  return (
+    <div className="flex flex-col items-center gap-3 text-center">
+      <p role="alert" className="text-sm text-neutral-600 dark:text-neutral-300">
+        {t('chatWindow.chatLoadFailed')}
+      </p>
+      <BrutalButton size="sm" onClick={onRetry}>
+        {t('chatWindow.chatLoadRetry')}
+      </BrutalButton>
+    </div>
+  );
+};
 
 export const LoadingIndicator: React.FC = () => {
   const { t } = useI18n();

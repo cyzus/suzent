@@ -17,6 +17,7 @@ export { CompactionCube } from './CompactionCube';
 export { ThinkingSlider } from './ThinkingSlider';
 export {
   DragOverlay,
+  ChatLoadFailed,
   LoadingIndicator,
   SystemTriggeredMessage,
   TriggerRow,

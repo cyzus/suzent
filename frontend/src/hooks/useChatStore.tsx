@@ -21,6 +21,7 @@ import {
   type ThinkingEffort,
 } from '../types/api';
 import { getApiBase } from '../lib/api';
+import { abortAfter, type AbortDeadline } from '../lib/abortAfter';
 import type { CitationSource } from '../lib/streamEvents';
 import { hideStreamingDrafts, isStreamingDraftMessage } from '../lib/streamingDrafts';
 import { collectRunTimings } from '../lib/runTiming';
@@ -103,6 +104,9 @@ function shouldKeepOptimisticUserMessage(
 }
 
 const DESKTOP_INITIAL_MESSAGE_LIMIT = 60;
+// A load the backend never answers would keep the chat behind its loading
+// screen for good; past this it counts as failed and the chat offers a retry.
+const CHAT_LOAD_TIMEOUT_MS = 20_000;
 const DESKTOP_OLDER_MESSAGE_LIMIT = 60;
 const NO_CITATIONS: CitationSource[] = [];
 const NO_OUTLINE: ChatOutlineEntry[] = [];
@@ -1812,6 +1816,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
       }
 
       let controller: AbortController | null = null;
+      let deadline: AbortDeadline | null = null;
       if (!validatedResponse) {
         controller = new AbortController();
         if (background) {
@@ -1820,6 +1825,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
         } else {
           activeLoadControllerRef.current = controller;
         }
+        deadline = abortAfter(controller, CHAT_LOAD_TIMEOUT_MS);
+        markChatLoad(chatId, false);
       }
 
       try {
@@ -2135,6 +2142,12 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
           if (options?.throwOnError) throw new Error(`Failed to load chat: HTTP ${res.status}`);
         }
       } catch (error) {
+        if (deadline?.expired) {
+          console.warn(`Loading chat ${chatId} timed out after ${CHAT_LOAD_TIMEOUT_MS}ms`);
+          markChatLoad(chatId, true);
+          if (options?.throwOnError) throw new Error('Failed to load chat: timed out');
+          return;
+        }
         if (controller?.signal.aborted || (error as { name?: string })?.name === 'AbortError') {
           return;
         }
@@ -2142,6 +2155,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
         markChatLoad(chatId, true);
         if (options?.throwOnError) throw error;
       } finally {
+        deadline?.clear();
         if (controller) {
           if (background) {
             if (backgroundLoadControllersRef.current.get(chatId) === controller) {
