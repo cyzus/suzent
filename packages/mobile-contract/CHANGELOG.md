@@ -1,5 +1,10 @@
 # Mobile changelog
 
+## [mobile-v0.15.1] - 2026-12-14
+
+### Release notes
+- Fix the Android app showing "Could not access secure credentials" on every launch after pairing, which also kept the reconnect button and archived inbox threads from loading.
+
 ## [mobile-v0.15.0] - 2026-12-13
 
 <!-- highlights -->
