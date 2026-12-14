@@ -11,7 +11,7 @@
  * localStorage, so it is not left in history, bookmarks, or a Referer header.
  */
 
-import { getApiBase } from './api';
+import { getApiBase, getStreamApiBase } from './api';
 
 const STORAGE_KEY = 'suzent.auth_token';
 
@@ -80,8 +80,11 @@ export function withAuthQuery(url: string): string {
  */
 export function installAuthenticatedFetch(): void {
   const original = window.fetch.bind(window);
-  const backendOrigin = new URL(getApiBase() || window.location.origin, window.location.href)
-    .origin;
+  const backendOrigins = new Set(
+    [getApiBase(), getStreamApiBase()].map(
+      (base) => new URL(base || window.location.origin, window.location.href).origin
+    )
+  );
 
   window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
     const token = getAuthToken();
@@ -95,7 +98,7 @@ export function installAuthenticatedFetch(): void {
     } catch {
       return original(input, init);
     }
-    if (targetOrigin !== backendOrigin) return original(input, init);
+    if (!backendOrigins.has(targetOrigin)) return original(input, init);
 
     const headers = new Headers(
       init?.headers ?? (input instanceof Request ? input.headers : undefined)

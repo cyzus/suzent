@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('react', () => ({ useEffect: vi.fn(), useState: () => [0, vi.fn()] }));
-vi.mock('../lib/api', () => ({ getApiBase: () => 'http://localhost' }));
+vi.mock('../lib/api', () => ({ getStreamApiBase: () => 'http://localhost' }));
 vi.mock('../lib/authToken', () => ({ withAuthQuery: (url: string) => url }));
 
 import { subscribeToBusPayloads, useEventBus } from './useEventBus';

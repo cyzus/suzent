@@ -12,7 +12,7 @@
  * what used to leave the sidebar showing "running" until someone reloaded it.
  */
 import { useEffect, useRef, useState } from 'react';
-import { getApiBase } from '../lib/api';
+import { getApiBase, getStreamApiBase } from '../lib/api';
 import { withAuthQuery } from '../lib/authToken';
 import {
   SubAgentSpawnedPayload,
@@ -188,7 +188,7 @@ export function watchSubAgentTask(taskId: string): () => void {
 
 function _openEventSource() {
   if (_es) return;
-  _es = new EventSource(withAuthQuery(`${getApiBase()}/background-tasks/stream`));
+  _es = new EventSource(withAuthQuery(`${getStreamApiBase()}/background-tasks/stream`));
 
   _es.onmessage = (evt) => {
     try {
