@@ -157,9 +157,9 @@ resource_routes = [
     Route("/api/v1/capabilities", capabilities, methods=["GET"]),
     Route("/api/v1/computers", computers("list_computers"), methods=["GET"]),
     Route(
-        "/api/v1/computers/{peer_id}/{path:path}",
-        computers("use_computer"),
-        methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+        "/api/v1/computers/{peer_id}/invitation",
+        computers("invite_phone"),
+        methods=["POST"],
     ),
     Route("/api/v1/openapi.json", openapi, methods=["GET"]),
 ] + [

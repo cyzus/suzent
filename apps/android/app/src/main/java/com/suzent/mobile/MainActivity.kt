@@ -1852,12 +1852,11 @@ internal fun TabTitle(title: String, model: MobileModel? = null, subtleDivider: 
 internal fun ActiveDesktopLabel(model: MobileModel, modifier: Modifier = Modifier) {
     val desktop = model.desktops.active ?: return
     if (model.isDemo) return
-    val shownName = model.shownComputer?.let { stringResource(R.string.computer_shown_through, it.name, desktop.name) } ?: desktop.name
     Row(modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Icon(painterResource(R.drawable.ic_desktop), contentDescription = null, modifier = Modifier.size(14.dp),
             tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(shownName, Modifier.weight(1f, fill = false), fontSize = PresentationTokens.typeLabel.sp,
+        Text(desktop.name, Modifier.weight(1f, fill = false), fontSize = PresentationTokens.typeLabel.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (model.connectionStalled) {
             Text("· " + stringResource(R.string.connection_retrying), fontSize = PresentationTokens.typeLabel.sp,
@@ -1924,22 +1923,24 @@ private fun DesktopsView(model: MobileModel, back: () -> Unit, openDesktopSettin
                     // With an identity this is the identity page: the user's computers, their phones,
                     // then desktops this phone reaches through someone else's setup.
                     val activeKey = model.desktops.active?.takeIf { model.connected }?.let { model.desktopKey(it.id) }
-                    // Computers reached through the paired one report their own reachability.
+                    // The paired computer reports whether it can reach the computers this phone hasn't paired with.
                     val presence = identity.devices.mapNotNull { device ->
                         model.computerFor(device)?.let { device.key to if (it.online) DevicePresence.ONLINE else DevicePresence.OFFLINE }
-                    }.toMap() +
-                        activeKey?.let { identity.device(it) }?.let { mapOf(it.key to DevicePresence.ONLINE) }.orEmpty()
+                    }.toMap() + activeKey?.let { identity.device(it) }?.let { mapOf(it.key to DevicePresence.ONLINE) }.orEmpty()
                     val select: (String?) -> Unit = { selectedDevice = it }
                     val tap: (IdentityRoster.Device) -> Unit = { device -> selectedDevice = if (selectedDevice == device.key) null else device.key }
                     val thisDesktop = stringResource(R.string.this_desktop)
+                    val connecting = stringResource(R.string.computer_connecting)
                     IdentityHeader(identity, model.phoneKey, selectedDevice, select, presence) { device ->
                         val desktop = model.desktops.desktops.firstOrNull { saved -> model.desktopKey(saved.id)?.let { identity.device(it) } == device }
                         val computer = model.computerFor(device)
                         when {
-                            desktop == null && computer != null && computer.online && model.shownComputer?.id != computer.id ->
-                                DeviceCardAction(stringResource(R.string.switch_to_desktop, computer.name), R.drawable.ic_desktop) { model.switchComputer(computer) }
+                            desktop == null && computer != null && model.connectingComputer == device.key ->
+                                DeviceCardAction(connecting, R.drawable.ic_desktop, enabled = false) {}
+                            desktop == null && computer != null && computer.online ->
+                                DeviceCardAction(stringResource(R.string.connect_to_computer, computer.name), R.drawable.ic_desktop) { model.connectComputer(device) }
                             desktop == null -> null
-                            desktop.id == model.desktops.activeId -> DeviceCardAction(thisDesktop, R.drawable.ic_desktop, openDesktopSettings)
+                            desktop.id == model.desktops.activeId -> DeviceCardAction(thisDesktop, R.drawable.ic_desktop, perform = openDesktopSettings)
                             else -> DeviceCardAction(stringResource(R.string.switch_to_desktop, desktop.name), R.drawable.ic_desktop) { model.switchDesktop(desktop.id) }
                         }
                     }
@@ -1956,8 +1957,14 @@ private fun DesktopsView(model: MobileModel, back: () -> Unit, openDesktopSettin
                         }
                         elsewhere.forEach { device ->
                             val computer = model.computerFor(device)
+                            val detail = stringResource(when {
+                                computer == null -> R.string.identity_not_paired_here
+                                model.connectingComputer == device.key -> R.string.computer_connecting
+                                computer.online -> R.string.computer_can_connect
+                                else -> R.string.computer_offline_unpaired
+                            })
                             key(device.key) {
-                                IdentityDeviceRow(device, mine = false, detail = elsewhereStatus(model, device), dimmed = computer?.online != true,
+                                IdentityDeviceRow(device, mine = false, detail = detail, dimmed = computer?.online != true,
                                     selected = selectedDevice == device.key) { tap(device) }
                             }
                         }
@@ -1983,24 +1990,12 @@ private fun DesktopsView(model: MobileModel, back: () -> Unit, openDesktopSettin
     }
 }
 
-/** How a roster computer this phone never paired with can be reached: through the paired one, or why not. */
-@Composable
-private fun elsewhereStatus(model: MobileModel, device: IdentityRoster.Device): String {
-    val computer = model.computerFor(device)
-        ?: return stringResource(if (model.identityPhone?.preset != IdentityRoster.Preset.FULL) R.string.computer_needs_full else R.string.identity_not_paired_here)
-    if (model.shownComputer?.id == computer.id) return stringResource(R.string.computer_in_use)
-    val through = model.desktops.active?.name.orEmpty()
-    return stringResource(if (computer.online) R.string.computer_through else R.string.computer_through_offline, through)
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DesktopRow(model: MobileModel, desktop: SavedDesktop, forget: () -> Unit) {
     val view = LocalView.current
     val active = desktop.id == model.desktops.activeId
-    // While another computer is shown through this one, tapping this one goes back to it.
-    val showingOther = active && model.shownComputer != null
-    val checking = model.checkingDesktop == desktop.id && model.checkingComputer.isNullOrEmpty()
+    val checking = model.checkingDesktop == desktop.id
     val forgetLabel = stringResource(R.string.forget_desktop)
     val latestForget by rememberUpdatedState(forget)
     // The swipe only asks; the dialog does the forgetting, so the row always springs back.
@@ -2011,10 +2006,10 @@ private fun DesktopRow(model: MobileModel, desktop: SavedDesktop, forget: () -> 
         trailing = {
             Text(forgetLabel, color = MaterialTheme.colorScheme.onError, fontWeight = FontWeight.SemiBold)
         }) {
-        DesktopCard(desktop, active && !showingOther, checking, enabled = (!active || showingOther) && model.checkingDesktop == null && !model.streaming,
+        DesktopCard(desktop, active, checking, enabled = !active && model.checkingDesktop == null && !model.streaming,
             connected = active && model.connected,
-            onClick = { if (showingOther) model.switchComputer(null) else model.switchDesktop(desktop.id) },
+            onClick = { model.switchDesktop(desktop.id) },
             modifier = Modifier.semantics { customActions = listOf(CustomAccessibilityAction(forgetLabel) { latestForget(); true }) },
-            onClickLabel = if (active && !showingOther) null else stringResource(R.string.switch_to_desktop, desktop.name))
+            onClickLabel = if (active) null else stringResource(R.string.switch_to_desktop, desktop.name))
     }
 }

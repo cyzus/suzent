@@ -529,11 +529,11 @@
 "%@'s star chart" = "%@ 的星图";
 "Your phones" = "我的手机";
 "Not paired here" = "这台手机未配对";
-"In use" = "正在使用";
-"This phone needs Full control to switch" = "手机需要完全控制才能切换";
-"Through %@" = "经 %@ 使用";
-"Offline · through %@" = "离线 · 经 %@";
-"%@ · through %@" = "%1$@ · 经 %2$@";
+"Not paired yet · can connect" = "尚未配对 · 可直接连接";
+"Not paired yet · offline" = "尚未配对 · 离线";
+"Connecting…" = "正在连接…";
+"Connect to %@" = "连接 %@";
+"Couldn't connect to %@. Check that it's on and try again." = "无法连接 %@，请确认它已开机后再试。";
 "Change your name, avatar, recovery phrase and device permissions on one of your computers. Each desktop keeps its own conversations and Node pairing." = "在任意一台电脑上修改名字、头像、恢复短语和设备权限。每台桌面各自保留对话和 Node 配对。";
 "Load earlier messages" = "加载更早的消息";
 "Suzent" = "Suzent";

@@ -1,67 +1,93 @@
-"""A phone uses the user's other computers through the computer it paired with.
+"""A phone in the roster connects directly to the user's other computers.
 
-The phone keeps talking to its paired computer only; that computer passes each
-request on with the access the roster gave it (see
-``suzent.routes.node_routes.forward_to_computer``) and tells the other computer
-which phone asked, so the answer is the one that phone would get.
+The phone asks the computer it paired with for an invitation to another
+computer. That computer asks the other one for a pairing invitation with the
+phone's roster preset, using the access the roster gave it, and hands it back
+in the same form as the QR code. The phone then pairs with the other computer
+itself, over its own network addresses and relay, as if it had scanned it.
 """
 
 from __future__ import annotations
 
-import base64
 import json
+import time
 
+import httpx
 from starlette.exceptions import HTTPException
 from starlette.requests import Request
-from starlette.responses import JSONResponse, Response
+from starlette.responses import JSONResponse
 
-from suzent.api.access import FOR_PHONE_HEADER, authorize
-from suzent.api.resources import revocable_stream
-from suzent.auth_boundary import extract_token
+from suzent.api.access import authorize
+from suzent.identity.roster import Preset
 from suzent.identity.store import IdentityStore
-from suzent.mobile.identity import preset_for
+from suzent.logger import get_logger
+from suzent.mobile.identity import PRESET_PERMISSIONS
 from suzent.mobile.pairing import ClientGrant
-from suzent.routes.mobile_routes import get_mobile_store, identity_store, reply
+from suzent.routes.mobile_routes import identity_store, reply
+
+logger = get_logger(__name__)
+
+MAX_ORIGINS = 6
 
 
-def may_switch(grant: ClientGrant | None, identity: IdentityStore | None) -> bool:
-    """Only a full-control phone in the roster, through a full-control computer."""
+def roster_preset(
+    grant: ClientGrant | None, identity: IdentityStore | None
+) -> Preset | None:
+    """The phone's preset, when it may reach the user's other computers from here.
+
+    The phone has to be in the roster, and this computer needs Full control to
+    ask the others for an invitation.
+    """
     if grant is None or grant.device_key is None or identity is None:
-        return False
-    if preset_for(grant.permissions) != "full":
-        return False
+        return None
     signed = identity.roster()
-    if signed is None or signed.body.device(grant.device_key) is None:
-        return False
+    if signed is None or grant.device_key in signed.body.revoked:
+        return None
+    phone = signed.body.device(grant.device_key)
     here = signed.body.device(identity.device.public_hex)
-    return here is not None and here.preset == "full"
+    if phone is None or here is None or here.preset != "full":
+        return None
+    return phone.preset
 
 
-def _switching_phone(request: Request) -> ClientGrant:
-    grant = authorize(request).grant
-    if not may_switch(grant, identity_store()):
-        raise HTTPException(403, "This phone can only use the computer it paired with")
-    return grant
+def pairing_payload(invitation: dict) -> str:
+    """The invitation as the QR code carries it (see ``mobilePairingPayload``)."""
+    origins = invitation.get("origins") or []
+    tls = invitation.get("tls")
+    if not tls or not origins:
+        raise ValueError("The computer has no secure local address")
+    candidates = list(dict.fromkeys(o.rstrip("/") for o in origins))[:MAX_ORIGINS]
+    payload = {
+        "type": "suzent.mobile",
+        "pairing_protocol": 3,
+        "origin": candidates[0],
+        **({"origins": candidates[1:]} if len(candidates) > 1 else {}),
+        "pairing_id": invitation["pairing_id"],
+        "invitation": invitation["invitation"],
+        "approval": "phone",
+        **({"relay": invitation["relay"]} if invitation.get("relay") else {}),
+        "tls_fingerprint": tls["fingerprint"],
+        "expires_at": int(invitation["expires_at"]),
+    }
+    return json.dumps(payload, separators=(",", ":"))
 
 
 async def list_computers(request: Request) -> JSONResponse:
-    """GET /api/v1/computers — the other computers this phone can switch to."""
+    """GET /api/v1/computers — the user's other computers this phone can connect to."""
     from suzent.routes.node_routes import list_peers
 
-    grant = authorize(request).grant
-    if not may_switch(grant, identity_store()):
-        return reply({"computers": [], "can_switch": False})
+    if roster_preset(authorize(request).grant, identity_store()) is None:
+        return reply({"computers": [], "can_connect": False})
     peers = json.loads((await list_peers(request)).body).get("peers", [])
     return reply(
         {
-            "can_switch": True,
+            "can_connect": True,
             "computers": [
                 {
                     "id": peer["peer_id"],
                     "name": peer["name"],
                     "device_key": peer["device_key"],
                     "online": bool(peer.get("online")),
-                    "route": peer.get("route"),
                 }
                 for peer in peers
                 if peer.get("device_key")
@@ -70,36 +96,45 @@ async def list_computers(request: Request) -> JSONResponse:
     )
 
 
-async def use_computer(request: Request) -> Response:
-    """/api/v1/computers/{peer_id}/{path} — the same API, on another computer."""
-    from suzent.routes.node_routes import forward_to_computer, own_computer
+async def invite_phone(request: Request) -> JSONResponse:
+    """POST /api/v1/computers/{peer_id}/invitation — pair this phone with another computer."""
+    from suzent.identity.peer_access import holder_key
+    from suzent.relay.peer_client import peer_base, peer_client
+    from suzent.routes.node_routes import _get_peer_store
 
-    grant = _switching_phone(request)
-    path = request.path_params.get("path", "")
-    if path.split("/", 1)[0] == "computers":
-        raise HTTPException(404, "Not found")
-    peer = own_computer(request, request.path_params.get("peer_id", ""))
-    if peer is None:
+    preset = roster_preset(authorize(request).grant, identity_store())
+    if preset is None:
+        raise HTTPException(403, "This phone can only use the computer it paired with")
+    store = _get_peer_store(request)
+    peer = store.get(request.path_params.get("peer_id", "")) if store else None
+    if not peer or holder_key(peer.get("node_identity", "")) is None:
         raise HTTPException(404, "Not one of your computers")
-    phone = grant.model_copy(
-        update={
-            "display_name": grant.custom_name or grant.display_name,
-            "permissions": grant.permissions.model_copy(update={"chat_ids": []}),
-            "custom_name": None,
-            "installation": None,
-            "provisional_until": None,
-        }
-    )
-    store, token = get_mobile_store(request), extract_token(request.scope["headers"])
-    return await forward_to_computer(
-        request,
-        peer,
-        "/api/v1/" + path,
+    body = {"permissions": PRESET_PERMISSIONS[preset].model_dump(), "local_tls": True}
+    try:
+        async with peer_client(peer, timeout=20) as client:
+            answer = await client.post(
+                f"{peer_base(peer)}/mobile/pairing/invite",
+                json=body,
+                headers={"Authorization": f"Bearer {peer['token']}"},
+            )
+    except httpx.HTTPError as exc:
+        logger.warning("Could not reach {}: {}", peer.get("name"), exc)
+        return reply({"error": f"Couldn't reach {peer.get('name')}"}, 502)
+    if answer.status_code != 201:
+        logger.warning(
+            "{} would not invite the phone: {}", peer.get("name"), answer.status_code
+        )
+        return reply({"error": f"{peer.get('name')} could not invite this phone"}, 502)
+    try:
+        invitation = answer.json()
+        payload = pairing_payload(invitation)
+    except (ValueError, KeyError, TypeError):
+        return reply({"error": f"{peer.get('name')} has no secure local address"}, 502)
+    logger.info("Invited a phone to {}", peer.get("name"))
+    return reply(
         {
-            FOR_PHONE_HEADER: base64.urlsafe_b64encode(
-                phone.model_dump_json().encode()
-            ).decode()
-        },
-        # Unpairing the phone here ends what it has open over there too.
-        wrap=lambda body: revocable_stream(body, store, token, ""),
+            "payload": payload,
+            "name": peer.get("name"),
+            "expires_at": invitation.get("expires_at", time.time()),
+        }
     )

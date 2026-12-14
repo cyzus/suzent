@@ -384,7 +384,7 @@ public struct ModelCatalog: Decodable, Sendable {
     public let canManage: Bool
 }
 
-/// One of the user's other computers, reached through the computer this phone paired with.
+/// One of the user's other computers, as the computer this phone paired with lists it.
 public struct OtherComputer: Codable, Sendable, Equatable, Identifiable {
     public let id: String
     public let name: String
@@ -401,4 +401,8 @@ public struct OtherComputer: Codable, Sendable, Equatable, Identifiable {
 
 struct OtherComputerList: Decodable {
     let computers: [OtherComputer]
+}
+
+struct ComputerInvitation: Decodable {
+    let payload: String
 }

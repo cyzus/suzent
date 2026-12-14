@@ -83,7 +83,7 @@ fun parseConnection(json: JSONObject) = Connection(json.getString("origin"), jso
 /** The scheme is noise in a narrow row and pushes the host and port out of view. */
 fun displayOrigin(origin: String): String = origin.removePrefix("https://").removePrefix("http://").removeSuffix("/")
 
-/** One of the user's other computers, reached through the computer this phone paired with. */
+/** One of the user's other computers, as the computer this phone paired with lists it. */
 data class OtherComputer(val id: String, val name: String, val deviceKey: String?, val online: Boolean) {
     companion object {
         fun parseList(json: JSONObject): List<OtherComputer> {

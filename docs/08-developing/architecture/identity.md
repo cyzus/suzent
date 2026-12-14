@@ -748,19 +748,19 @@ health checks and local hardware websockets keep using `getLocalApiBase()`.
 The other computer only accepts it with a `full` token, so only a computer the
 roster gives Full control can switch.
 
-A phone switches the same way through the computer it paired with. That
-computer lists the peers it can pass the phone on to at `GET /api/v1/computers`
-and forwards `/api/v1/computers/<peer_id>/<path>` to `/api/v1/<path>` on the
-peer (`suzent.mobile.computers`, sharing `forward_to_computer` with the desktop
-route). It does so only for a phone with the full preset that is in the roster,
-and only when the roster gives the forwarding computer Full control. It adds
-`X-Suzent-For-Phone`: the phone's grant (permissions without chat ids) as
-base64url JSON. The other computer honors that header only with a `full` token
-and not from its mobile gateway, and then answers as it would answer a phone
-with that grant (`Principal.passed_on`): phone-shaped responses, no host-only
-operations, and nothing written to its own phone store. Revoking the phone on
-the paired computer ends its open streams there. Voice and push alerts stay on
-the paired computer; the apps hide voice while another computer is shown.
+A phone in the roster pairs with the user's other computers itself instead of
+going through one. It asks its paired computer for
+`POST /api/v1/computers/<peer_id>/invitation` (`suzent.mobile.computers`);
+that computer, if the roster gives it Full control, calls the peer's
+`/mobile/pairing/invite` with its `full` token, the preset permissions of the
+phone's roster entry and `local_tls`, and returns the answer in the QR code's
+form (`pairing_protocol` 3: LAN origins, CA fingerprint, relay route). The app
+runs its usual claim and collect against the peer, confirming the preset
+itself. On collect the peer finds the phone's key already listed with the same
+preset and only ties the new grant to that entry (`link_phone`), so the roster
+is not re-signed and the phone follows it on that computer too.
+`GET /api/v1/computers` lists the peers with their roster key and whether the
+paired computer reaches them.
 
 ### Through the relay
 

@@ -13,6 +13,10 @@ import UserNotifications
     var awaitingDesktop = false
     var device: ClientDevice?
     /// The user's identity as the newest roster this phone keeps shows it.
+    /// The user's other computers, as the paired computer lists them, that this phone can pair with directly.
+    private(set) var otherComputers: [OtherComputer] = []
+    /// The roster key of the computer this phone is pairing with from the device list.
+    private(set) var connectingComputer: String?
     private(set) var identity: IdentityRoster? = PhoneIdentityStore.roster().flatMap(IdentityRoster.init(json:))
     /// Where this phone stands in the identity on the connected desktop ("joined", "pending",
     /// "declined", "none", "unavailable"); nil until that desktop answers.
@@ -385,14 +389,6 @@ import UserNotifications
     var activeDesktop: SavedDesktop? { store.active }
     /// The desktop a switch is probing; the current session stays usable until it succeeds.
     var checkingDesktopId: String?
-    /// The user's other computers the paired computer can pass this phone on to.
-    private(set) var otherComputers: [OtherComputer] = []
-    /// The other computer the app shows through the paired one, or nil for the paired computer.
-    private(set) var shownComputer: OtherComputer?
-    /// The computer being switched to while `checkingDesktopId` is set; empty for the paired one.
-    private(set) var checkingComputerId: String?
-    // Reconnecting returns to the computer that was shown, if it can still be reached.
-    @ObservationIgnored private var preferredComputer: (desktopID: String, computer: OtherComputer)?
     private var repairActive = false
     private var connection: Connection? { store.active?.connection }
     private var client: (any MobileClient)?
@@ -412,10 +408,7 @@ import UserNotifications
     @ObservationIgnored private var detailFetch: (id: String, includeModels: Bool, task: Task<ChatFetch, Error>)?
     @ObservationIgnored private var detailFetchedAt: [String: Date] = [:]
     @ObservationIgnored private var prefetchTask: Task<Void, Never>?
-    private var cacheDesktopID: String? {
-        guard !isDemo, let id = store.activeId else { return nil }
-        return shownComputer.map { "\(id)/computer/\($0.id)" } ?? id
-    }
+    private var cacheDesktopID: String? { isDemo ? nil : store.activeId }
     private static let initialMessageLimit = 40
     private static let olderMessageLimit = 40
     private static let prefetchChatCount = 6
@@ -662,6 +655,33 @@ import UserNotifications
         }
     }
 
+    /// Pairs this phone directly with one of the user's other computers: the paired computer asks it for an
+    /// invitation, and the phone then pairs as if it had scanned that computer's QR code.
+    func connectComputer(_ device: IdentityRoster.Device) async {
+        guard let computer = computer(for: device), let api = client as? SuzentClient,
+              !busy, !streaming, connectingComputer == nil, checkingDesktopId == nil else { return }
+        connectingComputer = device.key
+        defer { connectingComputer = nil }
+        error = nil
+        let payload: String
+        do { payload = try await api.computerInvitation(id: computer.id) }
+        catch {
+            self.error = String(localized: "Couldn't connect to \(computer.name). Check that it's on and try again.")
+            return
+        }
+        beginPairing(repairActive: false)
+        stageInvitation(payload)
+        await pairingTask?.value
+        // The user chose this computer from their own devices, so there is nothing left to confirm.
+        guard pairingInvitation != nil else { return }
+        approveDestination()
+        await pairingTask?.value
+    }
+
+    func computer(for device: IdentityRoster.Device) -> OtherComputer? {
+        otherComputers.first { $0.deviceKey?.caseInsensitiveCompare(device.key) == .orderedSame }
+    }
+
     func cancelPairing() {
         pairingTask?.cancel()
         pairingTask = nil
@@ -762,7 +782,7 @@ import UserNotifications
 
     /// Builds the session on a separate client and swaps it in only once everything has loaded,
     /// so a failed switch leaves the current desktop untouched.
-    private func activate(_ id: String, _ stored: Connection, computer: OtherComputer? = nil, fallBack: Bool = false) async throws {
+    private func activate(_ id: String, _ stored: Connection) async throws {
         connectionUpgrade.cancel()
         var saved = stored
         var throughRelay: RelayRoute?
@@ -807,7 +827,7 @@ import UserNotifications
                     restored = Connection(origins: saved.previousOrigins, tls: saved.previousTLS, origin: saved.previousOrigin ?? saved.origin, hostToken: previous, nodeToken: saved.nodeToken, clientProtocol: 1, relay: saved.relay)
                     try storeConnection(id, restored)
                     if store.activeId == id { origin = restored.origin }
-                    candidate.close(); try await activate(id, restored, computer: computer, fallBack: fallBack); return
+                    candidate.close(); try await activate(id, restored); return
                 }
                 restored.previousToken = nil
                 restored.previousOrigin = nil
@@ -824,19 +844,7 @@ import UserNotifications
             let capabilities = try await candidate.capabilities()
             let identitySupported = capabilities.identity == 1
             let pqKeySupported = capabilities.pqKey == 1
-            let home = try await candidate.clientSession()
-            let computers = (try? await candidate.computers()) ?? []
-            var session = home
-            if let computer {
-                candidate.computer = computer.id
-                do { session = try await candidate.clientSession() }
-                catch {
-                    // Reconnecting lands on the paired computer when the other one can't be reached.
-                    guard fallBack, !(error is CancellationError) else { throw error }
-                    candidate.computer = nil
-                }
-            }
-            let shown = candidate.computer == nil ? nil : computer
+            let session = try await candidate.clientSession()
             reconnectStage = 3
             reconnectStatus = String(localized: "Syncing desktop")
             async let navigationTask = candidate.initialNavigation()
@@ -845,12 +853,12 @@ import UserNotifications
             let (navigation, taskList, initialChat) = try await (navigationTask, taskListTask, initialChatTask)
             try Task.checkCancellation()
             guard store.desktop(id) != nil else { throw CancellationError() }
-            saved.relay = home.relay?.validated(allowHTTP: allowsHTTP)
+            saved.relay = session.relay?.validated(allowHTTP: allowsHTTP)
             var next = store
             next.update(id, connection: saved)
-            if let name = home.desktopName { next.rename(id, to: name) }
-            rememberDesktopKey(id, home)
-            let switching = next.activeId != id || shownComputer?.id != shown?.id
+            if let name = session.desktopName { next.rename(id, to: name) }
+            rememberDesktopKey(id, session)
+            let switching = next.activeId != id
             next.activeId = id
             try CredentialStore.save(next)
             if switching { resetSessionState() }
@@ -861,16 +869,12 @@ import UserNotifications
             retiredClients = []
             client?.close()
             client = candidate
-            otherComputers = computers
-            shownComputer = shown
-            preferredComputer = shown.map { (id, $0) }
             mailboxSupported = session.mailbox == 1
             mailboxUnreadSupported = session.supportsMailboxUnread
             mailbox = .empty; mailboxLoading = false; mailboxOffset = 0; mailboxRevision = UUID()
             device = session.device
             attachmentsSupported = session.supportsAttachments
-            // Voice opens its own socket to the computer, which the paired computer can't pass on.
-            voiceSupported = session.voice == 1 && shown == nil
+            voiceSupported = session.voice == 1
             voiceNewChatSupported = session.supportsVoiceNewChat
             overviewSupported = session.supportsChatOverview
             surfacesSupported = session.supportsSurfaces
@@ -889,7 +893,7 @@ import UserNotifications
             alertsNotice = nil
             if alertCategoriesSupported { resendAlertCategories(id, candidate) }
             syncIdentity(candidate, desktopID: id, deviceID: session.device.deviceId)
-            prefetchRecentChats(candidate, desktopID: cacheDesktopID ?? id)
+            prefetchRecentChats(candidate, desktopID: id)
             if throughRelay != nil { startDirectUpgrade(id, saved, candidate) }
         } catch { candidate.close(); throw error }
     }
@@ -907,6 +911,7 @@ import UserNotifications
             case "joined":
                 if let roster = status.roster { try? PhoneIdentityStore.saveRoster(roster) }
                 identity = PhoneIdentityStore.roster().flatMap(IdentityRoster.init(json:))
+                otherComputers = (try? await client.computers()) ?? []
                 if #available(iOS 26, *), pqKeySupported, !PhoneIdentityStore.pqKeyAnnounced(desktopID),
                    let key = try? PhoneIdentityStore.key(), (try? await client.announcePqKey(key: key)) != nil {
                     PhoneIdentityStore.markPqKeyAnnounced(desktopID)
@@ -970,7 +975,6 @@ import UserNotifications
                 }
                 guard case .direct(let origin) = route else { throw PairingError.unreachable }
                 let direct = try SuzentClient(backend: try Backend(origin, allowHTTP: allowHTTP), token: saved.hostToken, deviceTrust: saved.tls)
-                direct.computer = relayed.computer
                 do {
                     try await withConnectionTimeout(.seconds(5)) {
                         _ = try await direct.capabilities()
@@ -1022,8 +1026,7 @@ import UserNotifications
         if !keepingError { error = nil }
         let attempt = Task {
             do {
-                let computer = self.preferredComputer.flatMap { $0.desktopID == id ? $0.computer : nil }
-                try await withConnectionTimeout { try await self.activate(id, connection, computer: computer, fallBack: true) }
+                try await withConnectionTimeout { try await self.activate(id, connection) }
             } catch {
                 guard !Task.isCancelled else { return }
                 if let network = error as? URLError, [.timedOut, .notConnectedToInternet, .cannotConnectToHost, .cannotFindHost, .networkConnectionLost].contains(network.code) {
@@ -1083,42 +1086,6 @@ import UserNotifications
         }
         checkingDesktopId = nil
         if idle { releaseReconnect(attempt) } else { reconnectTask = nil }
-    }
-
-    /// Shows another of the user's computers through the paired one, or the paired one again for nil.
-    func switchComputer(_ computer: OtherComputer?) async {
-        guard !isDemo, connected, !busy, !streaming, checkingDesktopId == nil,
-              let id = store.activeId, let connection, computer?.id != shownComputer?.id else { return }
-        let name = computer?.name ?? activeDesktop?.name ?? ""
-        checkingDesktopId = id
-        checkingComputerId = computer?.id ?? ""
-        error = nil
-        let attempt = Task {
-            do {
-                try await withConnectionTimeout { try await self.activate(id, connection, computer: computer) }
-            } catch {
-                guard !Task.isCancelled else { return }
-                self.error = String(localized: "Couldn't reach \(name)")
-            }
-        }
-        reconnectTask = attempt
-        await withTaskCancellationHandler {
-            await attempt.value
-        } onCancel: { attempt.cancel() }
-        if checkingDesktopId == id { checkingDesktopId = nil; checkingComputerId = nil }
-        if reconnectTask == attempt { reconnectTask = nil }
-    }
-
-    /// The computer the app shows: the paired one, or another one through it.
-    var shownDesktopName: String? {
-        guard let desktop = activeDesktop else { return nil }
-        guard let shown = shownComputer else { return desktop.name }
-        return String(localized: "\(shown.name) · through \(desktop.name)")
-    }
-
-    /// The way to reach one of the user's computers through the paired one, if there is one.
-    func computer(for device: IdentityRoster.Device) -> OtherComputer? {
-        otherComputers.first { $0.deviceKey?.lowercased() == device.id.lowercased() }
     }
 
     func cancelReconnect() { reconnectTask?.cancel() }
@@ -1205,7 +1172,7 @@ import UserNotifications
         if let boardRows { board = boardRows } else if scopeChanged { board = [] }
         device = session.device
         attachmentsSupported = session.supportsAttachments
-        voiceSupported = session.voice == 1 && shownComputer == nil
+        voiceSupported = session.voice == 1
         voiceNewChatSupported = session.supportsVoiceNewChat
         overviewSupported = session.supportsChatOverview
         surfacesSupported = session.supportsSurfaces
@@ -1213,16 +1180,15 @@ import UserNotifications
         toolDetailSupported = session.supportsToolDetail
         artifactsSupported = session.supportsArtifacts
         scheduledTasks = taskList
-        // Another computer's session names that computer, not the one this phone paired with.
         if !isDemo, let id = store.activeId {
-            if shownComputer == nil { rememberDesktopKey(id, session) }
+            rememberDesktopKey(id, session)
             // Picks up the computer's answer to a join request, and later name, device and permission changes.
             let identityDue = !poll || identityStatus == "pending" || Date().timeIntervalSince(identitySyncedAt) >= 60
             if identityDue, let client = client as? SuzentClient {
                 syncIdentity(client, desktopID: id, deviceID: session.device.deviceId)
             }
         }
-        if !isDemo, shownComputer == nil, let id = store.activeId, let name = session.desktopName, store.active?.name != name {
+        if !isDemo, let id = store.activeId, let name = session.desktopName, store.active?.name != name {
             var next = store
             next.rename(id, to: name)
             if (try? CredentialStore.save(next)) != nil { store = next }
@@ -2298,9 +2264,8 @@ import UserNotifications
 
     private func resetSessionState() {
         connectionUpgrade.cancel()
-        shownComputer = nil
-        otherComputers = []
         identityStatus = nil
+        otherComputers = []
         identitySupported = false
         pqKeySupported = false
         pushAlertsSupported = false
