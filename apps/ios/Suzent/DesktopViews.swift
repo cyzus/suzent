@@ -450,7 +450,7 @@ extension DesktopSwitchCard where Trailing == EmptyView {
     }
 }
 
-/// Every desktop this phone knows. With an identity it is the "My devices" page: who they belong to, then
+/// Every desktop this phone knows. With an identity it is the identity page: the star chart, then
 /// the user's computers, their phones, and desktops shared with this phone by someone else's setup.
 struct DesktopsPage: View {
     @Bindable var model: MobileModel
@@ -469,7 +469,7 @@ struct DesktopsPage: View {
                     let phones = identity.devices.filter(\.isPhone)
                     let others = model.desktops.filter { !model.isInIdentity($0) }
                     if !mine.isEmpty || !elsewhere.isEmpty {
-                        DesktopListLabel(title: "Your computers").padding(.top, PresentationTokens.spaceMedium).padding(.bottom, 4)
+                        DesktopListLabel(title: "Your computers").padding(.bottom, 4)
                         rows(mine)
                         ForEach(elsewhere) { device in
                             selectable(device) { IdentityDeviceRow(device: device, detail: elsewhereStatus(device), dimmed: model.computer(for: device)?.online != true, selected: $0) }
@@ -501,7 +501,7 @@ struct DesktopsPage: View {
             }.padding(PresentationTokens.spacePage)
         }
         .background(Color.suzentBackground)
-        .navigationTitle(model.identity == nil ? "Desktops" : "My devices").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(model.identity == nil ? "Desktops" : "Identity").navigationBarTitleDisplayMode(.inline)
         .alert("Forget this desktop?", isPresented: Binding(get: { forgetting != nil }, set: { if !$0 { forgetting = nil } }), presenting: forgetting) { desktop in
             Button("Cancel", role: .cancel) {}
             Button("Forget", role: .destructive) { model.forgetDesktop(desktop.id) }
@@ -510,8 +510,6 @@ struct DesktopsPage: View {
         }
     }
 
-    /// Who the devices belong to and how many there are. The star chart is drawn for a wide desktop panel, so on a
-    /// phone it opens full screen from a row instead of shrinking into the header.
     private func identityHeader(_ identity: IdentityRoster) -> some View {
         VStack(alignment: .leading, spacing: PresentationTokens.spaceSmall) {
             IdentityChartSection(identity: identity, phoneKey: model.phoneKey, status: presence(identity),
@@ -526,7 +524,6 @@ struct DesktopsPage: View {
         model.desktops.first { PhoneIdentityStore.desktopKey($0.id).flatMap(identity.device)?.id == device.id }
     }
 
-    /// Only the desktop this phone is connected to is known to be online.
     private func presence(_ identity: IdentityRoster) -> [String: DevicePresence] {
         // Computers reached through the paired one report their own reachability.
         var status: [String: DevicePresence] = [:]
@@ -590,12 +587,7 @@ struct DesktopsPage: View {
         return PhoneIdentityStore.desktopKey(desktop.id).flatMap(identity.device)?.id == selectedDevice
     }
 
-    @ViewBuilder private func row(_ desktop: SavedDesktop) -> some View {
-        // With an identity the page lists computers by status, as the home screen's switcher does.
-        if model.identity != nil { SavedDesktopChoice(model: model, desktop: desktop) } else { plainRow(desktop) }
-    }
-
-    private func plainRow(_ desktop: SavedDesktop) -> some View {
+    private func row(_ desktop: SavedDesktop) -> some View {
         let active = desktop.id == model.activeDesktopId && model.connected
         // While another computer is shown through this one, tapping this one goes back to it.
         let showingOther = active && model.shownComputer != nil

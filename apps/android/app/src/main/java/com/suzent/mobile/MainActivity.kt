@@ -168,11 +168,7 @@ private fun MobileScreen(model: MobileModel) {
             Sidebar(model, showSettings || !wide, tabs = !wide, open = openChat,
                 openSearch = if (wide) null else ({ focus.clearFocus(); searching = true }),
                 create = { projectId -> focus.clearFocus(); model.create(projectId); showSettings = false; settingsSubpage = null; showHome = false },
-                settings = { focus.clearFocus(); showSettings = true; showHome = false; settingsSubpage = null },
-                devices = {
-                    focus.clearFocus(); settingsSubpage = SettingsSubpage.DESKTOPS
-                    if (wide) { showSettings = true; showHome = false } else tab = HomeTab.SETTINGS
-                })
+                settings = { focus.clearFocus(); showSettings = true; showHome = false; settingsSubpage = null })
         }
         val home: @Composable () -> Unit = {
             pageState.SaveableStateProvider("home") {
@@ -490,10 +486,8 @@ private fun SearchPage(model: MobileModel, open: (Chat) -> Unit, close: () -> Un
 
 @Composable
 private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, open: (Chat) -> Unit, create: (String?) -> Unit, settings: () -> Unit,
-                    devices: () -> Unit, openSearch: (() -> Unit)? = null) {
+                    openSearch: (() -> Unit)? = null) {
     var search by rememberSaveable { mutableStateOf("") }
-    var switchingComputer by rememberSaveable { mutableStateOf(false) }
-    if (switchingComputer) ComputerSwitchSheet(model, manage = devices) { switchingComputer = false }
     val listState = rememberLazyListState()
     var observedPinVersion by remember { mutableIntStateOf(model.pinnedVersion) }
     LaunchedEffect(model.pinnedVersion) {
@@ -581,8 +575,7 @@ private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, o
             }
         }
         // Under the phone's left-aligned wordmark; centred under the tablet's centred one.
-        ActiveDesktopLabel(model, if (openSearch != null) Modifier.padding(horizontal = 16.dp) else Modifier.align(Alignment.CenterHorizontally),
-            onClick = { switchingComputer = true })
+        ActiveDesktopLabel(model, if (openSearch != null) Modifier.padding(horizontal = 16.dp) else Modifier.align(Alignment.CenterHorizontally))
         // The phone scrolls Regent and the list picker away with the chats, so the rows get the screen.
         val phone = openSearch != null
         if (!phone) {
@@ -1856,30 +1849,20 @@ internal fun TabTitle(title: String, model: MobileModel? = null, subtleDivider: 
 }
 
 @Composable
-internal fun ActiveDesktopLabel(model: MobileModel, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
+internal fun ActiveDesktopLabel(model: MobileModel, modifier: Modifier = Modifier) {
     val desktop = model.desktops.active ?: return
     if (model.isDemo) return
     val shownName = model.shownComputer?.let { stringResource(R.string.computer_shown_through, it.name, desktop.name) } ?: desktop.name
-    // On the home screen the name is the way to switch computers, so it looks and reads as a button there.
-    val chip = if (onClick == null) Modifier else Modifier
-        .border(PresentationTokens.borderWidth.dp, MaterialTheme.colorScheme.outline)
-        .background(MaterialTheme.colorScheme.surface)
-        .clickable(role = Role.Button, onClickLabel = stringResource(R.string.switch_computer), onClick = onClick)
-        .padding(horizontal = 10.dp, vertical = 6.dp)
-    val switchLabel = stringResource(R.string.current_computer, shownName)
-    Row(modifier.then(chip).semantics(mergeDescendants = true) { if (onClick != null) contentDescription = switchLabel },
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Icon(painterResource(R.drawable.ic_desktop), contentDescription = null, modifier = Modifier.size(14.dp),
             tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(shownName, Modifier.weight(1f, fill = false), fontSize = PresentationTokens.typeLabel.sp,
-            color = if (onClick != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-            fontWeight = if (onClick != null) FontWeight.SemiBold else null, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (model.connectionStalled) {
             Text("· " + stringResource(R.string.connection_retrying), fontSize = PresentationTokens.typeLabel.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         }
-        if (onClick != null) Icon(painterResource(R.drawable.ic_chevron_down), contentDescription = null, modifier = Modifier.size(12.dp),
-            tint = MaterialTheme.colorScheme.onSurface)
     }
 }
 
@@ -1930,7 +1913,7 @@ private fun DesktopsView(model: MobileModel, back: () -> Unit, openDesktopSettin
             destructive = true, enabled = !model.busy)
     }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        SettingsSubpageHeader(stringResource(if (model.identity == null) R.string.desktops else R.string.my_devices), back)
+        SettingsSubpageHeader(stringResource(if (model.identity == null) R.string.desktops else R.string.identity), back)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             Column(Modifier.padding(PresentationTokens.spacePage.dp), verticalArrangement = Arrangement.spacedBy(PresentationTokens.spaceSmall.dp)) {
                 val identity = model.identity
@@ -2028,13 +2011,10 @@ private fun DesktopRow(model: MobileModel, desktop: SavedDesktop, forget: () -> 
         trailing = {
             Text(forgetLabel, color = MaterialTheme.colorScheme.onError, fontWeight = FontWeight.SemiBold)
         }) {
-        val forgetAction = Modifier.semantics { customActions = listOf(CustomAccessibilityAction(forgetLabel) { latestForget(); true }) }
-        // With an identity the page lists computers by status, as the home screen's switcher does.
-        if (model.identity != null) Box(forgetAction) { SavedDesktopChoice(model, desktop) }
-        else DesktopCard(desktop, active && !showingOther, checking, enabled = (!active || showingOther) && model.checkingDesktop == null && !model.streaming,
+        DesktopCard(desktop, active && !showingOther, checking, enabled = (!active || showingOther) && model.checkingDesktop == null && !model.streaming,
             connected = active && model.connected,
             onClick = { if (showingOther) model.switchComputer(null) else model.switchDesktop(desktop.id) },
-            modifier = forgetAction,
+            modifier = Modifier.semantics { customActions = listOf(CustomAccessibilityAction(forgetLabel) { latestForget(); true }) },
             onClickLabel = if (active && !showingOther) null else stringResource(R.string.switch_to_desktop, desktop.name))
     }
 }
