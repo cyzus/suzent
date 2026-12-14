@@ -33,6 +33,8 @@ import org.json.JSONObject
 
 class MobileModel(application: Application) : AndroidViewModel(application) {
     private var originState by mutableStateOf("")
+    // Declared before init: the origin setter reads it while init restores the saved desktop.
+    private val mailboxArchivePreferences by lazy { getApplication<Application>().getSharedPreferences("mailbox_archive", android.content.Context.MODE_PRIVATE) }
     var origin: String
         get() = originState
         set(value) { if (value != originState) { originState = value; loadMailboxArchive() } }
@@ -548,11 +550,9 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
 
     init {
         AttachmentFiles.clear(application)
-        try {
-            desktops = store.load()
-            origin = connection?.origin.orEmpty()
-            canReconnect = connection?.clientProtocol == 1
-        } catch (_: Exception) { error = text(R.string.secure_error) }
+        try { desktops = store.load() } catch (_: Exception) { error = text(R.string.secure_error) }
+        origin = connection?.origin.orEmpty()
+        canReconnect = connection?.clientProtocol == 1
         viewModelScope.launch {
             if (desktops.activeId in pushAlerts.refresh()) desktops.activeId?.let(::showPushAlerts)
         }
@@ -1075,8 +1075,6 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         while (mailboxBusy && current == generation) delay(50)
         return current == generation
     }
-
-    private val mailboxArchivePreferences by lazy { getApplication<Application>().getSharedPreferences("mailbox_archive", android.content.Context.MODE_PRIVATE) }
 
     private fun loadMailboxArchive() {
         mailboxArchived = mailboxArchivePreferences.getStringSet(origin, null).orEmpty().mapNotNull(String::toIntOrNull).toSet()
