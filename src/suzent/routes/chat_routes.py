@@ -1378,7 +1378,11 @@ def _build_earlier_outline(messages: list[Any]) -> list[dict[str, Any]]:
                 entry["images"] = images
             outline.append(entry)
             current = entry
-        elif role in ("system_triggered", "trigger", "notice"):
+        elif role in ("system_triggered", "trigger"):
+            entry["role"] = "trigger"
+            outline.append(entry)
+            current = entry
+        elif role == "notice":
             entry["role"] = "notice"
             outline.append(entry)
             current = None
@@ -1387,7 +1391,7 @@ def _build_earlier_outline(messages: list[Any]) -> list[dict[str, Any]]:
                 entry["role"] = "assistant"
                 outline.append(entry)
                 current = entry
-            elif current["role"] == "user":
+            elif current["role"] in ("user", "trigger"):
                 current["reply"] = text
     return outline
 

@@ -9,7 +9,11 @@ def test_outline_has_one_entry_per_turn_keyed_by_raw_end_index() -> None:
         {"role": "assistant", "content": "Final answer"},
         {"role": "user", "content": "   "},
         {"role": "system_triggered", "content": "Heartbeat ran"},
-        {"role": "user", "content": [{"type": "text", "text": "Second"}], "images": [{}]},
+        {
+            "role": "user",
+            "content": [{"type": "text", "text": "Second"}],
+            "images": [{}],
+        },
     ]
 
     outline = _build_earlier_outline(messages)
@@ -22,7 +26,7 @@ def test_outline_has_one_entry_per_turn_keyed_by_raw_end_index() -> None:
             "role": "user",
             "reply": "Final answer",
         },
-        {"index": 6, "text": "Heartbeat ran", "role": "notice"},
+        {"index": 6, "text": "Heartbeat ran", "role": "trigger"},
         {"index": 7, "text": "Second", "role": "user", "images": 1},
     ]
 
