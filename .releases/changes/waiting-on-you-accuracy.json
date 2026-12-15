@@ -1,0 +1,6 @@
+{
+  "products": {
+    "desktop": "patch"
+  },
+  "summary": "Fix WAITING ON YOU false negatives and stale false positives: raise judge max_tokens for reasoning models (chat_status, goals, mailbox), add structured 4-way turn_outcome classification with optional Decision-model confidence gating, strip reminder wrappers and include Regent dispatch/bound-task context, prioritize session-bound tasks in plan_reminder_hook so they survive the reminder budget, and expire soft reply waits after 48 hours while keeping hard waits explicit."
+}
