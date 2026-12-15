@@ -60,7 +60,12 @@ class FocalScheduleTool(ScheduleTool):
         ] = "check",
         name: Annotated[
             Optional[str],
-            Field(description="Short label, e.g. 'stand-up reminder'."),
+            Field(
+                description=(
+                    "Short user-facing label (6-12 Chinese chars or 3-5 English "
+                    "words, e.g. 'Stand-up reminder'). Omit dates on recurring tasks."
+                )
+            ),
         ] = None,
         prompt: Annotated[
             Optional[str],

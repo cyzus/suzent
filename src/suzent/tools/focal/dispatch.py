@@ -12,7 +12,7 @@ from suzent.a2a import agent_bridge
 from suzent.core.agent_deps import AgentDeps
 from suzent.core.focal_agent import FOCAL_CHAT_ID, is_focal_chat
 from suzent.core.providers.helpers import get_enabled_models_from_db
-from suzent.database import get_database
+from suzent.database import generate_chat_title, get_database
 from suzent.tools.agents.agent_lifecycle_tools import (
     NEW_AGENT_ID,
     AgentSendTool,
@@ -215,12 +215,23 @@ class FocalDispatchTool(AgentSendTool):
         ] = None,
         title: Annotated[
             Optional[str],
-            Field(description="With agent_id='new': title of the new session."),
+            Field(
+                description=(
+                    "With agent_id='new': short user-facing sidebar title "
+                    "(6-12 Chinese chars or 3-5 English words). Lead with the "
+                    "topic in plain language; avoid internal code identifiers "
+                    "or file paths, do not repeat the project name, and omit "
+                    "dates unless tied to a fixed event or release."
+                )
+            ),
         ] = None,
         task_title: Annotated[
             Optional[str],
             Field(
-                description="With agent_id='new': create a task bound to the new session."
+                description=(
+                    "With agent_id='new': concise actionable title for a task "
+                    "bound to the new session."
+                )
             ),
         ] = None,
         acp_agent_id: Annotated[
@@ -313,6 +324,7 @@ class FocalDispatchTool(AgentSendTool):
                 task_title,
                 acp_agent_id,
                 note=message.strip(),
+                user_words=user_words,
                 attachments=resolved_attachments,
                 model_override=normalized_model,
                 isolation=isolation,
@@ -343,6 +355,7 @@ class FocalDispatchTool(AgentSendTool):
         task_title: Optional[str],
         acp_agent_id: Optional[str] = None,
         note: str = "",
+        user_words: str = "",
         attachments: Optional[list[dict[str, Any]]] = None,
         model_override: Optional[str] = None,
         isolation: Literal["none", "worktree"] = "none",
@@ -429,7 +442,15 @@ class FocalDispatchTool(AgentSendTool):
                 )
             config["model"] = model_override
 
-        chat_title = (title or "").strip() or task_title or (note or message)[:60]
+        explicit_title = (title or "").strip() or task_title
+        if explicit_title:
+            chat_title = explicit_title
+            config["auto_title"] = False
+            config["title_source"] = "dispatch"
+        else:
+            fallback_source = (note or user_words or message).strip()
+            chat_title = generate_chat_title(fallback_source, max_length=32)
+            config["title_source"] = "auto_provisional"
         working_directory: Optional[str] = None
         worktree_branch: Optional[str] = None
         worktree_path: Optional[str] = None

@@ -72,6 +72,8 @@ CHAT_SCOPED_CONFIG_KEYS = frozenset(
         "worktree_base_commit",
         "worktree_created_at",
         "worktree_cleaned_at",
+        "auto_title",
+        "title_source",
     }
 )
 
@@ -1150,7 +1152,11 @@ class ChatOperationsMixin:
         if self.get_chat(chat_id) is not None:
             return False
         social_project = self.get_project_by_slug(self.SOCIAL_PROJECT_SLUG)
-        config: Dict[str, Any] = {"platform": platform}
+        config: Dict[str, Any] = {
+            "platform": platform,
+            "auto_title": False,
+            "title_source": "channel",
+        }
         if config_extra:
             config.update(config_extra)
         self.create_chat(
@@ -1206,6 +1212,11 @@ class ChatOperationsMixin:
                 # UI config snapshots must not erase or resurrect server-owned approvals.
                 next_config.pop("_pending_approvals", None)
                 keep = ["_pending_approvals"]
+                keep += [
+                    key
+                    for key in ("title_source", "auto_title")
+                    if key not in next_config
+                ]
                 if messages is None:
                     keep += [
                         key

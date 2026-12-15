@@ -254,13 +254,16 @@ def _ensure_task_chat(task: SubAgentTask) -> ChatDatabase:
     if db.get_chat(task.chat_id):
         return db
 
+    from suzent.database import generate_chat_title
+
     parent_project_id = (
         db.get_chat_project_id(task.parent_chat_id) if task.parent_chat_id else None
     )
     db.create_chat(
-        title=f"Sub-agent: {task.description[:60]}",
+        title=generate_chat_title(task.description, max_length=32),
         config={
             "platform": "subagent",
+            "title_source": "auto_provisional",
             "parent_chat_id": task.parent_chat_id,
             "subagent_task_id": task.task_id,
             "permission_mode": "auto",
