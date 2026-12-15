@@ -76,6 +76,7 @@ interface SandboxFilesProps {
 const WORKSPACE_PATH = '/workspace';
 const SHARED_PATH = '/shared';
 const MOUNTS_PATH = '/mnt';
+export const SANDBOX_FILES_SWITCH_DEBOUNCE_MS = 180;
 
 const FILE_ROOTS = [
   { path: WORKSPACE_PATH, labelKey: 'sandbox.workspace' },
@@ -339,9 +340,23 @@ export const SandboxFiles: React.FC<SandboxFilesProps> = ({
     isDir: boolean;
   } | null>(null);
 
+  const chatRequestGenerationRef = useRef(0);
+  const activeFetchControllersRef = useRef<Set<AbortController>>(new Set());
+
+  const abortActiveDirFetches = useCallback(() => {
+    for (const controller of activeFetchControllersRef.current) {
+      controller.abort();
+    }
+    activeFetchControllersRef.current.clear();
+  }, []);
+
   const fetchDirContents = useCallback(
-    async (path: string) => {
+    async (path: string, expectedGeneration = chatRequestGenerationRef.current) => {
       if (!currentChatId) return;
+      if (expectedGeneration !== chatRequestGenerationRef.current) return;
+
+      const controller = new AbortController();
+      activeFetchControllersRef.current.add(controller);
 
       setLoadingDirs((prev) => {
         const s = new Set(prev);
@@ -352,36 +367,58 @@ export const SandboxFiles: React.FC<SandboxFilesProps> = ({
         const base = getApiBase();
         const volumesParam = JSON.stringify(config.sandbox_volumes || []);
         const res = await fetch(
-          `${base}/sandbox/files?chat_id=${currentChatId}&path=${encodeURIComponent(path)}&volumes=${encodeURIComponent(volumesParam)}`
+          `${base}/sandbox/files?chat_id=${currentChatId}&path=${encodeURIComponent(path)}&volumes=${encodeURIComponent(volumesParam)}`,
+          { signal: controller.signal }
         );
-        if (!res.ok) return;
+        if (!res.ok || controller.signal.aborted) return;
+        if (expectedGeneration !== chatRequestGenerationRef.current) return;
         const data: FileListResponse = await res.json();
+        if (controller.signal.aborted || expectedGeneration !== chatRequestGenerationRef.current) {
+          return;
+        }
         if (!data.error) {
           setDirContents((prev) => new Map(prev).set(path, data.items || []));
         }
       } catch {
-        // silent - tree just won't expand
+        // silent - tree just won't expand (includes AbortError on chat switch)
       } finally {
-        setLoadingDirs((prev) => {
-          const s = new Set(prev);
-          s.delete(path);
-          return s;
-        });
+        activeFetchControllersRef.current.delete(controller);
+        if (expectedGeneration === chatRequestGenerationRef.current) {
+          setLoadingDirs((prev) => {
+            const s = new Set(prev);
+            s.delete(path);
+            return s;
+          });
+        }
       }
     },
     [currentChatId, config.sandbox_volumes]
   );
 
   useEffect(() => {
-    if (currentChatId) {
-      setActiveRoot(WORKSPACE_PATH);
-      setExpandedDirs(new Set([WORKSPACE_PATH]));
-      setDirContents(new Map());
-      setSelectedFile(null);
-      setError(null);
-      setContextMenu(null);
-      fetchDirContents(WORKSPACE_PATH);
-    }
+    const generation = ++chatRequestGenerationRef.current;
+    abortActiveDirFetches();
+    if (!currentChatId) return;
+
+    setActiveRoot(WORKSPACE_PATH);
+    setExpandedDirs(new Set([WORKSPACE_PATH]));
+    setDirContents(new Map());
+    setLoadingDirs(new Set());
+    setSelectedFile(null);
+    setError(null);
+    setContextMenu(null);
+
+    const timer = setTimeout(() => {
+      if (chatRequestGenerationRef.current === generation) {
+        void fetchDirContents(WORKSPACE_PATH, generation);
+      }
+    }, SANDBOX_FILES_SWITCH_DEBOUNCE_MS);
+
+    return () => {
+      clearTimeout(timer);
+      chatRequestGenerationRef.current += 1;
+      abortActiveDirFetches();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentChatId]);
 

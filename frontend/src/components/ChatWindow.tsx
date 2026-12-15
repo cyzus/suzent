@@ -7,7 +7,12 @@ import { createSpeechJob, speechQueue } from '../lib/speechPlayback';
 import { ComposerDraftStore, NEW_CHAT_DRAFT_KEY } from '../lib/composerDrafts';
 import { parseToolResultEnvelope } from './chat/ToolCallBlock';
 import React, { useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo } from 'react';
-import { ChatScopeProvider, useChatStore } from '../hooks/useChatStore';
+import {
+  buildAdoptChatSnapshot,
+  ChatScopeProvider,
+  sliceMessagesForFork,
+  useChatStore,
+} from '../hooks/useChatStore';
 import { forgetReply, watchForReply } from '../lib/desktopNotifications';
 import { RunError, useAGUI, type AGUIPart, type ApprovalRememberScope } from '../hooks/useAGUI';
 import {
@@ -28,6 +33,7 @@ import {
   reconcileToolCallMessages,
 } from '../lib/toolCallReconciliation';
 import type {
+  ChatConfig,
   ChatOutlineEntry,
   Message,
   FileAttachment,
@@ -144,6 +150,24 @@ const LOAD_MORE_MESSAGES = 20;
 const LOAD_MORE_SCROLL_THRESHOLD_PX = 600;
 // How long the loading screen shows before it also offers to try again.
 const CHAT_LOAD_SLOW_MS = 8_000;
+
+export function shouldReloadAfterMissedLiveStream(state: {
+  wasOptimistic: boolean;
+  attachingRunStartedElsewhere: boolean;
+  hadAbandoned: boolean;
+}): boolean {
+  return state.wasOptimistic || state.attachingRunStartedElsewhere || state.hadAbandoned;
+}
+
+export function shouldCheckNativeChatPermissions(state: {
+  isBusStreaming: boolean;
+  isAcpChat: boolean;
+  hasNativeApprovalSeed: boolean;
+}): boolean {
+  if (state.isBusStreaming) return false;
+  if (state.isAcpChat && !state.hasNativeApprovalSeed) return false;
+  return true;
+}
 
 interface ForkRequest {
   messageIndex?: number;
@@ -564,6 +588,7 @@ const MessageList: React.FC<{
   onForceWebContext?: (contextId: string) => void;
   onRetry?: () => void;
   onFork?: (messageIndex?: number) => void;
+  forkingMessageIndex?: number | null;
   forkOrigin?: ForkOrigin;
   onOpenForkOrigin?: (chatId: string) => void;
   onEditUserMessage?: (newContent: string) => void;
@@ -592,6 +617,7 @@ const MessageList: React.FC<{
   onForceWebContext,
   onRetry,
   onFork,
+  forkingMessageIndex,
   forkOrigin,
   onOpenForkOrigin,
   onEditUserMessage,
@@ -897,6 +923,11 @@ const MessageList: React.FC<{
                         ? getForkHandler(m.raw_message_end_index)
                         : undefined
                     }
+                    isForking={
+                      forkingMessageIndex !== null &&
+                      forkingMessageIndex !== undefined &&
+                      m.raw_message_end_index === forkingMessageIndex
+                    }
                     replyContext={replyContext}
                     chatCitationSources={chatCitationSources}
                     fallbackModel={fallbackModel}
@@ -1063,6 +1094,8 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     createNewChat,
     beginNewChat,
     loadChat,
+    seedChatSnapshot,
+    paginationByChat,
     retryBackendConfigNow,
     isStreaming,
     activeStreamingChatId,
@@ -1140,6 +1173,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   } | null>(null);
   const [pendingFork, setPendingFork] = useState<ForkRequest | null>(null);
   const [forkBusy, setForkBusy] = useState(false);
+  const [forkingMessageIndex, setForkingMessageIndex] = useState<number | null>(null);
   const forkBusyRef = useRef(false);
   const [forkError, setForkError] = useState<string | null>(null);
   // `nonce` bumps on every click so re-selecting the *same* file re-triggers the
@@ -2998,7 +3032,6 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     if (!currentChatId) return;
 
     const chatIdAtMount = currentChatId;
-    const effectStartedAt = Date.now() - 50;
     let cancelled = false;
     let optimisticStreaming = false;
     let attachingRunStartedElsewhere = false;
@@ -3034,7 +3067,21 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     // A seed is only a local fast path. Always validate it against the
     // backend-owned approval contracts: a completed stream may have left a stale
     // sessionStorage snapshot even though its tool calls are already resolved.
-    const permissionCheckPromise: Promise<void> = !isBusStreaming(chatIdAtMount)
+    // ACP sessions use their own approval protocol, so skip native permission
+    // polling when entering an ACP chat with no local native approval seed.
+    const isAcpChat = !!(
+      safeConfig.acp_agent_id ||
+      currentChatSummary?.acpAgentId ||
+      (currentChatSummary as { acp_agent_id?: string | null } | undefined)?.acp_agent_id
+    );
+    const hasNativeApprovalSeed = !!savedSeed?.parts.some(
+      (part) => part.type === 'tool' && part.state === 'approval-requested' && !!part.approvalId
+    );
+    const permissionCheckPromise: Promise<void> = shouldCheckNativeChatPermissions({
+      isBusStreaming: isBusStreaming(chatIdAtMount),
+      isAcpChat,
+      hasNativeApprovalSeed,
+    })
       ? getChatPermissionState(chatIdAtMount)
           .then((state) => {
             if (cancelled || isBusStreaming(chatIdAtMount)) return;
@@ -3066,8 +3113,9 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     // On entry: reload from DB so any stream that completed while we were away
     // is visible. Covers platform/heartbeat chats and regular chats whose live
     // stream we abandoned on a previous navigation.
+    let hadAbandoned = abandonedStreamChatsRef.current.has(chatIdAtMount);
     let entryReloadPromise: Promise<void> = Promise.resolve();
-    if (isBackgroundChat || abandonedStreamChatsRef.current.has(chatIdAtMount)) {
+    if (isBackgroundChat || hadAbandoned) {
       abandonedStreamChatsRef.current.delete(chatIdAtMount);
       // If the stream already finished while we were away, the DB has the full
       // message — drop any preserved reconnect state so it isn't seeded stale.
@@ -3078,7 +3126,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
       entryReloadPromise = loadChat(chatIdAtMount, { force: true }).catch(() => {});
     }
 
-    const tryConnect = async (isInitialProbe = false): Promise<void> => {
+    const tryConnect = async (): Promise<void> => {
       if (cancelled) return;
       // If a live stream, a connection attempt, or a user turn is already in
       // progress, mark pending so we retry immediately after it finishes.
@@ -3153,8 +3201,8 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
           void tryConnect();
           return;
         }
-        if (wasOptimistic && !streamed) setIsStreaming(false, chatIdAtMount);
         const wasAttachingElsewhere = attachingRunStartedElsewhere;
+        if (wasOptimistic && !streamed) setIsStreaming(false, chatIdAtMount);
         if (attachingRunStartedElsewhere && !cancelled) {
           // That run already ended: the reload below shows how it settled.
           attachingRunStartedElsewhere = false;
@@ -3163,12 +3211,16 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
         }
         if (!cancelled) {
           resumeBasePartsRef.current.delete(chatIdAtMount);
-          await loadChat(chatIdAtMount, {
-            force: true,
-            ...(isInitialProbe && !wasOptimistic && !wasAttachingElsewhere
-              ? { ifNotLoadedSince: effectStartedAt }
-              : {}),
-          }).catch(() => {});
+          if (
+            shouldReloadAfterMissedLiveStream({
+              wasOptimistic,
+              attachingRunStartedElsewhere: wasAttachingElsewhere,
+              hadAbandoned,
+            })
+          ) {
+            hadAbandoned = false;
+            await loadChat(chatIdAtMount, { force: true }).catch(() => {});
+          }
         }
         return;
       }
@@ -3232,7 +3284,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
 
     // If a stream is already active when this chat is opened, connect immediately.
     // Probe even before the event-bus snapshot arrives (including pending persistence).
-    const initialProbePromise = tryConnect(true);
+    const initialProbePromise = tryConnect();
     void Promise.allSettled([permissionCheckPromise, entryReloadPromise, initialProbePromise]).then(
       () => {
         if (!cancelled) setEntrySettledChatId(chatIdAtMount);
@@ -3831,6 +3883,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
       if (!currentChatId || forkBusyRef.current) return;
       forkBusyRef.current = true;
       setForkBusy(true);
+      setForkingMessageIndex(request.messageIndex ?? null);
       setForkError(null);
       try {
         const result = await forkChat(currentChatId, {
@@ -3840,19 +3893,98 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
           targetAcpAgentId: request.targetAcpAgentId,
           targetAcpAgentName: request.targetAcpAgentName,
         });
+        const sourceMessages = messages ?? [];
+        const forkedMessages = sliceMessagesForFork(sourceMessages, request.messageIndex);
+        const seeded = forkedMessages !== null;
+        const sourcePagination = paginationByChat[currentChatId];
+        const fallbackForkConfig: Partial<ChatConfig> = {
+          ...safeConfig,
+          forked_from_chat_id: currentChatId,
+          forked_from_chat_title:
+            currentChatSummary?.title ?? loadedChatMetadata[currentChatId]?.title,
+          forked_from_message_index: request.messageIndex,
+          ...(request.targetRuntime ? { runtime: request.targetRuntime } : {}),
+          ...(request.targetModel ? { model: request.targetModel } : {}),
+          ...(request.targetAcpAgentId
+            ? {
+                acp_agent_id: request.targetAcpAgentId,
+                acp_agent_name: request.targetAcpAgentName ?? request.targetAcpAgentId,
+                acp_session_id: undefined,
+              }
+            : request.targetRuntime === 'native'
+              ? {
+                  acp_agent_id: undefined,
+                  acp_agent_name: undefined,
+                  acp_session_id: undefined,
+                  acp_cwd: undefined,
+                  acp_config_options: undefined,
+                }
+              : {}),
+        };
+        const seededConfig: Partial<ChatConfig> = result.config
+          ? { ...fallbackForkConfig, ...result.config }
+          : fallbackForkConfig;
+
+        if (seeded) {
+          const messageOffset =
+            request.messageIndex !== undefined
+              ? Math.min(sourcePagination?.messageOffset ?? 0, request.messageIndex)
+              : (sourcePagination?.messageOffset ?? 0);
+          const totalMessages =
+            request.messageIndex !== undefined
+              ? Math.max(request.messageIndex, messageOffset)
+              : (sourcePagination?.totalMessages ?? messageOffset + forkedMessages.length);
+          seedChatSnapshot(result.new_chat_id, {
+            messages: forkedMessages,
+            config: seededConfig,
+            summary: result.chat_summary,
+            title: result.chat_summary?.title,
+            projectId:
+              result.chat_summary?.projectId ??
+              currentChatSummary?.projectId ??
+              loadedChatMetadata[currentChatId]?.projectId ??
+              null,
+            pagination: {
+              messageOffset,
+              totalMessages,
+              hasMoreMessages: messageOffset > 0,
+            },
+          });
+        } else if (result.chat_summary || result.config) {
+          seedChatSnapshot(result.new_chat_id, {
+            config: seededConfig,
+            summary: result.chat_summary,
+            title: result.chat_summary?.title,
+            projectId: result.chat_summary?.projectId,
+          });
+        }
+
         setPendingFork(null);
-        // Open the branch first; the sidebar list can catch up in the background.
-        void refreshChatListSilently(undefined, true);
-        await loadChat(result.new_chat_id, { force: true });
+        // Only issue a full chat-list refresh when the backend didn't return a summary.
+        if (!result.chat_summary) {
+          void refreshChatListSilently(undefined, true);
+        }
+        await loadChat(result.new_chat_id, { force: !seeded });
       } catch (error) {
         setPendingFork(request);
         setForkError((error as Error).message);
       } finally {
         forkBusyRef.current = false;
         setForkBusy(false);
+        setForkingMessageIndex(null);
       }
     },
-    [currentChatId, loadChat, refreshChatListSilently]
+    [
+      currentChatId,
+      currentChatSummary,
+      loadChat,
+      loadedChatMetadata,
+      messages,
+      paginationByChat,
+      refreshChatListSilently,
+      safeConfig,
+      seedChatSnapshot,
+    ]
   );
 
   const requestFork = useCallback(
@@ -4466,9 +4598,18 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                         currentChatId={currentChatId}
                         briefing={currentChatId === FOCAL_CHAT_ID ? <FocalBriefing /> : undefined}
                         voice={voice}
-                        onAdoptSession={async (adoptedChatId) => {
-                          void refreshChatListSilently(undefined, true);
-                          await loadChat(adoptedChatId, { force: true });
+                        onAdoptSession={async (adoptedChatId, adoptResponse) => {
+                          const adoptSeed = adoptResponse
+                            ? buildAdoptChatSnapshot(adoptResponse)
+                            : null;
+                          const hasInitialMessages = Array.isArray(adoptResponse?.messages);
+                          if (adoptSeed) {
+                            seedChatSnapshot(adoptedChatId, adoptSeed);
+                          }
+                          if (!adoptResponse?.chat_summary) {
+                            void refreshChatListSilently(undefined, true);
+                          }
+                          await loadChat(adoptedChatId, { force: !hasInitialMessages });
                         }}
                         onFileMentionSelected={(mention) =>
                           setFileMentions((prev) => [
@@ -4512,6 +4653,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                             onForceWebContext={handleForceWebContext}
                             onRetry={!isStreaming ? handleRetry : undefined}
                             onFork={!isStreaming ? requestFork : undefined}
+                            forkingMessageIndex={forkingMessageIndex}
                             forkOrigin={forkOrigin}
                             onOpenForkOrigin={handleOpenForkOrigin}
                             onEditUserMessage={!isStreaming ? handleEditUserMessage : undefined}

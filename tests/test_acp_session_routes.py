@@ -775,3 +775,191 @@ async def test_adopting_into_a_chat_refuses_a_session_another_chat_holds(temp_db
     assert body["title"] == "Owner"
     manager.resume.assert_not_awaited()
     assert temp_db.get_chat(target).config.get("acp_session_id") is None
+
+
+@pytest.mark.asyncio
+async def test_adopt_acp_session_zero_wakeup_imports_local_transcript_and_paginates(
+    temp_db, tmp_path
+):
+    """When a local JSONL transcript exists, adopt imports directly without spawning ACP."""
+    from suzent.acp.transcript_import import load_local_agent_transcript
+
+    claude_dir = tmp_path / ".claude" / "projects" / "d--workspace-suzent"
+    claude_dir.mkdir(parents=True)
+    transcript_file = claude_dir / "zero-wakeup-1.jsonl"
+
+    rows = []
+    # 35 user+assistant pairs = 70 messages (> 60 window size)
+    for i in range(35):
+        rows.append(
+            {
+                "type": "user",
+                "cwd": "D:\\workspace\\suzent",
+                "timestamp": f"2026-11-28T10:{i:02d}:00Z",
+                "message": {"role": "user", "content": f"Question {i}"},
+            }
+        )
+        rows.append(
+            {
+                "type": "assistant",
+                "timestamp": f"2026-11-28T10:{i:02d}:30Z",
+                "message": {
+                    "role": "assistant",
+                    "content": [{"type": "text", "text": f"Answer {i}"}],
+                },
+            }
+        )
+    rows.append({"type": "custom-title", "customTitle": "Zero Wakeup Session"})
+    transcript_file.write_text(
+        "\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8"
+    )
+
+    manager = MagicMock()
+    manager.resume = AsyncMock(side_effect=AssertionError("resume must not be called"))
+
+    def _load_from_tmp(agent_id, session_id, *, cwd=None):
+        return load_local_agent_transcript(agent_id, session_id, cwd=cwd, home=tmp_path)
+
+    with (
+        patch.object(acp_routes, "get_database", return_value=temp_db),
+        patch.object(acp_routes, "get_acp_manager", return_value=manager),
+        patch.object(
+            acp_routes, "load_local_agent_transcript", side_effect=_load_from_tmp
+        ),
+    ):
+        response = await acp_routes.adopt_acp_session(
+            _Request(
+                {
+                    "agent_id": "claude-code",
+                    "session_id": "zero-wakeup-1",
+                    "cwd": "D:\\workspace\\suzent",
+                }
+            )
+        )
+
+    assert response.status_code == 201, _body(response)
+    manager.resume.assert_not_awaited()
+
+    body = _body(response)
+    assert body["session_id"] == "zero-wakeup-1"
+    assert body["title"] == "Zero Wakeup Session"
+    assert body["imported_messages"] == 70
+    assert body["total_messages"] == 70
+    assert body["has_more_messages"] is True
+    assert body["message_offset"] > 0
+    assert body["message_offset"] + len(body["messages"]) == 70
+    assert body["messages"][-1]["content"] == "Answer 34"
+    assert body["config"]["runtime"] == "acp"
+    assert body["config"]["acp_agent_id"] == "claude-code"
+    assert body["config"]["acp_session_id"] == "zero-wakeup-1"
+    assert body["config"]["acp_cwd"] == "D:\\workspace\\suzent"
+
+    summary = body["chat_summary"]
+    assert summary["id"] == body["chat_id"]
+    assert summary["title"] == "Zero Wakeup Session"
+    assert summary["acpAgentId"] == "claude-code"
+    assert summary["acpSessionId"] == "zero-wakeup-1"
+    assert summary["isRunning"] is False
+
+    # Persisted chat preserves transcript timestamp and full message list
+    stored = temp_db.get_chat(body["chat_id"])
+    assert stored is not None
+    assert len(stored.messages) == 70
+    assert (stored.updated_at.year, stored.updated_at.month, stored.updated_at.day) == (
+        2026,
+        11,
+        28,
+    )
+
+    # Second adopt hits already_adopted branch and also includes paginated window + summary
+    with (
+        patch.object(acp_routes, "get_database", return_value=temp_db),
+        patch.object(acp_routes, "get_acp_manager", return_value=manager),
+        patch.object(
+            acp_routes, "load_local_agent_transcript", side_effect=_load_from_tmp
+        ),
+    ):
+        second = await acp_routes.adopt_acp_session(
+            _Request(
+                {
+                    "agent_id": "claude-code",
+                    "session_id": "zero-wakeup-1",
+                    "cwd": "D:\\workspace\\suzent",
+                }
+            )
+        )
+
+    assert second.status_code == 200
+    second_body = _body(second)
+    assert second_body["already_adopted"] is True
+    assert second_body["chat_id"] == body["chat_id"]
+    assert second_body["total_messages"] == 70
+    assert second_body["has_more_messages"] is True
+    assert second_body["messages"][-1]["content"] == "Answer 34"
+    assert second_body["chat_summary"]["id"] == body["chat_id"]
+    assert second_body["chat_summary"]["isRunning"] is False
+    manager.resume.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_adopt_acp_session_fallback_to_resume_returns_window_and_summary(
+    temp_db,
+):
+    """Non-local ACP agents fall back to manager.resume() and return first-screen window fields."""
+    import asyncio
+
+    queue: asyncio.Queue = asyncio.Queue()
+    queue.put_nowait(
+        {
+            "update": {
+                "sessionUpdate": "user_message_chunk",
+                "content": {"type": "text", "text": "Hello Gemini"},
+            }
+        }
+    )
+    queue.put_nowait(
+        {
+            "update": {
+                "sessionUpdate": "agent_message_chunk",
+                "content": {"type": "text", "text": "Hello from Gemini ACP"},
+            }
+        }
+    )
+
+    managed = MagicMock()
+    managed.session_id = "gem-sess-1"
+    managed.agent_id = "gemini"
+    managed.resumed = True
+    managed.updates = queue
+    managed.config_options = [{"id": "model", "currentValue": "gemini-2.5-pro"}]
+
+    manager = MagicMock()
+    manager.resume = AsyncMock(return_value=managed)
+
+    with (
+        patch.object(acp_routes, "get_database", return_value=temp_db),
+        patch.object(acp_routes, "get_acp_manager", return_value=manager),
+    ):
+        response = await acp_routes.adopt_acp_session(
+            _Request(
+                {
+                    "agent_id": "gemini",
+                    "session_id": "gem-sess-1",
+                    "cwd": "D:\\workspace\\suzent",
+                }
+            )
+        )
+
+    assert response.status_code == 201, _body(response)
+    manager.resume.assert_awaited_once()
+    body = _body(response)
+    assert body["imported_messages"] == 2
+    assert body["total_messages"] == 2
+    assert body["message_offset"] == 0
+    assert body["has_more_messages"] is False
+    assert [m["role"] for m in body["messages"]] == ["user", "assistant"]
+    assert body["config"]["acp_agent_id"] == "gemini"
+    assert body["config"]["acp_config_options"] == managed.config_options
+    assert body["chat_summary"]["id"] == body["chat_id"]
+    assert body["chat_summary"]["acpAgentId"] == "gemini"
+    assert body["chat_summary"]["isRunning"] is False
