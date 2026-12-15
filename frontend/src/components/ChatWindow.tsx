@@ -4658,7 +4658,6 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                       messages={safeMessages}
                       scrollContainerRef={scrollContainerRef}
                       onJumpToMessage={jumpToMinimapMessage}
-                      onNavigate={stopFollowing}
                       outline={unloadedOutline}
                       onJumpToOutline={jumpToOutlineEntry}
                     />
