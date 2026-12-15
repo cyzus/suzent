@@ -131,7 +131,7 @@ export function normalizeThinkingEffort(value: unknown): ThinkingEffort {
 export interface ChatOutlineEntry {
   /** Raw end index, matching `Message.raw_message_end_index` once loaded. */
   index: number;
-  role: 'user' | 'assistant' | 'notice';
+  role: 'user' | 'assistant' | 'trigger' | 'notice';
   text: string;
   reply?: string;
   timestamp?: string;

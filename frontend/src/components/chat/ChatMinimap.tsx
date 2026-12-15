@@ -8,26 +8,16 @@ import {
   positionFromAnchors,
   probeOffsetPx,
 } from './chatMinimapPosition';
-import { formatMessageTime } from '../../lib/chatUtils';
-import { formatCanvasActionSummary, parseCanvasAction } from '../../lib/canvasAction';
+import {
+  buildMarkers,
+  buildOutlineMarkers,
+  type ChatMinimapMarker,
+  type ChatMinimapMessageTone,
+  type MinimapLabels,
+} from './chatMinimapMarkers';
+import { MarkdownRenderer } from './MarkdownRenderer';
 import { useI18n } from '../../i18n';
 import { InformationPopover } from '../InformationPopover';
-
-type ChatMinimapMessageTone = 'user' | 'assistant' | 'notice' | 'activity';
-
-interface ChatMinimapMarker {
-  id: string;
-  targetIndex: number;
-  relatedIndices: number[];
-  tone: ChatMinimapMessageTone;
-  title: string;
-  snippet: string;
-  meta: string[];
-  /** Set for a turn that is not loaded yet: its raw end index, to load and jump to. */
-  rawIndex?: number;
-  /** Position in the whole conversation, for the accessible label. */
-  number: number;
-}
 
 const MIN_MARKERS_TO_SHOW = 4;
 // Ticks always sit this far apart, whatever the conversation's length. A long
@@ -53,219 +43,12 @@ interface ChatMinimapProps {
   onJumpToOutline?: (rawIndex: number) => void;
 }
 
-interface MinimapLabels {
-  user: string;
-  assistant: string;
-  notice: string;
-  activity: string;
-  yes: string;
-  no: string;
-  files: (count: number) => string;
-  images: (count: number) => string;
-}
-
 const markerToneClass: Record<ChatMinimapMessageTone, string> = {
   user: 'chat-minimap-marker-user',
   assistant: 'chat-minimap-marker-assistant',
   notice: 'chat-minimap-marker-notice',
   activity: 'chat-minimap-marker-activity',
 };
-
-function getMessageTone(message: Message): ChatMinimapMessageTone {
-  if (message.role === 'user') return 'user';
-  if (message.role === 'assistant') return 'assistant';
-  if (message.role === 'notice' || message.role === 'system_triggered') return 'notice';
-  return 'activity';
-}
-
-const PREVIEW_MAX_CHARS = 320;
-
-function cleanPreviewText(content: string, boolLabels?: { yes: string; no: string }): string {
-  if (!content) return '';
-  const canvasAction = parseCanvasAction(content);
-  if (canvasAction) {
-    return formatCanvasActionSummary(canvasAction, boolLabels).slice(0, PREVIEW_MAX_CHARS);
-  }
-  let text = content;
-  if (text.includes('<details')) {
-    text = text.replace(/<details[\s\S]*?<\/details>/g, ' ');
-  }
-  if (text.includes('data-a2ui=')) {
-    text = text.replace(/<div\s+data-a2ui="[^"]*"><\/div>/g, ' ');
-  }
-  if (text.includes('```')) {
-    text = text.replace(/```[\s\S]*?```/g, ' ');
-  }
-  return text
-    .slice(0, 2000)
-    .replace(/!\[[^\]]*]\([^)]+\)/g, ' ')
-    .replace(/\[([^\]]+)]\([^)]+\)/g, '$1')
-    .replace(/[*_`>#-]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, PREVIEW_MAX_CHARS);
-}
-
-function extractCleanPreview(message: Message, boolLabels?: { yes: string; no: string }): string {
-  const parts = message.parts;
-  if (Array.isArray(parts) && parts.length > 0) {
-    let joined = '';
-    for (const part of parts) {
-      if (part.type === 'text' && part.text) {
-        joined += (joined ? ' ' : '') + part.text;
-        if (joined.length >= 600) break;
-      }
-    }
-    return cleanPreviewText(joined, boolLabels);
-  }
-  return cleanPreviewText(message.content || '', boolLabels);
-}
-
-function titleFromCleaned(cleaned: string, fallback: string): string {
-  if (!cleaned) return fallback;
-  const firstSentence = cleaned.match(/^(.{1,72}?)(?:[.!?]\s|$)/)?.[1]?.trim();
-  return firstSentence || fallback;
-}
-
-function buildStandaloneMarker(
-  message: Message,
-  index: number,
-  labels: MinimapLabels
-): ChatMinimapMarker {
-  const tone = getMessageTone(message);
-  const fallbackTitle =
-    tone === 'user'
-      ? labels.user
-      : tone === 'assistant'
-        ? labels.assistant
-        : tone === 'notice'
-          ? labels.notice
-          : labels.activity;
-
-  const cleaned = extractCleanPreview(message, labels);
-  const title = titleFromCleaned(cleaned, fallbackTitle);
-  const snippet = cleaned && cleaned !== title ? cleaned : '';
-  const meta = [
-    message.timestamp ? formatMessageTime(message.timestamp) : '',
-    message.files?.length ? labels.files(message.files.length) : '',
-    message.images?.length ? labels.images(message.images.length) : '',
-  ].filter(Boolean);
-
-  return {
-    id: `message-${index}`,
-    number: message.raw_message_end_index ?? index + 1,
-    targetIndex: index,
-    relatedIndices: [index],
-    tone,
-    title,
-    snippet,
-    meta,
-  };
-}
-
-function buildTurnMarker(
-  userMessage: Message,
-  userIndex: number,
-  assistantMessage: Message | null,
-  assistantIndex: number | null,
-  labels: MinimapLabels
-): ChatMinimapMarker {
-  const userCleaned = extractCleanPreview(userMessage, labels);
-  const title = titleFromCleaned(userCleaned, labels.user);
-  const assistantSnippet = assistantMessage ? extractCleanPreview(assistantMessage, labels) : '';
-  const userSnippet = userCleaned && userCleaned !== title ? userCleaned : '';
-  const meta = [
-    userMessage.timestamp ? formatMessageTime(userMessage.timestamp) : '',
-    userMessage.files?.length ? labels.files(userMessage.files.length) : '',
-    userMessage.images?.length ? labels.images(userMessage.images.length) : '',
-  ].filter(Boolean);
-
-  return {
-    id: `turn-${userIndex}-${assistantIndex ?? 'pending'}`,
-    number: userMessage.raw_message_end_index ?? userIndex + 1,
-    targetIndex: userIndex,
-    relatedIndices: assistantIndex == null ? [userIndex] : [userIndex, assistantIndex],
-    tone: 'user',
-    title,
-    snippet: assistantSnippet || userSnippet,
-    meta,
-  };
-}
-
-// Loaded markers use message indices from 0 up; these count down from -1 so the
-// two never collide and the position mapping can still order them.
-function buildOutlineMarkers(
-  outline: ChatOutlineEntry[],
-  labels: MinimapLabels
-): ChatMinimapMarker[] {
-  return outline.map((entry, order) => {
-    const tone: ChatMinimapMessageTone = entry.role;
-    const fallback =
-      tone === 'user' ? labels.user : tone === 'assistant' ? labels.assistant : labels.notice;
-    const cleaned = cleanPreviewText(entry.text, labels);
-    const title = titleFromCleaned(cleaned, fallback);
-    const reply = entry.reply ? cleanPreviewText(entry.reply, labels) : '';
-    const targetIndex = order - outline.length;
-    return {
-      id: `outline-${entry.index}`,
-      targetIndex,
-      relatedIndices: [targetIndex],
-      tone,
-      title,
-      snippet: reply || (cleaned && cleaned !== title ? cleaned : ''),
-      meta: [
-        entry.timestamp ? formatMessageTime(entry.timestamp) : '',
-        entry.files ? labels.files(entry.files) : '',
-        entry.images ? labels.images(entry.images) : '',
-      ].filter(Boolean),
-      rawIndex: entry.index,
-      number: entry.index,
-    };
-  });
-}
-
-function buildMarkers(messages: Message[], labels: MinimapLabels): ChatMinimapMarker[] {
-  const markers: ChatMinimapMarker[] = [];
-
-  for (let index = 0; index < messages.length; index += 1) {
-    const message = messages[index];
-
-    if (message.role !== 'user') {
-      markers.push(buildStandaloneMarker(message, index, labels));
-      continue;
-    }
-
-    let nextUserIndex = messages.length;
-    for (let scan = index + 1; scan < messages.length; scan += 1) {
-      if (messages[scan].role === 'user') {
-        nextUserIndex = scan;
-        break;
-      }
-    }
-
-    let finalAssistantIndex: number | null = null;
-    for (let scan = nextUserIndex - 1; scan > index; scan -= 1) {
-      if (messages[scan].role === 'assistant') {
-        finalAssistantIndex = scan;
-        break;
-      }
-    }
-
-    markers.push(
-      buildTurnMarker(
-        message,
-        index,
-        finalAssistantIndex == null ? null : messages[finalAssistantIndex],
-        finalAssistantIndex,
-        labels
-      )
-    );
-
-    index = nextUserIndex - 1;
-  }
-
-  return markers;
-}
 
 const ChatMinimapComponent: React.FC<ChatMinimapProps> = ({
   messages,
@@ -297,6 +80,10 @@ const ChatMinimapComponent: React.FC<ChatMinimapProps> = ({
       no: t('chatMessage.canvasAction.no'),
       files: (count) => t('chatWindow.minimapPreview.files', { count }),
       images: (count) => t('chatWindow.minimapPreview.images', { count }),
+      triggerKind: (kind) => t(`chatMessage.trigger.kind.${kind}`),
+      triggerGoal: t('chatMessage.trigger.goal'),
+      triggerRestart: t('chatMessage.trigger.restart'),
+      triggerOther: t('chatMessage.trigger.other'),
     }),
     [t]
   );
@@ -537,12 +324,17 @@ const ChatMinimapComponent: React.FC<ChatMinimapProps> = ({
             }}
           >
             <div className="min-w-0">
+              {hoveredMarker.kind && (
+                <div className="mb-0.5 truncate text-[10px] font-bold uppercase text-neutral-400 dark:text-neutral-500">
+                  {hoveredMarker.kind}
+                </div>
+              )}
               <div className="truncate text-[13px] font-semibold leading-snug text-neutral-900 dark:text-neutral-50">
                 {hoveredMarker.title}
               </div>
               {hoveredMarker.snippet && (
-                <div className="mt-1 line-clamp-2 text-[12px] leading-relaxed text-neutral-500 dark:text-neutral-300">
-                  {hoveredMarker.snippet}
+                <div className="chat-minimap-preview-body mt-1 text-[12px] leading-relaxed text-neutral-500 dark:text-neutral-300">
+                  <MarkdownRenderer content={hoveredMarker.snippet} compact />
                 </div>
               )}
               {hoveredMarker.meta.length > 0 && (
