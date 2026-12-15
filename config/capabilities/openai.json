@@ -42,7 +42,8 @@
       "supports_reasoning": true,
       "supports_prompt_caching": true,
       "input_cost_per_token": 4e-06,
-      "output_cost_per_token": 2.4e-05
+      "output_cost_per_token": 2.4e-05,
+      "supports_vision": true
     },
     "openai/gpt-realtime-2.1-mini": {
       "mode": "chat",
@@ -55,7 +56,8 @@
       "supports_reasoning": true,
       "supports_prompt_caching": true,
       "input_cost_per_token": 6e-07,
-      "output_cost_per_token": 2.4e-06
+      "output_cost_per_token": 2.4e-06,
+      "supports_vision": true
     },
     "openai/curie:ft-personal-2022-02-08-23-37-50": {
       "mode": "chat"
@@ -2256,6 +2258,23 @@
       "max_output_tokens": 128000,
       "input_cost_per_token": 2e-06,
       "output_cost_per_token": 1e-05,
+      "supports_vision": true,
+      "supports_function_calling": true,
+      "supports_response_schema": true,
+      "supports_reasoning": true,
+      "supports_prompt_caching": true
+    },
+    "openai/gpt-6.3-astra": {
+      "mode": "chat",
+      "supported_endpoints": [
+        "/v1/chat/completions",
+        "/v1/batch",
+        "/v1/responses"
+      ],
+      "max_input_tokens": 922000,
+      "max_output_tokens": 128000,
+      "input_cost_per_token": 8e-06,
+      "output_cost_per_token": 4e-05,
       "supports_vision": true,
       "supports_function_calling": true,
       "supports_response_schema": true,
