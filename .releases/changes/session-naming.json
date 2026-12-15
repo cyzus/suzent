@@ -1,0 +1,6 @@
+{
+  "products": {
+    "desktop": "patch"
+  },
+  "summary": "Session auto-titling and Regent dispatch naming now produce concise sidebar-friendly titles, protect explicit channel/dispatched/user-renamed titles from being overwritten, refine low-signal openers once real context arrives, sync renamed cron task titles, and show full title tooltips in Regent's queue."
+}

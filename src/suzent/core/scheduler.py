@@ -1064,7 +1064,12 @@ class SchedulerBrain(BaseBrain):
         db = get_database()
         if not db.get_chat(chat_id):
             db.create_chat(
-                title=f"Cron: {job.name}",
-                config={"platform": "cron", "cron_job_id": job.id},
+                title=job.name,
+                config={
+                    "platform": "cron",
+                    "cron_job_id": job.id,
+                    "auto_title": False,
+                    "title_source": "cron",
+                },
                 chat_id=chat_id,
             )
