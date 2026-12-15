@@ -714,12 +714,41 @@ async def fork_chat_route(request: Request) -> JSONResponse:
         )
     except ValueError as exc:
         return JSONResponse({"error": str(exc)}, status_code=409)
-    return JSONResponse(
-        {
-            "new_chat_id": new_chat_id,
-            "restored_files_count": len(restored),
-        }
-    )
+
+    response_payload: dict[str, Any] = {
+        "new_chat_id": new_chat_id,
+        "restored_files_count": len(restored),
+    }
+
+    def _load_fork_summary() -> tuple[dict[str, Any], dict[str, Any]] | None:
+        db = get_database()
+        if hasattr(db, "_load_chat_summary_and_config"):
+            summary, config = db._load_chat_summary_and_config(new_chat_id)
+        else:
+            summary = db.get_chat_summary(new_chat_id)
+            config = db.get_chat_config(new_chat_id) if summary is not None else None
+        if summary is None:
+            return None
+        return (
+            {
+                **summary.model_dump(mode="json", by_alias=True),
+                "isRunning": False,
+            },
+            dict(config or {}),
+        )
+
+    try:
+        fork_meta = await asyncio.to_thread(_load_fork_summary)
+    except Exception:
+        logger.debug("Failed to load forked chat metadata for {}", new_chat_id)
+        fork_meta = None
+
+    if fork_meta is not None:
+        summary_dict, config_dict = fork_meta
+        response_payload["chat_summary"] = summary_dict
+        response_payload["config"] = config_dict
+
+    return JSONResponse(response_payload)
 
 
 async def retry_chat(request: Request) -> StreamingResponse:

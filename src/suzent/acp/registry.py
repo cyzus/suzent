@@ -133,6 +133,24 @@ def _npm_package_installed(package: str, requested_version: str = "") -> bool:
     return found
 
 
+def _is_windows() -> bool:
+    return os.name == "nt"
+
+
+def _is_node_script(script_path: Path) -> bool:
+    """Return True if *script_path* is a JavaScript file or has a Node shebang."""
+    if script_path.suffix.lower() in (".js", ".mjs", ".cjs"):
+        return True
+    try:
+        head = script_path.read_bytes()[:128]
+        first_line = head.splitlines()[0] if head else b""
+        if first_line.startswith(b"#!") and b"node" in first_line.lower():
+            return True
+    except OSError:
+        pass
+    return False
+
+
 def resolve_managed_npx_command(command: list[str]) -> list[str]:
     """Rewrite ``npx [-y] <pkg> [args...]`` to the installed binary in ``~/.suzent/acp_adapters``.
 
@@ -199,32 +217,46 @@ def resolve_managed_npx_command(command: list[str]) -> list[str]:
     elif requested_version and requested_version != "latest":
         return list(command)
 
-    # 1. Prefer the npm-generated shim in node_modules/.bin so native binaries
-    # and non-Node shebang scripts run under their own interpreter.
     bin_dir = adapter_root / ".bin"
-    candidates = (
-        [bin_dir / f"{bin_name}.cmd", bin_dir / f"{bin_name}.exe", bin_dir / bin_name]
-        if os.name == "nt"
-        else [bin_dir / bin_name]
-    )
-    for candidate in candidates:
-        if candidate.is_file():
-            return [str(candidate), *trailing_args]
+    script_path = (pkg_dir / rel_target).resolve() if rel_target else None
+    has_script = script_path is not None and script_path.is_file()
 
-    # 2. Fallback to the package.json bin target if no .bin shim exists.
-    if rel_target:
-        script_path = (pkg_dir / rel_target).resolve()
-        if script_path.is_file():
-            is_js = script_path.suffix.lower() in (".js", ".mjs", ".cjs")
-            if not is_js:
-                try:
-                    head = script_path.read_bytes()[:128]
-                    first_line = head.splitlines()[0] if head else b""
-                    if first_line.startswith(b"#!") and b"node" in first_line.lower():
-                        is_js = True
-                except OSError:
-                    pass
-            if is_js:
+    if _is_windows():
+        # On Windows, avoid npm's `.cmd` wrapper whenever a direct executable
+        # target exists — `.cmd` shims spawn an extra `cmd.exe` process tree on
+        # every cold start.
+        if has_script and script_path is not None and _is_node_script(script_path):
+            node_exe = shutil.which("node")
+            if node_exe:
+                return [node_exe, str(script_path), *trailing_args]
+
+        exe_shim = bin_dir / f"{bin_name}.exe"
+        if exe_shim.is_file():
+            return [str(exe_shim), *trailing_args]
+
+        if (
+            has_script
+            and script_path is not None
+            and script_path.suffix.lower() == ".exe"
+        ):
+            return [str(script_path), *trailing_args]
+
+        for candidate in (bin_dir / f"{bin_name}.cmd", bin_dir / bin_name):
+            if candidate.is_file():
+                return [str(candidate), *trailing_args]
+
+        if has_script and script_path is not None:
+            return [str(script_path), *trailing_args]
+    else:
+        # 1. Prefer the npm-generated shim in node_modules/.bin so native binaries
+        # and non-Node shebang scripts run under their own interpreter.
+        shim = bin_dir / bin_name
+        if shim.is_file():
+            return [str(shim), *trailing_args]
+
+        # 2. Fallback to the package.json bin target if no .bin shim exists.
+        if has_script and script_path is not None:
+            if _is_node_script(script_path):
                 node_exe = shutil.which("node")
                 if node_exe:
                     return [node_exe, str(script_path), *trailing_args]

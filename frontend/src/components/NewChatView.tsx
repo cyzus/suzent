@@ -10,7 +10,12 @@ import { isImeComposing } from '../lib/ime';
 import type { VoiceSession } from '../hooks/useVoiceSession';
 import { AcpAgentIcon } from './AcpAgentIcon';
 import { formatAcpAgentName } from './chat/AssistantMessage';
-import { AcpSessionInUseError, adoptAcpSession, discoverAcpSessions } from '../lib/api';
+import {
+  AcpSessionInUseError,
+  adoptAcpSession,
+  discoverAcpSessions,
+  type AdoptAcpSessionResponse,
+} from '../lib/api';
 
 interface NewChatViewProps {
   input: string;
@@ -33,7 +38,7 @@ interface NewChatViewProps {
   onImageClick?: (src: string) => void;
   currentChatId?: string | null;
   onFileMentionSelected?: (mention: FileMentionSelection) => void;
-  onAdoptSession?: (chatId: string) => Promise<void> | void;
+  onAdoptSession?: (chatId: string, response?: AdoptAcpSessionResponse) => Promise<void> | void;
   voice: VoiceSession;
   /** Replaces the greeting and project picker, for chats that already have a home. */
   briefing?: React.ReactNode;
@@ -333,7 +338,7 @@ const ExternalSessionDiscoveryTray: React.FC<{
   agentId: string;
   cwd?: string;
   currentChatId?: string | null;
-  onAdopted?: (chatId: string) => Promise<void> | void;
+  onAdopted?: (chatId: string, response?: AdoptAcpSessionResponse) => Promise<void> | void;
 }> = ({ agentId, cwd, currentChatId, onAdopted }) => {
   const { t, locale } = useI18n();
   const { currentProjectId } = useProjects();
@@ -394,7 +399,7 @@ const ExternalSessionDiscoveryTray: React.FC<{
         });
         setManualOpen(false);
         setManualId('');
-        await onAdopted?.(res.chat_id);
+        await onAdopted?.(res.chat_id, res);
       } catch (err) {
         if (err instanceof AcpSessionInUseError) {
           setInUse({ chatId: err.chatId, title: err.chatTitle });
