@@ -486,6 +486,7 @@
     ".releases/changes/serialize-sqlite-writers.json",
     ".releases/changes/serve-detect-desktop-backend.json",
     ".releases/changes/service-memory-guard-baseline.json",
+    ".releases/changes/session-naming.json",
     ".releases/changes/settings-button-borders.json",
     ".releases/changes/settings-services-page.json",
     ".releases/changes/setup-window-native-controls.json",
