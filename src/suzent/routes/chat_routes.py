@@ -2085,16 +2085,25 @@ async def update_chat(request: Request) -> JSONResponse:
 
         def apply() -> JSONResponse:
             db = get_database()
+            updated_config = config
+            renamed = isinstance(title, str) and bool(title.strip())
+            if renamed and isinstance(updated_config, dict):
+                updated_config = dict(updated_config)
+                updated_config.setdefault("title_source", "user")
+
             success = db.update_chat(
                 chat_id,
                 title=title,
-                config=config,
+                config=updated_config,
                 messages=messages,
                 pinned=flags.pinned,
                 archived=flags.archived,
             )
             if not success:
                 return JSONResponse({"error": "Chat not found"}, status_code=404)
+
+            if renamed and not isinstance(updated_config, dict):
+                db.merge_chat_config(chat_id, {"title_source": "user"})
 
             if instructions is not None:
                 hb_path = get_database().get_project_dir(chat_id) / "heartbeat.md"

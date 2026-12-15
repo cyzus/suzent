@@ -19,7 +19,7 @@ from pydantic_ai import RunContext
 
 from suzent.core.agent_deps import AgentDeps
 from suzent.core.scheduler import compute_next_run
-from suzent.database import get_database
+from suzent.database import generate_chat_title, get_database
 from suzent.logger import get_logger
 from suzent.tools.base import Tool, ToolErrorCode, ToolGroup, ToolResult
 
@@ -99,7 +99,12 @@ class ScheduleTool(Tool):
         ] = "list",
         name: Annotated[
             Optional[str],
-            Field(description="Short label for the task, e.g. 'recheck CI'."),
+            Field(
+                description=(
+                    "Short user-facing label (6-12 Chinese chars or 3-5 English "
+                    "words, e.g. 'Recheck CI'). Omit dates on recurring tasks."
+                )
+            ),
         ] = None,
         prompt: Annotated[
             Optional[str],
@@ -241,8 +246,13 @@ class ScheduleTool(Tool):
         if error:
             return ToolResult.error_result(ToolErrorCode.INVALID_ARGUMENT, error)
 
+        job_name = (
+            name.strip()
+            if name and name.strip()
+            else generate_chat_title(prompt, max_length=32)
+        )
         job_id = db.create_cron_job(
-            name=(name or prompt.strip()[:60]),
+            name=job_name,
             prompt=prompt.strip(),
             cron_expr=spec.get("cron_expr", ""),
             schedule_kind=spec["schedule_kind"],
@@ -354,6 +364,20 @@ class ScheduleTool(Tool):
         db = get_database()
         db.update_cron_job(job.id, **updates)
         job = db.get_cron_job(job.id)
+        if "name" in updates and (job.context_mode or "isolated") != "bound":
+            cron_chat_id = f"cron-{job.id}"
+            if db.get_chat(cron_chat_id) is not None and db.update_chat(
+                cron_chat_id, title=job.name
+            ):
+                from suzent.core.stream_registry import emit_bus_event
+
+                emit_bus_event(
+                    {
+                        "event": "chat_title_updated",
+                        "chat_id": cron_chat_id,
+                        "title": job.name,
+                    }
+                )
         next_run = compute_next_run(job)
         if next_run is not None:
             db.update_cron_job_run_state(job.id, next_run_at=next_run)

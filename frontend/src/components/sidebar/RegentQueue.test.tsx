@@ -198,4 +198,15 @@ describe("Regent's sidebar queue", () => {
     expect(html).toContain('Chat b');
     expect(html).not.toContain('Chat a');
   });
+
+  it('puts the full title tooltip on the title span even when a reason is shown', () => {
+    const html = render([
+      row('a', {
+        title: '侧边栏等待状态同步修复',
+        waitingReason: '需要确认是否保留旧字段',
+      }),
+    ]);
+    expect(html).toContain('title="侧边栏等待状态同步修复"');
+    expect(html).toContain('title="需要确认是否保留旧字段"');
+  });
 });

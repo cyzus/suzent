@@ -258,6 +258,20 @@ async def update_cron_job(request: Request) -> JSONResponse:
         db.update_cron_job(job_id, **updates)
 
     job = db.get_cron_job(job_id)
+    if "name" in updates and job and (job.context_mode or "isolated") != "bound":
+        cron_chat_id = f"cron-{job_id}"
+        if db.get_chat(cron_chat_id) is not None and db.update_chat(
+            cron_chat_id, title=job.name
+        ):
+            from suzent.core.stream_registry import emit_bus_event
+
+            emit_bus_event(
+                {
+                    "event": "chat_title_updated",
+                    "chat_id": cron_chat_id,
+                    "title": job.name,
+                }
+            )
     response: dict = {}
     if schedule_touched:
         next_run = compute_next_run(job)

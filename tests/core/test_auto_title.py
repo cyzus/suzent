@@ -1,6 +1,10 @@
 import asyncio
 
-from suzent.core.auto_title import generate_auto_title
+from suzent.core.auto_title import (
+    AUTO_TITLE_SYSTEM_PROMPT,
+    _clean_generated_title,
+    generate_auto_title,
+)
 
 
 class _Router:
@@ -142,12 +146,7 @@ def test_generate_auto_title_strips_system_reminders_from_model_prompt(
     assert prompts == [
         "Create a title for this user message:\n<message>\nhi\n</message>\nTitle:"
     ]
-    assert system_prompts == [
-        "You name chat conversations. You are not replying to the user. "
-        "Write the title in the primary language of the user's message. "
-        "Output only a concise chat title of 3 to 6 words. "
-        "No punctuation, no quotes."
-    ]
+    assert system_prompts == [AUTO_TITLE_SYSTEM_PROMPT]
     assert max_tokens == [512]
     assert reasoning_efforts == ["none"]
     assert db.titles["chat-1"] == "Greeting"
@@ -212,6 +211,126 @@ async def test_hung_title_model_is_cancelled_and_uses_local_title(monkeypatch) -
     assert cancelled.is_set()
     assert attempted == ["hung"]
     assert db.titles["chat"] == title
+
+
+def test_generate_auto_title_defers_when_model_outputs_skip(monkeypatch) -> None:
+    db = _DB()
+    events: list[dict] = []
+    monkeypatch.setattr("suzent.core.stream_registry.emit_bus_event", events.append)
+
+    class _Client:
+        def __init__(self, model: str) -> None:
+            self.model = model
+
+        async def complete(self, **_kwargs) -> str:
+            return "SKIP"
+
+    monkeypatch.setattr(
+        "suzent.core.role_router.get_role_router", lambda: _Router("m1")
+    )
+    monkeypatch.setattr("suzent.database.get_database", lambda: db)
+    monkeypatch.setattr("suzent.llm.LLMClient", _Client)
+
+    title = asyncio.run(generate_auto_title("chat-1", "准备开始行动"))
+
+    assert title is None
+    assert "chat-1" not in db.titles
+    assert events == []
+
+
+def test_provisional_low_signal_title_refines_on_second_turn(
+    temp_db, monkeypatch
+) -> None:
+    project_id = temp_db.create_project("Suzent", "suzent")
+    chat_id = temp_db.create_chat("New Chat", {}, project_id=project_id)
+    seen_prompts: list[str] = []
+
+    class _Client:
+        def __init__(self, model: str) -> None:
+            self.model = model
+
+        async def complete(self, **kwargs) -> str:
+            seen_prompts.append(kwargs["prompt"])
+            if len(seen_prompts) == 1:
+                return "准备开始"
+            return "Obsidian 同步排查"
+
+    monkeypatch.setattr(
+        "suzent.core.role_router.get_role_router", lambda: _Router("m1")
+    )
+    monkeypatch.setattr("suzent.database.get_database", lambda: temp_db)
+    monkeypatch.setattr("suzent.llm.LLMClient", _Client)
+
+    first = asyncio.run(generate_auto_title(chat_id, "准备开始行动"))
+    assert first == "准备开始"
+    chat = temp_db.get_chat(chat_id)
+    assert chat.config.get("title_source") == "auto_provisional"
+
+    temp_db.update_chat(
+        chat_id,
+        messages=[{"role": "user", "content": "准备开始行动"}],
+    )
+    second = asyncio.run(
+        generate_auto_title(chat_id, "帮我看下 MacBook 的 Obsidian 同步报错")
+    )
+    assert second == "Obsidian 同步排查"
+    chat = temp_db.get_chat(chat_id)
+    assert chat.title == "Obsidian 同步排查"
+    assert chat.config.get("title_source") == "auto"
+    assert "<project>\nSuzent\n</project>" in seen_prompts[0]
+    assert "<earlier_message>\n准备开始行动\n</earlier_message>" in seen_prompts[1]
+
+
+def test_auto_title_aborts_if_user_renamed_during_inflight_call(
+    temp_db, monkeypatch
+) -> None:
+    chat_id = temp_db.create_chat("New Chat", {})
+
+    class _Client:
+        def __init__(self, model: str) -> None:
+            self.model = model
+
+        async def complete(self, **_kwargs) -> str:
+            temp_db.update_chat(chat_id, title="我的自定义标题")
+            temp_db.merge_chat_config(chat_id, {"title_source": "user"})
+            return "自动生成的标题"
+
+    monkeypatch.setattr(
+        "suzent.core.role_router.get_role_router", lambda: _Router("m1")
+    )
+    monkeypatch.setattr("suzent.database.get_database", lambda: temp_db)
+    monkeypatch.setattr("suzent.llm.LLMClient", _Client)
+
+    result = asyncio.run(generate_auto_title(chat_id, "帮我整理一下发布清单"))
+
+    assert result is None
+    assert temp_db.get_chat(chat_id).title == "我的自定义标题"
+
+
+def test_clean_generated_title_strips_noise_and_caps_length() -> None:
+    assert _clean_generated_title("标题：「会话命名排查」。\n第二行") == "会话命名排查"
+    assert (
+        _clean_generated_title('Title: "Sidebar Status Sync!"') == "Sidebar Status Sync"
+    )
+    assert _clean_generated_title("skip") == "SKIP"
+    assert (
+        len(
+            _clean_generated_title(
+                "这是一个非常非常非常非常非常长而且会撑爆侧边栏的中文标题"
+            )
+            or ""
+        )
+        <= 16
+    )
+    assert (
+        len(
+            _clean_generated_title(
+                "An overly verbose English sidebar title that keeps going on and on forever"
+            )
+            or ""
+        )
+        <= 44
+    )
 
 
 async def test_reply_stream_finishes_while_title_is_pending(monkeypatch) -> None:
