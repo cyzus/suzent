@@ -1320,12 +1320,12 @@ def _allowed_origin_regex() -> str:
 
 async def _warm_artifact_index(chat_log_import: asyncio.Task) -> None:
     """Read every transcript once at start, so the first Artifacts visit is quick."""
-    from suzent.core.artifact_index import build_artifact_index
+    from suzent.core.artifact_index import load_artifact_index
 
     try:
         # Chats get their log index here, and only indexed chats are cached.
         await chat_log_import
-        await asyncio.to_thread(build_artifact_index)
+        await load_artifact_index()
     except Exception as exc:
         logger.warning("Artifact index warm-up failed: {}", exc)
 
