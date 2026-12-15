@@ -24,6 +24,7 @@ import { SubAgentSteerBox } from './SubAgentSteerBox';
 import { SubAgentActivityFeed } from './SubAgentActivityFeed';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { hoverText } from '../../lib/hoverText';
+import { ArrowTopRightOnSquareIcon } from '@heroicons/react/24/outline';
 
 export type { SubAgentStatus } from './subAgentStatus';
 
@@ -40,7 +41,7 @@ interface SubAgentCallBlockProps {
   model?: string;
   /** Profile it was spawned as ('verify', 'explore', …), if recorded. */
   subagentType?: string;
-  /** Called when user clicks "View log" */
+  /** Opens the sub-agent's own chat beside this one. */
   onOpenSidebar?: (taskId: string) => void;
   /** Called when user clicks "Stop" */
   onStop?: (taskId: string) => void;
@@ -173,7 +174,7 @@ const SubAgentCallBlockComponent: React.FC<SubAgentCallBlockProps> = ({
 
   const headerClassName = [
     'group/agent-header hover-tint-text items-center gap-1.5 px-2.5 py-1 text-[11px] font-mono font-bold uppercase tracking-wide rounded-sm cursor-pointer hover:bg-neutral-100 dark:hover:bg-zinc-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 transition-colors select-none max-w-full min-w-0',
-    isRunning ? 'flex w-full' : 'inline-flex',
+    isRunning ? 'flex flex-1' : 'inline-flex',
     expanded
       ? 'bg-neutral-100 dark:bg-zinc-700 text-brutal-black dark:text-white'
       : 'bg-transparent text-neutral-500 dark:text-neutral-400 hover:text-brutal-black dark:hover:text-white',
@@ -184,41 +185,56 @@ const SubAgentCallBlockComponent: React.FC<SubAgentCallBlockProps> = ({
 
   return (
     <div className="my-1.5 [.activity-rail_&]:my-0 min-w-0 w-full">
-      {/* Compact pill header — same shape as every other tool call */}
-      <button
-        type="button"
-        aria-expanded={expanded}
-        aria-controls={bodyId}
-        onClick={() => setExpanded(!expanded)}
-        className={headerClassName}
-        title={hoverText(description)}
-      >
-        {/* Identity, not outcome. A green check here only repeated the DONE
+      {/* The pill plus a way into the child's own chat. It sat behind the
+          expanded body only, so a delegated run looked like a dead end. */}
+      <div className="flex items-center gap-0.5 min-w-0 max-w-full">
+        {/* Compact pill header — same shape as every other tool call */}
+        <button
+          type="button"
+          aria-expanded={expanded}
+          aria-controls={bodyId}
+          onClick={() => setExpanded(!expanded)}
+          className={headerClassName}
+          title={hoverText(description)}
+        >
+          {/* Identity, not outcome. A green check here only repeated the DONE
             outcome icon, and said nothing about which agent ran.
             The provider's own colour does, and the profile it was spawned as
             ('verify', 'explore') says what kind of agent it was -- both are in
             the tool result's metadata already. */}
-        <AgentAvatar model={model} status={status} className="w-4 h-4 text-[7px] leading-none" />
+          <AgentAvatar model={model} status={status} className="w-4 h-4 text-[7px] leading-none" />
 
-        <span className="shrink-0">
-          {subagentType ? subagentType.toUpperCase() : t('subAgents.delegated')}
-        </span>
-        <span className="truncate min-w-0 font-normal normal-case tracking-normal opacity-80">
-          {headline(description, t('subAgents.title'))}
-        </span>
+          <span className="shrink-0">
+            {subagentType ? subagentType.toUpperCase() : t('subAgents.delegated')}
+          </span>
+          <span className="truncate min-w-0 font-normal normal-case tracking-normal opacity-80">
+            {headline(description, t('subAgents.title'))}
+          </span>
 
-        <span className="sr-only">{subAgentStatusLabel(status, t)}</span>
-        {isRunning && <RunningEffect kind="delegate" />}
+          <span className="sr-only">{subAgentStatusLabel(status, t)}</span>
+          {isRunning && <RunningEffect kind="delegate" />}
 
-        {/* Chevron: points right while collapsed and turns down to open, the
+          {/* Chevron: points right while collapsed and turns down to open, the
             way the activity rail's own disclosures already behave. It used to
             point down when shut and flip up when open, which reads as "there
             is something below" in both states. */}
-        <DisclosureChevron
-          expanded={expanded}
-          className="w-3 h-3 shrink-0 text-neutral-400 transition-all duration-150 [@media(hover:hover)]:opacity-0 group-hover/agent-header:opacity-100 group-focus-visible/agent-header:opacity-100"
-        />
-      </button>
+          <DisclosureChevron
+            expanded={expanded}
+            className="w-3 h-3 shrink-0 text-neutral-400 transition-all duration-150 [@media(hover:hover)]:opacity-0 group-hover/agent-header:opacity-100 group-focus-visible/agent-header:opacity-100"
+          />
+        </button>
+        {taskId && onOpenSidebar && (
+          <button
+            type="button"
+            onClick={() => onOpenSidebar(taskId)}
+            title={t('subAgents.openChat')}
+            aria-label={t('subAgents.openChat')}
+            className="shrink-0 inline-flex items-center justify-center w-6 h-6 rounded-sm text-neutral-400 dark:text-neutral-500 hover:bg-neutral-100 dark:hover:bg-zinc-700 hover:text-brutal-black dark:hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 transition-colors"
+          >
+            <ArrowTopRightOnSquareIcon className="w-3.5 h-3.5" />
+          </button>
+        )}
+      </div>
 
       {/* Expandable body */}
       <div
@@ -241,20 +257,8 @@ const SubAgentCallBlockComponent: React.FC<SubAgentCallBlockProps> = ({
                   title={taskId}
                   className="inline-flex items-center gap-1 px-1.5 py-1 text-[10px] font-mono text-neutral-500 dark:text-neutral-400 rounded-sm hover:bg-neutral-100 dark:hover:bg-zinc-800 hover:text-brutal-black dark:hover:text-white transition-colors"
                 >
-                  <svg
-                    className="w-3 h-3"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke="currentColor"
-                    strokeWidth={2}
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"
-                    />
-                  </svg>
-                  {t('subAgents.viewLog')}
+                  <ArrowTopRightOnSquareIcon className="w-3 h-3" />
+                  {t('subAgents.openChat')}
                 </button>
               )}
               {taskId && isRunning && onStop && (
