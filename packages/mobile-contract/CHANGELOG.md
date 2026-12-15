@@ -1,6 +1,6 @@
 # Mobile changelog
 
-## [mobile-v0.16.0] - 2026-12-15
+## [mobile-v0.15.2] - 2026-12-15
 
 ### Release notes
 - A phone in your device list can connect directly to your other computers from My devices, without scanning their QR codes.
