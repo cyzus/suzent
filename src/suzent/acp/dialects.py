@@ -8,12 +8,61 @@ Mirrors Orca's ``acp-dialects`` & on-disk usage/auth inspection pattern:
 
 from __future__ import annotations
 
+from collections import OrderedDict
 import json
 import os
+import stat
+import threading
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+
+_DISCOVERY_CACHE_MAX_ENTRIES = 2048
+
+
+class _BoundedMetadataCache:
+    """Thread-safe bounded LRU cache keyed by ``(path, st_size, st_mtime_ns)``."""
+
+    def __init__(self, maxsize: int = _DISCOVERY_CACHE_MAX_ENTRIES) -> None:
+        self._maxsize = maxsize
+        self._lock = threading.Lock()
+        self._entries: OrderedDict[tuple[str, int, int], Any] = OrderedDict()
+
+    def get(self, key: tuple[str, int, int]) -> Any:
+        with self._lock:
+            value = self._entries.get(key)
+            if value is not None:
+                self._entries.move_to_end(key)
+            return value
+
+    def set(self, key: tuple[str, int, int], value: Any) -> None:
+        with self._lock:
+            self._entries[key] = value
+            self._entries.move_to_end(key)
+            while len(self._entries) > self._maxsize:
+                self._entries.popitem(last=False)
+
+    def clear(self) -> None:
+        with self._lock:
+            self._entries.clear()
+
+    def __len__(self) -> int:
+        with self._lock:
+            return len(self._entries)
+
+
+_claude_session_cache = _BoundedMetadataCache(_DISCOVERY_CACHE_MAX_ENTRIES)
+_codex_session_cache = _BoundedMetadataCache(_DISCOVERY_CACHE_MAX_ENTRIES)
+_codex_titles_cache = _BoundedMetadataCache(64)
+
+
+def clear_discovery_cache() -> None:
+    """Clear all in-process ACP session discovery metadata caches."""
+    _claude_session_cache.clear()
+    _codex_session_cache.clear()
+    _codex_titles_cache.clear()
 
 
 @dataclass(frozen=True)
@@ -353,6 +402,80 @@ def discover_local_agent_sessions(
     return items[:limit]
 
 
+def _parse_claude_session_file(fpath: Path) -> dict[str, Any] | None:
+    """Parse query-independent metadata from a Claude Code session JSONL file."""
+    session_id = fpath.stem
+    custom_title = ""
+    first_user_title = ""
+    session_cwd = ""
+    updated_iso = ""
+    is_sidechain = False
+    try:
+        with fpath.open("r", encoding="utf-8", errors="replace") as fh:
+            for idx, line in enumerate(fh):
+                if idx > 80:
+                    break
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    obj = json.loads(line)
+                except Exception:
+                    continue
+                if not isinstance(obj, dict):
+                    continue
+                if obj.get("isSidechain") is True:
+                    is_sidechain = True
+                    break
+                if not session_cwd and isinstance(obj.get("cwd"), str):
+                    session_cwd = obj["cwd"]
+                if isinstance(obj.get("timestamp"), str):
+                    updated_iso = obj["timestamp"]
+                ltype = obj.get("type")
+                if ltype == "custom-title" and isinstance(obj.get("customTitle"), str):
+                    ct = obj["customTitle"].strip()
+                    if ct and ct.lower() != "new session":
+                        custom_title = _clean_session_title(ct)
+                elif ltype == "summary" and isinstance(obj.get("summary"), str):
+                    st_txt = obj["summary"].strip()
+                    if st_txt and not custom_title:
+                        custom_title = _clean_session_title(st_txt)
+                elif not first_user_title:
+                    if ltype == "queue-operation" and isinstance(
+                        obj.get("content"), str
+                    ):
+                        first_user_title = _clean_session_title(obj["content"])
+                    elif ltype == "user":
+                        msg = obj.get("message")
+                        if isinstance(msg, dict):
+                            content = msg.get("content")
+                            if isinstance(content, str):
+                                first_user_title = _clean_session_title(content)
+                            elif isinstance(content, list):
+                                for blk in content:
+                                    if isinstance(blk, dict) and isinstance(
+                                        blk.get("text"), str
+                                    ):
+                                        first_user_title = _clean_session_title(
+                                            blk["text"]
+                                        )
+                                        if first_user_title:
+                                            break
+                if custom_title and session_cwd:
+                    break
+    except OSError:
+        return None
+
+    return {
+        "session_id": session_id,
+        "custom_title": custom_title,
+        "first_user_title": first_user_title,
+        "session_cwd": session_cwd,
+        "updated_iso": updated_iso,
+        "is_sidechain": is_sidechain,
+    }
+
+
 def _discover_claude_sessions(
     home: Path,
     target_cwd_norm: str,
@@ -362,6 +485,8 @@ def _discover_claude_sessions(
     query_norm: str = "",
     exclude_ids: set[str] | None = None,
 ) -> list[dict[str, Any]]:
+    if limit <= 0:
+        return []
     projects_root = home / ".claude" / "projects"
     if not projects_root.is_dir():
         return []
@@ -380,24 +505,24 @@ def _discover_claude_sessions(
     except OSError:
         return []
 
-    files: list[tuple[float, Path]] = []
+    files: list[tuple[float, int, int, Path]] = []
     for d in candidate_dirs:
         try:
             for f in d.glob("*.jsonl"):
                 try:
                     st = f.stat()
                     if st.st_size > 0:
-                        files.append((st.st_mtime, f))
+                        files.append((st.st_mtime, st.st_size, st.st_mtime_ns, f))
                 except OSError:
                     continue
         except OSError:
             continue
 
-    files.sort(key=lambda item: item[0], reverse=True)
+    files.sort(key=lambda item: (item[2], item[0]), reverse=True)
     results: list[dict[str, Any]] = []
     seen_ids: set[str] = set()
 
-    for mtime, fpath in files:
+    for mtime, st_size, st_mtime_ns, fpath in files:
         if len(results) >= limit:
             break
         session_id = fpath.stem
@@ -407,68 +532,20 @@ def _discover_claude_sessions(
             or (exclude_ids and session_id in exclude_ids)
         ):
             continue
-        custom_title = ""
-        first_user_title = ""
-        session_cwd = ""
-        updated_iso = ""
-        is_sidechain = False
-        try:
-            with fpath.open("r", encoding="utf-8", errors="replace") as fh:
-                for idx, line in enumerate(fh):
-                    if idx > 80:
-                        break
-                    line = line.strip()
-                    if not line:
-                        continue
-                    try:
-                        obj = json.loads(line)
-                    except Exception:
-                        continue
-                    if not isinstance(obj, dict):
-                        continue
-                    if obj.get("isSidechain") is True:
-                        is_sidechain = True
-                        break
-                    if not session_cwd and isinstance(obj.get("cwd"), str):
-                        session_cwd = obj["cwd"]
-                    if isinstance(obj.get("timestamp"), str):
-                        updated_iso = obj["timestamp"]
-                    ltype = obj.get("type")
-                    if ltype == "custom-title" and isinstance(
-                        obj.get("customTitle"), str
-                    ):
-                        ct = obj["customTitle"].strip()
-                        if ct and ct.lower() != "new session":
-                            custom_title = _clean_session_title(ct)
-                    elif ltype == "summary" and isinstance(obj.get("summary"), str):
-                        st_txt = obj["summary"].strip()
-                        if st_txt and not custom_title:
-                            custom_title = _clean_session_title(st_txt)
-                    elif not first_user_title:
-                        if ltype == "queue-operation" and isinstance(
-                            obj.get("content"), str
-                        ):
-                            first_user_title = _clean_session_title(obj["content"])
-                        elif ltype == "user":
-                            msg = obj.get("message")
-                            if isinstance(msg, dict):
-                                content = msg.get("content")
-                                if isinstance(content, str):
-                                    first_user_title = _clean_session_title(content)
-                                elif isinstance(content, list):
-                                    for blk in content:
-                                        if isinstance(blk, dict) and isinstance(
-                                            blk.get("text"), str
-                                        ):
-                                            first_user_title = _clean_session_title(
-                                                blk["text"]
-                                            )
-                                            if first_user_title:
-                                                break
-                    if custom_title and session_cwd:
-                        break
-        except OSError:
-            continue
+
+        cache_key = (str(fpath), st_size, st_mtime_ns)
+        meta = _claude_session_cache.get(cache_key)
+        if meta is None:
+            meta = _parse_claude_session_file(fpath)
+            if meta is None:
+                continue
+            _claude_session_cache.set(cache_key, meta)
+
+        custom_title = meta["custom_title"]
+        first_user_title = meta["first_user_title"]
+        session_cwd = meta["session_cwd"]
+        updated_iso = meta["updated_iso"]
+        is_sidechain = meta["is_sidechain"]
 
         title = custom_title or first_user_title
         if is_sidechain or not title:
@@ -510,8 +587,18 @@ def _discover_claude_sessions(
 def _load_codex_session_titles(home: Path) -> dict[str, str]:
     """Read AI-generated thread titles from ``~/.codex/session_index.jsonl``."""
     index_file = home / ".codex" / "session_index.jsonl"
-    if not index_file.is_file():
+    try:
+        st = index_file.stat()
+    except OSError:
         return {}
+    if not stat.S_ISREG(st.st_mode) or st.st_size <= 0:
+        return {}
+
+    cache_key = (str(index_file), st.st_size, st.st_mtime_ns)
+    cached = _codex_titles_cache.get(cache_key)
+    if cached is not None:
+        return dict(cached)
+
     titles: dict[str, str] = {}
     try:
         with index_file.open("r", encoding="utf-8", errors="replace") as fh:
@@ -533,7 +620,33 @@ def _load_codex_session_titles(home: Path) -> dict[str, str]:
                         titles[sid] = cleaned
     except OSError:
         return {}
-    return titles
+
+    _codex_titles_cache.set(cache_key, titles)
+    return dict(titles)
+
+
+def _extract_codex_tail_timestamp(chunk: str) -> str:
+    """Extract the latest non-settings ISO timestamp from a Codex rollout tail chunk."""
+    for raw_line in reversed(chunk.splitlines()):
+        raw_line = raw_line.strip()
+        if not raw_line or not raw_line.startswith("{"):
+            continue
+        try:
+            obj = json.loads(raw_line)
+        except Exception:
+            continue
+        if not isinstance(obj, dict):
+            continue
+        payload = obj.get("payload") if isinstance(obj.get("payload"), dict) else {}
+        if (
+            obj.get("type") == "event_msg"
+            and payload.get("type") == "thread_settings_applied"
+        ):
+            continue
+        ts = obj.get("timestamp")
+        if isinstance(ts, str) and ts.strip():
+            return ts.strip()
+    return ""
 
 
 def _tail_codex_activity_timestamp(fpath: Path) -> str:
@@ -550,28 +663,98 @@ def _tail_codex_activity_timestamp(fpath: Path) -> str:
         with fpath.open("rb") as fh:
             fh.seek(max(0, size - 8192))
             chunk = fh.read().decode("utf-8", errors="replace")
-        for raw_line in reversed(chunk.splitlines()):
-            raw_line = raw_line.strip()
-            if not raw_line or not raw_line.startswith("{"):
-                continue
-            try:
-                obj = json.loads(raw_line)
-            except Exception:
-                continue
-            if not isinstance(obj, dict):
-                continue
-            payload = obj.get("payload") if isinstance(obj.get("payload"), dict) else {}
-            if (
-                obj.get("type") == "event_msg"
-                and payload.get("type") == "thread_settings_applied"
-            ):
-                continue
-            ts = obj.get("timestamp")
-            if isinstance(ts, str) and ts.strip():
-                return ts.strip()
+        return _extract_codex_tail_timestamp(chunk)
     except OSError:
         return ""
-    return ""
+
+
+def _parse_codex_session_file(fpath: Path, file_size: int) -> dict[str, Any] | None:
+    """Parse query-independent metadata from a Codex rollout JSONL file in one open."""
+    session_id = ""
+    session_cwd = ""
+    updated_iso = ""
+    title = ""
+    is_subagent = False
+    tail_ts = ""
+
+    try:
+        with fpath.open("rb") as fh:
+            for idx, raw_line in enumerate(fh):
+                if idx > 50:
+                    break
+                line = raw_line.decode("utf-8", errors="replace").strip()
+                if not line:
+                    continue
+                try:
+                    obj = json.loads(line)
+                except Exception:
+                    continue
+                if not isinstance(obj, dict):
+                    continue
+                ltype = obj.get("type")
+                payload = (
+                    obj.get("payload") if isinstance(obj.get("payload"), dict) else {}
+                )
+                if isinstance(obj.get("timestamp"), str):
+                    updated_iso = obj["timestamp"]
+
+                if ltype == "session_meta":
+                    if (
+                        payload.get("thread_source") == "guardian_review"
+                        or payload.get("attached_thread") is True
+                        or isinstance(payload.get("source"), dict)
+                    ):
+                        is_subagent = True
+                        break
+                    session_id = str(
+                        payload.get("id") or payload.get("session_id") or ""
+                    ).strip()
+                    if isinstance(payload.get("cwd"), str):
+                        session_cwd = payload["cwd"]
+                elif (
+                    ltype == "response_item"
+                    and payload.get("type") == "message"
+                    and payload.get("role") == "user"
+                ):
+                    content = payload.get("content")
+                    if isinstance(content, list):
+                        for blk in content:
+                            if isinstance(blk, dict) and isinstance(
+                                blk.get("text"), str
+                            ):
+                                txt = blk["text"].strip()
+                                if txt and not txt.startswith("<"):
+                                    title = _clean_session_title(txt)
+                                    break
+                elif ltype == "event_msg" and payload.get("type") == "item_completed":
+                    item = payload.get("item")
+                    if isinstance(item, dict) and item.get("type") == "UserMessage":
+                        for blk in item.get("content") or []:
+                            if isinstance(blk, dict) and isinstance(
+                                blk.get("text"), str
+                            ):
+                                txt = blk["text"].strip()
+                                if txt and not txt.startswith("<"):
+                                    title = _clean_session_title(txt)
+                                    break
+                if session_id and title:
+                    break
+
+            if not is_subagent and session_id and file_size > 0:
+                fh.seek(max(0, file_size - 8192))
+                chunk = fh.read().decode("utf-8", errors="replace")
+                tail_ts = _extract_codex_tail_timestamp(chunk)
+    except OSError:
+        return None
+
+    return {
+        "session_id": session_id,
+        "session_cwd": session_cwd,
+        "updated_iso": updated_iso,
+        "title": title,
+        "is_subagent": is_subagent,
+        "tail_ts": tail_ts,
+    }
 
 
 def _discover_codex_sessions(
@@ -582,110 +765,49 @@ def _discover_codex_sessions(
     query_norm: str = "",
     exclude_ids: set[str] | None = None,
 ) -> list[dict[str, Any]]:
+    if limit <= 0:
+        return []
     sessions_root = home / ".codex" / "sessions"
     if not sessions_root.is_dir():
         return []
 
     indexed_titles = _load_codex_session_titles(home)
 
-    files: list[tuple[float, Path]] = []
+    files: list[tuple[float, int, int, Path]] = []
     try:
         for f in sessions_root.rglob("rollout-*.jsonl"):
             try:
                 st = f.stat()
                 if st.st_size > 0:
-                    files.append((st.st_mtime, f))
+                    files.append((st.st_mtime, st.st_size, st.st_mtime_ns, f))
             except OSError:
                 continue
     except OSError:
         return []
 
-    files.sort(key=lambda item: item[0], reverse=True)
+    files.sort(key=lambda item: (item[2], item[0]), reverse=True)
     results: list[dict[str, Any]] = []
     seen_ids: set[str] = set()
+    scan_cap = max(limit * 2, limit + 10)
 
-    for mtime, fpath in files:
-        session_id = ""
-        session_cwd = ""
-        updated_iso = ""
-        title = ""
-        is_subagent = False
+    for mtime, st_size, st_mtime_ns, fpath in files:
+        if len(results) >= scan_cap:
+            break
 
-        try:
-            with fpath.open("r", encoding="utf-8", errors="replace") as fh:
-                for idx, line in enumerate(fh):
-                    if idx > 50:
-                        break
-                    line = line.strip()
-                    if not line:
-                        continue
-                    try:
-                        obj = json.loads(line)
-                    except Exception:
-                        continue
-                    if not isinstance(obj, dict):
-                        continue
-                    ltype = obj.get("type")
-                    payload = (
-                        obj.get("payload")
-                        if isinstance(obj.get("payload"), dict)
-                        else {}
-                    )
-                    if isinstance(obj.get("timestamp"), str):
-                        updated_iso = obj["timestamp"]
+        cache_key = (str(fpath), st_size, st_mtime_ns)
+        meta = _codex_session_cache.get(cache_key)
+        if meta is None:
+            meta = _parse_codex_session_file(fpath, st_size)
+            if meta is None:
+                continue
+            _codex_session_cache.set(cache_key, meta)
 
-                    if ltype == "session_meta":
-                        if (
-                            payload.get("thread_source") == "guardian_review"
-                            or payload.get("attached_thread") is True
-                            or isinstance(payload.get("source"), dict)
-                        ):
-                            is_subagent = True
-                            break
-                        session_id = str(
-                            payload.get("id") or payload.get("session_id") or ""
-                        ).strip()
-                        if isinstance(payload.get("cwd"), str):
-                            session_cwd = payload["cwd"]
-                        if (
-                            target_cwd_norm
-                            and session_cwd
-                            and _normalize_cwd_for_match(session_cwd) != target_cwd_norm
-                        ):
-                            is_subagent = True
-                            break
-                    elif (
-                        ltype == "response_item"
-                        and payload.get("type") == "message"
-                        and payload.get("role") == "user"
-                    ):
-                        content = payload.get("content")
-                        if isinstance(content, list):
-                            for blk in content:
-                                if isinstance(blk, dict) and isinstance(
-                                    blk.get("text"), str
-                                ):
-                                    txt = blk["text"].strip()
-                                    if txt and not txt.startswith("<"):
-                                        title = _clean_session_title(txt)
-                                        break
-                    elif (
-                        ltype == "event_msg" and payload.get("type") == "item_completed"
-                    ):
-                        item = payload.get("item")
-                        if isinstance(item, dict) and item.get("type") == "UserMessage":
-                            for blk in item.get("content") or []:
-                                if isinstance(blk, dict) and isinstance(
-                                    blk.get("text"), str
-                                ):
-                                    txt = blk["text"].strip()
-                                    if txt and not txt.startswith("<"):
-                                        title = _clean_session_title(txt)
-                                        break
-                    if session_id and title:
-                        break
-        except OSError:
-            continue
+        session_id = meta["session_id"]
+        session_cwd = meta["session_cwd"]
+        updated_iso = meta["updated_iso"]
+        title = meta["title"]
+        is_subagent = meta["is_subagent"]
+        tail_ts = meta["tail_ts"]
 
         if session_id and session_id in indexed_titles:
             title = indexed_titles[session_id]
@@ -710,7 +832,7 @@ def _discover_codex_sessions(
             or query_norm in "codex"
         ):
             continue
-        tail_ts = _tail_codex_activity_timestamp(fpath)
+
         effective_mtime = mtime
         if tail_ts:
             try:

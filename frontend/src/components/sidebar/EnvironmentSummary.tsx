@@ -27,6 +27,7 @@ import { HeartbeatPulse } from '../HeartbeatPulse';
 import { ProjectSettingsDialog, SYSTEM_PROJECT_SLUGS } from '../ProjectSettingsDialog';
 
 const GIT_STATUS_POLL_MS = 20_000;
+export const GIT_STATUS_SWITCH_DEBOUNCE_MS = 180;
 
 function prStateText(
   t: ReturnType<typeof useI18n>['t'],
@@ -104,6 +105,87 @@ function useEnvironment() {
   };
 }
 
+export function startDebouncedGitStatusWatch(options: {
+  chatId: string;
+  debounceMs?: number;
+  pollMs?: number;
+  fetchStatus: (
+    chatId: string,
+    opts?: { refresh?: boolean; signal?: AbortSignal }
+  ) => Promise<{ repositories?: GitRepositoryStatus[] }>;
+  onRepositories: (repositories: GitRepositoryStatus[]) => void;
+  subscribeBus?: (handler: (msg: any) => void) => () => void;
+  poll?: (fn: () => void, intervalMs: number) => () => void;
+}): () => void {
+  const {
+    chatId,
+    debounceMs = GIT_STATUS_SWITCH_DEBOUNCE_MS,
+    pollMs = GIT_STATUS_POLL_MS,
+    fetchStatus,
+    onRepositories,
+    subscribeBus = subscribeToBusPayloads,
+    poll = pollWhileVisible,
+  } = options;
+
+  let active = true;
+  let currentController: AbortController | null = null;
+  const refresh = async (forceRefresh = false) => {
+    currentController?.abort();
+    const controller = new AbortController();
+    currentController = controller;
+    try {
+      const res = await fetchStatus(chatId, {
+        ...(forceRefresh ? { refresh: true } : {}),
+        signal: controller.signal,
+      });
+      if (!active || controller.signal.aborted) return;
+      onRepositories(res.repositories || []);
+    } catch {
+      if (!active || controller.signal.aborted) return;
+      onRepositories([]);
+    } finally {
+      if (currentController === controller) {
+        currentController = null;
+      }
+    }
+  };
+
+  const initialTimer = setTimeout(() => {
+    if (active) void refresh(false);
+  }, debounceMs);
+  // Refresh immediately when the background PR probe resolves or when a turn finishes.
+  const unsubscribeBus = subscribeBus((msg) => {
+    if (!active || !msg || msg.chat_id !== chatId) return;
+    if (msg.event === 'git_status_updated') {
+      void refresh(false);
+    } else if (msg.event === 'stream_ended') {
+      void refresh(true);
+    }
+  });
+  const hasWindow = typeof window !== 'undefined';
+  const onFocus = () => {
+    if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+      void refresh(true);
+    }
+  };
+  if (hasWindow) {
+    window.addEventListener('focus', onFocus);
+  }
+  // Gentle visible fallback poll while the chat stays open.
+  const stopPolling = poll(() => void refresh(false), pollMs);
+  return () => {
+    active = false;
+    clearTimeout(initialTimer);
+    currentController?.abort();
+    currentController = null;
+    unsubscribeBus();
+    if (hasWindow) {
+      window.removeEventListener('focus', onFocus);
+    }
+    stopPolling();
+  };
+}
+
 export function useChatGitRepositories(enabled = true): GitRepositoryStatus[] {
   const { currentChatId, config } = useChatCoreStore();
   const project = useCurrentProject();
@@ -121,45 +203,11 @@ export function useChatGitRepositories(enabled = true): GitRepositoryStatus[] {
       return;
     }
 
-    let active = true;
-    const refresh = async (forceRefresh = false) => {
-      try {
-        const res = await fetchChatGitStatus(
-          currentChatId,
-          forceRefresh ? { refresh: true } : undefined
-        );
-        if (!active) return;
-        setRepositories(res.repositories || []);
-      } catch {
-        if (!active) return;
-        setRepositories([]);
-      }
-    };
-
-    void refresh();
-    // Refresh immediately when the background PR probe resolves or when a turn finishes.
-    const unsubscribeBus = subscribeToBusPayloads((msg) => {
-      if (!active || !msg || msg.chat_id !== currentChatId) return;
-      if (msg.event === 'git_status_updated') {
-        void refresh(false);
-      } else if (msg.event === 'stream_ended') {
-        void refresh(true);
-      }
+    return startDebouncedGitStatusWatch({
+      chatId: currentChatId,
+      fetchStatus: fetchChatGitStatus,
+      onRepositories: setRepositories,
     });
-    const onFocus = () => {
-      if (document.visibilityState === 'visible') {
-        void refresh(true);
-      }
-    };
-    window.addEventListener('focus', onFocus);
-    // Gentle visible fallback poll while the chat stays open.
-    const stopPolling = pollWhileVisible(() => void refresh(false), GIT_STATUS_POLL_MS);
-    return () => {
-      active = false;
-      unsubscribeBus();
-      window.removeEventListener('focus', onFocus);
-      stopPolling();
-    };
   }, [enabled, currentChatId, volumesKey, worktreeKey, projectFoldersKey]);
 
   return repositories;
