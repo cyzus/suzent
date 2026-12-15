@@ -157,6 +157,8 @@ async def test_focal_agent_starts_auto_primary_session_with_task(db, enqueued) -
     assert result.metadata["agent_title"] == "Vector DB survey"
     assert new_chat.config["permission_mode"] == "auto"
     assert new_chat.config["parent_chat_id"] == FOCAL_CHAT_ID
+    assert new_chat.config["auto_title"] is False
+    assert new_chat.config["title_source"] == "dispatch"
     task = db.get_task(result.metadata["task_id"])
     assert (task.chat_id, task.status) == (new_chat.id, "in_progress")
     assert enqueued == [
@@ -166,6 +168,31 @@ async def test_focal_agent_starts_auto_primary_session_with_task(db, enqueued) -
             "content": "Survey vector databases",
         }
     ]
+
+
+@pytest.mark.asyncio
+async def test_focal_dispatch_without_title_uses_provisional_short_fallback(
+    db, enqueued
+) -> None:
+    from suzent.core.auto_title import should_generate_auto_title
+    from suzent.core.focal_agent import focal_rules
+
+    get_or_create_focal_chat()
+    db.create_project("Research", "research")
+
+    result = await FocalDispatchTool().forward(
+        _ctx(FOCAL_CHAT_ID),
+        "new",
+        "Check why Obsidian sync fails on MacBook after upgrading macOS",
+        project_id="research",
+    )
+
+    assert result.success, result.message
+    chat = db.get_chat(result.metadata["agent_id"])
+    assert len(chat.title) <= 32
+    assert chat.config.get("title_source") == "auto_provisional"
+    assert should_generate_auto_title(chat) is True
+    assert "## Session naming" in focal_rules()
 
 
 @pytest.mark.asyncio
