@@ -18,6 +18,7 @@ import { BrutalDeleteOverlay } from '../BrutalDeleteOverlay';
 import { useI18n } from '../../i18n';
 import { MemoryMarkdown, stripFrontmatter } from './MemoryMarkdown';
 import { useChatStore } from '../../hooks/useChatStore';
+import { isChatRunning } from '../../hooks/useEventBus';
 import { memoryApi } from '../../lib/memoryApi';
 
 interface MemoryCardProps {
@@ -105,7 +106,10 @@ const OriginLink: React.FC<{ memoryId: string }> = ({ memoryId }) => {
         return;
       }
       setState('idle');
-      loadChat(origin.chat_id);
+      void loadChat(
+        origin.chat_id,
+        isChatRunning(origin.chat_id) ? { force: true } : { authoritative: true }
+      );
       switchToView?.('chat');
     } catch {
       setState('missing');
