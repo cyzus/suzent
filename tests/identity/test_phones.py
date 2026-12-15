@@ -436,3 +436,17 @@ def test_pairing_again_keeps_the_hybrid_link(setup) -> None:
     member = identity.roster().body.device(phone.key)
     assert member.preset == "read"
     assert member.pq_key == phone.device.pq_public
+
+
+def test_a_phone_already_listed_pairs_without_a_new_roster(setup) -> None:
+    identity, phones, client = setup
+    phone = Phone()
+    first = _pair(client, phones, phone, PRESET_PERMISSIONS["chat"])
+    version = identity.roster().body.version
+    phones.revoke(phones.verify(first["token"]).device_id)
+
+    again = _pair(client, phones, phone, PRESET_PERMISSIONS["chat"])
+
+    assert identity.roster().body.version == version
+    assert phones.verify(again["token"]).device_key == phone.key
+    assert again["identity"]["device_key"] == phone.key

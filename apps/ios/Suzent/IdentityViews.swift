@@ -72,6 +72,7 @@ struct IdentityStarChartView: UIViewRepresentable {
 struct DeviceCardAction {
     let title: LocalizedStringKey
     let systemImage: String
+    var enabled = true
     let perform: () -> Void
 }
 
@@ -114,7 +115,7 @@ struct IdentityDeviceCard: View {
             }
             if let action {
                 Button(action: action.perform) { Label(action.title, systemImage: action.systemImage) }
-                    .buttonStyle(SuzentButtonStyle()).padding(.top, 4)
+                    .buttonStyle(SuzentButtonStyle()).padding(.top, 4).disabled(!action.enabled)
             }
         }
         .padding(PresentationTokens.spaceMedium)

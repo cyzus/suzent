@@ -346,10 +346,19 @@ QR code. This needs the latest version of the app.
 Once the phone is one of your devices, the app's **Settings** opens with your
 avatar and name, and tapping it takes you to every desktop the phone knows. At
 the top is the same living star chart as on your computers. Below it,
-**Your computers** lists your own computers; tap one to switch to it. A computer
-in your identity that this phone hasn't paired with yet is greyed out. Then come
+**Your computers** lists your own computers; tap one to switch to it. Then come
 **Your phones**, and **Other desktops** for computers that only share some
 conversations with this phone. **Pair another desktop** is at the bottom.
+
+A computer in your identity that the phone hasn't paired with yet doesn't need
+its QR code. Tap it in the star chart or the list and choose **Connect to** on
+its card: the computer the phone is using asks it for an invitation, and the
+phone then pairs with it directly, over your network or your relay, with the
+phone's access level from your device list. From then on it's a desktop like any
+other: switch to it, get its alerts and call it, even while the first computer
+is off. This needs the computer the phone is using to have **Full control** and
+to reach the other one at that moment; a computer it can't reach shows as
+offline.
 
 The device list is read only on the phone: change names, permissions and your
 recovery phrase on one of your computers. While a computer has yet to add the

@@ -138,8 +138,10 @@ networks, set up your [relay](./relay.md) on the existing computer first.
 Phones pair by scanning the QR code under **Settings → Devices → Mobile
 access** (see [Mobile app](./mobile.md#your-phone-as-one-of-your-devices)). Any
 phone paired with one of the three preset access levels joins your identity's
-device list automatically and shows up on all your computers. A phone with
-**Custom** per-chat permissions stays a separate guest.
+device list automatically and shows up on all your computers. It can then
+connect to your other computers from the app without scanning their QR codes,
+with the same access level. A phone with **Custom** per-chat permissions stays
+a separate guest.
 
 Under **Settings → Devices → Your devices**, each computer and phone has one of
 three access levels:

@@ -383,3 +383,26 @@ public struct ModelCatalog: Decodable, Sendable {
     public let starredModels: [String]
     public let canManage: Bool
 }
+
+/// One of the user's other computers, as the computer this phone paired with lists it.
+public struct OtherComputer: Codable, Sendable, Equatable, Identifiable {
+    public let id: String
+    public let name: String
+    public let deviceKey: String?
+    public let online: Bool
+
+    public init(id: String, name: String, deviceKey: String?, online: Bool) {
+        self.id = id
+        self.name = name
+        self.deviceKey = deviceKey
+        self.online = online
+    }
+}
+
+struct OtherComputerList: Decodable {
+    let computers: [OtherComputer]
+}
+
+struct ComputerInvitation: Decodable {
+    let payload: String
+}

@@ -109,6 +109,13 @@ def link_phone(
     signed = identity.roster()
     if preset is None or signed is None:
         return None
+    provisional = grant.provisional_until is not None
+    listed = signed.body.device(device_key)
+    # A phone already in the roster, pairing with another of the user's
+    # computers, only needs its grant here tied to its entry.
+    if listed is not None and listed.preset == preset and listed.platform is not None:
+        phones.bind_key(grant.device_id, listed.device_key, provisional=provisional)
+        return signed
     me = signed.body.device(identity.device.public_hex)
     if me is None or not me.can_link:
         return None
@@ -123,7 +130,7 @@ def link_phone(
     phones.bind_key(
         grant.device_id,
         signed.body.device(device_key).device_key,
-        provisional=grant.provisional_until is not None,
+        provisional=provisional,
     )
     logger.info("Added phone {} to the identity", keys.fingerprint(device_key))
     return signed

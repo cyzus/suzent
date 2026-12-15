@@ -472,7 +472,10 @@ struct DesktopsPage: View {
                         DesktopListLabel(title: "Your computers").padding(.bottom, 4)
                         rows(mine)
                         ForEach(elsewhere) { device in
-                            selectable(device) { IdentityDeviceRow(device: device, detail: Text("Not paired here"), dimmed: true, selected: $0) }
+                            selectable(device) {
+                                IdentityDeviceRow(device: device, detail: elsewhereDetail(device),
+                                                  dimmed: model.computer(for: device)?.online != true, selected: $0)
+                            }
                         }
                     }
                     if !phones.isEmpty {
@@ -526,13 +529,33 @@ struct DesktopsPage: View {
 
     /// Only the desktop this phone is connected to is known to be online.
     private func presence(_ identity: IdentityRoster) -> [String: DevicePresence] {
-        guard model.connected, let active = model.activeDesktop,
-              let device = PhoneIdentityStore.desktopKey(active.id).flatMap(identity.device) else { return [:] }
-        return [device.key: .online]
+        // The paired computer reports whether it can reach the computers this phone hasn't paired with.
+        var status: [String: DevicePresence] = [:]
+        for device in identity.devices {
+            if let computer = model.computer(for: device) { status[device.key] = computer.online ? .online : .offline }
+        }
+        if model.connected, let active = model.activeDesktop,
+           let device = PhoneIdentityStore.desktopKey(active.id).flatMap(identity.device) { status[device.key] = .online }
+        return status
+    }
+
+    private func elsewhereDetail(_ device: IdentityRoster.Device) -> Text {
+        guard let computer = model.computer(for: device) else { return Text("Not paired here") }
+        if model.connectingComputer == device.key { return Text("Connecting…") }
+        return computer.online ? Text("Not paired yet · can connect") : Text("Not paired yet · offline")
     }
 
     private func cardAction(_ device: IdentityRoster.Device, identity: IdentityRoster) -> DeviceCardAction? {
-        guard let desktop = pairedDesktop(device, identity: identity) else { return nil }
+        guard let desktop = pairedDesktop(device, identity: identity) else {
+            guard let computer = model.computer(for: device) else { return nil }
+            if model.connectingComputer == device.key {
+                return DeviceCardAction(title: "Connecting…", systemImage: "desktopcomputer", enabled: false) {}
+            }
+            guard computer.online else { return nil }
+            return DeviceCardAction(title: "Connect to \(computer.name)", systemImage: "link") {
+                Task { await model.connectComputer(device) }
+            }
+        }
         if desktop.id == model.activeDesktopId { return DeviceCardAction(title: "This desktop", systemImage: "desktopcomputer", perform: openDesktopSettings) }
         return DeviceCardAction(title: "Switch to \(desktop.name)", systemImage: "arrow.left.arrow.right") {
             Task { await model.switchDesktop(desktop.id) }

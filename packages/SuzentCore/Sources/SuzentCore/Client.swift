@@ -256,6 +256,24 @@ public final class SuzentClient: Sendable {
     }
 
     /// Where this phone stands in the user's identity on this computer.
+    /// The user's other computers this phone can connect to directly; empty when it can't.
+    public func computers() async throws -> [OtherComputer] {
+        guard resourceRouting.enabled else { return [] }
+        do {
+            return try mobileDecode(OtherComputerList.self, await data("api/v1/computers")).computers
+        } catch ClientError.http(let code) where [403, 404, 405].contains(code) {
+            return []
+        }
+    }
+
+    /// An invitation to pair with one of the user's other computers, in the form its QR code takes.
+    public func computerInvitation(id: String) async throws -> String {
+        guard let segment = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))) else {
+            throw ClientError.invalidAddress
+        }
+        return try mobileDecode(ComputerInvitation.self, await data("api/v1/computers/\(segment)/invitation", body: [:])).payload
+    }
+
     public func identity() async throws -> IdentityStatus {
         try IdentityStatus(json: await data("mobile/client/identity"))
     }

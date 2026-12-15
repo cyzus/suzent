@@ -224,6 +224,12 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     private val store = CredentialStore(application)
     private val identityStore = PhoneIdentityStore(application)
     /** The user's identity as the newest roster this phone keeps shows it. */
+    /** The user's other computers, as the paired computer lists them, that this phone can pair with directly. */
+    var otherComputers by mutableStateOf<List<OtherComputer>>(emptyList())
+        private set
+    /** The roster key of the computer this phone is pairing with from the device list. */
+    var connectingComputer by mutableStateOf<String?>(null)
+        private set
     var identity by mutableStateOf(runCatching { IdentityRoster.parse(identityStore.roster()) }.getOrNull())
         private set
     /** Where this phone stands in the identity on the connected desktop ("joined", "pending", "declined", "none"); null until it answers. */
@@ -624,7 +630,35 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     /** Repairing re-pairs the active desktop; otherwise a scanned desktop that is already saved is recognised by its identity. */
     fun beginPairing(repairActive: Boolean) { this.repairActive = repairActive }
 
-    fun stageInvitation(value: String) {
+    /**
+     * Pairs this phone directly with one of the user's other computers: the paired computer asks it for an
+     * invitation, and the phone then pairs as if it had scanned that computer's QR code.
+     */
+    fun connectComputer(device: IdentityRoster.Device) {
+        val computer = computerFor(device) ?: return
+        val api = client as? BackendClient ?: return
+        if (busy || streaming || connectingComputer != null || checkingDesktop != null) return
+        connectingComputer = device.key
+        error = null
+        viewModelScope.launch {
+            val payload = try { api.computerInvitation(computer.id) }
+            catch (failure: CancellationException) { connectingComputer = null; throw failure }
+            catch (_: Exception) {
+                connectingComputer = null
+                error = text(R.string.computer_connect_failed, computer.name)
+                return@launch
+            }
+            beginPairing(repairActive = false)
+            stageInvitation(payload, confirm = true)
+            // Nothing started: the invitation could not be read.
+            if (!busy) connectingComputer = null
+        }
+    }
+
+    fun computerFor(device: IdentityRoster.Device): OtherComputer? =
+        otherComputers.firstOrNull { it.deviceKey.equals(device.key, ignoreCase = true) }
+
+    fun stageInvitation(value: String, confirm: Boolean = false) {
         if (busy) return
         val invitation = try { PairingInvitation.parse(value, BuildConfig.DEBUG) }
         catch (failure: Exception) { handle(failure); return }
@@ -662,10 +696,15 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             } catch (failure: CancellationException) { throw failure }
             catch (failure: Exception) { if (current == generation) handle(failure) }
             finally { if (current == generation) { busy = false; pairingStatus = null } }
+            // The user chose this computer from their own devices, so there is nothing left to confirm.
+            if (confirm && current == generation) {
+                if (pairingInvitation != null) approveDestination() else connectingComputer = null
+            }
         }
     }
 
     fun cancelPairing() {
+        connectingComputer = null
         pairingJob?.cancel()
         pairingJob = null
         pairingStatus = null
@@ -762,7 +801,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                 if (generation == current) { pairingInvitation = null; handle(failure) }
             } finally {
                 bootstrap.close()
-                if (generation == current) { busy = false; awaitingDesktop = false; pairingStatus = null }
+                if (generation == current) { busy = false; awaitingDesktop = false; pairingStatus = null; connectingComputer = null }
             }
         }
     }
@@ -870,6 +909,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                     "joined" -> {
                         status.roster?.let(identityStore::saveRoster)
                         identity = IdentityRoster.parse(identityStore.roster())
+                        otherComputers = runCatching { client.computers() }.getOrDefault(emptyList())
                         if (client.supportsPqKey && !identityStore.pqKeyAnnounced(desktopId)) {
                             client.announcePqKey(identityStore.key())
                             identityStore.markPqKeyAnnounced(desktopId)
@@ -2104,6 +2144,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     private fun resetSession() {
         connectionUpgrade.cancel()
         identityStatus = null
+        otherComputers = emptyList()
         retiredClients.forEach { it.close() }
         retiredClients.clear()
         voice.stop()
