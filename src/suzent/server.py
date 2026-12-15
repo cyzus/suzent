@@ -2019,6 +2019,38 @@ app = Starlette(
 )
 
 
+def _bind_ipv6_loopback(bind_port: int):
+    """Best-effort companion IPv6 loopback socket for `http://localhost:<port>`.
+
+    The frontend routes long-lived streams through `localhost` to keep their
+    connection pool separate from `127.0.0.1`. On Windows `localhost` resolves
+    to `::1` first; without an IPv6 listener every new stream connection stalls
+    waiting for the `::1` SYN to fail before falling back to IPv4.
+    """
+    import socket as _socket
+
+    if not getattr(_socket, "has_ipv6", False):
+        return None
+    sock = _socket.socket(_socket.AF_INET6, _socket.SOCK_STREAM)
+    try:
+        if hasattr(_socket, "IPV6_V6ONLY"):
+            sock.setsockopt(_socket.IPPROTO_IPV6, _socket.IPV6_V6ONLY, 1)
+        if sys.platform == "win32":
+            sock.setsockopt(_socket.SOL_SOCKET, _socket.SO_EXCLUSIVEADDRUSE, 1)
+        else:
+            sock.setsockopt(_socket.SOL_SOCKET, _socket.SO_REUSEADDR, 1)
+        sock.bind(("::1", bind_port))
+        sock.listen()
+        sock.set_inheritable(True)
+        return sock
+    except OSError as exc:
+        sock.close()
+        logger.debug(
+            f"IPv6 loopback companion bind on [::1]:{bind_port} skipped: {exc}"
+        )
+        return None
+
+
 if __name__ == "__main__":
     import datetime
 
@@ -2156,6 +2188,7 @@ if __name__ == "__main__":
             return False
 
     _sock = None
+    _sock6 = None
     try:
         try:
             # On Windows a server listening on 127.0.0.1 alone does not stop a
@@ -2177,6 +2210,8 @@ if __name__ == "__main__":
             _sock = _bind(host, port)
         _sock.set_inheritable(True)
         effective_port = _sock.getsockname()[1]
+        if host in ("127.0.0.1", "0.0.0.0"):
+            _sock6 = _bind_ipv6_loopback(effective_port)
         report_port(effective_port)
         app.state.server_host = host
         app.state.server_port = effective_port
@@ -2187,19 +2222,21 @@ if __name__ == "__main__":
         logger.critical(
             "Please set the SUZENT_PORT environment variable to a different port (e.g. set SUZENT_PORT=8001)"
         )
-        if _sock is not None:
-            try:
-                _sock.close()
-            except Exception:
-                pass
+        for s in (_sock6, _sock):
+            if s is not None:
+                try:
+                    s.close()
+                except Exception:
+                    pass
         # Exit forcefully to prevent PyO3 panics during graceful shutdown if we haven't fully initialized
         os._exit(1)
     except Exception:
-        if _sock is not None:
-            try:
-                _sock.close()
-            except Exception:
-                pass
+        for s in (_sock6, _sock):
+            if s is not None:
+                try:
+                    s.close()
+                except Exception:
+                    pass
         raise
 
     def watch_event_loop(
@@ -2334,18 +2371,19 @@ if __name__ == "__main__":
         )
         server = uvicorn.Server(config)
         app.state.uvicorn_server = server
-        sockets = [_sock] if _sock else None
+        sockets = [s for s in (_sock, _sock6) if s is not None] or None
         try:
             await server.serve(sockets=sockets)
         finally:
-            if _sock is not None:
-                try:
-                    _sock.close()
-                except OSError:
-                    # Expected: uvicorn already closed the socket on normal shutdown
-                    pass
-                except Exception as e:
-                    logger.debug(f"Error closing pre-bound socket: {e}")
+            for s in (_sock6, _sock):
+                if s is not None:
+                    try:
+                        s.close()
+                    except OSError:
+                        # Expected: uvicorn already closed the socket on normal shutdown
+                        pass
+                    except Exception as e:
+                        logger.debug(f"Error closing pre-bound socket: {e}")
 
             # Clean up port file
             remove_port_file()
