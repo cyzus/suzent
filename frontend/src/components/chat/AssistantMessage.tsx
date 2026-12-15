@@ -28,6 +28,7 @@ import { AcpAgentIcon } from '../AcpAgentIcon';
 import { RegentStage } from '../regent/RegentStage';
 import { SuzentBotMark } from './SuzentBotMark';
 import { DispatchReference } from './StatusMessages';
+import { SubAgentReference } from './SubAgentReference';
 import { linkedChatsFromTools } from './chatToolLink';
 import { AcpSessionResetNotice } from './AcpSessionResetNotice';
 import { ModelRecoveryNotice } from './ModelRecoveryNotice';
@@ -1309,6 +1310,7 @@ const AssistantMessageComponent: React.FC<AssistantMessageProps> = ({
                 />
               )}
               {dispatchedChats.length > 0 && <DispatchReference chats={dispatchedChats} />}
+              {!regent && <SubAgentReference parts={rawParts} onOpen={onOpenSubAgentSidebar} />}
               {messageFooter}
             </div>
           </div>
