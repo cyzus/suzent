@@ -2031,8 +2031,9 @@ def _bind_ipv6_loopback(bind_port: int):
 
     if not getattr(_socket, "has_ipv6", False):
         return None
-    sock = _socket.socket(_socket.AF_INET6, _socket.SOCK_STREAM)
+    sock = None
     try:
+        sock = _socket.socket(_socket.AF_INET6, _socket.SOCK_STREAM)
         if hasattr(_socket, "IPV6_V6ONLY"):
             sock.setsockopt(_socket.IPPROTO_IPV6, _socket.IPV6_V6ONLY, 1)
         if sys.platform == "win32":
@@ -2044,7 +2045,8 @@ def _bind_ipv6_loopback(bind_port: int):
         sock.set_inheritable(True)
         return sock
     except OSError as exc:
-        sock.close()
+        if sock is not None:
+            sock.close()
         logger.debug(
             f"IPv6 loopback companion bind on [::1]:{bind_port} skipped: {exc}"
         )
