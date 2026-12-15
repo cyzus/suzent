@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Release notes
 - Permission prompts stay compact: a long command scrolls in its own box, so the risk reason and the Allow and Decline buttons stay on screen.
 - Switching chats no longer aborts or drops updated messages behind stale cache, connects immediately over localhost on Windows, and avoids lingering on the Connecting to Neural Core screen.
+- Speed up conversation forking and switching into Claude Code/Codex sessions with single-transaction forks, zero-wakeup local transcript import, cached CLI discovery, optimistic fork/adopt switching, and debounced sidebar refreshes.
 - A phone in your device list can connect directly to your other computers from My devices, without scanning their QR codes.
 
 ## [v0.32.1] - 2026-12-15
