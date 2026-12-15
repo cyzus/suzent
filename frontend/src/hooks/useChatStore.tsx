@@ -910,6 +910,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
   // would silently switch the open chat's model and tools — and the next message
   // would run with them.
   const pendingConfigRetryRef = useRef<{ timer: number; run: () => void } | null>(null);
+  const inFlightConfigRef = useRef<{ controller: AbortController; retryNow: boolean } | null>(null);
   const fetchConfigWithRetry = useCallback(
     async (attempt = 1, maxAttempts = 5, applyDefaults = true) => {
       const scheduleRetry = (delay: number) => {
@@ -921,8 +922,15 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
       };
       const controller = new AbortController();
       const deadline = abortAfter(controller, CONFIG_ATTEMPT_TIMEOUT_MS);
+      const inFlight = { controller, retryNow: false };
+      inFlightConfigRef.current = inFlight;
       try {
-        const res = await fetch(`${getApiBase()}/config`, { signal: controller.signal });
+        // no-store: the browser holds a cacheable GET back while an identical one
+        // is in flight, so a hung attempt would also hang the one meant to replace it.
+        const res = await fetch(`${getApiBase()}/config`, {
+          signal: controller.signal,
+          cache: 'no-store',
+        });
         if (res.ok) {
           const data: ConfigOptions = await res.json();
 
@@ -968,6 +976,10 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
           );
         }
       } catch (error) {
+        if (inFlight.retryNow) {
+          scheduleRetry(0);
+          return;
+        }
         if (attempt < maxAttempts) {
           // Network error, retry with exponential backoff
           const delay = Math.min(1000 * Math.pow(2, attempt - 1), 5000);
@@ -980,6 +992,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
         }
       } finally {
         deadline.clear();
+        if (inFlightConfigRef.current === inFlight) inFlightConfigRef.current = null;
       }
     },
     []
@@ -987,9 +1000,17 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
 
   const retryBackendConfigNow = useCallback(() => {
     const pending = pendingConfigRetryRef.current;
-    if (!pending) return;
-    window.clearTimeout(pending.timer);
-    pending.run();
+    if (pending) {
+      window.clearTimeout(pending.timer);
+      pending.run();
+      return;
+    }
+    // An attempt still waiting on the backend would hold the retry until it
+    // times out, so drop it and ask again now.
+    const inFlight = inFlightConfigRef.current;
+    if (!inFlight) return;
+    inFlight.retryNow = true;
+    inFlight.controller.abort();
   }, []);
 
   useEffect(() => () => window.clearTimeout(pendingConfigRetryRef.current?.timer), []);
