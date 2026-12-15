@@ -81,8 +81,8 @@
       "name": "GPT 6 Luna"
     },
     {
-      "id": "openai/gpt-6.2-astra",
-      "name": "GPT 6.2 Astra"
+      "id": "openai/gpt-6.3-astra",
+      "name": "GPT 6.3 Astra"
     }
   ],
   "xai": [
@@ -107,8 +107,8 @@
   ],
   "zhipuai": [
     {
-      "id": "zai/glm-5.3",
-      "name": "GLM 5.3"
+      "id": "zai/glm-5.4",
+      "name": "GLM 5.4"
     },
     {
       "id": "zai/glm-5.3-flash",
