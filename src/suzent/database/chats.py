@@ -1164,6 +1164,11 @@ class ChatOperationsMixin:
                 # UI config snapshots must not erase or resurrect server-owned approvals.
                 next_config.pop("_pending_approvals", None)
                 keep = ["_pending_approvals"]
+                keep += [
+                    key
+                    for key in ("title_source", "auto_title")
+                    if key not in next_config
+                ]
                 if messages is None:
                     keep += [
                         key

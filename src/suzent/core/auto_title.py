@@ -11,7 +11,9 @@ logger = get_logger(__name__)
 TITLE_TIMEOUT_SECONDS = 10.0
 TITLE_SOURCE_KEY = "title_source"
 
-_PLACEHOLDER_TITLES = frozenset({"", "new chat", "untitled", "acp session"})
+_PLACEHOLDER_TITLES = frozenset(
+    {"", "new chat", "untitled", "acp session", "voice conversation"}
+)
 _PROTECTED_TITLE_SOURCES = frozenset(
     {"user", "dispatch", "channel", "cron", "subagent", "auto"}
 )
@@ -370,8 +372,7 @@ async def generate_auto_title(
 
         new_source = (
             "auto_provisional"
-            if (used_fallback or _is_low_signal_opener(title_source))
-            and not prior_user_content
+            if used_fallback or _is_low_signal_opener(title_source)
             else "auto"
         )
         if hasattr(db, "merge_chat_config"):

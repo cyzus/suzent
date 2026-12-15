@@ -2087,9 +2087,14 @@ async def update_chat(request: Request) -> JSONResponse:
             db = get_database()
             updated_config = config
             renamed = isinstance(title, str) and bool(title.strip())
-            if renamed and isinstance(updated_config, dict):
+            if isinstance(updated_config, dict):
+                # Frontend config snapshots must not overwrite or resurrect
+                # server-owned title provenance; only explicit renames set it.
                 updated_config = dict(updated_config)
-                updated_config.setdefault("title_source", "user")
+                updated_config.pop("title_source", None)
+                updated_config.pop("auto_title", None)
+                if renamed:
+                    updated_config["title_source"] = "user"
 
             success = db.update_chat(
                 chat_id,

@@ -281,6 +281,53 @@ def test_provisional_low_signal_title_refines_on_second_turn(
     assert "<earlier_message>\n准备开始行动\n</earlier_message>" in seen_prompts[1]
 
 
+def test_provisional_title_stays_provisional_across_repeated_low_signal_or_fallback(
+    temp_db, monkeypatch
+) -> None:
+    chat_id = temp_db.create_chat("New Chat", {})
+    calls = 0
+
+    class _Client:
+        def __init__(self, model: str) -> None:
+            self.model = model
+
+        async def complete(self, **_kwargs) -> str:
+            nonlocal calls
+            calls += 1
+            if calls <= 2:
+                return ""  # simulate unavailable title model -> local fallback
+            return "Obsidian 同步修复"
+
+    monkeypatch.setattr(
+        "suzent.core.role_router.get_role_router", lambda: _Router("m1")
+    )
+    monkeypatch.setattr("suzent.database.get_database", lambda: temp_db)
+    monkeypatch.setattr("suzent.llm.LLMClient", _Client)
+
+    assert asyncio.run(generate_auto_title(chat_id, "hi")) == "hi"
+    assert temp_db.get_chat(chat_id).config.get("title_source") == "auto_provisional"
+
+    temp_db.update_chat(chat_id, messages=[{"role": "user", "content": "hi"}])
+    assert asyncio.run(generate_auto_title(chat_id, "hello")) == "hello"
+    # Second low-signal / fallback turn must NOT promote to protected "auto".
+    assert temp_db.get_chat(chat_id).config.get("title_source") == "auto_provisional"
+
+    temp_db.update_chat(
+        chat_id,
+        messages=[
+            {"role": "user", "content": "hi"},
+            {"role": "user", "content": "hello"},
+        ],
+    )
+    assert (
+        asyncio.run(generate_auto_title(chat_id, "帮我修一下 Obsidian 同步"))
+        == "Obsidian 同步修复"
+    )
+    chat = temp_db.get_chat(chat_id)
+    assert chat.title == "Obsidian 同步修复"
+    assert chat.config.get("title_source") == "auto"
+
+
 def test_auto_title_aborts_if_user_renamed_during_inflight_call(
     temp_db, monkeypatch
 ) -> None:
