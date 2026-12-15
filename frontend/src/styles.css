@@ -512,6 +512,16 @@ body,
   height: 0;
 }
 
+/* A scroller inside a card: the thumb only takes the theme colour while the
+   pointer is over it, so a short scroll area does not carry a bar at rest. */
+.scrollbar-on-hover::-webkit-scrollbar-thumb {
+  background-color: transparent;
+}
+
+.scrollbar-on-hover:hover::-webkit-scrollbar-thumb {
+  background-color: var(--scrollbar-thumb);
+}
+
 /* Apply scrollbar style to pre blocks */
 pre {
   @apply scrollbar-thin;
