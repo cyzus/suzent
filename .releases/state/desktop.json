@@ -597,6 +597,7 @@
     ".releases/changes/voice-settings-autosave.json",
     ".releases/changes/voice-speaking-until-drained.json",
     ".releases/changes/voice-wake-word.json",
+    ".releases/changes/waiting-on-you-accuracy.json",
     ".releases/changes/wake-word-placeholder-hint.json",
     ".releases/changes/wake-word-plugin.json",
     ".releases/changes/web-ui-desktop-layout.json",

@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A phone in your device list can connect directly to your other computers from My devices, without scanning their QR codes.
 - Session auto-titling and Regent dispatch naming now produce concise sidebar-friendly titles, protect explicit channel/dispatched/user-renamed titles from being overwritten, refine low-signal openers once real context arrives, sync renamed cron task titles, and show full title tooltips in Regent's queue.
 - A reply that started sub-agents now shows a sub-chat line under it, so you can open each sub-agent's chat beside the conversation in one click.
+- Fix WAITING ON YOU false negatives and stale false positives: raise judge max_tokens for reasoning models (chat_status, goals, mailbox), add structured 4-way turn_outcome classification with optional Decision-model confidence gating, strip reminder wrappers and include Regent dispatch/bound-task context, prioritize session-bound tasks in plan_reminder_hook so they survive the reminder budget, and expire soft reply waits after 48 hours while keeping hard waits explicit.
 
 ## [v0.32.1] - 2026-12-15
 
