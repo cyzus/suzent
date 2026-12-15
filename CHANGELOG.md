@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Permission prompts stay compact: a long command scrolls in its own box, so the risk reason and the Allow and Decline buttons stay on screen.
 - Reduce delays when switching conversations while Suzent indexes project artifacts.
 - Switching chats no longer aborts or drops updated messages behind stale cache, connects immediately over localhost on Windows, and avoids lingering on the Connecting to Neural Core screen.
+- Chat minimap previews now render markdown and show background wake-ups (scheduled tasks, messages from other chats, goal mode, restarts) the way the chat does.
 - Speed up conversation forking and switching into Claude Code/Codex sessions with single-transaction forks, zero-wakeup local transcript import, cached CLI discovery, optimistic fork/adopt switching, and debounced sidebar refreshes.
 - A phone in your device list can connect directly to your other computers from My devices, without scanning their QR codes.
 - Session auto-titling and Regent dispatch naming now produce concise sidebar-friendly titles, protect explicit channel/dispatched/user-renamed titles from being overwritten, refine low-signal openers once real context arrives, sync renamed cron task titles, and show full title tooltips in Regent's queue.
