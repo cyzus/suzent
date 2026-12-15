@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Release notes
 - Conversations no longer get stuck on the loading screen while other chats are running or right after the backend restarts; a chat that still fails to load now offers a retry.
 - Try again on the loading screen now reconnects right away instead of waiting for a stalled request to time out.
+- Opening a conversation you had just hovered over in the sidebar no longer leaves it stuck on the loading screen.
 - Sync Electron nativeTheme.themeSource with the app theme mode so Windows minimize and maximize caption buttons render contrasting hover highlights even when app and OS themes differ.
 
 ## [v0.32.0] - 2026-12-13
