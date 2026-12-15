@@ -5,10 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [v0.32.1] - 2026-12-14
+## [v0.32.1] - 2026-12-15
 
 ### Release notes
 - Conversations no longer get stuck on the loading screen while other chats are running or right after the backend restarts; a chat that still fails to load now offers a retry.
+- Try again on the loading screen now reconnects right away instead of waiting for a stalled request to time out.
 - Sync Electron nativeTheme.themeSource with the app theme mode so Windows minimize and maximize caption buttons render contrasting hover highlights even when app and OS themes differ.
 
 ## [v0.32.0] - 2026-12-13
