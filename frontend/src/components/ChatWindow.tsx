@@ -2529,13 +2529,28 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     [embedded, isRightSidebarOpen, onRightSidebarToggle]
   );
 
-  const configReady = !!(safeBackendConfig && safeConfig.model && safeConfig.agent);
+  const isAcpSession = Boolean(safeConfig.acp_agent_id);
+  const backendHasDefaultModel = Boolean(
+    safeBackendConfig?.userPreferences?.model || safeBackendConfig?.defaultModel
+  );
+  const configReady = !!(
+    safeBackendConfig &&
+    (isAcpSession || (safeConfig.model && safeConfig.agent))
+  );
+  // Show "Connecting to Neural Core..." only while the backend listing is
+  // missing or a non-ACP chat is still waiting for defaults the backend can
+  // actually supply. When no default model is configured at all, hiding the
+  // chat behind a perpetual connecting overlay strands the user.
+  const awaitingConfigOverlay =
+    !safeBackendConfig ||
+    (!isAcpSession &&
+      ((backendHasDefaultModel && !safeConfig.model) ||
+        (Boolean(safeBackendConfig.agents?.length) && !safeConfig.agent)));
 
   // Hands-free starts: the wake phrase, heard on this machine, and the
   // desktop-wide shortcut. Both do what the composer's mic button does,
   // and are disabled on external ACP sessions where native realtime voice
   // does not apply.
-  const isAcpSession = Boolean(safeConfig.acp_agent_id);
   const voiceTriggers = useVoiceTriggerSettings();
   const startVoiceHandsFree = () => {
     if (configReady && !isAcpSession && !voice.active) voice.start(currentChatId ?? null);
@@ -2941,9 +2956,9 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     safeMessages.length === 0 &&
     // Regent has no sidebar summary to count from, and its greeting flashed while its history loaded.
     (currentChatId === FOCAL_CHAT_ID || (currentChatSummary?.messageCount ?? 0) > 0);
-  const showConnectionOverlay = !configReady || isProbablyLoadingChatMessages;
+  const showConnectionOverlay = awaitingConfigOverlay || isProbablyLoadingChatMessages;
   const showChatLoadFailed =
-    configReady &&
+    !awaitingConfigOverlay &&
     !!currentChatId &&
     !currentChatMessagesLoaded &&
     currentChatLoadFailed &&
@@ -2960,10 +2975,11 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   }, [showConnectionOverlay, currentChatId, slowLoadRetries]);
   const retrySlowLoad = useCallback(() => {
     setSlowLoadRetries((n) => n + 1);
-    if (!safeBackendConfig) retryBackendConfigNow();
-    if (currentChatId && !currentChatMessagesLoaded) void loadChat(currentChatId, { force: true });
+    if (awaitingConfigOverlay) retryBackendConfigNow();
+    if (currentChatId && !currentChatMessagesLoaded)
+      void loadChat(currentChatId, { force: true, replaceInFlight: true });
   }, [
-    safeBackendConfig,
+    awaitingConfigOverlay,
     retryBackendConfigNow,
     currentChatId,
     currentChatMessagesLoaded,
@@ -2982,6 +2998,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     if (!currentChatId) return;
 
     const chatIdAtMount = currentChatId;
+    const effectStartedAt = Date.now() - 50;
     let cancelled = false;
     let optimisticStreaming = false;
     let attachingRunStartedElsewhere = false;
@@ -3061,7 +3078,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
       entryReloadPromise = loadChat(chatIdAtMount, { force: true }).catch(() => {});
     }
 
-    const tryConnect = async (): Promise<void> => {
+    const tryConnect = async (isInitialProbe = false): Promise<void> => {
       if (cancelled) return;
       // If a live stream, a connection attempt, or a user turn is already in
       // progress, mark pending so we retry immediately after it finishes.
@@ -3137,6 +3154,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
           return;
         }
         if (wasOptimistic && !streamed) setIsStreaming(false, chatIdAtMount);
+        const wasAttachingElsewhere = attachingRunStartedElsewhere;
         if (attachingRunStartedElsewhere && !cancelled) {
           // That run already ended: the reload below shows how it settled.
           attachingRunStartedElsewhere = false;
@@ -3145,7 +3163,12 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
         }
         if (!cancelled) {
           resumeBasePartsRef.current.delete(chatIdAtMount);
-          await loadChat(chatIdAtMount, { force: true }).catch(() => {});
+          await loadChat(chatIdAtMount, {
+            force: true,
+            ...(isInitialProbe && !wasOptimistic && !wasAttachingElsewhere
+              ? { ifNotLoadedSince: effectStartedAt }
+              : {}),
+          }).catch(() => {});
         }
         return;
       }
@@ -3209,7 +3232,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
 
     // If a stream is already active when this chat is opened, connect immediately.
     // Probe even before the event-bus snapshot arrives (including pending persistence).
-    const initialProbePromise = tryConnect();
+    const initialProbePromise = tryConnect(true);
     void Promise.allSettled([permissionCheckPromise, entryReloadPromise, initialProbePromise]).then(
       () => {
         if (!cancelled) setEntrySettledChatId(chatIdAtMount);
@@ -3241,7 +3264,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
       abandonedPartsRef.current.delete(chatIdAtMount);
       seeds.clear();
       clearParts();
-      loadChat(chatIdAtMount, { force: true }).catch(() => {});
+      loadChat(chatIdAtMount, { force: true, replaceInFlight: true }).catch(() => {});
     };
 
     // A run paused on approvals leaves streamingChatIdRef pinned here, which

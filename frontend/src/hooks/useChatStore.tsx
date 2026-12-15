@@ -120,16 +120,54 @@ interface ChatPaginationState {
   loadingOlder: boolean;
 }
 
+export interface InFlightChatLoadMeta {
+  chatId: string;
+  aborted: boolean;
+  serverWins: boolean;
+  etagVersionAtStart: number;
+}
+
+export function shouldReuseInFlightChatLoad(
+  inFlight: InFlightChatLoadMeta | null,
+  request: {
+    chatId: string;
+    currentChatId: string | null;
+    serverWins: boolean;
+    etagVersionAtStart: number;
+    replaceInFlight?: boolean;
+    throwOnError?: boolean;
+  }
+): boolean {
+  if (!inFlight || inFlight.aborted) return false;
+  if (inFlight.chatId !== request.chatId) return false;
+  if (request.currentChatId !== request.chatId) return false;
+  if (request.replaceInFlight || request.throwOnError) return false;
+  if (request.serverWins && !inFlight.serverWins) return false;
+  return inFlight.etagVersionAtStart === request.etagVersionAtStart;
+}
+
+export function shouldAcceptAdvancedWindow(
+  existing: Message[],
+  windowAdvanced: boolean,
+  rollbackExpected: boolean
+): boolean {
+  if (!windowAdvanced || rollbackExpected) return false;
+  const lastLocal = existing[existing.length - 1];
+  const hasUnsavedOptimisticUser =
+    !!lastLocal && lastLocal.role === 'user' && typeof lastLocal.raw_message_end_index !== 'number';
+  return !hasUnsavedOptimisticUser;
+}
+
 export function mergePaginatedTail(
   existing: Message[],
   tailMapped: Message[],
   baseOffset: number,
   prevPagination: { messageOffset: number; totalMessages: number } | undefined,
   options: { rollbackExpected: boolean; serverTotal: number }
-): { messages: Message[]; effectiveOffset: number } {
+): { messages: Message[]; effectiveOffset: number; windowAdvanced: boolean } {
   const serverTruncated = !!prevPagination && options.serverTotal < prevPagination.totalMessages;
   if (baseOffset <= 0 || options.rollbackExpected || serverTruncated) {
-    return { messages: tailMapped, effectiveOffset: baseOffset };
+    return { messages: tailMapped, effectiveOffset: baseOffset, windowAdvanced: false };
   }
   // Only preserve a cached prefix when the existing loaded window reaches the
   // new tail boundary without a gap; otherwise discard the stale prefix and
@@ -145,18 +183,26 @@ export function mergePaginatedTail(
     maxCachedRawEnd >= baseOffset ||
     (!!prevPagination && prevPagination.totalMessages >= baseOffset && maxCachedRawEnd > 0);
   if (!contiguousWithTail) {
-    return { messages: tailMapped, effectiveOffset: baseOffset };
+    return {
+      messages: tailMapped,
+      effectiveOffset: baseOffset,
+      windowAdvanced: existing.length > 0 && baseOffset > maxCachedRawEnd,
+    };
   }
   const prefix = existing.filter(
     (m) => typeof m.raw_message_end_index === 'number' && m.raw_message_end_index <= baseOffset
   );
   if (prefix.length === 0) {
-    return { messages: tailMapped, effectiveOffset: baseOffset };
+    return {
+      messages: tailMapped,
+      effectiveOffset: baseOffset,
+      windowAdvanced: existing.length > 0 && baseOffset > maxCachedRawEnd,
+    };
   }
   const effectiveOffset = prevPagination
     ? Math.min(prevPagination.messageOffset, baseOffset)
     : baseOffset;
-  return { messages: [...prefix, ...tailMapped], effectiveOffset };
+  return { messages: [...prefix, ...tailMapped], effectiveOffset, windowAdvanced: false };
 }
 
 export function mapServerMessages(serverMessages: any[], baseOffset = 0): Message[] {
@@ -370,6 +416,10 @@ interface ChatCoreContextValue {
       trusted?: boolean;
       throwOnError?: boolean;
       validateBeforeSwitch?: boolean;
+      /** Abort any in-flight load for the same chat instead of sharing it. */
+      replaceInFlight?: boolean;
+      /** Skip forcing a refetch if this chat already completed a fresh load at or after this timestamp (ms). */
+      ifNotLoadedSince?: number;
       /** Fetch into the cache without making it the current chat (a side panel's chat). */
       background?: boolean;
     }
@@ -698,12 +748,20 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
   const rollbackExpectedChatIdsRef = useRef<Set<string>>(new Set());
   const chatEtagsRef = useRef<Map<string, string>>(new Map());
   const chatEtagVersionRef = useRef<Map<string, number>>(new Map());
+  const lastLoadCompletedAtRef = useRef<Map<string, number>>(new Map());
   const invalidateChatEtag = useCallback((chatId: string | null | undefined) => {
     if (!chatId) return;
     chatEtagsRef.current.delete(chatId);
+    lastLoadCompletedAtRef.current.delete(chatId);
     chatEtagVersionRef.current.set(chatId, (chatEtagVersionRef.current.get(chatId) ?? 0) + 1);
   }, []);
-  const activeLoadControllerRef = useRef<AbortController | null>(null);
+  const activeLoadRef = useRef<{
+    chatId: string;
+    controller: AbortController;
+    promise: Promise<void>;
+    serverWins: boolean;
+    etagVersionAtStart: number;
+  } | null>(null);
   const backgroundLoadControllersRef = useRef<Map<string, AbortController>>(new Map());
   const messagesByChatRef = useRef(messagesByChat);
   const configByChatRef = useRef(configByChat);
@@ -1002,18 +1060,32 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
     const pending = pendingConfigRetryRef.current;
     if (pending) {
       window.clearTimeout(pending.timer);
+      pendingConfigRetryRef.current = null;
       pending.run();
       return;
     }
     // An attempt still waiting on the backend would hold the retry until it
     // times out, so drop it and ask again now.
     const inFlight = inFlightConfigRef.current;
-    if (!inFlight) return;
-    inFlight.retryNow = true;
-    inFlight.controller.abort();
-  }, []);
+    if (inFlight) {
+      inFlight.retryNow = true;
+      inFlight.controller.abort();
+      return;
+    }
+    // Neither a retry timer nor an in-flight attempt is active (e.g. after a
+    // cleanup or when refreshing an incomplete listing): start a fresh fetch.
+    void fetchConfigWithRetry(1, Infinity, !backendConfigRef.current);
+  }, [fetchConfigWithRetry]);
 
-  useEffect(() => () => window.clearTimeout(pendingConfigRetryRef.current?.timer), []);
+  useEffect(
+    () => () => {
+      if (pendingConfigRetryRef.current) {
+        window.clearTimeout(pendingConfigRetryRef.current.timer);
+        pendingConfigRetryRef.current = null;
+      }
+    },
+    []
+  );
 
   const refreshBackendConfig = useCallback(async () => {
     await fetchConfigWithRetry();
@@ -1025,15 +1097,17 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
   useEffect(() => {
     if (!backendConfig) return;
     const defaults = computeDefaultConfig();
-    if (!defaults.model || !defaults.agent) return;
-    const complete = (chatConfig: ChatConfig): ChatConfig =>
-      chatConfig.model && chatConfig.agent
-        ? chatConfig
-        : {
-            ...chatConfig,
-            model: chatConfig.model || defaults.model,
-            agent: chatConfig.agent || defaults.agent,
-          };
+    if (!defaults.model && !defaults.agent) return;
+    const complete = (chatConfig: ChatConfig): ChatConfig => {
+      const nextModel = chatConfig.model || defaults.model;
+      const nextAgent = chatConfig.agent || defaults.agent;
+      if (nextModel === chatConfig.model && nextAgent === chatConfig.agent) return chatConfig;
+      return {
+        ...chatConfig,
+        model: nextModel,
+        agent: nextAgent,
+      };
+    };
     setConfigByChat((prev) => {
       let next: typeof prev | null = null;
       for (const [key, chatConfig] of Object.entries(prev)) {
@@ -1811,6 +1885,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
         trusted?: boolean;
         throwOnError?: boolean;
         validateBeforeSwitch?: boolean;
+        replaceInFlight?: boolean;
+        ifNotLoadedSince?: number;
         background?: boolean;
       }
     ) => {
@@ -1849,6 +1925,48 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
       // left to catch up with, so the catch-up heuristics can only be wrong.
       const authoritative = !!options?.authoritative;
       const serverWins = authoritative || !!options?.trusted;
+
+      // Coalesce redundant loads for the chat already being fetched so mount-time
+      // entry reloads and /api/v1/live 204 fallbacks do not abort an in-flight
+      // authoritative load, downgrade it to non-authoritative, and queue behind it
+      // on the backend's per-chat log lock.
+      if (!background && !validatedResponse) {
+        const inFlight = activeLoadRef.current;
+        if (
+          inFlight &&
+          shouldReuseInFlightChatLoad(
+            {
+              chatId: inFlight.chatId,
+              aborted: inFlight.controller.signal.aborted,
+              serverWins: inFlight.serverWins,
+              etagVersionAtStart: inFlight.etagVersionAtStart,
+            },
+            {
+              chatId,
+              currentChatId: currentChatIdRef.current,
+              serverWins,
+              etagVersionAtStart,
+              replaceInFlight: options?.replaceInFlight,
+              throwOnError: options?.throwOnError,
+            }
+          )
+        ) {
+          return inFlight.promise;
+        }
+        if (
+          typeof options?.ifNotLoadedSince === 'number' &&
+          !options?.replaceInFlight &&
+          !serverWins &&
+          currentChatIdRef.current === chatId &&
+          key in messagesByChatRef.current
+        ) {
+          const lastCompleted = lastLoadCompletedAtRef.current.get(chatId);
+          if (typeof lastCompleted === 'number' && lastCompleted >= options.ifNotLoadedSince) {
+            return;
+          }
+        }
+      }
+
       // Clear any pending saves for the previous chat before switching
       if (!background && currentChatId && currentChatId !== chatId) {
         clearScheduledSave(currentChatId);
@@ -1862,8 +1980,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
 
       const cachedMessages = messagesByChatRef.current[key];
       if (!background) {
-        activeLoadControllerRef.current?.abort();
-        activeLoadControllerRef.current = null;
+        activeLoadRef.current?.controller.abort();
+        activeLoadRef.current = null;
         if (prefetchControllerRef.current?.chatId === chatId) {
           prefetchControllerRef.current.controller.abort();
           prefetchControllerRef.current = null;
@@ -1900,350 +2018,373 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
         if (background) {
           backgroundLoadControllersRef.current.get(chatId)?.abort();
           backgroundLoadControllersRef.current.set(chatId, controller);
-        } else {
-          activeLoadControllerRef.current = controller;
         }
         deadline = abortAfter(controller, CHAT_LOAD_TIMEOUT_MS);
         markChatLoad(chatId, false);
       }
 
-      try {
-        let res =
-          validatedResponse ??
-          (await fetch(chatUrl, {
-            signal: controller!.signal,
-            ...(conditionalHeaders ? { headers: conditionalHeaders } : {}),
-          }));
-        if (res.status === 304) {
-          const invalidatedInFlight =
-            (chatEtagVersionRef.current.get(chatId) ?? 0) !== etagVersionAtStart ||
-            rollbackExpectedChatIdsRef.current.has(chatId) ||
-            !(key in messagesByChatRef.current) ||
-            !(key in configByChatRef.current);
-          if (!invalidatedInFlight) {
-            const refreshedEtag = res.headers?.get?.('ETag');
-            if (refreshedEtag) chatEtagsRef.current.set(chatId, refreshedEtag);
-            markChatLoad(chatId, false);
-            if (!background) setShouldResetNext(false);
-            return;
-          }
-          // Local state mutated while the conditional request was in flight:
-          // do not restore the stale ETag; refetch unconditionally to reconcile.
-          res = await fetch(chatUrl, {
-            ...(controller ? { signal: controller.signal } : {}),
-          });
-        }
-        if (res.ok) {
-          const responseEtag = res.headers?.get?.('ETag') ?? null;
-          const chat: Chat = await res.json();
-          if (controller?.signal.aborted) return;
-          const ownsActiveChat = !background && currentChatIdRef.current === chatId;
-          markChatLoad(chatId, false);
-          setLoadedChatMetadata((prev) => ({
-            ...prev,
-            [chatId]: { projectId: chat.projectId, title: chat.title },
-          }));
-          if (ownsActiveChat) setCurrentChatTitle(chat.title);
-
-          if (chat.contextUsage || chat.contextTokens) {
-            const contextUsageStore = useContextUsageStore.getState();
-            const existingUsage = contextUsageStore.getUsageForChat(chatId);
-            const serverUsage = chat.contextUsage;
-            const contextTokens =
-              serverUsage?.context_tokens ??
-              chat.contextTokens ??
-              existingUsage?.context_tokens ??
-              0;
-            contextUsageStore.setUsageForChat(chatId, {
-              input_tokens:
-                serverUsage?.input_tokens ?? existingUsage?.input_tokens ?? contextTokens,
-              output_tokens: serverUsage?.output_tokens ?? existingUsage?.output_tokens ?? 0,
-              total_tokens:
-                serverUsage?.total_tokens ?? existingUsage?.total_tokens ?? contextTokens,
-              context_tokens: contextTokens,
-              context_limit: serverUsage?.context_limit ?? existingUsage?.context_limit ?? null,
-              cache_write_tokens:
-                serverUsage?.cache_write_tokens ?? existingUsage?.cache_write_tokens ?? 0,
-              cache_read_tokens:
-                serverUsage?.cache_read_tokens ?? existingUsage?.cache_read_tokens ?? 0,
-              requests: serverUsage?.requests ?? existingUsage?.requests ?? 0,
-              details: serverUsage?.details ?? existingUsage?.details,
-              context_breakdown: serverUsage
-                ? (serverUsage.context_breakdown ?? null)
-                : existingUsage?.context_breakdown,
+      const runLoad = async (): Promise<void> => {
+        try {
+          let res =
+            validatedResponse ??
+            (await fetch(chatUrl, {
+              signal: controller!.signal,
+              ...(conditionalHeaders ? { headers: conditionalHeaders } : {}),
+            }));
+          if (res.status === 304) {
+            const invalidatedInFlight =
+              (chatEtagVersionRef.current.get(chatId) ?? 0) !== etagVersionAtStart ||
+              rollbackExpectedChatIdsRef.current.has(chatId) ||
+              !(key in messagesByChatRef.current) ||
+              !(key in configByChatRef.current);
+            if (!invalidatedInFlight) {
+              const refreshedEtag = res.headers?.get?.('ETag');
+              if (refreshedEtag) chatEtagsRef.current.set(chatId, refreshedEtag);
+              lastLoadCompletedAtRef.current.set(chatId, Date.now());
+              markChatLoad(chatId, false);
+              if (!background) setShouldResetNext(false);
+              return;
+            }
+            // Local state mutated while the conditional request was in flight:
+            // do not restore the stale ETag; refetch unconditionally to reconcile.
+            res = await fetch(chatUrl, {
+              ...(controller ? { signal: controller.signal } : {}),
             });
           }
-          const loadedConfig = hydrateChatConfig(
-            stripDenyApprovalPolicies(chat.config),
-            computeDefaultConfigRef.current()
-          );
-          setConfigByChat((prev) => ({ ...prev, [key]: loadedConfig }));
-          if (ownsActiveChat) setConfigState(loadedConfig);
-          // The backend config listing is fetched once on mount, so a backend that
-          // restarted (or gained a model) since then leaves this window holding a
-          // listing that can't size the chat's model — which is how the context
-          // panel kept showing a stale maximum. Not being able to resolve a budget
-          // for the model we just loaded is the signal to refetch the listing.
-          const model = loadedConfig.model;
-          if (
-            model &&
-            backendConfigRef.current &&
-            !backendConfigRef.current.contextWindows?.[model] &&
-            !refetchedForModelsRef.current.has(model)
-          ) {
-            refetchedForModelsRef.current.add(model);
-            // Listing only: this resolves after the chat's config is installed.
-            void fetchConfigWithRetry(1, 5, false);
-          }
-          // Save reusable preferences for the next new chat without chat-scoped state.
-          if (ownsActiveChat) {
-            try {
-              localStorage.setItem(
-                LAST_CONFIG_KEY,
-                JSON.stringify(stripReusableConfig(loadedConfig))
-              );
-            } catch (e) {
-              console.warn('Failed to save config to localStorage:', e);
-            }
-          }
-          const serverMessages: any[] = chat.messages || [];
-          const baseOffset = typeof chat.messageOffset === 'number' ? chat.messageOffset : 0;
-          const serverTotal =
-            typeof chat.totalMessages === 'number'
-              ? chat.totalMessages
-              : baseOffset + serverMessages.length;
-          const tailMapped = mapServerMessages(serverMessages, baseOffset);
-          const prevPagination = paginationByChatRef.current[key];
-          const rollbackExpectedBeforeSet = rollbackExpectedChatIdsRef.current.has(chatId);
-          const existingBeforeSet = messagesByChatRef.current[key] || [];
-          const { effectiveOffset } = mergePaginatedTail(
-            existingBeforeSet,
-            tailMapped,
-            baseOffset,
-            prevPagination,
-            { rollbackExpected: rollbackExpectedBeforeSet, serverTotal }
-          );
+          if (res.ok) {
+            const responseEtag = res.headers?.get?.('ETag') ?? null;
+            const chat: Chat = await res.json();
+            if (controller?.signal.aborted) return;
+            const ownsActiveChat = !background && currentChatIdRef.current === chatId;
+            markChatLoad(chatId, false);
+            setLoadedChatMetadata((prev) => ({
+              ...prev,
+              [chatId]: { projectId: chat.projectId, title: chat.title },
+            }));
+            if (ownsActiveChat) setCurrentChatTitle(chat.title);
 
-          setPaginationByChat((prev) => ({
-            ...prev,
-            [key]: {
-              messageOffset: effectiveOffset,
-              totalMessages: serverTotal,
-              hasMoreMessages: effectiveOffset > 0,
-              loadingOlder: false,
-            },
-          }));
-          setEarlierCitationsByChat((prev) => {
-            if (effectiveOffset <= 0) {
-              if (!(key in prev)) return prev;
-              const next = { ...prev };
-              delete next[key];
-              return next;
+            if (chat.contextUsage || chat.contextTokens) {
+              const contextUsageStore = useContextUsageStore.getState();
+              const existingUsage = contextUsageStore.getUsageForChat(chatId);
+              const serverUsage = chat.contextUsage;
+              const contextTokens =
+                serverUsage?.context_tokens ??
+                chat.contextTokens ??
+                existingUsage?.context_tokens ??
+                0;
+              contextUsageStore.setUsageForChat(chatId, {
+                input_tokens:
+                  serverUsage?.input_tokens ?? existingUsage?.input_tokens ?? contextTokens,
+                output_tokens: serverUsage?.output_tokens ?? existingUsage?.output_tokens ?? 0,
+                total_tokens:
+                  serverUsage?.total_tokens ?? existingUsage?.total_tokens ?? contextTokens,
+                context_tokens: contextTokens,
+                context_limit: serverUsage?.context_limit ?? existingUsage?.context_limit ?? null,
+                cache_write_tokens:
+                  serverUsage?.cache_write_tokens ?? existingUsage?.cache_write_tokens ?? 0,
+                cache_read_tokens:
+                  serverUsage?.cache_read_tokens ?? existingUsage?.cache_read_tokens ?? 0,
+                requests: serverUsage?.requests ?? existingUsage?.requests ?? 0,
+                details: serverUsage?.details ?? existingUsage?.details,
+                context_breakdown: serverUsage
+                  ? (serverUsage.context_breakdown ?? null)
+                  : existingUsage?.context_breakdown,
+              });
             }
-            const sources = Array.isArray(chat.earlierCitationSources)
-              ? chat.earlierCitationSources
-              : undefined;
-            if (!sources || sources.length === 0) return prev;
-            return { ...prev, [key]: sources };
-          });
-          if (Array.isArray(chat.earlierOutline) && chat.earlierOutline.length > 0) {
-            const outline = chat.earlierOutline;
-            setEarlierOutlineByChat((prev) => ({ ...prev, [key]: outline }));
-          }
-
-          setMessagesByChat((prev) => {
-            const rollbackExpected = rollbackExpectedChatIdsRef.current.has(chatId);
-            const existing = prev[key] || [];
-            const { messages: mappedMessages } = mergePaginatedTail(
-              existing,
+            const loadedConfig = hydrateChatConfig(
+              stripDenyApprovalPolicies(chat.config),
+              computeDefaultConfigRef.current()
+            );
+            setConfigByChat((prev) => ({ ...prev, [key]: loadedConfig }));
+            if (ownsActiveChat) setConfigState(loadedConfig);
+            // The backend config listing is fetched once on mount, so a backend that
+            // restarted (or gained a model) since then leaves this window holding a
+            // listing that can't size the chat's model — which is how the context
+            // panel kept showing a stale maximum. Not being able to resolve a budget
+            // for the model we just loaded is the signal to refetch the listing.
+            const model = loadedConfig.model;
+            if (
+              model &&
+              backendConfigRef.current &&
+              !backendConfigRef.current.contextWindows?.[model] &&
+              !refetchedForModelsRef.current.has(model)
+            ) {
+              refetchedForModelsRef.current.add(model);
+              // Listing only: this resolves after the chat's config is installed.
+              void fetchConfigWithRetry(1, 5, false);
+            }
+            // Save reusable preferences for the next new chat without chat-scoped state.
+            if (ownsActiveChat) {
+              try {
+                localStorage.setItem(
+                  LAST_CONFIG_KEY,
+                  JSON.stringify(stripReusableConfig(loadedConfig))
+                );
+              } catch (e) {
+                console.warn('Failed to save config to localStorage:', e);
+              }
+            }
+            const serverMessages: any[] = chat.messages || [];
+            const baseOffset = typeof chat.messageOffset === 'number' ? chat.messageOffset : 0;
+            const serverTotal =
+              typeof chat.totalMessages === 'number'
+                ? chat.totalMessages
+                : baseOffset + serverMessages.length;
+            const tailMapped = mapServerMessages(serverMessages, baseOffset);
+            const prevPagination = paginationByChatRef.current[key];
+            const rollbackExpectedBeforeSet = rollbackExpectedChatIdsRef.current.has(chatId);
+            const existingBeforeSet = messagesByChatRef.current[key] || [];
+            const { effectiveOffset } = mergePaginatedTail(
+              existingBeforeSet,
               tailMapped,
               baseOffset,
               prevPagination,
-              { rollbackExpected, serverTotal }
+              { rollbackExpected: rollbackExpectedBeforeSet, serverTotal }
             );
-            const acceptSnapshot = () => {
-              rollbackExpectedChatIdsRef.current.delete(chatId);
-              const stillCurrentVersion =
-                (chatEtagVersionRef.current.get(chatId) ?? 0) === etagVersionAtStart;
-              if (responseEtag && (serverWins || stillCurrentVersion)) {
-                chatEtagsRef.current.set(chatId, responseEtag);
-              } else {
-                chatEtagsRef.current.delete(chatId);
+
+            setPaginationByChat((prev) => ({
+              ...prev,
+              [key]: {
+                messageOffset: effectiveOffset,
+                totalMessages: serverTotal,
+                hasMoreMessages: effectiveOffset > 0,
+                loadingOlder: false,
+              },
+            }));
+            setEarlierCitationsByChat((prev) => {
+              if (effectiveOffset <= 0) {
+                if (!(key in prev)) return prev;
+                const next = { ...prev };
+                delete next[key];
+                return next;
               }
-              return { ...prev, [key]: mappedMessages };
-            };
-            const keepExisting = () => {
-              chatEtagsRef.current.delete(chatId);
-              return prev;
-            };
-            if (serverWins) {
-              return acceptSnapshot();
+              const sources = Array.isArray(chat.earlierCitationSources)
+                ? chat.earlierCitationSources
+                : undefined;
+              if (!sources || sources.length === 0) return prev;
+              return { ...prev, [key]: sources };
+            });
+            if (Array.isArray(chat.earlierOutline) && chat.earlierOutline.length > 0) {
+              const outline = chat.earlierOutline;
+              setEarlierOutlineByChat((prev) => ({ ...prev, [key]: outline }));
             }
 
-            // Prevent UI flicker: if local store has more messages (e.g. optimistic append right after stream),
-            // don't let stale backend DB state overwrite it. Wait until DB catches up.
-            if (
-              rollbackExpected &&
-              existing.length > 0 &&
-              mappedMessages.length > existing.length
-            ) {
-              return keepExisting();
-            }
-            // Guard (edit flow): an edit optimistically replaces the last user
-            // message with new text, then the backend rolls history back and
-            // replays it via /retry-edit. Until that replay re-persists the edited
-            // message, the server snapshot still carries the ORIGINAL text. Keep the
-            // optimistic local state — and crucially preserve the rollback flag — so
-            // a sync arriving mid-rollback can't revert the bubble to the old text.
-            if (rollbackExpected) {
-              const lastLocalUser = [...existing].reverse().find((m: Message) => m.role === 'user');
-              const lastServerUser = [...mappedMessages]
-                .reverse()
-                .find((m: Message) => m.role === 'user');
-              if (
-                lastLocalUser &&
-                typeof lastLocalUser.content === 'string' &&
-                lastLocalUser.content.trim() &&
-                (!lastServerUser ||
-                  (typeof lastServerUser.content === 'string' &&
-                    lastServerUser.content.trim() !== lastLocalUser.content.trim()))
-              ) {
-                return keepExisting();
-              }
-            }
-            if (existing.length > mappedMessages.length && !rollbackExpected) {
-              return keepExisting();
-            }
-            // Guard: a force reload can arrive after the frontend optimistically
-            // appended the user's message but before the backend display log has
-            // caught up. Keep the local user bubble visible while the agent stream
-            // continues, then let the next fresh server snapshot replace it.
-            if (!rollbackExpected && shouldKeepOptimisticUserMessage(existing, mappedMessages)) {
-              return keepExisting();
-            }
-            // Guard: keep optimistic local content when server is still mid-postprocess.
-            // Covers both equal-count and server-has-more cases: if local last assistant has
-            // real text and server last assistant is tool-only (intermediate), backend hasn't
-            // finished writing the final reply yet.
-            if (!rollbackExpected && shouldKeepLocalAssistantContent(existing, mappedMessages)) {
-              return keepExisting();
-            }
-            // Guard against replacing locally-resolved content with a stale pending-approval
-            // DB state. This race occurs when loadChat is called immediately after a resume
-            // stream ends but before the backend persists the final resolved state.
-            // Both sides are read at the local store's last assistant turn: scanning the
-            // whole server history matched pending state left by old sessions, and scanning
-            // it against a local assistant from a different turn compared two unrelated
-            // messages — either way a perfectly fresh snapshot was thrown away.
-            const msgHasPendingApproval = (m: Message) => {
-              if (
-                typeof m.content === 'string' &&
-                m.content.includes('data-approval-state="pending"')
-              )
-                return true;
-              if (Array.isArray((m as any).parts)) {
-                return (m as any).parts.some(
-                  (p: any) => p.type === 'tool' && p.state === 'approval-requested'
-                );
-              }
-              return false;
-            };
-            const turnAssistants = pairLastTurnAssistants(existing, mappedMessages);
-            const serverHasPendingApproval =
-              turnAssistants.server != null && msgHasPendingApproval(turnAssistants.server);
-            const localLastAssistantHasNoPending =
-              turnAssistants.local != null && !msgHasPendingApproval(turnAssistants.local);
-            if (!rollbackExpected && serverHasPendingApproval && localLastAssistantHasNoPending) {
-              return keepExisting();
-            }
-            // Guard: local has completed tool outputs (📦) that the server hasn't persisted yet.
-            // Count output blocks — if local has more, server is still catching up.
-            const countOutputs = (msgs: Message[]) =>
-              msgs.reduce(
-                (n, m) =>
-                  n +
-                  (typeof m.content === 'string'
-                    ? (m.content.match(/<summary>📦/g) ?? []).length
-                    : 0),
-                0
+            setMessagesByChat((prev) => {
+              const rollbackExpected = rollbackExpectedChatIdsRef.current.has(chatId);
+              const existing = prev[key] || [];
+              const { messages: mappedMessages, windowAdvanced } = mergePaginatedTail(
+                existing,
+                tailMapped,
+                baseOffset,
+                prevPagination,
+                { rollbackExpected, serverTotal }
               );
-            if (
-              !rollbackExpected &&
-              existing.length > 0 &&
-              countOutputs(existing) > countOutputs(mappedMessages)
-            ) {
-              return keepExisting();
-            }
+              const acceptSnapshot = () => {
+                rollbackExpectedChatIdsRef.current.delete(chatId);
+                lastLoadCompletedAtRef.current.set(chatId, Date.now());
+                const stillCurrentVersion =
+                  (chatEtagVersionRef.current.get(chatId) ?? 0) === etagVersionAtStart;
+                if (responseEtag && (serverWins || stillCurrentVersion)) {
+                  chatEtagsRef.current.set(chatId, responseEtag);
+                } else {
+                  chatEtagsRef.current.delete(chatId);
+                }
+                return { ...prev, [key]: mappedMessages };
+              };
+              const keepExisting = () => {
+                chatEtagsRef.current.delete(chatId);
+                return prev;
+              };
+              if (serverWins) {
+                return acceptSnapshot();
+              }
+              // When background growth moved the server's latest window past the
+              // cached history, `mappedMessages` is a newer slice with fewer rows
+              // than an older scrolled-up cache; length/output regression guards
+              // would falsely compare two disjoint windows and drop the update.
+              if (shouldAcceptAdvancedWindow(existing, windowAdvanced, rollbackExpected)) {
+                return acceptSnapshot();
+              }
 
-            // Guard: prevent stale backend snapshots from replacing richer local assistant
-            // content with a shorter/empty variant when counts are otherwise equal.
-            // Anchored to one turn for the same reason as the guards above: a new turn's
-            // reply is routinely shorter than the previous turn's and is not a regression.
-            const localLastAssistant = turnAssistants.local;
-            const serverLastAssistant = turnAssistants.server;
-            if (!rollbackExpected && localLastAssistant && serverLastAssistant) {
-              const localContent =
-                typeof localLastAssistant.content === 'string'
-                  ? localLastAssistant.content.trim()
-                  : '';
-              const serverContent =
-                typeof serverLastAssistant.content === 'string'
-                  ? serverLastAssistant.content.trim()
-                  : '';
-
-              // If server regresses to much shorter content while structure counts are equal,
-              // keep optimistic local data until the backend catches up.
+              // Prevent UI flicker: if local store has more messages (e.g. optimistic append right after stream),
+              // don't let stale backend DB state overwrite it. Wait until DB catches up.
               if (
-                localContent.length > 0 &&
-                serverContent.length > 0 &&
-                existing.length === mappedMessages.length &&
-                countOutputs(existing) === countOutputs(mappedMessages) &&
-                serverContent.length + 40 < localContent.length
+                rollbackExpected &&
+                existing.length > 0 &&
+                mappedMessages.length > existing.length
+              ) {
+                return keepExisting();
+              }
+              // Guard (edit flow): an edit optimistically replaces the last user
+              // message with new text, then the backend rolls history back and
+              // replays it via /retry-edit. Until that replay re-persists the edited
+              // message, the server snapshot still carries the ORIGINAL text. Keep the
+              // optimistic local state — and crucially preserve the rollback flag — so
+              // a sync arriving mid-rollback can't revert the bubble to the old text.
+              if (rollbackExpected) {
+                const lastLocalUser = [...existing]
+                  .reverse()
+                  .find((m: Message) => m.role === 'user');
+                const lastServerUser = [...mappedMessages]
+                  .reverse()
+                  .find((m: Message) => m.role === 'user');
+                if (
+                  lastLocalUser &&
+                  typeof lastLocalUser.content === 'string' &&
+                  lastLocalUser.content.trim() &&
+                  (!lastServerUser ||
+                    (typeof lastServerUser.content === 'string' &&
+                      lastServerUser.content.trim() !== lastLocalUser.content.trim()))
+                ) {
+                  return keepExisting();
+                }
+              }
+              if (existing.length > mappedMessages.length && !rollbackExpected) {
+                return keepExisting();
+              }
+              // Guard: a force reload can arrive after the frontend optimistically
+              // appended the user's message but before the backend display log has
+              // caught up. Keep the local user bubble visible while the agent stream
+              // continues, then let the next fresh server snapshot replace it.
+              if (!rollbackExpected && shouldKeepOptimisticUserMessage(existing, mappedMessages)) {
+                return keepExisting();
+              }
+              // Guard: keep optimistic local content when server is still mid-postprocess.
+              // Covers both equal-count and server-has-more cases: if local last assistant has
+              // real text and server last assistant is tool-only (intermediate), backend hasn't
+              // finished writing the final reply yet.
+              if (!rollbackExpected && shouldKeepLocalAssistantContent(existing, mappedMessages)) {
+                return keepExisting();
+              }
+              // Guard against replacing locally-resolved content with a stale pending-approval
+              // DB state. This race occurs when loadChat is called immediately after a resume
+              // stream ends but before the backend persists the final resolved state.
+              // Both sides are read at the local store's last assistant turn: scanning the
+              // whole server history matched pending state left by old sessions, and scanning
+              // it against a local assistant from a different turn compared two unrelated
+              // messages — either way a perfectly fresh snapshot was thrown away.
+              const msgHasPendingApproval = (m: Message) => {
+                if (
+                  typeof m.content === 'string' &&
+                  m.content.includes('data-approval-state="pending"')
+                )
+                  return true;
+                if (Array.isArray((m as any).parts)) {
+                  return (m as any).parts.some(
+                    (p: any) => p.type === 'tool' && p.state === 'approval-requested'
+                  );
+                }
+                return false;
+              };
+              const turnAssistants = pairLastTurnAssistants(existing, mappedMessages);
+              const serverHasPendingApproval =
+                turnAssistants.server != null && msgHasPendingApproval(turnAssistants.server);
+              const localLastAssistantHasNoPending =
+                turnAssistants.local != null && !msgHasPendingApproval(turnAssistants.local);
+              if (!rollbackExpected && serverHasPendingApproval && localLastAssistantHasNoPending) {
+                return keepExisting();
+              }
+              // Guard: local has completed tool outputs (📦) that the server hasn't persisted yet.
+              // Count output blocks — if local has more, server is still catching up.
+              const countOutputs = (msgs: Message[]) =>
+                msgs.reduce(
+                  (n, m) =>
+                    n +
+                    (typeof m.content === 'string'
+                      ? (m.content.match(/<summary>📦/g) ?? []).length
+                      : 0),
+                  0
+                );
+              if (
+                !rollbackExpected &&
+                existing.length > 0 &&
+                countOutputs(existing) > countOutputs(mappedMessages)
               ) {
                 return keepExisting();
               }
 
-              if (
-                localContent.length > 0 &&
-                serverContent.length === 0 &&
-                existing.length === mappedMessages.length
-              ) {
-                return keepExisting();
+              // Guard: prevent stale backend snapshots from replacing richer local assistant
+              // content with a shorter/empty variant when counts are otherwise equal.
+              // Anchored to one turn for the same reason as the guards above: a new turn's
+              // reply is routinely shorter than the previous turn's and is not a regression.
+              const localLastAssistant = turnAssistants.local;
+              const serverLastAssistant = turnAssistants.server;
+              if (!rollbackExpected && localLastAssistant && serverLastAssistant) {
+                const localContent =
+                  typeof localLastAssistant.content === 'string'
+                    ? localLastAssistant.content.trim()
+                    : '';
+                const serverContent =
+                  typeof serverLastAssistant.content === 'string'
+                    ? serverLastAssistant.content.trim()
+                    : '';
+
+                // If server regresses to much shorter content while structure counts are equal,
+                // keep optimistic local data until the backend catches up.
+                if (
+                  localContent.length > 0 &&
+                  serverContent.length > 0 &&
+                  existing.length === mappedMessages.length &&
+                  countOutputs(existing) === countOutputs(mappedMessages) &&
+                  serverContent.length + 40 < localContent.length
+                ) {
+                  return keepExisting();
+                }
+
+                if (
+                  localContent.length > 0 &&
+                  serverContent.length === 0 &&
+                  existing.length === mappedMessages.length
+                ) {
+                  return keepExisting();
+                }
               }
-            }
-            return acceptSnapshot();
-          });
-          if (!background) setShouldResetNext(false);
-        } else {
-          console.error('Failed to load chat:', res.status, res.statusText);
+              return acceptSnapshot();
+            });
+            if (!background) setShouldResetNext(false);
+          } else {
+            console.error('Failed to load chat:', res.status, res.statusText);
+            markChatLoad(chatId, true);
+            if (options?.throwOnError) throw new Error(`Failed to load chat: HTTP ${res.status}`);
+          }
+        } catch (error) {
+          if (deadline?.expired) {
+            console.warn(`Loading chat ${chatId} timed out after ${CHAT_LOAD_TIMEOUT_MS}ms`);
+            markChatLoad(chatId, true);
+            if (options?.throwOnError) throw new Error('Failed to load chat: timed out');
+            return;
+          }
+          if (controller?.signal.aborted || (error as { name?: string })?.name === 'AbortError') {
+            return;
+          }
+          console.error('Error loading chat:', error);
           markChatLoad(chatId, true);
-          if (options?.throwOnError) throw new Error(`Failed to load chat: HTTP ${res.status}`);
-        }
-      } catch (error) {
-        if (deadline?.expired) {
-          console.warn(`Loading chat ${chatId} timed out after ${CHAT_LOAD_TIMEOUT_MS}ms`);
-          markChatLoad(chatId, true);
-          if (options?.throwOnError) throw new Error('Failed to load chat: timed out');
-          return;
-        }
-        if (controller?.signal.aborted || (error as { name?: string })?.name === 'AbortError') {
-          return;
-        }
-        console.error('Error loading chat:', error);
-        markChatLoad(chatId, true);
-        if (options?.throwOnError) throw error;
-      } finally {
-        deadline?.clear();
-        if (controller) {
-          if (background) {
-            if (backgroundLoadControllersRef.current.get(chatId) === controller) {
-              backgroundLoadControllersRef.current.delete(chatId);
+          if (options?.throwOnError) throw error;
+        } finally {
+          deadline?.clear();
+          if (controller) {
+            if (background) {
+              if (backgroundLoadControllersRef.current.get(chatId) === controller) {
+                backgroundLoadControllersRef.current.delete(chatId);
+              }
+            } else if (activeLoadRef.current?.controller === controller) {
+              activeLoadRef.current = null;
             }
-          } else if (activeLoadControllerRef.current === controller) {
-            activeLoadControllerRef.current = null;
           }
         }
+      };
+
+      const loadPromise = runLoad();
+      if (!background && controller) {
+        activeLoadRef.current = {
+          chatId,
+          controller,
+          promise: loadPromise,
+          serverWins,
+          etagVersionAtStart,
+        };
       }
+      return loadPromise;
     },
     [chats, configByChat, currentChatId, clearScheduledSave, markChatLoad]
   );
