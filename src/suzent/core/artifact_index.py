@@ -5,7 +5,9 @@ handed over with ``send_file`` or made with a media tool, read from chat
 transcripts. Transcripts also tell which chat produced a library file.
 """
 
+import asyncio
 import json
+from itertools import batched
 from pathlib import Path
 from threading import Lock
 from collections.abc import Callable
@@ -195,7 +197,8 @@ def _outputs_by_chat(
     seqs = {chat_id: seq for chat_id, _title, _project, seq in revisions}
     fresh = {
         chat_id: transcript_outputs(messages)
-        for chat_id, messages in db.chat_messages(stale).items()
+        for batch in batched(stale, 8)
+        for chat_id, messages in db.chat_messages(list(batch)).items()
     }
     with _outputs_lock:
         _outputs_cache.clear()
@@ -205,6 +208,20 @@ def _outputs_by_chat(
             if seqs.get(chat_id) is not None
         )
     return cached | fresh
+
+
+_builds: dict[asyncio.AbstractEventLoop, asyncio.Task[ArtifactIndex]] = {}
+
+
+async def load_artifact_index() -> ArtifactIndex:
+    """Share a cold scan across startup, sidebar refreshes and retries."""
+    loop = asyncio.get_running_loop()
+    task = _builds.get(loop)
+    if task is None:
+        task = loop.create_task(asyncio.to_thread(build_artifact_index))
+        _builds[loop] = task
+        task.add_done_callback(lambda _: _builds.pop(loop, None))
+    return await asyncio.shield(task)
 
 
 def build_artifact_index() -> ArtifactIndex:

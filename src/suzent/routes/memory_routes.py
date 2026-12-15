@@ -229,12 +229,17 @@ async def get_repository_context(request: Request) -> JSONResponse:
             return JSONResponse({"error": "Missing chat_id"}, status_code=400)
 
         database = get_database()
-        chat = database.get_chat(chat_id)
-        if chat is None:
+        access = await run_in_threadpool(database.get_chat_access_info, chat_id)
+        if access is None:
             return JSONResponse({"error": "Chat not found"}, status_code=404)
 
-        project_id = database.get_chat_project_id(chat_id)
-        project = database.get_project(project_id) if project_id else None
+        chat_config = access.get("config") or {}
+        project_id = access.get("project_id")
+        project = (
+            await run_in_threadpool(database.get_project, project_id)
+            if project_id
+            else None
+        )
 
         from suzent.config import get_effective_volumes
         from suzent.core.repository_context import (
@@ -243,9 +248,9 @@ async def get_repository_context(request: Request) -> JSONResponse:
         )
         from suzent.tools.filesystem.path_resolver import PathResolver
 
-        chat_config = chat.config or {}
         volumes = get_effective_volumes(chat_config.get("sandbox_volumes") or [])
-        roots = resolve_repository_context(
+        roots = await run_in_threadpool(
+            resolve_repository_context,
             chat_id,
             chat_config.get("cwd"),
             custom_volumes=volumes,
