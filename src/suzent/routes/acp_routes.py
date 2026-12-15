@@ -55,9 +55,10 @@ class AuthenticationRequest(BaseModel):
 
 async def list_acp_agents(_request: Request) -> JSONResponse:
     manager = get_acp_manager()
-    return JSONResponse(
-        {"agents": [agent.diagnostics() for agent in manager.registry.list_agents()]}
+    agents = await asyncio.to_thread(
+        lambda: [agent.diagnostics() for agent in manager.registry.list_agents()]
     )
+    return JSONResponse({"agents": agents})
 
 
 async def list_acp_sessions(request: Request) -> JSONResponse:

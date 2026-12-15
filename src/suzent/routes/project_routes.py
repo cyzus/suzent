@@ -411,9 +411,7 @@ async def move_chat_to_project(request: Request) -> JSONResponse:
 
 async def list_artifacts(_request: Request) -> JSONResponse:
     """Every project's deliverables, with the chat that made each one."""
-    from starlette.concurrency import run_in_threadpool
+    from suzent.core.artifact_index import load_artifact_index
 
-    from suzent.core.artifact_index import build_artifact_index
-
-    index = await run_in_threadpool(build_artifact_index)
+    index = await load_artifact_index()
     return JSONResponse(index.model_dump())

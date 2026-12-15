@@ -132,7 +132,7 @@ def test_repository_context_returns_project_memory_and_walk_up_instructions(
         config={"sandbox_enabled": False},
     )
     database = SimpleNamespace(
-        get_chat=lambda _chat_id: chat,
+        get_chat_access_info=lambda _chat_id: vars(chat),
         get_chat_project_id=lambda _chat_id: project.id,
         get_chat_project_slug=lambda _chat_id: project.slug,
         get_project=lambda _project_id: project,
@@ -200,7 +200,7 @@ def test_repository_context_returns_instructions_when_memory_unavailable(
         config={"sandbox_enabled": False},
     )
     database = SimpleNamespace(
-        get_chat=lambda _chat_id: chat,
+        get_chat_access_info=lambda _chat_id: vars(chat),
         get_chat_project_id=lambda _chat_id: project.id,
         get_chat_project_slug=lambda _chat_id: project.slug,
         get_project=lambda _project_id: project,
