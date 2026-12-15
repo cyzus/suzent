@@ -36,8 +36,6 @@ interface ChatMinimapProps {
   messages: Message[];
   scrollContainerRef: React.RefObject<HTMLDivElement>;
   onJumpToMessage: (index: number) => void;
-  /** Called before the rail scrolls the chat, so it stops following the tail. */
-  onNavigate: () => void;
   /** Turns older than the loaded page, drawn ahead of the loaded ones. */
   outline?: ChatOutlineEntry[];
   onJumpToOutline?: (rawIndex: number) => void;
@@ -54,7 +52,6 @@ const ChatMinimapComponent: React.FC<ChatMinimapProps> = ({
   messages,
   scrollContainerRef,
   onJumpToMessage,
-  onNavigate,
   outline,
   onJumpToOutline,
 }) => {
@@ -269,20 +266,28 @@ const ChatMinimapComponent: React.FC<ChatMinimapProps> = ({
     setRailOffsetPx((previous) => (Math.abs(previous - target) < 1 ? previous : target));
   }, [hoverPx, wheeling, isScrollable, scrollCenterPx, trackHeightPx, viewportHeightPx]);
 
-  const scrollFromRailPointer = useCallback(
+  const jumpToMarker = useCallback(
+    (marker: ChatMinimapMarker) => {
+      if (marker.rawIndex != null) onJumpToOutline?.(marker.rawIndex);
+      else onJumpToMessage(marker.targetIndex);
+    },
+    [onJumpToMessage, onJumpToOutline]
+  );
+
+  // A tick is a 2px line, so most clicks land on the rail beside it. Those
+  // used to scroll by pixel ratio, which named a different place than the
+  // card on show -- and a different one on every click as rows rendered at
+  // their real height. The rail now jumps to the tick the card is showing.
+  const jumpFromRailPointer = useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {
       const track = trackRef.current;
-      const el = scrollContainerRef.current;
-      if (!track || !el || el.scrollHeight <= el.clientHeight) return;
-
-      // Measured against the track rather than the viewport, so a click means
-      // the same place in the conversation however the rail is scrolled.
+      if (!track || event.button !== 0) return;
       const rect = track.getBoundingClientRect();
-      const ratio = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
-      onNavigate();
-      el.scrollTo({ top: ratio * (el.scrollHeight - el.clientHeight), behavior: 'smooth' });
+      const px = Math.max(0, Math.min(rect.height, event.clientY - rect.top));
+      const marker = getNearestMarkerAtPx(px);
+      if (marker) jumpToMarker(marker);
     },
-    [onNavigate, scrollContainerRef]
+    [getNearestMarkerAtPx, jumpToMarker]
   );
 
   const updateHoverFromPointer = useCallback(
@@ -365,7 +370,7 @@ const ChatMinimapComponent: React.FC<ChatMinimapProps> = ({
           ]
             .filter(Boolean)
             .join(' ')}
-          onPointerDown={scrollFromRailPointer}
+          onPointerDown={jumpFromRailPointer}
           onPointerMove={updateHoverFromPointer}
           onPointerEnter={updateHoverFromPointer}
           title={t('chatWindow.minimapLabel')}
@@ -407,8 +412,7 @@ const ChatMinimapComponent: React.FC<ChatMinimapProps> = ({
                   onBlur={clearHover}
                   onClick={(event) => {
                     event.stopPropagation();
-                    if (marker.rawIndex != null) onJumpToOutline?.(marker.rawIndex);
-                    else onJumpToMessage(marker.targetIndex);
+                    jumpToMarker(marker);
                   }}
                   title={t('chatWindow.jumpToMessage', { count: marker.number })}
                   aria-label={t('chatWindow.jumpToMessage', { count: marker.number })}
