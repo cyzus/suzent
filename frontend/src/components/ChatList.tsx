@@ -1953,7 +1953,10 @@ export const ChatList: React.FC<ChatListProps> = ({
           markRead(chat.id);
           if (regentConsole && openBesideRegent(chat.id)) return;
           pickedInSidebarRef.current = chat.id;
-          loadChat(chat.id, { authoritative: !isChatRunning(chat.id, chat.isRunning) });
+          loadChat(
+            chat.id,
+            isChatRunning(chat.id, chat.isRunning) ? { force: true } : { authoritative: true }
+          );
           if (switchToView) switchToView('chat');
           onOpenChat?.();
         }}
@@ -2123,7 +2126,10 @@ export const ChatList: React.FC<ChatListProps> = ({
     pickedInSidebarRef.current = chatId;
     markRead(chatId);
     const chat = allKnownChats.get(chatId);
-    loadChat(chatId, { authoritative: !isChatRunning(chatId, chat?.isRunning) });
+    loadChat(
+      chatId,
+      isChatRunning(chatId, chat?.isRunning) ? { force: true } : { authoritative: true }
+    );
     if (switchToView) switchToView('chat');
     onOpenChat?.();
   };
@@ -2150,7 +2156,10 @@ export const ChatList: React.FC<ChatListProps> = ({
     if (!regentOpen) {
       if (previous) {
         const chat = chats.find((item) => item.id === previous);
-        loadChat(previous, { authoritative: !isChatRunning(previous, chat?.isRunning) });
+        loadChat(
+          previous,
+          isChatRunning(previous, chat?.isRunning) ? { force: true } : { authoritative: true }
+        );
       } else beginNewChat();
       return;
     }

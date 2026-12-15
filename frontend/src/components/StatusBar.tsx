@@ -6,7 +6,7 @@ import { useHeartbeatToggle } from '../hooks/useHeartbeatToggle';
 import { useHeartbeatPulse } from '../hooks/useHeartbeatPulse';
 import { useSubAgentStatus } from '../hooks/useSubAgentStatus';
 import { useDreamStatus } from '../hooks/useDreamStatus';
-import { useEventBus } from '../hooks/useEventBus';
+import { isChatRunning, useEventBus } from '../hooks/useEventBus';
 import {
   fetchHeartbeatMd,
   fetchServiceRuntimeStatus,
@@ -572,7 +572,13 @@ export function ConversationIdentity(): React.ReactElement | null {
       title={chats.find((item) => item.id === currentChatId)?.title}
       projectName={chats.find((item) => item.id === currentChatId)?.projectName}
       onBackToRegent={
-        openedFromRegent === currentChatId ? () => void loadChat(FOCAL_CHAT_ID) : undefined
+        openedFromRegent === currentChatId
+          ? () =>
+              void loadChat(
+                FOCAL_CHAT_ID,
+                isChatRunning(FOCAL_CHAT_ID) ? { force: true } : { authoritative: true }
+              )
+          : undefined
       }
     />
   );
