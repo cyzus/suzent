@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Release notes
 - Permission prompts stay compact: a long command scrolls in its own box, so the risk reason and the Allow and Decline buttons stay on screen.
+- Auto permission review now uses the configured Decision model first to fast-path safe actions, calling the lightweight reviewer model only to explain flagged or low-confidence actions for user approval.
 - Reduce delays when switching conversations while Suzent indexes project artifacts.
 - Switching chats no longer aborts or drops updated messages behind stale cache, connects immediately over localhost on Windows, and avoids lingering on the Connecting to Neural Core screen.
 - Chat minimap previews now render markdown and show background wake-ups (scheduled tasks, messages from other chats, goal mode, restarts) the way the chat does.
