@@ -278,6 +278,15 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
         json("PUT", "mobile/client/push", body)
     }
     suspend fun clearPushSendToken() { json("DELETE", "mobile/client/push") }
+    /** The user's other computers this phone can connect to directly; empty when it can't. */
+    suspend fun computers(): List<OtherComputer> {
+        if (!sharedResources) return emptyList()
+        return try { OtherComputer.parseList(json("api/v1/computers")) }
+        catch (failure: HttpFailure) { if (failure.code in setOf(403, 404, 405)) emptyList() else throw failure }
+    }
+    /** An invitation to pair with one of the user's other computers, in the form its QR code takes. */
+    suspend fun computerInvitation(id: String): String =
+        json("api/v1/computers/${java.net.URLEncoder.encode(id, "UTF-8")}/invitation", JSONObject()).getString("payload")
     suspend fun identity(): IdentityStatus = IdentityStatus.parse(json("mobile/client/identity"))
     suspend fun joinIdentity(key: PhoneKey, deviceId: String): IdentityStatus = IdentityStatus.parse(json("mobile/client/identity/join",
         JSONObject().put("device_key", key.publicHex).put("key_proof", key.proof("join", deviceId))))

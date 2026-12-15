@@ -13,6 +13,10 @@ import UserNotifications
     var awaitingDesktop = false
     var device: ClientDevice?
     /// The user's identity as the newest roster this phone keeps shows it.
+    /// The user's other computers, as the paired computer lists them, that this phone can pair with directly.
+    private(set) var otherComputers: [OtherComputer] = []
+    /// The roster key of the computer this phone is pairing with from the device list.
+    private(set) var connectingComputer: String?
     private(set) var identity: IdentityRoster? = PhoneIdentityStore.roster().flatMap(IdentityRoster.init(json:))
     /// Where this phone stands in the identity on the connected desktop ("joined", "pending",
     /// "declined", "none", "unavailable"); nil until that desktop answers.
@@ -651,6 +655,33 @@ import UserNotifications
         }
     }
 
+    /// Pairs this phone directly with one of the user's other computers: the paired computer asks it for an
+    /// invitation, and the phone then pairs as if it had scanned that computer's QR code.
+    func connectComputer(_ device: IdentityRoster.Device) async {
+        guard let computer = computer(for: device), let api = client as? SuzentClient,
+              !busy, !streaming, connectingComputer == nil, checkingDesktopId == nil else { return }
+        connectingComputer = device.key
+        defer { connectingComputer = nil }
+        error = nil
+        let payload: String
+        do { payload = try await api.computerInvitation(id: computer.id) }
+        catch {
+            self.error = String(localized: "Couldn't connect to \(computer.name). Check that it's on and try again.")
+            return
+        }
+        beginPairing(repairActive: false)
+        stageInvitation(payload)
+        await pairingTask?.value
+        // The user chose this computer from their own devices, so there is nothing left to confirm.
+        guard pairingInvitation != nil else { return }
+        approveDestination()
+        await pairingTask?.value
+    }
+
+    func computer(for device: IdentityRoster.Device) -> OtherComputer? {
+        otherComputers.first { $0.deviceKey?.caseInsensitiveCompare(device.key) == .orderedSame }
+    }
+
     func cancelPairing() {
         pairingTask?.cancel()
         pairingTask = nil
@@ -880,6 +911,7 @@ import UserNotifications
             case "joined":
                 if let roster = status.roster { try? PhoneIdentityStore.saveRoster(roster) }
                 identity = PhoneIdentityStore.roster().flatMap(IdentityRoster.init(json:))
+                otherComputers = (try? await client.computers()) ?? []
                 if #available(iOS 26, *), pqKeySupported, !PhoneIdentityStore.pqKeyAnnounced(desktopID),
                    let key = try? PhoneIdentityStore.key(), (try? await client.announcePqKey(key: key)) != nil {
                     PhoneIdentityStore.markPqKeyAnnounced(desktopID)
@@ -2233,6 +2265,7 @@ import UserNotifications
     private func resetSessionState() {
         connectionUpgrade.cancel()
         identityStatus = nil
+        otherComputers = []
         identitySupported = false
         pqKeySupported = false
         pushAlertsSupported = false

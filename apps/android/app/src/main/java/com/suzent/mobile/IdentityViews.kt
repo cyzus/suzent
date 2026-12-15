@@ -158,8 +158,8 @@ internal fun IdentityStarChartView(identity: IdentityRoster, phoneKey: String?, 
         update = { it.update(state) }, onRelease = { it.stopLoading(); it.destroy() })
 }
 
-/** What a selected device's card offers: its settings, or switching to it. */
-internal class DeviceCardAction(val label: String, val icon: Int, val perform: () -> Unit)
+/** What a selected device's card offers: its settings, switching to it, or connecting to it. */
+internal class DeviceCardAction(val label: String, val icon: Int, val enabled: Boolean = true, val perform: () -> Unit)
 
 @Composable
 private fun presetHint(preset: IdentityRoster.Preset): String = stringResource(when (preset) {
@@ -214,7 +214,7 @@ internal fun IdentityDeviceCard(device: IdentityRoster.Device, thisPhone: Boolea
             PresetTag(device.preset)
             Text(presetHint(device.preset), fontSize = PresentationTokens.typeCaption.sp, color = MaterialTheme.colorScheme.onSurface)
         }
-        if (action != null) Box(Modifier.padding(top = 4.dp)) { SuzentAction(action.label, action.perform, leadingIcon = action.icon) }
+        if (action != null) Box(Modifier.padding(top = 4.dp)) { SuzentAction(action.label, action.perform, enabled = action.enabled, leadingIcon = action.icon) }
     }
 }
 
@@ -435,7 +435,7 @@ internal fun DemoIdentityView(sample: DemoIdentity, openDemoSettings: () -> Unit
         Column(Modifier.weight(1f).verticalScroll(scroll).padding(PresentationTokens.spacePage.dp),
             verticalArrangement = Arrangement.spacedBy(PresentationTokens.spaceSmall.dp)) {
             IdentityHeader(identity, sample.phoneKey, selection, select, sample.status) { device ->
-                if (device.key == sample.desktopKey) DeviceCardAction(demoLabel, R.drawable.ic_tool_play, openDemoSettings) else null
+                if (device.key == sample.desktopKey) DeviceCardAction(demoLabel, R.drawable.ic_tool_play, perform = openDemoSettings) else null
             }
             val rowDetail: @Composable (IdentityRoster.Device) -> String? = { device ->
                 when (sample.status[device.key]) {
