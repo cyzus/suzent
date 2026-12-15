@@ -3,8 +3,11 @@ import { isDesktop } from './desktop';
 import { resourcePaths } from './resourceAPI.generated';
 import {
   AcpAgentDescriptor,
+  AcpSessionConfigOption,
+  ChatConfig,
   ChatGPTLoginResponse,
   ChatGPTStatusResponse,
+  ChatSummary,
   PermissionMode,
   ThinkingEffort,
 } from '../types/api';
@@ -1064,6 +1067,23 @@ export async function setAcpSessionConfigOption(params: {
   return payload;
 }
 
+export interface AdoptAcpSessionResponse {
+  chat_id: string;
+  agent_id: string;
+  session_id: string;
+  cwd: string;
+  title?: string;
+  imported_messages?: number;
+  config_options?: AcpSessionConfigOption[];
+  already_adopted?: boolean;
+  messages?: any[];
+  total_messages?: number;
+  message_offset?: number;
+  has_more_messages?: boolean;
+  config?: Partial<ChatConfig>;
+  chat_summary?: ChatSummary;
+}
+
 export async function adoptAcpSession(params: {
   agentId: string;
   sessionId: string;
@@ -1073,15 +1093,7 @@ export async function adoptAcpSession(params: {
   title?: string;
   updatedAt?: string;
   mtime?: number;
-}): Promise<{
-  chat_id: string;
-  agent_id: string;
-  session_id: string;
-  cwd: string;
-  title?: string;
-  imported_messages?: number;
-  already_adopted?: boolean;
-}> {
+}): Promise<AdoptAcpSessionResponse> {
   const res = await fetch(`${getApiBase()}/acp/sessions/adopt`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -2274,10 +2286,13 @@ export interface ChatGitStatusResponse {
 
 export async function fetchChatGitStatus(
   chatId: string,
-  options?: { refresh?: boolean }
+  options?: { refresh?: boolean; signal?: AbortSignal }
 ): Promise<ChatGitStatusResponse> {
   const query = options?.refresh ? '?refresh=1' : '';
-  const response = await fetch(`${getApiBase()}${resourcePaths.chatGitStatus(chatId)}${query}`);
+  const response = await fetch(
+    `${getApiBase()}${resourcePaths.chatGitStatus(chatId)}${query}`,
+    options?.signal ? { signal: options.signal } : undefined
+  );
   if (!response.ok) throw new Error('Failed to load git status');
   return response.json();
 }
@@ -2285,6 +2300,8 @@ export async function fetchChatGitStatus(
 export interface ForkChatResponse {
   new_chat_id: string;
   restored_files_count: number;
+  chat_summary?: ChatSummary;
+  config?: Partial<ChatConfig>;
 }
 
 export interface ForkChatOptions {

@@ -12,7 +12,7 @@ import {
   XMarkIcon,
 } from '@heroicons/react/24/outline';
 import { useI18n } from '../i18n';
-import { useChatStore } from '../hooks/useChatStore';
+import { buildAdoptChatSnapshot, useChatStore } from '../hooks/useChatStore';
 import { useProjects } from '../hooks/useProjects';
 import {
   adoptAcpSession,
@@ -83,7 +83,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
   onOpenAutomation,
 }) => {
   const { t } = useI18n();
-  const { chats, refreshChatList } = useChatStore();
+  const { chats, refreshChatList, seedChatSnapshot, loadChat } = useChatStore();
   const { projects, setCurrentProjectId } = useProjects();
 
   const [query, setQuery] = useState('');
@@ -193,9 +193,19 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
           updatedAt: ext.updated_at,
           mtime: ext.mtime,
         });
+        const adoptSeed = buildAdoptChatSnapshot(res);
+        const hasInitialMessages = Array.isArray(res.messages);
+        if (adoptSeed) {
+          seedChatSnapshot(res.chat_id, adoptSeed);
+        }
         onClose();
         onOpenChat(res.chat_id);
-        void refreshChatList(undefined, true);
+        if (!hasInitialMessages) {
+          void loadChat(res.chat_id, { force: true });
+        }
+        if (!res.chat_summary) {
+          void refreshChatList(undefined, true);
+        }
       } catch (error) {
         setAdoptError({
           sessionId: ext.session_id,
@@ -206,7 +216,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
         setAdoptingId(null);
       }
     },
-    [adoptingId, onClose, onOpenChat, refreshChatList, t]
+    [adoptingId, loadChat, onClose, onOpenChat, refreshChatList, seedChatSnapshot, t]
   );
 
   const items = useMemo<SearchListItem[]>(() => {

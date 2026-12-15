@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import uuid
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -14,6 +15,7 @@ from starlette.responses import JSONResponse
 from suzent.acp import get_acp_manager
 from suzent.acp.manager import default_acp_cwd
 from suzent.acp.permissions import get_permission_broker
+from suzent.acp.transcript_import import load_local_agent_transcript
 from suzent.database import get_database
 
 _adopt_locks: dict[tuple[int, str, str], asyncio.Lock] = {}
@@ -440,8 +442,153 @@ async def discover_acp_sessions(request: Request) -> JSONResponse:
     return JSONResponse({"sessions": available, "cwd": cwd})
 
 
+_ADOPT_WINDOW_LIMIT = 60
+
+
+def _resolve_adopt_title(
+    requested_title: str,
+    source_title: str,
+    messages: list[dict[str, Any]],
+) -> str:
+    effective = requested_title.strip()
+    cleaned_source = source_title.strip()
+    if cleaned_source and (not effective or effective.startswith("Session ")):
+        effective = cleaned_source
+    if not effective and messages:
+        first_user = next(
+            (
+                str(m.get("content") or "").strip()
+                for m in messages
+                if m.get("role") == "user"
+            ),
+            "",
+        )
+        if first_user:
+            effective = first_user[:79] + "…" if len(first_user) > 80 else first_user
+    return effective
+
+
+def _resolve_adopt_cwd(
+    db: Any,
+    chat_id: str,
+    project_id: str | None,
+    explicit_cwd: str = "",
+    transcript_cwd: str = "",
+) -> str:
+    if explicit_cwd:
+        return explicit_cwd
+    if transcript_cwd:
+        return transcript_cwd
+    if chat_id:
+        row = db.get_chat_row_metadata(chat_id)
+        if row is not None:
+            resolved = db.resolve_chat_working_directory(row)
+            if resolved:
+                return resolved
+        return default_acp_cwd(chat_id)
+    if project_id:
+        project = db.get_project(project_id)
+        if project is not None:
+            if project.working_directory:
+                return project.working_directory
+            if project.slug:
+                from suzent.config import CONFIG
+
+                project_dir = (
+                    Path(CONFIG.sandbox_data_path).resolve() / "projects" / project.slug
+                )
+                project_dir.mkdir(parents=True, exist_ok=True)
+                return str(project_dir)
+    from suzent.config import CONFIG
+
+    default_dir = Path(CONFIG.sandbox_data_path).resolve() / "projects" / "default"
+    default_dir.mkdir(parents=True, exist_ok=True)
+    return str(default_dir)
+
+
+def _build_adopt_chat_summary(
+    db: Any,
+    row: Any,
+    all_messages: list[dict[str, Any]],
+    *,
+    is_running: bool = False,
+) -> dict[str, Any]:
+    from suzent.database.chats import (
+        SUMMARY_LAST_MESSAGE_KEY,
+        SUMMARY_VISIBLE_COUNT_KEY,
+        _summarize_messages,
+    )
+    from suzent.database.models import ChatSummaryModel
+
+    cfg = dict(row.config or {})
+    visible_count = cfg.get(SUMMARY_VISIBLE_COUNT_KEY)
+    last_message = cfg.get(SUMMARY_LAST_MESSAGE_KEY)
+    if visible_count is None or SUMMARY_LAST_MESSAGE_KEY not in cfg:
+        visible_count, last_message = _summarize_messages(all_messages)
+
+    project = db.get_project(row.project_id) if row.project_id else None
+    summary = ChatSummaryModel(
+        id=row.id,
+        pinned=bool(row.pinned),
+        archived=bool(row.archived),
+        title=row.title,
+        createdAt=row.created_at.isoformat(),
+        updatedAt=row.updated_at.isoformat(),
+        messageCount=int(visible_count or 0),
+        lastMessage=last_message,
+        platform=cfg.get("platform"),
+        heartbeatEnabled=bool(cfg.get("heartbeat_enabled", False)),
+        lastResultAt=row.last_result_at.isoformat() if row.last_result_at else None,
+        unreadCount=int(cfg.get("unread_count", 0) or 0),
+        projectId=row.project_id,
+        projectSlug=project.slug if project else None,
+        projectName=project.name if project else None,
+        parentChatId=cfg.get("parent_chat_id"),
+        forkedFromChatId=cfg.get("forked_from_chat_id"),
+        forkedFromChatTitle=cfg.get("forked_from_chat_title"),
+        forkedFromMessageIndex=cfg.get("forked_from_message_index"),
+        acpAgentId=cfg.get("acp_agent_id") if cfg.get("runtime") == "acp" else None,
+        acpAgentName=cfg.get("acp_agent_name") if cfg.get("runtime") == "acp" else None,
+        acpSessionId=cfg.get("acp_session_id") if cfg.get("runtime") == "acp" else None,
+    )
+    return {
+        **summary.model_dump(mode="json", by_alias=True),
+        "isRunning": bool(is_running),
+    }
+
+
+def _build_adopt_window_fields(
+    db: Any,
+    row: Any,
+    all_messages: list[dict[str, Any]],
+    *,
+    is_running: bool = False,
+) -> dict[str, Any]:
+    from suzent.mobile.compact import slice_messages_window
+
+    window, offset, total, has_more = slice_messages_window(
+        all_messages, limit=_ADOPT_WINDOW_LIMIT
+    )
+    return {
+        "messages": window,
+        "total_messages": total,
+        "message_offset": offset,
+        "has_more_messages": has_more,
+        "config": dict(row.config or {}),
+        "chat_summary": _build_adopt_chat_summary(
+            db, row, all_messages, is_running=is_running
+        ),
+    }
+
+
 async def adopt_acp_session(request: Request) -> JSONResponse:
-    """Adopt an external ACP session into a Suzent chat via ACP ``session/load``."""
+    """Adopt an external ACP session into a Suzent chat.
+
+    Prefers zero-wakeup local JSONL transcript import for Claude Code and Codex
+    so viewing a historical session never spawns an adapter subprocess. Falls
+    back to ACP ``session/load`` replay for other agents or when no local
+    transcript file is present.
+    """
     try:
         data = await request.json()
         agent_id = str(data.get("agent_id") or data.get("agentId") or "").strip()
@@ -465,159 +612,319 @@ async def adopt_acp_session(request: Request) -> JSONResponse:
         preserved_dt = _parse_preserved_datetime(raw_updated_at, raw_mtime)
 
         async with _get_adopt_lock(agent_id, session_id):
-            for row in db.list_chats_by_config("runtime", "acp"):
-                cfg = row.get("config") or {}
-                if row["id"] == chat_id or cfg.get("acp_session_id") != session_id:
-                    continue
-                row_agent = cfg.get("acp_agent_id")
-                if row_agent and row_agent != agent_id:
-                    continue
-                already = db.get_chat(row["id"], include_agent_state=False)
-                if already is None or already.archived:
-                    continue
-                if chat_id:
-                    # Two chats driving one external session would each spawn
-                    # an agent writing the same transcript.
-                    return JSONResponse(
-                        {
-                            "error": "This session is already open in another chat",
-                            "code": "session_in_use",
-                            "chat_id": already.id,
-                            "title": already.title or "",
-                        },
-                        status_code=409,
+
+            def _inspect_existing() -> tuple[
+                str,
+                dict[str, Any] | None,
+                dict[str, Any] | None,
+                list[dict[str, Any]],
+            ]:
+                for row in db.list_chats_by_config("runtime", "acp"):
+                    cfg = row.get("config") or {}
+                    if row["id"] == chat_id or cfg.get("acp_session_id") != session_id:
+                        continue
+                    row_agent = cfg.get("acp_agent_id")
+                    if row_agent and row_agent != agent_id:
+                        continue
+                    already = db.get_chat(row["id"], include_agent_state=False)
+                    if already is None or already.archived:
+                        continue
+                    if chat_id:
+                        # Two chats driving one external session would each spawn
+                        # an agent writing the same transcript.
+                        return (
+                            "conflict",
+                            {
+                                "error": "This session is already open in another chat",
+                                "code": "session_in_use",
+                                "chat_id": already.id,
+                                "title": already.title or "",
+                            },
+                            None,
+                            [],
+                        )
+                    existing_opts = cfg.get("acp_config_options")
+                    already_messages = list(already.messages or [])
+                    resolved_cwd = str(
+                        cfg.get("acp_cwd")
+                        or explicit_cwd
+                        or _resolve_adopt_cwd(db, already.id, already.project_id)
                     )
-                existing_opts = cfg.get("acp_config_options")
-                return JSONResponse(
-                    {
-                        "chat_id": already.id,
+                    return (
+                        "already_adopted",
+                        {
+                            "chat_id": already.id,
+                            "agent_id": agent_id,
+                            "session_id": session_id,
+                            "cwd": resolved_cwd,
+                            "title": already.title or requested_title or "ACP Session",
+                            "imported_messages": 0,
+                            "config_options": existing_opts
+                            if isinstance(existing_opts, list)
+                            else [],
+                            "already_adopted": True,
+                            **_build_adopt_window_fields(
+                                db, already, already_messages, is_running=False
+                            ),
+                        },
+                        None,
+                        [],
+                    )
+
+                if chat_id:
+                    existing = db.get_chat(chat_id, include_agent_state=False)
+                    if existing is None:
+                        return ("not_found", None, None, [])
+                    return (
+                        "proceed",
+                        None,
+                        dict(existing.config or {}),
+                        list(existing.messages or []),
+                    )
+                return ("proceed", None, None, [])
+
+            (
+                status,
+                early_payload,
+                previous_config,
+                existing_messages,
+            ) = await asyncio.to_thread(_inspect_existing)
+            if status == "conflict" and early_payload is not None:
+                return JSONResponse(early_payload, status_code=409)
+            if status == "already_adopted" and early_payload is not None:
+                return JSONResponse(early_payload, status_code=200)
+            if status == "not_found":
+                return JSONResponse({"error": "Chat not found"}, status_code=404)
+
+            created_chat = not bool(chat_id)
+
+            # 1. Zero-wakeup fast path: read local JSONL transcript directly
+            # without spawning an ACP adapter subprocess.
+            local_transcript = await asyncio.to_thread(
+                load_local_agent_transcript,
+                agent_id,
+                session_id,
+                cwd=explicit_cwd or None,
+            )
+            if local_transcript is not None:
+                effective_dt = preserved_dt
+                if effective_dt is None and local_transcript.updated_at:
+                    effective_dt = _parse_preserved_datetime(
+                        local_transcript.updated_at
+                    )
+                effective_title = (
+                    _resolve_adopt_title(
+                        requested_title,
+                        local_transcript.title,
+                        local_transcript.messages,
+                    )
+                    or "ACP Session"
+                )
+
+                def _persist_local() -> dict[str, Any]:
+                    resolved_cwd = _resolve_adopt_cwd(
+                        db,
+                        chat_id,
+                        project_id,
+                        explicit_cwd=explicit_cwd,
+                        transcript_cwd=local_transcript.cwd,
+                    )
+                    full_config: dict[str, Any] = dict(previous_config or {})
+                    full_config.update(
+                        {
+                            "runtime": "acp",
+                            "acp_agent_id": agent_id,
+                            "acp_session_id": session_id,
+                            "acp_cwd": resolved_cwd,
+                        }
+                    )
+
+                    if created_chat:
+                        final_chat_id = db.create_chat(
+                            effective_title,
+                            full_config,
+                            messages=local_transcript.messages,
+                            project_id=project_id,
+                        )
+                        if effective_dt is not None:
+                            db.update_chat(
+                                final_chat_id,
+                                updated_at=effective_dt,
+                                reindex=False,
+                            )
+                        all_messages = local_transcript.messages
+                        imported_count = len(local_transcript.messages)
+                    else:
+                        to_import = (
+                            local_transcript.messages
+                            if (not existing_messages and local_transcript.messages)
+                            else None
+                        )
+                        imported_count = len(to_import) if to_import else 0
+                        db.update_chat(
+                            chat_id,
+                            title=effective_title or None,
+                            config=full_config,
+                            messages=to_import,
+                            updated_at=effective_dt,
+                        )
+                        final_chat_id = chat_id
+                        all_messages = (
+                            to_import if to_import is not None else existing_messages
+                        )
+
+                    row = db.get_chat_row_metadata(final_chat_id)
+                    window_fields = (
+                        _build_adopt_window_fields(
+                            db, row, all_messages, is_running=False
+                        )
+                        if row is not None
+                        else {
+                            "messages": all_messages[-_ADOPT_WINDOW_LIMIT:],
+                            "total_messages": len(all_messages),
+                            "message_offset": max(
+                                0, len(all_messages) - _ADOPT_WINDOW_LIMIT
+                            ),
+                            "has_more_messages": len(all_messages)
+                            > _ADOPT_WINDOW_LIMIT,
+                            "config": full_config,
+                            "chat_summary": None,
+                        }
+                    )
+                    return {
+                        "chat_id": final_chat_id,
                         "agent_id": agent_id,
                         "session_id": session_id,
-                        "cwd": str(
-                            cfg.get("acp_cwd")
-                            or explicit_cwd
-                            or default_acp_cwd(already.id)
-                        ),
-                        "title": already.title or requested_title or "ACP Session",
-                        "imported_messages": 0,
-                        "config_options": existing_opts
-                        if isinstance(existing_opts, list)
-                        else [],
-                        "already_adopted": True,
-                    },
-                    status_code=200,
-                )
+                        "cwd": resolved_cwd,
+                        "title": effective_title,
+                        "imported_messages": imported_count,
+                        "config_options": [],
+                        **window_fields,
+                    }
 
-            created_chat = False
-            previous_config: dict[str, Any] | None = None
-            if chat_id:
-                existing = db.get_chat(chat_id)
-                if existing is None:
-                    return JSONResponse({"error": "Chat not found"}, status_code=404)
-                previous_config = dict(existing.config or {})
-            else:
-                chat_id = db.create_chat(
-                    requested_title or "ACP Session",
-                    {
-                        "runtime": "acp",
-                        "acp_agent_id": agent_id,
-                        "acp_session_id": session_id,
-                    },
-                    project_id=project_id,
-                )
-                created_chat = True
+                payload = await asyncio.to_thread(_persist_local)
+                return JSONResponse(payload, status_code=201 if created_chat else 200)
 
-            cwd = explicit_cwd or default_acp_cwd(chat_id)
-            try:
-                managed = await get_acp_manager().resume(
-                    chat_id, agent_id, session_id, cwd
+            # 2. Fallback path: standard ACP resume + session/load replay.
+            target_chat_id = chat_id or str(uuid.uuid4())
+            cwd = await asyncio.to_thread(
+                _resolve_adopt_cwd,
+                db,
+                chat_id,
+                project_id,
+                explicit_cwd=explicit_cwd,
+            )
+            managed = await get_acp_manager().resume(
+                target_chat_id, agent_id, session_id, cwd
+            )
+            if not managed.resumed:
+                await get_acp_manager().close(target_chat_id)
+                detail = getattr(managed, "load_error", "") or (
+                    f"{agent_id} could not load session {session_id}"
                 )
-                if not managed.resumed:
-                    await get_acp_manager().close(chat_id)
-                    if created_chat:
-                        db.delete_chat(chat_id)
-                    detail = getattr(managed, "load_error", "") or (
-                        f"{agent_id} could not load session {session_id}"
-                    )
-                    return JSONResponse({"error": detail}, status_code=422)
-            except Exception:
-                if created_chat:
-                    db.delete_chat(chat_id)
-                elif previous_config is not None:
-                    db.update_chat(chat_id, config=previous_config)
-                raise
+                return JSONResponse({"error": detail}, status_code=422)
 
             from suzent.acp.runtime import drain_replayed_updates_to_messages
 
             replayed_messages = drain_replayed_updates_to_messages(managed)
-            if preserved_dt is None:
+            effective_dt = preserved_dt
+            if effective_dt is None:
                 raw_replayed_dt = getattr(managed, "replayed_updated_at", None)
                 if isinstance(raw_replayed_dt, str) and raw_replayed_dt.strip():
-                    preserved_dt = _parse_preserved_datetime(raw_replayed_dt.strip())
+                    effective_dt = _parse_preserved_datetime(raw_replayed_dt.strip())
             raw_replayed_title = getattr(managed, "replayed_title", None)
             replayed_title = (
                 raw_replayed_title.strip()
                 if isinstance(raw_replayed_title, str)
                 else ""
             )
-            if replayed_title and (
-                not requested_title or requested_title.startswith("Session ")
-            ):
-                requested_title = replayed_title
-            existing_chat = db.get_chat(chat_id)
-            existing_messages = (
-                list(existing_chat.messages or []) if existing_chat else []
+            effective_title = (
+                _resolve_adopt_title(requested_title, replayed_title, replayed_messages)
+                or "ACP Session"
             )
-            if not requested_title and replayed_messages:
-                first_user = next(
-                    (
-                        str(m.get("content") or "").strip()
-                        for m in replayed_messages
-                        if m.get("role") == "user"
-                    ),
-                    "",
-                )
-                if first_user:
-                    requested_title = (
-                        first_user[:79] + "…" if len(first_user) > 80 else first_user
-                    )
-            imported_count = (
-                len(replayed_messages)
-                if (not existing_messages and replayed_messages)
-                else 0
-            )
-            if imported_count or requested_title or preserved_dt is not None:
-                db.update_chat(
-                    chat_id,
-                    title=requested_title or None,
-                    messages=replayed_messages if imported_count else None,
-                    updated_at=preserved_dt,
-                )
-
-            merged_adopt_cfg: dict[str, Any] = {
-                "runtime": "acp",
-                "acp_agent_id": agent_id,
-                "acp_session_id": managed.session_id,
-                "acp_cwd": cwd,
-            }
             adopt_opts = getattr(managed, "config_options", None)
-            if isinstance(adopt_opts, list) and adopt_opts:
-                merged_adopt_cfg["acp_config_options"] = adopt_opts
-            db.merge_chat_config(chat_id, merged_adopt_cfg)
-            return JSONResponse(
-                {
-                    "chat_id": chat_id,
+            config_options = adopt_opts if isinstance(adopt_opts, list) else []
+
+            def _persist_replayed() -> dict[str, Any]:
+                full_config: dict[str, Any] = dict(previous_config or {})
+                full_config.update(
+                    {
+                        "runtime": "acp",
+                        "acp_agent_id": agent_id,
+                        "acp_session_id": managed.session_id,
+                        "acp_cwd": cwd,
+                    }
+                )
+                if config_options:
+                    full_config["acp_config_options"] = config_options
+
+                if created_chat:
+                    db.create_chat(
+                        effective_title,
+                        full_config,
+                        messages=replayed_messages,
+                        chat_id=target_chat_id,
+                        project_id=project_id,
+                    )
+                    if effective_dt is not None:
+                        db.update_chat(
+                            target_chat_id,
+                            updated_at=effective_dt,
+                            reindex=False,
+                        )
+                    all_messages = replayed_messages
+                    imported_count = len(replayed_messages)
+                else:
+                    to_import = (
+                        replayed_messages
+                        if (not existing_messages and replayed_messages)
+                        else None
+                    )
+                    imported_count = len(to_import) if to_import else 0
+                    db.update_chat(
+                        target_chat_id,
+                        title=effective_title or None,
+                        config=full_config,
+                        messages=to_import,
+                        updated_at=effective_dt,
+                    )
+                    all_messages = (
+                        to_import if to_import is not None else existing_messages
+                    )
+
+                row = db.get_chat_row_metadata(target_chat_id)
+                window_fields = (
+                    _build_adopt_window_fields(db, row, all_messages, is_running=False)
+                    if row is not None
+                    else {
+                        "messages": all_messages[-_ADOPT_WINDOW_LIMIT:],
+                        "total_messages": len(all_messages),
+                        "message_offset": max(
+                            0, len(all_messages) - _ADOPT_WINDOW_LIMIT
+                        ),
+                        "has_more_messages": len(all_messages) > _ADOPT_WINDOW_LIMIT,
+                        "config": full_config,
+                        "chat_summary": None,
+                    }
+                )
+                return {
+                    "chat_id": target_chat_id,
                     "agent_id": agent_id,
                     "session_id": managed.session_id,
                     "cwd": cwd,
-                    "title": requested_title or "ACP Session",
+                    "title": effective_title,
                     "imported_messages": imported_count,
-                    "config_options": adopt_opts
-                    if isinstance(adopt_opts, list)
-                    else [],
-                },
-                status_code=201 if created_chat else 200,
-            )
+                    "config_options": config_options,
+                    **window_fields,
+                }
+
+            try:
+                payload = await asyncio.to_thread(_persist_replayed)
+            except Exception:
+                if created_chat:
+                    await get_acp_manager().close(target_chat_id)
+                raise
+            return JSONResponse(payload, status_code=201 if created_chat else 200)
     except Exception as exc:
         return JSONResponse({"error": str(exc)}, status_code=500)
 

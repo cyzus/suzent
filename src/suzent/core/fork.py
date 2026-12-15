@@ -1,6 +1,127 @@
 from __future__ import annotations
 
+import json
 from typing import Any
+
+_NOT_V3 = object()
+
+
+def _dict_display_run_id(message: dict[str, Any]) -> Any:
+    meta = message.get("metadata")
+    return meta.get("suzent_display_run_id") if isinstance(meta, dict) else None
+
+
+def _dict_message_has_compaction_marker(message: dict[str, Any]) -> bool:
+    from suzent.core.context_compressor import is_compaction_summary_text
+
+    for part in message.get("parts") or ():
+        if isinstance(part, dict) and is_compaction_summary_text(part.get("content")):
+            return True
+    return False
+
+
+def _encode_v3_slice(
+    raw: dict[str, Any], sliced_history: list[dict[str, Any]]
+) -> bytes:
+    sliced_raw = {
+        **raw,
+        "tool_names": raw.get("tool_names") or [],
+        "message_history": sliced_history,
+    }
+    return json.dumps(sliced_raw, ensure_ascii=False).encode("utf-8")
+
+
+def _slice_v3_agent_state(
+    agent_state: bytes,
+    selected_messages: list[dict[str, Any]],
+    selected_assistant_count: int,
+) -> Any:
+    """Fast-path v3 JSON dict slicing that skips Pydantic model validation.
+
+    Returns ``_NOT_V3`` when ``agent_state`` is not a well-formed v3 JSON payload
+    so callers can fall back to ``deserialize_state``.
+    """
+    from suzent.core.agent_serializer import STATE_FORMAT_VERSION
+
+    try:
+        raw = json.loads(agent_state.decode("utf-8"))
+    except (json.JSONDecodeError, UnicodeDecodeError, AttributeError):
+        return _NOT_V3
+
+    if not isinstance(raw, dict) or raw.get("version") != STATE_FORMAT_VERSION:
+        return _NOT_V3
+
+    history = raw.get("message_history")
+    if not isinstance(history, list):
+        return _NOT_V3
+
+    if not all(
+        isinstance(m, dict)
+        and m.get("kind") in ("request", "response")
+        and isinstance(m.get("parts"), list)
+        for m in history
+    ):
+        return _NOT_V3
+
+    selected = next(
+        row for row in reversed(selected_messages) if row.get("role") == "assistant"
+    )
+    run_id = selected.get("_streaming_run_id")
+    if run_id:
+        matches = [
+            index
+            for index, message in enumerate(history)
+            if _dict_display_run_id(message) == run_id
+        ]
+        if matches:
+            return _encode_v3_slice(raw, history[: matches[-1] + 1])
+
+        tool_ids = {
+            part.get("toolCallId")
+            for part in (selected.get("parts") or [])
+            if isinstance(part, dict)
+            and part.get("type") == "tool"
+            and part.get("toolCallId")
+        }
+        starts = [
+            index
+            for index, message in enumerate(history)
+            if message.get("kind") == "response"
+            and any(
+                isinstance(part, dict)
+                and part.get("part_kind") == "tool-call"
+                and part.get("tool_call_id") in tool_ids
+                for part in (message.get("parts") or ())
+            )
+        ]
+        if starts and not any(_dict_message_has_compaction_marker(m) for m in history):
+            end = len(history)
+            for index in range(max(starts) + 1, len(history)):
+                message = history[index]
+                if message.get("kind") == "request" and any(
+                    isinstance(part, dict) and part.get("part_kind") == "user-prompt"
+                    for part in (message.get("parts") or ())
+                ):
+                    end = index
+                    break
+            return _encode_v3_slice(raw, history[:end])
+
+        return _state_from_display_messages(selected_messages)
+
+    if any(row.get("_streaming_run_id") for row in selected_messages) or any(
+        _dict_message_has_compaction_marker(message) for message in history
+    ):
+        return _state_from_display_messages(selected_messages)
+
+    assistant_count = 0
+    for index, message in enumerate(history):
+        if message.get("kind") != "response":
+            continue
+        assistant_count += 1
+        if assistant_count == selected_assistant_count:
+            return _encode_v3_slice(raw, history[: index + 1])
+
+    return _state_from_display_messages(selected_messages)
 
 
 def _display_message_text(message: dict[str, Any]) -> str:
@@ -70,14 +191,21 @@ def _agent_state_at_display_point(
     message_index: int,
 ) -> bytes | None:
     """Truncate persisted model history at the selected assistant display row."""
-    from pydantic_ai.messages import ModelResponse
-
-    from suzent.core.agent_serializer import deserialize_state, serialize_state
-
     selected_messages = display_messages[:message_index]
     selected_assistant_count = sum(
         message.get("role") == "assistant" for message in selected_messages
     )
+    if agent_state and selected_assistant_count:
+        fast_result = _slice_v3_agent_state(
+            agent_state, selected_messages, selected_assistant_count
+        )
+        if fast_result is not _NOT_V3:
+            return fast_result
+
+    from pydantic_ai.messages import ModelResponse
+
+    from suzent.core.agent_serializer import deserialize_state, serialize_state
+
     state = deserialize_state(agent_state) if agent_state else None
     if state and selected_assistant_count:
         history = state.get("message_history") or []
@@ -234,31 +362,32 @@ def fork_chat(
 ) -> tuple[str, list[str]]:
     """Create an independent conversation branch without changing workspace files."""
     from suzent.database import get_database
+    from suzent.database.chats import _reusable_chat_config
 
     db = get_database()
-    source = db.get_chat(source_chat_id)
+    source = db.get_chat(source_chat_id, copy_messages=False)
     if source is None:
         raise ValueError(f"Chat not found: {source_chat_id}")
 
     source_messages = list(source.messages or [])
-    branch_agent_state = source.agent_state
     if message_index is not None:
         _validate_assistant_message_boundary(source_messages, message_index)
-        branch_agent_state = _agent_state_at_display_point(
-            source.agent_state,
-            source_messages,
-            message_index,
-        )
-    elif branch_agent_state is None and source_messages:
-        branch_agent_state = _state_from_display_messages(source_messages)
+        branch_messages = source_messages[:message_index]
+        if message_index == len(source_messages) and source.agent_state is not None:
+            branch_agent_state = source.agent_state
+        else:
+            branch_agent_state = _agent_state_at_display_point(
+                source.agent_state,
+                source_messages,
+                message_index,
+            )
+    else:
+        branch_messages = source_messages
+        branch_agent_state = source.agent_state
+        if branch_agent_state is None and source_messages:
+            branch_agent_state = _state_from_display_messages(source_messages)
 
-    new_chat_id = db.clone_chat_to_point(
-        source_chat_id,
-        new_title=title,
-        up_to_message_index=message_index,
-    )
-    branch = db.get_chat(new_chat_id)
-    branch_config = dict(branch.config or {}) if branch else {}
+    branch_config = _reusable_chat_config(source.config)
     branch_config.update(
         {
             "forked_from_chat_id": source_chat_id,
@@ -286,16 +415,14 @@ def fork_chat(
     elif target_model:
         branch_config["model"] = target_model
 
-    db.update_chat(new_chat_id, config=branch_config)
-
-    if message_index is not None or (
-        source.agent_state is None and branch_agent_state is not None
-    ):
-        branch = db.get_chat(new_chat_id)
-        db.rewrite_chat_messages(
-            new_chat_id,
-            list(branch.messages or []) if branch else [],
-            agent_state=branch_agent_state,
-        )
+    new_chat_id = db.create_chat(
+        title=title or f"{source.title} (fork)",
+        config=branch_config,
+        messages=branch_messages,
+        agent_state=branch_agent_state,
+        working_directory=source.working_directory,
+        context_usage=dict(source.context_usage or {}),
+        project_id=source.project_id,
+    )
 
     return new_chat_id, []
