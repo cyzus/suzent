@@ -288,6 +288,8 @@ export function buildOutlineMarkers(
   const outline = fullOutline.filter((entry, position) => {
     const next = fullOutline[position + 1];
     if (entry.role !== 'trigger' || next?.role !== 'trigger') return true;
+    // Regent's relays are the user's requests, which never fold.
+    if (parseFocalRequest(entry.text) || parseFocalRequest(next.text)) return true;
     if (entry.reply && !isQuietReply(entry.reply)) return true;
     return parseTrigger(entry.text).key !== parseTrigger(next.text).key;
   });

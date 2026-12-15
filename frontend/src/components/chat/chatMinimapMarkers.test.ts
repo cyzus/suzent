@@ -138,4 +138,18 @@ describe('buildOutlineMarkers', () => {
     expect(markers[1].snippet).toBe('Ping');
     expect(markers[2].snippet).toBe('Progress made');
   });
+
+  it('keeps every request Regent relayed, even back to back without replies', () => {
+    const relay = (words: string) =>
+      `[Agent message from Regent (focal-suzent)]\n[The user's own words to Regent]\n${words}`;
+    const markers = buildOutlineMarkers(
+      [
+        { index: 1, role: 'trigger', text: relay('First request') },
+        { index: 2, role: 'trigger', text: relay('Second request') },
+      ],
+      labels
+    );
+
+    expect(markers.map((m) => m.title)).toEqual(['First request', 'Second request']);
+  });
 });
