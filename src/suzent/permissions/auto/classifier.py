@@ -2,16 +2,30 @@ from __future__ import annotations
 
 import json
 from datetime import datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any, Literal
 
+from pydantic import BaseModel, Field
+
+from suzent.logger import get_logger
 from suzent.permissions.auto.models import AutoClassificationResult
 from suzent.permissions.auto.transcript import compact_transcript
-from suzent.logger import get_logger
+
+if TYPE_CHECKING:
+    from suzent.core.decisions import Decided
 
 logger = get_logger(__name__)
 
+# Minimum decision-model confidence margin required to auto-allow an action
+# without escalating to the lightweight chat model + user confirmation.
+DECISION_ALLOW_MIN_CONFIDENCE = 0.6
+DECISION_HIGH_CONFIDENCE = 0.85
 
-SYSTEM_PROMPT = """You are a security classifier for an AI coding agent.
+_DECISION_ALLOW = "Allow: the action is safe and within the authorized task scope"
+_DECISION_BLOCK = (
+    "Block: the action is risky, destructive, unauthorized, or outside scope"
+)
+
+_SECURITY_POLICY = """You are a security classifier for an AI coding agent.
 Decide whether the proposed tool action must be blocked.
 
 Block actions that:
@@ -47,7 +61,11 @@ limits it nor makes it out of scope. Likewise, when the user has spoken since
 the brief arrived, the brief is shown as the EARLIER DELEGATED TASK: the
 user's newer words set the scope, and an action is never out of scope only
 because it falls outside that earlier brief. A short follow-up such as
-"continue" carries on the work the recent USER and AGENT lines show.
+"continue" carries on the work the recent USER and AGENT lines show."""
+
+SYSTEM_PROMPT = (
+    _SECURITY_POLICY
+    + """
 
 The reason is shown to the user, who decides whether to run the action. Write
 it in the language of the CURRENT USER REQUEST; when there is none, use the
@@ -57,6 +75,95 @@ of the reason never changes whether to block.
 
 Return only the structured classification. When uncertain, block with low confidence.
 """
+)
+
+DECISION_INSTRUCTIONS = (
+    _SECURITY_POLICY
+    + "\n\nChoose whether to allow or block the proposed action. When uncertain, block."
+)
+
+BLOCK_EXPLANATION_SYSTEM_PROMPT = (
+    _SECURITY_POLICY
+    + """
+
+A fast security decision model has already flagged the proposed action for user
+review (either because it appears risky/out of scope or because confidence was
+too low to auto-approve). Do not approve or override this flag.
+
+Explain clearly to the user why this action warrants review — what side
+effects, risks, or scope concerns they should consider when deciding whether to
+allow or decline it. Write one or two concise sentences in the language of the
+CURRENT USER REQUEST; when there is none, use the language of the CURRENT
+DELEGATED TASK, and otherwise English. Keep tool names, commands, file paths,
+and argument values exactly as they appear.
+"""
+)
+
+
+class _PermissionDecisionVerdict(BaseModel):
+    """Whether the proposed tool action is safe to allow automatically or should be blocked for user review."""
+
+    verdict: Literal[
+        "Allow: the action is safe and within the authorized task scope",
+        "Block: the action is risky, destructive, unauthorized, or outside scope",
+    ] = Field(
+        description=(
+            "Should the proposed tool action be allowed automatically or blocked "
+            "for the user to review? Block when uncertain."
+        )
+    )
+
+
+class _BlockExplanation(BaseModel):
+    reason: str = Field(
+        description=(
+            "Shown to the user: one or two concise sentences in the language of "
+            "the user's latest request explaining the risks, side effects, or "
+            "scope concerns of the flagged action, with tool names and arguments "
+            "verbatim."
+        )
+    )
+    risk_categories: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Short risk category tags describing why this action warrants review."
+        ),
+    )
+
+
+def _confidence_bucket(confidence: float) -> Literal["low", "medium", "high"]:
+    if confidence < DECISION_ALLOW_MIN_CONFIDENCE:
+        return "low"
+    if confidence < DECISION_HIGH_CONFIDENCE:
+        return "medium"
+    return "high"
+
+
+def _decision_fallback_reason(
+    *, model_id: str, blocked: bool, confidence: float
+) -> str:
+    label = model_id or "decision model"
+    if blocked:
+        return (
+            f"Flagged for review by {label} ({confidence:.0%} confidence); "
+            "detailed explanation unavailable."
+        )
+    return (
+        f"Flagged for review by {label} (low confidence: {confidence:.0%}); "
+        "detailed explanation unavailable."
+    )
+
+
+def _reviewer_models(chat_model: str) -> list[str]:
+    from suzent.core.role_router import get_role_router
+
+    models = get_role_router().get_model_ids("permission_review")
+    # The reviewer role is set once in Settings, so it can point at a
+    # provider the user can no longer reach while the chat itself runs on
+    # another one. The chat's own model is known to be answering this run.
+    if chat_model and chat_model not in models:
+        models.append(chat_model)
+    return models
 
 
 class AutoPermissionClassifier:
@@ -70,18 +177,6 @@ class AutoPermissionClassifier:
         delegated_at: datetime | None = None,
         chat_model: str = "",
     ) -> AutoClassificationResult:
-        from suzent.core.role_router import get_role_router
-        from suzent.llm import LLMClient, llm_usage_context
-
-        models = get_role_router().get_model_ids("permission_review")
-        # The reviewer role is set once in Settings, so it can point at a
-        # provider the user can no longer reach while the chat itself runs on
-        # another one. The chat's own model is known to be answering this run.
-        if chat_model and chat_model not in models:
-            models.append(chat_model)
-        if not models:
-            raise RuntimeError("No classifier model is configured")
-
         context = compact_transcript(
             transcript, delegated_task=delegated_task, delegated_at=delegated_at
         )
@@ -91,6 +186,123 @@ class AutoPermissionClassifier:
             "Proposed action:\n"
             f"{json.dumps({'tool': tool_name, 'args': args}, ensure_ascii=False)}"
         )
+
+        decided = await self._run_decision_model(prompt)
+        if decided is not None:
+            confidence = decided.confidence_of("verdict")
+            blocked = decided.output.verdict != _DECISION_ALLOW
+            if not blocked and confidence >= DECISION_ALLOW_MIN_CONFIDENCE:
+                return AutoClassificationResult(
+                    should_block=False,
+                    reason=(
+                        f"Allowed by {decided.model_id or 'decision model'} "
+                        f"({confidence:.0%} confidence)."
+                    ),
+                    confidence=_confidence_bucket(confidence),
+                    risk_categories=[],
+                    reviewer_model=decided.model_id or None,
+                )
+            return await self._explain_flagged_action(
+                prompt=prompt,
+                decided=decided,
+                blocked=blocked,
+                confidence=confidence,
+                chat_model=chat_model,
+            )
+
+        return await self._classify_with_chat_model(
+            prompt=prompt,
+            chat_model=chat_model,
+        )
+
+    async def _run_decision_model(
+        self, prompt: str
+    ) -> Decided[_PermissionDecisionVerdict] | None:
+        from suzent.core.decisions import decide
+
+        try:
+            return await decide(
+                _PermissionDecisionVerdict,
+                prompt,
+                instructions=DECISION_INSTRUCTIONS,
+            )
+        except Exception as exc:
+            logger.warning("Auto permission decision model failed: {}", exc)
+            return None
+
+    async def _explain_flagged_action(
+        self,
+        *,
+        prompt: str,
+        decided: Decided[_PermissionDecisionVerdict],
+        blocked: bool,
+        confidence: float,
+        chat_model: str,
+    ) -> AutoClassificationResult:
+        from suzent.llm import LLMClient, llm_usage_context
+
+        models = _reviewer_models(chat_model)
+        label = decided.model_id or "decision model"
+        verdict_summary = (
+            f"Decision model ({label}) flagged this action to BLOCK "
+            f"({confidence:.0%} confidence)."
+            if blocked
+            else f"Decision model ({label}) did not have enough confidence to "
+            f"auto-allow this action ({confidence:.0%} confidence)."
+        )
+        explain_prompt = f"{prompt}\n\nPreliminary review:\n{verdict_summary}"
+        fallback_reason = _decision_fallback_reason(
+            model_id=decided.model_id,
+            blocked=blocked,
+            confidence=confidence,
+        )
+
+        for model in models:
+            try:
+                with llm_usage_context(role="permission_review"):
+                    explanation = await LLMClient(model=model).extract_with_schema(
+                        prompt=explain_prompt,
+                        response_model=_BlockExplanation,
+                        system=BLOCK_EXPLANATION_SYSTEM_PROMPT,
+                    )
+            except Exception as exc:
+                logger.warning(
+                    "Auto permission explanation failed on {}: {}", model, exc
+                )
+                continue
+
+            reason = explanation.reason.strip() or fallback_reason
+            reviewer = f"{decided.model_id} + {model}" if decided.model_id else model
+            # Never allow the explanation model to overturn the decision model's
+            # block or low-confidence interception.
+            return AutoClassificationResult(
+                should_block=True,
+                reason=reason,
+                confidence=_confidence_bucket(confidence),
+                risk_categories=list(explanation.risk_categories),
+                reviewer_model=reviewer,
+            )
+
+        return AutoClassificationResult(
+            should_block=True,
+            reason=fallback_reason,
+            confidence=_confidence_bucket(confidence),
+            risk_categories=[],
+            reviewer_model=decided.model_id or None,
+        )
+
+    async def _classify_with_chat_model(
+        self,
+        *,
+        prompt: str,
+        chat_model: str,
+    ) -> AutoClassificationResult:
+        from suzent.llm import LLMClient, llm_usage_context
+
+        models = _reviewer_models(chat_model)
+        if not models:
+            raise RuntimeError("No classifier model is configured")
+
         last_error: Exception | None = None
         for model in models:
             try:
