@@ -76,6 +76,7 @@
     ".releases/changes/chat-archiving.json",
     ".releases/changes/chat-external-links-and-citations.json",
     ".releases/changes/chat-file-card-layout.json",
+    ".releases/changes/chat-index-contention.json",
     ".releases/changes/chat-jsonl-store.json",
     ".releases/changes/chat-load-connection-starvation.json",
     ".releases/changes/chat-math-rendering.json",
