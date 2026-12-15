@@ -1,0 +1,56 @@
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it, vi } from 'vitest';
+import type { AGUIPart } from '../../types/agui';
+import { SubAgentReference } from './SubAgentReference';
+
+vi.mock('../../i18n', () => ({
+  useI18n: () => ({
+    t: (key: string, vars?: Record<string, unknown>) =>
+      vars ? `${key}:${JSON.stringify(vars)}` : key,
+  }),
+}));
+vi.mock('../../hooks/useSubAgentStatus', () => ({
+  useSubAgentStatus: () => ({
+    taskStates: { sub_live: { task_id: 'sub_live', tool_call_id: 'call-live', status: 'running' } },
+  }),
+}));
+
+function agentCall(toolCallId: string, description: string, taskId?: string): AGUIPart {
+  return {
+    type: 'tool',
+    toolName: 'agent',
+    toolCallId,
+    args: JSON.stringify({ description }),
+    output: taskId
+      ? JSON.stringify({ metadata: { task_id: taskId, status: 'completed' } })
+      : undefined,
+  };
+}
+
+describe('SubAgentReference', () => {
+  it('names a single sub-chat directly', () => {
+    const html = renderToStaticMarkup(
+      <SubAgentReference parts={[agentCall('c1', 'Read the notes', 'sub_a')]} onOpen={() => {}} />
+    );
+    expect(html).toContain('subAgents.referenceOne');
+    expect(html).toContain('Read the notes');
+  });
+
+  it('counts several sub-chats, including a blocking one still running', () => {
+    const html = renderToStaticMarkup(
+      <SubAgentReference
+        parts={[agentCall('c1', 'One', 'sub_a'), agentCall('call-live', 'Two')]}
+        onOpen={() => {}}
+      />
+    );
+    expect(html).toContain('subAgents.referenceMany:{&quot;count&quot;:2}');
+  });
+
+  it('renders nothing without agent calls or a way to open them', () => {
+    expect(renderToStaticMarkup(<SubAgentReference parts={[]} onOpen={() => {}} />)).toBe('');
+    expect(
+      renderToStaticMarkup(<SubAgentReference parts={[agentCall('c1', 'One', 'sub_a')]} />)
+    ).toBe('');
+  });
+});
