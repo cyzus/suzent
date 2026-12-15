@@ -43,6 +43,7 @@ import { MailboxView, type MailboxFocusRequest } from './components/mailbox/Mail
 import { ConversationIdentity, StatusBar } from './components/StatusBar';
 import { RegentLogoSlot } from './components/regent/RegentHeader';
 import { ChatProvider, useChatCoreStore } from './hooks/useChatStore';
+import { isChatRunning } from './hooks/useEventBus';
 import { GoalTasksProvider, useGoalTasks } from './hooks/useGoalTasks';
 import { ProjectProvider } from './hooks/useProjects';
 import { useNativeNotification } from './hooks/useNativeNotification';
@@ -1031,7 +1032,10 @@ function AppInner(): React.ReactElement {
                 <MailboxView
                   focusRequest={mailboxFocus}
                   onOpenChat={(chatId) => {
-                    void loadChat(chatId);
+                    void loadChat(
+                      chatId,
+                      isChatRunning(chatId) ? { force: true } : { authoritative: true }
+                    );
                     setMainView('chat');
                   }}
                   onOpenSettings={() => openSettings('automation')}
@@ -1061,7 +1065,10 @@ function AppInner(): React.ReactElement {
               >
                 <ArtifactsPage
                   onOpenChat={(chatId) => {
-                    void loadChat(chatId);
+                    void loadChat(
+                      chatId,
+                      isChatRunning(chatId) ? { force: true } : { authoritative: true }
+                    );
                     setMainView('chat');
                   }}
                 />
@@ -1090,7 +1097,10 @@ function AppInner(): React.ReactElement {
           open={sidebarSearchOpen}
           onClose={() => setSidebarSearchOpen(false)}
           onOpenChat={(chatId) => {
-            void loadChat(chatId);
+            void loadChat(
+              chatId,
+              isChatRunning(chatId) ? { force: true } : { authoritative: true }
+            );
             setMainView('chat');
             handleSidebarNavigate();
           }}
