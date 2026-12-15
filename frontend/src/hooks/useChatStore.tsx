@@ -1019,9 +1019,9 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
     await fetchConfigWithRetry();
   }, [fetchConfigWithRetry]);
 
-  // A chat opened before the backend's config listing arrived was filled in
-  // with the empty built-in defaults, and a chat with no model or agent stays
-  // behind its loading screen. Complete those configs once the listing is here.
+  // A chat with no model or agent stays behind its loading screen. Any config
+  // that reaches the store that way (a load that began before the backend's
+  // config listing arrived, say) is completed from the listing.
   useEffect(() => {
     if (!backendConfig) return;
     const defaults = computeDefaultConfig();
@@ -1043,7 +1043,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
       return next ?? prev;
     });
     setConfigState(complete);
-  }, [backendConfig, computeDefaultConfig]);
+  }, [backendConfig, computeDefaultConfig, config, configByChat]);
 
   // Fetch backend config once on mount. Nothing can be sent without it, so keep
   // trying for as long as the backend stays away.
@@ -2387,13 +2387,11 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
             ? chat.totalMessages
             : baseOffset + (chat.messages?.length ?? 0);
         const mapped = mapServerMessages(chat.messages || [], baseOffset);
-        const rawConfig = chat.config || defaultConfig;
-        const loadedConfig: ChatConfig = stripDenyApprovalPolicies({
-          ...defaultConfig,
-          ...rawConfig,
-          permission_mode: normalizePermissionMode(rawConfig.permission_mode),
-          thinking: normalizeThinkingEffort(rawConfig.thinking),
-        });
+        // Same filling as a full load: a saved config may name no agent or model.
+        const loadedConfig = hydrateChatConfig(
+          stripDenyApprovalPolicies(chat.config),
+          computeDefaultConfigRef.current()
+        );
         if (responseEtag) {
           chatEtagsRef.current.set(chatId, responseEtag);
         }
