@@ -136,8 +136,10 @@ function Effect({ kind }: { kind: RunningSurfaceKind }): React.ReactElement | nu
             <b style={{ width: '70%' }} />
           </div>
           <div className="rs-ln rs-new">
-            <b />
-            <span className="rs-caret" />
+            <span className="rs-edit-line">
+              <b />
+              <span className="rs-caret" />
+            </span>
           </div>
         </div>
       );
@@ -286,7 +288,7 @@ export const RunningEffect = React.memo(function RunningEffect({
   const effect = Effect({ kind });
   if (!effect) return null;
   return (
-    <span className="rs-layer" aria-hidden="true">
+    <span className="rs-slot" aria-hidden="true">
       {effect}
     </span>
   );

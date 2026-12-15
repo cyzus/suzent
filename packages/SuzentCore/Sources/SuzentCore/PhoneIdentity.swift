@@ -189,6 +189,34 @@ public struct IdentityRoster: Equatable, Sendable {
     static func canonical(_ key: String) -> String { String(key.lowercased().suffix(64)) }
 }
 
+/// Whether one of the user's devices can be reached right now.
+public enum DevicePresence: String, Sendable { case online, offline }
+
+/// The offline demo's stand-in identity, read from the demo fixture.
+public struct DemoIdentity: Equatable, Sendable {
+    public let roster: IdentityRoster
+    public let phoneKey: String?
+    /// The computer the demo plays the part of.
+    public let desktopKey: String?
+    public let status: [String: DevicePresence]
+}
+
+/// What the chart reports when the user taps it: a device's key, or nil when the selection is cleared.
+public struct StarChartSelection: Equatable, Sendable {
+    public let deviceKey: String?
+
+    /// Nil for a message that is not a selection.
+    public init?(message: Any) {
+        guard let object = message as? [String: Any], object["type"] as? String == "select" else { return nil }
+        deviceKey = object["device_key"] as? String
+    }
+
+    public init?(json: String) {
+        guard let object = try? JSONSerialization.jsonObject(with: Data(json.utf8)) else { return nil }
+        self.init(message: object)
+    }
+}
+
 /// The desktop's identity star chart, bundled by `npm run build:mobile-star-chart` for the phones'
 /// web views, and the state it is drawn from.
 public enum IdentityStarChartBundle {
@@ -198,8 +226,10 @@ public enum IdentityStarChartBundle {
         return html
     }
 
-    /// The argument to `window.updateStarChart`: the identity as the desktop's chart reads it.
-    public static func state(_ identity: IdentityRoster, phoneKey: String?, dark: Bool, chinese: Bool) -> String {
+    /// The argument to `window.updateStarChart`: the identity as the desktop's chart reads it, the
+    /// device selected in the app, and which devices are online when the app knows.
+    public static func state(_ identity: IdentityRoster, phoneKey: String?, dark: Bool, chinese: Bool,
+                             selected: String? = nil, status: [String: DevicePresence] = [:]) -> String {
         let mine = phoneKey.flatMap { identity.device($0)?.id }
         let devices: [[String: Any]] = identity.devices.map { device in
             ["device_key": device.key, "name": device.name, "preset": device.preset.rawValue,
@@ -209,6 +239,7 @@ public enum IdentityStarChartBundle {
             "identity": ["user_key": identity.userKey, "version": identity.version,
                          "profile": ["name": identity.name], "devices": devices],
             "dark": dark, "locale": chinese ? "zh-CN" : "en",
+            "selected": selected ?? NSNull(), "status": status.mapValues(\.rawValue),
         ]
         let data = (try? JSONSerialization.data(withJSONObject: state, options: [.sortedKeys])) ?? Data("{}".utf8)
         return String(decoding: data, as: UTF8.self)

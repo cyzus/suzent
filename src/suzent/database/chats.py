@@ -72,6 +72,8 @@ CHAT_SCOPED_CONFIG_KEYS = frozenset(
         "worktree_base_commit",
         "worktree_created_at",
         "worktree_cleaned_at",
+        "auto_title",
+        "title_source",
     }
 )
 
@@ -185,6 +187,54 @@ def _reusable_chat_config(config: Optional[Dict[str, Any]]) -> Dict[str, Any]:
         for key, value in (config or {}).items()
         if key not in CHAT_SCOPED_CONFIG_KEYS and not key.startswith("heartbeat_")
     }
+
+
+def _build_chat_summary_model(
+    *,
+    chat_id: str,
+    title: str,
+    created_at: datetime,
+    updated_at: datetime,
+    config: Dict[str, Any],
+    last_result_at: Optional[datetime],
+    row_project_id: Optional[str],
+    row_pinned: bool,
+    row_archived: bool,
+    project: Optional[ProjectModel],
+    visible_count: Any,
+    last_message: Optional[str],
+) -> ChatSummaryModel:
+    """Build a ChatSummaryModel consistent across list_chats and get_chat_summary."""
+    return ChatSummaryModel(
+        id=chat_id,
+        pinned=row_pinned,
+        archived=row_archived,
+        title=title,
+        createdAt=created_at.isoformat(),
+        updatedAt=updated_at.isoformat(),
+        messageCount=int(visible_count or 0),
+        lastMessage=last_message,
+        platform=config.get("platform"),
+        heartbeatEnabled=config.get("heartbeat_enabled", False),
+        lastResultAt=last_result_at.isoformat() if last_result_at else None,
+        unreadCount=config.get("unread_count", 0),
+        projectId=row_project_id,
+        projectSlug=project.slug if project else None,
+        projectName=project.name if project else None,
+        parentChatId=config.get("parent_chat_id"),
+        forkedFromChatId=config.get("forked_from_chat_id"),
+        forkedFromChatTitle=config.get("forked_from_chat_title"),
+        forkedFromMessageIndex=config.get("forked_from_message_index"),
+        acpAgentId=config.get("acp_agent_id")
+        if config.get("runtime") == "acp"
+        else None,
+        acpAgentName=config.get("acp_agent_name")
+        if config.get("runtime") == "acp"
+        else None,
+        acpSessionId=config.get("acp_session_id")
+        if config.get("runtime") == "acp"
+        else None,
+    )
 
 
 def _apply_chat_filters(
@@ -1102,7 +1152,11 @@ class ChatOperationsMixin:
         if self.get_chat(chat_id) is not None:
             return False
         social_project = self.get_project_by_slug(self.SOCIAL_PROJECT_SLUG)
-        config: Dict[str, Any] = {"platform": platform}
+        config: Dict[str, Any] = {
+            "platform": platform,
+            "auto_title": False,
+            "title_source": "channel",
+        }
         if config_extra:
             config.update(config_extra)
         self.create_chat(
@@ -1158,6 +1212,11 @@ class ChatOperationsMixin:
                 # UI config snapshots must not erase or resurrect server-owned approvals.
                 next_config.pop("_pending_approvals", None)
                 keep = ["_pending_approvals"]
+                keep += [
+                    key
+                    for key in ("title_source", "auto_title")
+                    if key not in next_config
+                ]
                 if messages is None:
                     keep += [
                         key
@@ -1877,16 +1936,19 @@ class ChatOperationsMixin:
         if not chat_ids:
             return {}
         with self._session() as session:
-            statement = select(ChatModel.id, ChatModel.config).where(
-                ChatModel.id.in_(chat_ids)
-            )
+            statement = select(
+                ChatModel.id, ChatModel.config, ChatModel.updated_at
+            ).where(ChatModel.id.in_(chat_ids))
             result: dict[str, dict[str, str | int | None]] = {}
-            for chat_id, config in session.exec(statement).all():
+            for chat_id, config, updated_at in session.exec(statement).all():
                 cfg = config or {}
+                if updated_at is not None and updated_at.tzinfo is None:
+                    updated_at = updated_at.replace(tzinfo=timezone.utc)
                 entry: dict[str, str | int | None] = {
                     "platform": cfg.get("platform"),
                     "parentChatId": cfg.get("parent_chat_id"),
                     "unreadCount": int(cfg.get("unread_count") or 0),
+                    "updatedAt": updated_at.isoformat() if updated_at else None,
                 }
                 if source := cfg.get("forked_from_chat_id"):
                     entry["forkedFromChatId"] = source
@@ -1894,6 +1956,74 @@ class ChatOperationsMixin:
                         entry["forkedFromChatTitle"] = source_title
                 result[chat_id] = entry
             return result
+
+    def get_chat_summary(self, chat_id: str) -> Optional[ChatSummaryModel]:
+        """Return a single chat's summary model without loading messages or state."""
+        summary, _ = self._load_chat_summary_and_config(chat_id)
+        return summary
+
+    def _load_chat_summary_and_config(
+        self, chat_id: str
+    ) -> tuple[Optional[ChatSummaryModel], Optional[Dict[str, Any]]]:
+        """Return ``(ChatSummaryModel, config)`` for *chat_id* without loading state."""
+        with self._session() as session:
+            row = session.exec(
+                select(
+                    ChatModel.id,
+                    ChatModel.title,
+                    ChatModel.created_at,
+                    ChatModel.updated_at,
+                    ChatModel.config,
+                    ChatModel.last_result_at,
+                    ChatModel.project_id,
+                    ChatModel.pinned,
+                    ChatModel.archived,
+                ).where(ChatModel.id == chat_id)
+            ).first()
+            if row is None:
+                return None, None
+            (
+                row_id,
+                title,
+                created_at,
+                updated_at,
+                config,
+                last_result_at,
+                row_project_id,
+                row_pinned,
+                row_archived,
+            ) = row
+            config = dict(config or {})
+            visible_count = config.get(SUMMARY_VISIBLE_COUNT_KEY)
+            last_message = config.get(SUMMARY_LAST_MESSAGE_KEY)
+            if visible_count is None or SUMMARY_LAST_MESSAGE_KEY not in config:
+                chat = self._load_chat(session, row_id, state=False)
+                messages = chat.messages if chat else []
+                visible_count, last_message = _summarize_messages(messages)
+                if chat:
+                    summary_updates = _message_summary(messages)
+                    _set_config_keys(session, row_id, summary_updates)
+                    config.update(summary_updates)
+                    self.commit_chat_changes(session, [row_id])
+
+            project = (
+                session.get(ProjectModel, row_project_id) if row_project_id else None
+            )
+            summary = _build_chat_summary_model(
+                chat_id=row_id,
+                title=title,
+                created_at=created_at,
+                updated_at=updated_at,
+                config=config,
+                last_result_at=last_result_at,
+                row_project_id=row_project_id,
+                row_pinned=row_pinned,
+                row_archived=row_archived,
+                project=project,
+                visible_count=visible_count,
+                last_message=last_message,
+            )
+            return summary, config
 
     def list_chats(
         self,
@@ -1979,37 +2109,19 @@ class ChatOperationsMixin:
 
                 project = project_lookup.get(row_project_id) if row_project_id else None
                 results.append(
-                    ChatSummaryModel(
-                        id=chat_id,
-                        pinned=row_pinned,
-                        archived=row_archived,
+                    _build_chat_summary_model(
+                        chat_id=chat_id,
                         title=title,
-                        createdAt=created_at.isoformat(),
-                        updatedAt=updated_at.isoformat(),
-                        messageCount=int(visible_count or 0),
-                        lastMessage=last_message,
-                        platform=config.get("platform"),
-                        heartbeatEnabled=config.get("heartbeat_enabled", False),
-                        lastResultAt=last_result_at.isoformat()
-                        if last_result_at
-                        else None,
-                        unreadCount=config.get("unread_count", 0),
-                        projectId=row_project_id,
-                        projectSlug=project.slug if project else None,
-                        projectName=project.name if project else None,
-                        parentChatId=config.get("parent_chat_id"),
-                        forkedFromChatId=config.get("forked_from_chat_id"),
-                        forkedFromChatTitle=config.get("forked_from_chat_title"),
-                        forkedFromMessageIndex=config.get("forked_from_message_index"),
-                        acpAgentId=config.get("acp_agent_id")
-                        if config.get("runtime") == "acp"
-                        else None,
-                        acpAgentName=config.get("acp_agent_name")
-                        if config.get("runtime") == "acp"
-                        else None,
-                        acpSessionId=config.get("acp_session_id")
-                        if config.get("runtime") == "acp"
-                        else None,
+                        created_at=created_at,
+                        updated_at=updated_at,
+                        config=config,
+                        last_result_at=last_result_at,
+                        row_project_id=row_project_id,
+                        row_pinned=row_pinned,
+                        row_archived=row_archived,
+                        project=project,
+                        visible_count=visible_count,
+                        last_message=last_message,
                     )
                 )
 

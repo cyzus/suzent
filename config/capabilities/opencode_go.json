@@ -110,7 +110,7 @@
         "/v1/chat/completions"
       ],
       "max_input_tokens": 1048576,
-      "max_output_tokens": 131072,
+      "max_output_tokens": 1048576,
       "supports_vision": true,
       "supports_function_calling": true,
       "supports_reasoning": true,
@@ -123,7 +123,7 @@
         "/v1/chat/completions"
       ],
       "max_input_tokens": 1048576,
-      "max_output_tokens": 131072,
+      "max_output_tokens": 1048576,
       "supports_vision": true,
       "supports_function_calling": true,
       "supports_reasoning": true,
@@ -240,7 +240,7 @@
         "/v1/chat/completions"
       ],
       "max_input_tokens": 1000000,
-      "max_output_tokens": 512000,
+      "max_output_tokens": 524288,
       "supports_vision": true,
       "supports_function_calling": true,
       "supports_reasoning": true,
@@ -389,6 +389,113 @@
       "supports_reasoning": true,
       "input_cost_per_token": 0,
       "output_cost_per_token": 0
+    },
+    "opencode_go/glm-5.4": {
+      "mode": "chat",
+      "supported_endpoints": [
+        "/v1/chat/completions"
+      ],
+      "max_input_tokens": 1000000,
+      "max_output_tokens": 131072,
+      "input_cost_per_token": 1.4e-06,
+      "output_cost_per_token": 4.4e-06,
+      "supports_vision": true,
+      "supports_function_calling": true,
+      "supports_reasoning": true
+    },
+    "opencode_go/hy4": {
+      "mode": "chat",
+      "supported_endpoints": [
+        "/v1/chat/completions"
+      ],
+      "max_input_tokens": 983040,
+      "max_output_tokens": 65536,
+      "input_cost_per_token": 8.34e-07,
+      "output_cost_per_token": 2.501e-06,
+      "supports_vision": true,
+      "supports_function_calling": true,
+      "supports_reasoning": true
+    },
+    "opencode_go/hy4-flash": {
+      "mode": "chat",
+      "supported_endpoints": [
+        "/v1/chat/completions"
+      ],
+      "max_input_tokens": 983040,
+      "max_output_tokens": 65536,
+      "input_cost_per_token": 7e-08,
+      "output_cost_per_token": 2.81e-07,
+      "supports_vision": true,
+      "supports_function_calling": true,
+      "supports_reasoning": true
+    },
+    "opencode_go/longcat-2.5": {
+      "mode": "chat",
+      "supported_endpoints": [
+        "/v1/chat/completions"
+      ],
+      "max_input_tokens": 1000000,
+      "max_output_tokens": 262144,
+      "input_cost_per_token": 3e-07,
+      "output_cost_per_token": 1.2e-06,
+      "supports_vision": true,
+      "supports_function_calling": true,
+      "supports_reasoning": true
+    },
+    "opencode_go/minimax-m4": {
+      "mode": "chat",
+      "supported_endpoints": [
+        "/v1/chat/completions"
+      ],
+      "max_input_tokens": 1000000,
+      "max_output_tokens": 262144,
+      "input_cost_per_token": 8e-07,
+      "output_cost_per_token": 3.1e-06,
+      "supports_vision": true,
+      "supports_function_calling": true,
+      "supports_reasoning": true
+    },
+    "opencode_go/subq-savant-1.4-free": {
+      "mode": "chat",
+      "supported_endpoints": [
+        "/v1/responses"
+      ],
+      "max_input_tokens": 4194304,
+      "max_output_tokens": 4194304,
+      "input_cost_per_token": 0,
+      "output_cost_per_token": 0,
+      "supports_vision": true,
+      "supports_function_calling": true,
+      "supports_response_schema": true,
+      "supports_reasoning": true
+    },
+    "opencode_go/step-5": {
+      "mode": "chat",
+      "supported_endpoints": [
+        "/v1/chat/completions"
+      ],
+      "max_input_tokens": 1000000,
+      "max_output_tokens": 65536,
+      "input_cost_per_token": 1e-06,
+      "output_cost_per_token": 2.7e-06,
+      "supports_video": true,
+      "supports_vision": true,
+      "supports_function_calling": true,
+      "supports_response_schema": true,
+      "supports_reasoning": true
+    },
+    "opencode_go/qwen4-max": {
+      "mode": "chat",
+      "supported_endpoints": [
+        "/v1/messages"
+      ],
+      "max_input_tokens": 1000000,
+      "max_output_tokens": 262144,
+      "input_cost_per_token": 1.5e-06,
+      "output_cost_per_token": 4.5e-06,
+      "supports_vision": true,
+      "supports_function_calling": true,
+      "supports_reasoning": true
     }
   }
 }

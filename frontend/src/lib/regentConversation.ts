@@ -1,4 +1,5 @@
 import { isQuietReply } from './quietReply';
+import { isCanvasActionMessage } from './canvasAction';
 import type { Message } from '../types/api';
 import type { AGUIPart } from '../types/agui';
 
@@ -123,7 +124,7 @@ export function regentReactions(
     }
   };
   messages.forEach((message, index) => {
-    if (message.role === 'system_triggered' || message.role === 'canvas_action') target = undefined;
+    if (message.role === 'system_triggered' || isCanvasActionMessage(message)) target = undefined;
     else if (message.role === 'user') target = index;
     else if (message.role === 'assistant') apply(message.parts || []);
   });

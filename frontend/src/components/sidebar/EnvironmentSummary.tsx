@@ -1,5 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Cog6ToothIcon } from '@heroicons/react/24/outline';
+import {
+  ChevronRightIcon,
+  Cog6ToothIcon,
+  ComputerDesktopIcon,
+  FolderIcon,
+  HeartIcon,
+} from '@heroicons/react/24/outline';
 import { useChatCoreStore } from '../../hooks/useChatStore';
 import { subscribeToBusPayloads } from '../../hooks/useEventBus';
 import { useHeartbeatPulse } from '../../hooks/useHeartbeatPulse';
@@ -21,6 +27,7 @@ import { HeartbeatPulse } from '../HeartbeatPulse';
 import { ProjectSettingsDialog, SYSTEM_PROJECT_SLUGS } from '../ProjectSettingsDialog';
 
 const GIT_STATUS_POLL_MS = 20_000;
+export const GIT_STATUS_SWITCH_DEBOUNCE_MS = 180;
 
 function prStateText(
   t: ReturnType<typeof useI18n>['t'],
@@ -43,6 +50,47 @@ function folderName(path: string): string {
   return path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 }
 
+export function resolveEnvironmentDirectoryPath(
+  workingDirectory: string | null | undefined,
+  primaryRepo: GitRepositoryStatus | undefined
+): string | null {
+  if (primaryRepo?.is_worktree && primaryRepo.main_repo_path) {
+    return primaryRepo.main_repo_path;
+  }
+  return workingDirectory || null;
+}
+
+export function splitDisplayPath(fullPath: string): { name: string; parent: string | null } {
+  const trimmed = fullPath.replace(/[\\/]+$/, '');
+  if (!trimmed) return { name: fullPath, parent: null };
+  const lastSep = Math.max(trimmed.lastIndexOf('\\'), trimmed.lastIndexOf('/'));
+  if (lastSep <= 0) return { name: trimmed, parent: null };
+  const name = trimmed.slice(lastSep + 1);
+  const parent = trimmed.slice(0, lastSep);
+  return name ? { name, parent: parent || null } : { name: trimmed, parent: null };
+}
+
+function GitBranchIcon({ className }: { className?: string }): JSX.Element {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      <circle cx="5" cy="3.5" r="1.5" />
+      <circle cx="11" cy="5.5" r="1.5" />
+      <circle cx="5" cy="12.5" r="1.5" />
+      <path d="M5 5v6" />
+      <path d="M11 7c0 2.5-1.5 3.5-6 3.5" />
+    </svg>
+  );
+}
+
 function useEnvironment() {
   const { config, backendConfig } = useChatCoreStore();
   const prefs = backendConfig?.userPreferences;
@@ -57,7 +105,88 @@ function useEnvironment() {
   };
 }
 
-function useChatGitRepositories(): GitRepositoryStatus[] {
+export function startDebouncedGitStatusWatch(options: {
+  chatId: string;
+  debounceMs?: number;
+  pollMs?: number;
+  fetchStatus: (
+    chatId: string,
+    opts?: { refresh?: boolean; signal?: AbortSignal }
+  ) => Promise<{ repositories?: GitRepositoryStatus[] }>;
+  onRepositories: (repositories: GitRepositoryStatus[]) => void;
+  subscribeBus?: (handler: (msg: any) => void) => () => void;
+  poll?: (fn: () => void, intervalMs: number) => () => void;
+}): () => void {
+  const {
+    chatId,
+    debounceMs = GIT_STATUS_SWITCH_DEBOUNCE_MS,
+    pollMs = GIT_STATUS_POLL_MS,
+    fetchStatus,
+    onRepositories,
+    subscribeBus = subscribeToBusPayloads,
+    poll = pollWhileVisible,
+  } = options;
+
+  let active = true;
+  let currentController: AbortController | null = null;
+  const refresh = async (forceRefresh = false) => {
+    currentController?.abort();
+    const controller = new AbortController();
+    currentController = controller;
+    try {
+      const res = await fetchStatus(chatId, {
+        ...(forceRefresh ? { refresh: true } : {}),
+        signal: controller.signal,
+      });
+      if (!active || controller.signal.aborted) return;
+      onRepositories(res.repositories || []);
+    } catch {
+      if (!active || controller.signal.aborted) return;
+      onRepositories([]);
+    } finally {
+      if (currentController === controller) {
+        currentController = null;
+      }
+    }
+  };
+
+  const initialTimer = setTimeout(() => {
+    if (active) void refresh(false);
+  }, debounceMs);
+  // Refresh immediately when the background PR probe resolves or when a turn finishes.
+  const unsubscribeBus = subscribeBus((msg) => {
+    if (!active || !msg || msg.chat_id !== chatId) return;
+    if (msg.event === 'git_status_updated') {
+      void refresh(false);
+    } else if (msg.event === 'stream_ended') {
+      void refresh(true);
+    }
+  });
+  const hasWindow = typeof window !== 'undefined';
+  const onFocus = () => {
+    if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+      void refresh(true);
+    }
+  };
+  if (hasWindow) {
+    window.addEventListener('focus', onFocus);
+  }
+  // Gentle visible fallback poll while the chat stays open.
+  const stopPolling = poll(() => void refresh(false), pollMs);
+  return () => {
+    active = false;
+    clearTimeout(initialTimer);
+    currentController?.abort();
+    currentController = null;
+    unsubscribeBus();
+    if (hasWindow) {
+      window.removeEventListener('focus', onFocus);
+    }
+    stopPolling();
+  };
+}
+
+export function useChatGitRepositories(enabled = true): GitRepositoryStatus[] {
   const { currentChatId, config } = useChatCoreStore();
   const project = useCurrentProject();
   const [repositories, setRepositories] = useState<GitRepositoryStatus[]>([]);
@@ -69,51 +198,17 @@ function useChatGitRepositories(): GitRepositoryStatus[] {
   ].join('|');
 
   useEffect(() => {
-    if (!currentChatId || currentChatId === FOCAL_CHAT_ID) {
+    if (!enabled || !currentChatId || currentChatId === FOCAL_CHAT_ID) {
       setRepositories([]);
       return;
     }
 
-    let active = true;
-    const refresh = async (forceRefresh = false) => {
-      try {
-        const res = await fetchChatGitStatus(
-          currentChatId,
-          forceRefresh ? { refresh: true } : undefined
-        );
-        if (!active) return;
-        setRepositories(res.repositories || []);
-      } catch {
-        if (!active) return;
-        setRepositories([]);
-      }
-    };
-
-    void refresh();
-    // Refresh immediately when the background PR probe resolves or when a turn finishes.
-    const unsubscribeBus = subscribeToBusPayloads((msg) => {
-      if (!active || !msg || msg.chat_id !== currentChatId) return;
-      if (msg.event === 'git_status_updated') {
-        void refresh(false);
-      } else if (msg.event === 'stream_ended') {
-        void refresh(true);
-      }
+    return startDebouncedGitStatusWatch({
+      chatId: currentChatId,
+      fetchStatus: fetchChatGitStatus,
+      onRepositories: setRepositories,
     });
-    const onFocus = () => {
-      if (document.visibilityState === 'visible') {
-        void refresh(true);
-      }
-    };
-    window.addEventListener('focus', onFocus);
-    // Gentle visible fallback poll while the chat stays open.
-    const stopPolling = pollWhileVisible(() => void refresh(false), GIT_STATUS_POLL_MS);
-    return () => {
-      active = false;
-      unsubscribeBus();
-      window.removeEventListener('focus', onFocus);
-      stopPolling();
-    };
-  }, [currentChatId, volumesKey, worktreeKey, projectFoldersKey]);
+  }, [enabled, currentChatId, volumesKey, worktreeKey, projectFoldersKey]);
 
   return repositories;
 }
@@ -255,20 +350,22 @@ export function EnvironmentProjectName(): JSX.Element | null {
 export function EnvironmentGitCard({
   repo,
   multiRepo,
+  collapsibleFiles = false,
 }: {
   repo: GitRepositoryStatus;
   multiRepo: boolean;
+  collapsibleFiles?: boolean;
 }): JSX.Element {
   const { t } = useI18n();
+  const [filesOpen, setFilesOpen] = useState(!collapsibleFiles);
   const prDisplay = repo.pr ? prStateText(t, repo.pr) : null;
+  const hasFileList = repo.files.length > 0;
 
   return (
     <div className="rounded border border-neutral-200 bg-neutral-50/70 p-2 text-xs dark:border-zinc-700/80 dark:bg-zinc-800/50">
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5 font-mono text-[11px] text-neutral-800 dark:text-neutral-100">
-          <span aria-hidden="true" className="text-neutral-400 dark:text-neutral-500">
-            ⎇
-          </span>
+          <GitBranchIcon className="h-3.5 w-3.5 shrink-0 text-neutral-400 dark:text-neutral-500" />
           {multiRepo && (
             <span
               className="shrink-0 font-sans font-medium text-neutral-500 dark:text-neutral-400"
@@ -329,30 +426,46 @@ export function EnvironmentGitCard({
         </div>
       ) : (
         <div className="mt-1 space-y-1">
-          <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] text-neutral-600 dark:text-neutral-300">
-            {(repo.additions > 0 || repo.deletions > 0) && (
-              <span>
-                <span className="text-emerald-700 dark:text-emerald-400">+{repo.additions}</span>{' '}
-                <span className="text-rose-700 dark:text-rose-400">-{repo.deletions}</span>
-              </span>
-            )}
-            {repo.staged > 0 && (
-              <span>{t('status.gitStagedCount', { count: String(repo.staged) })}</span>
-            )}
-            {repo.modified > 0 && (
-              <span>{t('status.gitModifiedCount', { count: String(repo.modified) })}</span>
-            )}
-            {repo.untracked > 0 && (
-              <span>{t('status.gitUntrackedCount', { count: String(repo.untracked) })}</span>
-            )}
-            {repo.conflicted > 0 && (
-              <span className="text-rose-700 dark:text-rose-400">
-                {t('status.gitConflictedCount', { count: String(repo.conflicted) })}
-              </span>
+          <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] text-neutral-600 dark:text-neutral-300">
+            <div className="flex flex-wrap items-center gap-2">
+              {(repo.additions > 0 || repo.deletions > 0) && (
+                <span>
+                  <span className="text-emerald-700 dark:text-emerald-400">+{repo.additions}</span>{' '}
+                  <span className="text-rose-700 dark:text-rose-400">-{repo.deletions}</span>
+                </span>
+              )}
+              {repo.staged > 0 && (
+                <span>{t('status.gitStagedCount', { count: String(repo.staged) })}</span>
+              )}
+              {repo.modified > 0 && (
+                <span>{t('status.gitModifiedCount', { count: String(repo.modified) })}</span>
+              )}
+              {repo.untracked > 0 && (
+                <span>{t('status.gitUntrackedCount', { count: String(repo.untracked) })}</span>
+              )}
+              {repo.conflicted > 0 && (
+                <span className="text-rose-700 dark:text-rose-400">
+                  {t('status.gitConflictedCount', { count: String(repo.conflicted) })}
+                </span>
+              )}
+            </div>
+            {collapsibleFiles && hasFileList && (
+              <button
+                type="button"
+                aria-expanded={filesOpen}
+                onClick={() => setFilesOpen((v) => !v)}
+                className="inline-flex shrink-0 items-center gap-0.5 text-[10px] text-neutral-500 transition-colors hover:text-brutal-black dark:text-neutral-400 dark:hover:text-white"
+              >
+                <span>{repo.total_changed || repo.files.length}</span>
+                <ChevronRightIcon
+                  className={`h-3 w-3 transition-transform ${filesOpen ? 'rotate-90' : ''}`}
+                  aria-hidden="true"
+                />
+              </button>
             )}
           </div>
 
-          {repo.files.length > 0 && (
+          {hasFileList && filesOpen && (
             <div className="max-h-28 space-y-0.5 overflow-y-auto border-t border-neutral-200/80 pt-1 font-mono text-[10px] dark:border-zinc-700/80">
               {repo.files.map((file) => (
                 <div key={file.path} className="flex items-center gap-1.5 truncate">
@@ -382,110 +495,178 @@ export function EnvironmentGitCard({
   );
 }
 
-export function EnvironmentSummary(): JSX.Element {
+/** Standalone Git status block rendered at the bottom of a normal chat's Overview. */
+export function GitStatusSection({
+  repositories,
+}: {
+  repositories: GitRepositoryStatus[];
+}): JSX.Element | null {
+  if (repositories.length === 0) return null;
+  return (
+    <div className="space-y-1.5">
+      {repositories.map((repo) => (
+        <EnvironmentGitCard
+          key={repo.path}
+          repo={repo}
+          multiRepo={repositories.length > 1}
+          collapsibleFiles
+        />
+      ))}
+    </div>
+  );
+}
+
+export function EnvironmentSummary({
+  repositories: externalRepositories,
+  onOpenFiles,
+}: {
+  repositories?: GitRepositoryStatus[];
+  onOpenFiles?: () => void;
+} = {}): JSX.Element {
   const { t } = useI18n();
   const env = useEnvironment();
-  const repositories = useChatGitRepositories();
+  const fetchedRepositories = useChatGitRepositories(externalRepositories === undefined);
+  const repositories = externalRepositories ?? fetchedRepositories;
   const { updateProjectSettings } = useProjects();
   const project = useCurrentProject();
   const heartbeat = useHeartbeatToggle();
   const pulse = useHeartbeatPulse();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const workingDirectory = project?.workingDirectory;
-  const primaryRepo = repositories[0];
-  const displayDirectoryPath =
-    primaryRepo?.is_worktree && primaryRepo.path ? primaryRepo.path : workingDirectory;
-  const displayDirectoryLabel =
-    primaryRepo?.is_worktree && primaryRepo.worktree_slug
-      ? `${primaryRepo.name} · ${primaryRepo.worktree_slug}`
-      : workingDirectory
-        ? folderName(workingDirectory)
-        : null;
+  const primaryRepo = repositories.find((repo) => repo.primary);
+  const displayDirectoryPath = resolveEnvironmentDirectoryPath(workingDirectory, primaryRepo);
+  const splitDir = displayDirectoryPath ? splitDisplayPath(displayDirectoryPath) : null;
   const folders = [...new Set([...(project?.extraFolders ?? []), ...env.volumes])].filter(
     (folder) => folder !== workingDirectory
   );
+  const runtimeLine = [
+    env.model?.split('/').pop(),
+    runsIn(t, env.sandbox),
+    t(`chatWindow.permissionModeInputLabels.${env.permissionMode}`),
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
   return (
-    <div className="mb-1">
+    <div className="space-y-1.5">
       {project && (
-        <div className="flex items-center justify-between gap-3 py-1 text-xs">
-          <span className="shrink-0 text-neutral-500 dark:text-neutral-400">
-            {t('sidebar.environment.project')}
-          </span>
-          <span className="flex min-w-0 items-center gap-1 text-neutral-700 dark:text-neutral-200">
-            <span className="truncate">{project.name}</span>
+        <div>
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="flex min-w-0 items-center gap-1.5">
+              <ComputerDesktopIcon
+                className="h-3.5 w-3.5 shrink-0 text-neutral-400 dark:text-neutral-500"
+                aria-hidden="true"
+              />
+              <span className="truncate font-semibold text-brutal-black dark:text-white">
+                {project.name}
+              </span>
+            </span>
             <button
               type="button"
               onClick={() => setSettingsOpen(true)}
               title={t('projectSettings.title')}
               aria-label={t('projectSettings.title')}
-              className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-neutral-400 hover:bg-neutral-200 hover:text-brutal-black dark:hover:bg-zinc-700 dark:hover:text-white"
+              className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-neutral-400 transition-colors hover:bg-neutral-200 hover:text-brutal-black dark:hover:bg-zinc-700 dark:hover:text-white"
             >
               <Cog6ToothIcon className="h-3.5 w-3.5" />
             </button>
-          </span>
+          </div>
+          {runtimeLine && (
+            <div
+              className="mt-0.5 truncate pl-5 text-[11px] text-neutral-500 dark:text-neutral-400"
+              title={env.model ?? runtimeLine}
+            >
+              {runtimeLine}
+            </div>
+          )}
         </div>
       )}
-      {displayDirectoryLabel && displayDirectoryPath && (
-        <Row label={t('folderContext.context')} title={displayDirectoryPath}>
-          <span className="font-mono text-[11px]">{displayDirectoryLabel}</span>
-        </Row>
+      {!project && runtimeLine && (
+        <div
+          className="truncate text-[11px] text-neutral-500 dark:text-neutral-400"
+          title={env.model ?? runtimeLine}
+        >
+          {runtimeLine}
+        </div>
+      )}
+      {splitDir && displayDirectoryPath && (
+        <div className="flex items-center justify-between gap-2 text-xs">
+          <span className="flex min-w-0 items-center gap-1.5" title={displayDirectoryPath}>
+            <FolderIcon
+              className="h-3.5 w-3.5 shrink-0 text-neutral-400 dark:text-neutral-500"
+              aria-hidden="true"
+            />
+            <span className="min-w-0 truncate">
+              <span className="font-medium text-neutral-800 dark:text-neutral-100">
+                {splitDir.name}
+              </span>
+              {splitDir.parent && (
+                <span className="text-neutral-400 dark:text-neutral-500"> · {splitDir.parent}</span>
+              )}
+            </span>
+          </span>
+          {onOpenFiles && (
+            <button
+              type="button"
+              onClick={onOpenFiles}
+              className="inline-flex shrink-0 items-center gap-0.5 font-mono text-[10.5px] text-neutral-500 transition-colors hover:text-brutal-black dark:text-neutral-400 dark:hover:text-white"
+            >
+              <span>{t('sidebar.tabs.files')}</span>
+              <ChevronRightIcon className="h-3 w-3" aria-hidden="true" />
+            </button>
+          )}
+        </div>
+      )}
+      {primaryRepo && (
+        <div className="flex items-center justify-between gap-2 text-xs">
+          <span
+            className="flex min-w-0 items-center gap-1.5 font-mono text-[11.5px] text-neutral-800 dark:text-neutral-100"
+            title={`${primaryRepo.branch} (${primaryRepo.path})`}
+          >
+            <GitBranchIcon className="h-3.5 w-3.5 shrink-0 text-neutral-400 dark:text-neutral-500" />
+            <span className="truncate">{primaryRepo.branch}</span>
+          </span>
+          {primaryRepo.is_worktree && (
+            <span
+              className={`shrink-0 text-[11px] ${
+                primaryRepo.merged
+                  ? 'text-emerald-700 dark:text-emerald-400'
+                  : 'text-neutral-400 dark:text-neutral-500'
+              }`}
+              title={primaryRepo.path}
+            >
+              {t(primaryRepo.merged ? 'status.gitWorktreeMerged' : 'status.gitWorktree')}
+            </span>
+          )}
+        </div>
       )}
       {folders.length > 0 && (
         <Row label={t('sidebar.environment.mounted')} title={folders.join('\n')}>
           <span className="font-mono text-[11px]">{folders.map(folderName).join(', ')}</span>
         </Row>
       )}
-      {repositories.length > 0 && (
-        <div className="my-1.5 space-y-1.5 border-y border-neutral-200/80 py-1.5 dark:border-zinc-700/80">
-          <div className="flex items-center justify-between text-[11px] text-neutral-500 dark:text-neutral-400">
-            <span>
-              {t(repositories.length === 1 ? 'status.gitHeaderOne' : 'status.gitHeaderMany', {
-                count: String(repositories.length),
-              })}
-            </span>
-            {repositories.some((r) => !r.clean) ? (
-              <span className="font-mono text-[10px] text-amber-700 dark:text-amber-300">
-                {t('status.gitDirtyCount', {
-                  count: String(repositories.filter((r) => !r.clean).length),
-                })}
-              </span>
-            ) : (
-              <span className="font-mono text-[10px] text-emerald-700 dark:text-emerald-400">
-                {t('status.gitAllClean')}
-              </span>
-            )}
-          </div>
-          {repositories.map((repo) => (
-            <EnvironmentGitCard key={repo.path} repo={repo} multiRepo={repositories.length > 1} />
-          ))}
-        </div>
-      )}
-      <Row label={t('sidebar.environment.runsIn')}>{runsIn(t, env.sandbox)}</Row>
-      {env.model && (
-        <Row label={t('sidebar.environment.model')} title={env.model}>
-          <span className="font-mono text-[11px]">{env.model.split('/').pop()}</span>
-        </Row>
-      )}
-      <Row label={t('sidebar.environment.permissions')}>
-        {t(`chatWindow.permissionModeInputLabels.${env.permissionMode}`)}
-      </Row>
-      <div className="flex items-center justify-between gap-3 py-1 text-xs">
-        <span className="text-neutral-500 dark:text-neutral-400">
-          {t('chatWindow.heartbeatLabel')}
+      <div className="flex items-center justify-between gap-3 pt-0.5 text-xs">
+        <span className="flex min-w-0 items-center gap-1.5 text-neutral-500 dark:text-neutral-400">
+          <HeartIcon
+            className="h-3.5 w-3.5 shrink-0 text-neutral-400 dark:text-neutral-500"
+            aria-hidden="true"
+          />
+          <span className="truncate">{t('chatWindow.heartbeatLabel')}</span>
         </span>
         <span className="flex items-center gap-2">
-          <span
-            title={pulse.text}
-            className={`flex items-center gap-1 ${
-              pulse.failure && pulse.enabled && !pulse.inFlightForChat
-                ? 'text-red-600 dark:text-red-400'
-                : 'text-neutral-500 dark:text-neutral-400'
-            } ${pulse.enabled ? '' : 'opacity-40'}`}
-          >
-            <HeartbeatPulse pulse={pulse} />
-            <span className="sr-only">{pulse.text}</span>
-          </span>
+          {pulse.enabled && (
+            <span
+              title={pulse.text}
+              className={`flex items-center gap-1 ${
+                pulse.failure && !pulse.inFlightForChat
+                  ? 'text-red-600 dark:text-red-400'
+                  : 'text-neutral-500 dark:text-neutral-400'
+              }`}
+            >
+              <HeartbeatPulse pulse={pulse} />
+              <span className="sr-only">{pulse.text}</span>
+            </span>
+          )}
           <BrutalOnOff
             size="sm"
             checked={heartbeat.enabled}

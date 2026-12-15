@@ -6,7 +6,7 @@ import { fetchSharedApiKeys, setApiKeyLocalOnly, type SharedApiKey } from '../..
 import { isDesktop } from '../../lib/desktop';
 import { BrutalOnOff } from '../BrutalOnOff';
 import { onIdentityChanged } from '../identity/identityEvents';
-import { SectionCardHeader, SettingsCard, SettingsListItem } from './SettingsCard';
+import { CollapsibleSettingsCard, SettingsListItem } from './SettingsCard';
 
 /** Settings → Devices: the API keys this computer shares with the user's others. */
 export function SharedKeysCard(): React.ReactElement | null {
@@ -14,6 +14,7 @@ export function SharedKeysCard(): React.ReactElement | null {
   const [keys, setKeys] = useState<SharedApiKey[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
 
   const load = useCallback(() => {
     fetchSharedApiKeys()
@@ -41,13 +42,19 @@ export function SharedKeysCard(): React.ReactElement | null {
     }
   };
 
+  const shared = keys.filter((key) => !key.local_only).length;
+
   return (
-    <SettingsCard>
-      <SectionCardHeader
-        icon={<KeyIcon className="h-5 w-5 stroke-2" />}
-        title={t('identity.sharedKeysTitle')}
-        description={t('identity.sharedKeysDescription')}
-      />
+    <CollapsibleSettingsCard
+      icon={<KeyIcon className="h-5 w-5 stroke-2" />}
+      title={t('identity.sharedKeysTitle')}
+      description={t('identity.sharedKeysSummary', { count: shared })}
+      open={open}
+      onOpenChange={setOpen}
+      openLabel={t('identity.sharedKeysManage')}
+      closeLabel={t('identity.sharedKeysHide')}
+    >
+      <p className="mb-2 text-xs text-neutral-500">{t('identity.sharedKeysDescription')}</p>
       <div className="space-y-2">
         {keys.map((key) => (
           <SettingsListItem key={key.name}>
@@ -75,6 +82,6 @@ export function SharedKeysCard(): React.ReactElement | null {
         ))}
       </div>
       {error && <p className="mt-2 text-xs font-bold text-brutal-red">{error}</p>}
-    </SettingsCard>
+    </CollapsibleSettingsCard>
   );
 }

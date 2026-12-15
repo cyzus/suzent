@@ -6,9 +6,11 @@ import asyncio
 import contextlib
 import hashlib
 import json
+import mimetypes
 import socket
 import traceback
 from collections.abc import AsyncIterator
+from pathlib import Path, PurePath
 
 from starlette.exceptions import HTTPException
 from starlette.requests import Request
@@ -25,6 +27,7 @@ from suzent.api.access import Principal, authorize, forwarded, parse, is_host
 from suzent.api.contracts import (
     MailboxPageRequest,
     MailboxReadRequest,
+    MailboxUnreadRequest,
     CreateRequest,
     ChatRequest,
     ChatDetailQuery,
@@ -38,6 +41,11 @@ from suzent.api.contracts import (
     ChatStatusRequest,
     StarModelRequest,
 )
+from suzent.core.artifact_index import (
+    ArtifactEntry,
+    ArtifactIndex,
+    build_artifact_index,
+)
 from suzent.core.focal_agent import FOCAL_CHAT_ID, FOCAL_TITLE, focal_status
 from suzent.core.mailbox_payload import inspect_mailbox_payload
 from suzent.logger import get_logger
@@ -50,7 +58,7 @@ from suzent.mobile.compact import (
     find_tool_part,
     slice_messages_window,
 )
-from suzent.mobile.media import find_media_target, with_media
+from suzent.mobile.media import find_media_target, media_id, with_media
 from suzent.mobile.pairing import PairingStore
 from suzent.routes.mobile_routes import get_mobile_store, reply
 
@@ -164,9 +172,11 @@ async def session(request: Request) -> JSONResponse:
             "attachments": 1,
             "scheduled_tasks": 1,
             "mailbox": 1,
+            "mailbox_unread": 1,
             "chat_pagination": 1,
             "message_pagination": 1,
             "chat_overview": 1,
+            "chat_states": 1,
             "surfaces": 1,
             "voice": 1,
             # /voice without chat_id creates the call's chat and drops it if unused.
@@ -174,6 +184,7 @@ async def session(request: Request) -> JSONResponse:
             "steer": 1,
             "media": 1,
             "tool_detail": 1,
+            "artifacts": 1,
             **relay_field(request),
             **device_key_field(),
         }
@@ -249,6 +260,7 @@ def chat_summaries(
             "projectName": projects_by_chat.get(chat_id, (None, None))[1],
             "platform": navigation.get(chat_id, {}).get("platform"),
             "unreadCount": navigation.get(chat_id, {}).get("unreadCount", 0),
+            "updatedAt": navigation.get(chat_id, {}).get("updatedAt"),
             "parentChatId": parent
             if (parent := navigation.get(chat_id, {}).get("parentChatId"))
             and grant.permissions.permits_chat(parent)
@@ -268,6 +280,17 @@ def chat_summaries(
         }
         for chat_id, title in records
     ]
+
+
+async def chat_states(request: Request) -> JSONResponse:
+    """Regent's board, limited to the chats shared with this phone."""
+    from suzent.core.chat_status import count_states, list_chat_states
+
+    grant = authorize(request)
+    # Polled with every chat list refresh: keep its queries off the event loop.
+    rows = await asyncio.to_thread(list_chat_states)
+    rows = [row for row in rows if grant.permissions.permits_chat(row["chatId"])]
+    return reply({"chats": rows, "counts": count_states(rows)})
 
 
 async def chat_page(request: Request) -> JSONResponse:
@@ -408,7 +431,7 @@ async def chat(request: Request) -> Response:
     if_none_match = request.headers.get("if-none-match")
 
     from suzent.core.live_turn import get_live_turns
-    from suzent.core.providers import get_default_chat_model
+    from suzent.core.providers import get_preferred_chat_model
     from suzent.core.stream_registry import is_background_streaming
 
     def _load_meta() -> tuple[
@@ -455,7 +478,7 @@ async def chat(request: Request) -> Response:
             "model": (
                 config.get("model")
                 or config.get("subagent_model")
-                or get_default_chat_model()
+                or get_preferred_chat_model()
             )
             if native
             else None,
@@ -662,12 +685,12 @@ def plan_status(task: object) -> str:
 def context_summary(stored_chat: object) -> dict[str, object]:
     """The desktop context headline, without re-estimating the saved agent state."""
     from suzent.core.context_compressor import resolve_context_limit
-    from suzent.core.providers import get_default_chat_model
+    from suzent.core.providers import get_preferred_chat_model
 
     usage = dict(getattr(stored_chat, "context_usage", None) or {})
     config = getattr(stored_chat, "config", None) or {}
     try:
-        limit = resolve_context_limit(config.get("model") or get_default_chat_model())
+        limit = resolve_context_limit(config.get("model") or get_preferred_chat_model())
     except Exception:
         limit = usage.get("context_limit")
     measured = usage.get("context_tokens")
@@ -869,6 +892,20 @@ async def mailbox_read(request: Request) -> JSONResponse:
     )
 
 
+async def mailbox_unread(request: Request) -> JSONResponse:
+    body = await parse(request, MailboxUnreadRequest)
+    grant = authorize(request)
+    db = get_database()
+    scope = mailbox_scope(grant)
+    marked = db.mark_mailbox_notifications_unread(body.ids, chat_ids=scope)
+    return reply(
+        {
+            "marked": marked,
+            "unread": db.count_unread_mailbox_notifications(chat_ids=scope),
+        }
+    )
+
+
 async def scheduled_tasks(request: Request) -> JSONResponse:
     grant = authorize(request)
     db = get_database()
@@ -934,7 +971,7 @@ def allowed_projects(grant: Principal) -> list[dict[str, str]]:
 
 async def composer(request: Request) -> JSONResponse:
     authorize(request)
-    from suzent.core.providers import get_default_chat_model
+    from suzent.core.providers import get_preferred_chat_model
 
     catalog = await asyncio.to_thread(get_model_catalog, request.app.state)
     authorize(request)
@@ -943,7 +980,7 @@ async def composer(request: Request) -> JSONResponse:
             "id": "",
             "title": "",
             "messages": [],
-            "model": get_default_chat_model(),
+            "model": get_preferred_chat_model(),
             "models": list(catalog.models),
         }
     )
@@ -997,6 +1034,88 @@ async def refresh_models(request: Request) -> JSONResponse:
     if is_host(request):
         payload = {**json.loads(response.body), **payload}
     return reply(payload)
+
+
+MAX_PHONE_ARTIFACTS = 500
+PHONE_IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
+
+
+def artifact_id(item: ArtifactEntry) -> str:
+    # The size and time make a rewritten file a new id, so phones never show a stale copy.
+    return media_id(item.path, f"{item.modified}:{item.size}")
+
+
+def visible_artifacts(identity: Principal) -> ArtifactIndex:
+    """The desktop's artifacts this client may see: a scoped phone only gets files its chats made."""
+    index = build_artifact_index()
+    permissions = identity.permissions
+    if permissions.all_chats:
+        return index
+    return index.model_copy(
+        update={
+            "items": [
+                item
+                for item in index.items
+                if item.chat_id is not None and permissions.permits_chat(item.chat_id)
+            ]
+        }
+    )
+
+
+def phone_artifact(item: ArtifactEntry, project_names: dict[str, str]) -> dict:
+    suffix = PurePath(item.name).suffix.lower()
+    # Phones cannot draw SVG as a picture, so it travels as a document.
+    kind = (
+        "file"
+        if item.kind == "image" and suffix not in PHONE_IMAGE_SUFFIXES
+        else item.kind
+    )
+    return {
+        "id": artifact_id(item),
+        "name": item.name,
+        "kind": kind,
+        "contentType": mimetypes.guess_type(item.name)[0] or "application/octet-stream",
+        "size": item.size,
+        "modified": item.modified,
+        "projectId": item.project_id,
+        "projectName": project_names.get(item.project_id),
+        "chatId": item.chat_id,
+        "chatTitle": item.chat_title,
+    }
+
+
+async def artifacts(request: Request) -> JSONResponse:
+    identity = authorize(request)
+    index = await asyncio.to_thread(visible_artifacts, identity)
+    authorize(request)
+    names = {project.id: project.name for project in index.projects}
+    return reply(
+        {
+            "items": [
+                phone_artifact(item, names)
+                for item in index.items[:MAX_PHONE_ARTIFACTS]
+            ],
+            "total": len(index.items),
+        }
+    )
+
+
+async def artifact_file(request: Request) -> Response:
+    identity = authorize(request)
+    wanted = request.path_params["artifact_id"]
+    index = await asyncio.to_thread(visible_artifacts, identity)
+    authorize(request)
+    target = next((item for item in index.items if artifact_id(item) == wanted), None)
+    if target is None or not Path(target.path).is_file():
+        raise HTTPException(404, "File unavailable")
+    from suzent.routes.sandbox_routes import _file_response_with_cache
+
+    return _file_response_with_cache(
+        request,
+        Path(target.path),
+        media_type=mimetypes.guess_type(target.name)[0] or "application/octet-stream",
+        immutable=True,
+    )
 
 
 async def projects(request: Request) -> JSONResponse:
@@ -1075,7 +1194,10 @@ async def upload(request: Request) -> JSONResponse:
 
 def turn_config(chat_id: str, model: str | None) -> tuple[dict, bool]:
     """The stored chat config with the phone's model choice applied, and whether the chat runs natively."""
-    from suzent.core.providers import get_default_chat_model, get_enabled_models_from_db
+    from suzent.core.providers import (
+        get_preferred_chat_model,
+        get_enabled_models_from_db,
+    )
 
     chat = get_database().get_chat(chat_id)
     if chat is None:
@@ -1087,7 +1209,7 @@ def turn_config(chat_id: str, model: str | None) -> tuple[dict, bool]:
             raise HTTPException(400, "Model unavailable for this conversation")
         config["model"] = model
     elif native and not config.get("model"):
-        config["model"] = config.get("subagent_model") or get_default_chat_model()
+        config["model"] = config.get("subagent_model") or get_preferred_chat_model()
     return config, native
 
 
@@ -1300,6 +1422,12 @@ async def manage(request: Request) -> JSONResponse:
         target = forwarded(request, {"project_id": body.value})
         target.scope["path_params"] = {"chat_id": body.chat_id}
         return await move_chat_to_project(target)
+    if body.action in {"resolve", "reopen"}:
+        from suzent.core.chat_status import set_resolved
+
+        if not set_resolved(body.chat_id, body.action == "resolve"):
+            raise HTTPException(404, "Conversation unavailable")
+        return reply({"ok": True})
     if body.action == "delete":
         from suzent.routes.chat_routes import delete_chat
 

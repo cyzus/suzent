@@ -265,10 +265,7 @@ export function MyDevicesCard({
         ))}
       </div>
       {keysAtRisk && (
-        <p
-          role="status"
-          className="mt-2 border-2 border-brutal-black bg-[#FFF4E5] p-3 text-xs dark:border-zinc-500 dark:bg-zinc-800"
-        >
+        <p role="status" className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">
           {t('identity.revokedKeysWarning', keysAtRisk)}
         </p>
       )}

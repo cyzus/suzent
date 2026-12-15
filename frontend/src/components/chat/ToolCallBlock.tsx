@@ -11,6 +11,7 @@ import {
   ToolGroupIcon,
 } from './toolGroupIcon';
 import { RunningEffect } from './RunningEffect';
+import { MiddleTruncateText } from './MiddleTruncateText';
 import { getToolSummary, normalizeToolName, toolCallFailed } from './toolSummary';
 import type { ToolTense } from './toolSummary';
 import { FileDiffViewer } from './FileDiffViewer';
@@ -607,7 +608,7 @@ const ToolCallBlockComponent: React.FC<ToolCallBlockProps> = ({
 
   const headerClassName = [
     'group/tool-header hover-tint-text items-center gap-1.5 px-2.5 py-1 text-[11px] font-mono font-bold uppercase tracking-wide rounded-sm transition-colors select-none max-w-full min-w-0',
-    inActivityRail ? 'flex w-full' : 'inline-flex',
+    inActivityRail || isRunningSurface ? 'flex w-full' : 'inline-flex',
     hasDetails ? 'cursor-pointer hover:bg-neutral-100 dark:hover:bg-zinc-700' : 'cursor-default',
     expanded
       ? 'bg-neutral-100 dark:bg-zinc-700 text-brutal-black dark:text-white'
@@ -669,7 +670,6 @@ const ToolCallBlockComponent: React.FC<ToolCallBlockProps> = ({
           }
           title={summary.title ?? undefined}
         >
-          {isRunningSurface && <RunningEffect kind={runningKind} />}
           {/* Icon */}
           <ToolGroupIcon
             toolName={toolName}
@@ -712,14 +712,16 @@ const ToolCallBlockComponent: React.FC<ToolCallBlockProps> = ({
                   }}
                   onKeyDown={(e) => e.stopPropagation()}
                   title={`${t('toolCallBlock.openInPreview')} · ${openableFilePath}`}
-                  className="truncate min-w-0 shrink-[3] max-w-[320px] cursor-pointer text-left font-normal normal-case tracking-normal opacity-80 decoration-1 underline-offset-2 hover:underline hover:opacity-100"
+                  className="inline-flex min-w-0 shrink-[3] max-w-[320px] cursor-pointer text-left font-normal normal-case tracking-normal opacity-80 decoration-1 underline-offset-2 hover:underline hover:opacity-100 overflow-hidden"
                 >
-                  {headerDetail}
+                  <MiddleTruncateText text={headerDetail} />
                 </button>
               ) : (
-                <span className="truncate min-w-0 shrink-[3] max-w-[320px] font-normal normal-case tracking-normal opacity-80">
-                  {headerDetail}
-                </span>
+                <MiddleTruncateText
+                  text={headerDetail}
+                  disabled={typesCommand}
+                  className="shrink-[3] max-w-[320px] font-normal normal-case tracking-normal opacity-80"
+                />
               ))}
 
             {/* Diff lines if available */}
@@ -734,6 +736,7 @@ const ToolCallBlockComponent: React.FC<ToolCallBlockProps> = ({
               </span>
             )}
           </span>
+          {isRunningSurface && <RunningEffect kind={runningKind} />}
 
           <span className="contents">
             {/* Status badges */}

@@ -96,7 +96,7 @@ struct PreferencesSection: View {
     @AppStorage(StoredPreference.textSize) private var textSize: TextSizePreference = .system
     @AppStorage(StoredPreference.haptics) private var haptics = true
     @Environment(\.openURL) private var openURL
-    let header: AnyView
+    let header: AnyView? = nil
 
     var body: some View {
         Section {
@@ -118,7 +118,9 @@ struct PreferencesSection: View {
                     Image(systemName: "arrow.up.forward").font(.caption).foregroundStyle(Color.suzentMuted)
                 }
             }
-        } header: { header } footer: {
+        } header: {
+            if let header { header }
+        } footer: {
             Text("These settings apply to this phone only. Language opens iOS Settings for Suzent.").foregroundStyle(Color.suzentMuted)
         }
     }

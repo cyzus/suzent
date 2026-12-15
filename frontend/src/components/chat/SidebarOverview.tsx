@@ -14,6 +14,11 @@ export interface OverviewSection {
   body: React.ReactNode;
   /** False when the section has no full panel to open. */
   fullView?: boolean;
+  /**
+   * False for sections rendered directly in-place without a redundant collapse toggle
+   * (e.g. Environment, Tasks, Background tasks, Artifacts, Git).
+   */
+  collapsible?: boolean;
 }
 
 interface SidebarOverviewProps {
@@ -37,21 +42,58 @@ export function SidebarOverview({
     return <p className="px-5 py-4 text-xs text-neutral-400 dark:text-neutral-500">{emptyLabel}</p>;
   }
   return (
-    <div className="flex flex-col gap-0.5 px-2 py-3">
+    <div className="flex flex-col divide-y divide-neutral-200/80 dark:divide-zinc-800">
       {sections.map((section) => {
         const Icon = section.icon;
-        const isExpanded = expanded.has(section.id);
+        const collapsible = section.collapsible !== false;
+        const isExpanded = !collapsible || expanded.has(section.id);
+
+        if (!collapsible) {
+          return (
+            <section key={section.id} className="px-4 py-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex min-w-0 items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-neutral-500 dark:text-zinc-400">
+                  <Icon className="h-3.5 w-3.5 shrink-0 text-neutral-500 dark:text-zinc-400" />
+                  <span className="truncate">{section.label}</span>
+                  {section.activityClass && (
+                    <span
+                      className={`h-1.5 w-1.5 shrink-0 rounded-full ${section.activityClass}`}
+                    />
+                  )}
+                  {section.summary !== undefined && (
+                    <span className="shrink-0 font-mono text-[10px] font-semibold normal-case tracking-normal text-neutral-500 dark:text-zinc-400">
+                      {section.summary}
+                    </span>
+                  )}
+                </span>
+                {section.fullView !== false && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenFull(section.id)}
+                    className="inline-flex shrink-0 items-center gap-0.5 font-mono text-[10px] font-bold text-neutral-500 transition-colors hover:text-brutal-black dark:text-zinc-400 dark:hover:text-white"
+                  >
+                    {openFullLabel}
+                    <ChevronRightIcon className="h-3 w-3" />
+                  </button>
+                )}
+              </div>
+              {section.detail && <div className="mt-1.5">{section.detail}</div>}
+              {section.body && <div className="mt-2">{section.body}</div>}
+            </section>
+          );
+        }
+
         return (
-          <section key={section.id}>
+          <section key={section.id} className="px-2 py-1">
             <button
               type="button"
               onClick={() => onToggle(section.id)}
               aria-expanded={isExpanded}
-              className="group w-full text-left rounded-md px-3 py-2.5 transition-colors hover:bg-neutral-100 dark:hover:bg-zinc-800"
+              className="group w-full rounded-md px-2 py-2 text-left transition-colors hover:bg-neutral-100 dark:hover:bg-zinc-800/80"
             >
               <div className="flex items-center justify-between gap-3">
-                <span className="flex min-w-0 items-center gap-1.5 text-sm text-neutral-700 dark:text-neutral-200">
-                  <Icon className="h-4 w-4 shrink-0 text-neutral-500 dark:text-neutral-400" />
+                <span className="flex min-w-0 items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-neutral-500 dark:text-zinc-400">
+                  <Icon className="h-3.5 w-3.5 shrink-0 text-neutral-500 dark:text-zinc-400" />
                   <span className="truncate">{section.label}</span>
                   {section.activityClass && (
                     <span
@@ -59,28 +101,26 @@ export function SidebarOverview({
                     />
                   )}
                   <ChevronRightIcon
-                    className={`h-3 w-3 shrink-0 text-neutral-400 transition-transform ${isExpanded ? 'rotate-90' : ''}`}
+                    className={`h-3 w-3 shrink-0 text-neutral-400 transition-transform dark:text-zinc-400 ${isExpanded ? 'rotate-90' : ''}`}
                   />
                 </span>
                 {section.summary !== undefined && (
-                  <span className="shrink-0 font-mono text-[11px] text-neutral-400 dark:text-neutral-500">
+                  <span className="shrink-0 font-mono text-[10.5px] text-neutral-500 dark:text-zinc-400">
                     {section.summary}
                   </span>
                 )}
               </div>
-              {section.detail && <div className="pl-[1.375rem]">{section.detail}</div>}
-              {!isExpanded && section.preview && (
-                <div className="pl-[1.375rem]">{section.preview}</div>
-              )}
+              {section.detail && <div className="mt-1.5">{section.detail}</div>}
+              {!isExpanded && section.preview && <div className="mt-1.5">{section.preview}</div>}
             </button>
             {isExpanded && (
-              <div className="pb-2 pl-[2.125rem] pr-3">
+              <div className="px-2 pb-2 pt-1">
                 {section.body}
                 {section.fullView !== false && (
                   <button
                     type="button"
                     onClick={() => onOpenFull(section.id)}
-                    className="mt-1.5 inline-flex items-center gap-0.5 text-xs text-neutral-400 hover:text-brutal-black dark:hover:text-white"
+                    className="mt-2 inline-flex items-center gap-0.5 font-mono text-[10px] font-bold text-neutral-500 transition-colors hover:text-brutal-black dark:text-zinc-400 dark:hover:text-white"
                   >
                     {openFullLabel}
                     <ChevronRightIcon className="h-3 w-3" />

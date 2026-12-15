@@ -447,3 +447,25 @@ def test_baseline_guardrails_require_approval_for_dangerous_command(tmp_path):
             content="sudo ls",
             description="List files with elevated privileges",
         )
+
+
+@pytest.mark.parametrize(
+    ("left", "expected"),
+    [(None, 600), (200.0, 170), (10.0, 5)],
+)
+def test_foreground_timeout_stops_short_of_the_run_deadline(
+    monkeypatch, tmp_path, left, expected
+):
+    tool = ShellCommandBackend()
+    captured = {}
+    monkeypatch.setattr(
+        tool,
+        "_execute_on_host",
+        lambda content, timeout, **kwargs: captured.setdefault("timeout", timeout),
+    )
+    ctx = _ctx(tmp_path)
+    ctx.deps.run_deadline = None if left is None else time.monotonic() + left
+
+    tool.forward(ctx, content="echo hi", description="Echo a test line", timeout=600)
+
+    assert captured["timeout"] in (expected, expected - 1)

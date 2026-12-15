@@ -345,6 +345,35 @@ def get_default_chat_model() -> Optional[str]:
     return _default_model_cache  # type: ignore[return-value]
 
 
+def get_preferred_chat_model() -> Optional[str]:
+    """The model a new chat starts on, matching the desktop's new-chat screen.
+
+    That is the model saved in user preferences when this computer can still
+    run it, otherwise ``get_default_chat_model``. Phones read this so their
+    new chats start on the same model as the desktop's.
+    """
+    from suzent.core.providers.catalog import PROVIDER_REGISTRY
+    from suzent.database import get_database
+
+    default_model = get_default_chat_model()
+    try:
+        prefs = get_database().get_user_preferences()
+    except Exception as e:
+        logger.warning(f"Failed to read user preferences, using default model: {e}")
+        return default_model
+    model = prefs.model if prefs else None
+    if not model or model == default_model:
+        return default_model
+    if model not in get_enabled_models_from_db():
+        return default_model
+    prefix = model.split("/", 1)[0]
+    if any(prefix in (p.id, *p.aliases) for p in PROVIDER_REGISTRY) and (
+        prefix not in get_configured_provider_ids()
+    ):
+        return default_model
+    return model
+
+
 def get_effective_memory_config() -> Dict[str, str]:
     """Get effective memory config, preferring user settings over CONFIG defaults."""
     from suzent.config import CONFIG

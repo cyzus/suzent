@@ -1,0 +1,5 @@
+{
+  "products": {"desktop": "none"},
+  "summary": "Add a Runta Evaluations custom agent so Suzent can enter FrontierHarness Arena.",
+  "reason": "Only the benchmark examples change; no shipped desktop behavior is affected."
+}

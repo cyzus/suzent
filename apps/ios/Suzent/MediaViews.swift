@@ -347,7 +347,7 @@ private struct MediaPlaybackViewer: View {
 }
 
 /// Full screen: pinch or double tap to zoom, drag to pan when zoomed, touch and hold to save or share.
-private struct ImageViewer: View {
+struct ImageViewer: View {
     let file: URL
     let name: String
     var caption = ""
@@ -467,7 +467,7 @@ enum PhotoSaver {
 }
 
 /// Decodes at most about [maxSide] px on the long side, so a large render can't exhaust memory.
-private func downsampledImage(_ url: URL, maxSide: Int = 1600) -> UIImage? {
+func downsampledImage(_ url: URL, maxSide: Int = 1600) -> UIImage? {
     guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
     let options: [CFString: Any] = [
         kCGImageSourceCreateThumbnailFromImageAlways: true,

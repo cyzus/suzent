@@ -60,15 +60,35 @@ class IdentityRosterTest {
         for (kind in 0 until 8) assertTrue((CelestialAvatar.ops(digest, kind)[1] as CelestialAvatar.Op.Clip).ops.isNotEmpty())
     }
 
+    @Test fun starChartSelectionReadsTheChartsMessages() {
+        assertEquals("abc", StarChartSelection.parse("""{"type":"select","device_key":"abc"}""")?.deviceKey)
+        val cleared = StarChartSelection.parse("""{"type":"select","device_key":null}""")
+        assertNotNull(cleared)
+        assertNull(cleared?.deviceKey)
+        assertNull(StarChartSelection.parse("""{"type":"other"}"""))
+        assertNull(StarChartSelection.parse("nope"))
+    }
+
+    @Test fun demoHasASampleIdentityWithThisPhone() {
+        val fixture = requireNotNull(javaClass.classLoader?.getResource("demo.json")).readText()
+        val sample = requireNotNull(DemoClient(fixture, language = "en").identity)
+        assertTrue(sample.roster.devices.size >= 4)
+        assertEquals("android", sample.phoneKey?.let { sample.roster.device(it) }?.platform)
+        assertEquals(false, sample.desktopKey?.let { sample.roster.device(it) }?.isPhone)
+        assertTrue(DevicePresence.ONLINE in sample.status.values && DevicePresence.OFFLINE in sample.status.values)
+    }
+
     @Test fun starChartStateMarksThisPhone() {
         val identity = IdentityRoster.parse(roster(listOf(
             device(laptop, "MacBook Pro", "full", listOf(link(userKey, laptop)), 10.0),
             device(phone, "Phone", "read", listOf(link(userKey, laptop), link(laptop, phone)), 20.0, "android"),
         )))!!
-        val state = JSONObject(starChartState(identity, phone, dark = false, chinese = false))
+        val state = JSONObject(starChartState(identity, phone, dark = false, chinese = false, selected = phone, status = mapOf(phone to DevicePresence.ONLINE)))
         assertEquals("en", state.getString("locale"))
         val devices = state.getJSONObject("identity").getJSONArray("devices")
         assertEquals(listOf(false, true), (0 until devices.length()).map { devices.getJSONObject(it).getBoolean("this_device") })
         assertEquals("read", devices.getJSONObject(1).getString("preset"))
+        assertEquals(phone, state.getString("selected"))
+        assertEquals("online", state.getJSONObject("status").getString(phone))
     }
 }

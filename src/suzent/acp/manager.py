@@ -485,6 +485,8 @@ class ACPManager:
         session_id: str,
         cwd: str,
         permission_mode: str = "",
+        *,
+        discard_replay: bool = False,
     ) -> ManagedSession:
         def reusable() -> ManagedSession | None:
             current = self._sessions.get(chat_id)
@@ -506,9 +508,19 @@ class ACPManager:
             if current := reusable():
                 return current
             await self._close_unlocked(chat_id)
-            managed = await self._connect(
-                chat_id, agent_id, cwd, session_id, permission_mode
-            )
+            if discard_replay:
+                managed = await self._connect(
+                    chat_id,
+                    agent_id,
+                    cwd,
+                    session_id,
+                    permission_mode,
+                    discard_replay=True,
+                )
+            else:
+                managed = await self._connect(
+                    chat_id, agent_id, cwd, session_id, permission_mode
+                )
             return await self._register(managed)
 
     async def ensure(self, chat_id: str, config: dict[str, Any]) -> ManagedSession:
@@ -521,8 +533,17 @@ class ACPManager:
         session_id = str(config.get("acp_session_id") or "").strip()
         permission_mode = str(config.get("permission_mode") or "")
         if session_id:
+            # Lazy wakeup for an adopted or idle session only needs the live
+            # agent handle (not replayed transcript rows), so discard replay
+            # notifications during `session/load` to avoid overflowing the
+            # update queue on long histories.
             return await self.resume(
-                chat_id, agent_id, session_id, cwd, permission_mode
+                chat_id,
+                agent_id,
+                session_id,
+                cwd,
+                permission_mode,
+                discard_replay=True,
             )
         return await self.create(chat_id, agent_id, cwd, permission_mode)
 
@@ -590,6 +611,8 @@ class ACPManager:
         cwd: str,
         session_id: str | None,
         permission_mode: str = "",
+        *,
+        discard_replay: bool = False,
     ) -> ManagedSession:
         agent = self.registry.get(agent_id)
         if not agent.available:
@@ -600,9 +623,32 @@ class ACPManager:
                     f"{agent.name} is not available: {agent.display_command} was not found"
                 )
         queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=4096)
+        replaying_load = False
+        replayed_config_options: list[dict[str, Any]] = []
 
         async def on_notification(method: str, params: dict[str, Any]) -> None:
             if method == "session/update":
+                if discard_replay and replaying_load:
+                    if isinstance(params, dict):
+                        inner = (
+                            params.get("update")
+                            if isinstance(params.get("update"), dict)
+                            else params
+                        )
+                        kind = str(
+                            inner.get("sessionUpdate") or inner.get("type") or ""
+                        )
+                        if kind in {"config_option_update", "config_options_update"}:
+                            raw_opts = inner.get("configOptions")
+                            if isinstance(raw_opts, list):
+                                opts = [
+                                    o
+                                    for o in raw_opts
+                                    if isinstance(o, dict) and o.get("id")
+                                ]
+                                if opts:
+                                    replayed_config_options[:] = opts
+                    return
                 try:
                     queue.put_nowait(params)
                 except asyncio.QueueFull:
@@ -686,7 +732,11 @@ class ACPManager:
             load_error = ""
             if session_id and capabilities.get("loadSession"):
                 try:
-                    result = await client.load_session(session_id, cwd)
+                    replaying_load = True
+                    try:
+                        result = await client.load_session(session_id, cwd)
+                    finally:
+                        replaying_load = False
                     resolved_id = str(result.get("sessionId") or session_id)
                     resumed = True
                     restored = True
@@ -735,7 +785,7 @@ class ACPManager:
             restored=restored,
             permission_mode=permission_mode,
             load_error=load_error,
-            config_options=_extract_config_options(result),
+            config_options=_extract_config_options(result) or replayed_config_options,
         )
 
     async def _close_unlocked(self, chat_id: str) -> None:

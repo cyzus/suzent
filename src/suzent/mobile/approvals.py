@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 
 from starlette.exceptions import HTTPException
@@ -29,31 +30,34 @@ def once_actions(decision: dict) -> list[dict]:
     ]
 
 
-async def pending_approvals(request: Request, chat_id: str) -> list[dict]:
+async def pending_approvals(
+    request: Request, chat_id: str, *, include_tool: bool = True
+) -> list[dict]:
     from suzent.acp.permissions import get_permission_broker
     from suzent.routes.permission_routes import get_chat_permission_state
 
-    scope = dict(request.scope)
-    scope["path_params"] = {"chat_id": chat_id}
-    response = await get_chat_permission_state(Request(scope, request.receive))
-    if response.status_code != 200:
-        raise HTTPException(response.status_code, "Conversation unavailable")
     result = []
-    for item in json.loads(response.body)["pendingApprovals"]:
-        actions = once_actions(item.get("decision") or {})
-        if not item.get("approvalId") or not item.get("toolCallId"):
-            continue
-        result.append(
-            {
-                "id": item["approvalId"],
-                "kind": "tool",
-                "tool_call_id": item["toolCallId"],
-                "tool_name": item.get("toolName") or "Tool",
-                "args": json.dumps(item.get("args") or {}, ensure_ascii=False),
-                "reason": (item.get("decision") or {}).get("reason") or "",
-                "actions": actions,
-            }
-        )
+    if include_tool:
+        scope = dict(request.scope)
+        scope["path_params"] = {"chat_id": chat_id}
+        response = await get_chat_permission_state(Request(scope, request.receive))
+        if response.status_code != 200:
+            raise HTTPException(response.status_code, "Conversation unavailable")
+        for item in json.loads(response.body)["pendingApprovals"]:
+            actions = once_actions(item.get("decision") or {})
+            if not item.get("approvalId") or not item.get("toolCallId"):
+                continue
+            result.append(
+                {
+                    "id": item["approvalId"],
+                    "kind": "tool",
+                    "tool_call_id": item["toolCallId"],
+                    "tool_name": item.get("toolName") or "Tool",
+                    "args": json.dumps(item.get("args") or {}, ensure_ascii=False),
+                    "reason": (item.get("decision") or {}).get("reason") or "",
+                    "actions": actions,
+                }
+            )
     for item in get_permission_broker().list_pending(chat_id):
         tool = item.get("toolCall") or {}
         actions = [
@@ -87,13 +91,24 @@ async def pending_approvals(request: Request, chat_id: str) -> list[dict]:
 
 
 async def listing(request: Request) -> JSONResponse:
-    chat_id = request.path_params["chat_id"]
-    authorize(request, chat_id)
-    pending = await pending_approvals(request, chat_id)
-    authorize(request, chat_id)
     from suzent.core.stream_registry import is_background_streaming
 
-    return reply({"pending": pending, "isRunning": is_background_streaming(chat_id)})
+    chat_id = request.path_params["chat_id"]
+    authorize(request, chat_id)
+    # Native tool approvals only exist while a turn is suspended. Skipping them
+    # while a background stream is active avoids both re-advertising an approval
+    # that was just accepted and decoding agent_state on every poll.
+    running_before = is_background_streaming(chat_id)
+    pending = (
+        await pending_approvals(request, chat_id, include_tool=False)
+        if running_before
+        else await pending_approvals(request, chat_id)
+    )
+    authorize(request, chat_id)
+    running = is_background_streaming(chat_id)
+    if running:
+        pending = [item for item in pending if item["kind"] != "tool"]
+    return reply({"pending": pending, "isRunning": running})
 
 
 async def decide(request: Request) -> JSONResponse:
@@ -141,7 +156,7 @@ async def decide(request: Request) -> JSONResponse:
     from suzent.database import get_database
     from suzent.routes.chat_routes import chat_send
 
-    chat = get_database().get_chat(body.chat_id)
+    chat = await asyncio.to_thread(get_database().get_chat, body.chat_id)
     stored = (
         {
             item.get("approvalId"): item
@@ -171,9 +186,34 @@ async def decide(request: Request) -> JSONResponse:
                 ),
             }
         )
+    chat_config = (
+        {
+            key: value
+            for key, value in (chat.config or {}).items()
+            if not key.startswith("_")
+        }
+        if chat
+        else {}
+    )
+    raw_policy = chat_config.get("tool_approval_policy")
+    if isinstance(raw_policy, dict):
+        filtered_policy = {
+            tool: policy
+            for tool, policy in raw_policy.items()
+            if policy != "always_deny"
+        }
+        if filtered_policy:
+            chat_config["tool_approval_policy"] = filtered_policy
+        else:
+            chat_config.pop("tool_approval_policy", None)
     return await chat_send(
         forwarded(
             request,
-            {"chat_id": body.chat_id, "message": "", "resume_approvals": approvals},
+            {
+                "chat_id": body.chat_id,
+                "message": "",
+                "config": chat_config,
+                "resume_approvals": approvals,
+            },
         )
     )

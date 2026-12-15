@@ -480,8 +480,12 @@ async def chat_send(request: Request) -> JSONResponse:
         )
     if not message and not files_list and not resume_approvals:
         return JSONResponse({"error": "Empty message"}, status_code=400)
-    from suzent.core.chat_processor import ChatProcessor
+    from suzent.core.chat_processor import (
+        ChatProcessor,
+        _resolve_resume_approval_actions,
+    )
     from suzent.agent_manager import build_agent_config
+    from suzent.streaming import remove_pending_approvals
 
     processor = ChatProcessor()
     config_override = build_agent_config(
@@ -515,6 +519,29 @@ async def chat_send(request: Request) -> JSONResponse:
     stream_queue = register_background_stream(chat_id)
     attach_client_token(chat_id, stream_queue.replay, data.get("client_run_token"))
 
+    approvals_already_resolved = False
+    if resume_approvals:
+        # Resolve offered actions and clear _pending_approvals before returning
+        # 202 so polling clients cannot re-read the just-decided approval while
+        # process_turn is still restoring history and building prompts.
+        try:
+            resolved_approvals = await asyncio.to_thread(
+                _resolve_resume_approval_actions, chat_id, resume_approvals
+            )
+            resolved_tool_call_ids = {
+                str(app.get("tool_call_id") or app.get("request_id") or "")
+                for app in resolved_approvals
+                if app.get("tool_call_id") or app.get("request_id")
+            }
+            if resolved_tool_call_ids:
+                await remove_pending_approvals(chat_id, resolved_tool_call_ids)
+            if resolved_approvals:
+                resume_approvals = resolved_approvals
+                approvals_already_resolved = True
+        except Exception:
+            await stream_queue.put(None)
+            raise
+
     async def _run() -> None:
         bind_producer_replay(stream_queue.replay)
         try:
@@ -539,6 +566,7 @@ async def chat_send(request: Request) -> JSONResponse:
                     file_mentions=file_mentions,
                     config_override=config_override,
                     resume_approvals=resume_approvals or [],
+                    approvals_already_resolved=approvals_already_resolved,
                 )
             async for chunk in generator:
                 await stream_queue.put(chunk)
@@ -686,12 +714,41 @@ async def fork_chat_route(request: Request) -> JSONResponse:
         )
     except ValueError as exc:
         return JSONResponse({"error": str(exc)}, status_code=409)
-    return JSONResponse(
-        {
-            "new_chat_id": new_chat_id,
-            "restored_files_count": len(restored),
-        }
-    )
+
+    response_payload: dict[str, Any] = {
+        "new_chat_id": new_chat_id,
+        "restored_files_count": len(restored),
+    }
+
+    def _load_fork_summary() -> tuple[dict[str, Any], dict[str, Any]] | None:
+        db = get_database()
+        if hasattr(db, "_load_chat_summary_and_config"):
+            summary, config = db._load_chat_summary_and_config(new_chat_id)
+        else:
+            summary = db.get_chat_summary(new_chat_id)
+            config = db.get_chat_config(new_chat_id) if summary is not None else None
+        if summary is None:
+            return None
+        return (
+            {
+                **summary.model_dump(mode="json", by_alias=True),
+                "isRunning": False,
+            },
+            dict(config or {}),
+        )
+
+    try:
+        fork_meta = await asyncio.to_thread(_load_fork_summary)
+    except Exception:
+        logger.debug("Failed to load forked chat metadata for {}", new_chat_id)
+        fork_meta = None
+
+    if fork_meta is not None:
+        summary_dict, config_dict = fork_meta
+        response_payload["chat_summary"] = summary_dict
+        response_payload["config"] = config_dict
+
+    return JSONResponse(response_payload)
 
 
 async def retry_chat(request: Request) -> StreamingResponse:
@@ -955,8 +1012,17 @@ async def stop_chat(request: Request) -> JSONResponse:
     from suzent.core.background_commands import get_background_commands
     from suzent.core.subagent_runner import get_task, stop_subagents_for_parent
 
+    from suzent.tools.shell.host_process_registry import keep_background_processes
+
     stopped_subagents = await stop_subagents_for_parent(chat_id)
-    stopped_commands = await get_background_commands().stop_for_chat(chat_id)
+    # A one-shot run told to leave its background commands running is stopped
+    # this way when its time budget runs out, and those commands are its result.
+    # They still must not wake the stopped run when they finish.
+    if keep_background_processes():
+        get_background_commands().silence_for_chat(chat_id)
+        stopped_commands: list[str] = []
+    else:
+        stopped_commands = await get_background_commands().stop_for_chat(chat_id)
     notices = []
     if stopped_subagents:
         named = []
@@ -2048,16 +2114,30 @@ async def update_chat(request: Request) -> JSONResponse:
 
         def apply() -> JSONResponse:
             db = get_database()
+            updated_config = config
+            renamed = isinstance(title, str) and bool(title.strip())
+            if isinstance(updated_config, dict):
+                # Frontend config snapshots must not overwrite or resurrect
+                # server-owned title provenance; only explicit renames set it.
+                updated_config = dict(updated_config)
+                updated_config.pop("title_source", None)
+                updated_config.pop("auto_title", None)
+                if renamed:
+                    updated_config["title_source"] = "user"
+
             success = db.update_chat(
                 chat_id,
                 title=title,
-                config=config,
+                config=updated_config,
                 messages=messages,
                 pinned=flags.pinned,
                 archived=flags.archived,
             )
             if not success:
                 return JSONResponse({"error": "Chat not found"}, status_code=404)
+
+            if renamed and not isinstance(updated_config, dict):
+                db.merge_chat_config(chat_id, {"title_source": "user"})
 
             if instructions is not None:
                 hb_path = get_database().get_project_dir(chat_id) / "heartbeat.md"

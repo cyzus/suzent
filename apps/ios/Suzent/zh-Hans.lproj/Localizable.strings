@@ -199,6 +199,7 @@
 "Check that Suzent is running on your desktop and both devices are online." = "请确认桌面端 Suzent 正在运行，并检查两端的网络连接。";
 
 // Offline demonstration
+"Offline demo" = "离线演示";
 "Try offline demo" = "体验离线演示";
 "Explore with sample data. No desktop, API key, or internet required." = "使用示例数据体验，无需电脑、API Key 或网络。";
 "Exit demo" = "退出演示";
@@ -243,7 +244,6 @@
 "%lld unread messages" = "%lld 条未读消息";
 "Regent reacted %@" = "Regent 的回应：%@";
 "Regent can coordinate work across all your projects." = "Regent 可以统筹你所有项目中的工作。";
-"Recent delegated conversations" = "最近委派的对话";
 
 "Worked for %@" = "用时 %@";
 "Thinking" = "思考中";
@@ -252,6 +252,7 @@
 "Show full details" = "显示完整详情";
 
 "Recent" = "最近对话";
+"Other chats" = "其他对话";
 
 "View all" = "查看全部";
 
@@ -276,7 +277,6 @@
 "Paused · Failed" = "已暂停 · 失败";
 "Not yet" = "尚未运行";
 "Privacy policy" = "隐私政策";
-"Tasks" = "任务";
 "Desktops" = "桌面端";
 "This desktop" = "当前桌面端";
 "Connected" = "已连接";
@@ -406,13 +406,34 @@
 "Could not sync inbox. Pull to refresh and try again." = "无法同步收件箱，请下拉刷新重试。";
 "Could not mark inbox messages read. Please try again." = "无法将收件箱消息标为已读，请重试。";
 "Event unavailable" = "事件已不可用";
+"All sources" = "所有来源";
+"Needs you" = "待你处理";
+"Today" = "今天";
+"Yesterday" = "昨天";
+"Earlier" = "更早";
+"More" = "更多";
+"Clear source filter" = "清除来源筛选";
+"Source" = "来源";
+"You're all caught up." = "没有未读消息了。";
+"Nothing needs you right now." = "目前没有需要你处理的事项。";
+"Load older messages" = "加载更早的消息";
+"Open" = "打开";
+"Mark read" = "标为已读";
+"Mark unread" = "标为未读";
+"Archive" = "归档";
+"Loading inbox" = "正在加载收件箱";
+"Archived" = "已归档";
+"Undo" = "撤销";
+"Delivery failed" = "转交失败";
+"For you" = "给你";
+"Not routed" = "未分派";
+"now" = "刚刚";
+"In %@" = "位于 %@";
+"Reply in conversation" = "在会话中回复";
+"Open conversation" = "打开会话";
+"Could not mark inbox messages unread. Please try again." = "无法将收件箱消息标为未读，请重试。";
 "Original content" = "原始内容";
-"Related conversation" = "关联会话";
-"Conversation unavailable" = "会话暂不可用";
 "Queued" = "已排队";
-"Notified" = "已通知";
-"Unrouted" = "未路由";
-"Error" = "出错";
 "Delivered" = "已转交";
 "Opened" = "已打开";
 "Closed" = "已关闭";
@@ -508,6 +529,11 @@
 "%@'s star chart" = "%@ 的星图";
 "Your phones" = "我的手机";
 "Not paired here" = "这台手机未配对";
+"Not paired yet · can connect" = "尚未配对 · 可直接连接";
+"Not paired yet · offline" = "尚未配对 · 离线";
+"Connecting…" = "正在连接…";
+"Connect to %@" = "连接 %@";
+"Couldn't connect to %@. Check that it's on and try again." = "无法连接 %@，请确认它已开机后再试。";
 "Change your name, avatar, recovery phrase and device permissions on one of your computers. Each desktop keeps its own conversations and Node pairing." = "在任意一台电脑上修改名字、头像、恢复短语和设备权限。每台桌面各自保留对话和 Node 配对。";
 "Load earlier messages" = "加载更早的消息";
 "Suzent" = "Suzent";
@@ -528,3 +554,38 @@
 "Reconnecting…" = "正在重新连接…";
 "Can't reach your computer right now. Suzent keeps trying in the background." = "暂时连不上电脑，Suzent 会在后台继续重试。";
 "Couldn't refresh: this phone is no longer allowed to see some of it." = "刷新失败：这台手机已无权查看其中部分内容。";
+"No files yet" = "还没有文件";
+"Images, documents and other files Suzent makes will appear here." = "Suzent 生成的图片、文档和其他文件会显示在这里。";
+"Couldn't load files" = "无法加载文件";
+"Pull down to try again." = "下拉重试。";
+"Update Suzent on your computer to see its files here." = "请更新电脑上的 Suzent，以便在这里查看它的文件。";
+"No images" = "没有图片";
+"No documents" = "没有文档";
+"Try another filter." = "试试其他筛选。";
+"Images" = "图片";
+"Documents" = "文档";
+"Project library" = "项目资料库";
+"Open conversation" = "打开对话";
+"Downloading %lld%% of %@" = "正在下载 %1$lld%%，共 %2$@";
+"Online" = "在线";
+"Computer" = "电脑";
+"Android phone" = "Android 手机";
+"Phone" = "手机";
+"Everything, including adding devices" = "所有操作，包括添加设备";
+"Read and send messages" = "查看和发送消息";
+"Read conversations without sending" = "只能查看对话，不能发送";
+"A sample identity with sample devices. Tap a device in the star chart or in the list to see what it can do." = "这是示例身份和示例设备。轻点星图或列表中的设备，查看它能做什么。";
+
+/* Home board, after the desktop Regent board */
+"Waiting on you" = "等待你处理";
+"Resolved" = "已解决";
+"Idle" = "空闲";
+"Asked you" = "在问你";
+"Needs approval" = "等你批准";
+"Your turn" = "轮到你";
+"%lld/%lld tasks" = "%1$lld/%2$lld 任务";
+"%lld more" = "还有 %lld 条";
+"Mark resolved" = "标记已解决";
+"Reopen" = "重新打开";
+"Resolve" = "解决";
+"Open chat" = "打开会话";

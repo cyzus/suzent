@@ -116,6 +116,7 @@
       },
       {
         "id": "demo-welcome",
+        "minutesAgo": 4320,
         "title": "Welcome to Suzent",
         "projectId": "demo-home",
         "projectName": "Home",
@@ -137,6 +138,7 @@
       },
       {
         "id": "demo-ui",
+        "minutesAgo": 5,
         "title": "What changed this week",
         "projectId": "demo-work",
         "projectName": "Work",
@@ -193,6 +195,7 @@
       },
       {
         "id": "demo-trip",
+        "minutesAgo": 12,
         "title": "Lisbon weekend",
         "projectId": "demo-travel",
         "projectName": "Travel",
@@ -344,6 +347,7 @@
       },
       {
         "id": "demo-note",
+        "minutesAgo": 40,
         "title": "Tomorrow's priorities",
         "projectId": "demo-home",
         "projectName": "Home",
@@ -370,6 +374,7 @@
       },
       {
         "id": "demo-failure",
+        "minutesAgo": 95,
         "title": "Reading digest",
         "projectId": "demo-home",
         "projectName": "Home",
@@ -421,6 +426,7 @@
       },
       {
         "id": "demo-tools",
+        "minutesAgo": 2880,
         "title": "Tidy up Downloads",
         "projectId": "demo-work",
         "projectName": "Work",
@@ -594,7 +600,423 @@
         "args": "{\"command\": \"ls ~/Downloads\"}",
         "output": "{\"success\": true, \"files\": [\"receipt-2026-01-1.pdf\", \"receipt-2026-01-2.pdf\", \"receipt-2026-02-1.pdf\", \"receipt-2026-02-2.pdf\", \"receipt-2026-03-1.pdf\", \"receipt-2026-03-2.pdf\", \"receipt-2026-04-1.pdf\", \"receipt-2026-04-2.pdf\", \"receipt-2026-05-1.pdf\", \"receipt-2026-05-2.pdf\", \"receipt-2026-06-1.pdf\", \"receipt-2026-06-2.pdf\", \"receipt-2026-07-1.pdf\", \"receipt-2026-07-2.pdf\", \"Screenshot 2026-10-01 at 09.01.png\", \"Screenshot 2026-10-02 at 09.02.png\", \"Screenshot 2026-10-03 at 09.03.png\", \"Screenshot 2026-10-04 at 09.04.png\", \"Screenshot 2026-10-05 at 09.05.png\", \"Screenshot 2026-10-06 at 09.06.png\", \"Screenshot 2026-10-07 at 09.07.png\", \"Screenshot 2026-10-08 at 09.08.png\", \"Screenshot 2026-10-09 at 09.09.png\", \"Screenshot 2026-10-10 at 09.10.png\", \"Screenshot 2026-10-11 at 09.11.png\", \"Screenshot 2026-10-12 at 09.12.png\", \"Screenshot 2026-10-13 at 09.13.png\", \"Screenshot 2026-10-14 at 09.14.png\", \"Screenshot 2026-10-15 at 09.15.png\", \"Screenshot 2026-10-16 at 09.16.png\", \"Screenshot 2026-10-17 at 09.17.png\", \"Screenshot 2026-10-18 at 09.18.png\", \"Screenshot 2026-10-19 at 09.19.png\", \"Screenshot 2026-10-20 at 09.20.png\", \"Screenshot 2026-10-21 at 09.21.png\", \"Screenshot 2026-10-22 at 09.22.png\", \"Screenshot 2026-10-23 at 09.23.png\", \"Installer-Zoom.dmg\", \"Installer-Figma.dmg\", \"Installer-Slack.dmg\", \"Installer-Docker.dmg\", \"Installer-Notion.dmg\", \"Installer-Arc.dmg\", \"notes-1.txt\", \"notes-2.txt\", \"notes-3.txt\", \"notes-4.txt\", \"notes-5.txt\", \"notes-6.txt\", \"notes-7.txt\", \"notes-8.txt\", \"notes-9.txt\", \"notes-10.txt\", \"notes-11.txt\", \"notes-12.txt\", \"notes-13.txt\", \"notes-14.txt\", \"notes-15.txt\", \"notes-16.txt\", \"notes-17.txt\", \"notes-18.txt\"]}"
       }
-    }
+    },
+    "identity": {
+      "roster": {
+        "body": {
+          "user_key": "08011220d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2",
+          "version": 7,
+          "profile": {
+            "name": "Alex"
+          },
+          "devices": [
+            {
+              "device_key": "080112205a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+              "name": "Studio Mac",
+              "preset": "full",
+              "platform": null,
+              "added_at": 1760000000,
+              "chain": [
+                {
+                  "signer_pubkey_hex": "08011220d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2"
+                }
+              ]
+            },
+            {
+              "device_key": "080112207c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c",
+              "name": "Travel MacBook",
+              "preset": "chat",
+              "platform": null,
+              "added_at": 1762000000,
+              "chain": [
+                {
+                  "signer_pubkey_hex": "080112205a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+                }
+              ]
+            },
+            {
+              "device_key": "080112203e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e",
+              "name": "Home Server",
+              "preset": "read",
+              "platform": null,
+              "added_at": 1763000000,
+              "chain": [
+                {
+                  "signer_pubkey_hex": "080112205a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+                }
+              ]
+            },
+            {
+              "device_key": "080112209191919191919191919191919191919191919191919191919191919191919191",
+              "name": "Alex's iPhone",
+              "preset": "chat",
+              "platform": "ios",
+              "added_at": 1764000000,
+              "chain": [
+                {
+                  "signer_pubkey_hex": "080112205a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+                }
+              ]
+            },
+            {
+              "device_key": "08011220b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4",
+              "name": "Alex's Pixel",
+              "preset": "chat",
+              "platform": "android",
+              "added_at": 1765000000,
+              "chain": [
+                {
+                  "signer_pubkey_hex": "080112205a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "status": {
+        "080112205a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a": "online",
+        "080112207c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c": "offline",
+        "080112203e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e": "online",
+        "080112209191919191919191919191919191919191919191919191919191919191919191": "online",
+        "08011220b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4": "online"
+      },
+      "phones": {
+        "ios": "080112209191919191919191919191919191919191919191919191919191919191919191",
+        "android": "08011220b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4"
+      },
+      "desktop": "080112205a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    },
+    "mailbox": [
+      {
+        "id": 9,
+        "source": "GitHub",
+        "sourceKind": "webhook",
+        "eventType": "pull_request",
+        "summary": "Review requested: Add offline inbox demo",
+        "payload": "{}",
+        "status": "notified",
+        "chatId": null,
+        "minutesAgo": 12,
+        "read": false,
+        "presentation": {
+          "threadKey": "gh:pr:1042",
+          "title": "Review requested: Add offline inbox demo",
+          "source": "GitHub",
+          "context": "suzent #1042",
+          "icon": "code",
+          "activity": "review_ready",
+          "detail": null
+        },
+        "card": {
+          "github": true,
+          "badges": [
+            {
+              "label": "Review requested",
+              "tone": "warning",
+              "mono": false
+            }
+          ],
+          "facts": [
+            {
+              "label": "repo",
+              "value": "suzent-ai/suzent",
+              "mono": true,
+              "raw": false
+            },
+            {
+              "label": "branch",
+              "value": "feat/inbox-demo",
+              "mono": true,
+              "raw": false
+            }
+          ],
+          "commits": [],
+          "moreCommits": 0,
+          "body": "Adds sample inbox threads so the phone inbox can be tried without a desktop. Could you take a look before Friday's release?",
+          "link": "https://github.com/suzent-ai/suzent"
+        }
+      },
+      {
+        "id": 8,
+        "source": "Travel agent",
+        "sourceKind": "agent_inbox",
+        "eventType": "message",
+        "summary": "Hotel in Alfama has two rooms left. Book the one with the terrace for €142 a night?",
+        "payload": "{}",
+        "status": "notified",
+        "chatId": "demo-trip",
+        "minutesAgo": 40,
+        "read": false,
+        "presentation": {
+          "threadKey": "demo:8",
+          "title": "Hotel in Alfama has two rooms left. Book the one with the terrace for €142 a night?",
+          "source": "Travel agent",
+          "context": null,
+          "icon": "inbox",
+          "activity": null,
+          "detail": null
+        },
+        "card": {
+          "github": false,
+          "badges": [],
+          "facts": [],
+          "commits": [],
+          "moreCommits": 0,
+          "body": "Hotel in Alfama has two rooms left. Book the one with the terrace for €142 a night?",
+          "link": null
+        }
+      },
+      {
+        "id": 7,
+        "source": "Suzent",
+        "sourceKind": "schedule",
+        "eventType": "scheduled_task",
+        "summary": "Morning briefing is ready",
+        "payload": "{}",
+        "status": "routed",
+        "chatId": "demo-note",
+        "minutesAgo": 130,
+        "read": false,
+        "presentation": {
+          "threadKey": "demo:7",
+          "title": "Morning briefing is ready",
+          "source": "Suzent",
+          "context": null,
+          "icon": "inbox",
+          "activity": null,
+          "detail": null
+        },
+        "card": {
+          "github": false,
+          "badges": [],
+          "facts": [],
+          "commits": [],
+          "moreCommits": 0,
+          "body": "Three meetings today, rain after 4 pm, and the Lisbon flight check-in opens tonight.",
+          "link": null
+        }
+      },
+      {
+        "id": 6,
+        "source": "CI",
+        "sourceKind": "webhook",
+        "eventType": "check_run",
+        "summary": "Deploy check failed on main",
+        "payload": "{}",
+        "status": "error",
+        "chatId": null,
+        "minutesAgo": 1560,
+        "read": true,
+        "presentation": {
+          "threadKey": "demo:6",
+          "title": "Deploy check failed on main",
+          "source": "CI",
+          "context": "deploy.yml",
+          "icon": "inbox",
+          "activity": null,
+          "detail": null
+        },
+        "card": {
+          "github": false,
+          "badges": [
+            {
+              "label": "Failed",
+              "tone": "danger",
+              "mono": false
+            }
+          ],
+          "facts": [],
+          "commits": [],
+          "moreCommits": 0,
+          "body": "The smoke test timed out after 90 s while waiting for the health endpoint.",
+          "link": null
+        }
+      },
+      {
+        "id": 5,
+        "source": "Mail",
+        "sourceKind": "email",
+        "eventType": "message",
+        "summary": "Flight confirmation: TP 1351 to Lisbon",
+        "payload": "{}",
+        "status": "routed",
+        "chatId": "demo-trip",
+        "minutesAgo": 1800,
+        "read": false,
+        "presentation": {
+          "threadKey": "demo:5",
+          "title": "Flight confirmation: TP 1351 to Lisbon",
+          "source": "Mail",
+          "context": null,
+          "icon": "inbox",
+          "activity": null,
+          "detail": null
+        },
+        "card": {
+          "github": false,
+          "badges": [],
+          "facts": [],
+          "commits": [],
+          "moreCommits": 0,
+          "body": "Your booking is confirmed. Departure Friday 08:35, seat 14C, one cabin bag included.",
+          "link": null
+        }
+      },
+      {
+        "id": 4,
+        "source": "Statuspage",
+        "sourceKind": "webhook",
+        "eventType": "incident",
+        "summary": "Status page: latency above 800 ms",
+        "payload": "{}",
+        "status": "unrouted",
+        "chatId": null,
+        "minutesAgo": 4320,
+        "read": false,
+        "presentation": {
+          "threadKey": "demo:4",
+          "title": "Status page: latency above 800 ms",
+          "source": "Statuspage",
+          "context": null,
+          "icon": "inbox",
+          "activity": null,
+          "detail": null
+        },
+        "card": {
+          "github": false,
+          "badges": [],
+          "facts": [],
+          "commits": [],
+          "moreCommits": 0,
+          "body": "api.example.com responded slowly for 12 minutes. No rule picked this event up yet.",
+          "link": null
+        }
+      },
+      {
+        "id": 3,
+        "source": "GitHub",
+        "sourceKind": "webhook",
+        "eventType": "issues",
+        "summary": "Issue #88: Inbox rows need a preview",
+        "payload": "{}",
+        "status": "notified",
+        "chatId": null,
+        "minutesAgo": 5760,
+        "read": true,
+        "presentation": {
+          "threadKey": "gh:issue:88",
+          "title": "Issue #88: Inbox rows need a preview",
+          "source": "GitHub",
+          "context": "suzent #88",
+          "icon": "code",
+          "activity": "closed",
+          "detail": null
+        },
+        "card": {
+          "github": true,
+          "badges": [
+            {
+              "label": "Closed",
+              "tone": "success",
+              "mono": false
+            }
+          ],
+          "facts": [],
+          "commits": [],
+          "moreCommits": 0,
+          "body": "Closed by the redesign that shows a two-line snippet under each title.",
+          "link": "https://github.com/suzent-ai/suzent"
+        }
+      },
+      {
+        "id": 2,
+        "source": "GitHub",
+        "sourceKind": "webhook",
+        "eventType": "issues",
+        "summary": "Issue #88: Inbox rows need a preview",
+        "payload": "{}",
+        "status": "notified",
+        "chatId": null,
+        "minutesAgo": 7200,
+        "read": true,
+        "presentation": {
+          "threadKey": "gh:issue:88",
+          "title": "Issue #88: Inbox rows need a preview",
+          "source": "GitHub",
+          "context": "suzent #88",
+          "icon": "code",
+          "activity": "created",
+          "detail": null
+        },
+        "card": null
+      }
+    ],
+    "board": [
+      {
+        "chatId": "demo-trip",
+        "title": "Lisbon weekend",
+        "projectName": "Travel",
+        "state": "waiting",
+        "waitingKind": "reply",
+        "waitingReason": "Pick one of the two hotels so I can book it",
+        "summary": "Itinerary drafted; two hotels shortlisted near Alfama.",
+        "minutesAgo": 12,
+        "openTasks": 3,
+        "doneTasks": 2
+      },
+      {
+        "chatId": "demo-failure",
+        "title": "Reading digest",
+        "projectName": "Home",
+        "state": "waiting",
+        "waitingKind": "task",
+        "waitingReason": "The reading feed needs you to sign in again",
+        "summary": "The weekly digest stopped at the feed login.",
+        "minutesAgo": 95,
+        "openTasks": 1,
+        "doneTasks": 0
+      },
+      {
+        "chatId": "demo-ui",
+        "title": "What changed this week",
+        "projectName": "Work",
+        "state": "idle",
+        "summary": "Summarised the week: three features shipped, one still in review.",
+        "minutesAgo": 180,
+        "openTasks": 0,
+        "doneTasks": 4
+      },
+      {
+        "chatId": "demo-note",
+        "title": "Tomorrow's priorities",
+        "projectName": "Home",
+        "state": "idle",
+        "summary": "Tomorrow's three priorities are written down.",
+        "minutesAgo": 420,
+        "openTasks": 0,
+        "doneTasks": 0
+      },
+      {
+        "chatId": "demo-welcome",
+        "title": "Welcome to Suzent",
+        "projectName": "Home",
+        "state": "idle",
+        "summary": "A tour of what Suzent can do from your phone.",
+        "minutesAgo": 1500,
+        "openTasks": 0,
+        "doneTasks": 0
+      },
+      {
+        "chatId": "demo-tools",
+        "title": "Tidy up Downloads",
+        "projectName": "Work",
+        "state": "resolved",
+        "summary": "Downloads sorted into four folders; 2 GB freed.",
+        "minutesAgo": 2900,
+        "openTasks": 0,
+        "doneTasks": 3
+      }
+    ]
   },
   "zh": {
     "home": "主页",
@@ -713,6 +1135,7 @@
       },
       {
         "id": "demo-welcome",
+        "minutesAgo": 4320,
         "title": "欢迎使用 Suzent",
         "projectId": "demo-home",
         "projectName": "主页",
@@ -734,6 +1157,7 @@
       },
       {
         "id": "demo-ui",
+        "minutesAgo": 5,
         "title": "本周项目变化",
         "projectId": "demo-work",
         "projectName": "工作",
@@ -790,6 +1214,7 @@
       },
       {
         "id": "demo-trip",
+        "minutesAgo": 12,
         "title": "里斯本周末",
         "projectId": "demo-travel",
         "projectName": "旅行",
@@ -941,6 +1366,7 @@
       },
       {
         "id": "demo-note",
+        "minutesAgo": 40,
         "title": "明天的安排",
         "projectId": "demo-home",
         "projectName": "主页",
@@ -967,6 +1393,7 @@
       },
       {
         "id": "demo-failure",
+        "minutesAgo": 95,
         "title": "本周阅读摘要",
         "projectId": "demo-home",
         "projectName": "主页",
@@ -1018,6 +1445,7 @@
       },
       {
         "id": "demo-tools",
+        "minutesAgo": 2880,
         "title": "整理下载文件夹",
         "projectId": "demo-work",
         "projectName": "工作",
@@ -1191,6 +1619,422 @@
         "args": "{\"command\": \"ls ~/Downloads\"}",
         "output": "{\"success\": true, \"files\": [\"receipt-2026-01-1.pdf\", \"receipt-2026-01-2.pdf\", \"receipt-2026-02-1.pdf\", \"receipt-2026-02-2.pdf\", \"receipt-2026-03-1.pdf\", \"receipt-2026-03-2.pdf\", \"receipt-2026-04-1.pdf\", \"receipt-2026-04-2.pdf\", \"receipt-2026-05-1.pdf\", \"receipt-2026-05-2.pdf\", \"receipt-2026-06-1.pdf\", \"receipt-2026-06-2.pdf\", \"receipt-2026-07-1.pdf\", \"receipt-2026-07-2.pdf\", \"Screenshot 2026-10-01 at 09.01.png\", \"Screenshot 2026-10-02 at 09.02.png\", \"Screenshot 2026-10-03 at 09.03.png\", \"Screenshot 2026-10-04 at 09.04.png\", \"Screenshot 2026-10-05 at 09.05.png\", \"Screenshot 2026-10-06 at 09.06.png\", \"Screenshot 2026-10-07 at 09.07.png\", \"Screenshot 2026-10-08 at 09.08.png\", \"Screenshot 2026-10-09 at 09.09.png\", \"Screenshot 2026-10-10 at 09.10.png\", \"Screenshot 2026-10-11 at 09.11.png\", \"Screenshot 2026-10-12 at 09.12.png\", \"Screenshot 2026-10-13 at 09.13.png\", \"Screenshot 2026-10-14 at 09.14.png\", \"Screenshot 2026-10-15 at 09.15.png\", \"Screenshot 2026-10-16 at 09.16.png\", \"Screenshot 2026-10-17 at 09.17.png\", \"Screenshot 2026-10-18 at 09.18.png\", \"Screenshot 2026-10-19 at 09.19.png\", \"Screenshot 2026-10-20 at 09.20.png\", \"Screenshot 2026-10-21 at 09.21.png\", \"Screenshot 2026-10-22 at 09.22.png\", \"Screenshot 2026-10-23 at 09.23.png\", \"Installer-Zoom.dmg\", \"Installer-Figma.dmg\", \"Installer-Slack.dmg\", \"Installer-Docker.dmg\", \"Installer-Notion.dmg\", \"Installer-Arc.dmg\", \"notes-1.txt\", \"notes-2.txt\", \"notes-3.txt\", \"notes-4.txt\", \"notes-5.txt\", \"notes-6.txt\", \"notes-7.txt\", \"notes-8.txt\", \"notes-9.txt\", \"notes-10.txt\", \"notes-11.txt\", \"notes-12.txt\", \"notes-13.txt\", \"notes-14.txt\", \"notes-15.txt\", \"notes-16.txt\", \"notes-17.txt\", \"notes-18.txt\"]}"
       }
-    }
+    },
+    "identity": {
+      "roster": {
+        "body": {
+          "user_key": "08011220d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2",
+          "version": 7,
+          "profile": {
+            "name": "小林"
+          },
+          "devices": [
+            {
+              "device_key": "080112205a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+              "name": "工作室 Mac",
+              "preset": "full",
+              "platform": null,
+              "added_at": 1760000000,
+              "chain": [
+                {
+                  "signer_pubkey_hex": "08011220d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2"
+                }
+              ]
+            },
+            {
+              "device_key": "080112207c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c",
+              "name": "出差 MacBook",
+              "preset": "chat",
+              "platform": null,
+              "added_at": 1762000000,
+              "chain": [
+                {
+                  "signer_pubkey_hex": "080112205a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+                }
+              ]
+            },
+            {
+              "device_key": "080112203e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e",
+              "name": "家庭服务器",
+              "preset": "read",
+              "platform": null,
+              "added_at": 1763000000,
+              "chain": [
+                {
+                  "signer_pubkey_hex": "080112205a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+                }
+              ]
+            },
+            {
+              "device_key": "080112209191919191919191919191919191919191919191919191919191919191919191",
+              "name": "小林的 iPhone",
+              "preset": "chat",
+              "platform": "ios",
+              "added_at": 1764000000,
+              "chain": [
+                {
+                  "signer_pubkey_hex": "080112205a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+                }
+              ]
+            },
+            {
+              "device_key": "08011220b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4",
+              "name": "小林的 Pixel",
+              "preset": "chat",
+              "platform": "android",
+              "added_at": 1765000000,
+              "chain": [
+                {
+                  "signer_pubkey_hex": "080112205a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "status": {
+        "080112205a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a": "online",
+        "080112207c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c7c": "offline",
+        "080112203e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e": "online",
+        "080112209191919191919191919191919191919191919191919191919191919191919191": "online",
+        "08011220b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4": "online"
+      },
+      "phones": {
+        "ios": "080112209191919191919191919191919191919191919191919191919191919191919191",
+        "android": "08011220b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4b4"
+      },
+      "desktop": "080112205a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    },
+    "mailbox": [
+      {
+        "id": 9,
+        "source": "GitHub",
+        "sourceKind": "webhook",
+        "eventType": "pull_request",
+        "summary": "请求审阅：添加离线收件箱演示",
+        "payload": "{}",
+        "status": "notified",
+        "chatId": null,
+        "minutesAgo": 12,
+        "read": false,
+        "presentation": {
+          "threadKey": "gh:pr:1042",
+          "title": "请求审阅：添加离线收件箱演示",
+          "source": "GitHub",
+          "context": "suzent #1042",
+          "icon": "code",
+          "activity": "review_ready",
+          "detail": null
+        },
+        "card": {
+          "github": true,
+          "badges": [
+            {
+              "label": "请求审阅",
+              "tone": "warning",
+              "mono": false
+            }
+          ],
+          "facts": [
+            {
+              "label": "repo",
+              "value": "suzent-ai/suzent",
+              "mono": true,
+              "raw": false
+            },
+            {
+              "label": "branch",
+              "value": "feat/inbox-demo",
+              "mono": true,
+              "raw": false
+            }
+          ],
+          "commits": [],
+          "moreCommits": 0,
+          "body": "添加示例收件箱会话，无需桌面端即可试用手机收件箱。能在周五发布前看一下吗？",
+          "link": "https://github.com/suzent-ai/suzent"
+        }
+      },
+      {
+        "id": 8,
+        "source": "旅行助手",
+        "sourceKind": "agent_inbox",
+        "eventType": "message",
+        "summary": "阿尔法玛的酒店只剩两间房。要订带露台的那间吗？每晚 142 欧元。",
+        "payload": "{}",
+        "status": "notified",
+        "chatId": "demo-trip",
+        "minutesAgo": 40,
+        "read": false,
+        "presentation": {
+          "threadKey": "demo:8",
+          "title": "阿尔法玛的酒店只剩两间房。要订带露台的那间吗？每晚 142 欧元。",
+          "source": "旅行助手",
+          "context": null,
+          "icon": "inbox",
+          "activity": null,
+          "detail": null
+        },
+        "card": {
+          "github": false,
+          "badges": [],
+          "facts": [],
+          "commits": [],
+          "moreCommits": 0,
+          "body": "阿尔法玛的酒店只剩两间房。要订带露台的那间吗？每晚 142 欧元。",
+          "link": null
+        }
+      },
+      {
+        "id": 7,
+        "source": "Suzent",
+        "sourceKind": "schedule",
+        "eventType": "scheduled_task",
+        "summary": "晨间简报已就绪",
+        "payload": "{}",
+        "status": "routed",
+        "chatId": "demo-note",
+        "minutesAgo": 130,
+        "read": false,
+        "presentation": {
+          "threadKey": "demo:7",
+          "title": "晨间简报已就绪",
+          "source": "Suzent",
+          "context": null,
+          "icon": "inbox",
+          "activity": null,
+          "detail": null
+        },
+        "card": {
+          "github": false,
+          "badges": [],
+          "facts": [],
+          "commits": [],
+          "moreCommits": 0,
+          "body": "今天有三个会议，下午 4 点后有雨，里斯本航班今晚开放值机。",
+          "link": null
+        }
+      },
+      {
+        "id": 6,
+        "source": "CI",
+        "sourceKind": "webhook",
+        "eventType": "check_run",
+        "summary": "main 分支部署检查失败",
+        "payload": "{}",
+        "status": "error",
+        "chatId": null,
+        "minutesAgo": 1560,
+        "read": true,
+        "presentation": {
+          "threadKey": "demo:6",
+          "title": "main 分支部署检查失败",
+          "source": "CI",
+          "context": "deploy.yml",
+          "icon": "inbox",
+          "activity": null,
+          "detail": null
+        },
+        "card": {
+          "github": false,
+          "badges": [
+            {
+              "label": "失败",
+              "tone": "danger",
+              "mono": false
+            }
+          ],
+          "facts": [],
+          "commits": [],
+          "moreCommits": 0,
+          "body": "冒烟测试等待健康检查接口 90 秒后超时。",
+          "link": null
+        }
+      },
+      {
+        "id": 5,
+        "source": "邮件",
+        "sourceKind": "email",
+        "eventType": "message",
+        "summary": "航班确认：TP 1351 飞往里斯本",
+        "payload": "{}",
+        "status": "routed",
+        "chatId": "demo-trip",
+        "minutesAgo": 1800,
+        "read": false,
+        "presentation": {
+          "threadKey": "demo:5",
+          "title": "航班确认：TP 1351 飞往里斯本",
+          "source": "邮件",
+          "context": null,
+          "icon": "inbox",
+          "activity": null,
+          "detail": null
+        },
+        "card": {
+          "github": false,
+          "badges": [],
+          "facts": [],
+          "commits": [],
+          "moreCommits": 0,
+          "body": "预订已确认。周五 08:35 起飞，座位 14C，含一件随身行李。",
+          "link": null
+        }
+      },
+      {
+        "id": 4,
+        "source": "Statuspage",
+        "sourceKind": "webhook",
+        "eventType": "incident",
+        "summary": "状态页：延迟超过 800 毫秒",
+        "payload": "{}",
+        "status": "unrouted",
+        "chatId": null,
+        "minutesAgo": 4320,
+        "read": false,
+        "presentation": {
+          "threadKey": "demo:4",
+          "title": "状态页：延迟超过 800 毫秒",
+          "source": "Statuspage",
+          "context": null,
+          "icon": "inbox",
+          "activity": null,
+          "detail": null
+        },
+        "card": {
+          "github": false,
+          "badges": [],
+          "facts": [],
+          "commits": [],
+          "moreCommits": 0,
+          "body": "api.example.com 连续 12 分钟响应缓慢。尚无规则处理此事件。",
+          "link": null
+        }
+      },
+      {
+        "id": 3,
+        "source": "GitHub",
+        "sourceKind": "webhook",
+        "eventType": "issues",
+        "summary": "Issue #88：收件箱行需要预览",
+        "payload": "{}",
+        "status": "notified",
+        "chatId": null,
+        "minutesAgo": 5760,
+        "read": true,
+        "presentation": {
+          "threadKey": "gh:issue:88",
+          "title": "Issue #88：收件箱行需要预览",
+          "source": "GitHub",
+          "context": "suzent #88",
+          "icon": "code",
+          "activity": "closed",
+          "detail": null
+        },
+        "card": {
+          "github": true,
+          "badges": [
+            {
+              "label": "已关闭",
+              "tone": "success",
+              "mono": false
+            }
+          ],
+          "facts": [],
+          "commits": [],
+          "moreCommits": 0,
+          "body": "已由在每个标题下显示两行摘要的重新设计关闭。",
+          "link": "https://github.com/suzent-ai/suzent"
+        }
+      },
+      {
+        "id": 2,
+        "source": "GitHub",
+        "sourceKind": "webhook",
+        "eventType": "issues",
+        "summary": "Issue #88：收件箱行需要预览",
+        "payload": "{}",
+        "status": "notified",
+        "chatId": null,
+        "minutesAgo": 7200,
+        "read": true,
+        "presentation": {
+          "threadKey": "gh:issue:88",
+          "title": "Issue #88：收件箱行需要预览",
+          "source": "GitHub",
+          "context": "suzent #88",
+          "icon": "code",
+          "activity": "created",
+          "detail": null
+        },
+        "card": null
+      }
+    ],
+    "board": [
+      {
+        "chatId": "demo-trip",
+        "title": "里斯本周末",
+        "projectName": "旅行",
+        "state": "waiting",
+        "waitingKind": "reply",
+        "waitingReason": "两家酒店选一家，我就去订",
+        "summary": "行程已排好，阿尔法玛附近挑了两家酒店。",
+        "minutesAgo": 12,
+        "openTasks": 3,
+        "doneTasks": 2
+      },
+      {
+        "chatId": "demo-failure",
+        "title": "本周阅读摘要",
+        "projectName": "主页",
+        "state": "waiting",
+        "waitingKind": "task",
+        "waitingReason": "阅读订阅需要你重新登录",
+        "summary": "每周摘要卡在订阅源登录这一步。",
+        "minutesAgo": 95,
+        "openTasks": 1,
+        "doneTasks": 0
+      },
+      {
+        "chatId": "demo-ui",
+        "title": "本周项目变化",
+        "projectName": "工作",
+        "state": "idle",
+        "summary": "本周小结：上线三项功能，一项还在评审。",
+        "minutesAgo": 180,
+        "openTasks": 0,
+        "doneTasks": 4
+      },
+      {
+        "chatId": "demo-note",
+        "title": "明天的安排",
+        "projectName": "主页",
+        "state": "idle",
+        "summary": "明天的三件要事已经记下。",
+        "minutesAgo": 420,
+        "openTasks": 0,
+        "doneTasks": 0
+      },
+      {
+        "chatId": "demo-welcome",
+        "title": "欢迎使用 Suzent",
+        "projectName": "主页",
+        "state": "idle",
+        "summary": "带你看看在手机上能用 Suzent 做什么。",
+        "minutesAgo": 1500,
+        "openTasks": 0,
+        "doneTasks": 0
+      },
+      {
+        "chatId": "demo-tools",
+        "title": "整理下载文件夹",
+        "projectName": "工作",
+        "state": "resolved",
+        "summary": "下载文件夹已分进四个目录，腾出 2 GB。",
+        "minutesAgo": 2900,
+        "openTasks": 0,
+        "doneTasks": 3
+      }
+    ]
   }
 }

@@ -352,7 +352,7 @@ def _format_bounded_transcript(
 
 
 class AgentListTool(Tool):
-    """List agent sessions, or discover configured ACP agents with status='acp'."""
+    """List agent sessions, configured ACP agents, or enabled models."""
 
     name = "AgentListTool"
     tool_name = "agent_list"
@@ -362,19 +362,21 @@ class AgentListTool(Tool):
         self,
         ctx: RunContext[AgentDeps],
         status: Annotated[
-            Literal["active", "recent", "acp"],
+            Literal["active", "recent", "acp", "models"],
             Field(
                 description=(
                     "'active' or 'recent': existing sessions you can message. "
                     "'acp': configured local ACP agents that can run work; the result "
                     "says how to start one. Checks installation only, not "
-                    "authentication or handshake."
+                    "authentication or handshake. "
+                    "'models': enabled LLM model IDs usable for model_override "
+                    "(combine with query to filter by provider or name)."
                 )
             ),
         ] = "active",
         limit: Annotated[
             int,
-            Field(ge=1, le=50, description="Maximum number of agents to return."),
+            Field(ge=1, le=50, description="Maximum number of items to return."),
         ] = 20,
         project_id: Annotated[
             Optional[str],
@@ -409,11 +411,11 @@ class AgentListTool(Tool):
             Optional[str],
             Field(
                 description=(
-                    "Optional full-text search across accessible local sessions "
-                    "(supports SQLite FTS5 syntax). Searches both active and past "
-                    "sessions (ignoring status='active'/'recent'; rejected with "
-                    "status='acp') and returns match snippets with context. "
-                    "Combines with project_id, waiting_only, has_open_tasks, and role_filter."
+                    "For sessions: full-text search across accessible local sessions "
+                    "(SQLite FTS5 syntax; searches both active and past sessions, "
+                    "rejected with status='acp'). "
+                    "For status='models': case-insensitive space-separated terms "
+                    "filtering enabled model IDs (e.g. 'claude opus' or 'gemini')."
                 )
             ),
         ] = None,
@@ -428,6 +430,54 @@ class AgentListTool(Tool):
             ),
         ] = None,
     ) -> ToolResult:
+        project_filter_ref = (project_id or "").strip() or None
+        search_query = (query or "").strip() or None
+        if status == "models":
+            if (
+                project_filter_ref
+                or waiting_only
+                or has_open_tasks
+                or role_filter is not None
+            ):
+                return ToolResult.error_result(
+                    ToolErrorCode.INVALID_ARGUMENT,
+                    "Session filters cannot be used with status='models'.",
+                )
+            from suzent.core.providers.helpers import get_enabled_models_from_db
+
+            enabled = get_enabled_models_from_db()
+            tokens = [tok.lower() for tok in (search_query or "").split() if tok]
+            matched = (
+                [m for m in enabled if all(tok in m.lower() for tok in tokens)]
+                if tokens
+                else list(enabled)
+            )
+            page = matched[:limit]
+            has_more = len(matched) > limit
+            current_model = getattr(ctx.deps, "model_id", None)
+            header = f"Enabled models ({len(matched)} matched of {len(enabled)} enabled"
+            if current_model:
+                header += f"; current: {current_model}"
+            header += "):"
+            body = "\n".join(f"- `{m}`" for m in page) or "No matching enabled models."
+            footer = ""
+            if has_more:
+                providers = sorted({m.split("/", 1)[0] for m in matched if "/" in m})
+                footer = (
+                    f"\nShowing first {len(page)} of {len(matched)}."
+                    + (f" Providers: {', '.join(providers)}." if providers else "")
+                    + " Pass query='<term>' to narrow results."
+                )
+            return ToolResult.success_result(
+                f"{header}\n{body}{footer}",
+                metadata={
+                    "models": page,
+                    "total_enabled": len(enabled),
+                    "total_matched": len(matched),
+                    "has_more": has_more,
+                },
+            )
+
         current_chat_id = _require_chat_id(ctx)
         db = get_database()
         current = db.get_chat(current_chat_id) if current_chat_id else None
@@ -436,8 +486,6 @@ class AgentListTool(Tool):
                 ToolErrorCode.INVALID_ARGUMENT, "No current agent is available."
             )
 
-        project_filter_ref = (project_id or "").strip() or None
-        search_query = (query or "").strip() or None
         if status == "acp":
             if (
                 project_filter_ref
@@ -470,10 +518,13 @@ class AgentListTool(Tool):
             ]
             start = (
                 "Start a project session on one with agent_dispatch(agent_id='new', "
-                "project_id=..., acp_agent_id=<listed ID>, message=...)."
+                "project_id=..., acp_agent_id=<listed ID>, message=...) — omit "
+                "model_override."
                 if is_focal_chat(current)
                 else "Start with agent(runtime='acp', acp_agent_id=<listed ID>, "
-                "description=...)."
+                "description=..., run_in_background=True) — omit subagent_type, "
+                "tools_allowed, tools_denied, and model_override. Continue with "
+                "agent_send(agent_id=<returned task ID>, message=...)."
             )
             return ToolResult.success_result(
                 "Configured ACP agents (installation check only):\n"

@@ -212,6 +212,14 @@ OPERATIONS = (
         transport="binary",
     ),
     Operation("projects", "GET", "/projects", "projects", response=c.ApiProjects),
+    Operation("artifacts", "GET", "/artifacts", "artifacts", response=c.ApiArtifacts),
+    Operation(
+        "artifactFile",
+        "GET",
+        "/artifacts/{artifact_id}",
+        "artifact_file",
+        transport="binary",
+    ),
     Operation(
         "createProject",
         "POST",
@@ -286,6 +294,14 @@ OPERATIONS = (
         c.ApiMailboxRead,
     ),
     Operation(
+        "unreadMailbox",
+        "POST",
+        "/mailbox/unread",
+        "mailbox_unread",
+        c.MailboxUnreadRequest,
+        c.ApiMailboxRead,
+    ),
+    Operation(
         "approvals",
         "GET",
         "/chats/{chat_id}/approvals",
@@ -324,9 +340,9 @@ OPERATIONS = (
         "chatStates",
         "GET",
         "/chat-states",
-        "chat_routes.get_chat_states",
-        response=c.HostFieldsRequest,
-        host_only=True,
+        "chat_states",
+        response=c.ApiChatStates,
+        host_handler="chat_routes.get_chat_states",
     ),
     Operation(
         "setResolved",

@@ -34,15 +34,21 @@ import {
   RectangleStackIcon,
   SparklesIcon,
 } from '@heroicons/react/24/outline';
-import { useChatStore } from '../hooks/useChatStore';
+import { buildAdoptChatSnapshot, useChatStore } from '../hooks/useChatStore';
 import { useProjects } from '../hooks/useProjects';
 import type { ChatKindCounts, ChatSummary, DiscoveredExternalSession, Project } from '../types/api';
 import { RobotAvatar } from './chat/RobotAvatar';
 import { FocalAgentCardView } from './FocalAgentCard';
+import { BrutalSegmentedTabs, type BrutalSegmentedTab } from './BrutalSegmentedTabs';
 import { RegentQueue } from './sidebar/RegentQueue';
 import { refreshFocalStatus, useFocalStatus } from '../hooks/useFocalStatus';
 import { FOCAL_CHAT_ID } from '../lib/focalAgent';
-import { markOpenedFromRegent, openBesideRegent } from '../lib/regentReturn';
+import {
+  markOpenedFromRegent,
+  openBesideRegent,
+  setRegentLeftMode,
+  useRegentConsoleNav,
+} from '../lib/regentReturn';
 import { useI18n } from '../i18n';
 import {
   getApiBase,
@@ -126,6 +132,454 @@ function sidebarNavRowClass(selected: boolean): string {
 }
 
 const MAILBOX_UNREAD_POLL_MS = 15_000;
+export const EXTERNAL_SESSIONS_REFRESH_TTL_MS = 30_000;
+
+export function shouldRefreshExternalSessions(
+  lastRefreshedAt: number,
+  now = Date.now(),
+  force = false,
+  ttlMs = EXTERNAL_SESSIONS_REFRESH_TTL_MS
+): boolean {
+  if (force || lastRefreshedAt <= 0) return true;
+  return now - lastRefreshedAt >= ttlMs;
+}
+
+interface ChatRowItemProps {
+  chat: ChatSummary;
+  chatKind: ChatKind;
+  showProject: boolean;
+  nested: boolean;
+  compact: boolean;
+  isActive: boolean;
+  isSelected: boolean;
+  isUnreadRow: boolean;
+  unread: number;
+  isLocated: boolean;
+  isRenaming: boolean;
+  menuOpen: boolean;
+  hasSearchQuery: boolean;
+  status: ActiveChatStatus | null;
+  isRunning: boolean;
+  parentTitle: string | null;
+  hasChildren: boolean;
+  descendantCount: number;
+  childrenExpanded: boolean;
+  hasForkDescendant: boolean;
+  depth: number;
+  visualDepth: number;
+  relation: ChatTreeRow['relation'] | null;
+  clamped: boolean;
+  isLastSibling: boolean;
+  ancestorHasNextMask: string;
+  isLastRowInGroup: boolean;
+  formattedDate: string;
+  platformDisplayLabel: string | null;
+  onMouseEnterChat: (chatId: string, running: boolean) => void;
+  onMouseLeaveChat: () => void;
+  onClickChat: (chat: ChatSummary, e: React.MouseEvent<HTMLDivElement>) => void;
+  onContextMenuChat: (chatId: string, e: React.MouseEvent<HTMLDivElement>) => void;
+  onOpenRowMenu: (chatId: string, e: React.MouseEvent<HTMLButtonElement>) => void;
+  onToggleTreeParent: (chatId: string, expanded: boolean) => void;
+  onRenameSave: (chatId: string, name: string) => void;
+  onRenameCancel: () => void;
+}
+
+const ChatRowItem: React.FC<ChatRowItemProps> = React.memo(
+  ({
+    chat,
+    chatKind,
+    showProject,
+    nested,
+    compact,
+    isActive,
+    isSelected,
+    isUnreadRow,
+    unread,
+    isLocated,
+    isRenaming,
+    menuOpen,
+    hasSearchQuery,
+    status,
+    isRunning,
+    parentTitle,
+    hasChildren,
+    descendantCount,
+    childrenExpanded,
+    hasForkDescendant,
+    depth,
+    visualDepth,
+    relation,
+    clamped,
+    isLastSibling,
+    ancestorHasNextMask,
+    isLastRowInGroup,
+    formattedDate,
+    platformDisplayLabel,
+    onMouseEnterChat,
+    onMouseLeaveChat,
+    onClickChat,
+    onContextMenuChat,
+    onOpenRowMenu,
+    onToggleTreeParent,
+    onRenameSave,
+    onRenameCancel,
+  }) => {
+    const { t } = useI18n();
+    const isAttached = depth > 0;
+    const isSubagentChild = isAttached && relation === 'subagent';
+    const rowSurface = isAttached
+      ? isSelected
+        ? 'bg-blue-50 dark:bg-blue-950/40 shadow-[inset_2px_0_0_#2563eb] dark:shadow-[inset_2px_0_0_#60a5fa]'
+        : isActive
+          ? 'bg-neutral-200/70 dark:bg-zinc-700'
+          : 'hover:bg-neutral-100/80 dark:hover:bg-zinc-700/60'
+      : isSelected
+        ? 'bg-blue-50 border-blue-200 dark:bg-blue-950/40 dark:border-blue-900 shadow-[inset_3px_0_0_#2563eb] dark:shadow-[inset_3px_0_0_#60a5fa]'
+        : isActive
+          ? 'bg-neutral-200/70 dark:bg-zinc-700 border-neutral-300 dark:border-zinc-600'
+          : chat.heartbeatEnabled
+            ? 'bg-yellow-50 border-neutral-200 dark:bg-zinc-800 dark:border-zinc-700 shadow-[inset_4px_0_0_var(--brutal-yellow)] hover:bg-yellow-100/70 dark:hover:bg-zinc-700/80'
+            : chatKind === 'scheduled'
+              ? 'border-neutral-200 dark:border-zinc-700 hover:bg-neutral-50 dark:hover:bg-zinc-700/80'
+              : isUnreadRow
+                ? 'bg-white border-neutral-200 dark:bg-zinc-800 dark:border-zinc-700 shadow-[inset_4px_0_0_#000] dark:shadow-[inset_4px_0_0_var(--brutal-yellow)] hover:bg-neutral-50 dark:hover:bg-zinc-700/80'
+                : 'border-neutral-200 dark:border-zinc-700 hover:bg-neutral-50 dark:hover:bg-zinc-700/80 hover:border-neutral-300 dark:hover:border-zinc-600';
+    const acpAgent =
+      chat.acpAgentName ||
+      (chat as { acp_agent_name?: string }).acp_agent_name ||
+      chat.acpAgentId ||
+      (chat as { acp_agent_id?: string }).acp_agent_id;
+    const metaParts = isAttached
+      ? []
+      : [
+          showProject ? chat.projectName : null,
+          chatKind === 'subagent' && parentTitle
+            ? t('chatList.labels.subagentOf', { name: parentTitle })
+            : chatKind !== 'subagent' && chat.forkedFromChatId && parentTitle
+              ? t('chatList.labels.branchOf', { name: parentTitle })
+              : null,
+        ].filter(Boolean);
+    const toggleLabel = hasForkDescendant
+      ? t('chatList.labels.nestedCount', { count: descendantCount })
+      : t('chatList.labels.subagentsCount', { count: descendantCount });
+    const subagentToggle =
+      !compact && hasChildren && !hasSearchQuery ? (
+        <button
+          type="button"
+          aria-expanded={childrenExpanded}
+          aria-label={toggleLabel}
+          title={toggleLabel}
+          onClick={(event) => {
+            event.stopPropagation();
+            onToggleTreeParent(chat.id, childrenExpanded);
+          }}
+          className={`inline-flex shrink-0 items-center gap-0.5 rounded px-1 py-0.5 -my-0.5 text-[10px] font-medium tabular-nums transition-colors ${
+            childrenExpanded
+              ? 'bg-neutral-200/80 text-neutral-700 dark:bg-zinc-600/80 dark:text-neutral-100'
+              : 'text-neutral-400 hover:bg-neutral-200/70 hover:text-neutral-700 dark:text-neutral-500 dark:hover:bg-zinc-700 dark:hover:text-neutral-200'
+          }`}
+        >
+          <svg
+            className="h-2.5 w-2.5 shrink-0 opacity-80"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.75"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M4 3v6a2 2 0 0 0 2 2h6" />
+            <path d="M9.5 8.5 12 11l-2.5 2.5" />
+          </svg>
+          <span>{descendantCount}</span>
+          <ChevronRightIcon
+            className={`h-2.5 w-2.5 transition-transform ${childrenExpanded ? 'rotate-90' : ''}`}
+            aria-hidden="true"
+          />
+        </button>
+      ) : null;
+    const trailing = (
+      <span className="relative flex shrink-0 items-center justify-end gap-1.5 min-w-6">
+        <span
+          className={`flex items-center gap-1.5 transition-opacity ${menuOpen ? 'opacity-0' : 'group-hover:opacity-0 group-focus-within:opacity-0'}`}
+        >
+          {status ? (
+            <ChatStatusMark status={status} />
+          ) : (
+            <span
+              className={`text-[10px] font-medium uppercase tabular-nums ${isActive ? 'text-neutral-600 dark:text-neutral-300' : 'text-neutral-400 dark:text-neutral-500'}`}
+            >
+              {formattedDate}
+            </span>
+          )}
+        </span>
+        <button
+          type="button"
+          aria-label={t('chatList.menu.title')}
+          title={t('chatList.menu.title')}
+          onClick={(e) => onOpenRowMenu(chat.id, e)}
+          onContextMenu={(e) => {
+            if (isRenaming) return;
+            e.preventDefault();
+            onOpenRowMenu(chat.id, e);
+          }}
+          className={`absolute right-0 top-1/2 -translate-y-1/2 p-1 flex items-center justify-center transition-opacity text-neutral-500 hover:text-brutal-black dark:text-neutral-400 dark:hover:text-white hover:bg-neutral-200 dark:hover:bg-zinc-600 ${
+            menuOpen
+              ? 'opacity-100 bg-neutral-200 dark:bg-zinc-600 text-brutal-black dark:text-white'
+              : 'opacity-0 group-hover:opacity-100 focus:opacity-100'
+          }`}
+        >
+          <MoreActionsIcon />
+        </button>
+      </span>
+    );
+    const kindIcon = chat.heartbeatEnabled ? (
+      <span
+        title={t('chatWindow.heartbeatEnabled')}
+        className="shrink-0 text-neutral-400 dark:text-neutral-500"
+      >
+        <svg
+          className="h-3.5 w-3.5"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
+        </svg>
+      </span>
+    ) : chat.forkedFromChatId ? (
+      <span
+        title={parentTitle ? t('chatList.labels.branchOf', { name: parentTitle }) : undefined}
+        className="shrink-0 text-neutral-400 dark:text-neutral-500"
+      >
+        <svg
+          className="h-3.5 w-3.5"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <circle cx="6" cy="5" r="2" />
+          <circle cx="18" cy="5" r="2" />
+          <circle cx="12" cy="19" r="2" />
+          <path d="M6 7v1a4 4 0 0 0 4 4h4a4 4 0 0 0 4-4V7M12 12v5" />
+        </svg>
+      </span>
+    ) : acpAgent ? (
+      <span
+        title={`External · ${acpAgent}`}
+        className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center text-neutral-500 dark:text-neutral-400"
+      >
+        <AcpAgentIcon
+          id={chat.acpAgentId || acpAgent}
+          className={isSubagentChild ? 'h-3 w-3 shrink-0' : 'h-3.5 w-3.5 shrink-0'}
+        />
+      </span>
+    ) : chat.platform && chatKind !== 'subagent' && chatKind !== 'scheduled' ? (
+      <span
+        title={platformDisplayLabel ?? undefined}
+        className="shrink-0 text-neutral-400 dark:text-neutral-500"
+      >
+        <ChatBubbleLeftRightIcon className="h-3.5 w-3.5" aria-hidden="true" />
+      </span>
+    ) : null;
+    const hangKindIcon = kindIcon !== null && nested && !isAttached;
+    const renameInput = isRenaming ? (
+      <SidebarRenameInput
+        saveLabel={t('chatList.rename.confirm')}
+        cancelLabel={t('chatList.rename.cancel')}
+        initialValue={chat.title || ''}
+        ariaLabel={t('chatList.rename.placeholder')}
+        placeholder={t('chatList.rename.placeholder')}
+        onSave={(name) => onRenameSave(chat.id, name)}
+        onCancel={onRenameCancel}
+        className="-ml-1.5"
+      />
+    ) : null;
+    const rowContent = compact ? (
+      <div className="flex min-w-0 items-center gap-2">
+        {isRenaming ? (
+          renameInput
+        ) : (
+          <h3
+            title={chat.title || t('chatList.untitled')}
+            className={`min-w-0 flex-1 truncate text-[11px] leading-5 ${unread > 0 ? 'font-extrabold text-neutral-950 dark:text-white' : 'font-medium text-neutral-700 dark:text-neutral-200'}`}
+          >
+            {chat.title || t('chatList.untitled')}
+          </h3>
+        )}
+        {chat.projectName && (
+          <span
+            title={chat.projectName}
+            className="max-w-[4.5rem] truncate text-[9px] font-medium text-neutral-400 dark:text-neutral-500"
+          >
+            {chat.projectName}
+          </span>
+        )}
+        {!isRenaming && trailing}
+      </div>
+    ) : (
+      <div className="min-w-0 space-y-0.5">
+        <div className={`flex items-center gap-1.5 ${hangKindIcon ? '' : 'overflow-hidden'}`}>
+          {kindIcon &&
+            (hangKindIcon ? <span className="-ml-5 flex shrink-0">{kindIcon}</span> : kindIcon)}
+          {isRenaming ? (
+            renameInput
+          ) : (
+            <h3
+              title={
+                clamped && parentTitle
+                  ? `${chat.title || t('chatList.untitled')} · ${parentTitle}`
+                  : chat.title || t('chatList.untitled')
+              }
+              className={`${isSubagentChild ? 'text-[11px]' : 'text-xs'} leading-snug truncate flex-1 min-w-0 transition-colors ${isUnreadRow ? 'font-extrabold' : 'font-medium'} ${isActive ? 'text-brutal-black dark:text-white' : isUnreadRow ? 'text-neutral-950 dark:text-white' : isSubagentChild ? 'text-neutral-500 dark:text-neutral-400 group-hover:text-brutal-black dark:group-hover:text-white' : 'text-neutral-700 dark:text-neutral-200 group-hover:text-brutal-black dark:group-hover:text-white'}`}
+            >
+              {clamped && (
+                <span className="mr-1 inline-block rounded-[2px] border border-neutral-300 px-1 text-[9px] font-bold leading-tight text-neutral-500 dark:border-zinc-600 dark:text-neutral-400">
+                  L{depth + 1}
+                </span>
+              )}
+              {chat.title || t('chatList.untitled')}
+            </h3>
+          )}
+          {!isRenaming && subagentToggle}
+          {!isRenaming && trailing}
+        </div>
+        {metaParts.length > 0 && (
+          <div className="flex items-center gap-1.5 overflow-hidden text-[10px] text-neutral-500 dark:text-neutral-400">
+            <span className="truncate">{metaParts.join(' · ')}</span>
+          </div>
+        )}
+      </div>
+    );
+
+    const guideCount = Math.max(0, visualDepth - 1);
+    return (
+      <div
+        data-chat-row={compact ? undefined : chat.id}
+        onMouseEnter={() => onMouseEnterChat(chat.id, isRunning)}
+        onMouseLeave={onMouseLeaveChat}
+        onClick={(e) => onClickChat(chat, e)}
+        onMouseDown={(e) => {
+          if (e.shiftKey) e.preventDefault();
+        }}
+        onContextMenu={(e) => onContextMenuChat(chat.id, e)}
+        style={
+          !compact && visualDepth > 0
+            ? { paddingLeft: `${(nested ? 28 : 14) + visualDepth * 12}px` }
+            : undefined
+        }
+        className={`group relative transition-colors ${
+          compact
+            ? 'min-h-9 px-2.5 py-2 rounded-sm'
+            : isAttached
+              ? nested
+                ? 'py-1.5 rounded-sm pr-2'
+                : isLastRowInGroup
+                  ? 'py-1.5 pr-3.5 border-b last:border-b-0'
+                  : 'py-1.5 pr-3.5'
+              : nested
+                ? 'py-2 rounded-sm border-transparent pl-7 pr-2'
+                : childrenExpanded && hasChildren && !hasSearchQuery
+                  ? 'py-2 px-3.5'
+                  : 'py-2 px-3.5 border-b last:border-b-0'
+        }
+          ${isRenaming ? 'cursor-default' : 'cursor-pointer'}
+          ${rowSurface} ${isLocated ? 'chat-row-located' : ''}`}
+      >
+        {!compact && visualDepth > 0 && (
+          <>
+            {Array.from({ length: guideCount }, (_, level) =>
+              ancestorHasNextMask[level] === '1' ? (
+                <span
+                  key={`guide-${level}`}
+                  aria-hidden="true"
+                  style={{ left: `${(nested ? 28 : 14) + level * 12}px` }}
+                  className="pointer-events-none absolute top-0 bottom-0 w-px bg-neutral-300 dark:bg-zinc-600"
+                />
+              ) : null
+            )}
+            <span
+              aria-hidden="true"
+              style={{ left: `${(nested ? 28 : 14) + (visualDepth - 1) * 12}px` }}
+              className="pointer-events-none absolute top-0 bottom-0 w-2"
+            >
+              {isLastSibling ? (
+                <span className="absolute left-0 top-0 h-1/2 w-2 rounded-bl-[2px] border-b border-l border-neutral-300 dark:border-zinc-600" />
+              ) : (
+                <>
+                  <span className="absolute left-0 top-0 bottom-0 w-px bg-neutral-300 dark:bg-zinc-600" />
+                  <span className="absolute left-0 top-1/2 h-px w-2 bg-neutral-300 dark:bg-zinc-600" />
+                </>
+              )}
+            </span>
+          </>
+        )}
+        {rowContent}
+      </div>
+    );
+  }
+);
+
+interface ExternalSessionRowItemProps {
+  ext: DiscoveredExternalSession;
+  targetProjectId?: string | null;
+  nested: boolean;
+  busy: boolean;
+  formattedDate: string;
+  onAdopt: (ext: DiscoveredExternalSession, targetProjectId?: string | null) => void;
+}
+
+const ExternalSessionRowItem: React.FC<ExternalSessionRowItemProps> = React.memo(
+  ({ ext, targetProjectId, nested, busy, formattedDate, onAdopt }) => {
+    const folder = ext.cwd
+      ? ext.cwd
+          .replace(/[\\/]+$/, '')
+          .split(/[\\/]/)
+          .pop() || ext.cwd
+      : '';
+    return (
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => onAdopt(ext, targetProjectId)}
+        title={`${formatAcpAgentName(ext.agent_id)} · ${ext.title}${ext.cwd ? `\n${ext.cwd}` : ''}`}
+        className={`group relative w-full text-left transition-colors hover:bg-neutral-100 dark:hover:bg-zinc-700/80 disabled:opacity-50 ${
+          nested
+            ? 'pl-7 pr-2 py-2 rounded-sm border-transparent'
+            : 'px-3.5 py-2 border-b border-neutral-200 dark:border-zinc-700 last:border-b-0'
+        }`}
+      >
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span
+            className={`${nested ? '-ml-5 ' : ''}inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center text-neutral-400 dark:text-neutral-500`}
+          >
+            <AcpAgentIcon id={ext.agent_id} className="h-3.5 w-3.5 shrink-0" />
+          </span>
+          <span className="min-w-0 flex-1 truncate text-xs leading-snug font-medium text-neutral-700 dark:text-neutral-200 group-hover:text-brutal-black dark:group-hover:text-white">
+            {ext.title}
+          </span>
+          {!targetProjectId && folder && (
+            <span className="max-w-[4.5rem] truncate text-[9px] font-medium text-neutral-400 dark:text-neutral-500">
+              {folder}
+            </span>
+          )}
+          <span className="shrink-0 text-[10px] font-medium uppercase tabular-nums text-neutral-400 dark:text-neutral-500">
+            {busy ? '…' : formattedDate || 'CLI'}
+          </span>
+        </div>
+      </button>
+    );
+  }
+);
 
 /** Unread Mailbox notifications, polled and refreshed when some are marked read. */
 function useMailboxUnread(): number {
@@ -174,11 +628,13 @@ export const ChatList: React.FC<ChatListProps> = ({
     loadingMoreChats,
     refreshingChats,
     currentChatId,
+    selectedChatId,
     currentChatProjectId,
     searchQuery,
     setSearchQuery,
     loadChat,
     prefetchChat,
+    seedChatSnapshot,
     beginNewChat,
     deleteChat,
     renameChat,
@@ -186,6 +642,10 @@ export const ChatList: React.FC<ChatListProps> = ({
     refreshChatList,
     loadMoreChats,
   } = useChatStore();
+
+  const activeChatId = selectedChatId ?? currentChatId;
+  const activeChatIdRef = useRef<string | null>(activeChatId);
+  activeChatIdRef.current = activeChatId;
 
   // `isRunning` on a chat summary is a snapshot from whenever the list was
   // last fetched, so a run that starts or ends afterwards leaves a stale badge
@@ -205,13 +665,13 @@ export const ChatList: React.FC<ChatListProps> = ({
   const schedulePrefetchChat = useCallback(
     (chatId: string, running: boolean) => {
       cancelPrefetchChat();
-      if (!chatId || chatId === currentChatId || running) return;
+      if (!chatId || chatId === activeChatIdRef.current || running) return;
       prefetchTimerRef.current = setTimeout(() => {
         prefetchTimerRef.current = null;
         prefetchChat(chatId);
       }, 150);
     },
-    [cancelPrefetchChat, currentChatId, prefetchChat]
+    [cancelPrefetchChat, prefetchChat]
   );
   useEffect(() => cancelPrefetchChat, [cancelPrefetchChat]);
 
@@ -468,7 +928,46 @@ export const ChatList: React.FC<ChatListProps> = ({
   // user and what runs, with projects folded away and the rest as icons. It
   // stays while memory or skills fill the main area; only leaving Regent ends it.
   const regentConsole = currentChatId === FOCAL_CHAT_ID && !mobile;
-  const [regentProjectsOpen, setRegentProjectsOpen] = useState(false);
+  const regentConsoleNav = useRegentConsoleNav();
+  const regentProjectsOpen = regentConsoleNav.leftMode === 'projects';
+  const [regentHeroCollapsed, setRegentHeroCollapsed] = useState(false);
+  const regentHeroCollapsedRef = useRef(false);
+  const regentHeroLockUntilRef = useRef(0);
+  useEffect(() => {
+    regentHeroCollapsedRef.current = regentHeroCollapsed;
+  }, [regentHeroCollapsed]);
+  useEffect(() => {
+    if (!regentConsole) {
+      setRegentHeroCollapsed(false);
+      return;
+    }
+    const scroller = scrollAreaRef.current;
+    if (!scroller) return;
+    const onScroll = () => {
+      if (Date.now() < regentHeroLockUntilRef.current) return;
+      const top = scroller.scrollTop;
+      const maxScroll = scroller.scrollHeight - scroller.clientHeight;
+      if (!regentHeroCollapsedRef.current && top > 32 && maxScroll > 140) {
+        regentHeroLockUntilRef.current = Date.now() + 360;
+        setRegentHeroCollapsed(true);
+      } else if (regentHeroCollapsedRef.current && top <= 4) {
+        regentHeroLockUntilRef.current = Date.now() + 360;
+        setRegentHeroCollapsed(false);
+      }
+    };
+    scroller.addEventListener('scroll', onScroll, { passive: true });
+    return () => scroller.removeEventListener('scroll', onScroll);
+  }, [regentConsole]);
+  const toggleRegentHeroCollapsed = useCallback(() => {
+    regentHeroLockUntilRef.current = Date.now() + 360;
+    setRegentHeroCollapsed((prev) => {
+      const next = !prev;
+      if (!next) {
+        scrollAreaRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+      return next;
+    });
+  }, []);
   // Leaving Regent returns to the chat the user came from.
   const chatBeforeRegentRef = useRef<string | null>(null);
   useEffect(() => {
@@ -492,6 +991,22 @@ export const ChatList: React.FC<ChatListProps> = ({
   }, [regentConsole]);
 
   const { t } = useI18n();
+  const regentLeftTabs = useMemo<readonly BrutalSegmentedTab<'threads' | 'projects'>[]>(
+    () => [
+      {
+        id: 'threads',
+        label: t('chatList.regentQueue.threadsTab'),
+      },
+      {
+        id: 'projects',
+        label: t('chatList.regentQueue.projectsTab'),
+        trailing: (
+          <span className="font-mono text-[10px] tabular-nums opacity-75">{projects.length}</span>
+        ),
+      },
+    ],
+    [t, projects.length]
+  );
   const mailboxUnread = useMailboxUnread();
 
   useEffect(() => {
@@ -688,15 +1203,42 @@ export const ChatList: React.FC<ChatListProps> = ({
   );
   const [unassignedCliOpen, setUnassignedCliOpen] = useState(false);
 
-  const refreshExternalSessions = useCallback(() => {
+  const lastExternalRefreshAtRef = useRef(0);
+  const externalRefreshInFlightRef = useRef(false);
+
+  const refreshExternalSessions = useCallback((force = false) => {
+    if (externalRefreshInFlightRef.current) return;
+    const now = Date.now();
+    if (!shouldRefreshExternalSessions(lastExternalRefreshAtRef.current, now, force)) {
+      return;
+    }
+    externalRefreshInFlightRef.current = true;
+    lastExternalRefreshAtRef.current = now;
     discoverAcpSessions({ limit: 50 })
       .then((res) => setAllExternalSessions(res.sessions))
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        externalRefreshInFlightRef.current = false;
+      });
   }, []);
 
   useEffect(() => {
-    refreshExternalSessions();
-  }, [refreshExternalSessions, chats.length]);
+    refreshExternalSessions(true);
+    const handleWindowFocus = () => {
+      refreshExternalSessions(false);
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        refreshExternalSessions(false);
+      }
+    };
+    window.addEventListener('focus', handleWindowFocus);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      window.removeEventListener('focus', handleWindowFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [refreshExternalSessions]);
 
   const normalizeCwd = (p?: string | null): string =>
     (p || '').trim().replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
@@ -769,14 +1311,21 @@ export const ChatList: React.FC<ChatListProps> = ({
           updatedAt: item.updated_at,
           mtime: item.mtime,
         });
+        const adoptSeed = buildAdoptChatSnapshot(res);
+        const hasInitialMessages = Array.isArray(res.messages);
+        if (adoptSeed) {
+          seedChatSnapshot(res.chat_id, adoptSeed);
+        }
         setExternalSearchSessions((prev) => prev.filter((s) => s.session_id !== item.session_id));
         setAllExternalSessions((prev) => prev.filter((s) => s.session_id !== item.session_id));
-        void refreshChatList(localSearchQuery, true);
+        if (!res.chat_summary || localSearchQuery.trim()) {
+          void refreshChatList(localSearchQuery, true);
+        }
         if (targetProjectId) void fetchProjectChats(targetProjectId);
         if (latestAdoptRef.current !== item.session_id) return;
         if (switchToView) switchToView('chat');
         onOpenChat?.();
-        await loadChat(res.chat_id, { force: true });
+        await loadChat(res.chat_id, { force: !hasInitialMessages });
       } catch (error) {
         setDialog({
           title: t('newChat.acp.resumeFailed'),
@@ -788,7 +1337,7 @@ export const ChatList: React.FC<ChatListProps> = ({
         setAdoptingExternalIds(new Set(adoptingExternalRef.current));
       }
     },
-    [localSearchQuery, loadChat, onOpenChat, refreshChatList, switchToView, t]
+    [localSearchQuery, loadChat, onOpenChat, refreshChatList, seedChatSnapshot, switchToView, t]
   );
 
   useEffect(() => {
@@ -1586,6 +2135,113 @@ export const ChatList: React.FC<ChatListProps> = ({
     setOpenMenu({ chatId, anchor });
   };
 
+  // Keep row callbacks referentially stable across currentChatId/selectedChatId changes
+  // so React.memo on ChatRowItem and ExternalSessionRowItem skips all unaffected rows.
+  const rowHandlersRef = useRef({
+    cancelPrefetchChat,
+    renamingChatId,
+    platform,
+    handleSelectionClick,
+    clearSelection,
+    markRead,
+    regentConsole,
+    loadChat,
+    isChatRunning,
+    switchToView,
+    onOpenChat,
+    openChatMenu,
+    toggleTreeParent,
+    handleRenameSave,
+    setRenamingChatId,
+    handleAdoptFromSearch,
+  });
+  rowHandlersRef.current = {
+    cancelPrefetchChat,
+    renamingChatId,
+    platform,
+    handleSelectionClick,
+    clearSelection,
+    markRead,
+    regentConsole,
+    loadChat,
+    isChatRunning,
+    switchToView,
+    onOpenChat,
+    openChatMenu,
+    toggleTreeParent,
+    handleRenameSave,
+    setRenamingChatId,
+    handleAdoptFromSearch,
+  };
+
+  const handleRowClick = useCallback((chat: ChatSummary, e: React.MouseEvent<HTMLDivElement>) => {
+    const h = rowHandlersRef.current;
+    h.cancelPrefetchChat();
+    if (h.renamingChatId) return;
+    const intent = selectionIntent(e, h.platform);
+    if (intent === 'ignore') return;
+    if (intent !== 'replace') {
+      h.handleSelectionClick(chat.id, intent);
+      return;
+    }
+    h.clearSelection();
+    h.markRead(chat.id);
+    if (h.regentConsole && openBesideRegent(chat.id)) return;
+    pickedInSidebarRef.current = chat.id;
+    h.loadChat(
+      chat.id,
+      h.isChatRunning(chat.id, chat.isRunning)
+        ? { force: true }
+        : { authoritative: true, preferFreshCache: true }
+    );
+    if (h.switchToView) h.switchToView('chat');
+    h.onOpenChat?.();
+  }, []);
+
+  const handleRowContextMenu = useCallback(
+    (chatId: string, e: React.MouseEvent<HTMLDivElement>) => {
+      const h = rowHandlersRef.current;
+      if (h.renamingChatId) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const rect = e.currentTarget.getBoundingClientRect();
+      h.openChatMenu(
+        chatId,
+        freshPointerPoint(e) ?? { x: rect.left + 16, y: rect.top + rect.height / 2 }
+      );
+    },
+    []
+  );
+
+  const handleOpenRowMenu = useCallback(
+    (chatId: string, e: React.MouseEvent<HTMLButtonElement>) => {
+      e.stopPropagation();
+      rowHandlersRef.current.openChatMenu(chatId, {
+        rect: e.currentTarget.getBoundingClientRect(),
+      });
+    },
+    []
+  );
+
+  const handleToggleTreeParentStable = useCallback((chatId: string, expanded: boolean) => {
+    rowHandlersRef.current.toggleTreeParent(chatId, expanded);
+  }, []);
+
+  const handleRenameSaveStable = useCallback((chatId: string, name: string) => {
+    void rowHandlersRef.current.handleRenameSave(chatId, name);
+  }, []);
+
+  const handleRenameCancelStable = useCallback(() => {
+    rowHandlersRef.current.setRenamingChatId(null);
+  }, []);
+
+  const handleAdoptExternalStable = useCallback(
+    (ext: DiscoveredExternalSession, targetProjectId?: string | null) => {
+      void rowHandlersRef.current.handleAdoptFromSearch(ext, targetProjectId);
+    },
+    []
+  );
+
   const renderChatRow = (
     chat: ChatSummary,
     showProject = false,
@@ -1596,61 +2252,22 @@ export const ChatList: React.FC<ChatListProps> = ({
   ) => {
     const unread = unreadMessages(chat);
     const chatKind = getChatKind(chat);
+    const depth = treeRow?.depth ?? 0;
     const visualDepth = treeRow?.visualDepth ?? 0;
-    const isAttached = (treeRow?.depth ?? 0) > 0;
-    const isSubagentChild = isAttached && treeRow?.relation === 'subagent';
-    const isClamped = Boolean(treeRow?.clamped);
     const relatedChatId = chat.parentChatId ?? chat.forkedFromChatId;
     const parentTitle =
       treeRow?.parentTitle ??
       (relatedChatId
         ? (filteredChats.find((item) => item.id === relatedChatId)?.title ??
           chats.find((item) => item.id === relatedChatId)?.title ??
-          chat.forkedFromChatTitle)
+          chat.forkedFromChatTitle ??
+          null)
         : null);
     const activeTreeChildren =
       treeChildrenByParent.get(chat.id) ?? knownTreeChildrenByParent.get(chat.id) ?? [];
     const hasChildren = treeRow ? treeRow.hasChildren : activeTreeChildren.length > 0;
     const descendantCount = treeRow ? treeRow.descendantCount : activeTreeChildren.length;
     const childrenExpanded = treeRow ? treeRow.isExpanded : false;
-    const isSelected = selection.selected.has(chat.id);
-    const rowSurface = isAttached
-      ? isSelected
-        ? 'bg-blue-50 dark:bg-blue-950/40 shadow-[inset_2px_0_0_#2563eb] dark:shadow-[inset_2px_0_0_#60a5fa]'
-        : currentChatId === chat.id
-          ? 'bg-neutral-200/70 dark:bg-zinc-700'
-          : 'hover:bg-neutral-100/80 dark:hover:bg-zinc-700/60'
-      : isSelected
-        ? 'bg-blue-50 border-blue-200 dark:bg-blue-950/40 dark:border-blue-900 shadow-[inset_3px_0_0_#2563eb] dark:shadow-[inset_3px_0_0_#60a5fa]'
-        : currentChatId === chat.id
-          ? 'bg-neutral-200/70 dark:bg-zinc-700 border-neutral-300 dark:border-zinc-600'
-          : chat.heartbeatEnabled
-            ? 'bg-yellow-50 border-neutral-200 dark:bg-zinc-800 dark:border-zinc-700 shadow-[inset_4px_0_0_var(--brutal-yellow)] hover:bg-yellow-100/70 dark:hover:bg-zinc-700/80'
-            : chatKind === 'scheduled'
-              ? 'border-neutral-200 dark:border-zinc-700 hover:bg-neutral-50 dark:hover:bg-zinc-700/80'
-              : isUnread(chat)
-                ? 'bg-white border-neutral-200 dark:bg-zinc-800 dark:border-zinc-700 shadow-[inset_4px_0_0_#000] dark:shadow-[inset_4px_0_0_var(--brutal-yellow)] hover:bg-neutral-50 dark:hover:bg-zinc-700/80'
-                : 'border-neutral-200 dark:border-zinc-700 hover:bg-neutral-50 dark:hover:bg-zinc-700/80 hover:border-neutral-300 dark:hover:border-zinc-600';
-    const acpAgent =
-      chat.acpAgentName ||
-      (chat as any).acp_agent_name ||
-      chat.acpAgentId ||
-      (chat as any).acp_agent_id;
-    const metaParts = isAttached
-      ? []
-      : [
-          showProject ? chat.projectName : null,
-          chatKind === 'subagent' && parentTitle
-            ? t('chatList.labels.subagentOf', { name: parentTitle })
-            : chatKind !== 'subagent' && chat.forkedFromChatId && parentTitle
-              ? t('chatList.labels.branchOf', { name: parentTitle })
-              : null,
-        ].filter(Boolean);
-    const menuOpen = openMenu?.chatId === chat.id;
-    const openRowMenu = (e: React.MouseEvent<HTMLButtonElement>): void => {
-      e.stopPropagation();
-      openChatMenu(chat.id, { rect: e.currentTarget.getBoundingClientRect() });
-    };
     const activeChildrenLookup = treeChildrenByParent.has(chat.id)
       ? treeChildrenByParent
       : knownTreeChildrenByParent;
@@ -1664,309 +2281,54 @@ export const ChatList: React.FC<ChatListProps> = ({
               (isChatRunning(member.id, member.isRunning) ? 'running' : null)
           )
         : null;
+    const running = isChatRunning(chat.id, chat.isRunning);
     const status =
-      chatsNeedingInput.get(chat.id) ??
-      collapsedChildStatus ??
-      (isChatRunning(chat.id, chat.isRunning) ? 'running' : null);
-    const toggleLabel = treeRow?.hasForkDescendant
-      ? t('chatList.labels.nestedCount', { count: descendantCount })
-      : t('chatList.labels.subagentsCount', { count: descendantCount });
-    const subagentToggle =
-      !compact && hasChildren && !localSearchQuery.trim() ? (
-        <button
-          type="button"
-          aria-expanded={childrenExpanded}
-          aria-label={toggleLabel}
-          title={toggleLabel}
-          onClick={(event) => {
-            event.stopPropagation();
-            toggleTreeParent(chat.id, childrenExpanded);
-          }}
-          className={`inline-flex shrink-0 items-center gap-0.5 rounded px-1 py-0.5 -my-0.5 text-[10px] font-medium tabular-nums transition-colors ${
-            childrenExpanded
-              ? 'bg-neutral-200/80 text-neutral-700 dark:bg-zinc-600/80 dark:text-neutral-100'
-              : 'text-neutral-400 hover:bg-neutral-200/70 hover:text-neutral-700 dark:text-neutral-500 dark:hover:bg-zinc-700 dark:hover:text-neutral-200'
-          }`}
-        >
-          <svg
-            className="h-2.5 w-2.5 shrink-0 opacity-80"
-            viewBox="0 0 16 16"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.75"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M4 3v6a2 2 0 0 0 2 2h6" />
-            <path d="M9.5 8.5 12 11l-2.5 2.5" />
-          </svg>
-          <span>{descendantCount}</span>
-          <ChevronRightIcon
-            className={`h-2.5 w-2.5 transition-transform ${childrenExpanded ? 'rotate-90' : ''}`}
-            aria-hidden="true"
-          />
-        </button>
-      ) : null;
-    const trailing = (
-      <span className="relative flex shrink-0 items-center justify-end gap-1.5 min-w-6">
-        <span
-          className={`flex items-center gap-1.5 transition-opacity ${menuOpen ? 'opacity-0' : 'group-hover:opacity-0 group-focus-within:opacity-0'}`}
-        >
-          {/* A running chat's time is always "now", so the mark takes its place
-              rather than pushing it out of line with the rows below. */}
-          {status ? (
-            <ChatStatusMark status={status} />
-          ) : (
-            <span
-              className={`text-[10px] font-medium uppercase tabular-nums ${currentChatId === chat.id ? 'text-neutral-600 dark:text-neutral-300' : 'text-neutral-400 dark:text-neutral-500'}`}
-            >
-              {formatDate(chat.updatedAt)}
-            </span>
-          )}
-        </span>
-        <button
-          type="button"
-          aria-label={t('chatList.menu.title')}
-          title={t('chatList.menu.title')}
-          onClick={openRowMenu}
-          onContextMenu={(e) => {
-            if (renamingChatId) return;
-            e.preventDefault();
-            openRowMenu(e);
-          }}
-          className={`absolute right-0 top-1/2 -translate-y-1/2 p-1 flex items-center justify-center transition-opacity text-neutral-500 hover:text-brutal-black dark:text-neutral-400 dark:hover:text-white hover:bg-neutral-200 dark:hover:bg-zinc-600 ${
-            menuOpen
-              ? 'opacity-100 bg-neutral-200 dark:bg-zinc-600 text-brutal-black dark:text-white'
-              : 'opacity-0 group-hover:opacity-100 focus:opacity-100'
-          }`}
-        >
-          <MoreActionsIcon />
-        </button>
-      </span>
-    );
-    const kindIcon = chat.heartbeatEnabled ? (
-      <span
-        title={t('chatWindow.heartbeatEnabled')}
-        className="shrink-0 text-neutral-400 dark:text-neutral-500"
-      >
-        <svg
-          className="h-3.5 w-3.5"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
-        </svg>
-      </span>
-    ) : chat.forkedFromChatId ? (
-      <span
-        title={parentTitle ? t('chatList.labels.branchOf', { name: parentTitle }) : undefined}
-        className="shrink-0 text-neutral-400 dark:text-neutral-500"
-      >
-        <svg
-          className="h-3.5 w-3.5"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <circle cx="6" cy="5" r="2" />
-          <circle cx="18" cy="5" r="2" />
-          <circle cx="12" cy="19" r="2" />
-          <path d="M6 7v1a4 4 0 0 0 4 4h4a4 4 0 0 0 4-4V7M12 12v5" />
-        </svg>
-      </span>
-    ) : acpAgent ? (
-      <span
-        title={`External · ${acpAgent}`}
-        className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center text-neutral-500 dark:text-neutral-400"
-      >
-        <AcpAgentIcon
-          id={chat.acpAgentId || acpAgent}
-          className={isSubagentChild ? 'h-3 w-3 shrink-0' : 'h-3.5 w-3.5 shrink-0'}
-        />
-      </span>
-    ) : chat.platform && chatKind !== 'subagent' && chatKind !== 'scheduled' ? (
-      <span
-        title={platformLabel(chat.platform) ?? undefined}
-        className="shrink-0 text-neutral-400 dark:text-neutral-500"
-      >
-        <ChatBubbleLeftRightIcon className="h-3.5 w-3.5" aria-hidden="true" />
-      </span>
-    ) : null;
-    const hangKindIcon = kindIcon !== null && nested && !isAttached;
-    const isRenaming = renamingChatId === chat.id;
-    const renameInput = (
-      <SidebarRenameInput
-        saveLabel={t('chatList.rename.confirm')}
-        cancelLabel={t('chatList.rename.cancel')}
-        initialValue={chat.title || ''}
-        ariaLabel={t('chatList.rename.placeholder')}
-        placeholder={t('chatList.rename.placeholder')}
-        onSave={(name) => void handleRenameSave(chat.id, name)}
-        onCancel={() => setRenamingChatId(null)}
-        className="-ml-1.5"
-      />
-    );
-    const rowContent = compact ? (
-      <div className="flex min-w-0 items-center gap-2">
-        {isRenaming ? (
-          renameInput
-        ) : (
-          <h3
-            title={chat.title || t('chatList.untitled')}
-            className={`min-w-0 flex-1 truncate text-[11px] leading-5 ${unread > 0 ? 'font-extrabold text-neutral-950 dark:text-white' : 'font-medium text-neutral-700 dark:text-neutral-200'}`}
-          >
-            {chat.title || t('chatList.untitled')}
-          </h3>
-        )}
-        {chat.projectName && (
-          <span
-            title={chat.projectName}
-            className="max-w-[4.5rem] truncate text-[9px] font-medium text-neutral-400 dark:text-neutral-500"
-          >
-            {chat.projectName}
-          </span>
-        )}
-        {!isRenaming && trailing}
-      </div>
-    ) : (
-      <div className="min-w-0 space-y-0.5">
-        <div className={`flex items-center gap-1.5 ${hangKindIcon ? '' : 'overflow-hidden'}`}>
-          {/* Indented rows hang the icon in their left padding so titles stay aligned. */}
-          {kindIcon &&
-            (hangKindIcon ? <span className="-ml-5 flex shrink-0">{kindIcon}</span> : kindIcon)}
-          {isRenaming ? (
-            renameInput
-          ) : (
-            <h3
-              title={
-                isClamped && parentTitle
-                  ? `${chat.title || t('chatList.untitled')} · ${parentTitle}`
-                  : chat.title || t('chatList.untitled')
-              }
-              className={`${isSubagentChild ? 'text-[11px]' : 'text-xs'} leading-snug truncate flex-1 min-w-0 transition-colors ${isUnread(chat) ? 'font-extrabold' : 'font-medium'} ${currentChatId === chat.id ? 'text-brutal-black dark:text-white' : isUnread(chat) ? 'text-neutral-950 dark:text-white' : isSubagentChild ? 'text-neutral-500 dark:text-neutral-400 group-hover:text-brutal-black dark:group-hover:text-white' : 'text-neutral-700 dark:text-neutral-200 group-hover:text-brutal-black dark:group-hover:text-white'}`}
-            >
-              {isClamped && treeRow && (
-                <span className="mr-1 inline-block rounded-[2px] border border-neutral-300 px-1 text-[9px] font-bold leading-tight text-neutral-500 dark:border-zinc-600 dark:text-neutral-400">
-                  L{treeRow.depth + 1}
-                </span>
-              )}
-              {chat.title || t('chatList.untitled')}
-            </h3>
-          )}
-          {!isRenaming && subagentToggle}
-          {!isRenaming && trailing}
-        </div>
-        {metaParts.length > 0 && (
-          <div className="flex items-center gap-1.5 overflow-hidden text-[10px] text-neutral-500 dark:text-neutral-400">
-            <span className="truncate">{metaParts.join(' · ')}</span>
-          </div>
-        )}
-      </div>
-    );
-    return (
-      <div
-        key={chat.id}
-        data-chat-row={compact ? undefined : chat.id}
-        onMouseEnter={() => schedulePrefetchChat(chat.id, isChatRunning(chat.id, chat.isRunning))}
-        onMouseLeave={cancelPrefetchChat}
-        onClick={(e) => {
-          cancelPrefetchChat();
-          if (renamingChatId) return;
-          const intent = selectionIntent(e, platform);
-          if (intent === 'ignore') return;
-          if (intent !== 'replace') {
-            handleSelectionClick(chat.id, intent);
-            return;
-          }
-          clearSelection();
-          markRead(chat.id);
-          if (regentConsole && openBesideRegent(chat.id)) return;
-          pickedInSidebarRef.current = chat.id;
-          loadChat(chat.id, { authoritative: !isChatRunning(chat.id, chat.isRunning) });
-          if (switchToView) switchToView('chat');
-          onOpenChat?.();
-        }}
-        onMouseDown={(e) => {
-          // Keeps Shift-click from also selecting the row text.
-          if (e.shiftKey) e.preventDefault();
-        }}
-        onContextMenu={(e) => {
-          if (renamingChatId) return;
-          e.preventDefault();
-          e.stopPropagation();
-          const rect = e.currentTarget.getBoundingClientRect();
-          openChatMenu(
-            chat.id,
-            freshPointerPoint(e) ?? { x: rect.left + 16, y: rect.top + rect.height / 2 }
-          );
-        }}
-        style={
-          !compact && visualDepth > 0
-            ? { paddingLeft: `${(nested ? 28 : 14) + visualDepth * 12}px` }
-            : undefined
-        }
-        className={`group relative transition-colors ${
-          compact
-            ? 'min-h-9 px-2.5 py-2 rounded-sm'
-            : isAttached
-              ? nested
-                ? 'py-1.5 rounded-sm pr-2'
-                : isLastRowInGroup
-                  ? 'py-1.5 pr-3.5 border-b last:border-b-0'
-                  : 'py-1.5 pr-3.5'
-              : nested
-                ? 'py-2 rounded-sm border-transparent pl-7 pr-2'
-                : childrenExpanded && hasChildren && !localSearchQuery.trim()
-                  ? 'py-2 px-3.5'
-                  : 'py-2 px-3.5 border-b last:border-b-0'
-        }
-          ${renamingChatId === chat.id ? 'cursor-default' : 'cursor-pointer'}
-          ${rowSurface} ${locatedChatId === chat.id ? 'chat-row-located' : ''}`}
-      >
-        {!compact && visualDepth > 0 && treeRow && (
-          <>
-            {treeRow.ancestorHasNext
-              .slice(0, Math.max(0, visualDepth - 1))
-              .map((hasNext, level) =>
-                hasNext ? (
-                  <span
-                    key={`guide-${level}`}
-                    aria-hidden="true"
-                    style={{ left: `${(nested ? 28 : 14) + level * 12}px` }}
-                    className="pointer-events-none absolute top-0 bottom-0 w-px bg-neutral-300 dark:bg-zinc-600"
-                  />
-                ) : null
-              )}
-            <span
-              aria-hidden="true"
-              style={{ left: `${(nested ? 28 : 14) + (visualDepth - 1) * 12}px` }}
-              className="pointer-events-none absolute top-0 bottom-0 w-2"
-            >
-              {treeRow.isLastSibling ? (
-                <span className="absolute left-0 top-0 h-1/2 w-2 rounded-bl-[2px] border-b border-l border-neutral-300 dark:border-zinc-600" />
-              ) : (
-                <>
-                  <span className="absolute left-0 top-0 bottom-0 w-px bg-neutral-300 dark:bg-zinc-600" />
-                  <span className="absolute left-0 top-1/2 h-px w-2 bg-neutral-300 dark:bg-zinc-600" />
-                </>
-              )}
-            </span>
-          </>
-        )}
-        {rowContent}
+      chatsNeedingInput.get(chat.id) ?? collapsedChildStatus ?? (running ? 'running' : null);
+    const ancestorHasNextMask = treeRow
+      ? treeRow.ancestorHasNext.map((hasNext) => (hasNext ? '1' : '0')).join('')
+      : '';
 
-        {/* Three-dot menu button — appears on hover; right-click anywhere on the row also opens it */}
-      </div>
+    return (
+      <ChatRowItem
+        key={chat.id}
+        chat={chat}
+        chatKind={chatKind}
+        showProject={showProject}
+        nested={nested}
+        compact={compact}
+        isActive={activeChatId === chat.id}
+        isSelected={selection.selected.has(chat.id)}
+        isUnreadRow={isUnread(chat)}
+        unread={unread}
+        isLocated={locatedChatId === chat.id}
+        isRenaming={renamingChatId === chat.id}
+        menuOpen={openMenu?.chatId === chat.id}
+        hasSearchQuery={Boolean(localSearchQuery.trim())}
+        status={status}
+        isRunning={running}
+        parentTitle={parentTitle}
+        hasChildren={hasChildren}
+        descendantCount={descendantCount}
+        childrenExpanded={childrenExpanded}
+        hasForkDescendant={Boolean(treeRow?.hasForkDescendant)}
+        depth={depth}
+        visualDepth={visualDepth}
+        relation={treeRow?.relation ?? null}
+        clamped={Boolean(treeRow?.clamped)}
+        isLastSibling={Boolean(treeRow?.isLastSibling)}
+        ancestorHasNextMask={ancestorHasNextMask}
+        isLastRowInGroup={isLastRowInGroup}
+        formattedDate={formatDate(chat.updatedAt)}
+        platformDisplayLabel={platformLabel(chat.platform)}
+        onMouseEnterChat={schedulePrefetchChat}
+        onMouseLeaveChat={cancelPrefetchChat}
+        onClickChat={handleRowClick}
+        onContextMenuChat={handleRowContextMenu}
+        onOpenRowMenu={handleOpenRowMenu}
+        onToggleTreeParent={handleToggleTreeParentStable}
+        onRenameSave={handleRenameSaveStable}
+        onRenameCancel={handleRenameCancelStable}
+      />
     );
   };
 
@@ -1974,48 +2336,17 @@ export const ChatList: React.FC<ChatListProps> = ({
     ext: DiscoveredExternalSession,
     targetProjectId?: string | null,
     nested = true
-  ) => {
-    const busy = adoptingExternalIds.has(ext.session_id);
-    const folder = ext.cwd
-      ? ext.cwd
-          .replace(/[\\/]+$/, '')
-          .split(/[\\/]/)
-          .pop() || ext.cwd
-      : '';
-    return (
-      <button
-        key={`ext:${ext.agent_id}:${ext.session_id}`}
-        type="button"
-        disabled={busy}
-        onClick={() => void handleAdoptFromSearch(ext, targetProjectId)}
-        title={`${formatAcpAgentName(ext.agent_id)} · ${ext.title}${ext.cwd ? `\n${ext.cwd}` : ''}`}
-        className={`group relative w-full text-left transition-colors hover:bg-neutral-100 dark:hover:bg-zinc-700/80 disabled:opacity-50 ${
-          nested
-            ? 'pl-7 pr-2 py-2 rounded-sm border-transparent'
-            : 'px-3.5 py-2 border-b border-neutral-200 dark:border-zinc-700 last:border-b-0'
-        }`}
-      >
-        <div className="flex items-center gap-1.5 min-w-0">
-          <span
-            className={`${nested ? '-ml-5 ' : ''}inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center text-neutral-400 dark:text-neutral-500`}
-          >
-            <AcpAgentIcon id={ext.agent_id} className="h-3.5 w-3.5 shrink-0" />
-          </span>
-          <span className="min-w-0 flex-1 truncate text-xs leading-snug font-medium text-neutral-700 dark:text-neutral-200 group-hover:text-brutal-black dark:group-hover:text-white">
-            {ext.title}
-          </span>
-          {!targetProjectId && folder && (
-            <span className="max-w-[4.5rem] truncate text-[9px] font-medium text-neutral-400 dark:text-neutral-500">
-              {folder}
-            </span>
-          )}
-          <span className="shrink-0 text-[10px] font-medium uppercase tabular-nums text-neutral-400 dark:text-neutral-500">
-            {busy ? '…' : ext.updated_at ? formatDate(ext.updated_at) : 'CLI'}
-          </span>
-        </div>
-      </button>
-    );
-  };
+  ) => (
+    <ExternalSessionRowItem
+      key={`ext:${ext.agent_id}:${ext.session_id}`}
+      ext={ext}
+      targetProjectId={targetProjectId}
+      nested={nested}
+      busy={adoptingExternalIds.has(ext.session_id)}
+      formattedDate={ext.updated_at ? formatDate(ext.updated_at) : ''}
+      onAdopt={handleAdoptExternalStable}
+    />
+  );
 
   const renderListSkeleton = () => (
     <div
@@ -2062,7 +2393,12 @@ export const ChatList: React.FC<ChatListProps> = ({
     pickedInSidebarRef.current = chatId;
     markRead(chatId);
     const chat = allKnownChats.get(chatId);
-    loadChat(chatId, { authoritative: !isChatRunning(chatId, chat?.isRunning) });
+    loadChat(
+      chatId,
+      isChatRunning(chatId, chat?.isRunning)
+        ? { force: true }
+        : { authoritative: true, preferFreshCache: true }
+    );
     if (switchToView) switchToView('chat');
     onOpenChat?.();
   };
@@ -2089,7 +2425,12 @@ export const ChatList: React.FC<ChatListProps> = ({
     if (!regentOpen) {
       if (previous) {
         const chat = chats.find((item) => item.id === previous);
-        loadChat(previous, { authoritative: !isChatRunning(previous, chat?.isRunning) });
+        loadChat(
+          previous,
+          isChatRunning(previous, chat?.isRunning)
+            ? { force: true }
+            : { authoritative: true, preferFreshCache: true }
+        );
       } else beginNewChat();
       return;
     }
@@ -2119,17 +2460,40 @@ export const ChatList: React.FC<ChatListProps> = ({
 
       <div className="flex flex-1 min-h-0 flex-col overflow-hidden bg-white dark:bg-zinc-800">
         <div className="flex shrink-0 flex-col">
-          {/* Regent sits above everything else, like a pinned contact. */}
+          {/* Regent stays pinned above the scroll list in every mode. In desktop
+              Regent console mode the big 3D hero folds smoothly in place as you
+              scroll, and a pinned Threads / Projects switcher keeps all projects
+              one click away without scrolling to the bottom. */}
           {!isSearching && (
             <div className="order-0 border-b border-neutral-200 px-1.5 pt-1.5 pb-1.5 dark:border-zinc-700">
               <FocalAgentCardView
                 status={focalStatus}
-                active={regentOpen || regentConsole}
+                active={regentConsole || regentOpen}
+                collapsed={regentConsole ? regentHeroCollapsed : false}
+                onToggleCollapsed={regentConsole ? toggleRegentHeroCollapsed : undefined}
                 onOpen={openChatById}
                 onExit={regentConsole ? () => exitRegentRef.current() : undefined}
                 onReturn={
                   regentConsole && !regentOpen ? () => openChatById(FOCAL_CHAT_ID) : undefined
                 }
+              />
+            </div>
+          )}
+          {!isSearching && regentConsole && (
+            <div className="border-b border-neutral-200 bg-white px-2 py-1.5 dark:border-zinc-700 dark:bg-zinc-800">
+              <BrutalSegmentedTabs<'threads' | 'projects'>
+                tabs={regentLeftTabs}
+                value={regentProjectsOpen ? 'projects' : 'threads'}
+                onChange={(mode) => {
+                  setRegentLeftMode(mode);
+                  scrollAreaRef.current?.scrollTo({ top: 0 });
+                }}
+                className="w-full"
+                containerClassName="border-2 border-brutal-black bg-neutral-100 dark:border-zinc-600 dark:bg-zinc-900"
+                sliderClassName="bg-brutal-black dark:bg-brutal-yellow"
+                activeTextClassName="text-white dark:text-brutal-black"
+                inactiveTextClassName="text-neutral-600 hover:text-brutal-black dark:text-zinc-300 dark:hover:text-white"
+                tabClassName="flex-1 px-2 py-1 text-[11px] font-bold"
               />
             </div>
           )}
@@ -2302,34 +2666,17 @@ export const ChatList: React.FC<ChatListProps> = ({
             </section>
           ) : (
             <>
-              {regentConsole && (
-                <>
-                  <RegentQueue
-                    onOpenChat={(chatId) => {
-                      if (openBesideRegent(chatId)) return;
-                      // Marked before the switch, so the header offers the way back.
-                      markOpenedFromRegent(chatId);
-                      openChatById(chatId);
-                    }}
-                  />
-                  {/* Once open, the section's own header folds it again. */}
-                  {!regentProjectsOpen && (
-                    <button
-                      type="button"
-                      aria-expanded={false}
-                      onClick={() => setRegentProjectsOpen(true)}
-                      className="flex w-full items-center justify-between border-t border-neutral-200 px-3 py-2 text-left hover:bg-neutral-100 dark:border-zinc-700 dark:hover:bg-zinc-700"
-                    >
-                      <span className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-neutral-400 dark:text-neutral-500">
-                        {t('chatList.regentQueue.projects')}
-                      </span>
-                      <span className="flex items-center gap-1.5 text-[10px] font-bold tabular-nums text-neutral-500 dark:text-neutral-400">
-                        {projects.length}
-                        <ChevronRightIcon className="h-3 w-3" aria-hidden="true" />
-                      </span>
-                    </button>
-                  )}
-                </>
+              {regentConsole && !regentProjectsOpen && (
+                <RegentQueue
+                  onOpenChat={(chatId) => {
+                    if (openBesideRegent(chatId)) return;
+                    // Marked before the switch, so the header offers the way back.
+                    markOpenedFromRegent(chatId);
+                    openChatById(chatId);
+                  }}
+                  onNewChat={openNewChat}
+                  onOpenArtifacts={() => onOpenView?.('artifacts')}
+                />
               )}
               {pinnedChats.length > 0 && (
                 <section className={`order-0 px-1.5 pb-2 pt-1 ${regentRestClass}`}>
@@ -2348,19 +2695,13 @@ export const ChatList: React.FC<ChatListProps> = ({
                 >
                   <h2 className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-neutral-400 dark:text-neutral-500">
                     {regentConsole ? (
-                      <button
-                        type="button"
-                        aria-expanded
-                        onClick={() => setRegentProjectsOpen(false)}
-                        className="flex items-center gap-1 uppercase hover:text-brutal-black dark:hover:text-white"
-                      >
+                      <span>
                         {organization === 'projects'
                           ? t('chatList.sections.projects')
                           : organization === 'agents'
                             ? t('chatList.sections.agents')
                             : t('chatList.sections.chats')}
-                        <ChevronRightIcon className="h-3 w-3 rotate-90" aria-hidden="true" />
-                      </button>
+                      </span>
                     ) : organization === 'projects' ? (
                       t('chatList.sections.projects')
                     ) : organization === 'agents' ? (
@@ -2966,6 +3307,13 @@ export const ChatList: React.FC<ChatListProps> = ({
                 Icon: InboxStackIcon,
                 onClick: () => (onOpenView ? onOpenView('mailbox') : onOpenAutomation?.()),
                 selected: activeView === 'mailbox',
+                badge: mailboxUnread > 0 ? mailboxUnread : undefined,
+              },
+              {
+                label: t('nav.artifacts'),
+                Icon: RectangleStackIcon,
+                onClick: () => onOpenView?.('artifacts'),
+                selected: activeView === 'artifacts',
               },
               {
                 label: t('nav.memory'),
@@ -2979,7 +3327,7 @@ export const ChatList: React.FC<ChatListProps> = ({
                 onClick: () => onOpenView?.('skills'),
                 selected: activeView === 'skills',
               },
-            ].map(({ label, Icon, onClick, selected }) => (
+            ].map(({ label, Icon, onClick, selected, badge }) => (
               <button
                 key={label}
                 type="button"
@@ -2987,9 +3335,14 @@ export const ChatList: React.FC<ChatListProps> = ({
                 aria-label={label}
                 aria-current={selected ? 'page' : undefined}
                 title={label}
-                className={`flex h-8 w-8 items-center justify-center transition-colors hover:bg-neutral-100 hover:text-brutal-black focus-visible:outline focus-visible:outline-2 focus-visible:outline-brutal-blue dark:hover:bg-zinc-700 dark:hover:text-white ${selected ? 'bg-neutral-200/70 text-brutal-black dark:bg-zinc-700 dark:text-white' : 'text-neutral-500 dark:text-neutral-400'}`}
+                className={`relative flex h-8 w-8 items-center justify-center transition-colors hover:bg-neutral-100 hover:text-brutal-black focus-visible:outline focus-visible:outline-2 focus-visible:outline-brutal-blue dark:hover:bg-zinc-700 dark:hover:text-white ${selected ? 'bg-neutral-200/70 text-brutal-black dark:bg-zinc-700 dark:text-white' : 'text-neutral-500 dark:text-neutral-400'}`}
               >
                 <Icon className="h-4 w-4" aria-hidden="true" />
+                {badge !== undefined && (
+                  <span className="absolute top-0.5 right-0.5 min-w-[0.95rem] border border-brutal-black bg-brutal-yellow px-0.5 text-center font-mono text-[8.5px] font-extrabold leading-3 tabular-nums text-brutal-black">
+                    {badge > 99 ? '99+' : badge}
+                  </span>
+                )}
               </button>
             ))}
           </nav>

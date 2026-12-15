@@ -207,3 +207,45 @@ def test_discovers_managed_worktree_under_suzent_data_dir(
     assert repo_status["branch"] == "suzent/wt-test123"
 
     remove_worktree_sync(wt_root, repo_root=wt_info.repo_root, branch=wt_info.branch)
+
+
+def test_ignores_untracked_nested_git_repo_like_vscode(tmp_path: Path) -> None:
+    repo = tmp_path / "outer"
+    _init_git_repo(repo, branch="main")
+    (repo / "README.md").write_text("outer\n", encoding="utf-8")
+    subprocess.run(
+        ["git", "add", "README.md"], cwd=repo, check=True, capture_output=True
+    )
+    subprocess.run(
+        ["git", "commit", "-m", "initial"], cwd=repo, check=True, capture_output=True
+    )
+
+    # An unregistered nested Git repo under `.tmp/` (e.g. pre-commit cache or scratch clone)
+    # should not mark the outer repository dirty, matching VS Code's `-uall` parsing.
+    nested = repo / ".tmp" / "scratch-clone"
+    _init_git_repo(nested, branch="main")
+    (nested / "inside.txt").write_text("nested\n", encoding="utf-8")
+
+    # Also test a nested repo whose directory name contains spaces (quoted by git).
+    spaced_nested = repo / ".tmp" / "spaced repo"
+    _init_git_repo(spaced_nested, branch="main")
+    (spaced_nested / "a.txt").write_text("a\n", encoding="utf-8")
+
+    clean = inspect_git_repository(repo, primary=True)
+    assert clean is not None
+    assert clean["clean"] is True
+    assert clean["untracked"] == 0
+    assert clean["total_changed"] == 0
+    assert clean["files"] == []
+
+    # Real untracked files inside ordinary subdirectories must still be reported individually.
+    notes_dir = repo / "notes"
+    notes_dir.mkdir(parents=True, exist_ok=True)
+    (notes_dir / "draft.md").write_text("hello\n", encoding="utf-8")
+
+    dirty = inspect_git_repository(repo, primary=True)
+    assert dirty is not None
+    assert dirty["clean"] is False
+    assert dirty["untracked"] == 1
+    assert dirty["total_changed"] == 1
+    assert dirty["files"] == [{"path": "notes/draft.md", "status": "?"}]

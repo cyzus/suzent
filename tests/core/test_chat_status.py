@@ -732,3 +732,30 @@ def test_reply_wait_decays_after_ttl_while_hard_waits_persist(db, project) -> No
     assert states["OldBlockedTask"]["waitingKind"] == "task"
     assert states["OldApproval"]["state"] == "waiting"
     assert states["OldApproval"]["waitingKind"] == "approval"
+
+
+def test_judge_turn_requests_headroom_and_parses_long_cjk_json(
+    db, project, monkeypatch
+) -> None:
+    chat_id = db.create_chat("PR Review", {}, project_id=project)
+    captured: dict = {}
+
+    async def answer(**kwargs):
+        captured.update(kwargs)
+        return (
+            '{"waiting_on_user": false, "reason": "", '
+            '"summary": "已创建 PR #1049 并通过本地检查，正在等待 GitHub Actions CI 与 Codex Review 完成后向用户汇报结果。", '
+            '"for_regent": ""}'
+        )
+
+    _patch_judge(monkeypatch, "gemini/gemini-3-flash-preview", answer)
+    asyncio.run(judge_turn(chat_id, "修好并提 PR", "已创建 PR #1049，等待 CI。"))
+
+    assert captured["max_tokens"] == chat_status.JUDGE_MAX_TOKENS
+    assert captured["max_tokens"] >= 512
+    assert captured["reasoning_effort"] == "none"
+    row = db.get_chat_status(chat_id)
+    assert row is not None
+    assert row.waiting_on_user is False
+    assert "PR #1049" in row.summary
+    assert "Codex Review" in row.summary

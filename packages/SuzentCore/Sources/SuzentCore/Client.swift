@@ -256,6 +256,24 @@ public final class SuzentClient: Sendable {
     }
 
     /// Where this phone stands in the user's identity on this computer.
+    /// The user's other computers this phone can connect to directly; empty when it can't.
+    public func computers() async throws -> [OtherComputer] {
+        guard resourceRouting.enabled else { return [] }
+        do {
+            return try mobileDecode(OtherComputerList.self, await data("api/v1/computers")).computers
+        } catch ClientError.http(let code) where [403, 404, 405].contains(code) {
+            return []
+        }
+    }
+
+    /// An invitation to pair with one of the user's other computers, in the form its QR code takes.
+    public func computerInvitation(id: String) async throws -> String {
+        guard let segment = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))) else {
+            throw ClientError.invalidAddress
+        }
+        return try mobileDecode(ComputerInvitation.self, await data("api/v1/computers/\(segment)/invitation", body: [:])).payload
+    }
+
     public func identity() async throws -> IdentityStatus {
         try IdentityStatus(json: await data("mobile/client/identity"))
     }
@@ -362,12 +380,21 @@ public final class SuzentClient: Sendable {
         try JSONDecoder().decode(ChatOverview.self, from: await data(ResourceRequests.overview(chatId: id)))
     }
 
+    public func chatBoard() async throws -> [ChatBoardRow] {
+        struct Board: Decodable { let chats: [ChatBoardRow] }
+        return try JSONDecoder().decode(Board.self, from: await data(ResourceRequests.chatStates())).chats
+    }
+
     public func mailboxPage(category: String, offset: Int) async throws -> MailboxPage {
         try JSONDecoder().decode(MailboxPage.self, from: await data(ResourceRequests.mailboxPage(body: .init(offset: offset, limit: 50, category: category))))
     }
 
     public func readMailbox(ids: [Int]?, all: Bool) async throws {
         _ = try await data(ResourceRequests.readMailbox(body: .init(ids: ids ?? [], all: all)))
+    }
+
+    public func unreadMailbox(ids: [Int]) async throws {
+        _ = try await data(ResourceRequests.unreadMailbox(body: .init(ids: ids)))
     }
 
     public func scheduledTasks() async throws -> [ScheduledTask] {
@@ -466,6 +493,53 @@ public final class SuzentClient: Sendable {
             try validate(response)
             try data.write(to: destination, options: .atomic)
         }
+    }
+
+    public func desktopFiles() async throws -> [DesktopFile] {
+        try JSONDecoder().decode(WireApiArtifacts.self, from: await data(ResourceRequests.artifacts()))
+            .items.map(DesktopFile.init).filter(\.media.isValid)
+    }
+
+    public func desktopFile(_ id: String, to destination: URL, progress: @escaping @Sendable (Double) -> Void) async throws {
+        guard MediaItem(id: id, kind: "file", name: "").isValid else { throw ClientError.invalidResponse }
+        let request = try request(ResourceRequests.artifactFile(artifactId: id))
+        let fileManager = FileManager.default
+        try? fileManager.removeItem(at: destination)
+        if tunnel != nil {
+            // The relay's URLProtocol answers data tasks whole, so there is no partial progress to show.
+            let (data, response) = try await session.data(for: request)
+            try validate(response)
+            try data.write(to: destination, options: .atomic)
+            progress(1)
+            return
+        }
+        let (bytes, response) = try await session.bytes(for: request)
+        try validate(response)
+        let expected = response.expectedContentLength
+        let partial = destination.appendingPathExtension("part")
+        fileManager.createFile(atPath: partial.path, contents: nil)
+        let handle = try FileHandle(forWritingTo: partial)
+        do {
+            var buffer = Data(capacity: 1 << 16)
+            var received: Int64 = 0
+            for try await byte in bytes {
+                buffer.append(byte)
+                if buffer.count >= 1 << 16 {
+                    try handle.write(contentsOf: buffer)
+                    received += Int64(buffer.count)
+                    buffer.removeAll(keepingCapacity: true)
+                    if expected > 0 { progress(min(Double(received) / Double(expected), 1)) }
+                }
+            }
+            try handle.write(contentsOf: buffer)
+            try handle.close()
+        } catch {
+            try? handle.close()
+            try? fileManager.removeItem(at: partial)
+            throw error
+        }
+        try fileManager.moveItem(at: partial, to: destination)
+        progress(1)
     }
 
     /// Uploads files for one conversation and returns the ids the backend issued for them.

@@ -940,6 +940,63 @@
         }
       }
     },
+    "/api/v1/artifacts": {
+      "get": {
+        "operationId": "artifacts",
+        "x-legacy-path": "/mobile/client/artifacts",
+        "x-actions": [],
+        "x-chat-scope": null,
+        "x-host-only": false,
+        "x-transport": "json",
+        "x-read-only": true,
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiArtifacts"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/artifacts/{artifact_id}": {
+      "get": {
+        "operationId": "artifactFile",
+        "x-legacy-path": "/mobile/client/artifacts/{artifact_id}",
+        "x-actions": [],
+        "x-chat-scope": null,
+        "x-host-only": false,
+        "x-transport": "binary",
+        "x-read-only": true,
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "artifact_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
     "/api/v1/projects/{project_id}": {
       "patch": {
         "operationId": "updateProject",
@@ -1222,6 +1279,39 @@
         }
       }
     },
+    "/api/v1/mailbox/unread": {
+      "post": {
+        "operationId": "unreadMailbox",
+        "x-legacy-path": "/mobile/client/mailbox/unread",
+        "x-actions": [],
+        "x-chat-scope": null,
+        "x-host-only": false,
+        "x-transport": "json",
+        "x-read-only": false,
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiMailboxRead"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MailboxUnreadRequest"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/chats/{chat_id}/approvals": {
       "get": {
         "operationId": "approvals",
@@ -1367,10 +1457,10 @@
     "/api/v1/chat-states": {
       "get": {
         "operationId": "chatStates",
-        "x-legacy-path": null,
+        "x-legacy-path": "/mobile/client/chat-states",
         "x-actions": [],
         "x-chat-scope": null,
-        "x-host-only": true,
+        "x-host-only": false,
         "x-transport": "json",
         "x-read-only": true,
         "responses": {
@@ -1379,11 +1469,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HostFieldsRequest"
+                  "$ref": "#/components/schemas/ApiChatStates"
                 }
               }
             }
           }
+        },
+        "x-host-request": {
+          "$ref": "#/components/schemas/HostFieldsRequest"
         }
       }
     },
@@ -1807,6 +1900,18 @@
             ],
             "default": null,
             "title": "Unreadcount"
+          },
+          "updatedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Updatedat"
           },
           "parentChatId": {
             "anyOf": [
@@ -2389,7 +2494,9 @@
               "unpin",
               "rename",
               "move",
-              "delete"
+              "delete",
+              "resolve",
+              "reopen"
             ],
             "title": "Action",
             "type": "string"
@@ -2710,6 +2817,112 @@
         "title": "ApiProjects",
         "type": "object"
       },
+      "ApiArtifact": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "image",
+              "video",
+              "audio",
+              "file"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "contentType": {
+            "title": "Contenttype",
+            "type": "string"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          },
+          "modified": {
+            "title": "Modified",
+            "type": "number"
+          },
+          "projectId": {
+            "title": "Projectid",
+            "type": "string"
+          },
+          "projectName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Projectname"
+          },
+          "chatId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Chatid"
+          },
+          "chatTitle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Chattitle"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "contentType",
+          "size",
+          "modified",
+          "projectId"
+        ],
+        "title": "ApiArtifact",
+        "type": "object"
+      },
+      "ApiArtifacts": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ApiArtifact"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "ApiArtifacts",
+        "type": "object"
+      },
       "ApiTasks": {
         "properties": {
           "tasks": {
@@ -2822,6 +3035,26 @@
           "unread"
         ],
         "title": "ApiMailboxRead",
+        "type": "object"
+      },
+      "MailboxUnreadRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "ids": {
+            "items": {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "title": "MailboxUnreadRequest",
         "type": "object"
       },
       "ApiApprovals": {
@@ -2940,6 +3173,33 @@
           "surface_id"
         ],
         "title": "SurfaceAnswerRequest",
+        "type": "object"
+      },
+      "ApiChatStates": {
+        "additionalProperties": true,
+        "description": "Regent's board: tracked chats by where they stand for the user.",
+        "properties": {
+          "chats": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Chats",
+            "type": "array"
+          },
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Counts",
+            "type": "object"
+          }
+        },
+        "required": [
+          "chats",
+          "counts"
+        ],
+        "title": "ApiChatStates",
         "type": "object"
       }
     }

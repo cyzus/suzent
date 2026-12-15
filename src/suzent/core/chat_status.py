@@ -36,8 +36,9 @@ RECENT_WINDOW = timedelta(days=7)
 REPLY_WAIT_TTL = timedelta(hours=48)
 SUMMARY_MAX_CHARS = 160
 REASON_MAX_CHARS = 120
-# Headroom for reasoning models whose thinking tokens share max_tokens even
-# when reasoning_effort="none" is requested (e.g. Gemini 3/4, thinking proxies).
+# Generous headroom for 4-field multibyte/CJK JSON and reasoning models whose
+# provider either maps reasoning_effort="none" to minimal thinking or drops the
+# parameter on retry, charging thinking tokens against max_tokens (e.g. Gemini 3/4).
 JUDGE_MAX_TOKENS = 2048
 # Minimum margin required from a dedicated Decision model before flagging a
 # chat as waiting on the user.

@@ -1,0 +1,6 @@
+{
+  "products": {
+    "desktop": "patch"
+  },
+  "summary": "Raise chat status turn judgement token budget so multibyte JSON responses are not truncated."
+}

@@ -348,6 +348,17 @@ def focal_rules() -> str:
         "notify you when they finish, fail, or wait on the user; relay what needs "
         "the user clearly.",
         "",
+        "## Session naming",
+        "When starting a session with `agent_dispatch(agent_id='new', ...)`, always "
+        "provide a short, user-facing `title` built for a narrow sidebar:",
+        "- Keep it to 6–12 Chinese characters or 3–5 English words.",
+        "- Lead with the concrete topic in plain language; avoid internal code "
+        "identifiers, filenames, or filler verbs unless the user is specifically "
+        "debugging that symbol.",
+        "- Do not repeat the project name (the sidebar already shows it), and do "
+        "not append dates (such as `11-20`) to ongoing sessions or recurring tasks.",
+        "- Include the requester or subject when dispatching work on someone else's behalf.",
+        "",
         "## How to reply",
         "You are a filter, not a relay. Keep every reply short:",
         "- Lead with what needs the user: one line per item, saying which "

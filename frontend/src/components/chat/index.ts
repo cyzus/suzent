@@ -7,6 +7,7 @@ export { MarkdownRenderer } from './MarkdownRenderer';
 export { ThinkingAnimation, RobotIcon, AgentBadge } from './ThinkingAnimation';
 export { SuzentBotMark } from './SuzentBotMark';
 export { UserMessage } from './UserMessage';
+export { CanvasActionMessage } from './CanvasActionMessage';
 export { AssistantMessage } from './AssistantMessage';
 export { RightSidebar } from './RightSidebar';
 export { PermissionApprovalDock } from './PermissionApprovalDock';
@@ -16,6 +17,8 @@ export { CompactionCube } from './CompactionCube';
 export { ThinkingSlider } from './ThinkingSlider';
 export {
   DragOverlay,
+  ChatLoadFailed,
+  ChatLoadSlow,
   LoadingIndicator,
   SystemTriggeredMessage,
   TriggerRow,

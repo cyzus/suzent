@@ -7,13 +7,20 @@ import { createSpeechJob, speechQueue } from '../lib/speechPlayback';
 import { ComposerDraftStore, NEW_CHAT_DRAFT_KEY } from '../lib/composerDrafts';
 import { parseToolResultEnvelope } from './chat/ToolCallBlock';
 import React, { useEffect, useLayoutEffect, useRef, useState, useCallback, useMemo } from 'react';
-import { ChatScopeProvider, useChatStore } from '../hooks/useChatStore';
+import {
+  buildAdoptChatSnapshot,
+  ChatScopeProvider,
+  resolveForkSeedConfig,
+  sliceMessagesForFork,
+  useChatStore,
+} from '../hooks/useChatStore';
 import { forgetReply, watchForReply } from '../lib/desktopNotifications';
 import { RunError, useAGUI, type AGUIPart, type ApprovalRememberScope } from '../hooks/useAGUI';
 import {
   fetchCronJobs,
   forkChat,
   getApiBase,
+  getStreamApiBase,
   getChatPermissionState,
   getSandboxParams,
   updateCronJob,
@@ -27,6 +34,7 @@ import {
   reconcileToolCallMessages,
 } from '../lib/toolCallReconciliation';
 import type {
+  ChatConfig,
   ChatOutlineEntry,
   Message,
   FileAttachment,
@@ -71,16 +79,20 @@ import { FileViewer } from './FileViewer';
 import { BrutalDialog } from './BrutalDialog';
 import {
   UserMessage,
+  CanvasActionMessage,
   AssistantMessage,
   RightSidebar,
   PermissionApprovalDock,
   ChatMinimap,
   DragOverlay,
+  ChatLoadFailed,
+  ChatLoadSlow,
   LoadingIndicator,
   TriggerRow,
   TriggerReference,
   NoticeMessage,
 } from './chat';
+import { parseCanvasActionMessage } from '../lib/canvasAction';
 import { buildTriggerPlan } from '../lib/triggerRows';
 import { planSendFailureRecovery, type SendAction } from './chat/sendRecovery';
 import { QueuedMessages, type QueuedMessage } from './chat/QueuedMessages';
@@ -88,8 +100,8 @@ import { moveQueuedItem } from './chat/moveQueuedItem';
 import { formatQuestionAnswer } from '../lib/questionAnswer';
 import { useI18n } from '../i18n';
 import { useHeartbeatRunning } from '../hooks/useHeartbeatRunning';
-import { SubAgentSteerBox } from './chat/SubAgentSteerBox';
-import { isSubAgentActive, isSubAgentTerminal, SubAgentStatusBadge } from './chat/subAgentStatus';
+import { SubAgentChatFooter } from './chat/SubAgentChatFooter';
+import { isSubAgentTerminal } from './chat/subAgentStatus';
 import { useSubAgentActivity } from '../hooks/useSubAgentActivity';
 import { useSubAgentStatus, watchSubAgentTask } from '../hooks/useSubAgentStatus';
 import {
@@ -117,6 +129,7 @@ import {
 import {
   markOpenedFromRegent,
   openBesideRegent,
+  setRegentPeekChatId,
   setRegentSidePanelOpener,
   unmarkOpenedFromRegent,
 } from '../lib/regentReturn';
@@ -136,6 +149,26 @@ const LOAD_MORE_MESSAGES = 20;
 // instead of at the moment they hit the top, so the page lands before they
 // arrive rather than as a visible stall once they have nowhere left to scroll.
 const LOAD_MORE_SCROLL_THRESHOLD_PX = 600;
+// How long the loading screen shows before it also offers to try again.
+const CHAT_LOAD_SLOW_MS = 8_000;
+
+export function shouldReloadAfterMissedLiveStream(state: {
+  wasOptimistic: boolean;
+  attachingRunStartedElsewhere: boolean;
+  hadAbandoned: boolean;
+}): boolean {
+  return state.wasOptimistic || state.attachingRunStartedElsewhere || state.hadAbandoned;
+}
+
+export function shouldCheckNativeChatPermissions(state: {
+  isBusStreaming: boolean;
+  isAcpChat: boolean;
+  hasNativeApprovalSeed: boolean;
+}): boolean {
+  if (state.isBusStreaming) return false;
+  if (state.isAcpChat && !state.hasNativeApprovalSeed) return false;
+  return true;
+}
 
 interface ForkRequest {
   messageIndex?: number;
@@ -556,6 +589,7 @@ const MessageList: React.FC<{
   onForceWebContext?: (contextId: string) => void;
   onRetry?: () => void;
   onFork?: (messageIndex?: number) => void;
+  forkingMessageIndex?: number | null;
   forkOrigin?: ForkOrigin;
   onOpenForkOrigin?: (chatId: string) => void;
   onEditUserMessage?: (newContent: string) => void;
@@ -584,6 +618,7 @@ const MessageList: React.FC<{
   onForceWebContext,
   onRetry,
   onFork,
+  forkingMessageIndex,
   forkOrigin,
   onOpenForkOrigin,
   onEditUserMessage,
@@ -755,17 +790,20 @@ const MessageList: React.FC<{
           );
         }
 
-        // Canvas action message — lightweight dashed pill
-        if (m.role === 'canvas_action') {
+        // Canvas action message — both live `canvas_action` pills and persisted
+        // `[canvas: ...]` user rows render as a quiet structured receipt.
+        const canvasAction = parseCanvasActionMessage(
+          m,
+          t('chatMessage.canvasAction.fallbackTitle')
+        );
+        if (canvasAction) {
           return withDate(
             <div
               key={rowKey}
               data-message-index={globalIdx}
-              className="chat-msg-row chat-msg-row-compact w-full flex justify-start pl-2 pr-2 min-w-0"
+              className="chat-msg-row chat-msg-row-compact w-full flex justify-end pl-2 pr-2 min-w-0"
             >
-              <div className="max-w-full min-w-0 border-2 border-dashed border-brutal-black px-4 py-2 text-sm font-mono text-neutral-500 dark:text-neutral-400 italic bg-white dark:bg-zinc-800 whitespace-pre-wrap break-words break-all">
-                {m.content}
-              </div>
+              <CanvasActionMessage action={canvasAction} />
             </div>
           );
         }
@@ -886,6 +924,11 @@ const MessageList: React.FC<{
                         ? getForkHandler(m.raw_message_end_index)
                         : undefined
                     }
+                    isForking={
+                      forkingMessageIndex !== null &&
+                      forkingMessageIndex !== undefined &&
+                      m.raw_message_end_index === forkingMessageIndex
+                    }
                     replyContext={replyContext}
                     chatCitationSources={chatCitationSources}
                     fallbackModel={fallbackModel}
@@ -998,13 +1041,19 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   // A chat in Regent's side panel has no sidebar; what would open there opens
   // as a popup instead (peekPopup), and files in the file viewer.
   const requestRightSidebarRef = useRef(requestRightSidebar);
+  const isRightSidebarOpenRef = useRef(isRightSidebarOpen);
+  const reopenRightSidebarOnPeekCloseRef = useRef(false);
   useEffect(() => {
     requestRightSidebarRef.current = requestRightSidebar;
+    isRightSidebarOpenRef.current = isRightSidebarOpen;
   });
   const onRightSidebarToggle = useCallback(
     (isOpen: boolean) => {
       if (embedded) return;
-      if (isOpen) setPeekChatId(null);
+      if (isOpen) {
+        reopenRightSidebarOnPeekCloseRef.current = false;
+        setPeekChatId(null);
+      }
       requestRightSidebarRef.current(isOpen);
     },
     [embedded]
@@ -1046,10 +1095,14 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     createNewChat,
     beginNewChat,
     loadChat,
+    seedChatSnapshot,
+    paginationByChat,
+    retryBackendConfigNow,
     isStreaming,
     activeStreamingChatId,
     chats,
     pinnedChats,
+    loadedChatMetadata,
     refreshChatListSilently,
     updateChatTitleLocally,
   } = useChatStore();
@@ -1121,6 +1174,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   } | null>(null);
   const [pendingFork, setPendingFork] = useState<ForkRequest | null>(null);
   const [forkBusy, setForkBusy] = useState(false);
+  const [forkingMessageIndex, setForkingMessageIndex] = useState<number | null>(null);
   const forkBusyRef = useRef(false);
   const [forkError, setForkError] = useState<string | null>(null);
   // `nonce` bumps on every click so re-selecting the *same* file re-triggers the
@@ -1456,7 +1510,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     consumeApprovalDecisions,
     removeInlineSurface,
   } = useAGUI({
-    url: `${getApiBase()}/chat`,
+    url: `${getStreamApiBase()}/chat`,
     onSpeechResult: (chatId, part) => {
       if (activeChatIdRef.current !== chatId) return;
       const result = parseToolResultEnvelope(part.output);
@@ -2510,13 +2564,28 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     [embedded, isRightSidebarOpen, onRightSidebarToggle]
   );
 
-  const configReady = !!(safeBackendConfig && safeConfig.model && safeConfig.agent);
+  const isAcpSession = Boolean(safeConfig.acp_agent_id);
+  const backendHasDefaultModel = Boolean(
+    safeBackendConfig?.userPreferences?.model || safeBackendConfig?.defaultModel
+  );
+  const configReady = !!(
+    safeBackendConfig &&
+    (isAcpSession || (safeConfig.model && safeConfig.agent))
+  );
+  // Show "Connecting to Neural Core..." only while the backend listing is
+  // missing or a non-ACP chat is still waiting for defaults the backend can
+  // actually supply. When no default model is configured at all, hiding the
+  // chat behind a perpetual connecting overlay strands the user.
+  const awaitingConfigOverlay =
+    !safeBackendConfig ||
+    (!isAcpSession &&
+      ((backendHasDefaultModel && !safeConfig.model) ||
+        (Boolean(safeBackendConfig.agents?.length) && !safeConfig.agent)));
 
   // Hands-free starts: the wake phrase, heard on this machine, and the
   // desktop-wide shortcut. Both do what the composer's mic button does,
   // and are disabled on external ACP sessions where native realtime voice
   // does not apply.
-  const isAcpSession = Boolean(safeConfig.acp_agent_id);
   const voiceTriggers = useVoiceTriggerSettings();
   const startVoiceHandsFree = () => {
     if (configReady && !isAcpSession && !voice.active) voice.start(currentChatId ?? null);
@@ -2548,6 +2617,10 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   });
 
   const [peekChatId, setPeekChatId] = useState<string | null>(null);
+  const peekSummary = peekChatId
+    ? (pinnedChats.find((chat) => chat.id === peekChatId) ??
+      chats.find((chat) => chat.id === peekChatId))
+    : undefined;
   const peekParents = useRef<string[]>([]);
   const openChild = (chatId: string): void => {
     if (peekChatId === chatId) return;
@@ -2603,14 +2676,34 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     [currentChatId, loadChat]
   );
 
+  const showsRegent = !embedded && currentChatId === FOCAL_CHAT_ID;
+  const showsRegentRef = useRef(showsRegent);
+  useEffect(() => {
+    showsRegentRef.current = showsRegent;
+  });
+
   // Regent hands work to other chats; following one opens it beside Regent
   // instead of leaving, and the panel's expand button still switches over.
   // The side panel and the right sidebar share the right slot -- opening one
-  // closes the other.
+  // temporarily hides the other, and closing the peek returns to Regent's
+  // status sidebar instead of leaving an empty slot.
   const openPeekChat = useCallback((chatId: string | null) => {
     peekParents.current = [];
-    if (chatId) requestRightSidebarRef.current(false);
+    if (chatId) {
+      if (isRightSidebarOpenRef.current || showsRegentRef.current) {
+        reopenRightSidebarOnPeekCloseRef.current = true;
+      }
+      requestRightSidebarRef.current(false);
+    }
     setPeekChatId(chatId);
+  }, []);
+  const closePeekChat = useCallback(() => {
+    const parent = peekParents.current.pop() ?? null;
+    setPeekChatId(parent);
+    if (!parent && (reopenRightSidebarOnPeekCloseRef.current || showsRegentRef.current)) {
+      reopenRightSidebarOnPeekCloseRef.current = false;
+      requestRightSidebarRef.current(true);
+    }
   }, []);
   // Coming back to Regent from a chat expanded out of the panel puts it back
   // in the panel, so the way back lands where you left.
@@ -2620,12 +2713,17 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     if (currentChatId !== expandedPeek.current) expandedPeek.current = null;
     openPeekChat(reopen);
   }, [currentChatId, openPeekChat]);
-  const showsRegent = !embedded && currentChatId === FOCAL_CHAT_ID;
   useEffect(() => {
     if (!showsRegent) return;
     setRegentSidePanelOpener(openPeekChat);
     return () => setRegentSidePanelOpener(null);
   }, [showsRegent, openPeekChat]);
+  useEffect(() => {
+    setRegentPeekChatId(showsRegent ? peekChatId : null);
+    return () => {
+      if (showsRegent) setRegentPeekChatId(null);
+    };
+  }, [showsRegent, peekChatId]);
   const peekRoomPx = rowWidthPx || viewportWidthPx || 1280;
   const peekMaxWidthPx = Math.max(400, Math.min(Math.round(peekRoomPx * 0.6), peekRoomPx - 360));
   const handleOpenChat = useCallback(
@@ -2893,7 +2991,35 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     safeMessages.length === 0 &&
     // Regent has no sidebar summary to count from, and its greeting flashed while its history loaded.
     (currentChatId === FOCAL_CHAT_ID || (currentChatSummary?.messageCount ?? 0) > 0);
-  const showConnectionOverlay = !configReady || isProbablyLoadingChatMessages;
+  const showConnectionOverlay = awaitingConfigOverlay || isProbablyLoadingChatMessages;
+  const showChatLoadFailed =
+    !awaitingConfigOverlay &&
+    !!currentChatId &&
+    !currentChatMessagesLoaded &&
+    currentChatLoadFailed &&
+    !showTransientAssistant &&
+    safeMessages.length === 0;
+  // The load keeps running; past this point the user also gets a way to kick it.
+  const [loadSlow, setLoadSlow] = useState(false);
+  const [slowLoadRetries, setSlowLoadRetries] = useState(0);
+  useEffect(() => {
+    setLoadSlow(false);
+    if (!showConnectionOverlay) return;
+    const timer = window.setTimeout(() => setLoadSlow(true), CHAT_LOAD_SLOW_MS);
+    return () => window.clearTimeout(timer);
+  }, [showConnectionOverlay, currentChatId, slowLoadRetries]);
+  const retrySlowLoad = useCallback(() => {
+    setSlowLoadRetries((n) => n + 1);
+    if (awaitingConfigOverlay) retryBackendConfigNow();
+    if (currentChatId && !currentChatMessagesLoaded)
+      void loadChat(currentChatId, { force: true, replaceInFlight: true });
+  }, [
+    awaitingConfigOverlay,
+    retryBackendConfigNow,
+    currentChatId,
+    currentChatMessagesLoaded,
+    loadChat,
+  ]);
   const isBackgroundChat = !!currentChatSummary?.platform || !!currentChatSummary?.heartbeatEnabled;
   // Keep useEventBus subscribed so the singleton EventSource stays open.
   const { memoryChats } = useEventBus();
@@ -2942,7 +3068,21 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     // A seed is only a local fast path. Always validate it against the
     // backend-owned approval contracts: a completed stream may have left a stale
     // sessionStorage snapshot even though its tool calls are already resolved.
-    const permissionCheckPromise: Promise<void> = !isBusStreaming(chatIdAtMount)
+    // ACP sessions use their own approval protocol, so skip native permission
+    // polling when entering an ACP chat with no local native approval seed.
+    const isAcpChat = !!(
+      safeConfig.acp_agent_id ||
+      currentChatSummary?.acpAgentId ||
+      (currentChatSummary as { acp_agent_id?: string | null } | undefined)?.acp_agent_id
+    );
+    const hasNativeApprovalSeed = !!savedSeed?.parts.some(
+      (part) => part.type === 'tool' && part.state === 'approval-requested' && !!part.approvalId
+    );
+    const permissionCheckPromise: Promise<void> = shouldCheckNativeChatPermissions({
+      isBusStreaming: isBusStreaming(chatIdAtMount),
+      isAcpChat,
+      hasNativeApprovalSeed,
+    })
       ? getChatPermissionState(chatIdAtMount)
           .then((state) => {
             if (cancelled || isBusStreaming(chatIdAtMount)) return;
@@ -2974,8 +3114,9 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     // On entry: reload from DB so any stream that completed while we were away
     // is visible. Covers platform/heartbeat chats and regular chats whose live
     // stream we abandoned on a previous navigation.
+    let hadAbandoned = abandonedStreamChatsRef.current.has(chatIdAtMount);
     let entryReloadPromise: Promise<void> = Promise.resolve();
-    if (isBackgroundChat || abandonedStreamChatsRef.current.has(chatIdAtMount)) {
+    if (isBackgroundChat || hadAbandoned) {
       abandonedStreamChatsRef.current.delete(chatIdAtMount);
       // If the stream already finished while we were away, the DB has the full
       // message — drop any preserved reconnect state so it isn't seeded stale.
@@ -3000,7 +3141,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
       }
       connectingRef.current = true;
 
-      const liveUrl = `${getApiBase()}${resourcePaths.observe()}`;
+      const liveUrl = `${getStreamApiBase()}${resourcePaths.observe()}`;
 
       // Seed with parts from a prior connection we abandoned on switch, so the
       // visible steps and in-flight tool states resume instead of resetting.
@@ -3061,6 +3202,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
           void tryConnect();
           return;
         }
+        const wasAttachingElsewhere = attachingRunStartedElsewhere;
         if (wasOptimistic && !streamed) setIsStreaming(false, chatIdAtMount);
         if (attachingRunStartedElsewhere && !cancelled) {
           // That run already ended: the reload below shows how it settled.
@@ -3070,7 +3212,16 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
         }
         if (!cancelled) {
           resumeBasePartsRef.current.delete(chatIdAtMount);
-          await loadChat(chatIdAtMount, { force: true }).catch(() => {});
+          if (
+            shouldReloadAfterMissedLiveStream({
+              wasOptimistic,
+              attachingRunStartedElsewhere: wasAttachingElsewhere,
+              hadAbandoned,
+            })
+          ) {
+            hadAbandoned = false;
+            await loadChat(chatIdAtMount, { force: true }).catch(() => {});
+          }
         }
         return;
       }
@@ -3166,7 +3317,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
       abandonedPartsRef.current.delete(chatIdAtMount);
       seeds.clear();
       clearParts();
-      loadChat(chatIdAtMount, { force: true }).catch(() => {});
+      loadChat(chatIdAtMount, { force: true, replaceInFlight: true }).catch(() => {});
     };
 
     // A run paused on approvals leaves streamingChatIdRef pinned here, which
@@ -3733,6 +3884,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
       if (!currentChatId || forkBusyRef.current) return;
       forkBusyRef.current = true;
       setForkBusy(true);
+      setForkingMessageIndex(request.messageIndex ?? null);
       setForkError(null);
       try {
         const result = await forkChat(currentChatId, {
@@ -3742,19 +3894,82 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
           targetAcpAgentId: request.targetAcpAgentId,
           targetAcpAgentName: request.targetAcpAgentName,
         });
+        const sourceMessages = messages ?? [];
+        const forkedMessages = sliceMessagesForFork(sourceMessages, request.messageIndex);
+        const seeded = forkedMessages !== null;
+        const sourcePagination = paginationByChat[currentChatId];
+        const seededConfig: Partial<ChatConfig> = resolveForkSeedConfig({
+          sourceConfig: safeConfig,
+          serverConfig: result.config,
+          sourceChatId: currentChatId,
+          sourceChatTitle: currentChatSummary?.title ?? loadedChatMetadata[currentChatId]?.title,
+          messageIndex: request.messageIndex,
+          targetRuntime: request.targetRuntime,
+          targetModel: request.targetModel,
+          targetAcpAgentId: request.targetAcpAgentId,
+          targetAcpAgentName: request.targetAcpAgentName,
+        });
+
+        if (seeded) {
+          const messageOffset =
+            request.messageIndex !== undefined
+              ? Math.min(sourcePagination?.messageOffset ?? 0, request.messageIndex)
+              : (sourcePagination?.messageOffset ?? 0);
+          const totalMessages =
+            request.messageIndex !== undefined
+              ? Math.max(request.messageIndex, messageOffset)
+              : (sourcePagination?.totalMessages ?? messageOffset + forkedMessages.length);
+          seedChatSnapshot(result.new_chat_id, {
+            messages: forkedMessages,
+            config: seededConfig,
+            summary: result.chat_summary,
+            title: result.chat_summary?.title,
+            projectId:
+              result.chat_summary?.projectId ??
+              currentChatSummary?.projectId ??
+              loadedChatMetadata[currentChatId]?.projectId ??
+              null,
+            pagination: {
+              messageOffset,
+              totalMessages,
+              hasMoreMessages: messageOffset > 0,
+            },
+          });
+        } else if (result.chat_summary || result.config) {
+          seedChatSnapshot(result.new_chat_id, {
+            config: seededConfig,
+            summary: result.chat_summary,
+            title: result.chat_summary?.title,
+            projectId: result.chat_summary?.projectId,
+          });
+        }
+
         setPendingFork(null);
-        // Open the branch first; the sidebar list can catch up in the background.
-        void refreshChatListSilently(undefined, true);
-        await loadChat(result.new_chat_id, { force: true });
+        // Only issue a full chat-list refresh when the backend didn't return a summary.
+        if (!result.chat_summary) {
+          void refreshChatListSilently(undefined, true);
+        }
+        await loadChat(result.new_chat_id, { force: !seeded });
       } catch (error) {
         setPendingFork(request);
         setForkError((error as Error).message);
       } finally {
         forkBusyRef.current = false;
         setForkBusy(false);
+        setForkingMessageIndex(null);
       }
     },
-    [currentChatId, loadChat, refreshChatListSilently]
+    [
+      currentChatId,
+      currentChatSummary,
+      loadChat,
+      loadedChatMetadata,
+      messages,
+      paginationByChat,
+      refreshChatListSilently,
+      safeConfig,
+      seedChatSnapshot,
+    ]
   );
 
   const requestFork = useCallback(
@@ -4318,13 +4533,23 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
               {/* Main Chat Column */}
               <div className="chat-column flex flex-col flex-1 min-w-0 min-h-0 h-full relative">
                 {showConnectionOverlay && (
-                  <div className="absolute inset-0 z-20 flex items-center justify-center bg-neutral-50 dark:bg-zinc-900">
+                  <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-neutral-50 dark:bg-zinc-900">
                     <LoadingIndicator />
+                    {loadSlow && <ChatLoadSlow onRetry={retrySlowLoad} />}
+                  </div>
+                )}
+                {showChatLoadFailed && (
+                  <div className="absolute inset-0 z-20 flex items-center justify-center bg-neutral-50 dark:bg-zinc-900">
+                    <ChatLoadFailed
+                      onRetry={() => {
+                        if (currentChatId) void loadChat(currentChatId, { force: true });
+                      }}
+                    />
                   </div>
                 )}
                 {/* Keep the content mounted and sized while the loading layer covers it. */}
                 <div
-                  className={`relative z-0 isolate flex-1 min-h-0 ${showConnectionOverlay ? 'invisible' : ''}`}
+                  className={`relative z-0 isolate flex-1 min-h-0 ${showConnectionOverlay || showChatLoadFailed ? 'invisible' : ''}`}
                 >
                   <div
                     ref={attachScrollContainer}
@@ -4358,9 +4583,18 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                         currentChatId={currentChatId}
                         briefing={currentChatId === FOCAL_CHAT_ID ? <FocalBriefing /> : undefined}
                         voice={voice}
-                        onAdoptSession={async (adoptedChatId) => {
-                          void refreshChatListSilently(undefined, true);
-                          await loadChat(adoptedChatId, { force: true });
+                        onAdoptSession={async (adoptedChatId, adoptResponse) => {
+                          const adoptSeed = adoptResponse
+                            ? buildAdoptChatSnapshot(adoptResponse)
+                            : null;
+                          const hasInitialMessages = Array.isArray(adoptResponse?.messages);
+                          if (adoptSeed) {
+                            seedChatSnapshot(adoptedChatId, adoptSeed);
+                          }
+                          if (!adoptResponse?.chat_summary) {
+                            void refreshChatListSilently(undefined, true);
+                          }
+                          await loadChat(adoptedChatId, { force: !hasInitialMessages });
                         }}
                         onFileMentionSelected={(mention) =>
                           setFileMentions((prev) => [
@@ -4404,6 +4638,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                             onForceWebContext={handleForceWebContext}
                             onRetry={!isStreaming ? handleRetry : undefined}
                             onFork={!isStreaming ? requestFork : undefined}
+                            forkingMessageIndex={forkingMessageIndex}
                             forkOrigin={forkOrigin}
                             onOpenForkOrigin={handleOpenForkOrigin}
                             onEditUserMessage={!isStreaming ? handleEditUserMessage : undefined}
@@ -4432,37 +4667,18 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                 </div>
 
                 {childTaskId && (
-                  <div className="shrink-0 space-y-2 border-t border-neutral-200 p-3 dark:border-zinc-700">
-                    {childTask && (
-                      <div className="flex items-center justify-between">
-                        <SubAgentStatusBadge status={childTask.status} t={t} />
-                        {isSubAgentActive(childTask.status) && (
-                          <button
-                            type="button"
-                            className="px-2 py-1 text-xs font-bold text-red-600"
-                            onClick={() => void handleStopSubAgent(childTaskId)}
-                          >
-                            {t('subAgents.stop')}
-                          </button>
-                        )}
-                      </div>
-                    )}
-                    {childTask?.error && (
-                      <p className="max-h-24 overflow-y-auto break-words text-xs text-neutral-600 dark:text-neutral-300">
-                        {childTask.error}
-                      </p>
-                    )}
-                    <SubAgentSteerBox
-                      taskId={childTaskId}
-                      canSend={!childTask || isSubAgentActive(childTask.status)}
-                    />
-                  </div>
+                  <SubAgentChatFooter
+                    taskId={childTaskId}
+                    task={childTask}
+                    streamingForCurrentChat={streamingForCurrentChat}
+                    onStop={(taskId) => void handleStopSubAgent(taskId)}
+                  />
                 )}
                 {(childTaskId
                   ? isSubAgentTerminal(childTask?.status)
                   : safeMessages.length > 0 || showTransientAssistant) && (
                   <div
-                    className={`px-2 pt-2 pb-6 flex flex-col gap-2 bg-neutral-50 dark:bg-zinc-900 relative z-10 shrink-0 ${showConnectionOverlay ? 'invisible' : ''}`}
+                    className={`px-2 pt-2 pb-6 flex flex-col gap-2 bg-neutral-50 dark:bg-zinc-900 relative z-10 shrink-0 ${showConnectionOverlay || showChatLoadFailed ? 'invisible' : ''}`}
                   >
                     <div className="chat-transcript-column mx-auto flex flex-col gap-2">
                       {hasPendingTransientApprovals && (
@@ -4547,14 +4763,13 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                 key="chat-peek"
                 chatId={peekChatId}
                 title={
-                  [...pinnedChats, ...chats].find((chat) => chat.id === peekChatId)?.title ??
+                  peekSummary?.title?.trim() ||
+                  loadedChatMetadata[peekChatId]?.title?.trim() ||
                   (peekChatId.startsWith('subagent-') ? t('subAgents.title') : undefined)
                 }
-                projectName={
-                  [...pinnedChats, ...chats].find((chat) => chat.id === peekChatId)?.projectName
-                }
+                projectName={peekSummary?.projectName}
                 maxWidthPx={peekMaxWidthPx}
-                onClose={() => setPeekChatId(peekParents.current.pop() ?? null)}
+                onClose={closePeekChat}
                 onExpand={(chatId) => {
                   expandedPeek.current = chatId;
                   void switchToChat(chatId);
@@ -4618,6 +4833,10 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                 onDismissTaskError={() => setTaskNavigationError(null)}
                 onTaskChat={async (chatId) => {
                   setTaskNavigationError(null);
+                  if (showsRegent && chatId !== FOCAL_CHAT_ID) {
+                    openPeekChat(chatId);
+                    return true;
+                  }
                   if (openBesideRegent(chatId)) return true;
                   try {
                     await loadChat(chatId, { throwOnError: true, validateBeforeSwitch: true });

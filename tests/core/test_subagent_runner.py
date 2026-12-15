@@ -443,6 +443,22 @@ def test_fork_config_keeps_the_parents_tools_and_holds_calls_to_its_own():
     assert config["prompt_cache_chat_id"] == "parent-fc"
 
 
+def test_fork_does_not_inherit_the_time_its_parent_had_left():
+    parent_turn = {
+        **_PARENT_TURN,
+        "time_budget_sec": 600,
+        "time_budget_remaining_sec": 590,
+    }
+    _record_parent_turn("parent-tb", parent_turn)
+
+    config = subagent_runner.fork_turn_config(
+        _fork_task("tb", "parent-tb"), {"model": "claude-opus-5-5"}
+    )
+
+    assert "time_budget_sec" not in config
+    assert "time_budget_remaining_sec" not in config
+
+
 def test_fork_without_a_tool_list_still_cannot_spawn_agents():
     _record_parent_turn("parent-nt", _PARENT_TURN)
     task = _fork_task("nt", "parent-nt")

@@ -1,0 +1,1 @@
+{"products": {"desktop": "patch"}, "summary": "OpenAI-compatible providers such as Fireworks now keep each chat on the same server, so more of every request is read from the prompt cache."}

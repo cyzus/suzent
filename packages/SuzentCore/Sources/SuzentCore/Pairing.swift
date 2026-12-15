@@ -26,6 +26,8 @@ public struct ClientSession: Decodable, Sendable {
     public let attachments: Int?
     public let scheduledTasks: Int?
     public var mailbox: Int? = nil
+    /// The desktop can mark inbox notifications unread again.
+    public var mailboxUnread: Int? = nil
     public var chatPagination: Int? = nil
     public var messagePagination: Int? = nil
     public var resourceApi: Int? = nil
@@ -33,9 +35,12 @@ public struct ClientSession: Decodable, Sendable {
     /// The desktop creates a new call's chat itself and drops it if the call sends nothing.
     public var voiceNewChat: Int? = nil
     public var chatOverview: Int? = nil
+    /// The desktop serves Regent's board of chats by where they stand.
+    public var chatStates: Int? = nil
     public var surfaces: Int? = nil
     public var steer: Int? = nil
     public var toolDetail: Int? = nil
+    public var artifacts: Int? = nil
     public var desktopName: String? = nil
     /// The desktop's identity device key, so the phone can find it in the user's roster.
     public var deviceKey: String? = nil
@@ -45,11 +50,14 @@ public struct ClientSession: Decodable, Sendable {
     public var supportsAttachments: Bool { attachments == 1 }
     public var supportsScheduledTasks: Bool { scheduledTasks == 1 }
     public var supportsChatOverview: Bool { chatOverview == 1 }
+    public var supportsChatStates: Bool { chatStates == 1 }
     public var supportsSurfaces: Bool { surfaces == 1 }
     public var supportsSteer: Bool { steer == 1 }
     public var supportsToolDetail: Bool { toolDetail == 1 }
+    public var supportsArtifacts: Bool { artifacts == 1 }
     public var supportsMessagePagination: Bool { messagePagination == 1 }
     public var supportsVoiceNewChat: Bool { voiceNewChat == 1 }
+    public var supportsMailboxUnread: Bool { mailboxUnread == 1 }
 
     public func validate() throws {
         guard clientProtocol == 1, streamProtocols.contains(1) else { throw PairingError.incompatible }

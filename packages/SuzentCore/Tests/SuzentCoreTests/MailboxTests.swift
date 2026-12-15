@@ -61,3 +61,79 @@ import Testing
     #expect(result.unread == 6)
     #expect(!result.hasMore)
 }
+
+private func inboxItem(_ id: Int, status: String = "routed", read: Bool = true, at createdAt: String = "2026-12-11T09:00:00Z",
+                       thread: String? = nil, summary: String = "Title", card: MailboxCard? = nil) -> MailboxItem {
+    MailboxItem(id: id, source: "src", eventType: "event", summary: summary, payload: "{}", status: status, chatId: nil,
+                createdAt: createdAt, readAt: read ? createdAt : nil,
+                presentation: MailboxPresentation(threadKey: thread, title: "Title", source: "src", context: nil, icon: "inbox", activity: nil, detail: nil),
+                card: card)
+}
+
+@Test func inboxScopesSeparateUnreadFromWhatNeedsTheUser() {
+    let threads = mailboxThreads([
+        inboxItem(1, status: "notified", read: false),
+        inboxItem(2, status: "notified"),
+        inboxItem(3, status: "error"),
+        inboxItem(4, status: "unrouted"),
+        inboxItem(5),
+    ])
+    #expect(mailboxVisibleThreads(threads, scope: .all, archived: []).map(\.latest.id) == [5, 4, 3, 2, 1])
+    #expect(mailboxVisibleThreads(threads, scope: .unread, archived: []).map(\.latest.id) == [1])
+    #expect(mailboxVisibleThreads(threads, scope: .needsYou, archived: []).map(\.latest.id) == [4, 3, 1])
+    #expect(mailboxVisibleThreads(threads, scope: .needsYou, archived: [3]).map(\.latest.id) == [4, 1])
+}
+
+@Test func archivedThreadReturnsWhenANewerEventArrives() {
+    let old = mailboxThreads([inboxItem(1, thread: "t")])
+    #expect(mailboxVisibleThreads(old, scope: .all, archived: [1]).isEmpty)
+    let updated = mailboxThreads([inboxItem(1, thread: "t"), inboxItem(2, thread: "t")])
+    #expect(mailboxVisibleThreads(updated, scope: .all, archived: [1]).map(\.latest.id) == [2])
+}
+
+@Test func inboxSectionsGroupByTheLatestEventsDay() throws {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = try #require(TimeZone(identifier: "UTC"))
+    let now = try #require(mailboxDate("2026-12-11T12:00:00Z"))
+    let threads = mailboxThreads([
+        inboxItem(1, at: "2026-12-01T08:00:00Z"),
+        inboxItem(2, at: "2026-12-10T23:59:00Z"),
+        inboxItem(3, at: "2026-12-10T00:00:00.250Z"),
+        inboxItem(4, at: "2026-12-11T00:00:00Z"),
+        inboxItem(5, at: "2026-12-11T12:01:00Z"),
+        inboxItem(6, at: "not a date"),
+    ])
+    let sections = mailboxSections(threads, now: now, calendar: calendar)
+    #expect(sections.map(\.day) == [.today, .yesterday, .earlier])
+    #expect(sections.map { $0.threads.map(\.latest.id) } == [[5, 4], [3, 2], [6, 1]])
+    #expect(mailboxSections([], now: now, calendar: calendar).isEmpty)
+}
+
+@Test func snippetPrefersTheCardBodyAsPlainText() {
+    let body = MailboxCard(github: false, badges: [], facts: [], commits: [], moreCommits: 0,
+                           body: "## Summary\n\n- Fixes **the** [inbox](https://x.test) for `snake_case` names", link: nil)
+    #expect(mailboxSnippet(inboxItem(1, card: body)) == "Summary Fixes the inbox for snake_case names")
+    #expect(mailboxSnippet(inboxItem(2, summary: "Different summary")) == "Different summary")
+    #expect(mailboxSnippet(inboxItem(3)) == nil)
+    let facts = MailboxCard(github: false, badges: [], facts: [MailboxFact(label: "branch", value: "main", mono: true, raw: false)],
+                            commits: [], moreCommits: 0, body: nil, link: nil)
+    #expect(mailboxSnippet(inboxItem(4, card: facts)) == "main")
+}
+
+@MainActor @Test func demoInboxHasSampleThreadsAndKeepsReadState() async throws {
+    let client = try DemoClient(language: "en")
+    let session = try await client.clientSession()
+    #expect(session.mailbox == 1 && session.supportsMailboxUnread)
+    let page = try await client.mailboxPage(category: "all", offset: 0)
+    let threads = mailboxThreads(page.items)
+    #expect(threads.count >= 6)
+    #expect(Set(mailboxSections(threads).map(\.day)) == [.today, .yesterday, .earlier])
+    #expect(page.unread == 2)
+    let unread = threads.flatMap(\.unreadIds)
+    try await client.readMailbox(ids: [unread[0]], all: false)
+    #expect(try await client.mailboxPage(category: "all", offset: 0).unread == 1)
+    try await client.unreadMailbox(ids: [unread[0]])
+    #expect(try await client.mailboxPage(category: "notifications", offset: 0).unread == 2)
+    try await client.readMailbox(ids: nil, all: true)
+    #expect(try await client.mailboxPage(category: "agent", offset: 0).unread == 0)
+}

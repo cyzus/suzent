@@ -25,7 +25,7 @@ from suzent.config import CONFIG
 from suzent.logger import get_logger
 from suzent.prompts import (
     CONTEXT_PRECEDENCE,
-    STATIC_INSTRUCTIONS,
+    build_static_instructions,
     register_dynamic_instructions,
 )
 
@@ -385,14 +385,21 @@ def create_agent(config: Dict[str, Any]) -> Agent[AgentDeps, str]:
 
     # --- Build instructions ---
     base_instructions = config.get("instructions", CONFIG.instructions)
+    if appended := config.get("append_instructions"):
+        base_instructions = "\n\n".join(
+            part for part in (base_instructions, appended) if part
+        )
     session_guidance_items = get_tool_session_guidance(sorted(enabled_tool_names))
     # A caller-supplied prompt replaces STATIC_INSTRUCTIONS outright, so the
     # precedence rules have to be prepended or a custom agent has nothing to
     # resolve a conflict against — and it still reads repository files and tool
     # output, which is where the conflict comes from.
     _custom_instructions = config.get("static_instructions")
+    # A closed tool set registers no deferred tools, so a prompt section for a
+    # tool outside it describes something the model cannot call.
+    closed_tool_set = frozenset(enabled_tool_names) if exact_tools else None
     if not _custom_instructions:
-        static_instructions = STATIC_INSTRUCTIONS
+        static_instructions = build_static_instructions(closed_tool_set)
     elif CONTEXT_PRECEDENCE in _custom_instructions:
         # Sub-agent prompts already carry it via SUBAGENT_PREAMBLE. Prepending
         # again would state the precedence rules twice in the same prompt, which
@@ -420,6 +427,7 @@ def create_agent(config: Dict[str, Any]) -> Agent[AgentDeps, str]:
     from suzent.core.system_reminder import (
         make_tool_output_sanitizer_history_processor,
     )
+    from suzent.core.run_budget import RunBudgetCapability
 
     capabilities = [
         # Error hooks run last-to-first, so listing this ahead of our other
@@ -431,6 +439,9 @@ def create_agent(config: Dict[str, Any]) -> Agent[AgentDeps, str]:
         ProcessHistory(make_compaction_history_processor(model_id=model_id)),
         ToolSearch(),
         ToolDenyCapability(denied_names=denied_tools),
+        # After compaction, so its notes land on the request that is sent, and
+        # before the prompt-cache recorders, so they see the request as sent.
+        RunBudgetCapability(),
     ]
     project_context_dir = config.get("_project_context_dir")
     working_context_dir = config.get("_working_context_dir")
@@ -488,6 +499,7 @@ def create_agent(config: Dict[str, Any]) -> Agent[AgentDeps, str]:
         session_guidance_items=session_guidance_items,
         enabled_model_ids=enabled_models,
         current_model_id=model_id,
+        closed_tool_set=closed_tool_set,
     )
 
     # Store metadata for later introspection
@@ -562,7 +574,15 @@ def build_agent_config(
 #
 # `_chat_id` / `_user_id` are safe to exclude only because every scoped section
 # is now resolved per run from `ctx.deps` rather than captured at construction.
-_TRANSIENT_KEYS = {"_runtime", "_chat_id", "_user_id", "_retry_expected_revision"}
+_TRANSIENT_KEYS = {
+    "_runtime",
+    "_chat_id",
+    "_user_id",
+    "_retry_expected_revision",
+    # A time budget is per run and only reaches the deps, never the agent.
+    "time_budget_sec",
+    "time_budget_remaining_sec",
+}
 
 
 def invalidate_agent() -> None:

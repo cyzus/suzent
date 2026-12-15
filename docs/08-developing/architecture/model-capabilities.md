@@ -221,15 +221,30 @@ the client has to do:
 
 | Provider | How caching is enabled | Where Suzent sets it |
 |---|---|---|
-| Gemini, DeepSeek, local servers | Automatic prefix caching on the server | Nothing to send |
+| Gemini | Automatic prefix caching on the server | Nothing to send |
 | Anthropic | Only when the request marks `cache_control` breakpoints | `anthropic_cache_settings()` in `core/model_factory.py`: tool and instruction breakpoints plus top-level automatic caching. Endpoints with a custom `base_url` get a last-message breakpoint instead, since compatible gateways may not implement automatic caching |
 | OpenAI API | Automatic, routed by `prompt_cache_key` | `PromptCacheRoutingCapability` in `core/prompt_cache.py` sets the key to the chat id on every request |
 | ChatGPT Subscription | Automatic, routed by the `session_id` header | Same capability, as a `session_id` header carrying the chat id |
+| Other OpenAI-compatible providers (Fireworks, DeepSeek, custom, local) | Automatic, best-effort routing unless a session id pins it | Same capability, as an `x-session-affinity` header carrying a SHA-256 of the chat id |
 
 The routing key has to be the chat being served, not a value fixed on the
 model: agents are cached and shared across chats. Without it, consecutive
 requests of one chat land on machines that never saw its prefix, and hits swing
 between almost all and almost none on a context that only grew.
+
+Every model built for the `openai` API type (`_create_openai_model()`, the
+native-provider path, and the local vLLM/SGLang clients) gets exactly one
+routing in `_register_openai_compat_routing()`: the `openai` provider at
+`api.openai.com` gets `prompt_cache_key`, and every other spec gets the
+`x-session-affinity` header. The rule follows the provider spec rather than the
+host, since a custom provider's base URL is often a local proxy in front of the
+real host. Fireworks documents the header for keeping a session on one replica;
+without it, a benchmark on Fireworks saw cache reads fall back to block
+boundaries or the shared system prompt on byte-identical prefixes, about 28% of
+uncached input. Servers that do not know the header ignore it, so it is sent
+broadly instead of per vendor. The value is hashed because it leaves for a third
+party. OpenRouter, Anthropic, Gemini and the other native handlers are not
+affected.
 
 `cost_ledger` records one row per model request with `cache_read_tokens` and
 `cache_write_tokens`, which is the place to check hit rates per model or chat.
@@ -392,8 +407,8 @@ misses the cache on its first request. A fork is built to match instead
   ordinary sub-agent. Without an explicit tool list the allowlist is the
   parent's tools, minus the agent tools, so a fork cannot spawn sub-agents.
 - **Same routing key.** `prompt_cache_chat_id` makes `PromptCacheRoutingCapability`
-  key the fork by its parent's chat, so OpenAI and ChatGPT route both to the
-  machine holding the prefix.
+  key the fork by its parent's chat, so OpenAI, ChatGPT and OpenAI-compatible
+  hosts route both to the machine holding the prefix.
 
 The fork falls back to an ordinary sub-agent when the parent has no turn
 recorded in this process (after a restart) or the fork runs another model. A

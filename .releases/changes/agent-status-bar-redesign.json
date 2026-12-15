@@ -1,0 +1,6 @@
+{
+  "products": {
+    "desktop": "minor"
+  },
+  "summary": "Redesign the normal Agent right status bar (Environment with working directory and branch on top, flat non-collapsible sections with View all actions, Instructions & skills with inline expandable session memory replacing the standalone Memory block, and standalone Git status at the bottom) and align backend git status with VS Code by ignoring untracked nested Git repositories under -uall."
+}

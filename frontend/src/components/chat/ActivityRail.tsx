@@ -6,6 +6,7 @@ import {
   runningSurfaceClass,
 } from './toolGroupIcon';
 import { RunningEffect } from './RunningEffect';
+import { MiddleTruncateText } from './MiddleTruncateText';
 import { summarizeActivity, type ActivitySummaryTool } from './activitySummary';
 import React, { useEffect, useState } from 'react';
 import type { AGUIPart } from '../../hooks/useAGUI';
@@ -667,7 +668,6 @@ export const ActivityRail: React.FC<{
           }`}
           style={runningKind === 'command' ? commandTypingStyle(headerLabel) : undefined}
         >
-          {runningKind && <RunningEffect kind={runningKind} />}
           {showSuzentBot && isCurrent && (!visible || hasPending) ? (
             <SuzentBotMark
               isThinking={thinking}
@@ -691,14 +691,15 @@ export const ActivityRail: React.FC<{
               hasOutput={!runningTool}
             />
           ) : null}
-          <span
-            className={`truncate min-w-0 ${thinking && !visible ? 'reasoning-thinking-label' : ''}${
-              runningKind === 'command' ? ' rs-type' : ''
-            }`}
+          <MiddleTruncateText
+            text={hasPending ? (currentLabel ?? t('activityRail.approvalNeeded')) : headerLabel}
             title={headerLabel}
-          >
-            {hasPending ? (currentLabel ?? t('activityRail.approvalNeeded')) : headerLabel}
-          </span>
+            disabled={runningKind === 'command'}
+            className={`${thinking && !visible ? 'reasoning-thinking-label' : ''}${
+              runningKind === 'command' ? ' rs-type' : ''
+            }`.trim()}
+          />
+          {runningKind && <RunningEffect kind={runningKind} />}
           {hasPending && (
             <span className="activity-rail-pending-badge">{t('activityRail.pending')}</span>
           )}

@@ -14,6 +14,7 @@ import {
   openDialog,
 } from './lib/desktop';
 import {
+  ArrowLeftIcon,
   ArrowPathIcon,
   CheckCircleIcon,
   ExclamationTriangleIcon,
@@ -42,6 +43,7 @@ import { MailboxView, type MailboxFocusRequest } from './components/mailbox/Mail
 import { ConversationIdentity, StatusBar } from './components/StatusBar';
 import { RegentLogoSlot } from './components/regent/RegentHeader';
 import { ChatProvider, useChatCoreStore } from './hooks/useChatStore';
+import { isChatRunning } from './hooks/useEventBus';
 import { GoalTasksProvider, useGoalTasks } from './hooks/useGoalTasks';
 import { ProjectProvider } from './hooks/useProjects';
 import { useNativeNotification } from './hooks/useNativeNotification';
@@ -92,7 +94,9 @@ import {
   MAX_LEFT_SIDEBAR_WIDTH_PX,
   SQUEEZED_MIN_CHAT_WIDTH_PX,
   getCanvasSidebarWidth,
+  getDrawerSidebarWidth,
   getRightSidebarMaxWidth,
+  getSidebarLayoutMode,
   shouldCollapseLeftSidebarOnRightOpen,
   shouldUseFullWidthRightSidebar,
 } from './lib/layout';
@@ -339,7 +343,9 @@ function AppInner(): React.ReactElement {
   };
   const closeSettingsPanel = () => {
     setIsSettingsOpen(false);
-    setIsLeftSidebarOpen(sidebarOpenBeforeSettings.current);
+    setIsLeftSidebarOpen(
+      window.innerWidth >= DESKTOP_BREAKPOINT_PX ? sidebarOpenBeforeSettings.current : false
+    );
   };
   const openSettings = (category: SettingsCategory = 'providers') => {
     if (isWeb()) {
@@ -373,11 +379,16 @@ function AppInner(): React.ReactElement {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [routeCategory]);
 
-  const mobile = viewportWidth < DESKTOP_BREAKPOINT_PX;
+  // A browser draws its own chrome: every window-control affordance below is
+  // desktop-only, or it renders buttons that cannot do anything.
+  const desktop = !isWeb();
+  const sidebarMode = getSidebarLayoutMode(viewportWidth, { isDesktopShell: desktop });
+  const isDockedSidebar = sidebarMode === 'docked';
+  const mobile = sidebarMode === 'mobile-home';
   const mobileNavigation = useMobileNavigation(mobile);
 
   // The left sidebar only ever closes itself under layout pressure -- too narrow
-  // for three panes, or the window crossing into mobile width. That's a loan,
+  // for three panes, or the window crossing into drawer width. That's a loan,
   // not a state change: we remember that *we* closed it (not the user) and
   // re-open it the moment there's room again.
   const leftCollapsedByLayoutRef = React.useRef(false);
@@ -400,11 +411,14 @@ function AppInner(): React.ReactElement {
         (isRightSidebarOpen ? MIN_RIGHT_SIDEBAR_WIDTH_PX : 0)
     )
   );
+  const effectiveLeftSidebarWidth = isDockedSidebar
+    ? leftSidebarWidth
+    : getDrawerSidebarWidth(preferredLeftWidth, viewportWidth);
   const panesCannotShareViewport = shouldCollapseLeftSidebarOnRightOpen(
     viewportWidth,
     leftSidebarWidth
   );
-  const leftSidebarReservedWidthPx = isLeftSidebarOpen ? leftSidebarWidth : 0;
+  const leftSidebarReservedWidthPx = isDockedSidebar && isLeftSidebarOpen ? leftSidebarWidth : 0;
 
   const rightSidebarMaxWidthPx = getRightSidebarMaxWidth(viewportWidth, leftSidebarReservedWidthPx);
   // Wide content has its own starting width, but shares the manual resize limit.
@@ -439,9 +453,6 @@ function AppInner(): React.ReactElement {
     () => detectDesktopPlatform(navigator.userAgent, navigator.platform),
     []
   );
-  // A browser draws its own chrome: every window-control affordance below is
-  // desktop-only, or it renders buttons that cannot do anything.
-  const desktop = !isWeb();
   const showStandaloneTitleBar =
     desktop && desktopPlatform !== 'windows' && desktopPlatform !== 'macos';
   const isWindowsDesktop = desktop && desktopPlatform === 'windows';
@@ -465,12 +476,19 @@ function AppInner(): React.ReactElement {
   React.useEffect(() => {
     loadChatRef.current = loadChat;
   }, [loadChat]);
+  const handleSidebarNavigate = () => {
+    if (mobile) {
+      mobileNavigation.open();
+    } else if (!isDockedSidebar) {
+      closeLeftSidebar();
+    }
+  };
   // The window may have been hidden on Memory, Skills or Settings; a tray
   // click should land on the conversation itself.
   const openChatFromTray = (chatId: string) => {
     if (isSettingsOpen) closeSettings();
     setMainView('chat');
-    mobileNavigation.open();
+    handleSidebarNavigate();
     void loadChat(chatId, { force: true });
   };
   const openFromNotification = (payload: unknown) => {
@@ -487,7 +505,7 @@ function AppInner(): React.ReactElement {
       itemId: target.mailboxItemId,
     }));
     setMainView(target.view);
-    mobileNavigation.open();
+    handleSidebarNavigate();
   };
   const openChatFromTrayRef = React.useRef(openChatFromTray);
   const openFromNotificationRef = React.useRef(openFromNotification);
@@ -714,7 +732,9 @@ function AppInner(): React.ReactElement {
   }
 
   React.useEffect(() => {
-    setViewSwitcher?.(setMainView as (view: 'chat' | 'memory') => void);
+    setViewSwitcher?.(
+      setMainView as (view: 'chat' | 'memory' | 'mailbox' | 'artifacts' | 'skills') => void
+    );
   }, [setViewSwitcher, setMainView]);
 
   const taskProjectId = currentChatProjectId;
@@ -810,16 +830,17 @@ function AppInner(): React.ReactElement {
         <TitleBar />
         <div className={`flex h-full relative ${showStandaloneTitleBar ? 'pt-8' : ''}`}>
           <Sidebar
-            width={leftSidebarWidth}
+            width={effectiveLeftSidebarWidth}
             maxWidth={leftSidebarMaxWidth}
-            isDesktop={viewportWidth >= DESKTOP_BREAKPOINT_PX}
+            mode={sidebarMode}
+            topOffset={showStandaloneTitleBar}
             onWidthChange={setPreferredLeftWidth}
             chatsContent={
               <>
                 <div className={isSettingsOpen ? 'hidden' : 'flex min-h-0 flex-1 flex-col'}>
                   <ChatList
                     mobile={mobile}
-                    onOpenChat={mobileNavigation.open}
+                    onOpenChat={handleSidebarNavigate}
                     searchOpen={sidebarSearchOpen}
                     onSearchOpenChange={setSidebarSearchOpen}
                     onOpenAutomation={() => openSettings('automation')}
@@ -830,7 +851,7 @@ function AppInner(): React.ReactElement {
                     onOpenView={(view) => {
                       setMemoryInitialTab(undefined);
                       setMainView(view);
-                      mobileNavigation.open();
+                      handleSidebarNavigate();
                     }}
                   />
                 </div>
@@ -857,7 +878,9 @@ function AppInner(): React.ReactElement {
               data-window-drag={isWindowsDesktop || showMacWindowControls ? '' : undefined}
             >
               <div className="flex min-w-0 flex-1 items-center gap-2 md:gap-0">
-                {showMacWindowControls && !isLeftSidebarOpen ? <MacTrafficLightsSpacer /> : null}
+                {showMacWindowControls && (!isLeftSidebarOpen || !isDockedSidebar) ? (
+                  <MacTrafficLightsSpacer />
+                ) : null}
                 {mobile ? (
                   <button
                     type="button"
@@ -875,7 +898,7 @@ function AppInner(): React.ReactElement {
                       <path d="m14 6-6 6 6 6" />
                     </svg>
                   </button>
-                ) : isLeftSidebarOpen ? (
+                ) : isDockedSidebar && isLeftSidebarOpen ? (
                   <div className="h-10 w-10 mr-3" aria-hidden="true" />
                 ) : (
                   <button
@@ -907,10 +930,45 @@ function AppInner(): React.ReactElement {
                     )}
                   </button>
                 )}
-                {/* The header names the conversation; a new chat keeps the brand title. */}
+                {/* The header names the conversation; secondary views get a clear back button. */}
                 {isSettingsOpen ? (
                   <HeaderTitle text={t('settings.title')} />
-                ) : mainView === 'chat' && currentChatId ? (
+                ) : mainView !== 'chat' ? (
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setMainView('chat')}
+                      className="-ml-2 inline-flex h-7 shrink-0 items-center gap-1.5 rounded px-2 text-xs font-bold text-neutral-700 transition-colors hover:bg-neutral-100 hover:text-brutal-black dark:text-zinc-200 dark:hover:bg-zinc-700 dark:hover:text-white"
+                      aria-label={
+                        currentChatId === FOCAL_CHAT_ID
+                          ? t('chatList.focal.back')
+                          : t('sidebar.backToChats')
+                      }
+                    >
+                      <ArrowLeftIcon className="h-3.5 w-3.5 shrink-0 stroke-2" aria-hidden="true" />
+                      <span>
+                        {currentChatId === FOCAL_CHAT_ID
+                          ? t('chatList.focal.back')
+                          : t('sidebar.backToChats')}
+                      </span>
+                    </button>
+                    <span
+                      aria-hidden="true"
+                      className="h-3.5 w-px shrink-0 bg-neutral-200 dark:bg-zinc-700"
+                    />
+                    <span className="truncate text-xs font-semibold text-neutral-500 dark:text-zinc-400">
+                      {mainView === 'artifacts'
+                        ? t('nav.artifacts')
+                        : mainView === 'mailbox'
+                          ? t('nav.mailbox')
+                          : mainView === 'memory'
+                            ? t('nav.memory')
+                            : mainView === 'skills'
+                              ? t('nav.plugins')
+                              : 'SUZENT'}
+                    </span>
+                  </div>
+                ) : currentChatId ? (
                   <ConversationIdentity />
                 ) : (
                   <HeaderTitle text="SUZENT" onUnlock={() => setMainView('emotes')} />
@@ -974,7 +1032,10 @@ function AppInner(): React.ReactElement {
                 <MailboxView
                   focusRequest={mailboxFocus}
                   onOpenChat={(chatId) => {
-                    void loadChat(chatId);
+                    void loadChat(
+                      chatId,
+                      isChatRunning(chatId) ? { force: true } : { authoritative: true }
+                    );
                     setMainView('chat');
                   }}
                   onOpenSettings={() => openSettings('automation')}
@@ -1004,7 +1065,10 @@ function AppInner(): React.ReactElement {
               >
                 <ArtifactsPage
                   onOpenChat={(chatId) => {
-                    void loadChat(chatId);
+                    void loadChat(
+                      chatId,
+                      isChatRunning(chatId) ? { force: true } : { authoritative: true }
+                    );
                     setMainView('chat');
                   }}
                 />
@@ -1027,25 +1091,28 @@ function AppInner(): React.ReactElement {
           category={routeCategory ?? undefined}
           onCategoryChange={isWeb() ? (next) => navigate(pathForCategory(next)) : undefined}
           navigationHost={settingsNavigationHost}
-          showInlineNavigation={!isLeftSidebarOpen || viewportWidth < DESKTOP_BREAKPOINT_PX}
+          showInlineNavigation={!isLeftSidebarOpen || !isDockedSidebar}
         />
         <GlobalSearchModal
           open={sidebarSearchOpen}
           onClose={() => setSidebarSearchOpen(false)}
           onOpenChat={(chatId) => {
-            void loadChat(chatId);
+            void loadChat(
+              chatId,
+              isChatRunning(chatId) ? { force: true } : { authoritative: true }
+            );
             setMainView('chat');
-            mobileNavigation.open();
+            handleSidebarNavigate();
           }}
           onNewChat={() => {
             beginNewChat();
             setMainView('chat');
-            mobileNavigation.open();
+            handleSidebarNavigate();
           }}
           onOpenView={(view) => {
             setMemoryInitialTab(undefined);
             setMainView(view);
-            mobileNavigation.open();
+            handleSidebarNavigate();
           }}
           onOpenAutomation={() => openSettings('automation')}
         />

@@ -512,6 +512,16 @@ body,
   height: 0;
 }
 
+/* A scroller inside a card: the thumb only takes the theme colour while the
+   pointer is over it, so a short scroll area does not carry a bar at rest. */
+.scrollbar-on-hover::-webkit-scrollbar-thumb {
+  background-color: transparent;
+}
+
+.scrollbar-on-hover:hover::-webkit-scrollbar-thumb {
+  background-color: var(--scrollbar-thumb);
+}
+
 /* Apply scrollbar style to pre blocks */
 pre {
   @apply scrollbar-thin;
@@ -1986,29 +1996,41 @@ code {
   --rs-chars: 1;
   --rs-enter: calc(var(--rs-type) + 250ms);
   position: relative;
-  overflow: hidden;
   isolation: isolate;
+}
+
+.running-surface--generic,
+.running-surface--browser {
+  overflow: hidden;
 }
 
 .dark .running-surface {
   --rs-ink: 255, 255, 255;
 }
 
-.rs-layer {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
+.rs-slot {
+  position: relative;
+  flex: 1 1 0%;
+  min-width: 0;
+  max-width: 180px;
+  height: 24px;
+  margin-left: auto;
+  overflow: hidden;
   pointer-events: none;
+  container: rs-slot / inline-size;
 }
 
 .rs-fx {
   position: absolute;
-  top: 2px;
-  right: 8px;
-  bottom: 2px;
-  width: 42%;
-  max-width: 220px;
+  inset: 0;
   overflow: hidden;
+}
+
+@container rs-slot (max-width: 63px) {
+  .rs-slot > .rs-fx,
+  .rs-slot > .rs-flash {
+    display: none;
+  }
 }
 
 .rs-fade-l {
@@ -2210,8 +2232,8 @@ code {
 .rs-delegate .rs-wire {
   position: absolute;
   top: 50%;
-  right: 18px;
-  left: 18px;
+  right: 16px;
+  left: 16px;
   height: 6px;
   margin-top: -3px;
 }
@@ -2231,7 +2253,7 @@ code {
   left: 0;
   width: 100%;
   height: 6px;
-  background: linear-gradient(rgba(var(--rs-ink), 0.85), rgba(var(--rs-ink), 0.85)) 0 0 / 20px 6px
+  background: linear-gradient(rgba(var(--rs-ink), 0.85), rgba(var(--rs-ink), 0.85)) 0 0 / 14px 6px
     no-repeat;
   animation: rs-message 1.6s ease-in-out infinite;
 }
@@ -2245,12 +2267,12 @@ code {
     opacity: 1;
   }
   70% {
-    transform: translateX(calc(100% - 20px));
+    transform: translateX(calc(100% - 14px));
     opacity: 1;
   }
   78%,
   100% {
-    transform: translateX(calc(100% - 20px));
+    transform: translateX(calc(100% - 14px));
     opacity: 0;
   }
 }
@@ -2529,8 +2551,16 @@ code {
   position: relative;
 }
 
+.rs-edit .rs-edit-line {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 78%;
+  height: 100%;
+}
+
 .rs-edit .rs-new b {
-  width: 100px;
+  width: 100%;
   background: rgba(var(--rs-ink), 0.7);
   transform-origin: left;
   animation: rs-edit-write 2.4s steps(10, end) infinite;
@@ -2540,9 +2570,10 @@ code {
   position: absolute;
   top: -2px;
   left: 0;
-  width: 2px;
+  width: 100%;
   height: 11px;
-  background: rgba(var(--rs-ink), 0.95);
+  background: linear-gradient(rgba(var(--rs-ink), 0.95), rgba(var(--rs-ink), 0.95)) 0 0 / 2px 100%
+    no-repeat;
   animation: rs-edit-caret 2.4s steps(10, end) infinite;
 }
 
@@ -2564,7 +2595,7 @@ code {
   }
   80%,
   100% {
-    transform: translateX(102px);
+    transform: translateX(calc(100% + 2px));
   }
 }
 
@@ -4199,61 +4230,44 @@ button.activity-turn-duration:focus-visible {
   padding-inline-end: 1.25rem;
 }
 
-/* Mobile conversations are a destination, with room for touch and safe areas. */
-@media (max-width: 1023px) {
-  .mobile-home {
-    border-right: 0;
-    padding-top: env(safe-area-inset-top);
-    padding-bottom: env(safe-area-inset-bottom);
-  }
+/* Phone-sized web browsers show the conversation list full-screen with touch targets and safe areas. */
+.mobile-home {
+  border-right: 0;
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+}
 
-  .mobile-home > div:first-child {
-    height: 88px;
-    padding: 20px;
-    border-bottom: 0;
-  }
+.mobile-home > div:first-child {
+  height: 56px;
+  padding-inline: 16px;
+}
 
-  .mobile-home .chat-list-actions {
-    order: -1;
-    padding: 0 16px 12px;
-    border-top: 0;
-  }
+.mobile-home .chat-list-actions > button {
+  min-height: 44px;
+  font-size: 14px;
+}
 
-  .mobile-home .chat-list-actions > button {
-    min-height: 44px;
-  }
+.mobile-home .chat-list-actions input {
+  height: 44px;
+  border-color: transparent;
+  border-radius: 0;
+  background: rgb(128 128 128 / 10%);
+  font-size: 16px;
+}
 
-  .mobile-home .chat-list-actions > button:first-child {
-    padding: 10px 12px;
-    border-radius: 0;
-    background: #facc15;
-    color: #171717;
-    font-size: 14px;
-    font-weight: 600;
-  }
+.mobile-home [data-chat-row] {
+  min-height: 52px;
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
 
-  .mobile-home .chat-list-actions input {
-    height: 44px;
-    border-color: transparent;
-    border-radius: 0;
-    background: rgb(128 128 128 / 10%);
-    font-size: 16px;
-  }
+.mobile-home nav > button {
+  min-height: 44px;
+  font-size: 14px;
+}
 
-  .mobile-home [data-chat-row] {
-    min-height: 60px;
-    padding-top: 12px;
-    padding-bottom: 12px;
-  }
-
-  .mobile-home nav > button {
-    min-height: 44px;
-    font-size: 14px;
-  }
-
-  .mobile-home .regent-dimmed {
-    opacity: 1;
-  }
+.mobile-home .regent-dimmed {
+  opacity: 1;
 }
 
 .brutal-range {

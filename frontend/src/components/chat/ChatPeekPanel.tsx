@@ -58,7 +58,7 @@ export const ChatPeekPanel: React.FC<ChatPeekPanelProps> = ({
     }
   };
   const shownWidth = Math.min(width, maxWidthPx);
-  const label = title ?? chatId;
+  const label = title && title !== chatId ? title : t('chatList.untitled');
   const iconButton =
     'inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brutal-blue dark:text-neutral-500 dark:hover:bg-zinc-800 dark:hover:text-neutral-200';
 

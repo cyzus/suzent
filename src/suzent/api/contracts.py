@@ -36,6 +36,11 @@ class MailboxReadRequest(BaseModel):
         return self
 
 
+class MailboxUnreadRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ids: list[Annotated[StrictInt, Field(gt=0)]] = Field(min_length=1, max_length=100)
+
+
 class CreateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     title: str = Field(default="New conversation", min_length=1, max_length=200)
@@ -68,7 +73,7 @@ class SteerRequest(ChatRequest):
 
 
 class ManageRequest(ChatRequest):
-    action: Literal["pin", "unpin", "rename", "move", "delete"]
+    action: Literal["pin", "unpin", "rename", "move", "delete", "resolve", "reopen"]
     value: str | None = Field(default=None, min_length=1, max_length=200)
 
 
@@ -147,6 +152,7 @@ class ApiChat(BaseModel):
     pinned: bool | None = None
     platform: str | None = None
     unreadCount: int | None = None
+    updatedAt: str | None = None
     parentChatId: str | None = None
     runtime: str | None = None
     acpAgentName: str | None = None
@@ -215,6 +221,14 @@ class ApiTasks(BaseModel):
     tasks: list[dict]
 
 
+class ApiChatStates(BaseModel):
+    """Regent's board: tracked chats by where they stand for the user."""
+
+    model_config = ConfigDict(extra="allow")
+    chats: list[dict]
+    counts: dict[str, int]
+
+
 class ApiOverview(BaseModel):
     goal: dict | None = None
     tasks: list[dict]
@@ -229,6 +243,24 @@ class ApiApprovals(BaseModel):
 
 class ApiUploads(BaseModel):
     attachments: list[dict]
+
+
+class ApiArtifact(BaseModel):
+    id: str
+    name: str
+    kind: Literal["image", "video", "audio", "file"]
+    contentType: str
+    size: int
+    modified: float
+    projectId: str
+    projectName: str | None = None
+    chatId: str | None = None
+    chatTitle: str | None = None
+
+
+class ApiArtifacts(BaseModel):
+    items: list[ApiArtifact]
+    total: int
 
 
 class ApiSession(BaseModel):

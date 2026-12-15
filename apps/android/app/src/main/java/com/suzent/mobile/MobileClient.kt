@@ -9,9 +9,16 @@ interface MobileClient {
     val supportsMailbox: Boolean get() = false
     suspend fun mailboxPage(category: String, offset: Int): MailboxPage = MailboxPage()
     suspend fun readMailbox(ids: List<Int>?, all: Boolean): Unit = throw UnsupportedOperationException()
+    /** The desktop can mark inbox notifications unread again. */
+    val supportsMailboxUnread: Boolean get() = false
+    suspend fun unreadMailbox(ids: List<Int>): Unit = throw UnsupportedOperationException()
     val supportsAttachments: Boolean
     val supportsScheduledTasks: Boolean
     val supportsChatOverview: Boolean
+    /** Whether the desktop serves Regent's board of chats by where they stand. */
+    val supportsChatStates: Boolean get() = false
+    /** Regent's board: the shared chats that are waiting, running or recently active, newest first. */
+    suspend fun chatBoard(): List<ChatBoardRow> = throw UnsupportedOperationException()
     val supportsSurfaces: Boolean
     val supportsSteer: Boolean
     fun close()
@@ -64,6 +71,24 @@ interface MobileClient {
     /** Whether a shortened tool call in the history can be fetched whole. */
     val supportsToolDetail: Boolean get() = false
     suspend fun toolDetail(chatId: String, toolCallId: String): ToolDetail = throw UnsupportedOperationException()
+    /** Whether the desktop lists the files its agent made, for the Files tab. */
+    val supportsArtifacts: Boolean get() = false
+    suspend fun artifacts(): List<Artifact> = throw UnsupportedOperationException()
+    /** Downloads one listed file into [destination]; [progress] gets a fraction, or null while the size is unknown. */
+    suspend fun artifactFile(id: String, destination: File, progress: (Float?) -> Unit = {}): Unit = throw UnsupportedOperationException()
+}
+
+/** A file the desktop's agent made or sent, as the Files tab lists it. */
+data class Artifact(val id: String, val name: String, val kind: String, val contentType: String, val size: Long,
+    val modified: Double, val projectId: String, val projectName: String? = null, val chatId: String? = null,
+    val chatTitle: String? = null) {
+    val isImage: Boolean get() = kind == "image"
+    val media: MediaItem get() = MediaItem(id, kind, name)
+
+    companion object {
+        fun from(wire: WireApiArtifact) = Artifact(wire.id, wire.name, wire.kind, wire.contentType, wire.size.toLong(),
+            wire.modified, wire.projectId, wire.projectName, wire.chatId, wire.chatTitle)
+    }
 }
 
 /** A tool call's whole input and output, for one the history shortened. */

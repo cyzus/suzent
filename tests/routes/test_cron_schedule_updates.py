@@ -85,3 +85,38 @@ async def test_editing_only_the_prompt_leaves_the_schedule_alone(temp_db, one_sh
     job = temp_db.get_cron_job(one_shot)
     assert job.prompt == "something else"
     assert job.next_run_at == before
+
+
+@pytest.mark.asyncio
+async def test_renaming_isolated_cron_job_syncs_its_chat_title(
+    temp_db, one_shot, monkeypatch
+):
+    from suzent.core.scheduler import SchedulerBrain
+
+    monkeypatch.setattr("suzent.core.scheduler.get_database", lambda: temp_db)
+    events: list[dict] = []
+    monkeypatch.setattr("suzent.core.stream_registry.emit_bus_event", events.append)
+
+    job = temp_db.get_cron_job(one_shot)
+    cron_chat_id = f"cron-{one_shot}"
+    SchedulerBrain()._ensure_cron_chat(cron_chat_id, job)
+
+    chat = temp_db.get_chat(cron_chat_id)
+    assert chat is not None
+    assert chat.title == "remind"
+    assert chat.config.get("auto_title") is False
+    assert chat.config.get("title_source") == "cron"
+
+    response = await update_cron_job(request(one_shot, {"name": "Enoxian 发版核查"}))
+    assert response.status_code == 200
+
+    updated = temp_db.get_chat(cron_chat_id)
+    assert updated is not None
+    assert updated.title == "Enoxian 发版核查"
+    assert events == [
+        {
+            "event": "chat_title_updated",
+            "chat_id": cron_chat_id,
+            "title": "Enoxian 发版核查",
+        }
+    ]

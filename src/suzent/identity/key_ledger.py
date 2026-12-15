@@ -111,6 +111,8 @@ class KeyLedger:
         # Whether the keys already here were recorded once, at version 0.
         self._started = False
         self._entries: dict[str, Entry] = {}
+        # Which version of each key every other computer was seen holding.
+        self._held: dict[str, dict[str, list[Any]]] = {}
         self._load()
 
     def _load(self) -> None:
@@ -129,6 +131,20 @@ class KeyLedger:
                 self._entries[str(name)] = Entry(**raw)
             except TypeError:
                 continue
+        held = data.get("held")
+        self._held = (
+            {
+                str(device): {
+                    str(name): list(version)
+                    for name, version in names.items()
+                    if isinstance(version, list) and len(version) == 2
+                }
+                for device, names in held.items()
+                if isinstance(names, dict)
+            }
+            if isinstance(held, dict)
+            else {}
+        )
 
     def _save(self) -> None:
         self._path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -137,6 +153,7 @@ class KeyLedger:
             "salt": self._salt,
             "started": self._started,
             "keys": {name: asdict(e) for name, e in sorted(self._entries.items())},
+            "held": self._held,
         }
         tmp.write_text(json.dumps(payload, indent=1), encoding="utf-8")
         os.replace(tmp, self._path)
@@ -300,6 +317,57 @@ class KeyLedger:
                 else:
                     del self._entries[name]
             self._save()
+
+    def note_manifest(self, device: str, manifest: Manifest) -> None:
+        """Remember the keys ``device`` says it holds."""
+        held: dict[str, list[Any]] = {}
+        for name, raw in manifest.items():
+            entry = _entry_of(raw)
+            if entry is not None and not entry.deleted:
+                held[name] = [entry.v, entry.by]
+        with self._lock:
+            if self._held.get(device) != held:
+                self._held[device] = held
+                self._save()
+
+    def note_records(self, device: str, records: Records) -> None:
+        """Remember the keys that went to, or came from, ``device``."""
+        with self._lock:
+            held = self._held.setdefault(device, {})
+            changed = False
+            for name, record in records.items():
+                if not isinstance(record, dict):
+                    continue
+                try:
+                    version = [int(record["v"]), str(record["by"])]
+                except (KeyError, TypeError, ValueError):
+                    continue
+                if record.get("value") is None:
+                    changed = held.pop(name, None) is not None or changed
+                elif held.get(name) != version:
+                    held[name] = version
+                    changed = True
+            if changed:
+                self._save()
+
+    def held_by(self, secrets: SecretManager, me: str, device: str) -> list[str]:
+        """Keys in use here that ``device`` was seen holding, same version."""
+        with self._lock:
+            self.refresh(secrets, me)
+            seen = self._held.get(device, {})
+            return sorted(
+                name
+                for name, e in self._entries.items()
+                if not e.deleted
+                and not e.local_only
+                and seen.get(name) == [e.v, e.by]
+                and secrets.get_backend_only(name)
+            )
+
+    def forget_device(self, device: str) -> None:
+        with self._lock:
+            if self._held.pop(device, None) is not None:
+                self._save()
 
     def received_names(self, secrets: SecretManager, me: str) -> list[str]:
         """Keys here that another computer sent and nobody changed here since."""

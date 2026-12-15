@@ -119,6 +119,8 @@ export interface StarChartSimInput {
   pointerTargetY: number;
   hoveredMoonIndex: number | null;
   sealEngaged: boolean;
+  /** A device is selected on a phone: its moon holds still so the user can read it. */
+  paused?: boolean;
   thisDeviceIndex?: number | null;
   species?: CelestialKindName;
   meta?: CelestialMeta | null;
@@ -411,7 +413,13 @@ export function stepStarChartSim(
   state.pointerX += (input.pointerTargetX - state.pointerX) * ptrEase;
   state.pointerY += (input.pointerTargetY - state.pointerY) * ptrEase;
 
-  const targetTimeScale = input.hoveredMoonIndex !== null ? 0.08 : input.sealEngaged ? 0.3 : 1.0;
+  const targetTimeScale = input.paused
+    ? 0
+    : input.hoveredMoonIndex !== null
+      ? 0.08
+      : input.sealEngaged
+        ? 0.3
+        : 1.0;
   const scaleEase = 1 - Math.exp(-safeDt * 6.8);
   state.timeScale += (targetTimeScale - state.timeScale) * scaleEase;
 

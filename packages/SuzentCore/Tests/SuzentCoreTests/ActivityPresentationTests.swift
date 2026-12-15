@@ -49,6 +49,18 @@ import Testing
     for kind in ["commandWatch", "delegate", "skill", "schedule", "generic", "read", "edit", "browser", "image", "speech", "message", "tasks", "grep", "web", "recall", "vision", "list"] {
         #expect(!runningScene(kind, elapsed: 1.3, width: 300, height: 46).isEmpty, "\(kind)")
     }
+    #expect(runningSurfaceIsRowOverlay("generic"))
+    #expect(runningSurfaceIsRowOverlay("browser"))
+    #expect(!runningSurfaceIsRowOverlay("edit"))
+    #expect(runningScene("edit", elapsed: 1.8, width: RunningSurfaceLayout.minSlotWidth - 1, height: 24, inSlot: true).isEmpty)
+    let narrowEdit = runningScene("edit", elapsed: 1.8, width: RunningSurfaceLayout.minSlotWidth, height: 24, inSlot: true)
+    #expect(!narrowEdit.isEmpty)
+    for mark in narrowEdit {
+        if case let .rect(x, _, width, _, _, _) = mark {
+            #expect(x >= 0 && x + width <= RunningSurfaceLayout.minSlotWidth + 0.01)
+        }
+    }
+    #expect(!runningScene("delegate", elapsed: 0.6, width: RunningSurfaceLayout.minSlotWidth, height: 24, inSlot: true).isEmpty)
     #expect(conveyorFrame(seconds: 0) == ConveyorFrame(beltOffset: 0, cubes: [-10, 8, 26]))
     #expect(conveyorFrame(seconds: Conveyor.period / 2).cubes.map { ($0 * 1e6).rounded() / 1e6 } == [-1, 17, 35])
     #expect(conveyorFrame(seconds: Conveyor.period * 0.999).cubes.max()! > Conveyor.width - 1)

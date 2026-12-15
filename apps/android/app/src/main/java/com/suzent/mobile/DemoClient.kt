@@ -12,7 +12,9 @@ import org.json.JSONObject
 
 /** A local workspace with scripted replies. It has no HTTP client, model key, or pairing token. */
 class DemoClient(fixture: String, private val storage: File? = null, language: String = Locale.getDefault().language,
-                 private val streamDurationMillis: Long = 4000) : MobileClient {
+                 private val streamDurationMillis: Long = 4000,
+                 /** Opens a bundled sample file by asset name; without it the demo lists no files. */
+                 private val asset: ((String) -> java.io.InputStream)? = null) : MobileClient {
     private data class Run(val id: String = UUID.randomUUID().toString(), var text: String,
         var started: Long = System.nanoTime(), var pending: Boolean, val tool: Boolean,
         var decision: Boolean? = null, var visible: Int = 0)
@@ -23,15 +25,105 @@ class DemoClient(fixture: String, private val storage: File? = null, language: S
     override val supportsAttachments = true
     override val supportsScheduledTasks = true
     override val supportsChatOverview = true
+    override val supportsChatStates = true
+    private val boardResolved = mutableMapOf<String, Boolean>()
+
+    /** Sample board rows stamped relative to when the demo opened; resolving one moves it to Resolved. */
+    override suspend fun chatBoard(): List<ChatBoardRow> {
+        val present = objects(records).associateBy { it.getString("id") }
+        return objects(strings.optJSONArray("board") ?: JSONArray()).mapNotNull { fixture ->
+            val row = JSONObject(fixture.toString())
+            val id = row.getString("chatId")
+            val record = present[id] ?: return@mapNotNull null
+            row.put("title", record.optString("title"))
+            row.put("lastActiveAt", opened.minusSeconds(60L * row.optInt("minutesAgo")).toString()); row.remove("minutesAgo")
+            if (runs.containsKey(id)) row.put("state", "running")
+            when (boardResolved[id]) {
+                true -> { row.put("state", "resolved"); row.remove("waitingKind"); row.remove("waitingReason") }
+                false -> if (row.optString("state") == "resolved") row.put("state", "idle")
+                null -> {}
+            }
+            ChatBoardRow.parse(row)
+        }
+    }
     override val supportsSurfaces = true
     override val supportsSteer = true
     override val supportsToolDetail = true
+    override val supportsMailbox = true
+    override val supportsMailboxUnread = true
+    private val mailboxRead = mutableMapOf<Int, Boolean>()
+    private val opened = Instant.now()
+
+    /** Sample inbox events stamped relative to when the demo opened, so they fall under today, yesterday and earlier. */
+    override suspend fun mailboxPage(category: String, offset: Int): MailboxPage {
+        val all = objects(strings.optJSONArray("mailbox") ?: JSONArray()).map { fixture ->
+            val item = JSONObject(fixture.toString())
+            val id = item.getInt("id")
+            val created = opened.minusSeconds(60L * item.optInt("minutesAgo")).toString()
+            val read = mailboxRead[id] ?: item.optBoolean("read")
+            item.put("createdAt", created).put("readAt", if (read) created else JSONObject.NULL)
+            item.remove("minutesAgo"); item.remove("read")
+            MailboxItem.parse(item)
+        }
+        val items = all.filter { item ->
+            when (category) {
+                "notifications" -> item.status == "notified"
+                "agent" -> item.sourceKind == "agent_inbox"
+                "external" -> item.sourceKind != "agent_inbox"
+                else -> true
+            }
+        }
+        return MailboxPage(items.drop(offset).take(50), all.count { it.unread }, items.size > offset + 50)
+    }
+
+    override suspend fun readMailbox(ids: List<Int>?, all: Boolean) {
+        val every = objects(strings.optJSONArray("mailbox") ?: JSONArray()).map { it.getInt("id") }
+        (if (all) every else ids.orEmpty()).forEach { mailboxRead[it] = true }
+    }
+
+    override suspend fun unreadMailbox(ids: List<Int>) { ids.forEach { mailboxRead[it] = false } }
     override suspend fun toolDetail(chatId: String, toolCallId: String): ToolDetail {
         delay(400)
         val detail = strings.optJSONObject("toolDetails")?.optJSONObject(toolCallId) ?: throw BackendClient.HttpFailure(404)
         return ToolDetail(detail.getString("args"), detail.getString("output"))
     }
+    override val supportsArtifacts = true
+    override suspend fun artifacts(): List<Artifact> {
+        val open = asset ?: return emptyList()
+        val now = System.currentTimeMillis() / 1000.0
+        return DEMO_FILES.mapIndexed { index, (name, chatId) ->
+            val record = objects(records).firstOrNull { it.optString("id") == chatId }
+            val size = open("demo-file-$name").use { it.readBytes().size.toLong() }
+            val extension = name.substringAfterLast('.')
+            Artifact(id = "%032x".format(index + 1), name = name,
+                kind = if (extension == "png") "image" else "file",
+                contentType = DEMO_TYPES[extension] ?: "application/octet-stream", size = size,
+                modified = now - 3600.0 * (index + 1), projectId = record?.optString("projectId") ?: "demo-home",
+                projectName = record?.optString("projectName")?.ifBlank { null },
+                chatId = chatId.takeIf { record != null }, chatTitle = record?.optString("title"))
+        }
+    }
+    override suspend fun artifactFile(id: String, destination: File, progress: (Float?) -> Unit) {
+        val open = asset ?: throw BackendClient.HttpFailure(404)
+        val name = DEMO_FILES.getOrNull(id.toInt(16) - 1)?.first ?: throw BackendClient.HttpFailure(404)
+        val bytes = open("demo-file-$name").use { it.readBytes() }
+        // Paced like a slow link, so the preview's progress shows offline too.
+        for (step in 1..5) { delay(120); progress(step / 5f) }
+        destination.writeBytes(bytes)
+    }
     val prompts: List<String> get() = listOf(label("prompt"), label("tool_prompt"))
+
+    /** A sample identity for the demo's identity page: several devices, some online, one of them this phone. */
+    val identity: DemoIdentity? get() {
+        val sample = strings.optJSONObject("identity") ?: return null
+        val roster = IdentityRoster.parse(sample.optJSONObject("roster")) ?: return null
+        val presence = sample.optJSONObject("status")
+        val status = presence?.keys()?.asSequence()?.mapNotNull { key ->
+            runCatching { key to DevicePresence.valueOf(presence.getString(key).uppercase()) }.getOrNull()
+        }?.toMap().orEmpty()
+        return DemoIdentity(roster, sample.optJSONObject("phones")?.optString("android")?.ifEmpty { null },
+            sample.optString("desktop").ifEmpty { null }, status)
+    }
 
     init {
         if (storage?.exists() == true) {
@@ -52,7 +144,7 @@ class DemoClient(fixture: String, private val storage: File? = null, language: S
     override fun cancelLive() {}
 
     fun reset() {
-        runs.clear(); uploads.clear()
+        runs.clear(); uploads.clear(); mailboxRead.clear(); boardResolved.clear()
         records = JSONArray(strings.getJSONArray("chats").toString())
         save()
     }
@@ -64,13 +156,22 @@ class DemoClient(fixture: String, private val storage: File? = null, language: S
 
     override suspend fun chats(): List<Chat> {
         runs.keys.toList().forEach(::advance)
-        return objects(records).map { Chat.parse(it).copy(messages = emptyList()) }
+        // Sample chats carry an age relative to when the demo opened; chats used since carry their own time.
+        // Ages come from the fixture by id, so a demo saved before they existed still shows them.
+        val ages = objects(strings.getJSONArray("chats")).filter { it.has("minutesAgo") }
+            .associate { it.getString("id") to it.getInt("minutesAgo") }
+        return objects(records).map { item ->
+            val stamped = item.opt("updatedAt") as? String
+                ?: ages[item.getString("id")]?.let { opened.minusSeconds(60L * it).toString() }
+            Chat.parse(item).copy(messages = emptyList(), updatedAt = stamped)
+        }
     }
     override suspend fun composer() = Chat("", "", false, emptyList(), "demo-home", label("home"), label("model"), models())
     override suspend fun create(title: String, projectId: String?): Chat {
         val project = objects(strings.getJSONArray("projects")).firstOrNull { it.getString("id") == (projectId ?: "demo-home") }
             ?: throw BackendClient.HttpFailure(400)
         val item = JSONObject().put("id", UUID.randomUUID().toString()).put("title", title).put("messages", JSONArray())
+            .put("updatedAt", Instant.now().toString())
             .put("isRunning", false).put("projectId", project.getString("id")).put("projectName", project.getString("name"))
             .put("model", label("model")).put("models", JSONArray(models()))
         records = JSONArray(listOf(item) + objects(records)); save()
@@ -90,6 +191,7 @@ class DemoClient(fixture: String, private val storage: File? = null, language: S
         if (runs.containsKey(id)) throw BackendClient.HttpFailure(409)
         when (action) {
             "pin", "unpin" -> item.put("pinned", action == "pin")
+            "resolve", "reopen" -> boardResolved[id] = action == "resolve"
             "rename" -> { require(!value.isNullOrBlank()); item.put("title", value) }
             "move" -> {
                 val project = objects(strings.getJSONArray("projects")).firstOrNull { it.getString("id") == value }
@@ -121,6 +223,7 @@ class DemoClient(fixture: String, private val storage: File? = null, language: S
         val messages = item.getJSONArray("messages")
         messages.put(message("user", text).put("files", JSONArray(attachments.map { uploads.getValue(it).second })))
         if (messages.length() == 1 && text.isNotEmpty()) item.put("title", text.take(60))
+        item.put("updatedAt", Instant.now().toString())
         val tool = item.optString("platform") != "focal" && matches(text, "keywords_tool")
         val reply = label(if (item.optString("platform") == "focal") "regent_reply" else if (attachments.isNotEmpty()) "attachment" else if (matches(text, "keywords_trip")) "plan" else "generic")
         runs[id] = Run(text = reply, pending = tool, tool = tool)
@@ -248,3 +351,13 @@ class DemoClient(fixture: String, private val storage: File? = null, language: S
         check(temporary.renameTo(target)) { "Could not save demo workspace" }
     }
 }
+
+/** Sample files bundled beside demo.json, with the conversation that "made" each one. */
+private val DEMO_FILES = listOf(
+    "tram-28-route.png" to "demo-trip",
+    "lisbon-itinerary.pdf" to "demo-trip",
+    "azulejo-palette.png" to "demo-trip",
+    "weekend-budget.csv" to "demo-trip",
+    "tomorrow-priorities.md" to "demo-note",
+)
+private val DEMO_TYPES = mapOf("png" to "image/png", "pdf" to "application/pdf", "csv" to "text/csv", "md" to "text/markdown")

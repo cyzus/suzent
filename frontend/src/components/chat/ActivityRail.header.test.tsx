@@ -397,7 +397,7 @@ it('keeps streaming content in the same container when the final-answer boundary
   expect(render(2)).toBe(render(0));
 });
 
-it('types out a running command and draws its output behind the header', () => {
+it('types out a running command and draws its output in an in-flow slot after the label', () => {
   const markup = renderRail({
     isCurrent: true,
     currentLabel: 'uv run pytest -q',
@@ -406,5 +406,21 @@ it('types out a running command and draws its output behind the header', () => {
   expect(markup).toContain('running-surface--command');
   expect(markup).toContain('rs-type');
   expect(markup).toContain('--rs-chars:16');
+  expect(markup).toContain('rs-slot');
   expect(markup).toContain('rs-loop');
+  expect(markup.indexOf('uv run pytest -q')).toBeLessThan(markup.indexOf('rs-slot'));
+});
+
+it('places the edit animation in an in-flow slot after the label and splits long filenames for middle truncation', () => {
+  const markup = renderRail({
+    isCurrent: true,
+    currentLabel: 'Editing EnvironmentSummary.tsx',
+    summaryTools: [{ toolName: 'edit_file', running: true }],
+  });
+  expect(markup).toContain('running-surface--edit');
+  expect(markup).toContain('rs-slot');
+  expect(markup).toContain('rs-edit-line');
+  expect(markup).toContain('Editing EnvironmentSumm');
+  expect(markup).toContain('ary.tsx');
+  expect(markup.indexOf('ary.tsx')).toBeLessThan(markup.indexOf('rs-slot'));
 });

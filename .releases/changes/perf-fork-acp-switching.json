@@ -1,0 +1,6 @@
+{
+  "products": {
+    "desktop": "patch"
+  },
+  "summary": "Speed up conversation forking and switching into Claude Code/Codex sessions with single-transaction forks, zero-wakeup local transcript import, cached CLI discovery, optimistic fork/adopt switching, and debounced sidebar refreshes."
+}

@@ -1,6 +1,7 @@
 import { resourcePaths } from '../lib/resourceAPI.generated';
 import React, {
   createContext,
+  startTransition,
   useContext,
   useState,
   useEffect,
@@ -20,7 +21,8 @@ import {
   type ChatKindCounts,
   type ThinkingEffort,
 } from '../types/api';
-import { getApiBase } from '../lib/api';
+import { getApiBase, type AdoptAcpSessionResponse } from '../lib/api';
+import { abortAfter, type AbortDeadline } from '../lib/abortAfter';
 import type { CitationSource } from '../lib/streamEvents';
 import { hideStreamingDrafts, isStreamingDraftMessage } from '../lib/streamingDrafts';
 import { collectRunTimings } from '../lib/runTiming';
@@ -103,9 +105,111 @@ function shouldKeepOptimisticUserMessage(
 }
 
 const DESKTOP_INITIAL_MESSAGE_LIMIT = 60;
+// A load the backend never answers would keep the chat behind its loading
+// screen for good; past this it counts as failed and the chat offers a retry.
+const CHAT_LOAD_TIMEOUT_MS = 20_000;
+// A config request the backend never answers would otherwise end the retries.
+const CONFIG_ATTEMPT_TIMEOUT_MS = 10_000;
 const DESKTOP_OLDER_MESSAGE_LIMIT = 60;
+export const FRESH_CHAT_SNAPSHOT_TTL_MS = 1500;
 const NO_CITATIONS: CitationSource[] = [];
 const NO_OUTLINE: ChatOutlineEntry[] = [];
+
+export interface ChatSnapshotSeed {
+  /** Pre-mapped UI messages (e.g. sliced from the source chat on fork). */
+  messages?: Message[];
+  /** Raw backend server messages (e.g. from /acp/sessions/adopt); mapped via mapServerMessages. */
+  rawMessages?: any[];
+  config?: Partial<ChatConfig>;
+  summary?: ChatSummary;
+  title?: string;
+  projectId?: string | null;
+  pagination?: {
+    messageOffset?: number;
+    totalMessages?: number;
+    hasMoreMessages?: boolean;
+  };
+  /** When true, also activates this chat immediately. */
+  activate?: boolean;
+}
+
+export function shouldReuseFreshSnapshot(
+  lastFetchedAt: number | undefined,
+  now = Date.now(),
+  ttlMs = FRESH_CHAT_SNAPSHOT_TTL_MS
+): boolean {
+  return (
+    typeof lastFetchedAt === 'number' && now - lastFetchedAt >= 0 && now - lastFetchedAt < ttlMs
+  );
+}
+
+export function sliceMessagesForFork(messages: Message[], messageIndex?: number): Message[] | null {
+  if (messageIndex === undefined) return [...messages];
+  let lastIncluded = -1;
+  let sawRawIndex = false;
+  for (let i = 0; i < messages.length; i++) {
+    const endIdx = messages[i].raw_message_end_index;
+    if (typeof endIdx === 'number') {
+      sawRawIndex = true;
+      if (endIdx <= messageIndex) {
+        lastIncluded = i;
+      }
+    }
+  }
+  if (!sawRawIndex) return null;
+  if (lastIncluded < 0) return [];
+  return messages.slice(0, lastIncluded + 1);
+}
+
+export function upsertChatSummary(
+  chats: ChatSummary[],
+  summary: ChatSummary
+): { chats: ChatSummary[]; inserted: boolean } {
+  const existingIndex = chats.findIndex((c) => c.id === summary.id);
+  if (existingIndex === -1) {
+    return { chats: [summary, ...chats], inserted: true };
+  }
+  const next = [...chats];
+  next[existingIndex] = { ...chats[existingIndex], ...summary };
+  return { chats: next, inserted: false };
+}
+
+export function buildAdoptChatSnapshot(res: AdoptAcpSessionResponse): ChatSnapshotSeed | null {
+  const hasMessages = Array.isArray(res.messages);
+  const hasConfig = !!res.config;
+  const hasSummary = !!res.chat_summary;
+  if (!hasMessages && !hasConfig && !hasSummary) {
+    return null;
+  }
+  const messageOffset = typeof res.message_offset === 'number' ? res.message_offset : 0;
+  const totalMessages =
+    typeof res.total_messages === 'number'
+      ? res.total_messages
+      : hasMessages
+        ? messageOffset + res.messages!.length
+        : undefined;
+  const hasMoreMessages =
+    typeof res.has_more_messages === 'boolean' ? res.has_more_messages : messageOffset > 0;
+  return {
+    rawMessages: hasMessages ? res.messages : undefined,
+    config: res.config
+      ? {
+          ...res.config,
+          ...(res.config_options ? { acp_config_options: res.config_options } : {}),
+        }
+      : undefined,
+    summary: res.chat_summary,
+    title: res.chat_summary?.title ?? res.title,
+    projectId: res.chat_summary?.projectId,
+    pagination: hasMessages
+      ? {
+          messageOffset,
+          totalMessages,
+          hasMoreMessages,
+        }
+      : undefined,
+  };
+}
 
 interface ChatPaginationState {
   messageOffset: number;
@@ -114,16 +218,54 @@ interface ChatPaginationState {
   loadingOlder: boolean;
 }
 
+export interface InFlightChatLoadMeta {
+  chatId: string;
+  aborted: boolean;
+  serverWins: boolean;
+  etagVersionAtStart: number;
+}
+
+export function shouldReuseInFlightChatLoad(
+  inFlight: InFlightChatLoadMeta | null,
+  request: {
+    chatId: string;
+    currentChatId: string | null;
+    serverWins: boolean;
+    etagVersionAtStart: number;
+    replaceInFlight?: boolean;
+    throwOnError?: boolean;
+  }
+): boolean {
+  if (!inFlight || inFlight.aborted) return false;
+  if (inFlight.chatId !== request.chatId) return false;
+  if (request.currentChatId !== request.chatId) return false;
+  if (request.replaceInFlight || request.throwOnError) return false;
+  if (request.serverWins && !inFlight.serverWins) return false;
+  return inFlight.etagVersionAtStart === request.etagVersionAtStart;
+}
+
+export function shouldAcceptAdvancedWindow(
+  existing: Message[],
+  windowAdvanced: boolean,
+  rollbackExpected: boolean
+): boolean {
+  if (!windowAdvanced || rollbackExpected) return false;
+  const lastLocal = existing[existing.length - 1];
+  const hasUnsavedOptimisticUser =
+    !!lastLocal && lastLocal.role === 'user' && typeof lastLocal.raw_message_end_index !== 'number';
+  return !hasUnsavedOptimisticUser;
+}
+
 export function mergePaginatedTail(
   existing: Message[],
   tailMapped: Message[],
   baseOffset: number,
   prevPagination: { messageOffset: number; totalMessages: number } | undefined,
   options: { rollbackExpected: boolean; serverTotal: number }
-): { messages: Message[]; effectiveOffset: number } {
+): { messages: Message[]; effectiveOffset: number; windowAdvanced: boolean } {
   const serverTruncated = !!prevPagination && options.serverTotal < prevPagination.totalMessages;
   if (baseOffset <= 0 || options.rollbackExpected || serverTruncated) {
-    return { messages: tailMapped, effectiveOffset: baseOffset };
+    return { messages: tailMapped, effectiveOffset: baseOffset, windowAdvanced: false };
   }
   // Only preserve a cached prefix when the existing loaded window reaches the
   // new tail boundary without a gap; otherwise discard the stale prefix and
@@ -139,18 +281,26 @@ export function mergePaginatedTail(
     maxCachedRawEnd >= baseOffset ||
     (!!prevPagination && prevPagination.totalMessages >= baseOffset && maxCachedRawEnd > 0);
   if (!contiguousWithTail) {
-    return { messages: tailMapped, effectiveOffset: baseOffset };
+    return {
+      messages: tailMapped,
+      effectiveOffset: baseOffset,
+      windowAdvanced: existing.length > 0 && baseOffset > maxCachedRawEnd,
+    };
   }
   const prefix = existing.filter(
     (m) => typeof m.raw_message_end_index === 'number' && m.raw_message_end_index <= baseOffset
   );
   if (prefix.length === 0) {
-    return { messages: tailMapped, effectiveOffset: baseOffset };
+    return {
+      messages: tailMapped,
+      effectiveOffset: baseOffset,
+      windowAdvanced: existing.length > 0 && baseOffset > maxCachedRawEnd,
+    };
   }
   const effectiveOffset = prevPagination
     ? Math.min(prevPagination.messageOffset, baseOffset)
     : baseOffset;
-  return { messages: [...prefix, ...tailMapped], effectiveOffset };
+  return { messages: [...prefix, ...tailMapped], effectiveOffset, windowAdvanced: false };
 }
 
 export function mapServerMessages(serverMessages: any[], baseOffset = 0): Message[] {
@@ -303,7 +453,10 @@ interface ChatStreamingContextValue {
   earlierOutlineByChat: Record<string, ChatOutlineEntry[]>;
 }
 
+type LoadedChatMetadata = Record<string, Pick<Chat, 'title' | 'projectId'>>;
+
 interface ChatCoreContextValue {
+  loadedChatMetadata: LoadedChatMetadata;
   config: ChatConfig;
   setConfig: (c: ChatConfig | ((prev: ChatConfig) => ChatConfig)) => void;
   setChatConfigForId: (chatId: string, config: ChatConfig) => Promise<void>;
@@ -314,6 +467,8 @@ interface ChatCoreContextValue {
   updateAssistantStreaming: (delta: string, chatId?: string | null) => void;
   backendConfig: ConfigOptions | null;
   refreshBackendConfig: () => Promise<void>;
+  /** Run the waiting retry of the config listing now instead of after its backoff. */
+  retryBackendConfigNow: () => void;
   newAssistantMessage: (chatId?: string | null) => void;
   resetChat: () => void;
   shouldResetNext: boolean;
@@ -321,6 +476,8 @@ interface ChatCoreContextValue {
   setIsStreaming: (streaming: boolean, chatId?: string | null) => void;
   removeEmptyAssistantMessage: (chatId?: string | null) => void;
   currentChatId: string | null;
+  /** Urgent chat id updated synchronously on click for immediate sidebar highlight. */
+  selectedChatId: string | null;
   /** True once the current chat's messages have been fetched (or created locally). */
   currentChatMessagesLoaded: boolean;
   /** True when the last attempt to fetch the current chat's messages failed. */
@@ -340,6 +497,8 @@ interface ChatCoreContextValue {
   loadOlderMessages: (chatId?: string | null, throughRawIndex?: number) => Promise<number>;
   /** Warm up an uncached chat in the background (e.g. on sidebar row hover). */
   prefetchChat: (chatId: string) => void;
+  /** Atomically seed messages, config, pagination, metadata, and list summary for a chat. */
+  seedChatSnapshot: (chatId: string, snapshot: ChatSnapshotSeed) => void;
   chats: ChatSummary[];
   pinnedChats: ChatSummary[];
   /** Archived chats are left out of `chats`; this counts them for the sidebar. */
@@ -359,8 +518,14 @@ interface ChatCoreContextValue {
       trusted?: boolean;
       throwOnError?: boolean;
       validateBeforeSwitch?: boolean;
+      /** Abort any in-flight load for the same chat instead of sharing it. */
+      replaceInFlight?: boolean;
+      /** Skip forcing a refetch if this chat already completed a fresh load at or after this timestamp (ms). */
+      ifNotLoadedSince?: number;
       /** Fetch into the cache without making it the current chat (a side panel's chat). */
       background?: boolean;
+      /** Skip blocking refetch when a fresh prefetched/seeded snapshot already exists. */
+      preferFreshCache?: boolean;
     }
   ) => Promise<void>;
   saveCurrentChat: (skipRefresh?: boolean) => Promise<void>;
@@ -378,8 +543,10 @@ interface ChatCoreContextValue {
   updateMessage: (index: number, update: Partial<Message>, chatId?: string | null) => void;
   truncateMessagesFrom: (fromIndex: number, chatId?: string | null) => void;
   markChatRollbackExpected: (chatId?: string | null) => void;
-  setViewSwitcher?: (switcher: (view: 'chat' | 'memory') => void) => void;
-  switchToView?: (view: 'chat' | 'memory') => void;
+  setViewSwitcher?: (
+    switcher: (view: 'chat' | 'memory' | 'mailbox' | 'artifacts' | 'skills') => void
+  ) => void;
+  switchToView?: (view: 'chat' | 'memory' | 'mailbox' | 'artifacts' | 'skills') => void;
   hideToolCalls: boolean;
   toggleHideToolCalls: () => void;
 }
@@ -439,6 +606,61 @@ const stripReusableConfig = (config: ChatConfig): ChatConfig => {
   ].forEach((key) => delete reusable[key]);
   return reusable as unknown as ChatConfig;
 };
+
+/**
+ * Resolve the config to seed into a freshly forked chat.
+ *
+ * When the backend returns `serverConfig`, treat it as authoritative so keys
+ * stripped server-side (such as `runtime`, `acp_agent_id`, and `acp_session_id`)
+ * are never resurrected from the source chat. Only when talking to an older
+ * backend that omits `config` do we construct a stripped local fallback.
+ */
+export function resolveForkSeedConfig(params: {
+  sourceConfig: ChatConfig;
+  serverConfig?: Partial<ChatConfig> | null;
+  sourceChatId: string;
+  sourceChatTitle?: string;
+  messageIndex?: number;
+  targetRuntime?: 'native' | 'acp';
+  targetModel?: string;
+  targetAcpAgentId?: string;
+  targetAcpAgentName?: string;
+}): Partial<ChatConfig> {
+  if (params.serverConfig) {
+    return { ...params.serverConfig };
+  }
+  const reusable = stripReusableConfig(params.sourceConfig) as unknown as Record<string, unknown>;
+  [
+    'unread_count',
+    'isolation',
+    'worktree_path',
+    'worktree_branch',
+    'worktree_repo_root',
+    'worktree_base_commit',
+    'worktree_created_at',
+    'worktree_cleaned_at',
+  ].forEach((key) => delete reusable[key]);
+
+  const fallback: Partial<ChatConfig> = {
+    ...(reusable as Partial<ChatConfig>),
+    forked_from_chat_id: params.sourceChatId,
+    forked_from_chat_title: params.sourceChatTitle,
+    forked_from_message_index: params.messageIndex,
+  };
+  if (params.targetRuntime === 'native') {
+    fallback.runtime = 'native';
+    if (params.targetModel) fallback.model = params.targetModel;
+  } else if (params.targetRuntime === 'acp') {
+    fallback.runtime = 'acp';
+    if (params.targetAcpAgentId) {
+      fallback.acp_agent_id = params.targetAcpAgentId;
+      fallback.acp_agent_name = params.targetAcpAgentName ?? params.targetAcpAgentId;
+    }
+  } else if (params.targetModel) {
+    fallback.model = params.targetModel;
+  }
+  return fallback;
+}
 
 /** Union the always-equipped tools into a selection.
  *
@@ -631,9 +853,11 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
     Record<string, ChatOutlineEntry[]>
   >({});
   const olderLoadInFlightRef = useRef<Set<string>>(new Set());
-  const prefetchControllerRef = useRef<{ chatId: string; controller: AbortController } | null>(
-    null
-  );
+  const prefetchControllerRef = useRef<{
+    chatId: string;
+    controller: AbortController;
+    promise: Promise<void>;
+  } | null>(null);
   const [config, setConfigState] = useState<ChatConfig>(defaultConfig);
   const [backendConfig, setBackendConfig] = useState<ConfigOptions | null>(null);
   // Read from callbacks that must not be rebuilt whenever the listing changes.
@@ -647,21 +871,26 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
   const [activeStreamingChatId, setActiveStreamingChatId] = useState<string | null>(null);
   const activeStreamingChatIdRef = useRef<string | null>(null); // Ref for synchronous access
   const [currentChatId, setCurrentChatId] = useState<string | null>(null);
+  const [selectedChatId, setSelectedChatId] = useState<string | null>(null);
   // Read after a load's fetch resolves, so a slower load for a chat the user
   // already left cannot overwrite the active chat's title or config.
-  const currentChatIdRef = useRef<string | null>(currentChatId);
-  currentChatIdRef.current = currentChatId;
+  // Synced from `selectedChatId` (the urgent target) rather than `currentChatId`
+  // so an urgent render preceding a `startTransition` commit never reverts the ref.
+  const currentChatIdRef = useRef<string | null>(selectedChatId);
+  currentChatIdRef.current = selectedChatId;
   const [currentChatTitle, setCurrentChatTitle] = useState<string>('New Chat');
   const [chats, setChats] = useState<ChatSummary[]>([]);
   const [pinnedChats, setPinnedChats] = useState<ChatSummary[]>([]);
   const [archivedCount, setArchivedCount] = useState(0);
-  const [loadedChatProjects, setLoadedChatProjects] = useState<Record<string, string | null>>({});
+  const [loadedChatMetadata, setLoadedChatMetadata] = useState<LoadedChatMetadata>({});
+  const loadedChatMetadataRef = useRef<LoadedChatMetadata>(loadedChatMetadata);
+  loadedChatMetadataRef.current = loadedChatMetadata;
   const currentChatProjectId = currentChatId
     ? ((
         chats.find((chat) => chat.id === currentChatId) ??
         pinnedChats.find((chat) => chat.id === currentChatId)
       )?.projectId ??
-      loadedChatProjects[currentChatId] ??
+      loadedChatMetadata[currentChatId]?.projectId ??
       null)
     : null;
   const [chatTotal, setChatTotal] = useState<number>(0);
@@ -685,16 +914,27 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
   const rollbackExpectedChatIdsRef = useRef<Set<string>>(new Set());
   const chatEtagsRef = useRef<Map<string, string>>(new Map());
   const chatEtagVersionRef = useRef<Map<string, number>>(new Map());
+  const lastLoadCompletedAtRef = useRef<Map<string, number>>(new Map());
   const invalidateChatEtag = useCallback((chatId: string | null | undefined) => {
     if (!chatId) return;
     chatEtagsRef.current.delete(chatId);
+    lastLoadCompletedAtRef.current.delete(chatId);
     chatEtagVersionRef.current.set(chatId, (chatEtagVersionRef.current.get(chatId) ?? 0) + 1);
   }, []);
-  const activeLoadControllerRef = useRef<AbortController | null>(null);
+  const activeLoadRef = useRef<{
+    chatId: string;
+    controller: AbortController;
+    promise: Promise<void>;
+    serverWins: boolean;
+    etagVersionAtStart: number;
+  } | null>(null);
+  const lastFetchedAtRef = useRef<Map<string, number>>(new Map());
   const backgroundLoadControllersRef = useRef<Map<string, AbortController>>(new Map());
   const messagesByChatRef = useRef(messagesByChat);
   const configByChatRef = useRef(configByChat);
-  const viewSwitcherRef = useRef<((view: 'chat' | 'memory') => void) | null>(null);
+  const viewSwitcherRef = useRef<
+    ((view: 'chat' | 'memory' | 'mailbox' | 'artifacts' | 'skills') => void) | null
+  >(null);
   const [hideToolCalls, setHideToolCalls] = useState(() => {
     try {
       const stored = localStorage.getItem('suzent_hide_tool_calls');
@@ -731,15 +971,21 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
     configByChatRef.current = configByChat;
   }, [configByChat]);
 
-  const setViewSwitcher = useCallback((switcher: (view: 'chat' | 'memory') => void) => {
-    viewSwitcherRef.current = switcher;
-  }, []);
+  const setViewSwitcher = useCallback(
+    (switcher: (view: 'chat' | 'memory' | 'mailbox' | 'artifacts' | 'skills') => void) => {
+      viewSwitcherRef.current = switcher;
+    },
+    []
+  );
 
-  const switchToView = useCallback((view: 'chat' | 'memory') => {
-    if (viewSwitcherRef.current) {
-      viewSwitcherRef.current(view);
-    }
-  }, []);
+  const switchToView = useCallback(
+    (view: 'chat' | 'memory' | 'mailbox' | 'artifacts' | 'skills') => {
+      if (viewSwitcherRef.current) {
+        viewSwitcherRef.current(view);
+      }
+    },
+    []
+  );
 
   const getMessagesForChat = useCallback(
     (chatId: string | null) => {
@@ -794,6 +1040,11 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
     }
     return defaultConfig;
   }, [backendConfig]);
+  // A chat load outlives the render that started it: the backend's config
+  // listing can land while it is in flight, and the load must fill the chat's
+  // config from that listing, not from the empty defaults it started with.
+  const computeDefaultConfigRef = useRef(computeDefaultConfig);
+  computeDefaultConfigRef.current = computeDefaultConfig;
 
   const beginNewChat = useCallback(() => {
     const defaultConfig = computeDefaultConfig();
@@ -801,6 +1052,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
       ...defaultConfig,
       permission_mode: config.permission_mode ?? defaultConfig.permission_mode,
     };
+    currentChatIdRef.current = null;
+    setSelectedChatId(null);
     setCurrentChatId(null);
     setCurrentChatTitle('New Chat');
     setShouldResetNext(true);
@@ -883,10 +1136,28 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
   // resolves after a chat's own config was installed, so applying defaults there
   // would silently switch the open chat's model and tools — and the next message
   // would run with them.
+  const pendingConfigRetryRef = useRef<{ timer: number; run: () => void } | null>(null);
+  const inFlightConfigRef = useRef<{ controller: AbortController; retryNow: boolean } | null>(null);
   const fetchConfigWithRetry = useCallback(
     async (attempt = 1, maxAttempts = 5, applyDefaults = true) => {
+      const scheduleRetry = (delay: number) => {
+        const run = () => {
+          pendingConfigRetryRef.current = null;
+          void fetchConfigWithRetry(attempt + 1, maxAttempts, applyDefaults);
+        };
+        pendingConfigRetryRef.current = { timer: window.setTimeout(run, delay), run };
+      };
+      const controller = new AbortController();
+      const deadline = abortAfter(controller, CONFIG_ATTEMPT_TIMEOUT_MS);
+      const inFlight = { controller, retryNow: false };
+      inFlightConfigRef.current = inFlight;
       try {
-        const res = await fetch(`${getApiBase()}/config`);
+        // no-store: the browser holds a cacheable GET back while an identical one
+        // is in flight, so a hung attempt would also hang the one meant to replace it.
+        const res = await fetch(`${getApiBase()}/config`, {
+          signal: controller.signal,
+          cache: 'no-store',
+        });
         if (res.ok) {
           const data: ConfigOptions = await res.json();
 
@@ -921,7 +1192,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
           console.log(
             `Backend not ready (${res.status}), retrying in ${delay}ms... (attempt ${attempt}/${maxAttempts})`
           );
-          setTimeout(() => fetchConfigWithRetry(attempt + 1, maxAttempts, applyDefaults), delay);
+          scheduleRetry(delay);
         } else {
           console.error(
             'Failed to fetch config after',
@@ -932,16 +1203,54 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
           );
         }
       } catch (error) {
+        if (inFlight.retryNow) {
+          scheduleRetry(0);
+          return;
+        }
         if (attempt < maxAttempts) {
           // Network error, retry with exponential backoff
           const delay = Math.min(1000 * Math.pow(2, attempt - 1), 5000);
           console.log(
             `Error fetching config, retrying in ${delay}ms... (attempt ${attempt}/${maxAttempts})`
           );
-          setTimeout(() => fetchConfigWithRetry(attempt + 1, maxAttempts, applyDefaults), delay);
+          scheduleRetry(delay);
         } else {
           console.error('Error fetching config after', maxAttempts, 'attempts:', error);
         }
+      } finally {
+        deadline.clear();
+        if (inFlightConfigRef.current === inFlight) inFlightConfigRef.current = null;
+      }
+    },
+    []
+  );
+
+  const retryBackendConfigNow = useCallback(() => {
+    const pending = pendingConfigRetryRef.current;
+    if (pending) {
+      window.clearTimeout(pending.timer);
+      pendingConfigRetryRef.current = null;
+      pending.run();
+      return;
+    }
+    // An attempt still waiting on the backend would hold the retry until it
+    // times out, so drop it and ask again now.
+    const inFlight = inFlightConfigRef.current;
+    if (inFlight) {
+      inFlight.retryNow = true;
+      inFlight.controller.abort();
+      return;
+    }
+    // Neither a retry timer nor an in-flight attempt is active (e.g. after a
+    // cleanup or when refreshing an incomplete listing): start a fresh fetch.
+    void fetchConfigWithRetry(1, Infinity, !backendConfigRef.current);
+  }, [fetchConfigWithRetry]);
+
+  useEffect(
+    () => () => {
+      if (pendingConfigRetryRef.current) {
+        window.clearTimeout(pendingConfigRetryRef.current.timer);
+        pendingConfigRetryRef.current = null;
       }
     },
     []
@@ -951,10 +1260,39 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
     await fetchConfigWithRetry();
   }, [fetchConfigWithRetry]);
 
-  // Fetch backend config once on mount
+  // A chat with no model or agent stays behind its loading screen. Any config
+  // that reaches the store that way (a load that began before the backend's
+  // config listing arrived, say) is completed from the listing.
+  useEffect(() => {
+    if (!backendConfig) return;
+    const defaults = computeDefaultConfig();
+    if (!defaults.model && !defaults.agent) return;
+    const complete = (chatConfig: ChatConfig): ChatConfig => {
+      const nextModel = chatConfig.model || defaults.model;
+      const nextAgent = chatConfig.agent || defaults.agent;
+      if (nextModel === chatConfig.model && nextAgent === chatConfig.agent) return chatConfig;
+      return {
+        ...chatConfig,
+        model: nextModel,
+        agent: nextAgent,
+      };
+    };
+    setConfigByChat((prev) => {
+      let next: typeof prev | null = null;
+      for (const [key, chatConfig] of Object.entries(prev)) {
+        const completed = complete(chatConfig);
+        if (completed !== chatConfig) (next ??= { ...prev })[key] = completed;
+      }
+      return next ?? prev;
+    });
+    setConfigState(complete);
+  }, [backendConfig, computeDefaultConfig, config, configByChat]);
+
+  // Fetch backend config once on mount. Nothing can be sent without it, so keep
+  // trying for as long as the backend stays away.
   useEffect(() => {
     if (!enabled) return;
-    fetchConfigWithRetry();
+    fetchConfigWithRetry(1, Infinity);
   }, [enabled, fetchConfigWithRetry]);
 
   // The event bus sends a snapshot every time it (re)connects. A snapshot after
@@ -1156,6 +1494,9 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
     (chatId: string, title: string) => {
       setChats((prev) => prev.map((c) => (c.id === chatId ? { ...c, title } : c)));
       setPinnedChats((prev) => prev.map((c) => (c.id === chatId ? { ...c, title } : c)));
+      setLoadedChatMetadata((prev) =>
+        prev[chatId] ? { ...prev, [chatId]: { ...prev[chatId], title } } : prev
+      );
       if (chatId === currentChatId) setCurrentChatTitle(title);
     },
     [currentChatId]
@@ -1202,6 +1543,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
               next[newKey] = chatConfig;
               return next;
             });
+            currentChatIdRef.current = newChat.id;
+            setSelectedChatId(newChat.id);
             setCurrentChatId(newChat.id);
             setCurrentChatTitle(newChat.title);
             if (!skipRefresh) await refreshChatList();
@@ -1485,6 +1828,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
     setConfigByChat((prev) => ({ ...prev, [key]: fallbackConfig }));
     setConfigState(fallbackConfig);
     setShouldResetNext(true);
+    currentChatIdRef.current = null;
+    setSelectedChatId(null);
     setCurrentChatId(null);
     setCurrentChatTitle('New Chat');
   }, [computeDefaultConfig, currentChatId]);
@@ -1522,6 +1867,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
     (chatId: string | null = currentChatId) => {
       if (!chatId) return;
       rollbackExpectedChatIdsRef.current.add(chatId);
+      lastFetchedAtRef.current.delete(chatId);
       invalidateChatEtag(chatId);
     },
     [currentChatId, invalidateChatEtag]
@@ -1629,6 +1975,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
         const newChat: Chat = await res.json();
         const newKey = keyForChat(newChat.id);
 
+        currentChatIdRef.current = newChat.id;
+        setSelectedChatId(newChat.id);
         setCurrentChatId(newChat.id);
         setCurrentChatTitle(newChat.title);
         setMessagesByChat((prev) => {
@@ -1704,6 +2052,130 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
     clearScheduledSave,
   ]);
 
+  const seedChatSnapshot = useCallback(
+    (chatId: string, snapshot: ChatSnapshotSeed) => {
+      if (!chatId) return;
+      const key = keyForChat(chatId);
+      const baseOffset =
+        typeof snapshot.pagination?.messageOffset === 'number'
+          ? snapshot.pagination.messageOffset
+          : 0;
+      const resolvedMessages =
+        snapshot.messages !== undefined
+          ? snapshot.messages
+          : Array.isArray(snapshot.rawMessages)
+            ? mapServerMessages(snapshot.rawMessages, baseOffset)
+            : undefined;
+      const hydratedConfig = snapshot.config
+        ? hydrateChatConfig(
+            stripDenyApprovalPolicies(snapshot.config as ChatConfig),
+            computeDefaultConfigRef.current()
+          )
+        : undefined;
+      const resolvedPagination: ChatPaginationState | undefined =
+        snapshot.pagination || resolvedMessages !== undefined
+          ? {
+              messageOffset: baseOffset,
+              totalMessages:
+                typeof snapshot.pagination?.totalMessages === 'number'
+                  ? snapshot.pagination.totalMessages
+                  : baseOffset +
+                    (Array.isArray(snapshot.rawMessages)
+                      ? snapshot.rawMessages.length
+                      : (resolvedMessages?.length ?? 0)),
+              hasMoreMessages:
+                typeof snapshot.pagination?.hasMoreMessages === 'boolean'
+                  ? snapshot.pagination.hasMoreMessages
+                  : baseOffset > 0,
+              loadingOlder: false,
+            }
+          : undefined;
+
+      const nextTitle = snapshot.summary?.title ?? snapshot.title;
+      const nextProjectId =
+        snapshot.summary?.projectId !== undefined ? snapshot.summary.projectId : snapshot.projectId;
+
+      if (resolvedMessages !== undefined) {
+        const now = Date.now();
+        messagesByChatRef.current = { ...messagesByChatRef.current, [key]: resolvedMessages };
+        lastFetchedAtRef.current.set(chatId, now);
+        lastLoadCompletedAtRef.current.set(chatId, now);
+      }
+      if (hydratedConfig !== undefined) {
+        configByChatRef.current = { ...configByChatRef.current, [key]: hydratedConfig };
+      }
+      if (resolvedPagination !== undefined) {
+        paginationByChatRef.current = { ...paginationByChatRef.current, [key]: resolvedPagination };
+      }
+      if (nextTitle !== undefined || nextProjectId !== undefined) {
+        const prevMeta = loadedChatMetadataRef.current[chatId];
+        const nextMeta = {
+          projectId: nextProjectId !== undefined ? nextProjectId : prevMeta?.projectId,
+          title: nextTitle !== undefined ? nextTitle : prevMeta?.title,
+        };
+        loadedChatMetadataRef.current = { ...loadedChatMetadataRef.current, [chatId]: nextMeta };
+        setLoadedChatMetadata((prev) => ({
+          ...prev,
+          [chatId]: {
+            projectId: nextProjectId !== undefined ? nextProjectId : prev[chatId]?.projectId,
+            title: nextTitle !== undefined ? nextTitle : prev[chatId]?.title,
+          },
+        }));
+      }
+
+      markChatLoad(chatId, false);
+      rollbackExpectedChatIdsRef.current.delete(chatId);
+
+      if (snapshot.summary) {
+        const summary = snapshot.summary;
+        let insertedNew = false;
+        setChats((prev) => {
+          const result = upsertChatSummary(prev, summary);
+          insertedNew = result.inserted;
+          return result.chats;
+        });
+        if (insertedNew) {
+          setChatTotal((prev) => prev + 1);
+        }
+      }
+
+      const applyHeavyUpdates = () => {
+        if (resolvedMessages !== undefined) {
+          setMessagesByChat((prev) => ({ ...prev, [key]: resolvedMessages }));
+        }
+        if (hydratedConfig !== undefined) {
+          setConfigByChat((prev) => ({ ...prev, [key]: hydratedConfig }));
+        }
+        if (resolvedPagination !== undefined) {
+          setPaginationByChat((prev) => ({ ...prev, [key]: resolvedPagination }));
+        }
+      };
+
+      if (snapshot.activate) {
+        if (activeLoadRef.current && activeLoadRef.current.chatId !== chatId) {
+          activeLoadRef.current.controller.abort();
+          activeLoadRef.current = null;
+        }
+        currentChatIdRef.current = chatId;
+        setSelectedChatId(chatId);
+        startTransition(() => {
+          applyHeavyUpdates();
+          setCurrentChatId(chatId);
+          setShouldResetNext(false);
+          if (nextTitle) setCurrentChatTitle(nextTitle);
+          if (hydratedConfig) setConfigState(hydratedConfig);
+        });
+      } else {
+        applyHeavyUpdates();
+        if (currentChatIdRef.current === chatId) {
+          if (nextTitle) setCurrentChatTitle(nextTitle);
+          if (hydratedConfig) setConfigState(hydratedConfig);
+        }
+      }
+    },
+    [markChatLoad]
+  );
+
   const loadChat = useCallback(
     async (
       chatId: string,
@@ -1713,7 +2185,10 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
         trusted?: boolean;
         throwOnError?: boolean;
         validateBeforeSwitch?: boolean;
+        replaceInFlight?: boolean;
+        ifNotLoadedSince?: number;
         background?: boolean;
+        preferFreshCache?: boolean;
       }
     ) => {
       const background = !!options?.background;
@@ -1751,9 +2226,51 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
       // left to catch up with, so the catch-up heuristics can only be wrong.
       const authoritative = !!options?.authoritative;
       const serverWins = authoritative || !!options?.trusted;
+
+      // Coalesce redundant loads for the chat already being fetched so mount-time
+      // entry reloads and /api/v1/live 204 fallbacks do not abort an in-flight
+      // authoritative load, downgrade it to non-authoritative, and queue behind it
+      // on the backend's per-chat log lock.
+      if (!background && !validatedResponse) {
+        const inFlight = activeLoadRef.current;
+        if (
+          inFlight &&
+          shouldReuseInFlightChatLoad(
+            {
+              chatId: inFlight.chatId,
+              aborted: inFlight.controller.signal.aborted,
+              serverWins: inFlight.serverWins,
+              etagVersionAtStart: inFlight.etagVersionAtStart,
+            },
+            {
+              chatId,
+              currentChatId: currentChatIdRef.current,
+              serverWins,
+              etagVersionAtStart,
+              replaceInFlight: options?.replaceInFlight,
+              throwOnError: options?.throwOnError,
+            }
+          )
+        ) {
+          return inFlight.promise;
+        }
+        if (
+          typeof options?.ifNotLoadedSince === 'number' &&
+          !options?.replaceInFlight &&
+          !serverWins &&
+          currentChatIdRef.current === chatId &&
+          key in messagesByChatRef.current
+        ) {
+          const lastCompleted = lastLoadCompletedAtRef.current.get(chatId);
+          if (typeof lastCompleted === 'number' && lastCompleted >= options.ifNotLoadedSince) {
+            return;
+          }
+        }
+      }
+
       // Clear any pending saves for the previous chat before switching
-      if (!background && currentChatId && currentChatId !== chatId) {
-        clearScheduledSave(currentChatId);
+      if (!background && currentChatIdRef.current && currentChatIdRef.current !== chatId) {
+        clearScheduledSave(currentChatIdRef.current);
       }
       // The optimistic append that is about to be discarded also scheduled a
       // debounced save. Cancel it, or it would persist the rejected message
@@ -1763,378 +2280,501 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
       }
 
       const cachedMessages = messagesByChatRef.current[key];
-      if (!background) {
-        activeLoadControllerRef.current?.abort();
-        activeLoadControllerRef.current = null;
-        if (prefetchControllerRef.current?.chatId === chatId) {
-          prefetchControllerRef.current.controller.abort();
-          prefetchControllerRef.current = null;
-        }
-        currentChatIdRef.current = chatId;
-        setCurrentChatId(chatId);
-        setShouldResetNext(false);
-      }
-
+      const cachedConfig = configByChatRef.current[key] ?? configByChat[key];
       const summary = chats.find((c) => c.id === chatId);
-      if (summary && !background) {
-        setCurrentChatTitle(summary.title);
-      }
+      const cachedTitle = summary?.title ?? loadedChatMetadataRef.current[chatId]?.title;
 
-      const cachedConfig = configByChat[key];
-      if (cachedConfig && !background) {
-        setConfigState(cachedConfig);
-        // Save reusable preferences for the next new chat without chat-scoped state.
-        try {
-          localStorage.setItem(LAST_CONFIG_KEY, JSON.stringify(stripReusableConfig(cachedConfig)));
-        } catch (e) {
-          console.warn('Failed to save config to localStorage:', e);
+      const applyActiveSwitch = () => {
+        // Urgent updates: keep ref + sidebar selection instant (<16ms).
+        currentChatIdRef.current = chatId;
+        setSelectedChatId(chatId);
+        // Defer heavy conversation switch & markdown mount via React transition.
+        startTransition(() => {
+          setCurrentChatId(chatId);
+          setShouldResetNext(false);
+          if (cachedTitle) {
+            setCurrentChatTitle(cachedTitle);
+          }
+          if (cachedConfig) {
+            setConfigState(cachedConfig);
+          }
+        });
+        if (cachedConfig) {
+          // Save reusable preferences for the next new chat without chat-scoped state.
+          try {
+            localStorage.setItem(
+              LAST_CONFIG_KEY,
+              JSON.stringify(stripReusableConfig(cachedConfig))
+            );
+          } catch (e) {
+            console.warn('Failed to save config to localStorage:', e);
+          }
         }
+      };
+
+      if (!background) {
+        const existingActive = activeLoadRef.current;
+        if (existingActive && !existingActive.controller.signal.aborted) {
+          if (
+            !validatedResponse &&
+            existingActive.chatId === chatId &&
+            !options?.replaceInFlight &&
+            !options?.throwOnError &&
+            existingActive.etagVersionAtStart === etagVersionAtStart &&
+            (!serverWins || existingActive.serverWins)
+          ) {
+            // Same chat already has an equivalent or stronger load in flight:
+            // reuse it instead of aborting and issuing a duplicate GET.
+            applyActiveSwitch();
+            return existingActive.promise;
+          }
+          existingActive.controller.abort();
+          activeLoadRef.current = null;
+        }
+
+        applyActiveSwitch();
       }
 
       if (!force && cachedMessages) {
         return;
       }
 
+      // If this chat was freshly prefetched or seeded (e.g. hover prefetch, fork,
+      // or ACP adopt), skip redundant blocking GETs on normal sidebar clicks.
+      if (
+        !background &&
+        options?.preferFreshCache &&
+        !options?.force &&
+        !options?.trusted &&
+        !validatedResponse &&
+        cachedMessages &&
+        cachedConfig &&
+        !rollbackExpectedChatIdsRef.current.has(chatId) &&
+        shouldReuseFreshSnapshot(lastFetchedAtRef.current.get(chatId))
+      ) {
+        return;
+      }
+
+      // If hover prefetch for this exact chat is already in flight, wait for it
+      // instead of aborting and restarting the same request.
+      if (
+        !background &&
+        !validatedResponse &&
+        !options?.trusted &&
+        !options?.throwOnError &&
+        !rollbackExpectedChatIdsRef.current.has(chatId) &&
+        prefetchControllerRef.current?.chatId === chatId &&
+        !prefetchControllerRef.current.controller.signal.aborted
+      ) {
+        await prefetchControllerRef.current.promise;
+        if (
+          key in messagesByChatRef.current &&
+          key in configByChatRef.current &&
+          shouldReuseFreshSnapshot(lastFetchedAtRef.current.get(chatId))
+        ) {
+          return;
+        }
+      } else if (!background && prefetchControllerRef.current?.chatId === chatId) {
+        prefetchControllerRef.current.controller.abort();
+        prefetchControllerRef.current = null;
+      }
+
       let controller: AbortController | null = null;
+      let deadline: AbortDeadline | null = null;
       if (!validatedResponse) {
         controller = new AbortController();
         if (background) {
           backgroundLoadControllersRef.current.get(chatId)?.abort();
           backgroundLoadControllersRef.current.set(chatId, controller);
-        } else {
-          activeLoadControllerRef.current = controller;
         }
+        deadline = abortAfter(controller, CHAT_LOAD_TIMEOUT_MS);
+        markChatLoad(chatId, false);
       }
 
-      try {
-        let res =
-          validatedResponse ??
-          (await fetch(chatUrl, {
-            signal: controller!.signal,
-            ...(conditionalHeaders ? { headers: conditionalHeaders } : {}),
-          }));
-        if (res.status === 304) {
-          const invalidatedInFlight =
-            (chatEtagVersionRef.current.get(chatId) ?? 0) !== etagVersionAtStart ||
-            rollbackExpectedChatIdsRef.current.has(chatId) ||
-            !(key in messagesByChatRef.current) ||
-            !(key in configByChatRef.current);
-          if (!invalidatedInFlight) {
-            const refreshedEtag = res.headers?.get?.('ETag');
-            if (refreshedEtag) chatEtagsRef.current.set(chatId, refreshedEtag);
-            markChatLoad(chatId, false);
-            if (!background) setShouldResetNext(false);
-            return;
-          }
-          // Local state mutated while the conditional request was in flight:
-          // do not restore the stale ETag; refetch unconditionally to reconcile.
-          res = await fetch(chatUrl, {
-            ...(controller ? { signal: controller.signal } : {}),
-          });
-        }
-        if (res.ok) {
-          const responseEtag = res.headers?.get?.('ETag') ?? null;
-          const chat: Chat = await res.json();
-          if (controller?.signal.aborted) return;
-          const ownsActiveChat = !background && currentChatIdRef.current === chatId;
-          markChatLoad(chatId, false);
-          setLoadedChatProjects((previous) => ({ ...previous, [chatId]: chat.projectId ?? null }));
-          if (ownsActiveChat) setCurrentChatTitle(chat.title);
-
-          if (chat.contextUsage || chat.contextTokens) {
-            const contextUsageStore = useContextUsageStore.getState();
-            const existingUsage = contextUsageStore.getUsageForChat(chatId);
-            const serverUsage = chat.contextUsage;
-            const contextTokens =
-              serverUsage?.context_tokens ??
-              chat.contextTokens ??
-              existingUsage?.context_tokens ??
-              0;
-            contextUsageStore.setUsageForChat(chatId, {
-              input_tokens:
-                serverUsage?.input_tokens ?? existingUsage?.input_tokens ?? contextTokens,
-              output_tokens: serverUsage?.output_tokens ?? existingUsage?.output_tokens ?? 0,
-              total_tokens:
-                serverUsage?.total_tokens ?? existingUsage?.total_tokens ?? contextTokens,
-              context_tokens: contextTokens,
-              context_limit: serverUsage?.context_limit ?? existingUsage?.context_limit ?? null,
-              cache_write_tokens:
-                serverUsage?.cache_write_tokens ?? existingUsage?.cache_write_tokens ?? 0,
-              cache_read_tokens:
-                serverUsage?.cache_read_tokens ?? existingUsage?.cache_read_tokens ?? 0,
-              requests: serverUsage?.requests ?? existingUsage?.requests ?? 0,
-              details: serverUsage?.details ?? existingUsage?.details,
-              context_breakdown: serverUsage
-                ? (serverUsage.context_breakdown ?? null)
-                : existingUsage?.context_breakdown,
+      const runLoad = async (): Promise<void> => {
+        try {
+          let res =
+            validatedResponse ??
+            (await fetch(chatUrl, {
+              signal: controller!.signal,
+              ...(conditionalHeaders ? { headers: conditionalHeaders } : {}),
+            }));
+          if (res.status === 304) {
+            const invalidatedInFlight =
+              (chatEtagVersionRef.current.get(chatId) ?? 0) !== etagVersionAtStart ||
+              rollbackExpectedChatIdsRef.current.has(chatId) ||
+              !(key in messagesByChatRef.current) ||
+              !(key in configByChatRef.current);
+            if (!invalidatedInFlight) {
+              const refreshedEtag = res.headers?.get?.('ETag');
+              if (refreshedEtag) chatEtagsRef.current.set(chatId, refreshedEtag);
+              const completedAt = Date.now();
+              lastFetchedAtRef.current.set(chatId, completedAt);
+              lastLoadCompletedAtRef.current.set(chatId, completedAt);
+              markChatLoad(chatId, false);
+              if (!background) setShouldResetNext(false);
+              return;
+            }
+            // Local state mutated while the conditional request was in flight:
+            // do not restore the stale ETag; refetch unconditionally to reconcile.
+            res = await fetch(chatUrl, {
+              ...(controller ? { signal: controller.signal } : {}),
             });
           }
-          const loadedConfig = hydrateChatConfig(
-            stripDenyApprovalPolicies(chat.config),
-            computeDefaultConfig()
-          );
-          setConfigByChat((prev) => ({ ...prev, [key]: loadedConfig }));
-          if (ownsActiveChat) setConfigState(loadedConfig);
-          // The backend config listing is fetched once on mount, so a backend that
-          // restarted (or gained a model) since then leaves this window holding a
-          // listing that can't size the chat's model — which is how the context
-          // panel kept showing a stale maximum. Not being able to resolve a budget
-          // for the model we just loaded is the signal to refetch the listing.
-          const model = loadedConfig.model;
-          if (
-            model &&
-            backendConfigRef.current &&
-            !backendConfigRef.current.contextWindows?.[model] &&
-            !refetchedForModelsRef.current.has(model)
-          ) {
-            refetchedForModelsRef.current.add(model);
-            // Listing only: this resolves after the chat's config is installed.
-            void fetchConfigWithRetry(1, 5, false);
-          }
-          // Save reusable preferences for the next new chat without chat-scoped state.
-          if (ownsActiveChat) {
-            try {
-              localStorage.setItem(
-                LAST_CONFIG_KEY,
-                JSON.stringify(stripReusableConfig(loadedConfig))
-              );
-            } catch (e) {
-              console.warn('Failed to save config to localStorage:', e);
-            }
-          }
-          const serverMessages: any[] = chat.messages || [];
-          const baseOffset = typeof chat.messageOffset === 'number' ? chat.messageOffset : 0;
-          const serverTotal =
-            typeof chat.totalMessages === 'number'
-              ? chat.totalMessages
-              : baseOffset + serverMessages.length;
-          const tailMapped = mapServerMessages(serverMessages, baseOffset);
-          const prevPagination = paginationByChatRef.current[key];
-          const rollbackExpectedBeforeSet = rollbackExpectedChatIdsRef.current.has(chatId);
-          const existingBeforeSet = messagesByChatRef.current[key] || [];
-          const { effectiveOffset } = mergePaginatedTail(
-            existingBeforeSet,
-            tailMapped,
-            baseOffset,
-            prevPagination,
-            { rollbackExpected: rollbackExpectedBeforeSet, serverTotal }
-          );
+          if (res.ok) {
+            const responseEtag = res.headers?.get?.('ETag') ?? null;
+            const chat: Chat = await res.json();
+            if (controller?.signal.aborted) return;
+            const ownsActiveChat = !background && currentChatIdRef.current === chatId;
+            lastFetchedAtRef.current.set(chatId, Date.now());
+            markChatLoad(chatId, false);
+            loadedChatMetadataRef.current = {
+              ...loadedChatMetadataRef.current,
+              [chatId]: { projectId: chat.projectId, title: chat.title },
+            };
+            setLoadedChatMetadata((prev) => ({
+              ...prev,
+              [chatId]: { projectId: chat.projectId, title: chat.title },
+            }));
+            if (ownsActiveChat) setCurrentChatTitle(chat.title);
 
-          setPaginationByChat((prev) => ({
-            ...prev,
-            [key]: {
-              messageOffset: effectiveOffset,
-              totalMessages: serverTotal,
-              hasMoreMessages: effectiveOffset > 0,
-              loadingOlder: false,
-            },
-          }));
-          setEarlierCitationsByChat((prev) => {
-            if (effectiveOffset <= 0) {
-              if (!(key in prev)) return prev;
-              const next = { ...prev };
-              delete next[key];
-              return next;
+            if (chat.contextUsage || chat.contextTokens) {
+              const contextUsageStore = useContextUsageStore.getState();
+              const existingUsage = contextUsageStore.getUsageForChat(chatId);
+              const serverUsage = chat.contextUsage;
+              const contextTokens =
+                serverUsage?.context_tokens ??
+                chat.contextTokens ??
+                existingUsage?.context_tokens ??
+                0;
+              contextUsageStore.setUsageForChat(chatId, {
+                input_tokens:
+                  serverUsage?.input_tokens ?? existingUsage?.input_tokens ?? contextTokens,
+                output_tokens: serverUsage?.output_tokens ?? existingUsage?.output_tokens ?? 0,
+                total_tokens:
+                  serverUsage?.total_tokens ?? existingUsage?.total_tokens ?? contextTokens,
+                context_tokens: contextTokens,
+                context_limit: serverUsage?.context_limit ?? existingUsage?.context_limit ?? null,
+                cache_write_tokens:
+                  serverUsage?.cache_write_tokens ?? existingUsage?.cache_write_tokens ?? 0,
+                cache_read_tokens:
+                  serverUsage?.cache_read_tokens ?? existingUsage?.cache_read_tokens ?? 0,
+                requests: serverUsage?.requests ?? existingUsage?.requests ?? 0,
+                details: serverUsage?.details ?? existingUsage?.details,
+                context_breakdown: serverUsage
+                  ? (serverUsage.context_breakdown ?? null)
+                  : existingUsage?.context_breakdown,
+              });
             }
-            const sources = Array.isArray(chat.earlierCitationSources)
-              ? chat.earlierCitationSources
-              : undefined;
-            if (!sources || sources.length === 0) return prev;
-            return { ...prev, [key]: sources };
-          });
-          if (Array.isArray(chat.earlierOutline) && chat.earlierOutline.length > 0) {
-            const outline = chat.earlierOutline;
-            setEarlierOutlineByChat((prev) => ({ ...prev, [key]: outline }));
-          }
-
-          setMessagesByChat((prev) => {
-            const rollbackExpected = rollbackExpectedChatIdsRef.current.has(chatId);
-            const existing = prev[key] || [];
-            const { messages: mappedMessages } = mergePaginatedTail(
-              existing,
+            const loadedConfig = hydrateChatConfig(
+              stripDenyApprovalPolicies(chat.config),
+              computeDefaultConfigRef.current()
+            );
+            configByChatRef.current = { ...configByChatRef.current, [key]: loadedConfig };
+            setConfigByChat((prev) => ({ ...prev, [key]: loadedConfig }));
+            if (ownsActiveChat) setConfigState(loadedConfig);
+            // The backend config listing is fetched once on mount, so a backend that
+            // restarted (or gained a model) since then leaves this window holding a
+            // listing that can't size the chat's model — which is how the context
+            // panel kept showing a stale maximum. Not being able to resolve a budget
+            // for the model we just loaded is the signal to refetch the listing.
+            const model = loadedConfig.model;
+            if (
+              model &&
+              backendConfigRef.current &&
+              !backendConfigRef.current.contextWindows?.[model] &&
+              !refetchedForModelsRef.current.has(model)
+            ) {
+              refetchedForModelsRef.current.add(model);
+              // Listing only: this resolves after the chat's config is installed.
+              void fetchConfigWithRetry(1, 5, false);
+            }
+            // Save reusable preferences for the next new chat without chat-scoped state.
+            if (ownsActiveChat) {
+              try {
+                localStorage.setItem(
+                  LAST_CONFIG_KEY,
+                  JSON.stringify(stripReusableConfig(loadedConfig))
+                );
+              } catch (e) {
+                console.warn('Failed to save config to localStorage:', e);
+              }
+            }
+            const serverMessages: any[] = chat.messages || [];
+            const baseOffset = typeof chat.messageOffset === 'number' ? chat.messageOffset : 0;
+            const serverTotal =
+              typeof chat.totalMessages === 'number'
+                ? chat.totalMessages
+                : baseOffset + serverMessages.length;
+            const tailMapped = mapServerMessages(serverMessages, baseOffset);
+            const prevPagination = paginationByChatRef.current[key];
+            const rollbackExpectedBeforeSet = rollbackExpectedChatIdsRef.current.has(chatId);
+            const existingBeforeSet = messagesByChatRef.current[key] || [];
+            const { effectiveOffset } = mergePaginatedTail(
+              existingBeforeSet,
               tailMapped,
               baseOffset,
               prevPagination,
-              { rollbackExpected, serverTotal }
+              { rollbackExpected: rollbackExpectedBeforeSet, serverTotal }
             );
-            const acceptSnapshot = () => {
-              rollbackExpectedChatIdsRef.current.delete(chatId);
-              const stillCurrentVersion =
-                (chatEtagVersionRef.current.get(chatId) ?? 0) === etagVersionAtStart;
-              if (responseEtag && (serverWins || stillCurrentVersion)) {
-                chatEtagsRef.current.set(chatId, responseEtag);
-              } else {
-                chatEtagsRef.current.delete(chatId);
-              }
-              return { ...prev, [key]: mappedMessages };
-            };
-            const keepExisting = () => {
-              chatEtagsRef.current.delete(chatId);
-              return prev;
-            };
-            if (serverWins) {
-              return acceptSnapshot();
-            }
 
-            // Prevent UI flicker: if local store has more messages (e.g. optimistic append right after stream),
-            // don't let stale backend DB state overwrite it. Wait until DB catches up.
-            if (
-              rollbackExpected &&
-              existing.length > 0 &&
-              mappedMessages.length > existing.length
-            ) {
-              return keepExisting();
-            }
-            // Guard (edit flow): an edit optimistically replaces the last user
-            // message with new text, then the backend rolls history back and
-            // replays it via /retry-edit. Until that replay re-persists the edited
-            // message, the server snapshot still carries the ORIGINAL text. Keep the
-            // optimistic local state — and crucially preserve the rollback flag — so
-            // a sync arriving mid-rollback can't revert the bubble to the old text.
-            if (rollbackExpected) {
-              const lastLocalUser = [...existing].reverse().find((m: Message) => m.role === 'user');
-              const lastServerUser = [...mappedMessages]
-                .reverse()
-                .find((m: Message) => m.role === 'user');
-              if (
-                lastLocalUser &&
-                typeof lastLocalUser.content === 'string' &&
-                lastLocalUser.content.trim() &&
-                (!lastServerUser ||
-                  (typeof lastServerUser.content === 'string' &&
-                    lastServerUser.content.trim() !== lastLocalUser.content.trim()))
-              ) {
-                return keepExisting();
+            startTransition(() => {
+              setPaginationByChat((prev) => ({
+                ...prev,
+                [key]: {
+                  messageOffset: effectiveOffset,
+                  totalMessages: serverTotal,
+                  hasMoreMessages: effectiveOffset > 0,
+                  loadingOlder: false,
+                },
+              }));
+              setEarlierCitationsByChat((prev) => {
+                if (effectiveOffset <= 0) {
+                  if (!(key in prev)) return prev;
+                  const next = { ...prev };
+                  delete next[key];
+                  return next;
+                }
+                const sources = Array.isArray(chat.earlierCitationSources)
+                  ? chat.earlierCitationSources
+                  : undefined;
+                if (!sources || sources.length === 0) return prev;
+                return { ...prev, [key]: sources };
+              });
+              if (Array.isArray(chat.earlierOutline) && chat.earlierOutline.length > 0) {
+                const outline = chat.earlierOutline;
+                setEarlierOutlineByChat((prev) => ({ ...prev, [key]: outline }));
               }
-            }
-            if (existing.length > mappedMessages.length && !rollbackExpected) {
-              return keepExisting();
-            }
-            // Guard: a force reload can arrive after the frontend optimistically
-            // appended the user's message but before the backend display log has
-            // caught up. Keep the local user bubble visible while the agent stream
-            // continues, then let the next fresh server snapshot replace it.
-            if (!rollbackExpected && shouldKeepOptimisticUserMessage(existing, mappedMessages)) {
-              return keepExisting();
-            }
-            // Guard: keep optimistic local content when server is still mid-postprocess.
-            // Covers both equal-count and server-has-more cases: if local last assistant has
-            // real text and server last assistant is tool-only (intermediate), backend hasn't
-            // finished writing the final reply yet.
-            if (!rollbackExpected && shouldKeepLocalAssistantContent(existing, mappedMessages)) {
-              return keepExisting();
-            }
-            // Guard against replacing locally-resolved content with a stale pending-approval
-            // DB state. This race occurs when loadChat is called immediately after a resume
-            // stream ends but before the backend persists the final resolved state.
-            // Both sides are read at the local store's last assistant turn: scanning the
-            // whole server history matched pending state left by old sessions, and scanning
-            // it against a local assistant from a different turn compared two unrelated
-            // messages — either way a perfectly fresh snapshot was thrown away.
-            const msgHasPendingApproval = (m: Message) => {
-              if (
-                typeof m.content === 'string' &&
-                m.content.includes('data-approval-state="pending"')
-              )
-                return true;
-              if (Array.isArray((m as any).parts)) {
-                return (m as any).parts.some(
-                  (p: any) => p.type === 'tool' && p.state === 'approval-requested'
+
+              setMessagesByChat((prev) => {
+                const rollbackExpected = rollbackExpectedChatIdsRef.current.has(chatId);
+                const existing = prev[key] || [];
+                const { messages: mappedMessages, windowAdvanced } = mergePaginatedTail(
+                  existing,
+                  tailMapped,
+                  baseOffset,
+                  prevPagination,
+                  { rollbackExpected, serverTotal }
                 );
-              }
-              return false;
-            };
-            const turnAssistants = pairLastTurnAssistants(existing, mappedMessages);
-            const serverHasPendingApproval =
-              turnAssistants.server != null && msgHasPendingApproval(turnAssistants.server);
-            const localLastAssistantHasNoPending =
-              turnAssistants.local != null && !msgHasPendingApproval(turnAssistants.local);
-            if (!rollbackExpected && serverHasPendingApproval && localLastAssistantHasNoPending) {
-              return keepExisting();
-            }
-            // Guard: local has completed tool outputs (📦) that the server hasn't persisted yet.
-            // Count output blocks — if local has more, server is still catching up.
-            const countOutputs = (msgs: Message[]) =>
-              msgs.reduce(
-                (n, m) =>
-                  n +
-                  (typeof m.content === 'string'
-                    ? (m.content.match(/<summary>📦/g) ?? []).length
-                    : 0),
-                0
-              );
-            if (
-              !rollbackExpected &&
-              existing.length > 0 &&
-              countOutputs(existing) > countOutputs(mappedMessages)
-            ) {
-              return keepExisting();
-            }
+                const acceptSnapshot = () => {
+                  rollbackExpectedChatIdsRef.current.delete(chatId);
+                  lastLoadCompletedAtRef.current.set(chatId, Date.now());
+                  const stillCurrentVersion =
+                    (chatEtagVersionRef.current.get(chatId) ?? 0) === etagVersionAtStart;
+                  if (responseEtag && (serverWins || stillCurrentVersion)) {
+                    chatEtagsRef.current.set(chatId, responseEtag);
+                  } else {
+                    chatEtagsRef.current.delete(chatId);
+                  }
+                  return { ...prev, [key]: mappedMessages };
+                };
+                const keepExisting = () => {
+                  chatEtagsRef.current.delete(chatId);
+                  return prev;
+                };
+                if (serverWins) {
+                  return acceptSnapshot();
+                }
+                // When background growth moved the server's latest window past the
+                // cached history, `mappedMessages` is a newer slice with fewer rows
+                // than an older scrolled-up cache; length/output regression guards
+                // would falsely compare two disjoint windows and drop the update.
+                if (shouldAcceptAdvancedWindow(existing, windowAdvanced, rollbackExpected)) {
+                  return acceptSnapshot();
+                }
 
-            // Guard: prevent stale backend snapshots from replacing richer local assistant
-            // content with a shorter/empty variant when counts are otherwise equal.
-            // Anchored to one turn for the same reason as the guards above: a new turn's
-            // reply is routinely shorter than the previous turn's and is not a regression.
-            const localLastAssistant = turnAssistants.local;
-            const serverLastAssistant = turnAssistants.server;
-            if (!rollbackExpected && localLastAssistant && serverLastAssistant) {
-              const localContent =
-                typeof localLastAssistant.content === 'string'
-                  ? localLastAssistant.content.trim()
-                  : '';
-              const serverContent =
-                typeof serverLastAssistant.content === 'string'
-                  ? serverLastAssistant.content.trim()
-                  : '';
+                // Prevent UI flicker: if local store has more messages (e.g. optimistic append right after stream),
+                // don't let stale backend DB state overwrite it. Wait until DB catches up.
+                if (
+                  rollbackExpected &&
+                  existing.length > 0 &&
+                  mappedMessages.length > existing.length
+                ) {
+                  return keepExisting();
+                }
+                // Guard (edit flow): an edit optimistically replaces the last user
+                // message with new text, then the backend rolls history back and
+                // replays it via /retry-edit. Until that replay re-persists the edited
+                // message, the server snapshot still carries the ORIGINAL text. Keep the
+                // optimistic local state — and crucially preserve the rollback flag — so
+                // a sync arriving mid-rollback can't revert the bubble to the old text.
+                if (rollbackExpected) {
+                  const lastLocalUser = [...existing]
+                    .reverse()
+                    .find((m: Message) => m.role === 'user');
+                  const lastServerUser = [...mappedMessages]
+                    .reverse()
+                    .find((m: Message) => m.role === 'user');
+                  if (
+                    lastLocalUser &&
+                    typeof lastLocalUser.content === 'string' &&
+                    lastLocalUser.content.trim() &&
+                    (!lastServerUser ||
+                      (typeof lastServerUser.content === 'string' &&
+                        lastServerUser.content.trim() !== lastLocalUser.content.trim()))
+                  ) {
+                    return keepExisting();
+                  }
+                }
+                if (existing.length > mappedMessages.length && !rollbackExpected) {
+                  return keepExisting();
+                }
+                // Guard: a force reload can arrive after the frontend optimistically
+                // appended the user's message but before the backend display log has
+                // caught up. Keep the local user bubble visible while the agent stream
+                // continues, then let the next fresh server snapshot replace it.
+                if (
+                  !rollbackExpected &&
+                  shouldKeepOptimisticUserMessage(existing, mappedMessages)
+                ) {
+                  return keepExisting();
+                }
+                // Guard: keep optimistic local content when server is still mid-postprocess.
+                // Covers both equal-count and server-has-more cases: if local last assistant has
+                // real text and server last assistant is tool-only (intermediate), backend hasn't
+                // finished writing the final reply yet.
+                if (
+                  !rollbackExpected &&
+                  shouldKeepLocalAssistantContent(existing, mappedMessages)
+                ) {
+                  return keepExisting();
+                }
+                // Guard against replacing locally-resolved content with a stale pending-approval
+                // DB state. This race occurs when loadChat is called immediately after a resume
+                // stream ends but before the backend persists the final resolved state.
+                // Both sides are read at the local store's last assistant turn: scanning the
+                // whole server history matched pending state left by old sessions, and scanning
+                // it against a local assistant from a different turn compared two unrelated
+                // messages — either way a perfectly fresh snapshot was thrown away.
+                const msgHasPendingApproval = (m: Message) => {
+                  if (
+                    typeof m.content === 'string' &&
+                    m.content.includes('data-approval-state="pending"')
+                  )
+                    return true;
+                  if (Array.isArray((m as any).parts)) {
+                    return (m as any).parts.some(
+                      (p: any) => p.type === 'tool' && p.state === 'approval-requested'
+                    );
+                  }
+                  return false;
+                };
+                const turnAssistants = pairLastTurnAssistants(existing, mappedMessages);
+                const serverHasPendingApproval =
+                  turnAssistants.server != null && msgHasPendingApproval(turnAssistants.server);
+                const localLastAssistantHasNoPending =
+                  turnAssistants.local != null && !msgHasPendingApproval(turnAssistants.local);
+                if (
+                  !rollbackExpected &&
+                  serverHasPendingApproval &&
+                  localLastAssistantHasNoPending
+                ) {
+                  return keepExisting();
+                }
+                // Guard: local has completed tool outputs (📦) that the server hasn't persisted yet.
+                // Count output blocks — if local has more, server is still catching up.
+                const countOutputs = (msgs: Message[]) =>
+                  msgs.reduce(
+                    (n, m) =>
+                      n +
+                      (typeof m.content === 'string'
+                        ? (m.content.match(/<summary>📦/g) ?? []).length
+                        : 0),
+                    0
+                  );
+                if (
+                  !rollbackExpected &&
+                  existing.length > 0 &&
+                  countOutputs(existing) > countOutputs(mappedMessages)
+                ) {
+                  return keepExisting();
+                }
 
-              // If server regresses to much shorter content while structure counts are equal,
-              // keep optimistic local data until the backend catches up.
-              if (
-                localContent.length > 0 &&
-                serverContent.length > 0 &&
-                existing.length === mappedMessages.length &&
-                countOutputs(existing) === countOutputs(mappedMessages) &&
-                serverContent.length + 40 < localContent.length
-              ) {
-                return keepExisting();
-              }
+                // Guard: prevent stale backend snapshots from replacing richer local assistant
+                // content with a shorter/empty variant when counts are otherwise equal.
+                // Anchored to one turn for the same reason as the guards above: a new turn's
+                // reply is routinely shorter than the previous turn's and is not a regression.
+                const localLastAssistant = turnAssistants.local;
+                const serverLastAssistant = turnAssistants.server;
+                if (!rollbackExpected && localLastAssistant && serverLastAssistant) {
+                  const localContent =
+                    typeof localLastAssistant.content === 'string'
+                      ? localLastAssistant.content.trim()
+                      : '';
+                  const serverContent =
+                    typeof serverLastAssistant.content === 'string'
+                      ? serverLastAssistant.content.trim()
+                      : '';
 
-              if (
-                localContent.length > 0 &&
-                serverContent.length === 0 &&
-                existing.length === mappedMessages.length
-              ) {
-                return keepExisting();
-              }
-            }
-            return acceptSnapshot();
-          });
-          if (!background) setShouldResetNext(false);
-        } else {
-          console.error('Failed to load chat:', res.status, res.statusText);
+                  // If server regresses to much shorter content while structure counts are equal,
+                  // keep optimistic local data until the backend catches up.
+                  if (
+                    localContent.length > 0 &&
+                    serverContent.length > 0 &&
+                    existing.length === mappedMessages.length &&
+                    countOutputs(existing) === countOutputs(mappedMessages) &&
+                    serverContent.length + 40 < localContent.length
+                  ) {
+                    return keepExisting();
+                  }
+
+                  if (
+                    localContent.length > 0 &&
+                    serverContent.length === 0 &&
+                    existing.length === mappedMessages.length
+                  ) {
+                    return keepExisting();
+                  }
+                }
+                return acceptSnapshot();
+              });
+            });
+            if (!background) setShouldResetNext(false);
+          } else {
+            console.error('Failed to load chat:', res.status, res.statusText);
+            markChatLoad(chatId, true);
+            if (options?.throwOnError) throw new Error(`Failed to load chat: HTTP ${res.status}`);
+          }
+        } catch (error) {
+          if (deadline?.expired) {
+            console.warn(`Loading chat ${chatId} timed out after ${CHAT_LOAD_TIMEOUT_MS}ms`);
+            markChatLoad(chatId, true);
+            if (options?.throwOnError) throw new Error('Failed to load chat: timed out');
+            return;
+          }
+          if (controller?.signal.aborted || (error as { name?: string })?.name === 'AbortError') {
+            return;
+          }
+          console.error('Error loading chat:', error);
           markChatLoad(chatId, true);
-          if (options?.throwOnError) throw new Error(`Failed to load chat: HTTP ${res.status}`);
-        }
-      } catch (error) {
-        if (controller?.signal.aborted || (error as { name?: string })?.name === 'AbortError') {
-          return;
-        }
-        console.error('Error loading chat:', error);
-        markChatLoad(chatId, true);
-        if (options?.throwOnError) throw error;
-      } finally {
-        if (controller) {
-          if (background) {
-            if (backgroundLoadControllersRef.current.get(chatId) === controller) {
-              backgroundLoadControllersRef.current.delete(chatId);
+          if (options?.throwOnError) throw error;
+        } finally {
+          deadline?.clear();
+          if (controller) {
+            if (background) {
+              if (backgroundLoadControllersRef.current.get(chatId) === controller) {
+                backgroundLoadControllersRef.current.delete(chatId);
+              }
+            } else if (activeLoadRef.current?.controller === controller) {
+              activeLoadRef.current = null;
             }
-          } else if (activeLoadControllerRef.current === controller) {
-            activeLoadControllerRef.current = null;
           }
         }
+      };
+
+      const loadPromise = runLoad();
+      if (!background && controller) {
+        activeLoadRef.current = {
+          chatId,
+          controller,
+          promise: loadPromise,
+          serverWins,
+          etagVersionAtStart,
+        };
       }
+      return loadPromise;
     },
-    [chats, configByChat, currentChatId, clearScheduledSave, markChatLoad]
+    [chats, configByChat, clearScheduledSave, markChatLoad]
   );
 
   const loadOlderMessages = useCallback(
@@ -2248,15 +2888,16 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
     if (backgroundLoadControllersRef.current.has(chatId)) return;
 
     const prevPrefetch = prefetchControllerRef.current;
-    if (prevPrefetch && prevPrefetch.chatId !== chatId) {
+    if (prevPrefetch) {
+      if (prevPrefetch.chatId === chatId && !prevPrefetch.controller.signal.aborted) {
+        return;
+      }
       prevPrefetch.controller.abort();
       prefetchControllerRef.current = null;
     }
 
     const controller = new AbortController();
-    prefetchControllerRef.current = { chatId, controller };
-
-    void (async () => {
+    const promise = (async () => {
       try {
         const res = await fetch(
           `${getApiBase()}${resourcePaths.chat(chatId)}?limit=${DESKTOP_INITIAL_MESSAGE_LIMIT}`,
@@ -2276,48 +2917,67 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
             ? chat.totalMessages
             : baseOffset + (chat.messages?.length ?? 0);
         const mapped = mapServerMessages(chat.messages || [], baseOffset);
-        const rawConfig = chat.config || defaultConfig;
-        const loadedConfig: ChatConfig = stripDenyApprovalPolicies({
-          ...defaultConfig,
-          ...rawConfig,
-          permission_mode: normalizePermissionMode(rawConfig.permission_mode),
-          thinking: normalizeThinkingEffort(rawConfig.thinking),
-        });
+        // Same filling as a full load: a saved config may name no agent or model.
+        const loadedConfig = hydrateChatConfig(
+          stripDenyApprovalPolicies(chat.config),
+          computeDefaultConfigRef.current()
+        );
         if (responseEtag) {
           chatEtagsRef.current.set(chatId, responseEtag);
         }
-        setLoadedChatProjects((prev) => ({ ...prev, [chatId]: chat.projectId ?? null }));
-        setConfigByChat((prev) => (key in prev ? prev : { ...prev, [key]: loadedConfig }));
-        setMessagesByChat((prev) => (key in prev ? prev : { ...prev, [key]: mapped }));
-        setPaginationByChat((prev) =>
-          key in prev
-            ? prev
-            : {
-                ...prev,
-                [key]: {
-                  messageOffset: baseOffset,
-                  totalMessages: serverTotal,
-                  hasMoreMessages: baseOffset > 0,
-                  loadingOlder: false,
-                },
-              }
-        );
-        if (
-          baseOffset > 0 &&
-          Array.isArray(chat.earlierCitationSources) &&
-          chat.earlierCitationSources.length > 0
-        ) {
-          setEarlierCitationsByChat((prev) =>
-            key in prev ? prev : { ...prev, [key]: chat.earlierCitationSources! }
-          );
+        lastFetchedAtRef.current.set(chatId, Date.now());
+        loadedChatMetadataRef.current = {
+          ...loadedChatMetadataRef.current,
+          [chatId]: { projectId: chat.projectId, title: chat.title },
+        };
+        if (!(key in configByChatRef.current)) {
+          configByChatRef.current = { ...configByChatRef.current, [key]: loadedConfig };
         }
-        if (
-          baseOffset > 0 &&
-          Array.isArray(chat.earlierOutline) &&
-          chat.earlierOutline.length > 0
-        ) {
-          const outline = chat.earlierOutline;
-          setEarlierOutlineByChat((prev) => (key in prev ? prev : { ...prev, [key]: outline }));
+        if (!(key in messagesByChatRef.current)) {
+          messagesByChatRef.current = { ...messagesByChatRef.current, [key]: mapped };
+        }
+        setLoadedChatMetadata((prev) => ({
+          ...prev,
+          [chatId]: { projectId: chat.projectId, title: chat.title },
+        }));
+        setConfigByChat((prev) => (key in prev ? prev : { ...prev, [key]: loadedConfig }));
+        startTransition(() => {
+          setMessagesByChat((prev) => (key in prev ? prev : { ...prev, [key]: mapped }));
+          setPaginationByChat((prev) =>
+            key in prev
+              ? prev
+              : {
+                  ...prev,
+                  [key]: {
+                    messageOffset: baseOffset,
+                    totalMessages: serverTotal,
+                    hasMoreMessages: baseOffset > 0,
+                    loadingOlder: false,
+                  },
+                }
+          );
+          if (
+            baseOffset > 0 &&
+            Array.isArray(chat.earlierCitationSources) &&
+            chat.earlierCitationSources.length > 0
+          ) {
+            setEarlierCitationsByChat((prev) =>
+              key in prev ? prev : { ...prev, [key]: chat.earlierCitationSources! }
+            );
+          }
+          if (
+            baseOffset > 0 &&
+            Array.isArray(chat.earlierOutline) &&
+            chat.earlierOutline.length > 0
+          ) {
+            const outline = chat.earlierOutline;
+            setEarlierOutlineByChat((prev) => (key in prev ? prev : { ...prev, [key]: outline }));
+          }
+        });
+        // If the user clicked this chat while prefetch was still in flight, apply title/config now.
+        if (currentChatIdRef.current === chatId) {
+          setCurrentChatTitle(chat.title);
+          setConfigState(loadedConfig);
         }
         if (chat.contextUsage || chat.contextTokens) {
           const contextUsageStore = useContextUsageStore.getState();
@@ -2348,6 +3008,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
         }
       }
     })();
+
+    prefetchControllerRef.current = { chatId, controller, promise };
   }, []);
 
   const deleteChat = useCallback(
@@ -2370,6 +3032,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
         return prev.filter((c) => c.id !== chatId && !toDrop.has(c.id));
       });
       invalidateChatEtag(chatId);
+      lastFetchedAtRef.current.delete(chatId);
       setPaginationByChat((prev) => {
         if (!(key in prev)) return prev;
         const next = { ...prev };
@@ -2480,6 +3143,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
       updateAssistantStreaming,
       backendConfig,
       refreshBackendConfig,
+      retryBackendConfigNow,
       newAssistantMessage,
       resetChat,
       shouldResetNext,
@@ -2487,6 +3151,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
       setIsStreaming: setStreamingState,
       removeEmptyAssistantMessage,
       currentChatId,
+      selectedChatId,
       currentChatMessagesLoaded,
       currentChatLoadFailed,
       currentChatHasMoreMessages,
@@ -2495,8 +3160,10 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
       currentChatEarlierOutline,
       loadOlderMessages,
       prefetchChat,
+      seedChatSnapshot,
       chats,
       pinnedChats,
+      loadedChatMetadata,
       archivedCount,
       currentChatProjectId,
       chatTotal,
@@ -2536,6 +3203,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
       updateAssistantStreaming,
       backendConfig,
       refreshBackendConfig,
+      retryBackendConfigNow,
       newAssistantMessage,
       resetChat,
       shouldResetNext,
@@ -2543,6 +3211,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
       setStreamingState,
       removeEmptyAssistantMessage,
       currentChatId,
+      selectedChatId,
       currentChatMessagesLoaded,
       currentChatLoadFailed,
       currentChatHasMoreMessages,
@@ -2551,8 +3220,10 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
       currentChatEarlierOutline,
       loadOlderMessages,
       prefetchChat,
+      seedChatSnapshot,
       chats,
       pinnedChats,
+      loadedChatMetadata,
       archivedCount,
       currentChatProjectId,
       chatTotal,
@@ -2675,6 +3346,7 @@ export const ChatScopeProvider: React.FC<{
     return {
       ...core,
       currentChatId: chatId,
+      selectedChatId: chatId,
       currentChatMessagesLoaded: key in streaming.messagesByChat,
       currentChatLoadFailed: streaming.failedChatLoads.has(chatId),
       currentChatHasMoreMessages: !!streaming.paginationByChat[key]?.hasMoreMessages,

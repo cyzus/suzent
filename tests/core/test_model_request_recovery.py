@@ -6,11 +6,13 @@ from collections.abc import AsyncIterator
 import pytest
 from pydantic_ai import Agent
 from pydantic_ai.exceptions import (
+    IncompleteToolCall,
     ModelAuthenticationError,
     ModelConnectionError,
     ModelHTTPError,
     ModelRateLimitError,
     ModelTimeoutError,
+    OutputTokenLimitExceeded,
 )
 from pydantic_ai.messages import ModelMessage, ModelRequest, ToolReturnPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
@@ -229,3 +231,62 @@ def test_the_detail_is_the_provider_message_not_the_raw_body() -> None:
 
 def test_errors_that_are_not_the_model_are_left_alone() -> None:
     assert classify_model_failure(ValueError("bad tool args")) is None
+
+
+async def test_reasoning_that_runs_out_of_tokens_is_asked_for_again() -> None:
+    calls = 0
+
+    async def stream(
+        messages: list[ModelMessage], info: AgentInfo
+    ) -> AsyncIterator[str]:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise OutputTokenLimitExceeded(
+                "Model token limit (provider default) exceeded before any "
+                "response was generated."
+            )
+        yield "Answer."
+
+    deps = AgentDeps()
+    events = await _run(Agent(FunctionModel(stream_function=stream)), deps)
+
+    assert calls == 2
+    assert not [event for event in events if event.get("type") == "RUN_ERROR"]
+    [recovery] = _recoveries(events)
+    assert recovery["reason"] == "output_limit"
+
+
+def test_a_tool_call_cut_off_by_the_limit_is_not_retried() -> None:
+    failure = classify_model_failure(IncompleteToolCall("cut off mid tool call"))
+
+    assert failure is None or not failure.transient
+
+
+async def test_a_run_may_make_more_than_fifty_model_requests() -> None:
+    tool_runs = 0
+
+    async def stream(
+        messages: list[ModelMessage], info: AgentInfo
+    ) -> AsyncIterator[str | dict[int, DeltaToolCall]]:
+        if tool_runs < 60:
+            yield {
+                0: DeltaToolCall(
+                    name="ping", json_args="{}", tool_call_id=f"c{tool_runs}"
+                )
+            }
+            return
+        yield "Done."
+
+    agent = Agent(FunctionModel(stream_function=stream))
+
+    @agent.tool_plain
+    def ping() -> str:
+        nonlocal tool_runs
+        tool_runs += 1
+        return "pong"
+
+    events = await _run(agent, AgentDeps())
+
+    assert tool_runs == 60
+    assert not [event for event in events if event.get("type") == "RUN_ERROR"]

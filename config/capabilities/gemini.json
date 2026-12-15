@@ -1164,6 +1164,51 @@
       "supports_response_schema": false,
       "supports_reasoning": false,
       "supports_prompt_caching": false
+    },
+    "gemini/gemini-4-live": {
+      "mode": "chat",
+      "supported_endpoints": [
+        "/v1/realtime"
+      ],
+      "max_input_tokens": 131072,
+      "max_output_tokens": 65536,
+      "input_cost_per_token": 7.5e-07,
+      "output_cost_per_token": 4.5e-06,
+      "supports_video": true,
+      "supports_vision": true,
+      "supports_function_calling": true,
+      "supports_response_schema": false,
+      "supports_reasoning": true,
+      "supports_prompt_caching": false
+    },
+    "gemini/gemini-4-live-translate": {
+      "mode": "chat",
+      "supported_endpoints": [
+        "/v1/realtime"
+      ],
+      "max_input_tokens": 16384,
+      "max_output_tokens": 32768,
+      "supports_function_calling": false,
+      "supports_response_schema": false,
+      "supports_reasoning": false,
+      "supports_prompt_caching": false
+    },
+    "gemini/gemini-nano-banana-3": {
+      "mode": "image_generation",
+      "supported_endpoints": [
+        "/v1/chat/completions",
+        "/v1/images/generations",
+        "/v1/images/edits"
+      ],
+      "max_input_tokens": 131072,
+      "max_output_tokens": 65536,
+      "input_cost_per_token": 1.5e-06,
+      "output_cost_per_token": 7.5e-06,
+      "supports_vision": true,
+      "supports_function_calling": false,
+      "supports_response_schema": false,
+      "supports_reasoning": true,
+      "supports_prompt_caching": false
     }
   }
 }

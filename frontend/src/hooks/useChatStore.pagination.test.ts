@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { mapServerMessages, mergePaginatedTail } from './useChatStore';
+import {
+  mapServerMessages,
+  mergePaginatedTail,
+  shouldAcceptAdvancedWindow,
+  shouldReuseInFlightChatLoad,
+} from './useChatStore';
 
 describe('mapServerMessages pagination offsets', () => {
   it('assigns absolute raw_message_end_index using baseOffset', () => {
@@ -70,6 +75,7 @@ describe('mergePaginatedTail contiguous history guard', () => {
       { rollbackExpected: false, serverTotal: 102 }
     );
     expect(res.effectiveOffset).toBe(40);
+    expect(res.windowAdvanced).toBe(false);
     expect(res.messages.map((m) => m.raw_message_end_index)).toEqual([41, 42, 100, 102]);
   });
 
@@ -90,6 +96,101 @@ describe('mergePaginatedTail contiguous history guard', () => {
       { rollbackExpected: false, serverTotal: 180 }
     );
     expect(res.effectiveOffset).toBe(120);
+    expect(res.windowAdvanced).toBe(true);
     expect(res.messages.map((m) => m.raw_message_end_index)).toEqual([121, 180]);
+  });
+});
+
+describe('shouldAcceptAdvancedWindow', () => {
+  it('accepts disjoint newer server windows when cached messages all came from the server', () => {
+    const existing = [
+      { role: 'user' as const, content: 'old 1', raw_message_end_index: 10 },
+      { role: 'assistant' as const, content: 'old 2', raw_message_end_index: 20 },
+    ];
+    expect(shouldAcceptAdvancedWindow(existing, true, false)).toBe(true);
+    expect(shouldAcceptAdvancedWindow(existing, false, false)).toBe(false);
+    expect(shouldAcceptAdvancedWindow(existing, true, true)).toBe(false);
+  });
+
+  it('preserves an unsaved optimistic user message appended locally', () => {
+    const existing = [
+      { role: 'user' as const, content: 'old 1', raw_message_end_index: 10 },
+      { role: 'user' as const, content: 'just sent' },
+    ];
+    expect(shouldAcceptAdvancedWindow(existing, true, false)).toBe(false);
+  });
+});
+
+describe('shouldReuseInFlightChatLoad', () => {
+  const baseInFlight = {
+    chatId: 'chat-a',
+    aborted: false,
+    serverWins: true,
+    etagVersionAtStart: 3,
+  };
+
+  it('reuses an in-flight authoritative load when a follow-up force load arrives for the same chat', () => {
+    expect(
+      shouldReuseInFlightChatLoad(baseInFlight, {
+        chatId: 'chat-a',
+        currentChatId: 'chat-a',
+        serverWins: false,
+        etagVersionAtStart: 3,
+      })
+    ).toBe(true);
+  });
+
+  it('does not reuse when switching to a different chat', () => {
+    expect(
+      shouldReuseInFlightChatLoad(baseInFlight, {
+        chatId: 'chat-b',
+        currentChatId: 'chat-b',
+        serverWins: false,
+        etagVersionAtStart: 3,
+      })
+    ).toBe(false);
+  });
+
+  it('replaces a non-authoritative load when an authoritative or trusted load arrives', () => {
+    expect(
+      shouldReuseInFlightChatLoad(
+        { ...baseInFlight, serverWins: false },
+        {
+          chatId: 'chat-a',
+          currentChatId: 'chat-a',
+          serverWins: true,
+          etagVersionAtStart: 3,
+        }
+      )
+    ).toBe(false);
+  });
+
+  it('replaces when local state mutated in flight, or when replaceInFlight/throwOnError is requested', () => {
+    expect(
+      shouldReuseInFlightChatLoad(baseInFlight, {
+        chatId: 'chat-a',
+        currentChatId: 'chat-a',
+        serverWins: false,
+        etagVersionAtStart: 4,
+      })
+    ).toBe(false);
+    expect(
+      shouldReuseInFlightChatLoad(baseInFlight, {
+        chatId: 'chat-a',
+        currentChatId: 'chat-a',
+        serverWins: false,
+        etagVersionAtStart: 3,
+        replaceInFlight: true,
+      })
+    ).toBe(false);
+    expect(
+      shouldReuseInFlightChatLoad(baseInFlight, {
+        chatId: 'chat-a',
+        currentChatId: 'chat-a',
+        serverWins: false,
+        etagVersionAtStart: 3,
+        throwOnError: true,
+      })
+    ).toBe(false);
   });
 });

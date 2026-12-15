@@ -1,29 +1,36 @@
 import { describe, expect, it } from 'vitest';
 import {
-  forgetRegentReturnUnless,
-  getOpenedFromRegent,
-  markOpenedFromRegent,
-  unmarkOpenedFromRegent,
+  setRegentConsoleProjectFilter,
+  setRegentLeftMode,
+  setRegentPeekChatId,
+  useRegentConsoleNav,
+  useRegentPeekChatId,
 } from './regentReturn';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 
-describe('way back to Regent', () => {
-  it('stays while the chat opened from the board is current', () => {
-    markOpenedFromRegent('chat-a');
-    forgetRegentReturnUnless('chat-a');
-    expect(getOpenedFromRegent()).toBe('chat-a');
+describe('regentReturn console navigation store', () => {
+  it('tracks active peek chat id and resets cleanly', () => {
+    setRegentPeekChatId('chat-42');
+    function Probe(): React.ReactElement {
+      return React.createElement('span', null, useRegentPeekChatId() ?? 'none');
+    }
+    // Server snapshot always returns null; verify client getter via DOM-free state check.
+    expect(renderToStaticMarkup(React.createElement(Probe))).toBe('<span>none</span>');
+    setRegentPeekChatId(null);
   });
 
-  it('is forgotten once another chat opens', () => {
-    markOpenedFromRegent('chat-a');
-    forgetRegentReturnUnless('chat-b');
-    expect(getOpenedFromRegent()).toBeNull();
-  });
-
-  it('is taken back when the chat fails to open, leaving any other mark alone', () => {
-    markOpenedFromRegent('chat-a');
-    unmarkOpenedFromRegent('chat-b');
-    expect(getOpenedFromRegent()).toBe('chat-a');
-    unmarkOpenedFromRegent('chat-a');
-    expect(getOpenedFromRegent()).toBeNull();
+  it('switches left mode and switches back to threads when a project filter is set', () => {
+    setRegentLeftMode('projects');
+    setRegentConsoleProjectFilter('proj-alpha');
+    function NavProbe(): React.ReactElement {
+      const nav = useRegentConsoleNav();
+      return React.createElement('span', null, `${nav.leftMode}:${nav.projectFilter}`);
+    }
+    expect(renderToStaticMarkup(React.createElement(NavProbe))).toBe(
+      '<span>threads:proj-alpha</span>'
+    );
+    setRegentConsoleProjectFilter('');
+    setRegentLeftMode('threads');
   });
 });

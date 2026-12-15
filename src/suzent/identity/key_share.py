@@ -210,7 +210,9 @@ def answer(
         raise KeyShareError("Bad signature")
 
     ledger.refresh(secrets, me)
+    ledger.note_manifest(device_key, manifest)
     records = ledger.newer_than(secrets, manifest)
+    ledger.note_records(device_key, records)
     ephemeral = X25519PrivateKey.generate()
     ours = raw_x25519(ephemeral.public_key())
     nonce = os.urandom(12)
@@ -310,6 +312,7 @@ async def exchange_keys(
         logger.warning("Ignored keys from {}: {}", keys.fingerprint(peer), exc)
         return []
     changes = await asyncio.to_thread(ledger.apply, secrets, records)
+    await asyncio.to_thread(ledger.note_records, peer, records)
     _report(store, peer, changes)
     return changes
 
@@ -581,6 +584,7 @@ def update_box(
             )
             continue
         changes = ledger.apply(secrets, records)
+        ledger.note_records(sender, records)
         if changes:
             received[sender] = changes
 
@@ -611,7 +615,10 @@ def update_box(
     for recipient, entry in devices.items():
         if recipient == me:
             continue
-        records = ledger.newer_than(secrets, parse_manifest(entry["manifest"]))
+        manifest = parse_manifest(entry["manifest"])
+        ledger.note_manifest(recipient, manifest)
+        records = ledger.newer_than(secrets, manifest)
+        ledger.note_records(recipient, records)
         if not records:
             continue
         recipient_kem = _entry_kem(recipient, entry)

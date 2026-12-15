@@ -57,10 +57,16 @@ describe('Regent conversation delivery', () => {
     expect(regentDisplayParts([reaction('👍')])).toEqual([]);
     messages.push({ role: 'system_triggered', content: 'wake up' });
     expect(regentReactions(messages, [reaction('❤️')]).get(0)).toBe('👀');
+    messages.push({
+      role: 'user',
+      content: '[canvas: select_option] {"option":"A","surface_id":"demo"}',
+    });
+    expect(regentReactions(messages, [reaction('❤️')]).size).toBe(1);
+    expect(regentReactions(messages, [reaction('❤️')]).get(0)).toBe('👀');
     messages.push({ role: 'user', content: 'next' });
     expect([...regentReactions(messages, [reaction('❤️')])]).toEqual([
       [0, '👀'],
-      [3, '❤️'],
+      [4, '❤️'],
     ]);
   });
   it('does not render arguments or malformed results as delivered messages', () => {

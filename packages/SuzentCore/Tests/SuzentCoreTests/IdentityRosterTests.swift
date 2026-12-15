@@ -95,6 +95,39 @@ private func roster(_ devices: [[String: Any]], version: Int = 3) throws -> Data
     #expect(!IdentityStarChartBundle.html.isEmpty)
 }
 
+@Test func starChartStateCarriesSelectionAndPresence() throws {
+    let data = try roster([
+        ["device_key": laptop, "name": "MacBook Pro", "preset": "full", "chain": [link(userKey, laptop)], "added_at": 10.0],
+    ])
+    let identity = try #require(IdentityRoster(json: data))
+    let json = IdentityStarChartBundle.state(identity, phoneKey: nil, dark: false, chinese: false,
+                                             selected: laptop, status: [laptop: .online])
+    let state = try #require(try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+    #expect(state["selected"] as? String == laptop)
+    #expect((state["status"] as? [String: String])?[laptop] == "online")
+    let cleared = IdentityStarChartBundle.state(identity, phoneKey: nil, dark: false, chinese: false)
+    #expect(cleared.contains(#""selected":null"#))
+}
+
+@Test func starChartSelectionReadsTheChartsMessages() {
+    #expect(StarChartSelection(message: ["type": "select", "device_key": "abc"])?.deviceKey == "abc")
+    #expect(StarChartSelection(message: ["type": "select", "device_key": NSNull()])?.deviceKey == nil)
+    #expect(StarChartSelection(message: ["type": "select"]) != nil)
+    #expect(StarChartSelection(message: ["type": "other"]) == nil)
+    #expect(StarChartSelection(json: #"{"type":"select","device_key":"k"}"#)?.deviceKey == "k")
+    #expect(StarChartSelection(json: "nope") == nil)
+}
+
+@MainActor @Test func demoHasASampleIdentityWithThisPhone() throws {
+    let demo = try DemoClient()
+    let sample = try #require(demo.identity)
+    #expect(sample.roster.devices.count >= 4)
+    let phone = try #require(sample.phoneKey.flatMap(sample.roster.device))
+    #expect(phone.platform == "ios")
+    #expect(sample.status.values.contains(.online) && sample.status.values.contains(.offline))
+    #expect(sample.desktopKey.flatMap(sample.roster.device)?.isPhone == false)
+}
+
 @Test func sessionNamesTheDesktopsDeviceKey() throws {
     let json = #"{"device":{"device_id":"d","display_name":"n","platform":"ios","permissions":{"chat_ids":[],"all_chats":true,"create_chats":true,"send":true,"stop":true,"approve_tools":true}},"client_protocol":1,"stream_protocols":[1],"device_key":"\#(laptop)"}"#
     let decoder = JSONDecoder(); decoder.keyDecodingStrategy = .convertFromSnakeCase

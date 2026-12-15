@@ -5,6 +5,62 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.32.1] - 2026-12-15
+
+### Release notes
+- Conversations no longer get stuck on the loading screen while other chats are running or right after the backend restarts; a chat that still fails to load now offers a retry.
+- Try again on the loading screen now reconnects right away instead of waiting for a stalled request to time out.
+- Opening a conversation you had just hovered over in the sidebar no longer leaves it stuck on the loading screen.
+- Sync Electron nativeTheme.themeSource with the app theme mode so Windows minimize and maximize caption buttons render contrasting hover highlights even when app and OS themes differ.
+
+## [v0.32.0] - 2026-12-13
+
+<!-- highlights -->
+### Highlights
+
+- **Regent's board and status console, redesigned.** Regent's left thread board and right status panel are rebuilt around what needs you: only real approvals and questions light up yellow, and chats opened beside Regent always show their title. The normal agent's right sidebar now puts the working folder and branch on top, with Git status that matches VS Code.
+- **Forks and sub-agents nest under their chat.** Forked conversations and sub-agents sit under the chat they came from in a tree up to three levels deep, on desktop, Android and iOS, with status rolled up to the parent.
+- **Longer, steadier runs.** Long tasks no longer stop after 50 model requests, replies cut off mid-reasoning are retried, `suzent run --time-budget` gives a one-shot run a time limit, and OpenAI-compatible providers such as Fireworks keep each chat on one server so more of every request comes from the prompt cache.
+- **Phone approvals that don't stall, and a refreshed phone app.** Approving a tool from your phone no longer stalls the chat or asks twice. The phone app gets a triage-friendly inbox, a Files tab with everything the agent made, a chat list that opens like Regent's board, and new chats that start on your desktop's model.
+
+**中文版：**
+
+- **Regent 看板与状态面板全新设计。** Regent 左侧会话看板和右侧状态面板围绕"需要你处理的事"重做：只有真正的审批和提问才会亮黄色，在 Regent 旁边打开的对话总能显示标题。普通对话的右侧栏把工作目录和分支放在最上面，Git 状态与 VS Code 保持一致。
+- **分叉对话和子代理归到原对话下面。** 桌面、Android 和 iOS 上，分叉出的对话和子代理都会嵌套在它们来自的对话下，最多三层，状态汇总到上层。
+- **运行更久、更稳。** 长任务不再在 50 次模型请求后停下，推理被截断的回复会自动重试；`suzent run --time-budget` 可以给单次运行设时间上限；Fireworks 等 OpenAI 兼容服务会让同一对话固定在同一台服务器上，更多请求能命中提示缓存。
+- **手机审批不再卡住，手机端全面更新。** 在手机上批准工具调用不会再卡住或重复询问。手机端新增便于分拣的收件箱、列出 Agent 产出的 Files 标签、像 Regent 看板一样排列的对话列表，新对话也会使用电脑上的默认模型。
+<!-- /highlights -->
+
+### Release notes
+- Move streaming tool activity animations into a space-aware in-flow slot across desktop, iOS, and Android, middle-truncate long filenames, and use basenames in mobile tool labels so narrow panes never overlap text or step counts.
+- Redesign the normal Agent right status bar (Environment with working directory and branch on top, flat non-collapsible sections with View all actions, Instructions & skills with inline expandable session memory replacing the standalone Memory block, and standalone Git status at the bottom) and align backend git status with VS Code by ignoring untracked nested Git repositories under -uall.
+- OpenAI-compatible providers such as Fireworks now keep each chat on the same server, so more of every request is read from the prompt cache.
+- Render canvas selections and form submissions as readable structured receipts in chat history instead of raw JSON.
+- Chats opened beside Regent now show their title even when missing from the sidebar list.
+- Raise chat status turn judgement token budget so multibyte JSON responses are not truncated.
+- Nest forked conversations and sub-agents under their originating root chat in a real multi-level tree capped at 3 visual levels across desktop, Android, and iOS, with semantic fold defaults, recursive status rollup, and fork-safe cascade deletion.
+- Runs limited to a named set of tools no longer carry prompt sections for memory, citations, sub-agent models, to-dos or tool search that they cannot use.
+- Make grep_search respect .gitignore in both ripgrep and Python fallback to avoid timing out on cache directories.
+- Removed the redundant Completed status banner above the composer in finished sub-agent conversations.
+- Fix LanceDB delete_memories_by_source_file for non-ASCII filenames (matching both ASCII-escaped and UTF-8 JSON via literal contains()) and deduplicate identical content rows in archival memory search results so duplicate chunks cannot monopolize top-K recall slots.
+- Fix mobile tool approval stalling and duplicate approval prompts by resolving and clearing pending approvals before chat_send returns 202, hiding native tool approvals while a chat is streaming, forwarding chat config on mobile approval resume, caching permission-state history decodes, offloading history restore off the event loop, and guarding mobile approval polling with an epoch and decided-ID filter.
+- The phone's chat list now opens like Regent's board on the computer: chats waiting on you, running and resolved come first, and you can swipe to resolve or reopen them; Regent's conversation no longer shows the recent delegated conversations list.
+- The phone's Files tab now lists the images and documents the agent made, with previews, sharing and a link back to each file's conversation.
+- The phone inbox is easier to read and triage: Unread, All and Needs you views, day sections, message previews, swipe to mark read or archive with undo, and a clearer detail page with an Open conversation button.
+- New conversations started from the phone now begin on the same model as new chats on your desktop, instead of the first model of the first connected provider.
+- On phones, tap a device in the identity star chart to pause it and see a readable card with its status and permissions, in sync with the device list; the offline demo now shows a sample identity's star chart.
+- Narrow desktop windows now keep the active conversation visible and open the modern sidebar as a slide-over drawer instead of switching to the full-screen mobile home layout.
+- Redesign Regent's left thread board and right Activity & Assets / Runtime & Context status panel with pinned morphing 3D hero, interactive project-scoped Watching filter, and Option A status base plate + compact agent status overlay behavior.
+- Align Regent right-sidebar task summaries, full board group/row markers, and header status pill with ChatStatusMark so only explicit approvals and questions light up yellow.
+- Removed the duplicate Peek button from the global overview so chat titles have more room. Select a title to open the side panel.
+- Removing a device now only warns about API keys that device actually received, and the shared API keys card on Settings → Devices is folded into one line.
+- suzent run can take extra instructions for one run from a file with --append-instructions.
+- Long tasks no longer stop after 50 model requests, and a reply whose reasoning runs out of output tokens is retried instead of ending the turn.
+- `suzent run --time-budget` gives a one-shot run a time limit: the agent is told how much time it has, saves a working result early, wraps up before the limit, and the run stops cleanly with what it saved.
+- Slim static system instructions, AgentTool session guidance, and large enabled-model prompt sections with on-demand model discovery via agent_list(status='models').
+- Unified Git worktree storage under ~/.suzent/worktrees/<repo_key>/<slug> across sub-agents, regular chats, and Regent agent_dispatch, added non-blocking PR status lookup with live event-bus refresh and automatic safe worktree reclamation, and surfaced calm monochrome worktree and PR status in the right sidebar Environment panel with an opt-in NewChatView toggle for Git projects.
+- Use an opaque Windows title bar overlay color matched to the active theme and scheme so minimize and maximize buttons show native hover feedback.
+
 ## [v0.31.0] - 2026-12-10
 
 ### Release notes

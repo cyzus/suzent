@@ -1,0 +1,1 @@
+{"products": {"desktop": "patch"}, "summary": "Runs limited to a named set of tools no longer carry prompt sections for memory, citations, sub-agent models, to-dos or tool search that they cannot use."}

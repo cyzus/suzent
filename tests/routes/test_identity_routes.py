@@ -209,10 +209,9 @@ def test_api_key_status_local_switch_and_revoke_warning(
     store.link(other.public_hex, "Desktop")
     secrets.set_backend_only("OPENAI_API_KEY", "sk")
     secrets.set_backend_only("ANTHROPIC_API_KEY", "ant")
-    ledger.apply(
-        secrets,
-        {"ANTHROPIC_API_KEY": {"v": 5, "by": other.public_hex, "value": "ant2"}},
-    )
+    sent = {"ANTHROPIC_API_KEY": {"v": 5, "by": other.public_hex, "value": "ant2"}}
+    ledger.apply(secrets, sent)
+    ledger.note_records(other.public_hex, sent)
 
     status = client.get("/identity/keys/status", headers=LOCAL).json()
     rows = {row["name"]: row for row in status["keys"]}
@@ -239,8 +238,22 @@ def test_api_key_status_local_switch_and_revoke_warning(
     )
 
     revoked = client.delete(f"/identity/devices/{other.public_hex}", headers=LOCAL)
-    # Only the shared key could have reached the desktop.
+    # Only the key the desktop was seen holding counts.
     assert revoked.json()["api_keys_at_risk"] == 1
+
+
+def test_revoking_a_device_that_never_got_keys_warns_of_none(
+    monkeypatch, store, tmp_path
+) -> None:
+    client, secrets, ledger = _key_client(monkeypatch, tmp_path)
+    store.create("Suzy", "Laptop")
+    other = DeviceIdentity(Ed25519PrivateKey.generate())
+    store.link(other.public_hex, "Phone")
+    secrets.set_backend_only("OPENAI_API_KEY", "sk")
+    ledger.refresh(secrets, store.device.public_hex)
+
+    revoked = client.delete(f"/identity/devices/{other.public_hex}", headers=LOCAL)
+    assert revoked.json()["api_keys_at_risk"] == 0
 
 
 def test_leaving_can_forget_received_keys(monkeypatch, store, tmp_path) -> None:

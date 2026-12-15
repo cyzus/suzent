@@ -180,3 +180,33 @@ import Testing
     #expect(reply.parts.last?.surface?.id == "demo-fado")
     #expect(activityFinalStart(reply.parts) == 0)
 }
+
+@Test @MainActor func demoListsSampleFilesThatDownloadOffline() async throws {
+    let client = try DemoClient(storageURL: nil, language: "en", streamDuration: 0.01)
+    let files = try await client.desktopFiles()
+    #expect(files.count == 5)
+    #expect(files.allSatisfy { $0.media.isValid && $0.chatTitle != nil })
+    #expect(files.filter { DesktopFileFilter.images.includes($0) }.count == 2)
+    #expect(files.filter { DesktopFileFilter.documents.includes($0) }.map(\.name).contains("lisbon-itinerary.pdf"))
+    let pdf = try #require(files.first { $0.name.hasSuffix(".pdf") })
+    let destination = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".pdf")
+    defer { try? FileManager.default.removeItem(at: destination) }
+    try await client.desktopFile(pdf.id, to: destination) { _ in }
+    #expect(try Data(contentsOf: destination).starts(with: Data("%PDF".utf8)))
+    await #expect(throws: ClientError.self) { try await client.desktopFile(String(repeating: "0", count: 32), to: destination) { _ in } }
+}
+
+@Test @MainActor func demoBoardShowsWaitsAndMovesResolvedChats() async throws {
+    let client = try DemoClient(language: "en", streamDuration: 0.01)
+    #expect(try await client.clientSession().supportsChatStates)
+    let board = try await client.chatBoard()
+    #expect(board.filter { $0.state == .waiting }.map(\.chatId) == ["demo-trip", "demo-failure"])
+    #expect(board.allSatisfy { $0.lastActiveAt.flatMap { ISO8601DateFormatter().date(from: $0) } != nil })
+    try await client.manageChat("demo-trip", action: "resolve", value: nil)
+    let resolved = try #require(try await client.chatBoard().first { $0.chatId == "demo-trip" })
+    #expect(resolved.state == .resolved && resolved.waitingReason == nil)
+    try await client.manageChat("demo-tools", action: "reopen", value: nil)
+    #expect(try await client.chatBoard().first { $0.chatId == "demo-tools" }?.state == .idle)
+    let chinese = try DemoClient(language: "zh", streamDuration: 0.01)
+    #expect(try await chinese.chatBoard().first?.title == "里斯本周末")
+}

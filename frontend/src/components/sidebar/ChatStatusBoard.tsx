@@ -1,12 +1,18 @@
 import React, { useCallback, useState } from 'react';
 import { useI18n } from '../../i18n';
 import { refreshChatStates, resolveChat, useChatStates } from '../../hooks/useChatStates';
-import { CHAT_STATES, canResolve, chatProjects, type ChatStateRow } from '../../lib/chatStates';
+import {
+  CHAT_STATES,
+  canResolve,
+  chatProjects,
+  chatStateGroupMark,
+  chatStateRowMark,
+  type ChatStateRow,
+} from '../../lib/chatStates';
 import { formatRelativeTime } from '../../lib/chatUtils';
 import { BrutalSelect } from '../BrutalSelect';
 import { BoardRowMenu, type BoardRowMenuItem } from './BoardRowMenu';
 import { freshPointerPoint } from '../../lib/menuPlacement';
-import { chatStateDotColor } from './RegentBoardSummary';
 import { ChatStatusMark } from '../ChatStatusMark';
 
 const ALL_PROJECTS = '__all__';
@@ -93,16 +99,7 @@ export function ChatStatusBoard({
         className="flex items-start gap-2.5 border-b border-neutral-200 px-3 py-2.5 last:border-b-0 dark:border-zinc-700"
       >
         <span className="mt-1.5 flex">
-          {row.state === 'waiting' || row.state === 'running' ? (
-            <ChatStatusMark
-              status={row.state === 'running' ? 'running' : (row.waitingKind ?? 'reply')}
-            />
-          ) : (
-            <span
-              aria-hidden="true"
-              className={`h-2 w-2 border border-brutal-black ${row.state === 'resolved' ? 'bg-brutal-green' : 'bg-white dark:bg-zinc-700'}`}
-            />
-          )}
+          <ChatStatusMark status={chatStateRowMark(row)} />
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex min-w-0 items-baseline gap-2">
@@ -217,10 +214,7 @@ export function ChatStatusBoard({
                   >
                     ▸
                   </span>
-                  <span
-                    aria-hidden="true"
-                    className={`h-1.5 w-1.5 rounded-full ${chatStateDotColor[state]}`}
-                  />
+                  <ChatStatusMark status={chatStateGroupMark(state, group)} decorative />
                   {t(`chatBoard.groups.${state}`)}
                   <span className="ml-auto font-mono text-[11px] tabular-nums text-neutral-500 dark:text-neutral-400">
                     {group.length}

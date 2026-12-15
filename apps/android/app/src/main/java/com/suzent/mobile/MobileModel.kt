@@ -32,7 +32,12 @@ import okhttp3.WebSocketListener
 import org.json.JSONObject
 
 class MobileModel(application: Application) : AndroidViewModel(application) {
-    var origin by mutableStateOf("")
+    private var originState by mutableStateOf("")
+    // Declared before init: the origin setter reads it while init restores the saved desktop.
+    private val mailboxArchivePreferences by lazy { getApplication<Application>().getSharedPreferences("mailbox_archive", android.content.Context.MODE_PRIVATE) }
+    var origin: String
+        get() = originState
+        set(value) { if (value != originState) { originState = value; loadMailboxArchive() } }
     var invitationText by mutableStateOf("")
     var pairingInvitation by mutableStateOf<PairingInvitation?>(null)
     var pairingPreview by mutableStateOf<PairingPreview?>(null)
@@ -51,6 +56,11 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     var mailboxChats by mutableStateOf<Map<String, Chat>>(emptyMap())
     var mailboxSupported by mutableStateOf(false)
     var mailboxCategory by mutableStateOf("all")
+    var mailboxScope by mutableStateOf(MailboxScope.ALL)
+    var mailboxUnreadSupported by mutableStateOf(false)
+    /** Latest event ids of threads archived on this phone; a newer event brings the thread back. */
+    var mailboxArchived by mutableStateOf<Set<Int>>(emptySet())
+    var mailboxUndo by mutableStateOf<MailboxUndo?>(null)
     var mailboxLoading by mutableStateOf(false)
         private set
     var mailboxOffset by mutableStateOf(0)
@@ -59,6 +69,9 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     private var mailboxRevision = 0
     private var mailboxMutation = 0
     var scheduledTasks by mutableStateOf<List<ScheduledTask>>(emptyList())
+        private set
+    /** Regent's board of chats by where they stand; empty when the desktop doesn't serve it. */
+    var board by mutableStateOf<List<ChatBoardRow>>(emptyList())
         private set
     var projects by mutableStateOf<List<Project>>(emptyList())
     var modelCatalog by mutableStateOf<ModelCatalog?>(null)
@@ -169,6 +182,8 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     var pendingApprovals by mutableStateOf<List<ApprovalRequest>>(emptyList())
     var approvalChoices by mutableStateOf<Map<String, String>>(emptyMap())
     var approvalBusy by mutableStateOf(false)
+    private var approvalEpoch = 0L
+    private var decidedApprovalIds: Set<String> = emptySet()
     var error by mutableStateOf<String?>(null)
     /** The last refresh could not reach the computer; polling keeps trying and clears it. */
     var connectionStalled by mutableStateOf(false)
@@ -181,6 +196,9 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     var isDemo by mutableStateOf(false)
         private set
     var demoPrompts by mutableStateOf<List<String>>(emptyList())
+        private set
+    /** The demo's sample identity, so its star chart can be tried without a computer. */
+    var demoIdentity by mutableStateOf<DemoIdentity?>(null)
         private set
     var connected by mutableStateOf(false)
     var nodeEnabled by mutableStateOf(false)
@@ -206,6 +224,12 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     private val store = CredentialStore(application)
     private val identityStore = PhoneIdentityStore(application)
     /** The user's identity as the newest roster this phone keeps shows it. */
+    /** The user's other computers, as the paired computer lists them, that this phone can pair with directly. */
+    var otherComputers by mutableStateOf<List<OtherComputer>>(emptyList())
+        private set
+    /** The roster key of the computer this phone is pairing with from the device list. */
+    var connectingComputer by mutableStateOf<String?>(null)
+        private set
     var identity by mutableStateOf(runCatching { IdentityRoster.parse(identityStore.roster()) }.getOrNull())
         private set
     /** Where this phone stands in the identity on the connected desktop ("joined", "pending", "declined", "none"); null until it answers. */
@@ -258,6 +282,63 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             mediaDownloads.getOrPut(file.path) {
                 viewModelScope.async(Dispatchers.IO) {
                     try { api.media(chatId, item.id, file); file }
+                    catch (failure: CancellationException) { throw failure }
+                    catch (_: Exception) { null }
+                    finally { synchronized(mediaDownloads) { mediaDownloads.remove(file.path) } }
+                }
+            }
+        }
+        return download.await()
+    }
+
+    var files by mutableStateOf<List<Artifact>>(emptyList())
+        private set
+    /** The conversations behind [files] that this phone may open. */
+    var fileChats by mutableStateOf<Map<String, Chat>>(emptyMap())
+        private set
+    var filesLoading by mutableStateOf(false)
+        private set
+    var filesLoaded by mutableStateOf(false)
+        private set
+    var filesError by mutableStateOf<String?>(null)
+        private set
+    /** Whether the connected desktop lists its files; false until the first refresh asks. */
+    var filesSupported by mutableStateOf(false)
+        private set
+    private var filesRevision = 0
+
+    fun refreshFiles(): Job = viewModelScope.launch {
+        val api = client
+        filesSupported = api?.supportsArtifacts == true
+        if (api == null || !api.supportsArtifacts) { files = emptyList(); fileChats = emptyMap(); filesLoaded = api != null; return@launch }
+        val revision = ++filesRevision
+        filesLoading = true
+        try {
+            val items = api.artifacts()
+            val chats = api.chatStatuses(items.mapNotNull { it.chatId }.distinct()).associateBy { it.id }
+            if (revision != filesRevision) return@launch
+            files = items; fileChats = chats; filesError = null; filesLoaded = true
+        } catch (failure: CancellationException) { throw failure }
+        catch (failure: Exception) {
+            if (revision != filesRevision) return@launch
+            filesError = text(R.string.files_sync_error)
+            if (failure is BackendClient.HttpFailure && failure.code == 401) handle(failure)
+        } finally {
+            if (revision == filesRevision) filesLoading = false
+        }
+    }
+
+    /** A listed file, downloaded once into the cache; null when it can't be fetched. */
+    suspend fun artifactFile(item: Artifact, progress: (Float?) -> Unit = {}): java.io.File? {
+        val api = client ?: return null
+        val desktop = Integer.toHexString((cacheDesktopId ?: "demo").hashCode())
+        val directory = java.io.File(getApplication<Application>().cacheDir, "media/$desktop/files/${item.id}").apply { mkdirs() }
+        val file = java.io.File(directory, item.media.safeName)
+        if (file.isFile) return file
+        val download = synchronized(mediaDownloads) {
+            mediaDownloads.getOrPut(file.path) {
+                viewModelScope.async(Dispatchers.IO) {
+                    try { api.artifactFile(item.id, file, progress); file }
                     catch (failure: CancellationException) { throw failure }
                     catch (_: Exception) { null }
                     finally { synchronized(mediaDownloads) { mediaDownloads.remove(file.path) } }
@@ -475,11 +556,9 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
 
     init {
         AttachmentFiles.clear(application)
-        try {
-            desktops = store.load()
-            origin = connection?.origin.orEmpty()
-            canReconnect = connection?.clientProtocol == 1
-        } catch (_: Exception) { error = text(R.string.secure_error) }
+        try { desktops = store.load() } catch (_: Exception) { error = text(R.string.secure_error) }
+        origin = connection?.origin.orEmpty()
+        canReconnect = connection?.clientProtocol == 1
         viewModelScope.launch {
             if (desktops.activeId in pushAlerts.refresh()) desktops.activeId?.let(::showPushAlerts)
         }
@@ -494,7 +573,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                 val app = getApplication<Application>()
                 val demo = withContext(Dispatchers.IO) {
                     DemoClient(app.assets.open("demo.json").bufferedReader().use { it.readText() },
-                        java.io.File(app.filesDir, "offline-demo/workspace.json"))
+                        java.io.File(app.filesDir, "offline-demo/workspace.json"), asset = { app.assets.open(it) })
                 }
                 val session = demo.session()
                 val navigation = demo.initialNavigation()
@@ -505,11 +584,15 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                 client = demo
                 isDemo = true
                 demoPrompts = demo.prompts
+                demoIdentity = demo.identity
                 origin = "demo://offline"
                 canReconnect = false
                 device = session
                 attachmentsSupported = true
+                mailboxSupported = demo.supportsMailbox
+                mailboxUnreadSupported = demo.supportsMailboxUnread
                 applyNavigation(navigation); scheduledTasks = taskList
+                board = runCatching { demo.chatBoard() }.getOrDefault(emptyList())
                 selected = composer
                 connected = true
                 openedVersion++
@@ -524,7 +607,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         if (busy) return
         generation++
         streamJob?.cancel(); streaming = false; liveParts = emptyList()
-        pendingApprovals = emptyList(); approvalChoices = emptyMap(); approvalBusy = false; drafts.clear(); draft = ""; error = null
+        pendingApprovals = emptyList(); approvalChoices = emptyMap(); approvalBusy = false; decidedApprovalIds = emptySet(); approvalEpoch++; drafts.clear(); draft = ""; error = null
         discardAttachments(); discardQueues()
         viewModelScope.launch {
             try {
@@ -541,13 +624,41 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     fun exitDemo() {
         if (!isDemo || busy) return
         clearSession()
-        isDemo = false; demoPrompts = emptyList(); error = null
+        isDemo = false; demoPrompts = emptyList(); demoIdentity = null; error = null
     }
 
     /** Repairing re-pairs the active desktop; otherwise a scanned desktop that is already saved is recognised by its identity. */
     fun beginPairing(repairActive: Boolean) { this.repairActive = repairActive }
 
-    fun stageInvitation(value: String) {
+    /**
+     * Pairs this phone directly with one of the user's other computers: the paired computer asks it for an
+     * invitation, and the phone then pairs as if it had scanned that computer's QR code.
+     */
+    fun connectComputer(device: IdentityRoster.Device) {
+        val computer = computerFor(device) ?: return
+        val api = client as? BackendClient ?: return
+        if (busy || streaming || connectingComputer != null || checkingDesktop != null) return
+        connectingComputer = device.key
+        error = null
+        viewModelScope.launch {
+            val payload = try { api.computerInvitation(computer.id) }
+            catch (failure: CancellationException) { connectingComputer = null; throw failure }
+            catch (_: Exception) {
+                connectingComputer = null
+                error = text(R.string.computer_connect_failed, computer.name)
+                return@launch
+            }
+            beginPairing(repairActive = false)
+            stageInvitation(payload, confirm = true)
+            // Nothing started: the invitation could not be read.
+            if (!busy) connectingComputer = null
+        }
+    }
+
+    fun computerFor(device: IdentityRoster.Device): OtherComputer? =
+        otherComputers.firstOrNull { it.deviceKey.equals(device.key, ignoreCase = true) }
+
+    fun stageInvitation(value: String, confirm: Boolean = false) {
         if (busy) return
         val invitation = try { PairingInvitation.parse(value, BuildConfig.DEBUG) }
         catch (failure: Exception) { handle(failure); return }
@@ -585,10 +696,15 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             } catch (failure: CancellationException) { throw failure }
             catch (failure: Exception) { if (current == generation) handle(failure) }
             finally { if (current == generation) { busy = false; pairingStatus = null } }
+            // The user chose this computer from their own devices, so there is nothing left to confirm.
+            if (confirm && current == generation) {
+                if (pairingInvitation != null) approveDestination() else connectingComputer = null
+            }
         }
     }
 
     fun cancelPairing() {
+        connectingComputer = null
         pairingJob?.cancel()
         pairingJob = null
         pairingStatus = null
@@ -685,7 +801,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                 if (generation == current) { pairingInvitation = null; handle(failure) }
             } finally {
                 bootstrap.close()
-                if (generation == current) { busy = false; awaitingDesktop = false; pairingStatus = null }
+                if (generation == current) { busy = false; awaitingDesktop = false; pairingStatus = null; connectingComputer = null }
             }
         }
     }
@@ -759,6 +875,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             client = candidate
             connectionStalled = false
             mailboxSupported = candidate.supportsMailbox
+            mailboxUnreadSupported = candidate.supportsMailboxUnread
             mailbox = MailboxPage(); mailboxLoading = false; mailboxOffset = 0; mailboxRevision++
             device = session
             attachmentsSupported = candidate.supportsAttachments
@@ -792,6 +909,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                     "joined" -> {
                         status.roster?.let(identityStore::saveRoster)
                         identity = IdentityRoster.parse(identityStore.roster())
+                        otherComputers = runCatching { client.computers() }.getOrDefault(emptyList())
                         if (client.supportsPqKey && !identityStore.pqKeyAnnounced(desktopId)) {
                             client.announcePqKey(identityStore.key())
                             identityStore.markPqKeyAnnounced(desktopId)
@@ -938,6 +1056,74 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         refreshMailbox()
     }
 
+    fun unreadMailbox(ids: List<Int>) {
+        val api = client ?: return
+        if (!mailboxSupported || !mailboxUnreadSupported || mailboxBusy || ids.isEmpty()) return
+        val current = generation
+        mailboxRevision++; mailboxLoading = false; mailboxBusy = true
+        val mutation = ++mailboxMutation
+        viewModelScope.launch {
+            try {
+                for (batch in ids.chunked(100)) {
+                    if (current != generation) return@launch
+                    api.unreadMailbox(batch)
+                }
+                if (current != generation) return@launch
+                mailboxBusy = false
+                refreshMailboxNow()
+            } catch (failure: CancellationException) { throw failure }
+            catch (failure: Exception) {
+                if (current == generation) {
+                    mailboxError = text(R.string.mailbox_unread_error)
+                    if (failure is BackendClient.HttpFailure && failure.code == 401) handle(failure)
+                }
+            } finally { if (mailboxMutation == mutation) mailboxBusy = false }
+        }
+    }
+
+    /** Hides a thread on this phone only and marks it read; the desktop keeps it. Undo stays offered for four seconds. */
+    fun archiveMailbox(thread: MailboxThread, undoMillis: Long = 4000) {
+        val undo = MailboxUndo(thread.latest.id, thread.unreadIds)
+        mailboxArchived = mailboxArchived + undo.latest
+        saveMailboxArchive()
+        mailboxUndo = undo
+        viewModelScope.launch {
+            delay(undoMillis)
+            if (mailboxUndo?.token == undo.token) mailboxUndo = null
+        }
+        if (undo.unread.isNotEmpty()) {
+            val current = generation
+            viewModelScope.launch {
+                if (awaitMailboxIdle(current) && undo.latest in mailboxArchived) readMailbox(undo.unread)
+            }
+        }
+    }
+
+    fun undoMailboxArchive() {
+        val undo = mailboxUndo ?: return
+        mailboxUndo = null
+        mailboxArchived = mailboxArchived - undo.latest
+        saveMailboxArchive()
+        if (undo.unread.isNotEmpty() && mailboxUnreadSupported) {
+            val current = generation
+            viewModelScope.launch { if (awaitMailboxIdle(current)) unreadMailbox(undo.unread) }
+        }
+    }
+
+    /** Archive and undo queue behind a running read or unread, which would otherwise drop them at its busy guard. */
+    private suspend fun awaitMailboxIdle(current: Int): Boolean {
+        while (mailboxBusy && current == generation) delay(50)
+        return current == generation
+    }
+
+    private fun loadMailboxArchive() {
+        mailboxArchived = mailboxArchivePreferences.getStringSet(origin, null).orEmpty().mapNotNull(String::toIntOrNull).toSet()
+    }
+
+    private fun saveMailboxArchive() {
+        mailboxArchivePreferences.edit().putStringSet(origin, mailboxArchived.sorted().takeLast(500).map(Int::toString).toSet()).apply()
+    }
+
     fun readMailbox(ids: List<Int>? = null) {
         val api = client ?: return
         if (!mailboxSupported || mailboxBusy) return
@@ -1012,13 +1198,22 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         if (current != generation) return
         if (scopeChanged) { mailbox = MailboxPage(); mailboxLoading = false; mailboxOffset = 0; mailboxRevision++ }
         mailboxSupported = api.supportsMailbox
+        mailboxUnreadSupported = api.supportsMailboxUnread
         if (!mailboxSupported) mailbox = MailboxPage()
         val taskList = coroutineScope {
             val mailboxJob = launch { refreshMailboxNow() }
             val navJob = launch { refreshNavigation(api, poll && !scopeChanged) }
             val tasksDeferred = async { api.scheduledTasks() }
+            // The board only reorders chats the list already has, so a failed fetch keeps the last one.
+            val boardDeferred = async {
+                if (!api.supportsChatStates) emptyList()
+                else try { api.chatBoard() } catch (failure: CancellationException) { throw failure } catch (_: Exception) { null }
+            }
             mailboxJob.join()
             navJob.join()
+            // A narrowed scope must not keep showing withdrawn chats from the last board.
+            val rows = boardDeferred.await() ?: if (scopeChanged) emptyList() else null
+            if (rows != null && current == generation) board = rows
             tasksDeferred.await()
         }
         if (current != generation) return
@@ -1112,6 +1307,27 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Resolves a board chat for the user, or reopens it. The row moves at once and goes back if the desktop refuses. */
+    fun resolveBoardChat(chatId: String, resolved: Boolean) {
+        val api = client ?: return
+        if (device?.permissions?.manageChats != true) return
+        val previous = board
+        val row = previous.firstOrNull { it.chatId == chatId } ?: return
+        board = previous.map {
+            if (it.chatId != chatId) it
+            else it.copy(state = if (resolved) ChatBoardRow.State.RESOLVED else ChatBoardRow.State.IDLE, waitingKind = null, waitingReason = null)
+        }
+        val current = generation
+        viewModelScope.launch {
+            try {
+                api.manageChat(row.chatId, if (resolved) "resolve" else "reopen")
+                val rows = api.chatBoard()
+                if (generation == current) board = rows
+            } catch (failure: CancellationException) { throw failure }
+            catch (failure: Exception) { if (generation == current) { board = previous; handle(failure) } }
+        }
+    }
+
     fun open(chat: Chat) {
         if (busy) return
         openChatJob?.cancel()
@@ -1124,6 +1340,8 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         streamJob?.cancel()
         streaming = false
         pendingApprovals = emptyList()
+        decidedApprovalIds = emptySet()
+        approvalEpoch++
         if (chat.id != selected?.id) discardAttachments()
         val desktopId = cacheDesktopId
         val memCached = desktopId?.let { chatCache.getMemory(it, chat.id) }
@@ -1308,6 +1526,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                 streamJob = null
                 streaming = false
                 pendingApprovals = emptyList(); approvalChoices = emptyMap()
+                decidedApprovalIds = emptySet(); approvalEpoch++
                 liveParts = emptyList()
                 selected = if (projectId == null) composer else composer.copy(projectId = projectId, projectName = projects.firstOrNull { it.id == projectId }?.name)
                 restoreModel(composer)
@@ -1577,7 +1796,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
 
     suspend fun watchApprovals(id: String) {
         if (id.isEmpty()) return
-        pendingApprovals = emptyList(); approvalChoices = emptyMap()
+        pendingApprovals = emptyList(); approvalChoices = emptyMap(); decidedApprovalIds = emptySet(); approvalEpoch++
         val current = generation
         var previousRunning = false
         var previousPending = false
@@ -1585,34 +1804,38 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             if (foreground && !approvalBusy) {
                 try {
                     val api = client ?: return
+                    val pollEpoch = approvalEpoch
                     val state = api.approvals(id)
                     currentCoroutineContext().ensureActive()
                     if (selected?.id != id || generation != current) return
-                    if (!approvalBusy) {
-                        if (state.pending != pendingApprovals) approvalChoices = emptyMap()
-                        pendingApprovals = state.pending
-                    }
-                    if (state.running && !streaming) {
-                        // A turn this phone did not start (sent from the desktop, or a trigger): its prompt is already
-                        // in the transcript, so load that before following the stream, as opening a running chat does.
-                        if (!previousRunning && !fetchedWithin(id, 3_000)) {
+                    if (!approvalBusy && approvalEpoch == pollEpoch) {
+                        val serverIds = state.pending.mapTo(mutableSetOf()) { it.id }
+                        decidedApprovalIds = decidedApprovalIds.intersect(serverIds)
+                        val visiblePending = state.pending.filterNot { it.id in decidedApprovalIds }
+                        if (visiblePending != pendingApprovals) approvalChoices = emptyMap()
+                        pendingApprovals = visiblePending
+                        if (state.running && !streaming) {
+                            // A turn this phone did not start (sent from the desktop, or a trigger): its prompt is already
+                            // in the transcript, so load that before following the stream, as opening a running chat does.
+                            if (!previousRunning && !fetchedWithin(id, 3_000)) {
+                                val fetched = fetchChat(api, id, includeModels = false)
+                                if (selected?.id != id || generation != current) return
+                                if (fetched is ChatFetch.Updated && !streaming) {
+                                    selected = applyFetchedChat(selected, fetched)
+                                    liveParts = emptyList()
+                                }
+                            }
+                            if (!streaming) observe(id)
+                        }
+                        if (!state.running && !streaming && (previousRunning || previousPending && visiblePending.isEmpty()) && !fetchedWithin(id, 3_000)) {
                             val fetched = fetchChat(api, id, includeModels = false)
-                            if (selected?.id != id || generation != current) return
-                            if (fetched is ChatFetch.Updated && !streaming) {
-                                selected = applyFetchedChat(selected, fetched)
+                            if (selected?.id == id && generation == current && !streaming) {
+                                if (fetched is ChatFetch.Updated) selected = applyFetchedChat(selected, fetched)
                                 liveParts = emptyList()
                             }
                         }
-                        if (!streaming) observe(id)
+                        previousRunning = state.running; previousPending = visiblePending.isNotEmpty()
                     }
-                    if (!state.running && !streaming && (previousRunning || previousPending && state.pending.isEmpty()) && !fetchedWithin(id, 3_000)) {
-                        val fetched = fetchChat(api, id, includeModels = false)
-                        if (selected?.id == id && generation == current && !streaming) {
-                            if (fetched is ChatFetch.Updated) selected = applyFetchedChat(selected, fetched)
-                            liveParts = emptyList()
-                        }
-                    }
-                    previousRunning = state.running; previousPending = state.pending.isNotEmpty()
                 } catch (failure: CancellationException) { throw failure }
                 catch (failure: Exception) {
                     if (failure is BackendClient.HttpFailure && failure.code in listOf(401, 403)) { pendingApprovals = emptyList(); handle(failure); return }
@@ -1633,12 +1856,19 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         val choices = approvalChoices
         val current = generation
         approvalBusy = true
+        approvalEpoch++
         viewModelScope.launch {
             try {
                 api.decideApprovals(id, pending, choices)
                 if (current == generation && selected?.id == id) {
+                    approvalEpoch++
+                    decidedApprovalIds = decidedApprovalIds + pending.map { it.id }
                     pendingApprovals = emptyList()
-                    if (pending.all { it.kind == "tool" }) observe(id)
+                    if (pending.all { it.kind == "tool" }) {
+                        selected?.takeIf { it.id == id }?.let { chat -> selected = chat.copy(running = true) }
+                        chats = chats.map { if (it.id == id) it.copy(running = true) else it }
+                        observe(id)
+                    }
                 }
             } catch (failure: CancellationException) { throw failure }
             catch (failure: Exception) { if (current == generation) handle(failure, R.string.approval_refresh) }
@@ -1846,7 +2076,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         desktopKeys = desktopKeys + (id to key)
     }
 
-    private fun desktopKey(id: String): String? = desktopKeys[id] ?: identityStore.desktopKey(id)
+    fun desktopKey(id: String): String? = desktopKeys[id] ?: identityStore.desktopKey(id)
 
     /**
      * Whether the desktop is one of the user's computers: in the roster by its device key, or, for a
@@ -1914,14 +2144,18 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     private fun resetSession() {
         connectionUpgrade.cancel()
         identityStatus = null
+        otherComputers = emptyList()
         retiredClients.forEach { it.close() }
         retiredClients.clear()
         voice.stop()
         scheduledTasks = emptyList()
+        board = emptyList()
         mailbox = MailboxPage(); mailboxLoading = false; mailboxChats = emptyMap(); mailboxSupported = false; mailboxOffset = 0; mailboxCategory = "all"
+        mailboxScope = MailboxScope.ALL; mailboxUnreadSupported = false; mailboxUndo = null
         mailboxBusy = false; mailboxError = null; mailboxRevision++; mailboxMutation++
+        files = emptyList(); fileChats = emptyMap(); filesLoading = false; filesLoaded = false; filesError = null; filesSupported = false; filesRevision++
         projects = emptyList(); modelCatalog = null; modelCatalogBusy = false; modelCatalogError = null; selectedModel = null; drafts.clear(); discardAttachments(); discardQueues(); attachmentsSupported = false
-        pendingApprovals = emptyList(); approvalChoices = emptyMap(); approvalBusy = false
+        pendingApprovals = emptyList(); approvalChoices = emptyMap(); approvalBusy = false; decidedApprovalIds = emptySet(); approvalEpoch++
         generation++
         nodeEnabled = false
         disconnectNode()
@@ -1964,3 +2198,6 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         voice.stop(); disconnectNode(); client?.close()
     }
 }
+
+/** The last archive, which the inbox offers to undo. */
+data class MailboxUndo(val latest: Int, val unread: List<Int>, val token: Long = System.nanoTime())

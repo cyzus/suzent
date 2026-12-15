@@ -87,9 +87,15 @@ export async function listen<T>(event: string, callback: (payload: T) => void): 
   return tauriListen<T>(event, (message) => callback(message.payload));
 }
 
+export type NativeThemeMode = 'light' | 'dark' | 'system';
+
 export const desktopWindow = {
-  async setTitleBarTheme(dark: boolean): Promise<void> {
-    if (hasNativeWindowsControls()) await invoke<void>('window_set_titlebar_theme', { dark });
+  async setTitleBarTheme(dark: boolean, color?: string, mode?: NativeThemeMode): Promise<void> {
+    if (!electron()) return;
+    const payload: Record<string, unknown> = { dark };
+    if (color) payload.color = color;
+    if (mode) payload.mode = mode;
+    await invoke<void>('window_set_titlebar_theme', payload);
   },
   async minimize(): Promise<void> {
     const bridge = electron();

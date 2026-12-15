@@ -150,6 +150,8 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
 
     override var supportsMailbox = false
         private set
+    override var supportsMailboxUnread = false
+        private set
     override var supportsScheduledTasks = false
         private set
 
@@ -167,6 +169,45 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
 
     override suspend fun toolDetail(chatId: String, toolCallId: String): ToolDetail =
         resourceAPI.toolDetail(chatId, toolCallId).let { ToolDetail(it.args, it.output, it.truncated == true) }
+
+    override var supportsArtifacts = false
+        private set
+
+    override var supportsChatStates = false
+        private set
+
+    override suspend fun chatBoard(): List<ChatBoardRow> = ChatBoardRow.parseList(json(ResourceRequests.chatStates()))
+
+    override suspend fun artifacts(): List<Artifact> = resourceAPI.artifacts().items.map(Artifact::from)
+
+    override suspend fun artifactFile(id: String, destination: File, progress: (Float?) -> Unit) = withContext(Dispatchers.IO) {
+        require(id.matches(Regex("^[0-9a-f]{32}$")))
+        val call = reads.newCall(request(ResourceRequests.artifactFile(id)))
+        val partial = File(destination.parentFile, destination.name + ".part")
+        try {
+            currentCoroutineContext()[kotlinx.coroutines.Job]?.invokeOnCompletion { if (it != null) call.cancel() }
+            call.execute().use { response ->
+                if (!response.isSuccessful) throw HttpFailure(response.code)
+                val body = response.body ?: throw IOException("Empty response")
+                val total = body.contentLength()
+                progress(if (total > 0) 0f else null)
+                partial.sink().buffer().use { sink ->
+                    val source = body.source()
+                    var received = 0L
+                    while (true) {
+                        val read = source.read(sink.buffer, 64 * 1024L)
+                        if (read == -1L) break
+                        sink.emitCompleteSegments()
+                        received += read
+                        if (total > 0) progress((received.toFloat() / total).coerceAtMost(1f))
+                    }
+                }
+            }
+            if (!partial.renameTo(destination)) throw IOException("Could not keep downloaded file")
+        } finally {
+            partial.delete()
+        }
+    }
 
     var supportsVoice = false
         private set
@@ -199,15 +240,18 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
         sharedResources = value.optInt("resource_api") == 1
         supportsAttachments = value.optInt("attachments") == 1
         supportsMailbox = value.optInt("mailbox") == 1
+        supportsMailboxUnread = value.optInt("mailbox_unread") == 1
         supportsScheduledTasks = value.optInt("scheduled_tasks") == 1
         supportsPagination = value.optInt("chat_pagination") == 1
         supportsMessagePagination = value.optInt("message_pagination") == 1
         supportsVoice = value.optInt("voice") == 1
         supportsVoiceNewChat = value.optInt("voice_new_chat") == 1
         supportsChatOverview = value.optInt("chat_overview") == 1
+        supportsChatStates = value.optInt("chat_states") == 1
         supportsSurfaces = value.optInt("surfaces") == 1
         supportsSteer = value.optInt("steer") == 1
         supportsToolDetail = value.optInt("tool_detail") == 1
+        supportsArtifacts = value.optInt("artifacts") == 1
         sessionRelay = RelayRoute.parse(value.optJSONObject("relay"), BuildConfig.DEBUG)
         return ClientDevice.parse(value.getJSONObject("device"))
             .copy(desktopName = value.optString("desktop_name").take(100).ifBlank { null },
@@ -234,6 +278,15 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
         json("PUT", "mobile/client/push", body)
     }
     suspend fun clearPushSendToken() { json("DELETE", "mobile/client/push") }
+    /** The user's other computers this phone can connect to directly; empty when it can't. */
+    suspend fun computers(): List<OtherComputer> {
+        if (!sharedResources) return emptyList()
+        return try { OtherComputer.parseList(json("api/v1/computers")) }
+        catch (failure: HttpFailure) { if (failure.code in setOf(403, 404, 405)) emptyList() else throw failure }
+    }
+    /** An invitation to pair with one of the user's other computers, in the form its QR code takes. */
+    suspend fun computerInvitation(id: String): String =
+        json("api/v1/computers/${java.net.URLEncoder.encode(id, "UTF-8")}/invitation", JSONObject()).getString("payload")
     suspend fun identity(): IdentityStatus = IdentityStatus.parse(json("mobile/client/identity"))
     suspend fun joinIdentity(key: PhoneKey, deviceId: String): IdentityStatus = IdentityStatus.parse(json("mobile/client/identity/join",
         JSONObject().put("device_key", key.publicHex).put("key_proof", key.proof("join", deviceId))))
@@ -272,6 +325,10 @@ class BackendClient(val backend: Backend, private val token: String, probeOnly: 
 
     override suspend fun readMailbox(ids: List<Int>?, all: Boolean) {
         json(ResourceRequests.readMailbox(WireMailboxReadRequest(ids ?: emptyList(), all)))
+    }
+
+    override suspend fun unreadMailbox(ids: List<Int>) {
+        json(ResourceRequests.unreadMailbox(WireMailboxUnreadRequest(ids)))
     }
 
     override suspend fun scheduledTasks(): List<ScheduledTask> {

@@ -54,3 +54,68 @@ function subscribe(listener: () => void): () => void {
 export function useOpenedFromRegent(): string | null {
   return useSyncExternalStore(subscribe, getOpenedFromRegent, () => null);
 }
+
+// Track which chat is currently open in Regent's side Peek panel so the left
+// thread board can highlight the active item without prop-drilling across trees.
+let activePeekChatId: string | null = null;
+const peekListeners = new Set<() => void>();
+
+export function setRegentPeekChatId(chatId: string | null): void {
+  if (activePeekChatId === chatId) return;
+  activePeekChatId = chatId;
+  peekListeners.forEach((listener) => listener());
+}
+
+function subscribePeek(listener: () => void): () => void {
+  peekListeners.add(listener);
+  return () => peekListeners.delete(listener);
+}
+
+export function useRegentPeekChatId(): string | null {
+  return useSyncExternalStore(
+    subscribePeek,
+    () => activePeekChatId,
+    () => null
+  );
+}
+
+// Shared Regent console navigation state so the right panel ("Watching") can
+// interactively filter the left thread board or switch to the Projects tab.
+export type RegentLeftMode = 'threads' | 'projects';
+
+export interface RegentConsoleNavState {
+  leftMode: RegentLeftMode;
+  projectFilter: string;
+}
+
+let consoleNav: RegentConsoleNavState = { leftMode: 'threads', projectFilter: '' };
+const navListeners = new Set<() => void>();
+
+function emitNav(): void {
+  navListeners.forEach((listener) => listener());
+}
+
+export function setRegentLeftMode(leftMode: RegentLeftMode): void {
+  if (consoleNav.leftMode === leftMode) return;
+  consoleNav = { ...consoleNav, leftMode };
+  emitNav();
+}
+
+export function setRegentConsoleProjectFilter(projectFilter: string): void {
+  if (consoleNav.projectFilter === projectFilter && consoleNav.leftMode === 'threads') return;
+  consoleNav = { leftMode: 'threads', projectFilter };
+  emitNav();
+}
+
+function subscribeNav(listener: () => void): () => void {
+  navListeners.add(listener);
+  return () => navListeners.delete(listener);
+}
+
+export function useRegentConsoleNav(): RegentConsoleNavState {
+  return useSyncExternalStore(
+    subscribeNav,
+    () => consoleNav,
+    () => consoleNav
+  );
+}

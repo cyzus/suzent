@@ -3,8 +3,11 @@ import { isDesktop } from './desktop';
 import { resourcePaths } from './resourceAPI.generated';
 import {
   AcpAgentDescriptor,
+  AcpSessionConfigOption,
+  ChatConfig,
   ChatGPTLoginResponse,
   ChatGPTStatusResponse,
+  ChatSummary,
   PermissionMode,
   ThinkingEffort,
 } from '../types/api';
@@ -135,6 +138,21 @@ export function getApiBase(): string {
   if (isDesktop() && !local) return '';
   const computer = shownComputer();
   return computer ? `${local}/computers/${encodeURIComponent(computer)}` : local;
+}
+
+const LOOPBACK_IP_ORIGIN = /^http:\/\/127\.0\.0\.1(?=:\d+)/;
+
+/**
+ * The backend base for connections that stay open: event streams and a turn's
+ * live stream. Chromium opens at most six connections per host, and these can
+ * hold several of them for as long as an agent runs; every other request then
+ * queues behind them with no end, which is how a chat sat on its loading screen.
+ * `localhost` reaches the same loopback backend under a host name of its own,
+ * so the long-lived connections get their own six and ordinary requests keep
+ * theirs. Any other backend address is used as is.
+ */
+export function getStreamApiBase(): string {
+  return getApiBase().replace(LOOPBACK_IP_ORIGIN, 'http://localhost');
 }
 
 /**
@@ -1049,6 +1067,23 @@ export async function setAcpSessionConfigOption(params: {
   return payload;
 }
 
+export interface AdoptAcpSessionResponse {
+  chat_id: string;
+  agent_id: string;
+  session_id: string;
+  cwd: string;
+  title?: string;
+  imported_messages?: number;
+  config_options?: AcpSessionConfigOption[];
+  already_adopted?: boolean;
+  messages?: any[];
+  total_messages?: number;
+  message_offset?: number;
+  has_more_messages?: boolean;
+  config?: Partial<ChatConfig>;
+  chat_summary?: ChatSummary;
+}
+
 export async function adoptAcpSession(params: {
   agentId: string;
   sessionId: string;
@@ -1058,15 +1093,7 @@ export async function adoptAcpSession(params: {
   title?: string;
   updatedAt?: string;
   mtime?: number;
-}): Promise<{
-  chat_id: string;
-  agent_id: string;
-  session_id: string;
-  cwd: string;
-  title?: string;
-  imported_messages?: number;
-  already_adopted?: boolean;
-}> {
+}): Promise<AdoptAcpSessionResponse> {
   const res = await fetch(`${getApiBase()}/acp/sessions/adopt`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -2259,10 +2286,13 @@ export interface ChatGitStatusResponse {
 
 export async function fetchChatGitStatus(
   chatId: string,
-  options?: { refresh?: boolean }
+  options?: { refresh?: boolean; signal?: AbortSignal }
 ): Promise<ChatGitStatusResponse> {
   const query = options?.refresh ? '?refresh=1' : '';
-  const response = await fetch(`${getApiBase()}${resourcePaths.chatGitStatus(chatId)}${query}`);
+  const response = await fetch(
+    `${getApiBase()}${resourcePaths.chatGitStatus(chatId)}${query}`,
+    options?.signal ? { signal: options.signal } : undefined
+  );
   if (!response.ok) throw new Error('Failed to load git status');
   return response.json();
 }
@@ -2270,6 +2300,8 @@ export async function fetchChatGitStatus(
 export interface ForkChatResponse {
   new_chat_id: string;
   restored_files_count: number;
+  chat_summary?: ChatSummary;
+  config?: Partial<ChatConfig>;
 }
 
 export interface ForkChatOptions {

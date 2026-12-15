@@ -195,8 +195,14 @@ old one; pair the phone again afterwards. The same relay also gives
   and **Me** (where **Settings** lives; scheduled tasks live inside **Inbox**
   behind the top-right clock icon). **Chats** opens on your conversations, with
   a search icon and a yellow **New conversation** icon at the top right and
-  **SUZENT Regent** below them. Switch between **Recent** (pinned chats, then
-  your conversations newest first) and **Projects** (tap one to open it). **Load
+  **SUZENT Regent** below them. Switch between **Recent** and **Projects** (tap
+  one to open it). **Recent** starts with your pinned chats, marked with a pin,
+  then follows Regent's board on the computer: **Waiting on you** lists project
+  chats that need an answer, an approval or your next step, with the reason and
+  how many of their tasks are done; then **Running**. **Other chats** follow,
+  newest first, and **Resolved** sits folded at the very end. Swipe a board chat left to mark it
+  resolved, or a resolved one right to reopen it (long-press works too); a chat
+  that asked a question or wants approval has to be answered first. **Load
   more** brings in older chats. The app remembers which list you last used. Tap
   the search icon to open a search page that looks through the titles of every
   chat the phone may read, not only the ones already loaded. Going back from a
@@ -232,6 +238,15 @@ old one; pair the phone again afterwards. The same relay also gives
   player. For other files, tap the download button, then share or open them. Each file is
   fetched from your computer the first time you see it, so it needs the
   computer to be reachable then, and it works through your relay too.
+- **Browse every file.** On a phone, open **Files** in the tab bar to see the
+  images, documents and other files the agent made, newest first, with the
+  chat each came from. Filter by **All**, **Images** or **Documents**, and pull
+  down to refresh. Tap an image to view it full screen; tap a document to
+  download and preview it. Each preview has **Share** and **Open
+  conversation**. A phone that may read only some conversations sees only the
+  files those conversations made; files in a project's library that no chat
+  produced appear only on phones that may read every conversation. The tab
+  needs your computer to be on a Suzent version that lists files for phones.
 - **Pick the model.** **Desktop model** lists the models you've enabled on
   your computer.
 - **Answer approvals.** When the agent needs permission, **Approval required**
@@ -331,10 +346,19 @@ QR code. This needs the latest version of the app.
 Once the phone is one of your devices, the app's **Settings** opens with your
 avatar and name, and tapping it takes you to every desktop the phone knows. At
 the top is the same living star chart as on your computers. Below it,
-**Your computers** lists your own computers; tap one to switch to it. A computer
-in your identity that this phone hasn't paired with yet is greyed out. Then come
+**Your computers** lists your own computers; tap one to switch to it. Then come
 **Your phones**, and **Other desktops** for computers that only share some
 conversations with this phone. **Pair another desktop** is at the bottom.
+
+A computer in your identity that the phone hasn't paired with yet doesn't need
+its QR code. Tap it in the star chart or the list and choose **Connect to** on
+its card: the computer the phone is using asks it for an invitation, and the
+phone then pairs with it directly, over your network or your relay, with the
+phone's access level from your device list. From then on it's a desktop like any
+other: switch to it, get its alerts and call it, even while the first computer
+is off. This needs the computer the phone is using to have **Full control** and
+to reach the other one at that moment; a computer it can't reach shows as
+offline.
 
 The device list is read only on the phone: change names, permissions and your
 recovery phrase on one of your computers. While a computer has yet to add the

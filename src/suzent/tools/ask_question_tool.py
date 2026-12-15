@@ -49,7 +49,7 @@ class AskQuestionTool(Tool):
     builtin = True
     requires_approval = False
     session_guidance = (
-        "Use AskQuestionTool for clarification, or genuine blockers after investigation, not as "
+        "Use ask_question for clarification, or genuine blockers after investigation, not as "
         "the first response to normal execution friction."
     )
     guidance_priority = 40

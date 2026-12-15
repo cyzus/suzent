@@ -1,0 +1,6 @@
+{
+  "products": {
+    "mobile": "patch"
+  },
+  "summary": "Move concrete desktop, preference, demo, and about settings off the top-level Me tab into dedicated subpages on iOS and Android."
+}

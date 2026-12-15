@@ -343,8 +343,10 @@ const ApprovalCard: React.FC<{
         )}
       </div>
 
+      {/* Only the command scrolls: it is what runs long, and capping it keeps
+          the reason and the decision buttons on screen. */}
       {detail && (
-        <pre className="mx-4 mt-3 whitespace-pre-wrap break-words rounded-sm border border-neutral-200 bg-neutral-50 px-3 py-2.5 font-mono text-[12px] leading-5 text-neutral-800 dark:border-zinc-700 dark:bg-zinc-800 dark:text-neutral-200">
+        <pre className="scrollbar-on-hover mx-4 mt-3 max-h-28 overflow-y-auto whitespace-pre-wrap break-words rounded-sm border border-neutral-200 bg-neutral-50 px-3 py-2.5 font-mono text-[12px] leading-5 text-neutral-800 dark:border-zinc-700 dark:bg-zinc-800 dark:text-neutral-200">
           {detail}
         </pre>
       )}

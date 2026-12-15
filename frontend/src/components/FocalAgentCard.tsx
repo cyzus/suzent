@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeftIcon } from '@heroicons/react/24/outline';
+import { ArrowLeftIcon, ChevronDownIcon, ChevronUpIcon } from '@heroicons/react/24/outline';
 import { RegentCube } from './regent/RegentCube';
 import { RegentMark } from './regent/RegentMark';
 import { resolveRegentActivity } from './regent/regentMotion';
@@ -16,6 +16,10 @@ interface FocalAgentCardProps {
   onExit?: () => void;
   /** Set while another page fills the main area: the open card leads back to Regent's chat. */
   onReturn?: () => void;
+  /** Smoothly folds the pinned 3D hero in place into a slim bar while scrolling. */
+  collapsed?: boolean;
+  /** Manual toggle for folding/expanding the pinned 3D hero. */
+  onToggleCollapsed?: () => void;
 }
 
 export function FocalAgentCard({ active, onOpen }: FocalAgentCardProps): React.ReactElement {
@@ -60,6 +64,8 @@ export function FocalAgentCardView({
   onOpen,
   onExit,
   onReturn,
+  collapsed = false,
+  onToggleCollapsed,
   nod = 0,
 }: FocalAgentCardViewProps): React.ReactElement {
   const { t, locale } = useI18n();
@@ -96,65 +102,152 @@ export function FocalAgentCardView({
         ? counts.join(' · ')
         : t('chatList.focal.allClear');
 
-  // Opening Regent turns its row into a profile: the flat mark grows into the
-  // cube, and the sidebar turns into Regent's queue (see ChatList). The panel
-  // sits on the sidebar's own surface, so it carries no frame of its own.
+  // Opening Regent turns its row into a pinned hero profile: the big 3D cube
+  // stays pinned at the top of the sidebar and smoothly morphs in place into a
+  // compact single-row header as the user scrolls down through threads.
   if (active) {
     return (
       <section
         aria-current={onReturn ? undefined : 'page'}
         aria-label={t('chatList.focal.name')}
-        className={`group/regent regent-card-hero relative w-full flex flex-col items-center gap-1 bg-white px-3 pt-2 pb-3 text-center text-brutal-black dark:bg-zinc-800 dark:text-white ${onReturn ? 'hover:bg-neutral-50 dark:hover:bg-zinc-700/60' : ''}`}
+        className={`group/regent regent-card-hero relative w-full overflow-hidden bg-white text-brutal-black transition-[height] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] dark:bg-zinc-800 dark:text-white ${
+          collapsed ? 'h-[44px]' : 'h-[164px]'
+        } ${onReturn ? 'hover:bg-neutral-50 dark:hover:bg-zinc-700/60' : ''}`}
       >
-        {/* Above the animated cube and text, under the back button. */}
-        {onReturn && (
+        {/* Full-card click target when collapsed (expands back) or returning from another view. */}
+        {(onReturn || (collapsed && onToggleCollapsed)) && (
           <button
             type="button"
-            onClick={onReturn}
-            aria-label={t('chatList.focal.open')}
-            title={t('chatList.focal.open')}
+            onClick={onReturn ?? onToggleCollapsed}
+            aria-label={onReturn ? t('chatList.focal.open') : t('chatList.regentQueue.backToTop')}
+            title={onReturn ? t('chatList.focal.open') : t('chatList.regentQueue.backToTop')}
             className="absolute inset-0 z-10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brutal-blue"
           />
         )}
-        {/* Always there so the way out is findable, but quiet until the card is hovered. */}
+
+        {/* Back button stays pinned at top-left in both states. */}
         {onExit && (
           <button
             type="button"
             onClick={onExit}
             aria-label={t('chatList.focal.exit')}
             title={`${t('chatList.focal.exit')} (Esc)`}
-            className="absolute left-1 top-1 z-20 flex h-6 items-center gap-1 px-1 text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-brutal-black group-hover/regent:text-neutral-600 focus-visible:text-brutal-black focus-visible:outline focus-visible:outline-2 focus-visible:outline-brutal-blue dark:text-zinc-500 dark:hover:bg-zinc-700 dark:hover:text-white dark:group-hover/regent:text-neutral-300"
+            className={`absolute left-1 z-20 flex h-6 items-center gap-1 px-1 text-neutral-400 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-neutral-100 hover:text-brutal-black group-hover/regent:text-neutral-600 focus-visible:text-brutal-black focus-visible:outline focus-visible:outline-2 focus-visible:outline-brutal-blue dark:text-zinc-500 dark:hover:bg-zinc-700 dark:hover:text-white dark:group-hover/regent:text-neutral-300 ${
+              collapsed ? 'top-1/2 -translate-y-1/2' : 'top-1.5'
+            }`}
           >
             <ArrowLeftIcon className="h-3.5 w-3.5 shrink-0 stroke-2" aria-hidden="true" />
-            <span className="max-w-0 overflow-hidden whitespace-nowrap text-[11px] font-bold opacity-0 transition-all duration-200 group-hover/regent:max-w-16 group-hover/regent:opacity-100 group-focus-within/regent:max-w-16 group-focus-within/regent:opacity-100">
-              {t('chatList.focal.exitShort')}
-            </span>
+            {!collapsed && (
+              <span className="max-w-0 overflow-hidden whitespace-nowrap text-[11px] font-bold opacity-0 transition-all duration-200 group-hover/regent:max-w-16 group-hover/regent:opacity-100 group-focus-within/regent:max-w-16 group-focus-within/regent:opacity-100">
+                {t('chatList.focal.exitShort')}
+              </span>
+            )}
           </button>
         )}
-        <span key={nod} className={`regent-hero-avatar mb-2 flex ${nod > 0 ? 'regent-nod' : ''}`}>
+
+        {/* Collapse / expand toggle pinned at top-right. */}
+        {onToggleCollapsed && (
+          <button
+            type="button"
+            onClick={onToggleCollapsed}
+            aria-label={
+              collapsed
+                ? t('chatList.regentQueue.backToTop')
+                : t('chatList.regentQueue.collapseCard')
+            }
+            title={
+              collapsed
+                ? t('chatList.regentQueue.backToTop')
+                : t('chatList.regentQueue.collapseCard')
+            }
+            className={`absolute right-1 z-20 flex h-6 w-6 items-center justify-center text-neutral-400 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-neutral-100 hover:text-brutal-black dark:text-zinc-500 dark:hover:bg-zinc-700 dark:hover:text-white ${
+              collapsed
+                ? 'top-1/2 -translate-y-1/2 opacity-100'
+                : 'top-1.5 opacity-0 group-hover/regent:opacity-100 focus-visible:opacity-100'
+            }`}
+          >
+            {collapsed ? (
+              <ChevronDownIcon className="h-3.5 w-3.5 stroke-2" aria-hidden="true" />
+            ) : (
+              <ChevronUpIcon className="h-3.5 w-3.5 stroke-2" aria-hidden="true" />
+            )}
+          </button>
+        )}
+
+        {/* The 3D RegentCube stays mounted and glides + scales smoothly in place. */}
+        <span
+          key={nod}
+          className={`regent-hero-avatar pointer-events-none absolute flex origin-center transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            nod > 0 ? 'regent-nod' : ''
+          } ${
+            collapsed
+              ? 'left-[44px] top-[20px] -translate-x-1/2 -translate-y-1/2 scale-[0.36]'
+              : 'left-1/2 top-[6px] -translate-x-1/2 translate-y-0 scale-100'
+          }`}
+        >
           <RegentCube
             size={56}
             state={regentState(status)}
             activity={resolveRegentActivity(working, waiting > 0, unread > 0 && !active)}
           />
         </span>
-        <span className="regent-hero-text flex items-baseline gap-1.5">
-          <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+
+        {/* Brand + Name glides smoothly from centered hero to left-aligned compact title. */}
+        <span
+          className={`regent-hero-text pointer-events-none absolute flex items-center gap-1.5 whitespace-nowrap transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            collapsed
+              ? 'left-[66px] top-[22px] -translate-x-0 -translate-y-1/2'
+              : 'left-1/2 top-[92px] max-w-[calc(100%-16px)] -translate-x-1/2 translate-y-0'
+          }`}
+        >
+          <span
+            className={`font-mono text-[10px] font-bold uppercase tracking-wider text-neutral-500 transition-all duration-300 dark:text-neutral-400 ${
+              collapsed ? 'max-w-0 overflow-hidden opacity-0' : 'max-w-[72px] shrink-0 opacity-100'
+            }`}
+          >
             {t('chatList.focal.brand')}
           </span>
-          <span className="font-brutal text-xl font-black leading-none tracking-[-0.04em] [-webkit-text-stroke:0.75px_currentColor]">
+          <span
+            className={`truncate font-brutal font-black leading-none tracking-[-0.04em] transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+              collapsed ? 'text-[15px]' : 'text-lg [-webkit-text-stroke:0.6px_currentColor]'
+            }`}
+          >
             {t('chatList.focal.name')}
           </span>
         </span>
-        <span className="regent-hero-text text-[11px] text-neutral-500 dark:text-neutral-400">
-          {working ? t('chatList.focal.working') : t('chatList.focal.role')}
-        </span>
-        <span
-          className={`regent-hero-text max-w-full truncate text-[11px] font-bold ${waiting > 0 ? 'text-brutal-black dark:text-white' : 'text-neutral-500 dark:text-neutral-400'}`}
-          title={hoverText(statusLine)}
+
+        {/* Role + live counts fade gently upward when folding in place. */}
+        <div
+          className={`pointer-events-none absolute inset-x-3 top-[116px] flex flex-col items-center gap-0.5 text-center transition-all duration-200 ease-out ${
+            collapsed ? '-translate-y-2 opacity-0' : 'translate-y-0 opacity-100'
+          }`}
         >
-          {counts.length > 0 ? counts.join(' · ') : t('chatList.focal.allClear')}
-        </span>
+          <span className="regent-hero-text text-[11px] text-neutral-500 dark:text-neutral-400">
+            {working ? t('chatList.focal.working') : t('chatList.focal.role')}
+          </span>
+          <span
+            className={`regent-hero-text max-w-full truncate text-[11px] font-bold ${
+              waiting > 0
+                ? 'text-brutal-black dark:text-white'
+                : 'text-neutral-500 dark:text-neutral-400'
+            }`}
+            title={hoverText(statusLine)}
+          >
+            {counts.length > 0 ? counts.join(' · ') : t('chatList.focal.allClear')}
+          </span>
+        </div>
+
+        {/* Compact waiting badge fades in smoothly on the right when folded. */}
+        {waiting > 0 && (
+          <span
+            aria-hidden={!collapsed}
+            className={`pointer-events-none absolute right-[32px] top-1/2 -translate-y-1/2 rounded-sm bg-neutral-100 px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums text-neutral-700 transition-all duration-200 dark:bg-zinc-700 dark:text-zinc-200 ${
+              collapsed ? 'scale-100 opacity-100' : 'scale-90 opacity-0'
+            }`}
+          >
+            {waiting}
+          </span>
+        )}
       </section>
     );
   }
@@ -201,5 +294,56 @@ export function FocalAgentCardView({
         </span>
       </span>
     </button>
+  );
+}
+
+/**
+ * Slim sticky Regent header revealed when the user scrolls past the full 3D
+ * Regent hero card in the left sidebar. Clicking it scrolls smoothly back up
+ * to reveal the 3D cube again.
+ */
+export function FocalCollapsedStickyBar({
+  status,
+  onExpand,
+  onExit,
+}: {
+  status: FocalAgentStatus | null;
+  onExpand: () => void;
+  onExit?: () => void;
+}): React.ReactElement {
+  const { t } = useI18n();
+  const waiting = Math.max(0, status?.waiting ?? 0);
+  return (
+    <div className="flex items-center gap-1.5 border-b border-neutral-200 px-2 py-1.5 dark:border-zinc-700">
+      {onExit && (
+        <button
+          type="button"
+          onClick={onExit}
+          aria-label={t('chatList.focal.exit')}
+          title={`${t('chatList.focal.exit')} (Esc)`}
+          className="flex h-6 w-6 shrink-0 items-center justify-center text-neutral-500 hover:bg-neutral-100 hover:text-brutal-black dark:text-zinc-400 dark:hover:bg-zinc-700 dark:hover:text-white"
+        >
+          <ArrowLeftIcon className="h-3.5 w-3.5 stroke-2" aria-hidden="true" />
+        </button>
+      )}
+      <button
+        type="button"
+        onClick={onExpand}
+        title={t('chatList.regentQueue.backToTop')}
+        className="flex min-w-0 flex-1 items-center gap-1.5 text-left hover:opacity-80"
+      >
+        <span className="flex h-5 w-5 shrink-0 items-end justify-center" aria-hidden="true">
+          <RegentMark size={19} state={regentState(status)} />
+        </span>
+        <span className="truncate font-mono text-xs font-extrabold tracking-tight text-brutal-black dark:text-white">
+          {t('chatList.focal.name')}
+        </span>
+        {waiting > 0 && (
+          <span className="ml-auto shrink-0 border border-brutal-black bg-brutal-yellow px-1 font-mono text-[9.5px] font-extrabold tabular-nums text-brutal-black">
+            {waiting}
+          </span>
+        )}
+      </button>
+    </div>
   );
 }

@@ -1,14 +1,14 @@
 import { useChatStates } from '../../hooks/useChatStates';
 import { useI18n } from '../../i18n';
-import { CHAT_STATES, type ChatState, type ChatStateRow } from '../../lib/chatStates';
+import {
+  CHAT_STATES,
+  chatStateGroupMark,
+  chatStateRowMark,
+  isBlockingChatWait,
+  type ChatStateRow,
+} from '../../lib/chatStates';
+import { ChatStatusMark } from '../ChatStatusMark';
 import { OverviewList } from '../chat/SidebarOverview';
-
-export const chatStateDotColor: Record<ChatState, string> = {
-  waiting: 'bg-brutal-yellow',
-  running: 'bg-brutal-blue',
-  idle: 'bg-neutral-300 dark:bg-zinc-600',
-  resolved: 'bg-brutal-green',
-};
 
 /** Regent's board in one line: how many chats stand where. */
 export function RegentBoardCounts(): JSX.Element | null {
@@ -18,15 +18,12 @@ export function RegentBoardCounts(): JSX.Element | null {
   return (
     <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-neutral-500 dark:text-neutral-400">
       {CHAT_STATES.map((state) => {
-        const count = rows.filter((row) => row.state === state).length;
-        if (count === 0) return null;
+        const group = rows.filter((row) => row.state === state);
+        if (group.length === 0) return null;
         return (
           <span key={state} className="flex items-center gap-1.5 tabular-nums">
-            <span
-              aria-hidden="true"
-              className={`h-1.5 w-1.5 rounded-full ${chatStateDotColor[state]}`}
-            />
-            {t(`chatBoard.groups.${state}`)} {count}
+            <ChatStatusMark status={chatStateGroupMark(state, group)} decorative />
+            {t(`chatBoard.groups.${state}`)} {group.length}
           </span>
         );
       })}
@@ -42,18 +39,16 @@ export function RegentBoardList({
 }): JSX.Element {
   const { t } = useI18n();
   const rows = useChatStates().states?.chats ?? [];
-  const live = [
-    ...rows.filter((row) => row.state === 'waiting'),
-    ...rows.filter((row) => row.state === 'running'),
-  ];
+  const waiting = rows
+    .filter((row) => row.state === 'waiting')
+    .sort((left, right) => Number(isBlockingChatWait(right)) - Number(isBlockingChatWait(left)));
+  const live = [...waiting, ...rows.filter((row) => row.state === 'running')];
   return (
     <OverviewList<ChatStateRow>
       items={live}
       empty={t('chatBoard.allClear')}
       getKey={(row) => row.chatId}
-      renderMarker={(row) => (
-        <span className={`h-1.5 w-1.5 rounded-full ${chatStateDotColor[row.state]}`} />
-      )}
+      renderMarker={(row) => <ChatStatusMark status={chatStateRowMark(row)} />}
       renderLabel={(row) => row.title}
       onSelect={(row) => onOpenChat(row.chatId)}
     />

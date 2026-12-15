@@ -16,7 +16,13 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.expandVertically
@@ -126,6 +132,8 @@ class MainActivity : ComponentActivity() {
 /** Window width at which the chat list and the conversation sit side by side. */
 private val WideLayoutWidth = 840.dp
 
+private enum class SettingsSubpage { DESKTOPS, DEMO, DESKTOP, PREFERENCES, ABOUT }
+
 @Composable
 private fun MobileScreen(model: MobileModel) {
     var showSettings by rememberSaveable { mutableStateOf(false) }
@@ -134,7 +142,7 @@ private fun MobileScreen(model: MobileModel) {
     var showHome by rememberSaveable { mutableStateOf(true) }
     var mailboxWide by rememberSaveable { mutableStateOf(false) }
     var tab by rememberSaveable { mutableStateOf(HomeTab.CHATS) }
-    var desktopsOpen by rememberSaveable { mutableStateOf(false) }
+    var settingsSubpage by rememberSaveable { mutableStateOf<SettingsSubpage?>(null) }
     var searching by rememberSaveable { mutableStateOf(false) }
     val pageState = rememberSaveableStateHolder()
     val focus = LocalFocusManager.current
@@ -142,7 +150,7 @@ private fun MobileScreen(model: MobileModel) {
     LaunchedEffect(model.connected, model.isDemo, model.desktops.activeId) {
         showSettings = false
         showHome = true
-        desktopsOpen = false
+        settingsSubpage = null
         searching = false
         tab = HomeTab.CHATS
         if (model.connected) model.watchNavigation()
@@ -154,13 +162,13 @@ private fun MobileScreen(model: MobileModel) {
             model.regentVisible = (wide || !showHome) && !showSettings && model.selected?.isRegent == true
             model.chatVisible = (wide || !showHome) && !showSettings
         }
-        val openChat: (Chat) -> Unit = { chat -> focus.clearFocus(); model.open(chat); showSettings = false; showHome = false }
+        val openChat: (Chat) -> Unit = { chat -> focus.clearFocus(); model.open(chat); showSettings = false; settingsSubpage = null; showHome = false }
         val sidebar: @Composable () -> Unit = {
             // On a phone the list is only visible after leaving the chat, so the last-opened row must not stay filled.
             Sidebar(model, showSettings || !wide, tabs = !wide, open = openChat,
                 openSearch = if (wide) null else ({ focus.clearFocus(); searching = true }),
-                create = { projectId -> focus.clearFocus(); model.create(projectId); showSettings = false; showHome = false },
-                settings = { focus.clearFocus(); showSettings = true; showHome = false; desktopsOpen = false })
+                create = { projectId -> focus.clearFocus(); model.create(projectId); showSettings = false; settingsSubpage = null; showHome = false },
+                settings = { focus.clearFocus(); showSettings = true; showHome = false; settingsSubpage = null })
         }
         val home: @Composable () -> Unit = {
             pageState.SaveableStateProvider("home") {
@@ -173,17 +181,19 @@ private fun MobileScreen(model: MobileModel) {
                         Box(Modifier.weight(1f).consumeWindowInsets(WindowInsets.statusBars)) { if (mailboxWide) MailboxView(model, openChat) else sidebar() }
                     }
                     else if (searching) SearchPage(model, openChat, close = { focus.clearFocus(); searching = false })
-                    else TabHome(tab, { focus.clearFocus(); tab = it }, model.mailbox.unread) {
+                    else if (tab == HomeTab.SETTINGS && settingsSubpage != null) {
+                        Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+                            SettingsSubpageView(model, settingsSubpage!!, back = { settingsSubpage = null }, open = { settingsSubpage = it })
+                        }
+                    }
+                    else TabHome(tab, { focus.clearFocus(); tab = it; settingsSubpage = null }, model.mailbox.unread) {
                         when (it) {
                             HomeTab.CHATS -> sidebar()
                             HomeTab.INBOX -> MailboxView(model, openChat)
+                            HomeTab.FILES -> FilesTabView(model, openChat)
                             HomeTab.SETTINGS -> Column(Modifier.fillMaxSize().statusBarsPadding()) {
-                                androidx.activity.compose.BackHandler(enabled = desktopsOpen) { desktopsOpen = false }
-                                if (desktopsOpen) DesktopsView(model, back = { desktopsOpen = false })
-                                else {
-                                    TabTitle(stringResource(R.string.tab_me), subtleDivider = true)
-                                    SettingsView(model, openDesktops = { desktopsOpen = true })
-                                }
+                                TabTitle(stringResource(R.string.tab_me), subtleDivider = true)
+                                SettingsView(model, open = { page -> settingsSubpage = page })
                             }
                         }
                     }
@@ -191,13 +201,16 @@ private fun MobileScreen(model: MobileModel) {
             }
         }
         val detail: @Composable (Boolean) -> Unit = { compact ->
-            DetailPane(model, showSettings, desktopsOpen, { desktopsOpen = it },
+            DetailPane(model, showSettings, settingsSubpage, { settingsSubpage = it },
                 back = if (compact) ({ focus.clearFocus(); showHome = true }) else null,
-                newChat = { focus.clearFocus(); model.create(); showSettings = false },
+                newChat = { focus.clearFocus(); model.create(); showSettings = false; settingsSubpage = null },
                 repair = { model.error = null; model.beginPairing(repairActive = true); repairScanner = true })
         }
         // Back from the results closes search; back from a chat opened there returns to the results.
         androidx.activity.compose.BackHandler(enabled = !wide && searching && showHome) { focus.clearFocus(); searching = false }
+        androidx.activity.compose.BackHandler(enabled = ((!wide && showHome && tab == HomeTab.SETTINGS) || (wide && showSettings)) && settingsSubpage != null) {
+            settingsSubpage = null
+        }
         when {
             !model.connected -> detail(false)
             wide -> Row(Modifier.fillMaxSize()) {
@@ -247,7 +260,7 @@ private fun CompactStack(showHome: Boolean, back: () -> Unit, home: @Composable 
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DetailPane(model: MobileModel, showSettings: Boolean, desktopsOpen: Boolean, openDesktops: (Boolean) -> Unit,
+private fun DetailPane(model: MobileModel, showSettings: Boolean, settingsSubpage: SettingsSubpage?, openSettingsSubpage: (SettingsSubpage?) -> Unit,
                        back: (() -> Unit)?, newChat: () -> Unit, repair: () -> Unit) {
     val selected = model.selected
     val infoAvailable = model.connected && !showSettings && model.overviewSupported &&
@@ -304,8 +317,8 @@ private fun DetailPane(model: MobileModel, showSettings: Boolean, desktopsOpen: 
             when {
                 !model.connected && model.canReconnect -> ReconnectView(model, repair)
                 !model.connected -> Box(Modifier.padding(horizontal = 16.dp)) { PairingView(model) }
-                showSettings && desktopsOpen -> DesktopsView(model, back = { openDesktops(false) })
-                showSettings -> SettingsView(model, openDesktops = { openDesktops(true) })
+                showSettings && settingsSubpage != null -> SettingsSubpageView(model, settingsSubpage, back = { openSettingsSubpage(null) }, open = { openSettingsSubpage(it) })
+                showSettings -> SettingsView(model, open = { openSettingsSubpage(it) })
                 selected != null && wide && infoOpen && infoAvailable -> Row(Modifier.weight(1f)) {
                     Column(Modifier.weight(1f).fillMaxHeight()) { ProvideSurfaceHandler(surfaceHandler(model, selected)) { Conversation(model) } }
                     ChatInfoColumn(model, selected.id, openQueued)
@@ -487,6 +500,8 @@ private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, o
     var showAllScheduled by rememberSaveable { mutableStateOf(false) }
     var scheduledExpanded by rememberSaveable { mutableStateOf(false) }
     var listMode by rememberSaveable { mutableStateOf(HomeListMode.RECENT) }
+    var boardWaitingExpanded by rememberSaveable { mutableStateOf(false) }
+    var boardResolvedOpen by rememberSaveable { mutableStateOf(false) }
     var expandedAgents by remember { mutableStateOf(setOf<String>()) }
     var collapsedAgents by remember { mutableStateOf(setOf<String>()) }
     LaunchedEffect(model.selected?.id, model.chats.map { it.id }) {
@@ -507,7 +522,15 @@ private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, o
         }
     }
     val searchQuery = ChatPageQuery("search", search.trim())
-    val recentRows = sidebarChats(model.pageChats(ChatPageQuery()), "", expandedAgents, collapsedAgents)
+    // The board lifts waiting, running and resolved chats out of Recent, like the desktop's left board.
+    val boardIds = model.board.filter { it.state != ChatBoardRow.State.IDLE }.map { it.chatId }.toSet()
+    val recentRows = withoutBoardChats(sidebarChats(model.pageChats(ChatPageQuery()), "", expandedAgents, collapsedAgents), boardIds)
+    val boardWaiting = model.board.withIndex().filter { it.value.state == ChatBoardRow.State.WAITING }
+        .sortedWith(compareBy({ if (it.value.blocksChat) 0 else 1 }, { it.index })).map { it.value }
+    val boardRunning = model.board.filter { it.state == ChatBoardRow.State.RUNNING }
+    val boardResolved = model.board.filter { it.state == ChatBoardRow.State.RESOLVED }
+    val boardPreview = 4
+    val canManage = model.device?.permissions?.manageChats == true
     val pinnedRows = sidebarChats(model.pageChats(ChatPageQuery("pinned")), "", expandedAgents, collapsedAgents)
     LaunchedEffect(search, model.navigationVersion) {
         if (search.isNotEmpty()) { kotlinx.coroutines.delay(300); model.loadPage(searchQuery) }
@@ -553,18 +576,12 @@ private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, o
         }
         // Under the phone's left-aligned wordmark; centred under the tablet's centred one.
         ActiveDesktopLabel(model, if (openSearch != null) Modifier.padding(horizontal = 16.dp) else Modifier.align(Alignment.CenterHorizontally))
-        model.chats.firstOrNull { it.isRegent }?.let { regent ->
-            val selected = model.selected?.isRegent == true && !hideSelection
-            val regentInteraction = remember { MutableInteractionSource() }
-            val regentPressed by regentInteraction.collectIsPressedAsState()
-            RegentHero(working = regent.running || (model.selected?.isRegent == true && model.streaming),
-                waiting = regent.regent?.waiting ?: 0, unread = if (selected) 0 else regent.regent?.unread ?: 0,
-                lastMessageAt = regent.regent?.lastMessageAt, coronation = regentPressed,
-                modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth()
-                    .clickable(interactionSource = regentInteraction, indication = null,
-                        enabled = !model.busy, role = Role.Button) { open(regent) }.padding(vertical = 18.dp))
+        // The phone scrolls Regent and the list picker away with the chats, so the rows get the screen.
+        val phone = openSearch != null
+        if (!phone) {
+            RegentEntry(model, hideSelection, open, Modifier.padding(horizontal = 16.dp))
+            HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = .08f))
         }
-        HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = .08f))
         if (openSearch == null) Button(onClick = { create(null) },
             enabled = !model.busy && model.device?.permissions?.createChats == true,
             shape = androidx.compose.foundation.shape.RoundedCornerShape(PresentationTokens.radiusControl.dp),
@@ -582,14 +599,23 @@ private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, o
                 focusedContainerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = .04f),
                 unfocusedContainerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = .04f)),
             modifier = Modifier.padding(horizontal = 16.dp).padding(top = 12.dp).fillMaxWidth())
-        if (search.isEmpty()) HomeListPicker(listMode, { listMode = it }, Modifier.padding(horizontal = 16.dp).padding(top = 4.dp))
+        if (search.isEmpty() && !phone) HomeListPicker(listMode, { listMode = it }, Modifier.padding(horizontal = 16.dp).padding(top = 4.dp))
         PullToRefreshBox(isRefreshing = refreshing, modifier = Modifier.weight(1f).fillMaxWidth(), onRefresh = {
             refreshing = true
             scope.launch { try { model.refresh().join() } finally { refreshing = false } }
         }) {
         LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), state = listState, contentPadding = PaddingValues(top = 4.dp, bottom = 12.dp)) {
+            if (phone) {
+                item(key = "regent") {
+                    Column {
+                        RegentEntry(model, hideSelection, open)
+                        HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = .08f))
+                    }
+                }
+                if (search.isEmpty()) item(key = "list-picker") { HomeListPicker(listMode, { listMode = it }, Modifier.padding(top = 4.dp)) }
+            }
             if (search.isNotEmpty()) {
-                item(key = "search-heading") { SidebarSectionHeading(stringResource(R.string.search_results)) }
+                item(key = "search-heading") { ChatListHeading(stringResource(R.string.search_results)) }
                 val results = sidebarChats(model.pageChats(searchQuery), search, expandedAgents, collapsedAgents)
                 items(results, key = { "search:${it.chat.id}" }) {
                     SidebarEntry(it, model.selected?.id == it.chat.id && !hideSelection, model, open, it.isExpanded) { toggleAgents(it.chat.id, it.isExpanded) }
@@ -599,18 +625,54 @@ private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, o
                     SuzentEmptyState(stringResource(R.string.sidebar_no_results), R.drawable.ic_tool_magnifying_glass)
                 }
             } else if (listMode == HomeListMode.RECENT) {
+                // Pinned chats are the user's own picks, so they stay on top, marked by their pin. Then what waits
+                // on you and what is running, in the desktop Regent board's order. Resolved chats fold away at the end.
                 if (pinnedRows.isNotEmpty()) {
-                    item(key = "pinned-heading") { SidebarSectionHeading(stringResource(R.string.pinned_chats)) }
                     items(pinnedRows, key = { "pinned:${it.chat.id}" }) {
                         SidebarEntry(it, model.selected?.id == it.chat.id && !hideSelection, model, open, it.isExpanded) { toggleAgents(it.chat.id, it.isExpanded) }
                     }
                     item(key = "pinned-more") { ChatPageFooter(model, ChatPageQuery("pinned")) }
-                    if (recentRows.isNotEmpty()) item(key = "recent-heading") { SidebarSectionHeading(stringResource(R.string.recent_chats)) }
+                }
+                if (boardWaiting.isNotEmpty()) {
+                    item(key = "board-waiting-heading") { ChatListHeading(stringResource(R.string.board_waiting), boardWaiting.size) }
+                    items(if (boardWaitingExpanded) boardWaiting else boardWaiting.take(boardPreview), key = { "board-waiting:${it.chatId}" }) { row ->
+                        BoardEntry(row, model, open, hideSelection, canManage)
+                    }
+                    if (boardWaiting.size > boardPreview) item(key = "board-waiting-more") {
+                        SuzentTextButton(onClick = { boardWaitingExpanded = !boardWaitingExpanded }, modifier = Modifier.fillMaxWidth().padding(start = ChatRowEdge - 12.dp)) {
+                            Text(if (boardWaitingExpanded) stringResource(R.string.board_show_less)
+                                else stringResource(R.string.board_more, boardWaiting.size - boardPreview),
+                                fontSize = PresentationTokens.typeSidebarSection.sp, fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                            SuzentChevron(boardWaitingExpanded, size = 12.dp, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                if (boardRunning.isNotEmpty()) {
+                    item(key = "board-running-heading") { ChatListHeading(stringResource(R.string.board_running), boardRunning.size) }
+                    items(boardRunning, key = { "board-running:${it.chatId}" }) { row -> BoardEntry(row, model, open, hideSelection, canManage) }
+                }
+                if (recentRows.isNotEmpty() && (pinnedRows.isNotEmpty() || boardIds.isNotEmpty())) {
+                    item(key = "recent-heading") { ChatListHeading(stringResource(R.string.other_chats)) }
                 }
                 items(recentRows, key = { "recent:${it.chat.id}" }) {
                     SidebarEntry(it, model.selected?.id == it.chat.id && !hideSelection, model, open, it.isExpanded) { toggleAgents(it.chat.id, it.isExpanded) }
                 }
                 item(key = "recent-more") { ChatPageFooter(model, ChatPageQuery()) }
+                if (boardResolved.isNotEmpty()) {
+                    item(key = "board-resolved-heading") {
+                        Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(role = Role.Button) { boardResolvedOpen = !boardResolvedOpen }
+                            .padding(start = ChatRowEdge), verticalAlignment = Alignment.CenterVertically) {
+                            Text("${stringResource(R.string.board_resolved)} · ${boardResolved.size}", fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            SuzentChevron(boardResolvedOpen, Modifier.padding(start = 6.dp), size = 12.dp,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    if (boardResolvedOpen) items(boardResolved, key = { "board-resolved:${it.chatId}" }) { row ->
+                        BoardEntry(row, model, open, hideSelection, canManage)
+                    }
+                }
             } else if (projects.isEmpty()) item(key = "projects-empty") {
                 SuzentEmptyState(stringResource(R.string.sidebar_no_projects), R.drawable.ic_tool_folder)
             }
@@ -688,6 +750,18 @@ private fun Sidebar(model: MobileModel, hideSelection: Boolean, tabs: Boolean, o
 }
 
 @Composable
+private fun BoardEntry(row: ChatBoardRow, model: MobileModel, open: (Chat) -> Unit, hideSelection: Boolean, canManage: Boolean) {
+    ChatBoardRowView(row, selected = model.selected?.id == row.chatId && !hideSelection, enabled = !model.busy,
+        canManage = canManage, resolve = { model.resolveBoardChat(row.chatId, it) }) {
+        open(model.chats.firstOrNull { it.id == row.chatId } ?: Chat(row.chatId, row.title, row.state == ChatBoardRow.State.RUNNING, emptyList()))
+    }
+}
+
+/** Drops board chats from a flattened list. A chat with forks or sub-agents stays, since board rows cannot unfold them. */
+private fun withoutBoardChats(entries: List<SidebarChatEntry>, ids: Set<String>): List<SidebarChatEntry> =
+    if (ids.isEmpty()) entries else entries.filter { it.depth > 0 || it.childCount > 0 || it.chat.id !in ids }
+
+@Composable
 private fun ChatPageFooter(model: MobileModel, query: ChatPageQuery) {
     val scope = rememberCoroutineScope()
     if (query in model.loadingPages) {
@@ -699,6 +773,20 @@ private fun ChatPageFooter(model: MobileModel, query: ChatPageQuery) {
             Text(stringResource(R.string.load_more_chats), fontSize = PresentationTokens.typeLabel.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
+}
+
+@Composable
+private fun RegentEntry(model: MobileModel, hideSelection: Boolean, open: (Chat) -> Unit, modifier: Modifier = Modifier) {
+    val regent = model.chats.firstOrNull { it.isRegent } ?: return
+    val selected = model.selected?.isRegent == true && !hideSelection
+    val regentInteraction = remember { MutableInteractionSource() }
+    val regentPressed by regentInteraction.collectIsPressedAsState()
+    RegentHero(working = regent.running || (model.selected?.isRegent == true && model.streaming),
+        waiting = regent.regent?.waiting ?: 0, unread = if (selected) 0 else regent.regent?.unread ?: 0,
+        lastMessageAt = regent.regent?.lastMessageAt, coronation = regentPressed,
+        modifier = modifier.fillMaxWidth()
+            .clickable(interactionSource = regentInteraction, indication = null,
+                enabled = !model.busy, role = Role.Button) { open(regent) }.padding(vertical = 18.dp))
 }
 
 @Composable
@@ -822,16 +910,28 @@ private fun SidebarChat(chat: Chat, selected: Boolean, model: MobileModel, open:
                 moving = false
                 menu = true
             }, onClick = { open(chat) })
-        .heightIn(min = 44.dp).padding(start = (12 + visualDepth * 14).dp, end = 12.dp,
-            top = PresentationTokens.spaceRow.dp, bottom = PresentationTokens.spaceRow.dp),
+        .heightIn(min = 60.dp).padding(start = (12 + visualDepth * 14).dp, end = 12.dp, top = 13.dp, bottom = 13.dp),
         verticalAlignment = Alignment.CenterVertically) {
+        // The shared leading column: a pin for pinned chats, blank otherwise, so titles line up with board rows.
+        Box(Modifier.width(ChatRowLeadWidth), contentAlignment = Alignment.Center) {
+            if (chat.pinned && !nested) Icon(painterResource(R.drawable.ic_chat_pin), stringResource(R.string.pinned_chats),
+                modifier = Modifier.size(13.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Spacer(Modifier.width(ChatRowLeadSpacing))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             val unread = chat.unread > 0 && !(model.chatVisible && chat.id == model.selected?.id)
             val displayTitle = if (clamped) "L${logicalDepth + 1} · ${chat.title}" else chat.title
-            Text(displayTitle, color = if (chat.isSubagent && nested && !pressed && !selected) MaterialTheme.colorScheme.onSurfaceVariant else foreground,
-                fontSize = PresentationTokens.typeCaption.sp, lineHeight = 18.sp,
-                fontWeight = if (unread) FontWeight.ExtraBold else FontWeight.Medium, maxLines = 1,
-                overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(displayTitle, color = if (chat.isSubagent && nested && !pressed && !selected) MaterialTheme.colorScheme.onSurfaceVariant else foreground,
+                    fontSize = 16.5.sp, lineHeight = 22.sp,
+                    fontWeight = if (unread) FontWeight.ExtraBold else FontWeight.Medium, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                // Same age stamp as the board rows above, so every row reads the same way.
+                if (!chat.running) chat.updatedAt?.let {
+                    Text(relativeStamp(it), fontSize = 12.5.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+                        color = if (pressed) Color.Black else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp))
+                }
+            }
             val muted = if (pressed) Color.Black else MaterialTheme.colorScheme.onSurfaceVariant
             val meta = when {
                 chat.isSubagent && !nested -> model.chats.firstOrNull { it.id == chat.parentChatId }
@@ -839,12 +939,12 @@ private fun SidebarChat(chat: Chat, selected: Boolean, model: MobileModel, open:
                 chat.isScheduled -> stringResource(R.string.scheduled_task)
                 else -> chat.projectName
             }
-            if (meta != null || childCount > 0) Row(Modifier.heightIn(min = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (meta != null) Text(meta, fontSize = PresentationTokens.typeSidebarSection.sp, lineHeight = 14.sp,
+            if (meta != null || childCount > 0) Row(Modifier.heightIn(min = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (meta != null) Text(meta, fontSize = 13.sp, lineHeight = 18.sp,
                     fontWeight = FontWeight.Medium, color = muted,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (meta != null && childCount > 0) Text(" · ", fontSize = PresentationTokens.typeSidebarSection.sp,
-                    lineHeight = 14.sp, color = muted)
+                if (meta != null && childCount > 0) Text(" · ", fontSize = 13.sp,
+                    lineHeight = 18.sp, color = muted)
                 if (childCount > 0) SidebarFoldControl(childCount, expanded, toggle, muted)
             }
         }
@@ -877,25 +977,25 @@ private fun SidebarChat(chat: Chat, selected: Boolean, model: MobileModel, open:
 }
 
 @Composable
-private fun SettingsView(model: MobileModel, openDesktops: () -> Unit) {
-    var repairScanner by remember { mutableStateOf(false) }
-    if (repairScanner) PairingScanner(model) { repairScanner = false }
-    var accessExpanded by rememberSaveable { mutableStateOf(false) }
-    var forgetting by remember { mutableStateOf(false) }
-    if (forgetting) ForgetConnectionDialog(model) { forgetting = false }
+private fun SettingsView(model: MobileModel, open: (SettingsSubpage) -> Unit) {
+    val appearanceLabel = stringResource(when (AppPreferences.appearance) {
+        AppearancePreference.SYSTEM -> R.string.match_system
+        AppearancePreference.LIGHT -> R.string.appearance_light
+        AppearancePreference.DARK -> R.string.appearance_dark
+    })
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState()).padding(bottom = PresentationTokens.spaceLarge.dp)) {
-        if (model.isDemo) {
-            SettingsSection(stringResource(R.string.demo_section), divider = false)
-            SettingsRow(stringResource(R.string.demo_reset), model::resetDemo, enabled = !model.busy)
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            SettingsRow(stringResource(R.string.demo_exit), model::exitDemo, enabled = !model.busy)
-            SettingsFooter(stringResource(R.string.demo_intro))
-            SettingsFooter(stringResource(R.string.demo_limits))
-        } else {
+        model.demoIdentity?.takeIf { model.isDemo }?.let { sample ->
+            SettingsSection(stringResource(R.string.identity), divider = false)
+            Box(Modifier.padding(horizontal = PresentationTokens.spacePage.dp).padding(top = 4.dp, bottom = PresentationTokens.spaceMedium.dp)) {
+                IdentityCard(sample.roster, sample.phoneKey?.let { sample.roster.device(it) }, onClick = { open(SettingsSubpage.DESKTOPS) })
+            }
+            HorizontalDivider(thickness = 1.dp, color = suzentLine)
+        }
+        if (!model.isDemo) {
             model.identity?.let { identity ->
                 SettingsSection(stringResource(R.string.identity), divider = false)
                 Box(Modifier.padding(horizontal = PresentationTokens.spacePage.dp).padding(top = 4.dp, bottom = PresentationTokens.spaceMedium.dp)) {
-                    IdentityCard(identity, model.identityPhone, onClick = openDesktops)
+                    IdentityCard(identity, model.identityPhone, onClick = { open(SettingsSubpage.DESKTOPS) })
                 }
             }
             model.desktops.active?.takeIf { model.identityStatus == "pending" }?.let { desktop ->
@@ -904,7 +1004,7 @@ private fun SettingsView(model: MobileModel, openDesktops: () -> Unit) {
             if (model.identity == null) SettingsSection(stringResource(R.string.connection_section), divider = false)
             model.desktops.active?.takeIf { model.identity == null }?.let { desktop ->
                 Box(Modifier.padding(horizontal = PresentationTokens.spacePage.dp).padding(top = 4.dp, bottom = PresentationTokens.spaceMedium.dp)) {
-                    DesktopCard(desktop, active = true, checking = false, enabled = true, onClick = openDesktops,
+                    DesktopCard(desktop, active = true, checking = false, enabled = true, onClick = { open(SettingsSubpage.DESKTOPS) },
                         onClickLabel = stringResource(R.string.desktops), connected = model.connected, origin = model.origin) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             val count = model.desktops.desktops.size
@@ -916,9 +1016,97 @@ private fun SettingsView(model: MobileModel, openDesktops: () -> Unit) {
                     }
                 }
             }
-            // Everything here applies to the connected desktop only, so it lives in one section.
-            SettingsSection(stringResource(R.string.this_desktop))
-            model.desktops.active?.takeIf { model.identity != null }?.let { desktop ->
+            HorizontalDivider(thickness = 1.dp, color = suzentLine)
+        }
+        if (model.isDemo) {
+            SettingsDirectoryRow(R.drawable.ic_tool_play, stringResource(R.string.demo_section), onClick = { open(SettingsSubpage.DEMO) })
+        } else {
+            val activeDesktop = model.desktops.active
+            SettingsDirectoryRow(R.drawable.ic_desktop, stringResource(R.string.this_desktop),
+                supporting = activeDesktop?.let { desktop -> { DesktopStatusLine(desktop.name, model.connected) } },
+                onClick = { open(SettingsSubpage.DESKTOP) })
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        SettingsDirectoryRow(R.drawable.ic_settings, stringResource(R.string.preferences), value = appearanceLabel,
+            onClick = { open(SettingsSubpage.PREFERENCES) })
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        SettingsDirectoryRow(R.drawable.ic_info, stringResource(R.string.about), onClick = { open(SettingsSubpage.ABOUT) })
+        HorizontalDivider(thickness = 1.dp, color = suzentLine)
+    }
+}
+
+@Composable
+private fun SettingsDirectoryRow(icon: Int, label: String, value: String? = null, supporting: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
+    ListItem(
+        leadingContent = {
+            Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(20.dp),
+                tint = MaterialTheme.colorScheme.onSurface)
+        },
+        headlineContent = { Text(label, fontWeight = FontWeight.SemiBold) },
+        supportingContent = supporting,
+        trailingContent = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (value != null) Text(value, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null, modifier = Modifier.size(16.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+        modifier = Modifier.clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
+    )
+}
+
+@Composable
+internal fun SettingsSubpageHeader(title: String, back: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        SuzentIconButton(onClick = back, label = stringResource(R.string.back)) {
+            Icon(painterResource(R.drawable.ic_chat_back), contentDescription = null, modifier = Modifier.size(20.dp))
+        }
+        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        Spacer(Modifier.size(PresentationTokens.controlHeight.dp))
+    }
+    HorizontalDivider(thickness = PresentationTokens.borderWidth.dp, color = MaterialTheme.colorScheme.outline)
+}
+
+@Composable
+private fun SettingsSubpageView(model: MobileModel, page: SettingsSubpage, back: () -> Unit, open: (SettingsSubpage) -> Unit) {
+    when (page) {
+        SettingsSubpage.DESKTOPS -> model.demoIdentity?.takeIf { model.isDemo }
+            ?.let { sample -> DemoIdentityView(sample, openDemoSettings = { open(SettingsSubpage.DEMO) }, back = back) }
+            ?: DesktopsView(model, back, openDesktopSettings = { open(SettingsSubpage.DESKTOP) })
+        SettingsSubpage.DEMO -> DemoSettingsView(model, back)
+        SettingsSubpage.DESKTOP -> DesktopSettingsView(model, back)
+        SettingsSubpage.PREFERENCES -> PreferencesSettingsView(back)
+        SettingsSubpage.ABOUT -> AboutSettingsView(model, back)
+    }
+}
+
+@Composable
+private fun DemoSettingsView(model: MobileModel, back: () -> Unit) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        SettingsSubpageHeader(stringResource(R.string.demo_section), back)
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = PresentationTokens.spaceLarge.dp)) {
+            SettingsRow(stringResource(R.string.demo_reset), model::resetDemo, enabled = !model.busy)
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            SettingsRow(stringResource(R.string.demo_exit), model::exitDemo, enabled = !model.busy)
+            SettingsFooter(stringResource(R.string.demo_intro))
+            SettingsFooter(stringResource(R.string.demo_limits))
+        }
+    }
+}
+
+@Composable
+private fun DesktopSettingsView(model: MobileModel, back: () -> Unit) {
+    var repairScanner by remember { mutableStateOf(false) }
+    if (repairScanner) PairingScanner(model) { repairScanner = false }
+    var accessExpanded by rememberSaveable { mutableStateOf(false) }
+    var forgetting by remember { mutableStateOf(false) }
+    if (forgetting) ForgetConnectionDialog(model) { forgetting = false }
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        SettingsSubpageHeader(stringResource(R.string.this_desktop), back)
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = PresentationTokens.spaceLarge.dp)) {
+            // Everything here applies to the connected desktop only, so it lives in one page.
+            model.desktops.active?.let { desktop ->
                 ListItem(headlineContent = { Text(desktop.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     supportingContent = { DesktopStatusLine(displayOrigin(model.origin), model.connected) })
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -957,14 +1145,31 @@ private fun SettingsView(model: MobileModel, openDesktops: () -> Unit) {
             SettingsRow(stringResource(R.string.forget_this_desktop), { forgetting = true }, enabled = !model.busy, danger = true)
             SettingsFooter(stringResource(R.string.revoke_help))
         }
-        PreferencesSection()
-        SettingsSection(stringResource(R.string.about))
-        if (!model.isDemo) {
-            SettingsRow(stringResource(R.string.demo_enter), model::startDemo, enabled = !model.busy && !model.streaming)
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    }
+}
+
+@Composable
+private fun PreferencesSettingsView(back: () -> Unit) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        SettingsSubpageHeader(stringResource(R.string.preferences), back)
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = PresentationTokens.spaceLarge.dp)) {
+            PreferencesSection(showHeader = false)
         }
-        val uriHandler = LocalUriHandler.current
-        SettingsRow(stringResource(R.string.privacy_policy), { uriHandler.openUri(PRIVACY_POLICY_URL) })
+    }
+}
+
+@Composable
+private fun AboutSettingsView(model: MobileModel, back: () -> Unit) {
+    val uriHandler = LocalUriHandler.current
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        SettingsSubpageHeader(stringResource(R.string.about), back)
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = PresentationTokens.spaceLarge.dp)) {
+            if (!model.isDemo) {
+                SettingsRow(stringResource(R.string.demo_enter), model::startDemo, enabled = !model.busy && !model.streaming)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            }
+            SettingsRow(stringResource(R.string.privacy_policy), { uriHandler.openUri(PRIVACY_POLICY_URL) })
+        }
     }
 }
 
@@ -1013,7 +1218,7 @@ private fun PushCategoryRow(title: String, help: String, checked: Boolean, enabl
 }
 
 @Composable
-private fun PreferencesSection() {
+private fun PreferencesSection(showHeader: Boolean = true) {
     val context = LocalContext.current
     var picking by remember { mutableStateOf<String?>(null) }
     var language by remember { mutableStateOf(AppPreferences.language(context)) }
@@ -1025,7 +1230,7 @@ private fun PreferencesSection() {
     // Language names stay in their own language so they can be found from either one.
     val languageLabels = mapOf(LanguagePreference.SYSTEM to stringResource(R.string.match_system),
         LanguagePreference.ENGLISH to "English", LanguagePreference.CHINESE to "简体中文")
-    SettingsSection(stringResource(R.string.preferences))
+    if (showHeader) SettingsSection(stringResource(R.string.preferences))
     PreferenceRow(stringResource(R.string.appearance), appearanceLabels.getValue(AppPreferences.appearance)) { picking = "appearance" }
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     PreferenceRow(stringResource(R.string.text_size), textSizeLabels.getValue(AppPreferences.textSize)) { picking = "text" }
@@ -1212,22 +1417,6 @@ private fun ColumnScope.Conversation(model: MobileModel) {
         if (model.sentVersion > 0) {
             attachmentsExpanded = false; keyboard?.hide(); focus.clearFocus()
             following = true; settleUntil = System.nanoTime() + 1_500_000_000L; toEnd()
-        }
-    }
-    if (chat.isRegent) {
-        val sessions = model.chats.filter { it.parentChatId == chat.id }.take(5)
-        var sessionsExpanded by remember(chat.id) { mutableStateOf(false) }
-        if (sessions.isNotEmpty()) Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-            SuzentTextButton(onClick = { sessionsExpanded = !sessionsExpanded }) {
-                Text(stringResource(R.string.regent_sessions), fontSize = PresentationTokens.typeLabel.sp)
-                SuzentChevron(sessionsExpanded, Modifier.padding(start = 6.dp), size = 14.dp)
-            }
-            if (sessionsExpanded) sessions.forEach { session ->
-                SuzentTextButton(onClick = { model.open(session) }, enabled = !model.busy) {
-                    Text(session.title, fontSize = 13.sp, maxLines = 1, modifier = Modifier.weight(1f))
-                    SuzentChevron(false, size = 14.dp)
-                }
-            }
         }
     }
     val mediaLoader: suspend (MediaItem) -> java.io.File? = remember(chat.id) { { item -> model.mediaFile(chat.id, item) } }
@@ -1604,10 +1793,10 @@ private fun SidebarSectionHeading(label: String, count: Int? = null, start: Dp =
     Row(Modifier.fillMaxWidth().padding(start = start, top = 12.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Text(label.uppercase(java.util.Locale.getDefault()), fontWeight = FontWeight.ExtraBold,
-            fontSize = PresentationTokens.typeSidebarSection.sp, letterSpacing = 1.6.sp,
+            fontSize = 11.5.sp, letterSpacing = 1.6.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
         if (count != null) Text(count.toString(), fontWeight = FontWeight.Bold,
-            fontSize = PresentationTokens.typeSidebarSection.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -1617,25 +1806,8 @@ private enum class HomeListMode(val label: Int) {
 }
 
 @Composable
-private fun HomeListPicker(selection: HomeListMode, select: (HomeListMode) -> Unit, modifier: Modifier = Modifier) {
-    Row(modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        HomeListMode.entries.forEach { mode ->
-            val selected = mode == selection
-            Text(stringResource(mode.label),
-                fontSize = 14.sp,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.selectable(selected = selected, role = Role.Tab, onClick = { select(mode) })
-                    .heightIn(min = 48.dp).wrapContentHeight(Alignment.CenterVertically).padding(horizontal = 12.dp))
-        }
-    }
-}
-
-private enum class HomeTab(val label: Int, val icon: Int) {
-    CHATS(R.string.tab_chats, R.drawable.ic_tool_chat_bubble_left_right),
-    INBOX(R.string.mailbox_title, R.drawable.ic_inbox),
-    SETTINGS(R.string.tab_me, R.drawable.ic_person)
-}
+private fun HomeListPicker(selection: HomeListMode, select: (HomeListMode) -> Unit, modifier: Modifier = Modifier) =
+    SuzentTextTabs(HomeListMode.entries, selection, select, { stringResource(it.label) }, modifier)
 
 /** Phone home: one page per tab above a bottom bar. A pushed conversation covers the bar entirely. */
 @Composable
@@ -1643,34 +1815,22 @@ private fun TabHome(tab: HomeTab, select: (HomeTab) -> Unit, unread: Int = 0, pa
     // The keyboard covers the bar anyway; dropping it keeps the page's own ime padding exact. The target state,
     // not the animated height, so this recomposes once per keyboard change rather than every frame.
     @OptIn(ExperimentalLayoutApi::class) val keyboardVisible = WindowInsets.isImeVisible
-    val indicator = suzentYellow()
     Column(Modifier.fillMaxSize()) {
-        Box(Modifier.weight(1f).fillMaxWidth()) { page(tab) }
-        if (!keyboardVisible) {
-            HorizontalDivider(thickness = 1.dp, color = suzentLine)
-            Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).navigationBarsPadding().selectableGroup()) {
-                HomeTab.entries.forEach { item ->
-                    val selected = item == tab
-                    val color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
-                    Column(Modifier.weight(1f).heightIn(min = 56.dp).selectable(selected, role = Role.Tab) { select(item) }
-                        .drawBehind {
-                            if (selected) drawRoundRect(indicator,
-                                topLeft = androidx.compose.ui.geometry.Offset((size.width - 28.dp.toPx()) / 2, 0f),
-                                size = androidx.compose.ui.geometry.Size(28.dp.toPx(), 3.dp.toPx()),
-                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx(), 2.dp.toPx()))
-                        }
-                        .padding(vertical = 6.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                        Box {
-                            Icon(painterResource(item.icon), contentDescription = null, tint = color, modifier = Modifier.size(22.dp))
-                            if (item == HomeTab.INBOX && unread > 0) SuzentCountBadge(unread, Modifier.align(Alignment.TopStart).offset(x = 14.dp, y = (-4).dp))
-                        }
-                        Text(stringResource(item.label), fontSize = PresentationTokens.typeMeta.sp, color = color,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
-                    }
-                }
-            }
+        // The new page slides a short way in from the side of the tab you tapped. With animations off in
+        // system settings, the switch is instant.
+        val motion = ValueAnimator.areAnimatorsEnabled()
+        val shift = with(LocalDensity.current) { 24.dp.roundToPx() }
+        AnimatedContent(tab, Modifier.weight(1f).fillMaxWidth().clipToBounds(), transitionSpec = {
+            val forward = targetState.ordinal >= initialState.ordinal
+            if (motion) slideInHorizontally(tween(200, easing = FastOutSlowInEasing)) { if (forward) shift else -shift } togetherWith
+                ExitTransition.None
+            else EnterTransition.None togetherWith ExitTransition.None
+        }, label = "home tab") {
+            // An exit spec still leaves the old page drawn for the length of the slide, under the new one,
+            // so hide it as soon as it starts leaving.
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (transition.targetState == EnterExitState.PostExit) 0f else 1f }) { page(it) }
         }
+        if (!keyboardVisible) HomeTabBar(tab, select, unread)
     }
 }
 
@@ -1741,7 +1901,8 @@ internal fun InboxTasks(model: MobileModel, open: (Chat) -> Unit) {
 }
 
 @Composable
-private fun DesktopsView(model: MobileModel, back: () -> Unit) {
+private fun DesktopsView(model: MobileModel, back: () -> Unit, openDesktopSettings: () -> Unit) {
+    var selectedDevice by rememberSaveable { mutableStateOf<String?>(null) }
     var scanner by remember { mutableStateOf(false) }
     if (scanner) PairingScanner(model) { scanner = false }
     var forgetting by remember { mutableStateOf<SavedDesktop?>(null) }
@@ -1750,16 +1911,8 @@ private fun DesktopsView(model: MobileModel, back: () -> Unit) {
             stringResource(R.string.forget_desktop), onConfirm = { model.forgetDesktop(desktop.id) }, dismiss = { forgetting = null },
             destructive = true, enabled = !model.busy)
     }
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            SuzentIconButton(onClick = back, label = stringResource(R.string.back)) {
-                Icon(painterResource(R.drawable.ic_chat_back), contentDescription = null, modifier = Modifier.size(20.dp))
-            }
-            Text(stringResource(if (model.identity == null) R.string.desktops else R.string.identity), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-            Spacer(Modifier.size(PresentationTokens.controlHeight.dp))
-        }
-        HorizontalDivider(thickness = PresentationTokens.borderWidth.dp, color = MaterialTheme.colorScheme.outline)
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        SettingsSubpageHeader(stringResource(if (model.identity == null) R.string.desktops else R.string.identity), back)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             Column(Modifier.padding(PresentationTokens.spacePage.dp), verticalArrangement = Arrangement.spacedBy(PresentationTokens.spaceSmall.dp)) {
                 val identity = model.identity
@@ -1769,19 +1922,58 @@ private fun DesktopsView(model: MobileModel, back: () -> Unit) {
                 } else {
                     // With an identity this is the identity page: the user's computers, their phones,
                     // then desktops this phone reaches through someone else's setup.
-                    IdentityHeader(identity, model.phoneKey)
+                    val activeKey = model.desktops.active?.takeIf { model.connected }?.let { model.desktopKey(it.id) }
+                    // The paired computer reports whether it can reach the computers this phone hasn't paired with.
+                    val presence = identity.devices.mapNotNull { device ->
+                        model.computerFor(device)?.let { device.key to if (it.online) DevicePresence.ONLINE else DevicePresence.OFFLINE }
+                    }.toMap() + activeKey?.let { identity.device(it) }?.let { mapOf(it.key to DevicePresence.ONLINE) }.orEmpty()
+                    val select: (String?) -> Unit = { selectedDevice = it }
+                    val tap: (IdentityRoster.Device) -> Unit = { device -> selectedDevice = if (selectedDevice == device.key) null else device.key }
+                    val thisDesktop = stringResource(R.string.this_desktop)
+                    val connecting = stringResource(R.string.computer_connecting)
+                    IdentityHeader(identity, model.phoneKey, selectedDevice, select, presence) { device ->
+                        val desktop = model.desktops.desktops.firstOrNull { saved -> model.desktopKey(saved.id)?.let { identity.device(it) } == device }
+                        val computer = model.computerFor(device)
+                        when {
+                            desktop == null && computer != null && model.connectingComputer == device.key ->
+                                DeviceCardAction(connecting, R.drawable.ic_desktop, enabled = false) {}
+                            desktop == null && computer != null && computer.online ->
+                                DeviceCardAction(stringResource(R.string.connect_to_computer, computer.name), R.drawable.ic_desktop) { model.connectComputer(device) }
+                            desktop == null -> null
+                            desktop.id == model.desktops.activeId -> DeviceCardAction(thisDesktop, R.drawable.ic_desktop, perform = openDesktopSettings)
+                            else -> DeviceCardAction(stringResource(R.string.switch_to_desktop, desktop.name), R.drawable.ic_desktop) { model.switchDesktop(desktop.id) }
+                        }
+                    }
                     val (mine, others) = model.desktops.desktops.partition(model::isInIdentity)
                     val elsewhere = model.identityComputersElsewhere
                     val phones = identity.devices.filter { it.isPhone }
                     if (mine.isNotEmpty() || elsewhere.isNotEmpty()) {
                         DesktopListLabel(stringResource(R.string.identity_computers), Modifier.padding(bottom = 4.dp))
-                        mine.forEach { desktop -> key(desktop.id) { DesktopRow(model, desktop) { forgetting = desktop } } }
-                        val notPaired = stringResource(R.string.identity_not_paired_here)
-                        elsewhere.forEach { device -> key(device.key) { IdentityDeviceRow(device, mine = false, detail = notPaired, dimmed = true) } }
+                        mine.forEach { desktop ->
+                            val selected = selectedDevice != null && model.desktopKey(desktop.id)?.let { identity.device(it) }?.key == selectedDevice
+                            key(desktop.id) {
+                                Box(if (selected) Modifier.identitySelectionOutline(true) else Modifier) { DesktopRow(model, desktop) { forgetting = desktop } }
+                            }
+                        }
+                        elsewhere.forEach { device ->
+                            val computer = model.computerFor(device)
+                            val detail = stringResource(when {
+                                computer == null -> R.string.identity_not_paired_here
+                                model.connectingComputer == device.key -> R.string.computer_connecting
+                                computer.online -> R.string.computer_can_connect
+                                else -> R.string.computer_offline_unpaired
+                            })
+                            key(device.key) {
+                                IdentityDeviceRow(device, mine = false, detail = detail, dimmed = computer?.online != true,
+                                    selected = selectedDevice == device.key) { tap(device) }
+                            }
+                        }
                     }
                     if (phones.isNotEmpty()) {
                         DesktopListLabel(stringResource(R.string.identity_phones), Modifier.padding(top = PresentationTokens.spaceMedium.dp, bottom = 4.dp))
-                        phones.forEach { device -> key(device.key) { IdentityDeviceRow(device, mine = device == model.identityPhone) } }
+                        phones.forEach { device ->
+                            key(device.key) { IdentityDeviceRow(device, mine = device == model.identityPhone, selected = selectedDevice == device.key) { tap(device) } }
+                        }
                     }
                     if (others.isNotEmpty()) {
                         DesktopListLabel(stringResource(R.string.other_desktops), Modifier.padding(top = PresentationTokens.spaceMedium.dp, bottom = 4.dp))

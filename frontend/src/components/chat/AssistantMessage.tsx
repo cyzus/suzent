@@ -28,6 +28,7 @@ import { AcpAgentIcon } from '../AcpAgentIcon';
 import { RegentStage } from '../regent/RegentStage';
 import { SuzentBotMark } from './SuzentBotMark';
 import { DispatchReference } from './StatusMessages';
+import { SubAgentReference } from './SubAgentReference';
 import { linkedChatsFromTools } from './chatToolLink';
 import { AcpSessionResetNotice } from './AcpSessionResetNotice';
 import { ModelRecoveryNotice } from './ModelRecoveryNotice';
@@ -158,6 +159,8 @@ interface AssistantMessageProps {
   onRetry?: () => void;
   /** Fork the conversation immediately after this assistant message. */
   onFork?: () => void;
+  /** True while this specific message is currently being forked. */
+  isForking?: boolean;
   /** Chat-wide citation sources (all turns), so inline badges resolve cross-turn ids. */
   chatCitationSources?: CitationSourcesMap;
   /** Chat config model fallback for older messages without per-message metadata. */
@@ -754,29 +757,58 @@ const RetryButton: React.FC<{ onClick: () => void; className?: string }> = ({
   );
 };
 
-const ForkButton: React.FC<{ onClick: () => void }> = ({ onClick }) => {
+const ForkButton: React.FC<{ onClick: () => void; loading?: boolean }> = ({
+  onClick,
+  loading = false,
+}) => {
   const { t } = useI18n();
+  const label = loading ? t('conversationFork.creating') : t('conversationFork.button');
   return (
     <button
       type="button"
       onClick={onClick}
-      title={t('conversationFork.button')}
-      aria-label={t('conversationFork.button')}
-      className="w-6 h-6 flex items-center justify-center bg-transparent text-neutral-400 hover:text-brutal-black dark:hover:text-white transition-colors"
+      disabled={loading}
+      aria-busy={loading || undefined}
+      title={label}
+      aria-label={label}
+      className="w-6 h-6 flex items-center justify-center bg-transparent text-neutral-400 hover:text-brutal-black dark:hover:text-white transition-colors disabled:opacity-60 disabled:cursor-wait"
     >
-      <svg
-        className="h-3.5 w-3.5"
-        fill="none"
-        viewBox="0 0 24 24"
-        stroke="currentColor"
-        strokeWidth={2.5}
-      >
-        <path
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          d="M6 3v6a3 3 0 003 3h9M15 8l4 4-4 4M6 21v-4"
-        />
-      </svg>
+      {loading ? (
+        <svg
+          className="h-3.5 w-3.5 animate-spin"
+          fill="none"
+          viewBox="0 0 24 24"
+          aria-hidden="true"
+        >
+          <circle
+            className="opacity-25"
+            cx="12"
+            cy="12"
+            r="10"
+            stroke="currentColor"
+            strokeWidth="3"
+          />
+          <path
+            className="opacity-75"
+            fill="currentColor"
+            d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
+          />
+        </svg>
+      ) : (
+        <svg
+          className="h-3.5 w-3.5"
+          fill="none"
+          viewBox="0 0 24 24"
+          stroke="currentColor"
+          strokeWidth={2.5}
+        >
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            d="M6 3v6a3 3 0 003 3h9M15 8l4 4-4 4M6 21v-4"
+          />
+        </svg>
+      )}
     </button>
   );
 };
@@ -893,6 +925,7 @@ const AssistantMessageComponent: React.FC<AssistantMessageProps> = ({
   onForceWebContext,
   onRetry,
   onFork,
+  isForking,
   chatCitationSources,
   fallbackModel,
   replyContext,
@@ -1020,7 +1053,7 @@ const AssistantMessageComponent: React.FC<AssistantMessageProps> = ({
       onSelect: onRetry,
     });
   }
-  if (!conversational && onFork && !isStreamingThis && !isThinking) {
+  if (!conversational && onFork && !isForking && !isStreamingThis && !isThinking) {
     assistantMenuActions.push({
       key: 'fork',
       label: t('conversationFork.button'),
@@ -1218,7 +1251,7 @@ const AssistantMessageComponent: React.FC<AssistantMessageProps> = ({
           <RetryButton onClick={onRetry} />
         )}
         {!conversational && onFork && !isStreamingThis && !isThinking && (
-          <ForkButton onClick={onFork} />
+          <ForkButton onClick={onFork} loading={isForking} />
         )}
       </div>
       {!isThinking && <SourcesPanel sources={citationSourcesList} />}
@@ -1309,6 +1342,7 @@ const AssistantMessageComponent: React.FC<AssistantMessageProps> = ({
                 />
               )}
               {dispatchedChats.length > 0 && <DispatchReference chats={dispatchedChats} />}
+              {!regent && <SubAgentReference parts={rawParts} onOpen={onOpenSubAgentSidebar} />}
               {messageFooter}
             </div>
           </div>

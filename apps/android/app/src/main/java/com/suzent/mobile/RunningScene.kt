@@ -55,19 +55,32 @@ private fun ramp(u: Double, a: Double, b: Double) = clamp01((u - a) / (b - a))
 private fun smooth(t: Double) = t * t * (3 - 2 * t)
 private fun easeOutBack(t: Double): Double { val c = 1.70158; val p = t - 1; return 1 + (c + 1) * p * p * p + c * p * p }
 
+/** Layout bounds shared across desktop, iOS and Android for in-flow running tool sketches. */
+internal object RunningSurfaceLayout {
+    const val MIN_SLOT_WIDTH = 64.0
+    const val MAX_SLOT_WIDTH = 180.0
+}
+
 /**
- * Desktop's running-surface effects (RunningEffect.tsx + `.rs-*` CSS), drawn as marks for a [width]×[height] row.
+ * Row-wide ambient surfaces (`generic` sweep, `browser` top bar) stay on the row background;
+ * all other tool sketches live in an in-flow trailing slot so they never collide with text.
+ */
+internal fun runningSurfaceIsRowOverlay(kind: String): Boolean = kind == "generic" || kind == "browser"
+
+/**
+ * Desktop's running-surface effects (RunningEffect.tsx + `.rs-*` CSS), drawn as marks for a [width]×[height] row or slot.
  * [elapsed] is seconds since the tool started running, so a command's Enter flash and first output land on time.
  * Mirrors SuzentCore's runningScene.
  */
-internal fun runningScene(kind: String, elapsed: Double, width: Double, height: Double): List<RunningMark> {
+internal fun runningScene(kind: String, elapsed: Double, width: Double, height: Double, inSlot: Boolean = false): List<RunningMark> {
+    if (inSlot && !runningSurfaceIsRowOverlay(kind) && width < RunningSurfaceLayout.MIN_SLOT_WIDTH) return emptyList()
     val marks = mutableListOf<RunningMark>()
-    val aw = min(width * .42, 220.0)
-    val ax = width - 8 - aw
+    val aw = if (inSlot) width else min(width * .42, 220.0)
+    val ax = if (inSlot) 0.0 else width - 8 - aw
     val ay = 2.0
     val ah = max(0.0, height - 4)
-    fun fadeL(x: Double) = clamp01((x - ax) / (aw * .22))
-    fun fadeV(y: Double) = min(clamp01((y - ay) / (ah * .3)), clamp01((ay + ah - y) / (ah * .25)))
+    fun fadeL(x: Double) = if (aw > 0) clamp01((x - ax) / (aw * .22)) else 0.0
+    fun fadeV(y: Double) = if (ah > 0) min(clamp01((y - ay) / (ah * .3)), clamp01((ay + ah - y) / (ah * .25))) else 0.0
     fun segments(widths: List<Double>, y: Double, alpha: Double, match: Int = -1, vertical: Boolean = false) {
         var x = ax
         widths.forEachIndexed { i, w ->
@@ -102,7 +115,7 @@ internal fun runningScene(kind: String, elapsed: Double, width: Double, height: 
             val enter = if (kind == "command") .25 else 0.0
             if (kind == "command" && elapsed >= enter && elapsed < enter + .26) {
                 val u = (elapsed - enter) / .26
-                marks += RunningMark.Rect(0.0, 0.0, width, height, .14 * (if (u < .25) u / .25 else 1 - (u - .25) / .75), 0.0)
+                marks += RunningMark.Rect(if (inSlot) ax else 0.0, 0.0, if (inSlot) aw else width, height, .14 * (if (u < .25) u / .25 else 1 - (u - .25) / .75), 0.0)
             }
             if (kind != "command" || elapsed >= enter) {
                 val slide = if (kind == "command") (1 - smooth(ramp(elapsed - enter, 0.0, .22))) * ah else 0.0
@@ -127,12 +140,17 @@ internal fun runningScene(kind: String, elapsed: Double, width: Double, height: 
                 else -> 0.0
             }
             if (received > 0) marks += RunningMark.Rect(ax + aw - 10, mid - 4, 8.0, 8.0, .9 * received)
-            val start = ax + 18
-            val span = aw - 36 - 20
-            marks += RunningMark.Line(start, mid, start + span + 20, mid, .3, 1.0, dashed = true)
+            val wireInset = min(18.0, aw * .24)
+            val packetW = min(20.0, max(8.0, aw * .24))
+            val start = ax + wireInset
+            val wireEnd = max(start, ax + aw - wireInset)
+            val span = max(0.0, wireEnd - start - packetW)
+            marks += RunningMark.Line(start, mid, wireEnd, mid, .3, 1.0, dashed = true)
             val travel = smooth(ramp(u, 0.0, .7))
             val alpha = if (u < .1) u / .1 else if (u < .7) 1.0 else 0.0
-            if (alpha > 0) marks += RunningMark.Rect(start + span * travel, mid - 3, 20.0, 6.0, .85 * alpha, 3.0)
+            if (alpha > 0 && wireEnd > start) {
+                marks += RunningMark.Rect(start + span * travel, mid - 3, min(packetW, wireEnd - start), 6.0, .85 * alpha, 3.0)
+            }
         }
         "skill" -> {
             val current = (cycle(elapsed, 2.4) * 3).toInt()
@@ -173,8 +191,9 @@ internal fun runningScene(kind: String, elapsed: Double, width: Double, height: 
             val old = if (u < .15) 1.0 else if (u < .35) 1 - .88 * ramp(u, .15, .35) else .12
             segments(listOf(70.0), rows[1] + 2, .3 * old)
             val typed = floor(ramp(u, .35, .80) * 10) / 10
-            if (typed > 0) marks += RunningMark.Rect(ax, rows[2] + 2, 100 * typed, 3.0, .7 * fadeL(ax + 50))
-            marks += RunningMark.Rect(ax + 102 * typed, rows[2] - 2, 2.0, 11.0, .95, 0.0)
+            val lineMax = max(0.0, aw - 4) * .78
+            if (typed > 0) marks += RunningMark.Rect(ax, rows[2] + 2, lineMax * typed, 3.0, .7 * fadeL(ax + lineMax * .5))
+            marks += RunningMark.Rect(ax + lineMax * typed + 2, rows[2] - 2, 2.0, 11.0, .95, 0.0)
         }
         "browser" -> {
             val u = cycle(elapsed, 1.8)
