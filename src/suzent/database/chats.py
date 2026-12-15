@@ -1909,11 +1909,9 @@ class ChatOperationsMixin:
         found: dict[str, list] = {}
         for chat_id, stored in rows:
             with self.chat_log.lock(chat_id):
-                logged, _ = self.chat_log.logged(chat_id)
+                messages, _ = self.chat_log.logged_messages(chat_id)
                 found[chat_id] = (
-                    normalize_json(logged["messages"])
-                    if logged is not None
-                    else stored or []
+                    normalize_json(messages) if messages is not None else stored or []
                 )
         return found
 

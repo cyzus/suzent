@@ -1,8 +1,41 @@
+import asyncio
 import json
 import os
+from threading import Event
+
+import pytest
 
 from suzent.config import CONFIG
 from suzent.core import artifact_index
+
+
+async def test_concurrent_refresh_survives_cancelled_waiter(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    started = asyncio.Event()
+    release = Event()
+    loop = asyncio.get_running_loop()
+    calls = 0
+
+    def scan() -> artifact_index.ArtifactIndex:
+        nonlocal calls
+        calls += 1
+        loop.call_soon_threadsafe(started.set)
+        assert release.wait(5)
+        return artifact_index.ArtifactIndex(projects=[], items=[])
+
+    monkeypatch.setattr(artifact_index, "build_artifact_index", scan)
+    first = asyncio.create_task(artifact_index.load_artifact_index())
+    await asyncio.wait_for(started.wait(), 5)
+    second = asyncio.create_task(artifact_index.load_artifact_index())
+    first.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await first
+    release.set()
+    await second
+    assert calls == 1
+    await artifact_index.load_artifact_index()
+    assert calls == 2
 
 
 def _tool(name: str, paths: list[str], success: bool = True) -> dict:
