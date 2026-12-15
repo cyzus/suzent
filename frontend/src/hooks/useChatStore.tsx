@@ -607,6 +607,61 @@ const stripReusableConfig = (config: ChatConfig): ChatConfig => {
   return reusable as unknown as ChatConfig;
 };
 
+/**
+ * Resolve the config to seed into a freshly forked chat.
+ *
+ * When the backend returns `serverConfig`, treat it as authoritative so keys
+ * stripped server-side (such as `runtime`, `acp_agent_id`, and `acp_session_id`)
+ * are never resurrected from the source chat. Only when talking to an older
+ * backend that omits `config` do we construct a stripped local fallback.
+ */
+export function resolveForkSeedConfig(params: {
+  sourceConfig: ChatConfig;
+  serverConfig?: Partial<ChatConfig> | null;
+  sourceChatId: string;
+  sourceChatTitle?: string;
+  messageIndex?: number;
+  targetRuntime?: 'native' | 'acp';
+  targetModel?: string;
+  targetAcpAgentId?: string;
+  targetAcpAgentName?: string;
+}): Partial<ChatConfig> {
+  if (params.serverConfig) {
+    return { ...params.serverConfig };
+  }
+  const reusable = stripReusableConfig(params.sourceConfig) as unknown as Record<string, unknown>;
+  [
+    'unread_count',
+    'isolation',
+    'worktree_path',
+    'worktree_branch',
+    'worktree_repo_root',
+    'worktree_base_commit',
+    'worktree_created_at',
+    'worktree_cleaned_at',
+  ].forEach((key) => delete reusable[key]);
+
+  const fallback: Partial<ChatConfig> = {
+    ...(reusable as Partial<ChatConfig>),
+    forked_from_chat_id: params.sourceChatId,
+    forked_from_chat_title: params.sourceChatTitle,
+    forked_from_message_index: params.messageIndex,
+  };
+  if (params.targetRuntime === 'native') {
+    fallback.runtime = 'native';
+    if (params.targetModel) fallback.model = params.targetModel;
+  } else if (params.targetRuntime === 'acp') {
+    fallback.runtime = 'acp';
+    if (params.targetAcpAgentId) {
+      fallback.acp_agent_id = params.targetAcpAgentId;
+      fallback.acp_agent_name = params.targetAcpAgentName ?? params.targetAcpAgentId;
+    }
+  } else if (params.targetModel) {
+    fallback.model = params.targetModel;
+  }
+  return fallback;
+}
+
 /** Union the always-equipped tools into a selection.
  *
  * The server floors them anyway, so this is about the UI telling the truth: a
@@ -2494,7 +2549,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
               setMessagesByChat((prev) => {
                 const rollbackExpected = rollbackExpectedChatIdsRef.current.has(chatId);
                 const existing = prev[key] || [];
-                const { messages: mappedMessages } = mergePaginatedTail(
+                const { messages: mappedMessages, windowAdvanced } = mergePaginatedTail(
                   existing,
                   tailMapped,
                   baseOffset,
@@ -2518,6 +2573,13 @@ export const ChatProvider: React.FC<{ children: React.ReactNode; enabled?: boole
                   return prev;
                 };
                 if (serverWins) {
+                  return acceptSnapshot();
+                }
+                // When background growth moved the server's latest window past the
+                // cached history, `mappedMessages` is a newer slice with fewer rows
+                // than an older scrolled-up cache; length/output regression guards
+                // would falsely compare two disjoint windows and drop the update.
+                if (shouldAcceptAdvancedWindow(existing, windowAdvanced, rollbackExpected)) {
                   return acceptSnapshot();
                 }
 

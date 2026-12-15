@@ -7,6 +7,7 @@ import {
   buildAdoptChatSnapshot,
   ChatProvider,
   FRESH_CHAT_SNAPSHOT_TTL_MS,
+  resolveForkSeedConfig,
   shouldReuseFreshSnapshot,
   sliceMessagesForFork,
   upsertChatSummary,
@@ -410,5 +411,56 @@ describe('ChatList external session discovery throttle', () => {
       shouldRefreshExternalSessions(1_000, 1_000 + EXTERNAL_SESSIONS_REFRESH_TTL_MS, false)
     ).toBe(true);
     expect(shouldRefreshExternalSessions(1_000, 1_005, true)).toBe(true);
+  });
+});
+
+describe('resolveForkSeedConfig', () => {
+  const acpSourceConfig = {
+    model: 'claude-sonnet',
+    agent: 'agent',
+    tools: ['read_file'],
+    runtime: 'acp' as const,
+    acp_agent_id: 'claude-code',
+    acp_agent_name: 'Claude Code',
+    acp_session_id: 'sess-origin-123',
+    acp_cwd: '/repo',
+  };
+
+  it('treats serverConfig as authoritative without resurrecting stripped ACP keys', () => {
+    const resolved = resolveForkSeedConfig({
+      sourceConfig: acpSourceConfig,
+      serverConfig: {
+        model: 'claude-sonnet',
+        agent: 'agent',
+        tools: ['read_file'],
+        forked_from_chat_id: 'chat-origin',
+        forked_from_chat_title: 'Origin',
+        forked_from_message_index: 4,
+      },
+      sourceChatId: 'chat-origin',
+      sourceChatTitle: 'Origin',
+      messageIndex: 4,
+    });
+
+    expect(resolved.runtime).toBeUndefined();
+    expect(resolved.acp_agent_id).toBeUndefined();
+    expect(resolved.acp_session_id).toBeUndefined();
+    expect(resolved.acp_cwd).toBeUndefined();
+    expect(resolved.forked_from_chat_id).toBe('chat-origin');
+  });
+
+  it('strips chat-scoped ACP keys when building a fallback config for older backends', () => {
+    const fallback = resolveForkSeedConfig({
+      sourceConfig: acpSourceConfig,
+      sourceChatId: 'chat-origin',
+      sourceChatTitle: 'Origin',
+      messageIndex: 4,
+    });
+
+    expect(fallback.runtime).toBeUndefined();
+    expect(fallback.acp_agent_id).toBeUndefined();
+    expect(fallback.acp_session_id).toBeUndefined();
+    expect(fallback.acp_cwd).toBeUndefined();
+    expect(fallback.forked_from_chat_id).toBe('chat-origin');
   });
 });

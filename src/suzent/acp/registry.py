@@ -133,6 +133,10 @@ def _npm_package_installed(package: str, requested_version: str = "") -> bool:
     return found
 
 
+def _is_windows() -> bool:
+    return os.name == "nt"
+
+
 def _is_node_script(script_path: Path) -> bool:
     """Return True if *script_path* is a JavaScript file or has a Node shebang."""
     if script_path.suffix.lower() in (".js", ".mjs", ".cjs"):
@@ -217,7 +221,7 @@ def resolve_managed_npx_command(command: list[str]) -> list[str]:
     script_path = (pkg_dir / rel_target).resolve() if rel_target else None
     has_script = script_path is not None and script_path.is_file()
 
-    if os.name == "nt":
+    if _is_windows():
         # On Windows, avoid npm's `.cmd` wrapper whenever a direct executable
         # target exists — `.cmd` shims spawn an extra `cmd.exe` process tree on
         # every cold start.

@@ -10,6 +10,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState, useCallback, useMe
 import {
   buildAdoptChatSnapshot,
   ChatScopeProvider,
+  resolveForkSeedConfig,
   sliceMessagesForFork,
   useChatStore,
 } from '../hooks/useChatStore';
@@ -3897,33 +3898,17 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
         const forkedMessages = sliceMessagesForFork(sourceMessages, request.messageIndex);
         const seeded = forkedMessages !== null;
         const sourcePagination = paginationByChat[currentChatId];
-        const fallbackForkConfig: Partial<ChatConfig> = {
-          ...safeConfig,
-          forked_from_chat_id: currentChatId,
-          forked_from_chat_title:
-            currentChatSummary?.title ?? loadedChatMetadata[currentChatId]?.title,
-          forked_from_message_index: request.messageIndex,
-          ...(request.targetRuntime ? { runtime: request.targetRuntime } : {}),
-          ...(request.targetModel ? { model: request.targetModel } : {}),
-          ...(request.targetAcpAgentId
-            ? {
-                acp_agent_id: request.targetAcpAgentId,
-                acp_agent_name: request.targetAcpAgentName ?? request.targetAcpAgentId,
-                acp_session_id: undefined,
-              }
-            : request.targetRuntime === 'native'
-              ? {
-                  acp_agent_id: undefined,
-                  acp_agent_name: undefined,
-                  acp_session_id: undefined,
-                  acp_cwd: undefined,
-                  acp_config_options: undefined,
-                }
-              : {}),
-        };
-        const seededConfig: Partial<ChatConfig> = result.config
-          ? { ...fallbackForkConfig, ...result.config }
-          : fallbackForkConfig;
+        const seededConfig: Partial<ChatConfig> = resolveForkSeedConfig({
+          sourceConfig: safeConfig,
+          serverConfig: result.config,
+          sourceChatId: currentChatId,
+          sourceChatTitle: currentChatSummary?.title ?? loadedChatMetadata[currentChatId]?.title,
+          messageIndex: request.messageIndex,
+          targetRuntime: request.targetRuntime,
+          targetModel: request.targetModel,
+          targetAcpAgentId: request.targetAcpAgentId,
+          targetAcpAgentName: request.targetAcpAgentName,
+        });
 
         if (seeded) {
           const messageOffset =

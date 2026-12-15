@@ -486,7 +486,7 @@ def test_load_local_agent_transcript_returns_none_when_unsupported_or_missing(
 
 def test_windows_resolve_managed_npx_skips_cmd_shim(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("SUZENT_DATA_DIR", str(tmp_path))
-    monkeypatch.setattr(registry_mod.os, "name", "nt")
+    monkeypatch.setattr(registry_mod, "_is_windows", lambda: True)
     node_path = "C:\\Program Files\\nodejs\\node.exe"
     monkeypatch.setattr(
         registry_mod.shutil,
