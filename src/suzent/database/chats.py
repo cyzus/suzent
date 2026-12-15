@@ -1911,7 +1911,9 @@ class ChatOperationsMixin:
             with self.chat_log.lock(chat_id):
                 messages, _ = self.chat_log.logged_messages(chat_id)
                 found[chat_id] = (
-                    normalize_json(messages) if messages is not None else stored or []
+                    self.chat_log.resolve_media(messages)
+                    if messages is not None
+                    else stored or []
                 )
         return found
 
