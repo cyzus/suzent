@@ -278,9 +278,9 @@ export function badgeForKind(kind: Exclude<OverlayActionKind, 'clear'>): Overlay
 function hudTagForEvent(event: DesktopOverlayEvent): string {
   switch (event.kind) {
     case 'double_click':
-      return 'DBL·CLICK';
+      return 'DBL-CLICK';
     case 'right_click':
-      return 'R·CLICK';
+      return 'R-CLICK';
     case 'click':
       return 'CLICK';
     case 'type':

@@ -186,14 +186,18 @@ test('multi-monitor negative coordinates and mixed-DPI Windows displays map accu
   assert.equal(mixedResolved.pulseCount, 2);
 });
 
-test('overlay renderer HTML carries strict offline CSP and NeoBrutalist visual elements', () => {
+test('overlay renderer HTML follows Suzent calm B&W design standard with linear SVGs and zero emoji', () => {
   assert.match(OVERLAY_CSP, /connect-src 'none'/);
   const html = buildOverlayHtml();
-  assert.match(html, /#FFE666/);
   assert.match(html, /id="target-box"/);
   assert.match(html, /id="cursor"/);
   assert.match(html, /id="hud"/);
-  assert.match(html, /brutal-ripple/);
+  assert.match(html, /sz-ripple/);
+  assert.match(html, /<svg /);
+  // Restrained neutral B&W palette: no glaring yellow borders/fills, no gradients, no emoji/dingbats
+  assert.doesNotMatch(html, /#FFE666/i);
+  assert.doesNotMatch(html, /linear-gradient|radial-gradient/i);
+  assert.doesNotMatch(html, /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}▲▼◀▶•]/u);
 });
 
 test('shouldAcceptIdle rejects stale or untyped idle notifications', () => {

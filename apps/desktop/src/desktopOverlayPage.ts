@@ -2,12 +2,16 @@
  * Self-contained HTML/CSS/SVG renderer for Suzent's click-through desktop CUA
  * overlay, served from `suzent://overlay/index.html`.
  *
- * Follows Suzent's restrained black-and-yellow NeoBrutalist visual language:
- *   - Geometric SVG pointer with smooth eased travel, press micro-scale,
- *     expanding geometric click ripple (double-pulse for double-click), and
- *     ~1.5s idle auto-fade
- *   - 3px out-expanded dual-color target highlight box + CLICK/TYPE/KEY badge
- *   - Compact single-line monospace bottom-right Action HUD
+ * Strictly follows Suzent's calm-pass neutral Black & White presentation
+ * hierarchy (`packages/presentation/tokens.json` & `README.md`):
+ *   - Neutral B&W palette (`#FFFFFF`, `#F5F5F5`, `#1A1A1A`, `#111111`, `#000000`)
+ *     with crisp dual-keyline contrast (`1.5px` black + `1px` white counter-line)
+ *     so elements stay calm and legible over both light and dark desktop windows
+ *   - No bright yellow borders/fills, no gradients, no heavy offset shadows
+ *   - 100% monochrome linear SVG icons (`stroke-width: 1.6`), zero emoji
+ *   - Smooth eased SVG pointer glide, thin concentric click ripple (double-pulse
+ *     for double-click), 3px out-expanded target frame + L0 corner tag, and
+ *     compact bottom-right L1 (`2px` shadowOffset) Action HUD with `1px` rule
  */
 
 export const OVERLAY_ORIGIN = 'suzent://overlay';
@@ -28,10 +32,13 @@ export function buildOverlayHtml(): string {
 <title>Suzent Desktop Overlay</title>
 <style>
   :root {
-    --brutal-yellow: #FFE666;
-    --brutal-black: #000000;
-    --brutal-white: #FFFFFF;
-    --brutal-ink: #111111;
+    --sz-black: #000000;
+    --sz-ink: #111111;
+    --sz-text: #1A1A1A;
+    --sz-muted: #52525B;
+    --sz-rule: #D4D4D8;
+    --sz-code-bg: #F5F5F5;
+    --sz-white: #FFFFFF;
     --font-mono: Consolas, "JetBrains Mono", "Fira Code", "SFMono-Regular", Menlo, Monaco, "Liberation Mono", monospace;
   }
 
@@ -59,7 +66,7 @@ export function buildOverlayHtml(): string {
     overflow: hidden;
   }
 
-  /* Drag trajectory layer */
+  /* Monochrome drag trajectory layer */
   #drag-svg {
     position: absolute;
     inset: 0;
@@ -67,26 +74,27 @@ export function buildOverlayHtml(): string {
     height: 100%;
     opacity: 0;
     transition: opacity 180ms linear;
+    z-index: 12;
   }
   #drag-svg.visible {
     opacity: 1;
   }
 
-  /* 3px out-expanded dual-color target highlight box */
+  /* L0 3px out-expanded neutral monochrome target highlight frame */
   #target-box {
     position: absolute;
     left: 0;
     top: 0;
     width: 0;
     height: 0;
-    border: 2px solid var(--brutal-yellow);
+    border: 1.5px solid var(--sz-ink);
     box-shadow:
-      0 0 0 2px var(--brutal-black),
-      inset 0 0 0 1.5px var(--brutal-black);
-    background: rgba(255, 230, 102, 0.05);
+      0 0 0 1px rgba(255, 255, 255, 0.92),
+      inset 0 0 0 1px rgba(255, 255, 255, 0.78);
+    background: transparent;
     opacity: 0;
     transform: translate3d(0, 0, 0);
-    transition: opacity 200ms linear;
+    transition: opacity 180ms linear;
     will-change: transform, width, height, opacity;
     z-index: 18;
   }
@@ -94,81 +102,95 @@ export function buildOverlayHtml(): string {
     opacity: 1;
   }
 
+  /* L0 flush-docked monochrome corner tag (no offset drop shadow) */
   #target-badge {
     position: absolute;
-    top: -19px;
-    left: -4px;
+    top: -18px;
+    left: -1.5px;
     display: inline-flex;
     align-items: center;
-    height: 19px;
+    gap: 4px;
+    height: 18px;
     padding: 0 6px;
-    background: var(--brutal-yellow);
-    color: var(--brutal-black);
-    border: 2px solid var(--brutal-black);
-    box-shadow: 2px 0 0 0 var(--brutal-black);
+    background: var(--sz-ink);
+    color: var(--sz-white);
+    border: 1px solid var(--sz-ink);
+    box-shadow:
+      0 -1px 0 0 rgba(255, 255, 255, 0.88),
+      -1px 0 0 0 rgba(255, 255, 255, 0.88),
+      1px 0 0 0 rgba(255, 255, 255, 0.88);
     font-family: var(--font-mono);
-    font-size: 10px;
-    font-weight: 800;
+    font-size: 9.5px;
+    font-weight: 700;
     letter-spacing: 0.08em;
     line-height: 1;
     white-space: nowrap;
   }
   #target-box.flip-badge #target-badge {
     top: auto;
-    bottom: -19px;
+    bottom: -18px;
+    box-shadow:
+      0 1px 0 0 rgba(255, 255, 255, 0.88),
+      -1px 0 0 0 rgba(255, 255, 255, 0.88),
+      1px 0 0 0 rgba(255, 255, 255, 0.88);
   }
 
-  /* Geometric NeoBrutalist expanding click ripples */
+  #target-badge-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 10px;
+    height: 10px;
+    flex-shrink: 0;
+  }
+
+  /* Thin monochrome concentric click ripples from click origin */
   #ripple-layer {
     position: absolute;
     inset: 0;
     z-index: 16;
   }
 
-  .brutal-ripple {
+  .sz-ripple {
     position: absolute;
     width: 22px;
     height: 22px;
     margin-left: -11px;
     margin-top: -11px;
-    border: 2px solid var(--brutal-yellow);
-    box-shadow:
-      0 0 0 1.5px var(--brutal-black),
-      inset 0 0 0 1px var(--brutal-black);
+    border-radius: 50%;
+    border: 1.25px solid var(--sz-ink);
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.82);
     background: transparent;
-    transform: scale(0.45);
-    opacity: 1;
-    animation: brutalRippleExpand 540ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    transform: scale(0.42);
+    opacity: 0.78;
+    animation: szRippleExpand 500ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
     will-change: transform, opacity;
   }
 
-  @keyframes brutalRippleExpand {
+  @keyframes szRippleExpand {
     0% {
-      transform: scale(0.45);
-      opacity: 0.95;
+      transform: scale(0.42);
+      opacity: 0.78;
     }
     45% {
-      opacity: 0.88;
-    }
-    75% {
-      opacity: 0.55;
+      opacity: 0.58;
     }
     100% {
-      transform: scale(2.75);
+      transform: scale(2.45);
       opacity: 0;
     }
   }
 
-  /* Simulated NeoBrutalist SVG cursor (tip hotspot at 0,0) */
+  /* Simulated monochrome geometric SVG cursor (tip hotspot at 1,1) */
   #cursor {
     position: absolute;
     left: 0;
     top: 0;
-    width: 32px;
-    height: 32px;
+    width: 26px;
+    height: 26px;
     opacity: 0;
     transform: translate3d(-100px, -100px, 0);
-    transition: opacity 220ms linear;
+    transition: opacity 200ms linear;
     will-change: transform, opacity;
     z-index: 20;
   }
@@ -177,51 +199,55 @@ export function buildOverlayHtml(): string {
   }
 
   #cursor-inner {
-    width: 32px;
-    height: 32px;
-    transform-origin: 2px 2px;
-    transition: transform 95ms cubic-bezier(0.2, 0, 0, 1);
+    width: 26px;
+    height: 26px;
+    transform-origin: 1.5px 1.5px;
+    transition: transform 90ms cubic-bezier(0.2, 0, 0, 1);
+    filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.22));
   }
   #cursor.pressed #cursor-inner {
-    transform: translate(2px, 2px) scale(0.84);
+    transform: translate(1px, 1px) scale(0.88);
   }
 
   #cursor-chip {
     position: absolute;
-    left: 20px;
-    top: 18px;
+    left: 18px;
+    top: 16px;
     display: none;
     align-items: center;
+    gap: 3px;
     height: 18px;
     padding: 0 5px;
-    background: var(--brutal-black);
-    color: var(--brutal-yellow);
-    border: 1.5px solid var(--brutal-yellow);
-    box-shadow: 2px 2px 0 0 var(--brutal-black);
-    font-size: 10px;
-    font-weight: 800;
-    letter-spacing: 0.05em;
+    background: var(--sz-white);
+    color: var(--sz-ink);
+    border: 1.5px solid var(--sz-ink);
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.82);
+    font-size: 9.5px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
     white-space: nowrap;
   }
   #cursor-chip.visible {
     display: inline-flex;
   }
 
-  /* Bottom-right compact single-line NeoBrutalist Action HUD */
+  /* L1 compact neutral B&W Action HUD (2px shadowOffset, 1px internal rule) */
   #hud {
     position: fixed;
     right: 20px;
     bottom: 20px;
     display: inline-flex;
     align-items: stretch;
-    height: 30px;
-    max-width: 460px;
-    border: 2px solid var(--brutal-black);
-    box-shadow: 3px 3px 0 0 var(--brutal-black);
-    background: var(--brutal-ink);
+    height: 28px;
+    max-width: 440px;
+    border: 1.5px solid var(--sz-black);
+    box-shadow:
+      0 0 0 1px rgba(255, 255, 255, 0.58),
+      2px 2px 0 0 rgba(0, 0, 0, 0.88);
+    background: var(--sz-white);
     opacity: 0;
-    transform: translate3d(0, 6px, 0);
-    transition: opacity 180ms linear, transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
+    transform: translate3d(0, 4px, 0);
+    transition: opacity 160ms linear, transform 160ms cubic-bezier(0.16, 1, 0.3, 1);
     z-index: 30;
   }
   #hud.visible {
@@ -232,71 +258,81 @@ export function buildOverlayHtml(): string {
   #hud-tag-wrap {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    padding: 0 9px;
-    background: var(--brutal-yellow);
-    color: var(--brutal-black);
-    border-right: 2px solid var(--brutal-black);
-    font-size: 11px;
-    font-weight: 800;
-    letter-spacing: 0.08em;
+    gap: 5px;
+    padding: 0 8px;
+    background: var(--sz-code-bg);
+    color: var(--sz-ink);
+    border-right: 1px solid var(--sz-rule);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.07em;
     white-space: nowrap;
   }
 
-  #hud-dot {
-    width: 6px;
-    height: 6px;
-    background: var(--brutal-black);
+  #hud-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 12px;
+    height: 12px;
     flex-shrink: 0;
   }
 
   #hud-summary {
     display: inline-flex;
     align-items: center;
+    gap: 5px;
     padding: 0 10px;
-    color: var(--brutal-white);
-    background: var(--brutal-ink);
-    font-size: 11.5px;
+    color: var(--sz-text);
+    background: var(--sz-white);
+    font-size: 11px;
     font-weight: 600;
     letter-spacing: 0.01em;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    max-width: 340px;
+    max-width: 320px;
   }
 
-  #hud-summary .redacted-pill {
-    color: var(--brutal-yellow);
-    font-weight: 800;
-    letter-spacing: 0.04em;
+  .redacted-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    height: 16px;
+    padding: 0 5px;
+    border: 1px solid var(--sz-rule);
+    background: var(--sz-code-bg);
+    color: var(--sz-muted);
+    font-size: 9.5px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
   }
 </style>
 </head>
 <body>
   <div id="stage">
     <svg id="drag-svg" xmlns="http://www.w3.org/2000/svg">
-      <line id="drag-line-bg" x1="0" y1="0" x2="0" y2="0" stroke="#000000" stroke-width="5" stroke-dasharray="7 5" />
-      <line id="drag-line-fg" x1="0" y1="0" x2="0" y2="0" stroke="#FFE666" stroke-width="2.5" stroke-dasharray="7 5" />
-      <rect id="drag-origin" x="-5" y="-5" width="10" height="10" fill="#FFE666" stroke="#000000" stroke-width="2" />
+      <line id="drag-line-bg" x1="0" y1="0" x2="0" y2="0" stroke="#FFFFFF" stroke-width="3" stroke-dasharray="5 4" />
+      <line id="drag-line-fg" x1="0" y1="0" x2="0" y2="0" stroke="#111111" stroke-width="1.5" stroke-dasharray="5 4" />
+      <rect id="drag-origin" x="-3.5" y="-3.5" width="7" height="7" fill="#FFFFFF" stroke="#111111" stroke-width="1.5" />
     </svg>
 
     <div id="target-box">
-      <div id="target-badge">CLICK</div>
+      <div id="target-badge">
+        <span id="target-badge-icon"></span>
+        <span id="target-badge-text">CLICK</span>
+      </div>
     </div>
 
     <div id="ripple-layer"></div>
 
     <div id="cursor">
       <div id="cursor-inner">
-        <svg width="32" height="32" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <!-- Hard NeoBrutalist geometric offset shadow -->
-          <path d="M4.5 4.5L13.5 27.5L17.3 19.3L26.5 16.2L4.5 4.5Z" fill="#000000" />
-          <!-- Crisp white outer keyline for dark-surface contrast -->
-          <path d="M1.5 1.5L10.5 24.5L14.3 16.3L23.5 13.2L1.5 1.5Z" stroke="#FFFFFF" stroke-width="3.2" stroke-linejoin="miter" />
-          <!-- NeoBrutalist yellow body + bold black stroke -->
-          <path d="M2 2L10.8 24.2L14.5 16.1L23.2 13.1L2 2Z" fill="#FFE666" stroke="#000000" stroke-width="2" stroke-linejoin="miter" />
-          <!-- Hotspot precision tick -->
-          <rect x="1" y="1" width="2.5" height="2.5" fill="#000000" />
+        <svg width="26" height="26" viewBox="0 0 26 26" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <!-- Crisp white keyline for contrast on dark surfaces -->
+          <path d="M1.5 1.5L8.6 21.4L11.8 14.2L19.4 11.4L1.5 1.5Z" stroke="#FFFFFF" stroke-width="2.6" stroke-linejoin="miter" />
+          <!-- Neutral monochrome ink pointer body -->
+          <path d="M1.5 1.5L8.6 21.4L11.8 14.2L19.4 11.4L1.5 1.5Z" fill="#111111" stroke="#000000" stroke-width="1.2" stroke-linejoin="miter" />
         </svg>
       </div>
       <div id="cursor-chip"></div>
@@ -304,7 +340,7 @@ export function buildOverlayHtml(): string {
 
     <div id="hud">
       <div id="hud-tag-wrap">
-        <span id="hud-dot"></span>
+        <span id="hud-icon"></span>
         <span id="hud-tag">CLICK</span>
       </div>
       <div id="hud-summary"></div>
@@ -317,17 +353,49 @@ export function buildOverlayHtml(): string {
   const IDLE_NOTIFY_BUFFER_MS = 280;
 
   const targetBox = document.getElementById('target-box');
-  const targetBadge = document.getElementById('target-badge');
+  const targetBadgeIcon = document.getElementById('target-badge-icon');
+  const targetBadgeText = document.getElementById('target-badge-text');
   const rippleLayer = document.getElementById('ripple-layer');
   const cursorEl = document.getElementById('cursor');
   const cursorChip = document.getElementById('cursor-chip');
   const hudEl = document.getElementById('hud');
+  const hudIcon = document.getElementById('hud-icon');
   const hudTag = document.getElementById('hud-tag');
   const hudSummary = document.getElementById('hud-summary');
   const dragSvg = document.getElementById('drag-svg');
   const dragLineBg = document.getElementById('drag-line-bg');
   const dragLineFg = document.getElementById('drag-line-fg');
   const dragOrigin = document.getElementById('drag-origin');
+
+  // Monochrome linear SVG icons (stroke=currentColor, zero emoji)
+  const ACTION_SVGS = {
+    click:
+      '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 1.8L5.3 10.2L6.8 6.9L10.2 5.5L2 1.8Z"/></svg>',
+    double_click:
+      '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2 2L5.1 9.8L6.5 6.8L9.6 5.5L2 2Z"/><path d="M7.2 1.5H10.5V4.8"/></svg>',
+    right_click:
+      '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.5" y="1.5" width="7" height="9"/><line x1="6" y1="1.5" x2="6" y2="5.5"/><line x1="2.5" y1="5.5" x2="9.5" y2="5.5"/></svg>',
+    type:
+      '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="3.5" y1="2" x2="8.5" y2="2"/><line x1="6" y1="2" x2="6" y2="10"/><line x1="3.5" y1="10" x2="8.5" y2="10"/></svg>',
+    key:
+      '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="1.5" y="2.5" width="9" height="7"/><path d="M4 6.5H8V5"/></svg>',
+    scroll:
+      '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 4L6 2L8 4"/><path d="M4 8L6 10L8 8"/><line x1="6" y1="2.2" x2="6" y2="9.8"/></svg>',
+    drag:
+      '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2.5 9.5L9.5 2.5"/><path d="M5.5 2.5H9.5V6.5"/><rect x="1.5" y="8.5" width="2" height="2"/></svg>',
+    move:
+      '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="6" y1="1.5" x2="6" y2="10.5"/><line x1="1.5" y1="6" x2="10.5" y2="6"/></svg>',
+  };
+
+  const DIR_SVGS = {
+    up: '<svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 6.5L5 3.5L8 6.5"/></svg>',
+    down: '<svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 3.5L5 6.5L8 3.5"/></svg>',
+    left: '<svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M6.5 2L3.5 5L6.5 8"/></svg>',
+    right: '<svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3.5 2L6.5 5L3.5 8"/></svg>',
+  };
+
+  const LOCK_SVG =
+    '<svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="4.5" width="6" height="4.2"/><path d="M3.3 4.5V3.1C3.3 2.1 4 1.5 5 1.5C6 1.5 6.7 2.1 6.7 3.1V4.5"/></svg>';
 
   let cursorX = null;
   let cursorY = null;
@@ -338,13 +406,6 @@ export function buildOverlayHtml(): string {
   let notifyTimer = 0;
   let pressTimer = 0;
   let pulseTimer = 0;
-
-  const DIRECTION_ARROW = {
-    up: '▲ UP',
-    down: '▼ DOWN',
-    left: '◀ LEFT',
-    right: '▶ RIGHT',
-  };
 
   function clearTimers() {
     if (animRaf) cancelAnimationFrame(animRaf);
@@ -367,13 +428,13 @@ export function buildOverlayHtml(): string {
 
   function spawnRipple(x, y) {
     const el = document.createElement('div');
-    el.className = 'brutal-ripple';
+    el.className = 'sz-ripple';
     el.style.left = x.toFixed(1) + 'px';
     el.style.top = y.toFixed(1) + 'px';
     rippleLayer.appendChild(el);
     setTimeout(() => {
       if (el.parentNode) el.parentNode.removeChild(el);
-    }, 600);
+    }, 540);
   }
 
   function triggerPress(x, y, pulseCount) {
@@ -382,19 +443,27 @@ export function buildOverlayHtml(): string {
     if (pulseCount === 2) {
       pressTimer = setTimeout(() => {
         cursorEl.classList.remove('pressed');
-      }, 90);
+      }, 85);
       pulseTimer = setTimeout(() => {
         cursorEl.classList.add('pressed');
         spawnRipple(x, y);
         pressTimer = setTimeout(() => {
           cursorEl.classList.remove('pressed');
-        }, 105);
-      }, 135);
+        }, 100);
+      }, 130);
     } else {
       pressTimer = setTimeout(() => {
         cursorEl.classList.remove('pressed');
-      }, 115);
+      }, 110);
     }
+  }
+
+  function setChipContent(svgMarkup, labelText) {
+    cursorChip.innerHTML = svgMarkup;
+    const textNode = document.createElement('span');
+    textNode.textContent = labelText;
+    cursorChip.appendChild(textNode);
+    cursorChip.classList.add('visible');
   }
 
   function renderHudSummary(text) {
@@ -405,16 +474,21 @@ export function buildOverlayHtml(): string {
       hudSummary.textContent = text || '';
       return;
     }
-    if (idx > 0) {
-      hudSummary.appendChild(document.createTextNode(text.slice(0, idx)));
+    const prefix = text.slice(0, idx).replace(/\\s*[·/]?\\s*$/, '');
+    if (prefix) {
+      const preSpan = document.createElement('span');
+      preSpan.textContent = prefix;
+      hudSummary.appendChild(preSpan);
     }
-    const span = document.createElement('span');
-    span.className = 'redacted-pill';
-    span.textContent = '•••••• ' + marker;
-    hudSummary.appendChild(span);
-    const rest = text.slice(idx + marker.length);
+    const chip = document.createElement('span');
+    chip.className = 'redacted-chip';
+    chip.innerHTML = LOCK_SVG + '<span>REDACTED</span>';
+    hudSummary.appendChild(chip);
+    const rest = text.slice(idx + marker.length).trim();
     if (rest) {
-      hudSummary.appendChild(document.createTextNode(rest));
+      const postSpan = document.createElement('span');
+      postSpan.textContent = rest;
+      hudSummary.appendChild(postSpan);
     }
   }
 
@@ -427,8 +501,8 @@ export function buildOverlayHtml(): string {
     dragLineFg.setAttribute('y1', String(fromY));
     dragLineFg.setAttribute('x2', String(toX));
     dragLineFg.setAttribute('y2', String(toY));
-    dragOrigin.setAttribute('x', String(fromX - 5));
-    dragOrigin.setAttribute('y', String(fromY - 5));
+    dragOrigin.setAttribute('x', String(fromX - 3.5));
+    dragOrigin.setAttribute('y', String(fromY - 3.5));
   }
 
   function scheduleIdleFade(forSeq) {
@@ -464,7 +538,7 @@ export function buildOverlayHtml(): string {
     cursorVisible = false;
   }
 
-  function applyTargetBounds(bounds, badge) {
+  function applyTargetBounds(bounds, badge, kind) {
     if (!bounds) {
       targetBox.classList.remove('visible');
       return;
@@ -477,8 +551,9 @@ export function buildOverlayHtml(): string {
     targetBox.style.transform = 'translate3d(' + bx.toFixed(1) + 'px, ' + by.toFixed(1) + 'px, 0)';
     targetBox.style.width = bw.toFixed(1) + 'px';
     targetBox.style.height = bh.toFixed(1) + 'px';
-    targetBadge.textContent = badge || 'CLICK';
-    if (by < 26) targetBox.classList.add('flip-badge');
+    targetBadgeIcon.innerHTML = (ACTION_SVGS[kind] || ACTION_SVGS.click).replace(/width="12" height="12"/, 'width="10" height="10"');
+    targetBadgeText.textContent = badge || 'CLICK';
+    if (by < 24) targetBox.classList.add('flip-badge');
     else targetBox.classList.remove('flip-badge');
     targetBox.classList.add('visible');
   }
@@ -501,18 +576,19 @@ export function buildOverlayHtml(): string {
       hudEl.style.right = Math.max(12, Number(cmd.hudInset.right) || 20) + 'px';
       hudEl.style.bottom = Math.max(12, Number(cmd.hudInset.bottom) || 20) + 'px';
     }
-    hudTag.textContent = cmd.hudTag || cmd.badge || 'ACTION';
+    hudIcon.innerHTML = ACTION_SVGS[cmd.kind] || ACTION_SVGS.click;
+    const actionLabel = cmd.hudTag || cmd.badge || 'ACTION';
+    hudTag.textContent = actionLabel;
     renderHudSummary(cmd.hudSummary || '');
     hudEl.classList.add('visible');
 
-    applyTargetBounds(cmd.bounds, cmd.badge);
+    applyTargetBounds(cmd.bounds, actionLabel, cmd.kind);
 
     if (cmd.kind === 'scroll' && cmd.direction) {
-      cursorChip.textContent = DIRECTION_ARROW[cmd.direction] || String(cmd.direction).toUpperCase();
-      cursorChip.classList.add('visible');
+      const dirKey = String(cmd.direction).toLowerCase();
+      setChipContent(DIR_SVGS[dirKey] || DIR_SVGS.down, dirKey.toUpperCase());
     } else if (cmd.kind === 'right_click') {
-      cursorChip.textContent = 'RIGHT';
-      cursorChip.classList.add('visible');
+      setChipContent(ACTION_SVGS.right_click.replace(/width="12" height="12"/, 'width="10" height="10"'), 'RIGHT');
     } else {
       cursorChip.classList.remove('visible');
     }
@@ -585,9 +661,8 @@ export function buildOverlayHtml(): string {
 
     const t0 = performance.now();
     const step = (now) => {
-      const elapsed = now - t0;
+      const elapsed = Math.max(0, now - t0);
       const progress = Math.min(1, elapsed / travelMs);
-      // Quintic ease-out for crisp mechanical deceleration
       const eased = 1 - Math.pow(1 - progress, 3.5);
       const curX = startX + (destX - startX) * eased;
       const curY = startY + (destY - startY) * eased;
