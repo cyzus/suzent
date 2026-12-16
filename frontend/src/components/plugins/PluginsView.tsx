@@ -556,7 +556,7 @@ export function PluginsView({ chatId, onOpenSettings }: PluginsViewProps): React
               )}
             </div>
           ) : (
-            <div className="divide-y divide-neutral-200 dark:divide-zinc-800">
+            <div className="page-reveal divide-y divide-neutral-200 dark:divide-zinc-800">
               {visible.map((item) => (
                 <CatalogRow
                   key={item.key}

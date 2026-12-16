@@ -23,23 +23,38 @@ export function PageLoading({
   label = '',
   className = '',
 }: PageLoadingProps): React.ReactElement {
+  const mark = <LoadingMark variant={variant} label={label} />;
   return (
-    <div className={`page-loading page-loading-${variant} ${className}`}>
-      <div className="page-loading-skeleton" aria-hidden="true">
-        {variant === 'settings' && <SettingsSkeleton />}
-        {variant === 'plugins' && <ListSkeleton rows={6} />}
-        {variant === 'chat' && <ChatSkeleton />}
-      </div>
-      <div className="page-loading-stage">
+    <div
+      className={`page-loading page-loading-${variant} ${className}`}
+      role="status"
+      aria-label={label || undefined}
+    >
+      {variant === 'settings' && <SettingsSkeleton mark={mark} />}
+      {variant === 'plugins' && <ListSkeleton rows={6} mark={mark} />}
+      {variant === 'chat' && <ChatSkeleton mark={mark} />}
+    </div>
+  );
+}
+
+/** The page's cube at half size, sitting in the skeleton where content will start. */
+function LoadingMark({
+  variant,
+  label,
+}: {
+  variant: PageLoadingVariant;
+  label: string;
+}): React.ReactElement {
+  return (
+    <div className="page-loading-mark">
+      <span className={`page-loading-mark-cube page-loading-mark-${variant}`} aria-hidden="true">
         {variant === 'chat' ? (
-          <LoadingIndicator />
+          <LoadingIndicator bare />
         ) : (
-          <CubeLoadingIndicator
-            variant={variant === 'plugins' ? 'skills' : 'settings'}
-            label={label}
-          />
+          <CubeLoadingIndicator variant={variant === 'plugins' ? 'skills' : 'settings'} bare />
         )}
-      </div>
+      </span>
+      {label && <span className="page-loading-mark-label">{label}</span>}
     </div>
   );
 }
@@ -56,12 +71,12 @@ function Bar({
   );
 }
 
-function SettingsSkeleton(): React.ReactElement {
+function SettingsSkeleton({ mark }: { mark: React.ReactNode }): React.ReactElement {
   return (
     <div className="space-y-6">
-      <div className="space-y-2.5 pb-2">
+      <div className="space-y-2 pb-2">
         <Bar className="h-6 w-44" />
-        <Bar className="h-3 w-80 max-w-full" />
+        {mark}
       </div>
       {[0, 1, 2].map((section) => (
         <div
@@ -83,9 +98,16 @@ function SettingsSkeleton(): React.ReactElement {
 }
 
 /** Rows shaped like the plugin and connection lists: icon, name, meta line, switch. */
-export function ListSkeleton({ rows }: { rows: number }): React.ReactElement {
+export function ListSkeleton({
+  rows,
+  mark,
+}: {
+  rows: number;
+  mark?: React.ReactNode;
+}): React.ReactElement {
   return (
     <div className="divide-y divide-neutral-200 dark:divide-zinc-800">
+      {mark && <div className="px-3 pb-2">{mark}</div>}
       {Array.from({ length: rows }, (_, row) => (
         <div key={row} className="flex items-center gap-4 px-3 py-4">
           <Bar className="h-10 w-10 shrink-0" row={row} />
@@ -100,8 +122,9 @@ export function ListSkeleton({ rows }: { rows: number }): React.ReactElement {
   );
 }
 
-function ChatSkeleton(): React.ReactElement {
+function ChatSkeleton({ mark }: { mark: React.ReactNode }): React.ReactElement {
   // Repeated so the skeleton fills a tall chat column; the overlay clips the rest.
+  // The cube leads the first reply, where the conversation will pick up.
   return (
     <div className="mx-auto w-full max-w-4xl space-y-8 px-4 pt-6 md:px-6">
       {[0, 1, 2].map((turn) => (
@@ -110,6 +133,7 @@ function ChatSkeleton(): React.ReactElement {
             <Bar className={`h-10 max-w-[70%] ${turn % 2 ? 'w-72' : 'w-56'}`} row={turn * 6} />
           </div>
           <div className="space-y-2.5">
+            {turn === 0 && mark}
             <Bar className="h-3 w-[88%]" row={turn * 6 + 1} />
             <Bar className="h-3 w-[94%]" row={turn * 6 + 2} />
             <Bar className="h-3 w-[72%]" row={turn * 6 + 3} />

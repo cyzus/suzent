@@ -9,35 +9,72 @@
 }
 
 /* The skeleton fades in a beat late so a fast load never flashes it. */
-.page-loading-skeleton {
+.page-loading {
   animation: page-loading-in 240ms ease-out 90ms both;
-  /* Clear a calm spot in the middle for the cube. */
-  -webkit-mask-image: radial-gradient(
-    circle at 50% 50%,
-    transparent 0 105px,
-    rgba(0, 0, 0, 0.35) 150px,
-    #000 240px
-  );
-  mask-image: radial-gradient(
-    circle at 50% 50%,
-    transparent 0 105px,
-    rgba(0, 0, 0, 0.35) 150px,
-    #000 240px
-  );
 }
 
-.page-loading-chat .page-loading-skeleton {
-  position: absolute;
-  inset: 0;
+.page-loading-mark {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  height: 44px;
+  /* The cube joins only when the wait drags on. */
+  animation: page-loading-in 320ms ease-out 380ms both;
 }
 
-.page-loading-stage {
+/* Half-size cube; the box is the scaled scene so the label sits right beside it. */
+.page-loading-mark-cube {
+  position: relative;
+  flex-shrink: 0;
+  height: 44px;
+  overflow: visible;
+}
+
+.page-loading-mark-cube > * {
   position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  pointer-events: none;
-  animation: page-loading-in 280ms ease-out 380ms both;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%) scale(var(--mark-scale, 0.42));
+}
+
+.page-loading-mark-settings {
+  --mark-scale: 0.6;
+  width: 48px;
+}
+
+.page-loading-mark-plugins {
+  width: 66px;
+}
+
+.page-loading-mark-chat {
+  --mark-scale: 0.5;
+  width: 44px;
+}
+
+.page-loading-mark-label {
+  font-size: 0.75rem;
+  letter-spacing: 0.025em;
+  color: #737373;
+}
+
+.dark .page-loading-mark-label {
+  color: #a1a1aa;
+}
+
+/* Real content settles in where the skeleton was. */
+.page-reveal {
+  animation: page-reveal 260ms ease-out both;
+}
+
+@keyframes page-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 .skeleton-bar {
@@ -95,12 +132,20 @@
   }
 }
 
+html[data-motion='reduced'] .page-reveal {
+  animation: none;
+}
+
 html[data-motion='reduced'] .skeleton-bar::after {
   animation: none;
   display: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .page-reveal {
+    animation: none;
+  }
+
   .skeleton-bar::after {
     animation: none;
     display: none;

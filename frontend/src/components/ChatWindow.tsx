@@ -4534,9 +4534,9 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
               <div className="chat-column flex flex-col flex-1 min-w-0 min-h-0 h-full relative">
                 {showConnectionOverlay && (
                   <div className="absolute inset-0 z-20 bg-neutral-50 dark:bg-zinc-900">
-                    <PageLoading variant="chat" />
+                    <PageLoading variant="chat" label={t('chatWindow.connecting')} />
                     {loadSlow && (
-                      <div className="absolute inset-x-0 top-[calc(50%+96px)] flex justify-center px-4">
+                      <div className="absolute inset-x-0 bottom-12 flex justify-center px-4">
                         <ChatLoadSlow onRetry={retrySlowLoad} />
                       </div>
                     )}
@@ -4553,7 +4553,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                 )}
                 {/* Keep the content mounted and sized while the loading layer covers it. */}
                 <div
-                  className={`relative z-0 isolate flex-1 min-h-0 ${showConnectionOverlay || showChatLoadFailed ? 'invisible' : ''}`}
+                  className={`relative z-0 isolate flex-1 min-h-0 ${showConnectionOverlay || showChatLoadFailed ? 'invisible' : 'page-reveal'}`}
                 >
                   <div
                     ref={attachScrollContainer}

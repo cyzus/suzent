@@ -498,7 +498,7 @@ export function SettingsModal({
   const panel = loading ? (
     <PageLoading variant="settings" label={t('config.loading')} />
   ) : (
-    <>
+    <div className="page-reveal">
       {activeCategory === 'providers' && (
         <ProvidersTab
           providers={providers}
@@ -638,7 +638,7 @@ export function SettingsModal({
       {activeCategory === 'notifications' && <NotificationsTab />}
 
       {activeCategory === 'about' && <AboutTab />}
-    </>
+    </div>
   );
 
   const body = (
