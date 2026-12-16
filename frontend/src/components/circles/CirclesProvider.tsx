@@ -21,6 +21,7 @@ import { countUnread, inMainChannel, mergeCircleMessages } from '../../lib/circl
 const LAST_READ_KEY = 'suzent.circles.lastRead';
 const SELECTED_KEY = 'suzent.circles.selected';
 const STATUS_POLL_MS = 30_000;
+const OTHER_CIRCLES_POLL_MS = 15_000;
 
 /** `off`: the Circles plugin is turned off; `missing`: no enox here; `stopped`: daemon not running. */
 export type CirclesPhase = 'loading' | 'off' | 'missing' | 'stopped' | 'ready';
@@ -140,38 +141,48 @@ export function CirclesProvider({ children }: { children: React.ReactNode }): Re
     if (phase === 'ready') void refresh();
   }, [phase, refresh]);
 
+  const catchUp = React.useCallback((id: string) => {
+    void fetchCircleChat(id)
+      .then((chat) =>
+        setTranscripts((prev) => ({
+          ...prev,
+          [id]: mergeCircleMessages(prev[id] ?? [], chat.filter(inMainChannel)),
+        }))
+      )
+      .catch(() => undefined);
+  }, []);
+
+  // One live stream, for the open circle: browsers allow only six connections
+  // per host, and the app's own streams need them. Other circles are polled.
+  React.useEffect(() => {
+    if (phase !== 'ready' || !selectedId) return;
+    const id = selectedId;
+    const source = openCircleStream(id);
+    source.onopen = () => catchUp(id);
+    source.onmessage = (event) => {
+      try {
+        const data = JSON.parse(event.data);
+        if (data?.type === 'message_posted' && data.message && inMainChannel(data.message)) {
+          setTranscripts((prev) => ({
+            ...prev,
+            [id]: mergeCircleMessages(prev[id] ?? [], [data.message]),
+          }));
+        }
+      } catch {
+        // A line that is not JSON is a keep-alive.
+      }
+    };
+    return () => source.close();
+  }, [phase, selectedId, catchUp]);
+
   const circleIds = circles.map((c) => c.circle_id).join(',');
   React.useEffect(() => {
     if (phase !== 'ready' || !circleIds) return;
-    const sources = circleIds.split(',').map((id) => {
-      const source = openCircleStream(id);
-      source.onopen = () => {
-        void fetchCircleChat(id)
-          .then((chat) =>
-            setTranscripts((prev) => ({
-              ...prev,
-              [id]: mergeCircleMessages(prev[id] ?? [], chat.filter(inMainChannel)),
-            }))
-          )
-          .catch(() => undefined);
-      };
-      source.onmessage = (event) => {
-        try {
-          const data = JSON.parse(event.data);
-          if (data?.type === 'message_posted' && data.message && inMainChannel(data.message)) {
-            setTranscripts((prev) => ({
-              ...prev,
-              [id]: mergeCircleMessages(prev[id] ?? [], [data.message]),
-            }));
-          }
-        } catch {
-          // A line that is not JSON is a keep-alive.
-        }
-      };
-      return source;
-    });
-    return () => sources.forEach((s) => s.close());
-  }, [phase, circleIds]);
+    const others = circleIds.split(',').filter((id) => id !== selectedId);
+    if (others.length === 0) return;
+    const timer = window.setInterval(() => others.forEach(catchUp), OTHER_CIRCLES_POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [phase, circleIds, selectedId, catchUp]);
 
   const messages = React.useMemo(
     () => (selectedId ? (transcripts[selectedId] ?? []) : []),

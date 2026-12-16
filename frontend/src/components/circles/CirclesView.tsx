@@ -504,7 +504,7 @@ function CircleChat(): React.ReactElement | null {
             })
           )}
         </div>
-        <Composer circleName={circle.circle_name} />
+        <Composer key={circle.circle_id} circleName={circle.circle_name} />
       </div>
       {panelOpen && <SidePanel circleId={circle.circle_id} />}
     </div>

@@ -64,7 +64,7 @@ async def is_running(client: httpx.AsyncClient) -> bool:
 
 async def status() -> dict:
     enox = locate_enox()
-    async with httpx.AsyncClient(timeout=TIMEOUT) as client:
+    async with httpx.AsyncClient(timeout=TIMEOUT, trust_env=False) as client:
         running = await is_running(client)
     return {
         "installed": enox is not None,
@@ -75,7 +75,7 @@ async def status() -> dict:
 
 async def start() -> None:
     """Start the daemon with ``enox start`` and wait until its API answers."""
-    async with httpx.AsyncClient(timeout=TIMEOUT) as client:
+    async with httpx.AsyncClient(timeout=TIMEOUT, trust_env=False) as client:
         if await is_running(client):
             return
         enox = locate_enox()

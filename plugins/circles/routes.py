@@ -50,7 +50,7 @@ async def _forward(
     timeout: httpx.Timeout = daemon.TIMEOUT,
 ) -> Response:
     try:
-        async with httpx.AsyncClient(timeout=timeout) as client:
+        async with httpx.AsyncClient(timeout=timeout, trust_env=False) as client:
             upstream = await client.request(
                 method,
                 f"{daemon.api_base()}{path}",
@@ -122,7 +122,7 @@ async def post_chat(request: Request) -> Response:
     if not isinstance(text, str) or not text.strip():
         return JSONResponse({"error": "text is required"}, status_code=400)
     try:
-        async with httpx.AsyncClient(timeout=daemon.TIMEOUT) as client:
+        async with httpx.AsyncClient(timeout=daemon.TIMEOUT, trust_env=False) as client:
             info = await client.get(
                 f"{daemon.api_base()}/circles/{circle}/api/status",
                 headers=daemon.headers(),
@@ -146,7 +146,9 @@ async def stream(request: Request) -> Response:
     circle = _circle(request)
     if circle is None:
         return _bad_circle()
-    client = httpx.AsyncClient(timeout=httpx.Timeout(None, connect=3.0))
+    client = httpx.AsyncClient(
+        timeout=httpx.Timeout(None, connect=3.0), trust_env=False
+    )
     try:
         upstream = await client.send(
             client.build_request(

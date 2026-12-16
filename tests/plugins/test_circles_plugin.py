@@ -82,6 +82,8 @@ def fake(monkeypatch: pytest.MonkeyPatch) -> FakeDaemon:
     real = httpx.AsyncClient
 
     def client(*args, **kwargs):
+        # A proxy from the environment would see the daemon token and the chat.
+        assert kwargs.get("trust_env") is False
         kwargs["transport"] = transport
         return real(*args, **kwargs)
 
