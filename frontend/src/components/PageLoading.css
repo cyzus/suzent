@@ -1,0 +1,108 @@
+.page-loading {
+  position: relative;
+  width: 100%;
+}
+
+.page-loading-chat {
+  height: 100%;
+  overflow: hidden;
+}
+
+/* The skeleton fades in a beat late so a fast load never flashes it. */
+.page-loading-skeleton {
+  animation: page-loading-in 240ms ease-out 90ms both;
+  /* Clear a calm spot in the middle for the cube. */
+  -webkit-mask-image: radial-gradient(
+    circle at 50% 50%,
+    transparent 0 105px,
+    rgba(0, 0, 0, 0.35) 150px,
+    #000 240px
+  );
+  mask-image: radial-gradient(
+    circle at 50% 50%,
+    transparent 0 105px,
+    rgba(0, 0, 0, 0.35) 150px,
+    #000 240px
+  );
+}
+
+.page-loading-chat .page-loading-skeleton {
+  position: absolute;
+  inset: 0;
+}
+
+.page-loading-stage {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  animation: page-loading-in 280ms ease-out 380ms both;
+}
+
+.skeleton-bar {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  background: #e5e5e5;
+}
+
+.dark .skeleton-bar {
+  background: #27272a;
+}
+
+.skeleton-bar::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.75) 50%,
+    transparent 100%
+  );
+  will-change: transform;
+  animation: skeleton-sweep 1.5s ease-in-out infinite;
+  animation-delay: calc(var(--row, 0) * 90ms);
+}
+
+.dark .skeleton-bar::after {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.07) 50%,
+    transparent 100%
+  );
+}
+
+@keyframes skeleton-sweep {
+  0% {
+    transform: translateX(-100%);
+  }
+  70%,
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes page-loading-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+html[data-motion='reduced'] .skeleton-bar::after {
+  animation: none;
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-bar::after {
+    animation: none;
+    display: none;
+  }
+}

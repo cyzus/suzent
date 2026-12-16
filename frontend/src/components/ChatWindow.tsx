@@ -87,11 +87,11 @@ import {
   DragOverlay,
   ChatLoadFailed,
   ChatLoadSlow,
-  LoadingIndicator,
   TriggerRow,
   TriggerReference,
   NoticeMessage,
 } from './chat';
+import { PageLoading } from './PageLoading';
 import { parseCanvasActionMessage } from '../lib/canvasAction';
 import { buildTriggerPlan } from '../lib/triggerRows';
 import { planSendFailureRecovery, type SendAction } from './chat/sendRecovery';
@@ -4533,9 +4533,13 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
               {/* Main Chat Column */}
               <div className="chat-column flex flex-col flex-1 min-w-0 min-h-0 h-full relative">
                 {showConnectionOverlay && (
-                  <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-neutral-50 dark:bg-zinc-900">
-                    <LoadingIndicator />
-                    {loadSlow && <ChatLoadSlow onRetry={retrySlowLoad} />}
+                  <div className="absolute inset-0 z-20 bg-neutral-50 dark:bg-zinc-900">
+                    <PageLoading variant="chat" />
+                    {loadSlow && (
+                      <div className="absolute inset-x-0 top-[calc(50%+96px)] flex justify-center px-4">
+                        <ChatLoadSlow onRetry={retrySlowLoad} />
+                      </div>
+                    )}
                   </div>
                 )}
                 {showChatLoadFailed && (

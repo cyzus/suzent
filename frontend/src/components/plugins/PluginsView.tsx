@@ -15,7 +15,7 @@ import { useSkills } from '../../hooks/useSkills';
 import { BrutalButton, BrutalIconButton } from '../BrutalButton';
 import { BrutalDialog } from '../BrutalDialog';
 import { BrutalSegmentedTabs } from '../BrutalSegmentedTabs';
-import { CubeLoadingIndicator } from '../CubeLoadingIndicator';
+import { PageLoading } from '../PageLoading';
 import { RefreshButton } from '../RefreshButton';
 import { McpRegistryPanel, type McpRegistrySource } from '../settings/McpRegistryPanel';
 import type { SettingsCategory } from '../settings/SettingsNavigation';
@@ -538,7 +538,7 @@ export function PluginsView({ chatId, onOpenSettings }: PluginsViewProps): React
           )}
 
           {initialLoad ? (
-            <CubeLoadingIndicator variant="skills" label={t('pluginsView.loading')} />
+            <PageLoading variant="plugins" label={t('pluginsView.loading')} />
           ) : visible.length === 0 ? (
             <div className="py-16 text-center">
               <p className="font-mono text-sm text-neutral-500 dark:text-neutral-400">

@@ -1,4 +1,4 @@
-import { CubeLoadingIndicator } from '../CubeLoadingIndicator';
+import { PageLoading } from '../PageLoading';
 import { VoiceSettingsCard } from './VoiceSettingsCard';
 import { SettingsPage } from './SettingsCard';
 import { SettingsHeader } from './SettingsHeader';
@@ -496,7 +496,7 @@ export function SettingsModal({
   if (!isOpen) return null;
 
   const panel = loading ? (
-    <CubeLoadingIndicator variant="settings" label={t('config.loading')} />
+    <PageLoading variant="settings" label={t('config.loading')} />
   ) : (
     <>
       {activeCategory === 'providers' && (

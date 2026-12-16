@@ -32,6 +32,7 @@ import {
   SettingsPage,
 } from './SettingsCard';
 import { SettingsHeader } from './SettingsHeader';
+import { ListSkeleton } from '../PageLoading';
 
 /** Plugins that ship no logo of their own. */
 const FALLBACK_ICONS: Record<string, React.ComponentType<React.SVGProps<SVGSVGElement>>> = {
@@ -629,8 +630,8 @@ export function PluginsTab({
       <p className="text-xs text-neutral-600 dark:text-neutral-400">{t(`${prefix}.helpCode`)}</p>
 
       {loading && plugins.length === 0 ? (
-        <div className="p-8 text-center font-bold uppercase text-neutral-500 dark:text-neutral-400">
-          {t('common.loading')}
+        <div role="status" aria-label={t('common.loading')}>
+          <ListSkeleton rows={3} />
         </div>
       ) : shown.length === 0 ? (
         <div className="py-8 text-center font-bold uppercase text-neutral-600 dark:text-neutral-300">
