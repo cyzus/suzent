@@ -84,7 +84,7 @@ export function AcpConnections(): React.ReactElement {
             <p className="text-xs font-bold text-amber-700 dark:text-amber-400">
               {t('settings.acp.pendingApproval')}
             </p>
-            <p className="font-bold break-words">{item.client_name}</p>
+            <p className="font-bold wrap-break-word">{item.client_name}</p>
             <p>
               {t('settings.acp.pairingCode')}: <code className="font-bold">{item.code}</code>
             </p>
@@ -130,7 +130,7 @@ export function AcpConnections(): React.ReactElement {
         <SettingsListItem key={grant.grant_id}>
           <div className="p-4 flex items-center justify-between gap-3">
             <div className="min-w-0 space-y-1">
-              <p className="font-bold break-words">{grant.client_name}</p>
+              <p className="font-bold wrap-break-word">{grant.client_name}</p>
               <p className="text-xs text-neutral-600 dark:text-neutral-300">
                 {t('settings.acp.approvedAt')}{' '}
                 <time dateTime={new Date(grant.approved_at * 1000).toISOString()}>

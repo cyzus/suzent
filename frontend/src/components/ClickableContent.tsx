@@ -110,7 +110,7 @@ export const ClickableContent: React.FC<ClickableContentProps> = ({
                 e.stopPropagation();
                 onFileClick?.(segment.path, fileName, e.shiftKey);
               }}
-              className={`mx-px inline-flex max-w-full items-center gap-1 rounded-[3px] border-2 border-brutal-black px-1.5 align-[-0.2em] text-[0.88em] font-semibold leading-snug cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brutal-blue focus-visible:ring-offset-2 ${
+              className={`mx-px inline-flex max-w-full items-center gap-1 rounded-[3px] border-2 border-brutal-black px-1.5 align-[-0.2em] text-[0.88em] font-semibold leading-snug cursor-pointer transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-brutal-blue focus-visible:ring-offset-2 ${
                 fileChipTone === 'neutral'
                   ? 'bg-white text-brutal-black hover:bg-neutral-100 dark:border-zinc-400 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-700'
                   : 'bg-brutal-yellow text-brutal-black'

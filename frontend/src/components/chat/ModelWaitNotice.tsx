@@ -42,7 +42,7 @@ export function ModelWaitNotice({ wait, onExtend }: ModelWaitNoticeProps): JSX.E
             type="button"
             disabled={pending}
             onClick={() => void extend()}
-            className="min-h-7 font-medium text-neutral-700 underline decoration-neutral-400 underline-offset-2 transition-colors enabled:hover:text-brutal-black enabled:hover:decoration-current focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current disabled:opacity-60 dark:text-neutral-300 dark:decoration-neutral-500 dark:enabled:hover:text-white"
+            className="min-h-7 font-medium text-neutral-700 underline decoration-neutral-400 underline-offset-2 transition-colors enabled:hover:text-brutal-black enabled:hover:decoration-current focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current disabled:opacity-60 dark:text-neutral-300 dark:decoration-neutral-500 dark:enabled:hover:text-white"
           >
             {t(pending ? 'modelWaitExtending' : 'modelWaitContinue')}
           </button>

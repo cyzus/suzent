@@ -184,7 +184,7 @@ export function LoadedContextBody({
           {skills.map((skill) => (
             <span
               key={skill}
-              className="rounded border border-neutral-200 bg-white px-1.5 py-0.5 font-mono text-[10px] text-neutral-700 dark:border-zinc-700 dark:bg-zinc-800 dark:text-neutral-200"
+              className="rounded-sm border border-neutral-200 bg-white px-1.5 py-0.5 font-mono text-[10px] text-neutral-700 dark:border-zinc-700 dark:bg-zinc-800 dark:text-neutral-200"
             >
               {skill}
             </span>
@@ -198,7 +198,7 @@ export function LoadedContextBody({
             type="button"
             onClick={() => setMemoryOpen((open) => !open)}
             aria-expanded={memoryOpen}
-            className="flex w-full items-center justify-between gap-2 rounded py-0.5 text-left text-xs transition-colors hover:text-brutal-black dark:hover:text-white"
+            className="flex w-full items-center justify-between gap-2 rounded-sm py-0.5 text-left text-xs transition-colors hover:text-brutal-black dark:hover:text-white"
           >
             <span className="flex min-w-0 items-center gap-1.5 text-neutral-700 dark:text-neutral-200">
               <CircleStackIcon
@@ -233,7 +233,7 @@ export function LoadedContextBody({
                         title={item.content}
                       >
                         <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-neutral-300 dark:bg-zinc-600" />
-                        <span className="line-clamp-2 break-words">{item.content}</span>
+                        <span className="line-clamp-2 wrap-break-word">{item.content}</span>
                       </li>
                     ))}
                   </ul>
@@ -266,7 +266,7 @@ export function LoadedContextBody({
                                 isFresh ? 'bg-brutal-blue' : 'bg-neutral-300 dark:bg-zinc-600'
                               }`}
                             />
-                            <span className="break-words">
+                            <span className="wrap-break-word">
                               {isFresh && (
                                 <span className="mr-1 font-medium text-brutal-blue">
                                   {t('sidebar.memory.new')}

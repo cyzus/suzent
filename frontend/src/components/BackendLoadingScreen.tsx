@@ -156,7 +156,7 @@ export function BackendLoadingScreen({
               <span className="absolute -right-1 top-1/2 h-2 w-2 -translate-y-1/2 rounded-full bg-black" />
             </div>
             <div
-              className="suzent-orbit-reverse absolute h-[7.75rem] w-[7.75rem] rounded-full border border-dashed border-neutral-400/70"
+              className="suzent-orbit-reverse absolute h-31 w-31 rounded-full border border-dashed border-neutral-400/70"
               style={{
                 animation: !error ? 'suzentOrbitTurnReverse 18s linear infinite' : undefined,
               }}
@@ -258,7 +258,7 @@ export function BackendLoadingScreen({
                 type="button"
                 onClick={() => void handleRecovery()}
                 disabled={recovering}
-                className="border border-neutral-400 bg-transparent px-5 py-2.5 text-xs font-bold tracking-wide text-neutral-700 transition-colors hover:border-black hover:text-black focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 disabled:cursor-wait disabled:opacity-50"
+                className="border border-neutral-400 bg-transparent px-5 py-2.5 text-xs font-bold tracking-wide text-neutral-700 transition-colors hover:border-black hover:text-black focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-4 disabled:cursor-wait disabled:opacity-50"
               >
                 {t(
                   recovering

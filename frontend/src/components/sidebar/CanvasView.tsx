@@ -110,8 +110,8 @@ export const CanvasView: React.FC<CanvasViewProps> = ({ canvas, onDispatch }) =>
       options={surfaces.map((s) => ({ value: s.id, label: s.title ?? s.id }))}
       variant="ghost"
       className="min-w-0 max-w-full"
-      buttonClassName="!h-8 !gap-2 !px-2 !py-0 font-mono !text-[10px] uppercase tracking-widest hover:!bg-neutral-100 dark:hover:!bg-zinc-700 [&>svg]:!w-3.5 [&>svg]:!h-3.5 [&>svg]:shrink-0"
-      dropdownClassName="min-w-[200px] font-mono [&_button]:!text-[10px] [&_button]:tracking-widest"
+      buttonClassName="h-8! gap-2! px-2! py-0! font-mono text-[10px]! uppercase tracking-widest hover:bg-neutral-100! dark:hover:bg-zinc-700! [&>svg]:w-3.5! [&>svg]:h-3.5! [&>svg]:shrink-0"
+      dropdownClassName="min-w-[200px] font-mono [&_button]:text-[10px]! [&_button]:tracking-widest"
     />
   ) : (
     <span className="block truncate px-3 text-[10px] font-bold uppercase tracking-widest font-mono text-neutral-500 dark:text-neutral-400">

@@ -95,9 +95,9 @@ describe("Regent's chat board", () => {
     ]);
     const ordinaryGroups = sections(ordinaryHtml);
     expect(ordinaryGroups[0].body).not.toContain('bg-brutal-yellow');
-    expect(ordinaryGroups[0].body).toContain('rounded-sm border-2 border-neutral-500');
-    expect(ordinaryGroups[1].body).toContain('rounded-sm bg-neutral-300');
-    expect(ordinaryGroups[2].body).toContain('rounded-sm bg-brutal-green');
+    expect(ordinaryGroups[0].body).toContain('rounded-xs border-2 border-neutral-500');
+    expect(ordinaryGroups[1].body).toContain('rounded-xs bg-neutral-300');
+    expect(ordinaryGroups[2].body).toContain('rounded-xs bg-brutal-green');
     expect(ordinaryHtml).not.toContain('rounded-full');
 
     const blockingHtml = render([

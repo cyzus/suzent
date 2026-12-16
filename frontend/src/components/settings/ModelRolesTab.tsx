@@ -184,7 +184,7 @@ export function ModelDropdown({
               }}
               aria-label={t('settings.roles.searchPlaceholder')}
               placeholder={t('settings.roles.searchPlaceholder')}
-              className="w-full px-3 py-2 font-mono text-xs bg-neutral-50 dark:bg-zinc-700 dark:text-white focus:outline-none"
+              className="w-full px-3 py-2 font-mono text-xs bg-neutral-50 dark:bg-zinc-700 dark:text-white focus:outline-hidden"
               spellCheck={false}
             />
           </div>
@@ -292,7 +292,7 @@ function RoleRow({
             setEditing(true);
           }
         }}
-        className={`group grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4 py-3 text-left hover:bg-neutral-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-brutal-blue dark:hover:bg-zinc-900 sm:grid-cols-[minmax(8rem,0.8fr)_minmax(0,1.5fr)_auto]`}
+        className={`group grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4 py-3 text-left hover:bg-neutral-50 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-brutal-blue dark:hover:bg-zinc-900 sm:grid-cols-[minmax(8rem,0.8fr)_minmax(0,1.5fr)_auto]`}
       >
         <span className="text-sm font-black uppercase tracking-wide">{label}</span>
         <span className="col-start-1 row-start-2 min-w-0 sm:col-start-2 sm:row-start-1">
@@ -358,7 +358,7 @@ function RoleRow({
             </fieldset>
           )}
           {inherit ? (
-            <p className="break-words text-xs text-neutral-600 dark:text-neutral-400">
+            <p className="wrap-break-word text-xs text-neutral-600 dark:text-neutral-400">
               {inherited.length
                 ? t('settings.roles.inheritPreview', { role: source, model: inherited[0] })
                 : t('settings.roles.parentMissing')}
@@ -453,7 +453,7 @@ function RoleRow({
               size="sm"
               surface="flat"
               type="button"
-              className="focus-visible:outline focus-visible:outline-2 focus-visible:outline-brutal-blue"
+              className="focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-brutal-blue"
               onClick={close}
             >
               {t('common.cancel')}
@@ -592,7 +592,7 @@ export function ModelRolesTab({
             {ROLES.filter((role) => group.roles.includes(role.key)).map(renderRole)}
             {group.key === 'defaultsGroup' && (
               <details>
-                <summary className="cursor-pointer px-4 py-3 text-xs text-neutral-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brutal-blue dark:text-neutral-400">
+                <summary className="cursor-pointer px-4 py-3 text-xs text-neutral-500 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-brutal-blue dark:text-neutral-400">
                   {t('settings.roles.advancedDecision')}
                   <span className="ml-2">
                     {t('settings.roles.overrideCount', {

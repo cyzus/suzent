@@ -94,7 +94,7 @@ export function SelectionQuoteButton({
       type="button"
       data-testid="selection-quote-button"
       style={{ left, top, minWidth: BUTTON_WIDTH, height: BUTTON_HEIGHT }}
-      className="fixed z-[9999] flex animate-brutal-drop items-center justify-center gap-2 border-2 border-brutal-black bg-white px-3 font-mono text-xs font-extrabold uppercase tracking-wider text-brutal-black shadow-brutal-overlay transition-colors hover:bg-brutal-yellow focus:outline-none focus-visible:bg-brutal-yellow dark:bg-zinc-800 dark:text-white dark:hover:bg-brutal-yellow dark:hover:text-brutal-black"
+      className="fixed z-9999 flex animate-brutal-drop items-center justify-center gap-2 border-2 border-brutal-black bg-white px-3 font-mono text-xs font-extrabold uppercase tracking-wider text-brutal-black shadow-brutal-overlay transition-colors hover:bg-brutal-yellow focus:outline-hidden focus-visible:bg-brutal-yellow dark:bg-zinc-800 dark:text-white dark:hover:bg-brutal-yellow dark:hover:text-brutal-black"
       // Keep the selection alive through the click.
       onPointerDown={(event) => event.preventDefault()}
       onMouseDown={(event) => event.preventDefault()}

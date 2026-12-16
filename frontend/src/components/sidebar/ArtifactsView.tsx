@@ -41,7 +41,7 @@ const Thumbnail: React.FC<{ artifact: ChatArtifact; src: string; onOpen: () => v
     onClick={onOpen}
     onContextMenu={(e) => showImageMenu(e, { src, name: artifact.name, open: onOpen })}
     title={artifact.displayPath}
-    className="group relative aspect-square overflow-hidden border border-neutral-200 bg-neutral-100 cursor-zoom-in focus-visible:outline focus-visible:outline-2 focus-visible:outline-neutral-500 dark:border-zinc-700 dark:bg-zinc-800"
+    className="group relative aspect-square overflow-hidden border border-neutral-200 bg-neutral-100 cursor-zoom-in focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-neutral-500 dark:border-zinc-700 dark:bg-zinc-800"
   >
     <ArtifactCover kind="image" name={artifact.name} src={src} />
   </button>
@@ -62,7 +62,7 @@ const ArtifactRow: React.FC<{
         onClick={() => onOpen(artifact.path, artifact.name)}
         title={artifact.displayPath}
         aria-label={t('artifacts.openInFiles', { file: artifact.name })}
-        className="flex w-full min-w-0 items-center gap-2 px-2 py-1.5 text-left transition-colors hover:bg-neutral-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-neutral-500 dark:hover:bg-white/[0.04]"
+        className="flex w-full min-w-0 items-center gap-2 px-2 py-1.5 text-left transition-colors hover:bg-neutral-100 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-neutral-500 dark:hover:bg-white/4"
       >
         <Icon className="h-4 w-4 shrink-0 text-neutral-400 dark:text-neutral-500" />
         <span className="min-w-0 flex-1">
@@ -229,7 +229,7 @@ export const ArtifactsPreview: React.FC<{
               type="button"
               onClick={() => onSelect(artifact)}
               title={artifact.name}
-              className="block w-full truncate rounded px-1 py-0.5 text-left font-mono text-xs text-neutral-600 transition-colors hover:bg-neutral-100 hover:text-brutal-black dark:text-neutral-300 dark:hover:bg-zinc-800 dark:hover:text-white"
+              className="block w-full truncate rounded-sm px-1 py-0.5 text-left font-mono text-xs text-neutral-600 transition-colors hover:bg-neutral-100 hover:text-brutal-black dark:text-neutral-300 dark:hover:bg-zinc-800 dark:hover:text-white"
             >
               {artifact.name}
             </button>

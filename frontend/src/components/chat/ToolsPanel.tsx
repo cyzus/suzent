@@ -364,7 +364,7 @@ function ToggleRow({
         }`}
       >
         <div
-          className={`w-3.5 h-3.5 border-2 border-brutal-black flex-shrink-0 flex items-center justify-center ${on ? 'bg-brutal-black' : 'bg-white dark:bg-zinc-900'}`}
+          className={`w-3.5 h-3.5 border-2 border-brutal-black shrink-0 flex items-center justify-center ${on ? 'bg-brutal-black' : 'bg-white dark:bg-zinc-900'}`}
         >
           {on && (
             <svg
@@ -383,15 +383,15 @@ function ToggleRow({
             src={icon}
             alt=""
             aria-hidden="true"
-            className="h-3.5 w-3.5 flex-shrink-0 rounded-sm bg-white object-contain"
+            className="h-3.5 w-3.5 shrink-0 rounded-xs bg-white object-contain"
           />
         )}
         <span className="truncate flex-1">{label}</span>
         {count !== undefined && (
-          <span className="flex-shrink-0 font-mono text-[9px] opacity-60">{count}</span>
+          <span className="shrink-0 font-mono text-[9px] opacity-60">{count}</span>
         )}
         <span
-          className={`text-[9px] px-1 py-0.5 border font-bold flex-shrink-0 ${on ? 'border-brutal-black bg-white text-brutal-black' : 'border-neutral-400 bg-neutral-100 dark:bg-zinc-700 dark:border-neutral-600 text-neutral-500 dark:text-neutral-400'}`}
+          className={`text-[9px] px-1 py-0.5 border font-bold shrink-0 ${on ? 'border-brutal-black bg-white text-brutal-black' : 'border-neutral-400 bg-neutral-100 dark:bg-zinc-700 dark:border-neutral-600 text-neutral-500 dark:text-neutral-400'}`}
         >
           {badge}
         </span>
@@ -404,7 +404,7 @@ function ToggleRow({
           name: label,
         })}
         title={t(expanded ? 'toolsPanel.hideTools' : 'toolsPanel.showTools', { name: label })}
-        className="flex w-7 flex-shrink-0 items-center justify-center border-l-2 border-brutal-black hover:bg-black/10"
+        className="flex w-7 shrink-0 items-center justify-center border-l-2 border-brutal-black hover:bg-black/10"
       >
         <svg
           className={`h-3 w-3 transition-transform ${expanded ? 'rotate-180' : ''}`}

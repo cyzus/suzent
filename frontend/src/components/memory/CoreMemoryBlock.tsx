@@ -237,7 +237,7 @@ export const CoreMemoryBlock: React.FC<CoreMemoryBlockProps> = ({
                   autoResize(e.target);
                 }}
                 onKeyDown={handleKeyDown}
-                className="scrollbar-thin w-full min-h-[150px] resize-y border-2 border-brutal-black bg-white p-3 font-mono text-sm leading-6 text-brutal-black transition-all focus:outline-none focus:ring-4 focus:ring-brutal-black dark:bg-zinc-900 dark:text-white"
+                className="scrollbar-thin w-full min-h-[150px] resize-y border-2 border-brutal-black bg-white p-3 font-mono text-sm leading-6 text-brutal-black transition-all focus:outline-hidden focus:ring-4 focus:ring-brutal-black dark:bg-zinc-900 dark:text-white"
                 placeholder={t('coreMemory.placeholder', { title: title.toLowerCase() })}
                 autoFocus
                 onFocus={(e) => autoResize(e.target)}
@@ -254,7 +254,7 @@ export const CoreMemoryBlock: React.FC<CoreMemoryBlockProps> = ({
             <>
               {/* Core memory is markdown on disk, so read it as markdown. Tightened
                 block spacing — default prose margins turn a short list into a page. */}
-              <div className="scrollbar-thin max-h-[400px] overflow-y-auto overflow-x-hidden break-words bg-neutral-50 px-3 py-2 text-sm leading-6 dark:bg-zinc-900 [&_h1]:mt-3 [&_h1]:mb-1 [&_h2]:mt-3 [&_h2]:mb-1 [&_h3]:mt-3 [&_h3]:mb-1 [&_li]:my-0 [&_ol]:my-1 [&_p]:my-1 [&_ul]:my-1">
+              <div className="scrollbar-thin max-h-[400px] overflow-y-auto overflow-x-hidden wrap-break-word bg-neutral-50 px-3 py-2 text-sm leading-6 dark:bg-zinc-900 [&_h1]:mt-3 [&_h1]:mb-1 [&_h2]:mt-3 [&_h2]:mb-1 [&_h3]:mt-3 [&_h3]:mb-1 [&_li]:my-0 [&_ol]:my-1 [&_p]:my-1 [&_ul]:my-1">
                 {onOpenNote ? (
                   <MemoryMarkdown content={content} onOpenPage={onOpenNote} />
                 ) : (

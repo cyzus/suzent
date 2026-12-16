@@ -15,7 +15,7 @@ export const ModelRecoveryNotice: React.FC<{ notice: Notice }> = ({ notice }) =>
       className="my-1.5 flex items-start gap-1.5 text-xs leading-5 text-neutral-600 dark:text-neutral-400"
     >
       <ArrowPathIcon aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
-      <span className="min-w-0 break-words">
+      <span className="min-w-0 wrap-break-word">
         {t('modelRecovery.retried', {
           reason: t(`modelRecovery.reasons.${reason}`),
           attempt: notice.attempt,

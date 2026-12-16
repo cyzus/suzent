@@ -29,7 +29,7 @@ interface QueuedMessagesProps {
 const DRAG_TYPE = 'application/x-suzent-queued-message';
 
 const ACTION_CLASS =
-  'shrink-0 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-neutral-500 dark:text-neutral-400 hover:text-brutal-black dark:hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-brutal-blue';
+  'shrink-0 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-neutral-500 dark:text-neutral-400 hover:text-brutal-black dark:hover:text-white focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brutal-blue';
 
 export const QueuedMessages: React.FC<QueuedMessagesProps> = ({
   items,
@@ -120,7 +120,7 @@ export const QueuedMessages: React.FC<QueuedMessagesProps> = ({
               <div
                 aria-hidden
                 className={`pointer-events-none absolute left-0 right-0 h-0.5 bg-brutal-blue ${
-                  dropAt === index ? '-top-[5px]' : '-bottom-[5px]'
+                  dropAt === index ? 'top-[-5px]' : 'bottom-[-5px]'
                 }`}
               />
             )}
@@ -137,7 +137,7 @@ export const QueuedMessages: React.FC<QueuedMessagesProps> = ({
               }}
               onDragEnd={endDrag}
               onKeyDown={(event) => handleHandleKeyDown(event, item.id, index)}
-              className="shrink-0 p-0.5 cursor-grab active:cursor-grabbing text-neutral-400 hover:text-brutal-black dark:hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-brutal-blue"
+              className="shrink-0 p-0.5 cursor-grab active:cursor-grabbing text-neutral-400 hover:text-brutal-black dark:hover:text-white focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brutal-blue"
               title={t('chatInput.reorderQueuedHint')}
               aria-label={t('chatInput.reorderQueued', {
                 position: index + 1,
@@ -152,7 +152,7 @@ export const QueuedMessages: React.FC<QueuedMessagesProps> = ({
             </span>
           )}
           <div className="min-w-0 flex-1">
-            <div className="text-sm leading-5 text-neutral-700 dark:text-neutral-200 whitespace-pre-wrap break-words line-clamp-3">
+            <div className="text-sm leading-5 text-neutral-700 dark:text-neutral-200 whitespace-pre-wrap wrap-break-word line-clamp-3">
               {item.text}
             </div>
             {item.files.length > 0 && (
@@ -165,7 +165,7 @@ export const QueuedMessages: React.FC<QueuedMessagesProps> = ({
             type="button"
             onClick={() => onSteer(item.id)}
             // Mouse users see it on hover; touch screens and keyboard focus always show it.
-            className="[@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity shrink-0 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide border-2 border-brutal-black bg-brutal-yellow hover:brightness-95 text-brutal-black focus:outline-none focus-visible:ring-2 focus-visible:ring-brutal-blue"
+            className="[@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity shrink-0 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide border-2 border-brutal-black bg-brutal-yellow hover:brightness-95 text-brutal-black focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brutal-blue"
             title={t('chatInput.steerQueuedHint')}
           >
             {t('chatInput.steerQueued')}
@@ -173,7 +173,7 @@ export const QueuedMessages: React.FC<QueuedMessagesProps> = ({
           <button
             type="button"
             onClick={() => onRemove(item.id)}
-            className="shrink-0 p-0.5 text-neutral-400 hover:text-brutal-black dark:hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-brutal-blue"
+            className="shrink-0 p-0.5 text-neutral-400 hover:text-brutal-black dark:hover:text-white focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brutal-blue"
             title={t('chatInput.removeQueued')}
             aria-label={t('chatInput.removeQueued')}
           >

@@ -13,7 +13,7 @@ import { BrutalSelect } from '../BrutalSelect';
 import { SectionCardHeader, SettingsCard } from './SettingsCard';
 
 const INPUT_CLASS =
-  'w-full min-w-0 bg-white dark:bg-zinc-900 border-2 border-brutal-black px-3 py-2 font-mono text-xs focus:outline-none dark:text-white dark:placeholder-neutral-500';
+  'w-full min-w-0 bg-white dark:bg-zinc-900 border-2 border-brutal-black px-3 py-2 font-mono text-xs focus:outline-hidden dark:text-white dark:placeholder-neutral-500';
 
 /** Sites where the agent may, or may never, run its own code without asking. */
 export function BrowserSitePermissions(): React.ReactElement {

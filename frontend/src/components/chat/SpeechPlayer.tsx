@@ -46,7 +46,7 @@ export function SpeechPlayer({
             speechQueue.enqueue({ ...job, id });
           }
         }}
-        className={`flex h-9 w-20 max-w-full items-center justify-center border px-2.5 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brutal-blue focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 ${
+        className={`flex h-9 w-20 max-w-full items-center justify-center border px-2.5 transition-colors focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brutal-blue focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 ${
           busy
             ? 'border-brutal-blue bg-brutal-blue text-white'
             : 'border-neutral-300 bg-neutral-100 text-brutal-black hover:bg-neutral-200 dark:border-zinc-600 dark:bg-zinc-800 dark:text-white dark:hover:bg-zinc-700'

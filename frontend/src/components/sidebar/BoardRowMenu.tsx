@@ -105,7 +105,7 @@ export function BoardRowMenu({
             item.onSelect();
             onClose();
           }}
-          className={`block w-full px-3 py-2 text-left text-xs font-extrabold uppercase tracking-wider transition-colors focus-visible:outline-none ${
+          className={`block w-full px-3 py-2 text-left text-xs font-extrabold uppercase tracking-wider transition-colors focus-visible:outline-hidden ${
             item.danger
               ? 'text-brutal-red hover:bg-brutal-red hover:text-white focus-visible:bg-brutal-red focus-visible:text-white'
               : 'text-brutal-black hover:bg-brutal-yellow focus-visible:bg-brutal-yellow dark:text-white dark:hover:text-brutal-black dark:focus-visible:text-brutal-black'

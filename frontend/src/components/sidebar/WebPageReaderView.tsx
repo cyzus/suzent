@@ -33,10 +33,10 @@ export const WebPageReaderView: React.FC<WebPageReaderViewProps> = ({
   return (
     <div className="flex flex-col h-full bg-white dark:bg-zinc-900 border-l border-neutral-200 dark:border-zinc-800 font-sans w-full">
       {/* Header */}
-      <div className="px-4 py-3 sticky top-0 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-sm z-10 border-b border-neutral-200 dark:border-zinc-800 flex items-center justify-between shrink-0">
+      <div className="px-4 py-3 sticky top-0 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-xs z-10 border-b border-neutral-200 dark:border-zinc-800 flex items-center justify-between shrink-0">
         <div className="min-w-0 flex-1 pr-4">
           <div className="flex items-center gap-2 mb-1">
-            <span className="text-[10px] font-black text-brutal-black dark:text-neutral-200 uppercase tracking-widest bg-neutral-100 dark:bg-zinc-800 border border-neutral-300 dark:border-zinc-600 px-1.5 py-0.5 rounded-sm shrink-0">
+            <span className="text-[10px] font-black text-brutal-black dark:text-neutral-200 uppercase tracking-widest bg-neutral-100 dark:bg-zinc-800 border border-neutral-300 dark:border-zinc-600 px-1.5 py-0.5 rounded-xs shrink-0">
               Web Page
             </span>
             <h3 className="text-sm font-bold text-neutral-800 dark:text-neutral-100 truncate">

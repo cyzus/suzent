@@ -105,7 +105,7 @@ function PermissionPicker({
             key={preset}
             className={`flex cursor-pointer items-start gap-2 border-2 p-2 text-sm ${
               selected === preset
-                ? 'border-brutal-black bg-brutal-yellow/30 dark:border-brutal-yellow'
+                ? 'border-brutal-black bg-brutal-yellow/30 dark:border-brutal-yellow dark:bg-zinc-800'
                 : 'border-neutral-300 dark:border-white/15'
             } ${busy ? 'cursor-not-allowed opacity-60' : ''}`}
           >
@@ -549,7 +549,7 @@ export function MobileAccessCard({
                 type="button"
                 disabled={busy}
                 onClick={() => void act(cancelActive)}
-                className="text-xs font-medium text-neutral-500 underline decoration-neutral-300 underline-offset-4 transition-colors hover:text-brutal-black hover:decoration-current focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 disabled:cursor-not-allowed disabled:opacity-50 dark:text-neutral-400 dark:decoration-neutral-600 dark:hover:text-white"
+                className="text-xs font-medium text-neutral-500 underline decoration-neutral-300 underline-offset-4 transition-colors hover:text-brutal-black hover:decoration-current focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-4 disabled:cursor-not-allowed disabled:opacity-50 dark:text-neutral-400 dark:decoration-neutral-600 dark:hover:text-white"
               >
                 {t('mobileAccess.cancelInvitation')}
               </button>
@@ -718,7 +718,7 @@ export function MobileAccessCard({
               {now / 1000 - device.approved_at < REPLACE_WINDOW_SECONDS &&
                 !settled.includes(device.device_id) &&
                 devices.some((other) => other.approved_at < device.approved_at) && (
-                  <div className="space-y-2 border-t-2 border-brutal-black bg-brutal-yellow/20 p-3 dark:border-white/15">
+                  <div className="space-y-2 border-t-2 border-brutal-black bg-brutal-yellow/20 p-3 dark:border-white/15 dark:bg-zinc-800">
                     <p className="text-xs font-bold">{t('mobileAccess.replaceAsk')}</p>
                     <div className="flex flex-wrap gap-2">
                       {devices

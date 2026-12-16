@@ -283,7 +283,7 @@ export function Onboarding({
       <h1
         ref={headingRef}
         tabIndex={-1}
-        className="mb-3 scroll-mt-6 text-3xl font-bold tracking-tight outline-none sm:text-4xl"
+        className="mb-3 scroll-mt-6 text-3xl font-bold tracking-tight outline-hidden sm:text-4xl"
       >
         {screen === 'connect' && selected
           ? t('onboarding.connectHeading', { name: providerName(selected) })
@@ -323,7 +323,7 @@ export function Onboarding({
                 key={provider.id}
                 type="button"
                 onClick={() => choose(provider)}
-                className="flex items-start gap-3 border-2 border-brutal-black bg-white p-4 text-left shadow-brutal-sm transition-transform hover:-translate-y-0.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brutal-blue dark:border-zinc-500 dark:bg-zinc-900 dark:shadow-none"
+                className="flex items-start gap-3 border-2 border-brutal-black bg-white p-4 text-left shadow-brutal-sm transition-transform hover:-translate-y-0.5 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-brutal-blue dark:border-zinc-500 dark:bg-zinc-900 dark:shadow-none"
               >
                 <ProviderIcon provider={provider} />
                 <span className="min-w-0">
@@ -622,7 +622,7 @@ function ConnectForm({
           if (isImeComposing(e)) return;
           if (e.key === 'Enter' && ready && !busy) onConnect();
         }}
-        className="w-full border-2 border-brutal-black bg-white px-3 py-2.5 font-mono text-sm outline-none focus:border-brutal-blue dark:border-zinc-500 dark:bg-zinc-900"
+        className="w-full border-2 border-brutal-black bg-white px-3 py-2.5 font-mono text-sm outline-hidden focus:border-brutal-blue dark:border-zinc-500 dark:bg-zinc-900"
       />
       {hint && <span className="block text-xs text-neutral-500 dark:text-neutral-400">{hint}</span>}
     </label>

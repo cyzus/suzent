@@ -228,7 +228,7 @@ function useAuthorLabel(): (change: VaultPageChange) => string {
 }
 
 const PatchView: React.FC<{ patch: string }> = ({ patch }) => (
-  <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words border-2 border-brutal-black bg-neutral-50 p-2 font-mono text-[11px] leading-4 dark:border-zinc-600 dark:bg-zinc-900">
+  <pre className="max-h-72 overflow-auto whitespace-pre-wrap wrap-break-word border-2 border-brutal-black bg-neutral-50 p-2 font-mono text-[11px] leading-4 dark:border-zinc-600 dark:bg-zinc-900">
     {patch
       .split('\n')
       .filter((line) => !/^(diff --git|index |--- |\+\+\+ )/.test(line))
@@ -610,7 +610,7 @@ export const VaultBrowser: React.FC<VaultBrowserProps> = ({ openTarget }) => {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={t('memoryView.vault.search')}
-              className="min-w-0 flex-1 bg-transparent text-[13px] outline-none"
+              className="min-w-0 flex-1 bg-transparent text-[13px] outline-hidden"
             />
           </label>
           <BrutalIconButton onClick={() => void refresh()} label={t('memoryView.vault.refresh')}>
@@ -704,7 +704,7 @@ export const VaultBrowser: React.FC<VaultBrowserProps> = ({ openTarget }) => {
                   disabled={!page}
                   label={linksLabel}
                   aria-pressed={panel === 'links'}
-                  className={`!w-auto !px-1.5 ${panel === 'links' ? '!bg-neutral-200 dark:!bg-zinc-600' : ''}`}
+                  className={`w-auto! px-1.5! ${panel === 'links' ? 'bg-neutral-200! dark:bg-zinc-600!' : ''}`}
                 >
                   <LinkIcon className="h-4 w-4 stroke-2" />
                   {backlinks.length > 0 && (
@@ -715,7 +715,7 @@ export const VaultBrowser: React.FC<VaultBrowserProps> = ({ openTarget }) => {
                   onClick={() => togglePanel('history')}
                   label={t('memoryView.vault.history')}
                   aria-pressed={panel === 'history'}
-                  className={panel === 'history' ? '!bg-neutral-200 dark:!bg-zinc-600' : ''}
+                  className={panel === 'history' ? 'bg-neutral-200! dark:bg-zinc-600!' : ''}
                 >
                   <ClockIcon className="h-4 w-4 stroke-2" />
                 </BrutalIconButton>
@@ -759,7 +759,7 @@ export const VaultBrowser: React.FC<VaultBrowserProps> = ({ openTarget }) => {
                     {meta.map(([key, value]) => (
                       <React.Fragment key={key}>
                         <dt className="text-neutral-500">{key}</dt>
-                        <dd className="break-words">{value}</dd>
+                        <dd className="wrap-break-word">{value}</dd>
                       </React.Fragment>
                     ))}
                   </dl>
@@ -770,7 +770,7 @@ export const VaultBrowser: React.FC<VaultBrowserProps> = ({ openTarget }) => {
         )}
         <div>
           {selectedFile?.conflict && (
-            <p className="mb-4 border-2 border-brutal-black bg-brutal-yellow/40 p-2 text-sm">
+            <p className="mb-4 border-2 border-brutal-black bg-brutal-yellow/40 p-2 text-sm dark:bg-zinc-800">
               {t('memoryView.vault.conflictNote')}
             </p>
           )}

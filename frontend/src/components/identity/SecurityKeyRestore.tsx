@@ -11,7 +11,7 @@ import { groupFingerprint, useSecurityKeys } from './useSecurityKeys';
 import { OtpFilter } from './yubikeyOtp';
 
 const inputClass =
-  'w-full border-2 border-brutal-black bg-white px-3 py-2 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-brutal-blue dark:bg-zinc-800 dark:text-white';
+  'w-full border-2 border-brutal-black bg-white px-3 py-2 text-sm focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-brutal-blue dark:bg-zinc-800 dark:text-white';
 
 /** Restore an identity from the YubiKey that holds it: find it, PIN, touch. */
 export function SecurityKeyRestore({

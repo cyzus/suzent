@@ -108,7 +108,7 @@ function RuleInstructions({ value, onSave }: RuleInstructionsProps): React.React
           placeholder={t('mailboxRules.instructionsPlaceholder')}
           aria-label={t('mailboxRules.instructions')}
           rows={3}
-          className="w-full border-2 border-brutal-black bg-white p-2 text-xs leading-relaxed focus:outline-none dark:border-zinc-400 dark:bg-zinc-900"
+          className="w-full border-2 border-brutal-black bg-white p-2 text-xs leading-relaxed focus:outline-hidden dark:border-zinc-400 dark:bg-zinc-900"
         />
         <div className="flex items-center justify-between gap-2">
           <span className="font-mono text-[10px] text-neutral-400">
@@ -271,7 +271,7 @@ function StatusPill({ status, isUnrouted, targetLabel, onOpen }: StatusPillProps
 }
 
 const COMPACT_SELECT =
-  '!h-7 !gap-1 !px-2 !py-0 !text-[11px] !font-medium font-mono border border-neutral-300 bg-white hover:!border-brutal-black dark:border-zinc-600 dark:bg-zinc-900 [&>svg]:!h-3 [&>svg]:!w-3 [&>svg]:shrink-0 [&>svg]:text-neutral-400';
+  'h-7! gap-1! px-2! py-0! text-[11px]! font-medium! font-mono border border-neutral-300 bg-white hover:border-brutal-black! dark:border-zinc-600 dark:bg-zinc-900 [&>svg]:h-3! [&>svg]:w-3! [&>svg]:shrink-0 [&>svg]:text-neutral-400';
 
 export type MailboxTabId = 'inbox' | 'rules' | 'schedules';
 export type { InboxCategory };
@@ -472,7 +472,7 @@ function MailboxPayload({ item }: { item: MailboxItem }): React.ReactElement | n
             )}
             {item.reason && (
               <span
-                className={`min-w-0 break-words ${
+                className={`min-w-0 wrap-break-word ${
                   item.route_status === 'error'
                     ? 'text-brutal-red'
                     : 'text-neutral-500 dark:text-neutral-400'
@@ -596,7 +596,7 @@ function MailboxPayload({ item }: { item: MailboxItem }): React.ReactElement | n
                   : ''
               }
             >
-              <p className="whitespace-pre-wrap break-words text-xs leading-relaxed text-neutral-700 dark:text-neutral-200">
+              <p className="whitespace-pre-wrap wrap-break-word text-xs leading-relaxed text-neutral-700 dark:text-neutral-200">
                 {visibleBody}
               </p>
               {isLongBody && (
@@ -1598,7 +1598,7 @@ export function MailboxView({
                                   <div key={step.id} className="relative">
                                     <span
                                       aria-hidden="true"
-                                      className={`absolute -left-[1.1rem] top-2 h-2 w-2 border ${
+                                      className={`absolute left-[-1.1rem] top-2 h-2 w-2 border ${
                                         stepUnread
                                           ? 'border-brutal-black bg-brutal-yellow dark:border-zinc-200'
                                           : step.route_status === 'error'

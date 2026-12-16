@@ -595,9 +595,9 @@ const AGUIPartsContent: React.FC<{
             <div key={ci} className="my-1.5 min-w-0 w-full pl-1">
               <details className="group">
                 <summary
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-mono font-bold tracking-wide uppercase border-2 rounded-sm transition-all select-none cursor-pointer max-w-full ${
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-mono font-bold tracking-wide uppercase border-2 rounded-xs transition-all select-none cursor-pointer max-w-full ${
                     isChunkStreaming
-                      ? 'running-surface running-surface--generic !text-brutal-black dark:!text-white border-brutal-black dark:border-white !shadow-none'
+                      ? 'running-surface running-surface--generic text-brutal-black! dark:text-white! border-brutal-black dark:border-white shadow-none!'
                       : 'bg-transparent text-neutral-600 dark:text-neutral-400 border-neutral-400 dark:border-zinc-600 hover:border-brutal-black dark:hover:border-white hover:text-brutal-black dark:hover:text-white'
                   }`}
                 >
@@ -605,8 +605,8 @@ const AGUIPartsContent: React.FC<{
                     {header}
                   </span>
                 </summary>
-                <div className="mt-1.5 p-4 bg-neutral-50 dark:bg-zinc-900 border-2 rounded-sm border-brutal-black dark:border-white w-full overflow-x-hidden">
-                  <div className="text-[13px] md:text-sm text-brutal-black/90 dark:text-neutral-300 leading-relaxed break-words opacity-90">
+                <div className="mt-1.5 p-4 bg-neutral-50 dark:bg-zinc-900 border-2 rounded-xs border-brutal-black dark:border-white w-full overflow-x-hidden">
+                  <div className="text-[13px] md:text-sm text-brutal-black/90 dark:text-neutral-300 leading-relaxed md:leading-5 wrap-break-word opacity-90">
                     <MarkdownRenderer
                       content={reasoningText}
                       onFileClick={onFileClick}
@@ -1243,7 +1243,7 @@ const AssistantMessageComponent: React.FC<AssistantMessageProps> = ({
   ) : (
     <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 px-1 pt-0.5 pb-1 text-[10px] leading-5 overflow-visible">
       {bottomSuzentBot}
-      <div className="flex shrink-0 items-center gap-0.5 [&>button]:h-6 [&>button]:w-6 [&>button]:text-neutral-500 [&>button:hover]:bg-neutral-200/60 [&>button:focus-visible]:outline [&>button:focus-visible]:outline-2 [&>button:focus-visible]:outline-neutral-500 dark:[&>button]:text-neutral-400 dark:[&>button:hover]:bg-white/10">
+      <div className="flex shrink-0 items-center gap-0.5 [&>button]:h-6 [&>button]:w-6 [&>button]:text-neutral-500 [&>button:hover]:bg-neutral-200/60 [&>button:focus-visible]:outline-solid [&>button:focus-visible]:outline-2 [&>button:focus-visible]:outline-neutral-500 dark:[&>button]:text-neutral-400 dark:[&>button:hover]:bg-white/10">
         {fullMessageText && !isThinking && (
           <CopyButton text={fullMessageText} className="relative" />
         )}
@@ -1576,9 +1576,9 @@ const AssistantMessageComponent: React.FC<AssistantMessageProps> = ({
                         <div key={`rb-${idx}-${ri}`} className="my-1.5 min-w-0 w-full pl-1">
                           <details className="group">
                             <summary
-                              className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-mono font-bold tracking-wide uppercase border-2 rounded-sm transition-all select-none cursor-pointer max-w-full ${
+                              className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-mono font-bold tracking-wide uppercase border-2 rounded-xs transition-all select-none cursor-pointer max-w-full ${
                                 isChunkStreaming
-                                  ? 'running-surface running-surface--generic !text-brutal-black dark:!text-white border-brutal-black dark:border-white !shadow-none'
+                                  ? 'running-surface running-surface--generic text-brutal-black! dark:text-white! border-brutal-black dark:border-white shadow-none!'
                                   : 'bg-transparent text-neutral-600 dark:text-neutral-400 border-neutral-400 dark:border-zinc-600 hover:border-brutal-black dark:hover:border-white hover:text-brutal-black dark:hover:text-white'
                               }`}
                             >
@@ -1586,8 +1586,8 @@ const AssistantMessageComponent: React.FC<AssistantMessageProps> = ({
                                 {getReasoningHeader(rb.content, !!isChunkStreaming)}
                               </span>
                             </summary>
-                            <div className="mt-1.5 p-4 bg-neutral-50 dark:bg-zinc-900 border-2 rounded-sm border-brutal-black dark:border-white w-full overflow-x-hidden">
-                              <div className="text-[13px] md:text-sm text-brutal-black/90 dark:text-neutral-300 leading-relaxed break-words opacity-90">
+                            <div className="mt-1.5 p-4 bg-neutral-50 dark:bg-zinc-900 border-2 rounded-xs border-brutal-black dark:border-white w-full overflow-x-hidden">
+                              <div className="text-[13px] md:text-sm text-brutal-black/90 dark:text-neutral-300 leading-relaxed md:leading-5 wrap-break-word opacity-90">
                                 <MarkdownRenderer
                                   content={rb.content}
                                   onFileClick={onFileClick}

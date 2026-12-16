@@ -106,7 +106,7 @@ export function ChatStatusBoard({
             {onOpenChat ? (
               <button
                 type="button"
-                className="min-w-0 flex-1 truncate text-left text-[13px] font-medium leading-snug hover:underline underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brutal-blue"
+                className="min-w-0 flex-1 truncate text-left text-[13px] font-medium leading-snug hover:underline underline-offset-4 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-brutal-blue"
                 title={`${row.title} · ${t('chatBoard.menu.open')}`}
                 onClick={() => onOpenChat(row.chatId)}
               >
@@ -167,7 +167,7 @@ export function ChatStatusBoard({
           </p>
         )}
       </header>
-      <div className="task-scroll min-h-0 flex-1 space-y-2 overflow-auto p-4 [scrollbar-gutter:stable] md:p-6">
+      <div className="task-scroll min-h-0 flex-1 space-y-2 overflow-auto p-4 scrollbar-gutter-stable md:p-6">
         {actionFailed && (
           <p
             role="alert"
@@ -207,7 +207,7 @@ export function ChatStatusBoard({
                 }}
                 className="group/chat-state border-2 border-brutal-black bg-white dark:bg-zinc-900"
               >
-                <summary className="flex cursor-pointer select-none list-none items-center gap-2 bg-neutral-50 px-3 py-2 text-xs font-semibold text-brutal-black hover:bg-neutral-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brutal-blue dark:text-white [&::-webkit-details-marker]:hidden">
+                <summary className="flex cursor-pointer select-none list-none items-center gap-2 bg-neutral-50 px-3 py-2 text-xs font-semibold text-brutal-black hover:bg-neutral-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-brutal-blue dark:text-white [&::-webkit-details-marker]:hidden">
                   <span
                     aria-hidden="true"
                     className="inline-block text-neutral-400 transition-transform group-open/chat-state:rotate-90"

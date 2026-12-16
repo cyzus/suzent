@@ -49,7 +49,7 @@ export const WebSearchSidebarView: React.FC<WebSearchSidebarViewProps> = ({ outp
   if (!isSuccess) {
     return (
       <div className="p-4 h-full overflow-y-auto">
-        <div className="text-sm bg-neutral-50 dark:bg-zinc-800/50 p-4 border border-neutral-200 dark:border-zinc-700/50 rounded-sm">
+        <div className="text-sm bg-neutral-50 dark:bg-zinc-800/50 p-4 border border-neutral-200 dark:border-zinc-700/50 rounded-xs">
           <MarkdownRenderer content={output} />
         </div>
       </div>
@@ -79,7 +79,7 @@ export const WebSearchSidebarView: React.FC<WebSearchSidebarViewProps> = ({ outp
               href={result.url}
               target="_blank"
               rel="noopener noreferrer"
-              className="block bg-white dark:bg-zinc-800 border-2 border-brutal-black dark:border-zinc-500 p-3 no-underline shadow-brutal-sm hover:-translate-y-[2px] hover:shadow-brutal hover:bg-brutal-yellow/5 dark:hover:bg-brutal-yellow/10 transition-all group"
+              className="block bg-white dark:bg-zinc-800 border-2 border-brutal-black dark:border-zinc-500 p-3 no-underline shadow-brutal-sm hover:translate-y-[-2px] hover:shadow-brutal hover:bg-brutal-yellow/5 dark:hover:bg-brutal-yellow/10 transition-all group"
             >
               <span className="flex items-center gap-1.5 min-w-0">
                 <ResultFavicon url={result.url} className="w-4 h-4" />

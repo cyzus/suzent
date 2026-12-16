@@ -122,7 +122,7 @@ export const SubAgentStatusBadge: React.FC<{
   className?: string;
 }> = ({ status, t, className = '' }) => (
   <span
-    className={`inline-flex items-center gap-1 border-2 px-1.5 py-px text-[9px] font-mono font-bold uppercase tracking-wide rounded-sm shrink-0 ${styleFor(status).badge} ${className}`}
+    className={`inline-flex items-center gap-1 border-2 px-1.5 py-px text-[9px] font-mono font-bold uppercase tracking-wide rounded-xs shrink-0 ${styleFor(status).badge} ${className}`}
   >
     {subAgentStatusLabel(status, t)}
     {isSubAgentActive(status) && (

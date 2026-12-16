@@ -216,7 +216,7 @@ export function VoiceSettingsCard({
     []
   );
   const fieldClass =
-    'mt-1 block w-full border-2 border-brutal-black bg-white px-3 py-2 text-sm font-normal dark:bg-zinc-800 focus:outline-none focus:border-brutal-blue';
+    'mt-1 block w-full border-2 border-brutal-black bg-white px-3 py-2 text-sm font-normal dark:bg-zinc-800 focus:outline-hidden focus:border-brutal-blue';
   return (
     <div className="space-y-4">
       <SettingsCard>
