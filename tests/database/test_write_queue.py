@@ -134,3 +134,30 @@ def test_nested_writer_fails_without_deadlocking_or_releasing_outer_writer(
         assert executor.submit(temp_db.create_chat, "After nested writer", {}).result(
             timeout=3
         )
+
+
+def test_writer_gives_up_on_a_holder_that_never_releases(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(write_queue, "_NOTICE_SECONDS", 0.02)
+    monkeypatch.setattr(write_queue, "_WAIT_LIMIT_SECONDS", 0.1)
+    errors: list[str] = []
+    monkeypatch.setattr(
+        write_queue.logger, "error", lambda message, *args: errors.append(message)
+    )
+    queue = write_queue.SQLiteWriteQueue()
+    holder = object()
+    queue.acquire(holder, "stuck-writer")
+
+    def wait_in_other_thread() -> None:
+        queue.acquire(object(), "next-writer")
+
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        with pytest.raises(sqlite3.OperationalError, match="stuck-writer"):
+            executor.submit(wait_in_other_thread).result(timeout=3)
+
+        assert any("gave up" in message for message in errors)
+        queue.release(holder)
+        after = object()
+        executor.submit(queue.acquire, after, "after-release").result(timeout=3)
+        queue.release(after)
