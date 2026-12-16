@@ -19,6 +19,7 @@ from .catalog import (
     prepare_call,
     prepare_from_tool_args,
 )
+from .overlay import present_desktop_action, ref_tracker
 from .runner import (
     DesktopBinaryError,
     DesktopTimeout,
@@ -147,6 +148,16 @@ class DesktopTool(Tool):
         if unsupported:
             return ToolResult.error_result(ToolErrorCode.EXECUTION_FAILED, unsupported)
 
+        if not prepared.readonly:
+            await present_desktop_action(
+                prepared.command,
+                options,
+                session=session,
+                binary=binary,
+                run_cli_fn=desktop_runner.run_cli,
+                parse_envelope_fn=parse_envelope,
+            )
+
         try:
             _code, stdout, stderr = await desktop_runner.run_cli(
                 binary, prepared.argv, timeout=prepared.timeout_seconds
@@ -175,6 +186,7 @@ class DesktopTool(Tool):
             Tool.audit_operation("desktop", prepared.command, "invalid_output")
             return ToolResult.error_result(ToolErrorCode.EXECUTION_FAILED, message)
 
+        ref_tracker.observe_envelope(envelope, session=session)
         rendered = render_envelope(envelope)
         outcome = "ok" if rendered.ok else str(rendered.error_code or "error")
         Tool.audit_operation("desktop", prepared.command, outcome)

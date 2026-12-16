@@ -95,6 +95,8 @@ export interface LinkOptions {
   dataDir: string;
   port: () => number | null;
   host: BrowserHost;
+  /** Out-of-band desktop CUA overlay events pushed by the backend. */
+  onOverlay?: (event: unknown) => void;
   connect?: (url: string) => SocketLike;
   retryMs?: number;
   log?: (message: string) => void;
@@ -175,7 +177,13 @@ export class AgentBrowserLink {
     };
     socket.onmessage = ({ data }) => {
       if (this.socket !== socket) return;
-      let message: { type?: string; id?: unknown; action?: unknown; params?: unknown };
+      let message: {
+        type?: string;
+        id?: unknown;
+        action?: unknown;
+        params?: unknown;
+        event?: unknown;
+      };
       try {
         message = JSON.parse(String(data));
       } catch {
@@ -190,6 +198,14 @@ export class AgentBrowserLink {
           this.heartbeat = setInterval(() => {
             if (socket.readyState === OPEN) socket.send(JSON.stringify({ type: 'ping' }));
           }, 20_000);
+        }
+        return;
+      }
+      if (message.type === 'overlay') {
+        try {
+          this.options.onOverlay?.(message.event);
+        } catch {
+          // Overlay rendering is presentation-only; never disrupt the link.
         }
         return;
       }
@@ -230,6 +246,13 @@ export class AgentBrowserLink {
     this.queue = Promise.resolve();
     if (this.heartbeat) clearInterval(this.heartbeat);
     this.heartbeat = null;
-    if (wasReady) this.options.host.reset();
+    if (wasReady) {
+      this.options.host.reset();
+      try {
+        this.options.onOverlay?.({ kind: 'clear' });
+      } catch {
+        // Ignore presentation errors on disconnect.
+      }
+    }
   }
 }

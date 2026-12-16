@@ -1,0 +1,6 @@
+{
+  "products": {
+    "desktop": "minor"
+  },
+  "summary": "Show a click-through NeoBrutalist cursor, target highlight, and compact action HUD over the desktop while the agent clicks, types, presses shortcuts, scrolls, or drags in native apps."
+}
