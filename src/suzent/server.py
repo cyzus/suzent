@@ -2058,6 +2058,18 @@ if __name__ == "__main__":
 
     import uvicorn
 
+    from suzent.core import data_dir_lock
+
+    # Before anything writes to the data dir: a second backend on it shares
+    # chats.db, the logs and the run journals with the first one.
+    try:
+        data_dir_lock.acquire_for_process()
+    except data_dir_lock.DataDirInUse as refusal:
+        logger.critical(str(refusal))
+        logger.complete()
+        sys.stderr.flush()
+        os._exit(data_dir_lock.DATA_DIR_IN_USE_EXIT_CODE)
+
     # File logging in runtime dir (stdout must stay clean for Tauri port detection)
     try:
         from suzent.config import RUNTIME_DIR

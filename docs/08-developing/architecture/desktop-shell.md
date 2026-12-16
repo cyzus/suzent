@@ -68,6 +68,20 @@ an owned child with `SUZENT_RUN_MODE=desktop-child`, waits for
 Quitting asks an owned backend to stop through `/service/stop` with a
 per-launch token, then kills it if it has not exited after 15 seconds.
 
+Every backend, whatever started it, holds an OS lock on
+`runtime/backend.lock` in its data dir for its whole life (`msvcrt.locking` on
+Windows, `flock` elsewhere; see `suzent.core.data_dir_lock`), and records its
+PID, version, run mode and source root in `runtime/backend.owner.json`. A
+second backend on the same data dir waits up to five seconds for the holder to
+exit, then logs the holder and exits with code 73, which the shell turns into
+a startup error naming that holder. The OS drops the lock when the process
+dies, so a crash never leaves it stale. A restart releases it before the next
+backend starts: on Windows that successor is a child the old process waits on.
+The service runs the server in its own process, so it holds both its service
+lock and the data dir lock; a desktop app that attaches to it starts no
+backend of its own. Backends older than this lock do not take it, so they are
+not detected.
+
 The page is served from `suzent://app`, a privileged custom scheme, with the
 same Content Security Policy the Tauri build used. The backend's CORS policy
 and browser-extension setup trust that origin alongside the Tauri ones.

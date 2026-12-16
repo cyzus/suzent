@@ -1,0 +1,185 @@
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import textwrap
+import threading
+import time
+from pathlib import Path
+
+import psutil
+import pytest
+
+from suzent.core import data_dir_lock
+from suzent.core.data_dir_lock import DataDirInUse, DataDirLock
+
+
+@pytest.fixture
+def runtime_dir(tmp_path: Path) -> Path:
+    return tmp_path / "runtime"
+
+
+def _lock(runtime_dir: Path) -> DataDirLock:
+    return DataDirLock(runtime_dir=runtime_dir, data_dir=runtime_dir.parent)
+
+
+def _hold_in_subprocess(runtime_dir: Path) -> tuple[subprocess.Popen, int]:
+    """A separate process that takes the lock, reports its PID, then waits.
+
+    The PID comes from the holder itself: a venv's python.exe on Windows is a
+    launcher that runs the real interpreter as its child.
+    """
+    script = textwrap.dedent(
+        """
+        import os
+        import sys
+        from pathlib import Path
+        from suzent.core.data_dir_lock import DataDirLock
+
+        runtime = Path(sys.argv[1])
+        DataDirLock(runtime_dir=runtime, data_dir=runtime.parent).acquire()
+        print(os.getpid(), flush=True)
+        sys.stdin.read()
+        """
+    )
+    process = subprocess.Popen(
+        [sys.executable, "-c", script, str(runtime_dir)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    assert process.stdout is not None
+    return process, int(process.stdout.readline())
+
+
+def _kill(process: subprocess.Popen, holder_pid: int) -> None:
+    holder = psutil.Process(holder_pid)
+    holder.kill()
+    holder.wait(timeout=10)
+    process.kill()
+    process.wait()
+
+
+def test_acquire_records_this_process_as_owner(runtime_dir):
+    lock = _lock(runtime_dir)
+
+    owner = lock.acquire()
+
+    assert lock.held
+    assert owner.pid == os.getpid()
+    assert lock.read_owner() == owner
+    lock.release()
+    assert not lock.held
+    assert lock.read_owner() is None
+
+
+def test_second_lock_is_refused_and_names_the_holder(runtime_dir):
+    first = _lock(runtime_dir)
+    first.acquire()
+    try:
+        with pytest.raises(DataDirInUse) as refused:
+            _lock(runtime_dir).acquire()
+    finally:
+        first.release()
+
+    assert refused.value.owner is not None
+    assert refused.value.owner.pid == os.getpid()
+    message = str(refused.value)
+    assert f"PID {os.getpid()}" in message
+    assert str(runtime_dir.parent) in message
+
+
+def test_lock_held_by_another_process_is_refused(runtime_dir):
+    process, holder_pid = _hold_in_subprocess(runtime_dir)
+    try:
+        with pytest.raises(DataDirInUse) as refused:
+            _lock(runtime_dir).acquire()
+        assert refused.value.owner is not None
+        assert refused.value.owner.pid == holder_pid
+    finally:
+        _kill(process, holder_pid)
+
+
+def test_lock_of_a_killed_process_is_taken_over(runtime_dir):
+    process, holder_pid = _hold_in_subprocess(runtime_dir)
+    _kill(process, holder_pid)
+    # The killed holder never cleaned up: its lock and owner files remain.
+    assert (runtime_dir / data_dir_lock.LOCK_FILE_NAME).exists()
+    assert (runtime_dir / data_dir_lock.OWNER_FILE_NAME).exists()
+
+    lock = _lock(runtime_dir)
+    owner = lock.acquire()
+
+    assert owner.pid == os.getpid()
+    assert lock.read_owner() == owner
+    lock.release()
+
+
+def test_acquire_waits_for_a_predecessor_that_is_exiting(runtime_dir):
+    predecessor = _lock(runtime_dir)
+    predecessor.acquire()
+    threading.Timer(0.5, predecessor.release).start()
+
+    started = time.monotonic()
+    successor = _lock(runtime_dir)
+    successor.acquire(wait_seconds=5.0)
+
+    assert time.monotonic() - started >= 0.4
+    successor.release()
+
+
+def test_relaunch_releases_the_lock_before_the_successor_starts(
+    runtime_dir, monkeypatch
+):
+    from suzent.core import run_resume
+
+    monkeypatch.setattr(
+        data_dir_lock, "DataDirLock", lambda: _lock(runtime_dir), raising=True
+    )
+    data_dir_lock.acquire_for_process(wait_seconds=0)
+    seen: dict[str, bool] = {}
+
+    def successor_starts(*_args):
+        probe = _lock(runtime_dir)
+        probe.acquire()
+        seen["successor_got_lock"] = True
+        probe.release()
+        raise SystemExit(0)
+
+    monkeypatch.delenv("SUZENT_RUN_MODE", raising=False)
+    monkeypatch.delenv(run_resume.SUPERVISED_ENV, raising=False)
+    # Windows spawns the successor while this process waits; POSIX execs it.
+    monkeypatch.setattr(run_resume.subprocess, "call", successor_starts)
+    monkeypatch.setattr(run_resume.os, "execv", successor_starts)
+
+    with pytest.raises(SystemExit):
+        run_resume.relaunch_backend(8123)
+
+    assert seen == {"successor_got_lock": True}
+    assert data_dir_lock._active is None
+
+
+def test_supervised_restart_releases_the_lock_before_exiting(runtime_dir, monkeypatch):
+    from suzent.core import run_resume
+
+    monkeypatch.setattr(
+        data_dir_lock, "DataDirLock", lambda: _lock(runtime_dir), raising=True
+    )
+    data_dir_lock.acquire_for_process(wait_seconds=0)
+    monkeypatch.setenv(run_resume.SUPERVISED_ENV, "1")
+    exits: list[int] = []
+
+    def fake_exit(code: int) -> None:
+        exits.append(code)
+        raise SystemExit(code)
+
+    monkeypatch.setattr(run_resume.os, "_exit", fake_exit)
+
+    with pytest.raises(SystemExit):
+        run_resume.relaunch_backend(8123)
+
+    assert exits == [run_resume.RESTART_EXIT_CODE]
+    successor = _lock(runtime_dir)
+    successor.acquire()
+    successor.release()
