@@ -1368,6 +1368,39 @@ def _tool_call_args_dict(tool_call: Any) -> dict[str, Any]:
     return {}
 
 
+async def _evaluate_deferred_approvals(
+    approvals: list[Any],
+    permission_engine: PermissionEngine,
+    permission_context: PermissionContext,
+) -> list[tuple[Any, dict[str, Any], PermissionDecision]]:
+    """Evaluate all deferred tool calls in one turn concurrently.
+
+    Preserves the original tool-call order so audit logs, SSE decisions, and
+    approval cards stay deterministic while reducing batch review latency from
+    ``N * review_time`` to ``1 * review_time``.
+    """
+    items = [(tc, _tool_call_args_dict(tc)) for tc in approvals]
+    if not items:
+        return []
+    decisions = await asyncio.gather(
+        *(
+            permission_engine.evaluate(
+                ToolPermissionRequest(
+                    tool_name=tc.tool_name,
+                    args=args_dict,
+                    tool_call_id=tc.tool_call_id,
+                ),
+                permission_context,
+            )
+            for tc, args_dict in items
+        )
+    )
+    return [
+        (tc, args_dict, decision)
+        for (tc, args_dict), decision in zip(items, decisions, strict=True)
+    ]
+
+
 def _permission_decision_payload(
     *,
     tool_call_id: str,
@@ -2150,23 +2183,22 @@ async def stream_agent_responses(
 
                         deferred = last_run_result.output
                         if deferred.approvals:
-                            # Evaluate all deferred calls through the centralized
-                            # permission engine. Calls that resolve to allow/deny
-                            # can resume immediately; only ASK decisions suspend.
+                            # Evaluate all deferred calls concurrently through
+                            # the centralized permission engine. Calls that
+                            # resolve to allow/deny can resume immediately;
+                            # only ASK decisions suspend.
                             auto_approvals: Dict[str, bool | ToolDenied] = {}
-                            pending_approvals: list[tuple[Any, Any]] = []
+                            pending_approvals: list[
+                                tuple[Any, dict[str, Any], PermissionDecision]
+                            ] = []
                             permission_engine = PermissionEngine()
                             permission_context = PermissionContext.from_deps(deps)
-                            for tc in deferred.approvals:
-                                args_dict = _tool_call_args_dict(tc)
-                                decision = await permission_engine.evaluate(
-                                    ToolPermissionRequest(
-                                        tool_name=tc.tool_name,
-                                        args=args_dict,
-                                        tool_call_id=tc.tool_call_id,
-                                    ),
-                                    permission_context,
-                                )
+                            evaluated = await _evaluate_deferred_approvals(
+                                deferred.approvals,
+                                permission_engine,
+                                permission_context,
+                            )
+                            for tc, args_dict, decision in evaluated:
                                 await record_permission_audit(
                                     chat_id=chat_id or "",
                                     tool_call_id=tc.tool_call_id,
@@ -2212,7 +2244,7 @@ async def stream_agent_responses(
                                         decision.reason,
                                     )
                                 else:
-                                    pending_approvals.append((tc, decision))
+                                    pending_approvals.append((tc, args_dict, decision))
 
                             if not pending_approvals:
                                 # All tool approvals decided by policy — loop back
@@ -2230,9 +2262,7 @@ async def stream_agent_responses(
                             if chat_id and auto_approvals:
                                 merge_pending_auto_approvals(chat_id, auto_approvals)
                             deps.is_suspended = True  # Signal stream is pausing
-                            for tc, decision in pending_approvals:
-                                args_dict = _tool_call_args_dict(tc)
-
+                            for tc, args_dict, decision in pending_approvals:
                                 await sse_queue.put(
                                     (
                                         "approval",

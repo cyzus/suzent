@@ -1,11 +1,18 @@
+import asyncio
 from types import SimpleNamespace
 
 import pytest
 from pydantic_ai.tools import ToolDenied
 
+from suzent.permissions.models import (
+    CommandDecision,
+    PermissionDecision,
+    PermissionRisk,
+)
 from suzent.streaming import (
     _deferred_approval_status,
     _DraftDisplayAccumulator,
+    _evaluate_deferred_approvals,
     _tool_call_args_dict,
 )
 
@@ -96,3 +103,61 @@ def test_draft_names_resolved_tool_without_an_earlier_start() -> None:
     )
     assert accumulator.parts[0]["toolName"] == "BashTool"
     assert accumulator.parts[0]["state"] == "running"
+
+
+@pytest.mark.asyncio
+async def test_evaluate_deferred_approvals_runs_concurrently_and_preserves_order() -> (
+    None
+):
+    in_flight = 0
+    max_in_flight = 0
+    gate = asyncio.Event()
+    calls = [
+        SimpleNamespace(
+            tool_name="edit_file",
+            tool_call_id=f"call-{idx}",
+            args={"file_path": f"file_{idx}.py"},
+        )
+        for idx in range(4)
+    ]
+
+    class FakeEngine:
+        async def evaluate(self, request, _context):
+            nonlocal in_flight, max_in_flight
+            in_flight += 1
+            max_in_flight = max(max_in_flight, in_flight)
+            if max_in_flight == len(calls):
+                gate.set()
+            await asyncio.wait_for(gate.wait(), timeout=2.0)
+            # Finish earlier calls slightly later to verify output order matches input.
+            idx = int(request.tool_call_id.split("-")[1])
+            await asyncio.sleep((len(calls) - idx) * 0.01)
+            in_flight -= 1
+            return PermissionDecision(
+                behavior=CommandDecision.ASK,
+                reason=f"review {request.tool_call_id}",
+                reasonCode="auto_classifier_high_risk",
+                risk=PermissionRisk.HIGH,
+            )
+
+    evaluated = await _evaluate_deferred_approvals(calls, FakeEngine(), object())
+
+    assert max_in_flight == len(calls)
+    assert [tc.tool_call_id for tc, _, _ in evaluated] == [
+        "call-0",
+        "call-1",
+        "call-2",
+        "call-3",
+    ]
+    assert [args["file_path"] for _, args, _ in evaluated] == [
+        "file_0.py",
+        "file_1.py",
+        "file_2.py",
+        "file_3.py",
+    ]
+    assert [dec.reason for _, _, dec in evaluated] == [
+        "review call-0",
+        "review call-1",
+        "review call-2",
+        "review call-3",
+    ]
