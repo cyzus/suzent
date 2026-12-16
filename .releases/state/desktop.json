@@ -556,6 +556,7 @@
     ".releases/changes/switch-computer-runs-in.json",
     ".releases/changes/switch-computer-settings-sidebar.json",
     ".releases/changes/switch-computer.json",
+    ".releases/changes/tailwind-4.json",
     ".releases/changes/task-panel-styling.json",
     ".releases/changes/task-progress-panel.json",
     ".releases/changes/thinking-effort-icons.json",
