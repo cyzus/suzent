@@ -7,7 +7,13 @@ from typing import Any
 from starlette.websockets import WebSocket
 
 from suzent.tools.base import ToolResult
-from suzent.tools.browser.preview import PreviewFrames
+from suzent.tools.browser.overlay import (
+    CURSOR_GLIDE_DELAY,
+    OVERLAY_DESTROY_SCRIPT,
+    OVERLAY_SHOW_SCRIPT,
+    build_action_event,
+)
+from suzent.tools.browser.preview import ActionBroadcaster, PreviewFrames
 from suzent.tools.browser.config import BrowserCommand
 from suzent.tools.browser.snapshot import (
     SNAPSHOT_SCRIPT,
@@ -33,6 +39,7 @@ class BridgeSession:
         self.bridge = bridge
         self.lock = asyncio.Lock()
         self.clients: list[WebSocket] = []
+        self.event_clients: list[WebSocket] = []
         self.generation = 0
         self.connection_generation = -1
         self.selected: str | None = None
@@ -41,6 +48,7 @@ class BridgeSession:
         self.world: int | None = None
         self.streaming = False
         self.frames = PreviewFrames(self.clients)
+        self.actions = ActionBroadcaster(self.clients, self.event_clients)
         bridge.on_event = self.on_event
         bridge.on_disconnect = self.reset
 
@@ -137,9 +145,63 @@ class BridgeSession:
         self.invalidate()
         await self.start_streaming()
 
+    async def _ensure_world(self) -> int | None:
+        if self.world is not None:
+            return self.world
+        try:
+            tree = await self.cdp("Page.getFrameTree")
+            frame_id = (tree or {}).get("frameTree", {}).get("frame", {}).get("id")
+            if not frame_id:
+                return None
+            world = await self.cdp(
+                "Page.createIsolatedWorld",
+                frameId=frame_id,
+                worldName="suzent-browser",
+            )
+            self.world = (world or {}).get("executionContextId")
+        except Exception:
+            self.world = None
+        return self.world
+
+    async def _show_overlay(
+        self, event: dict[str, Any], *, node_index: int | None = None
+    ) -> None:
+        world = await self._ensure_world()
+        if world is None:
+            return
+        el_expr = (
+            f"globalThis.__suzent?.nodes?.[{node_index}] ?? null"
+            if node_index is not None
+            else "null"
+        )
+        try:
+            await self.cdp(
+                "Runtime.evaluate",
+                expression=f"({OVERLAY_SHOW_SCRIPT})({el_expr}, {json.dumps(event)})",
+                contextId=world,
+                returnByValue=True,
+            )
+        except Exception:
+            pass
+
+    async def _destroy_overlay(self) -> None:
+        if self.world is None or not self.bridge.socket or not self.selected:
+            return
+        try:
+            await self.cdp(
+                "Runtime.evaluate",
+                expression=f"({OVERLAY_DESTROY_SCRIPT})()",
+                contextId=self.world,
+                returnByValue=True,
+            )
+        except Exception:
+            pass
+
     async def remove_client(self, client: WebSocket) -> None:
         if client in self.clients:
             self.clients.remove(client)
+        if client in self.event_clients:
+            self.event_clients.remove(client)
         async with self.lock:
             if not self.clients and self.streaming:
                 try:
@@ -153,6 +215,7 @@ class BridgeSession:
     async def close(self) -> None:
         async with self.lock:
             if self.bridge.socket and self.selected:
+                await self._destroy_overlay()
                 await self.bridge.request("detach")
             await self.reset()
 
@@ -161,6 +224,7 @@ class BridgeSession:
         self.world = None
         self.streaming = False
         self.invalidate()
+        await self.actions.clear()
         await self.frames.clear()
         self.frames.offer({"type": "reset"})
 
@@ -219,7 +283,14 @@ class BridgeSession:
             },
         )
 
-    async def interact(self, command: str, args: list[str]) -> None:
+    async def interact(
+        self,
+        command: str,
+        args: list[str],
+        *,
+        step_index: int | None = None,
+        step_total: int | None = None,
+    ) -> dict[str, Any]:
         target = self.refs.get(args[0])
         if target is None:
             raise ValueError("Ref expired or unknown. Take a fresh snapshot.")
@@ -237,7 +308,7 @@ class BridgeSession:
           const x = r.x + r.width/2, y = r.y + r.height/2;
           const hit = document.elementFromPoint(x,y);
           if (!r.width || !r.height || !hit || !(hit === el || el.contains(hit))) return null;
-          return {{x,y}};
+          return {{x, y, rect: {{x: r.left, y: r.top, width: r.width, height: r.height}}}};
         }})()"""
         deadline = asyncio.get_running_loop().time() + 5
         while True:
@@ -251,17 +322,35 @@ class BridgeSession:
             await asyncio.sleep(0.1)
         if generation != self.generation:
             raise ValueError("Page changed. Take a fresh snapshot.")
+        coords = {"x": point["x"], "y": point["y"]}
+        event = build_action_event(
+            command,
+            ref=args[0],
+            item=expected,
+            value=args[1] if len(args) > 1 else None,
+            x=point["x"],
+            y=point["y"],
+            rect=point.get("rect"),
+            step_index=step_index,
+            step_total=step_total,
+        )
+        self.actions.emit(event)
+        await self._show_overlay(event, node_index=index)
+        if command in {"click", "dblclick", "hover", "fill", "type"}:
+            await asyncio.sleep(CURSOR_GLIDE_DELAY)
+            if generation != self.generation:
+                raise ValueError("Page changed. Take a fresh snapshot.")
         if command in {"click", "dblclick", "hover"}:
-            await self.mouse("mouseMoved", **point)
+            await self.mouse("mouseMoved", **coords)
             if command != "hover":
                 for count in range(1, 3 if command == "dblclick" else 2):
                     await self.mouse(
-                        "mousePressed", **point, button="left", clickCount=count
+                        "mousePressed", **coords, button="left", clickCount=count
                     )
                     await self.mouse(
-                        "mouseReleased", **point, button="left", clickCount=count
+                        "mouseReleased", **coords, button="left", clickCount=count
                     )
-            return
+            return event
         await self.evaluate(f"globalThis.__suzent.nodes[{index}].focus()")
         if command == "press":
             await self.key(args[1])
@@ -279,6 +368,7 @@ class BridgeSession:
                 await self.cdp("Input.insertText", text=args[1])
             elif command == "fill":
                 await self.key("Backspace")
+        return event
 
     async def mouse(self, event: str, **params: Any) -> None:
         await self.cdp("Input.dispatchMouseEvent", type=event, **params)
@@ -325,7 +415,12 @@ class BridgeSession:
         await self.cdp("Input.dispatchKeyEvent", type="keyUp", **params)
 
     async def execute(
-        self, request: BrowserCommand, interactive_only: bool = False
+        self,
+        request: BrowserCommand,
+        interactive_only: bool = False,
+        *,
+        step_index: int | None = None,
+        step_total: int | None = None,
     ) -> ToolResult:
         async with self.lock:
             if self.connection_generation != self.bridge.generation:
@@ -355,12 +450,27 @@ class BridgeSession:
                     metadata={"tabs": tabs},
                 )
             if command in {"open", "select_tab"}:
+                if (
+                    command == "select_tab"
+                    and self.selected
+                    and self.selected != args[0]
+                ):
+                    await self._destroy_overlay()
                 result = (
                     await self.bridge.request("open", url=args[0])
                     if command == "open"
                     else await self.bridge.request("select", id=args[0])
                 )
                 await self.activate_selected_tab(result["id"])
+                self.actions.emit(
+                    build_action_event(
+                        command,
+                        url=args[0] if command == "open" else None,
+                        ref=args[0] if command == "select_tab" else None,
+                        step_index=step_index,
+                        step_total=step_total,
+                    )
+                )
                 return ToolResult.success_result(
                     "Page selected. Take a snapshot before interacting."
                 )
@@ -372,6 +482,14 @@ class BridgeSession:
                 if command == "new_tab":
                     result = await self.bridge.request("new", url=args[0])
                     await self.activate_selected_tab(result["id"])
+                    self.actions.emit(
+                        build_action_event(
+                            command,
+                            url=args[0],
+                            step_index=step_index,
+                            step_total=step_total,
+                        )
+                    )
                     return ToolResult.success_result(f"new_tab opened {result['id']}.")
                 result = await self.bridge.request("close", id=args[0])
                 if result.get("selected") != self.selected:
@@ -379,40 +497,95 @@ class BridgeSession:
                         await self.activate_selected_tab(result["selected"])
                     else:
                         await self.reset()
+                self.actions.emit(
+                    build_action_event(
+                        command,
+                        ref=args[0],
+                        step_index=step_index,
+                        step_total=step_total,
+                    )
+                )
                 return ToolResult.success_result("close_tab completed.")
             if not self.selected:
                 raise ValueError(
                     "List tabs and select one, or open a page, before interacting."
                 )
             if command == "snapshot":
-                return await self.snapshot(args, interactive_only)
+                snap = await self.snapshot(args, interactive_only)
+                self.actions.emit(build_action_event("snapshot"))
+                return snap
             if command == "run_js":
+                self.actions.emit(build_action_event("run_js", url=str(request.site)))
                 return await self.run_script(str(request.site), args[0])
+            action_meta: dict[str, Any] = {}
             if command in {"click", "dblclick", "hover", "fill", "type", "press"}:
-                await self.interact(command, args)
+                event = await self.interact(
+                    command,
+                    args,
+                    step_index=step_index,
+                    step_total=step_total,
+                )
+                action_meta = {
+                    "action": command,
+                    "ref": args[0],
+                    "target": event["target"],
+                    "summary": event["summary"],
+                }
             elif command == "click_coords":
+                cx, cy = int(args[0]), int(args[1])
+                event = build_action_event(
+                    "click_coords",
+                    x=cx,
+                    y=cy,
+                    step_index=step_index,
+                    step_total=step_total,
+                )
+                self.actions.emit(event)
+                await self._show_overlay(event)
+                await asyncio.sleep(CURSOR_GLIDE_DELAY)
+                await self.mouse("mouseMoved", x=cx, y=cy)
                 await self.mouse(
                     "mousePressed",
-                    x=int(args[0]),
-                    y=int(args[1]),
+                    x=cx,
+                    y=cy,
                     button="left",
                     clickCount=1,
                 )
                 await self.mouse(
                     "mouseReleased",
-                    x=int(args[0]),
-                    y=int(args[1]),
+                    x=cx,
+                    y=cy,
                     button="left",
                     clickCount=1,
                 )
+                action_meta = {"target": event["target"], "summary": event["summary"]}
             elif command == "scroll":
-                await self.mouse(
-                    "mouseWheel", x=0, y=0, deltaX=int(args[0]), deltaY=int(args[1])
+                dx, dy = int(args[0]), int(args[1])
+                event = build_action_event(
+                    "scroll",
+                    dx=dx,
+                    dy=dy,
+                    step_index=step_index,
+                    step_total=step_total,
                 )
+                self.actions.emit(event)
+                await self._show_overlay(event)
+                await self.mouse("mouseWheel", x=0, y=0, deltaX=dx, deltaY=dy)
+                action_meta = {"summary": event["summary"]}
             elif command in {"reload", "refresh"}:
+                self.actions.emit(
+                    build_action_event(
+                        command, step_index=step_index, step_total=step_total
+                    )
+                )
                 self.invalidate()
                 await self.cdp("Page.reload")
             elif command in {"back", "forward"}:
+                self.actions.emit(
+                    build_action_event(
+                        command, step_index=step_index, step_total=step_total
+                    )
+                )
                 history = await self.cdp("Page.getNavigationHistory")
                 index = history["currentIndex"] + (-1 if command == "back" else 1)
                 if 0 <= index < len(history["entries"]):
@@ -421,7 +594,9 @@ class BridgeSession:
                         "Page.navigateToHistoryEntry",
                         entryId=history["entries"][index]["id"],
                     )
-            return ToolResult.success_result(f"{command} completed.")
+            return ToolResult.success_result(
+                f"{command} completed.", metadata=action_meta
+            )
 
     async def handle_preview(self, message: dict[str, Any]) -> None:
         action = message.get("type")

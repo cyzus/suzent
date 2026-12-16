@@ -122,3 +122,41 @@ it('an explicit disconnect cancels a pending authenticated pairing', async () =>
   expect(api.storage.local.remove).toHaveBeenCalledWith('pairing');
   expect(sockets.every((socket) => socket.readyState === 3)).toBe(true);
 });
+
+it('switches badge between ON and LIVE and lets the popup release a tab without unpairing', async () => {
+  const { api, sockets } = await setup();
+  const socket = sockets[0];
+  const listener = api.runtime.onMessage.addListener.mock.calls[0][0];
+
+  expect(api.action.setBadgeText).toHaveBeenLastCalledWith({ text: 'ON' });
+
+  socket.command(10, 'select', { id: 'tab-7' });
+  await vi.waitFor(() => expect(socket.sent.some((message) => message.id === 10)).toBe(true));
+  expect(api.action.setBadgeText).toHaveBeenCalledWith({ text: 'LIVE' });
+  expect(api.action.setBadgeText).toHaveBeenCalledWith({ tabId: 7, text: 'LIVE' });
+
+  const activeStatus = await new Promise((resolve) =>
+    listener({ type: 'status' }, { url: api.runtime.getURL('popup.html') }, resolve)
+  );
+  expect(activeStatus).toEqual({
+    connected: true,
+    controlling: true,
+    tab: { id: 'tab-7', title: 'Example', url: 'https://example.com' },
+  });
+
+  const releasedStatus = await new Promise((resolve) =>
+    listener({ type: 'release' }, { url: api.runtime.getURL('popup.html') }, resolve)
+  );
+  expect(releasedStatus).toEqual({
+    connected: true,
+    controlling: false,
+    tab: null,
+  });
+  expect(api.debugger.detach).toHaveBeenCalledWith({ tabId: 7 });
+  expect(api.storage.local.remove).not.toHaveBeenCalled();
+  expect(socket.readyState).toBe(1);
+  expect(socket.sent).toContainEqual({ type: 'event', method: 'detached', params: {} });
+  expect(api.action.setBadgeText).toHaveBeenCalledWith({ tabId: 7, text: '' });
+  expect(api.action.setBadgeText).toHaveBeenLastCalledWith({ text: 'ON' });
+  socket.close();
+});

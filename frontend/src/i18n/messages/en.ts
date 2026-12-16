@@ -2677,6 +2677,10 @@ export const en = {
     },
     takeControl: 'Take Control',
     liveControlActive: 'Live Control Active',
+    agentActing: 'Agent acting',
+    agentReady: 'Agent ready · idle',
+    lastAction: 'Last',
+    followsTab: 'Follows active tab',
   },
   dailyLogs: {
     title: 'Daily logs',

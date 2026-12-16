@@ -4246,6 +4246,10 @@ export const zhCN = {
     },
     takeControl: '接管控制',
     liveControlActive: '实时控制中',
+    agentActing: 'Agent 操作中',
+    agentReady: 'Agent 就绪 · 空闲',
+    lastAction: '最近',
+    followsTab: '跟随当前标签页',
   },
   registry: {
     tabs: {

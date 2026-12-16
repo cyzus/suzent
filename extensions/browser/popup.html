@@ -5,10 +5,37 @@
     <link rel="stylesheet" href="popup.css" />
   </head>
   <body>
-    <h1>Suzent</h1>
-    <p id="status"></p>
-    <button id="connect"></button><button id="disconnect"></button>
-    <p id="help"></p>
+    <header class="header">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <h1>SUZENT</h1>
+      </div>
+      <span id="badge" class="badge badge-offline"></span>
+    </header>
+
+    <section class="card status-card">
+      <p id="status" class="status-text"></p>
+      <div id="tab-section" class="tab-section">
+        <div class="tab-header">
+          <span id="controlled-label" class="section-label"></span>
+          <button id="show-tab" type="button" class="btn-inline" hidden></button>
+        </div>
+        <p id="tab-title" class="tab-title"></p>
+        <p id="tab-host" class="tab-host" hidden></p>
+      </div>
+    </section>
+
+    <div id="release-box" class="release-box" hidden>
+      <button id="release" type="button" class="btn btn-release"></button>
+      <p id="release-hint" class="release-hint"></p>
+    </div>
+
+    <div class="actions">
+      <button id="connect" type="button" class="btn btn-primary"></button>
+      <button id="disconnect" type="button" class="btn btn-danger"></button>
+    </div>
+
+    <p id="help" class="help"></p>
     <script src="popup.js"></script>
   </body>
 </html>

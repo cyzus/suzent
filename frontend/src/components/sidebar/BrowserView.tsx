@@ -1,8 +1,13 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { getApiBase, getWebSocketUrl } from '../../lib/api';
-import { connectBrowserPreview } from '../../lib/browserPreview';
+import {
+  connectBrowserPreview,
+  isBrowserActionEvent,
+  type BrowserActionEvent,
+} from '../../lib/browserPreview';
 import { desktopShell } from '../../lib/desktop';
 import { AgentBrowserPane } from './AgentBrowserPane';
+import { BrowserActionStatusBar } from './BrowserActionStatusBar';
 
 import { useI18n } from '../../i18n';
 import { BrutalButton } from '../BrutalButton';
@@ -36,6 +41,27 @@ export function BrowserView({ onStreamActive, visible = true }: BrowserViewProps
   const [documentVisible, setDocumentVisible] = useState(document.visibilityState === 'visible');
   const [actionError, setActionError] = useState(false);
   const [previewError, setPreviewError] = useState(false);
+  const [lastAction, setLastAction] = useState<BrowserActionEvent | null>(null);
+  const [agentActing, setAgentActing] = useState(false);
+  const [nativeHasTab, setNativeHasTab] = useState(false);
+  const actingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const recordAction = useCallback((action: BrowserActionEvent): void => {
+    setLastAction(action);
+    setAgentActing(true);
+    if (actingTimerRef.current) clearTimeout(actingTimerRef.current);
+    actingTimerRef.current = setTimeout(() => {
+      actingTimerRef.current = null;
+      setAgentActing(false);
+    }, 2400);
+  }, []);
+
+  useEffect(
+    () => () => {
+      if (actingTimerRef.current) clearTimeout(actingTimerRef.current);
+    },
+    []
+  );
   const previewEnabled =
     previewChoice?.mode === details?.mode
       ? previewChoice?.enabled === true
@@ -124,10 +150,14 @@ export function BrowserView({ onStreamActive, visible = true }: BrowserViewProps
 
   useEffect(() => () => onStreamActive?.(false), [onStreamActive]);
 
-  // Notify parent about stream status
+  // Notify parent about live browser status (including native desktop WebContentsView)
+  const isLive = native
+    ? nativeHasTab || Boolean(details?.selected) || agentActing
+    : (streaming && !!imageSrc) || agentActing;
+
   useEffect(() => {
-    onStreamActive?.(streaming && !!imageSrc);
-  }, [imageSrc, streaming, onStreamActive]);
+    onStreamActive?.(isLive);
+  }, [isLive, onStreamActive]);
 
   useEffect(() => {
     setImageSrc(null);
@@ -151,6 +181,10 @@ export function BrowserView({ onStreamActive, visible = true }: BrowserViewProps
       },
       (event) => {
         const msg = JSON.parse(event.data);
+        if (isBrowserActionEvent(msg)) {
+          recordAction(msg);
+          return;
+        }
         if (msg.type === 'frame' && msg.data) {
           frameSize.current =
             Number.isFinite(msg.width) &&
@@ -165,10 +199,35 @@ export function BrowserView({ onStreamActive, visible = true }: BrowserViewProps
           frameSize.current = null;
           setImageSrc(null);
           setIsControlling(false);
+          setAgentActing(false);
         }
       }
     );
-  }, [streaming, details?.mode]);
+  }, [streaming, details?.mode, recordAction]);
+
+  // Lightweight events-only subscription when live JPEG streaming is not active
+  // (e.g. Electron native built-in browser or extension mode with preview off).
+  const currentMode = details?.mode;
+  const eventsOnly = watching && !!currentMode && !streaming;
+  useEffect(() => {
+    if (!eventsOnly || !currentMode) return;
+    const url = getWebSocketUrl('/ws/browser');
+    url.searchParams.set('mode', currentMode);
+    url.searchParams.set('stream', '0');
+    return connectBrowserPreview(
+      url.toString(),
+      () => undefined,
+      () => undefined,
+      (event) => {
+        const msg = JSON.parse(event.data);
+        if (isBrowserActionEvent(msg)) {
+          recordAction(msg);
+        } else if (msg.type === 'reset') {
+          setAgentActing(false);
+        }
+      }
+    );
+  }, [eventsOnly, currentMode, recordAction]);
 
   const toggleControl = () => {
     if (!supportsControl) return;
@@ -363,67 +422,79 @@ export function BrowserView({ onStreamActive, visible = true }: BrowserViewProps
         </p>
       )}
       {native ? (
-        <AgentBrowserPane visible={watching} />
+        <AgentBrowserPane
+          visible={watching}
+          action={lastAction}
+          acting={agentActing}
+          onHasTabChange={setNativeHasTab}
+        />
       ) : (
-        <div
-          className={`relative flex-1 min-h-0 min-w-0 overflow-hidden flex items-center justify-center bg-neutral-100 dark:bg-zinc-900 ${controlActive ? 'ring-4 ring-inset ring-green-500/50' : ''}`}
-        >
-          {/* Hidden input for keyboard capture */}
-          {supportsControl && (
-            <input
-              ref={inputRef}
-              type="text"
-              className="absolute opacity-0 w-0 h-0"
-              onKeyDown={handleKeyDown}
-              autoFocus={controlActive}
-            />
-          )}
-
-          {imageSrc ? (
-            <div
-              className="relative group w-full h-full min-h-0 flex items-start justify-center"
-              onWheel={handleWheel}
-            >
-              <img
-                src={imageSrc}
-                className="block max-w-full max-h-full w-auto h-auto shadow-xs cursor-default"
-                onMouseDown={handleMouseDown}
-                onMouseUp={handleMouseUp}
-                onMouseMove={handleMouseMove}
-                alt={t('browser.streamAlt')}
-                draggable={false}
+        <>
+          <BrowserActionStatusBar
+            action={lastAction}
+            acting={agentActing}
+            idleLabel={t('browser.agentReady')}
+          />
+          <div
+            className={`relative flex-1 min-h-0 min-w-0 overflow-hidden flex items-center justify-center bg-neutral-100 dark:bg-zinc-900 ${controlActive ? 'ring-4 ring-inset ring-green-500/50' : ''}`}
+          >
+            {/* Hidden input for keyboard capture */}
+            {supportsControl && (
+              <input
+                ref={inputRef}
+                type="text"
+                className="absolute opacity-0 w-0 h-0"
+                onKeyDown={handleKeyDown}
+                autoFocus={controlActive}
               />
+            )}
 
-              {/* Overlay when NOT controlling but connected */}
-              {supportsControl && !isControlling && status === 'connected' && (
-                <div className="absolute inset-0 bg-black/20 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center backdrop-blur-[1px]">
-                  <BrutalButton
-                    onClick={toggleControl}
-                    className="uppercase tracking-widest text-sm shadow-brutal"
-                  >
-                    {t('browser.takeControl')}
-                  </BrutalButton>
-                </div>
-              )}
+            {imageSrc ? (
+              <div
+                className="relative group w-full h-full min-h-0 flex items-start justify-center"
+                onWheel={handleWheel}
+              >
+                <img
+                  src={imageSrc}
+                  className="block max-w-full max-h-full w-auto h-auto shadow-xs cursor-default"
+                  onMouseDown={handleMouseDown}
+                  onMouseUp={handleMouseUp}
+                  onMouseMove={handleMouseMove}
+                  alt={t('browser.streamAlt')}
+                  draggable={false}
+                />
 
-              {/* Visual indicator for control mode */}
-              {controlActive && (
-                <div className="absolute top-4 right-4 bg-green-500 text-white text-[10px] font-bold px-2 py-1 uppercase tracking-wider shadow-lg pointer-events-none animate-pulse">
-                  {t('browser.liveControlActive')}
-                </div>
-              )}
-            </div>
-          ) : (
-            <div className="text-neutral-400 dark:text-zinc-500 text-[11px] text-center font-mono">
-              <p className="mb-2 font-bold uppercase tracking-widest">
-                {t(previewEnabled ? 'browser.waitingForStream' : 'browser.previewOff')}
-              </p>
-              {status === 'connected' && (
-                <p className="text-[10px] opacity-70">{t('browser.executeHint')}</p>
-              )}
-            </div>
-          )}
-        </div>
+                {/* Overlay when NOT controlling but connected */}
+                {supportsControl && !isControlling && status === 'connected' && (
+                  <div className="absolute inset-0 bg-black/20 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center backdrop-blur-[1px]">
+                    <BrutalButton
+                      onClick={toggleControl}
+                      className="uppercase tracking-widest text-sm shadow-brutal"
+                    >
+                      {t('browser.takeControl')}
+                    </BrutalButton>
+                  </div>
+                )}
+
+                {/* Visual indicator for control mode */}
+                {controlActive && (
+                  <div className="absolute top-4 right-4 bg-green-500 text-white text-[10px] font-bold px-2 py-1 uppercase tracking-wider shadow-lg pointer-events-none animate-pulse">
+                    {t('browser.liveControlActive')}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="text-neutral-400 dark:text-zinc-500 text-[11px] text-center font-mono">
+                <p className="mb-2 font-bold uppercase tracking-widest">
+                  {t(previewEnabled ? 'browser.waitingForStream' : 'browser.previewOff')}
+                </p>
+                {status === 'connected' && (
+                  <p className="text-[10px] opacity-70">{t('browser.executeHint')}</p>
+                )}
+              </div>
+            )}
+          </div>
+        </>
       )}
     </div>
   );

@@ -2,6 +2,7 @@ let socket;
 let connecting = false;
 let pairingRevision = 0;
 let selected;
+let badgedTabId;
 let heartbeat;
 let frameTimer;
 let pendingFrame;
@@ -42,11 +43,82 @@ function emit(value) {
   if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(value));
 }
 
+function clearTabBadge(tabId) {
+  if (tabId === undefined) return;
+  try {
+    void chrome.action.setBadgeText({ tabId, text: "" })?.catch?.(() => {});
+  } catch {
+    // Tab may already be closed when clearing its badge.
+  }
+}
+
+function syncBadge() {
+  const isConnected = socket?.readyState === WebSocket.OPEN;
+  if (!isConnected) {
+    clearTabBadge(badgedTabId);
+    badgedTabId = undefined;
+    chrome.action.setBadgeText({ text: "" });
+    return;
+  }
+  if (selected === undefined) {
+    clearTabBadge(badgedTabId);
+    badgedTabId = undefined;
+    chrome.action.setBadgeText({ text: "ON" });
+    chrome.action.setBadgeBackgroundColor?.({ color: "#27272A" });
+    chrome.action.setBadgeTextColor?.({ color: "#FFFFFF" });
+    return;
+  }
+  if (badgedTabId !== undefined && badgedTabId !== selected) {
+    clearTabBadge(badgedTabId);
+  }
+  badgedTabId = selected;
+  chrome.action.setBadgeText({ text: "LIVE" });
+  chrome.action.setBadgeBackgroundColor?.({ color: "#FFE666" });
+  chrome.action.setBadgeTextColor?.({ color: "#111111" });
+  try {
+    void chrome.action
+      .setBadgeText({ tabId: selected, text: "LIVE" })
+      ?.catch?.(() => {});
+    chrome.action.setBadgeBackgroundColor?.({
+      tabId: selected,
+      color: "#FFE666",
+    });
+    chrome.action.setBadgeTextColor?.({ tabId: selected, color: "#111111" });
+  } catch {
+    // Ignore per-tab badge errors if tab closed concurrently.
+  }
+}
+
+async function popupState() {
+  const connected = socket?.readyState === WebSocket.OPEN;
+  let tab = null;
+  if (connected && selected !== undefined) {
+    try {
+      const info = await chrome.tabs.get(selected);
+      if (info) {
+        tab = {
+          id: `tab-${selected}`,
+          title: info.title?.slice(0, 200) || info.url || "",
+          url: info.url || "",
+        };
+      }
+    } catch {
+      tab = null;
+    }
+  }
+  return {
+    connected,
+    controlling: Boolean(connected && selected !== undefined),
+    tab,
+  };
+}
+
 async function detach() {
   clearTimeout(frameTimer);
   frameTimer = undefined;
   pendingFrame = undefined;
   selected = undefined;
+  syncBadge();
   const ids = [...attached.keys()];
   attached.clear();
   await Promise.allSettled(
@@ -88,6 +160,7 @@ async function select(tabId, epoch) {
     }
   }
   selected = tabId;
+  syncBadge();
   await chrome.debugger.sendCommand({ tabId }, "Page.enable");
   return { id: `tab-${tabId}`, url: tab.url };
 }
@@ -240,7 +313,7 @@ async function adopt({ ws, messages }, revision) {
   clearInterval(heartbeat);
   const epoch = generation;
   socket = ws;
-  chrome.action.setBadgeText({ text: "ON" });
+  syncBadge();
   heartbeat = setInterval(() => {
     if (ws.readyState === WebSocket.OPEN)
       ws.send(JSON.stringify({ type: "ping" }));
@@ -280,7 +353,7 @@ async function adopt({ ws, messages }, revision) {
       void chrome.storage.local.remove("pairing");
     }
     clearInterval(heartbeat);
-    chrome.action.setBadgeText({ text: "" });
+    syncBadge();
     void resetActions();
   };
   for (const data of messages) ws.onmessage({ data });
@@ -359,6 +432,7 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
 chrome.debugger.onDetach.addListener(({ tabId }, reason) => {
   if (!attached.delete(tabId)) return;
   selected = undefined;
+  syncBadge();
   emit({ type: "event", method: "detached", params: {} });
   if (reason === "canceled_by_user") {
     void chrome.storage.local.remove("pairing");
@@ -399,8 +473,23 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
       await chrome.storage.local.remove("pairing");
       socket?.close();
       await resetActions();
-    } else if (message.type === "connect") await connect();
-    return { connected: socket?.readyState === WebSocket.OPEN };
+      syncBadge();
+    } else if (message.type === "release") {
+      const hadTab = selected !== undefined;
+      await resetActions();
+      syncBadge();
+      if (hadTab) emit({ type: "event", method: "detached", params: {} });
+    } else if (message.type === "focus_tab") {
+      if (selected !== undefined) {
+        const tab = await chrome.tabs.update(selected, { active: true });
+        if (tab?.windowId !== undefined) {
+          await chrome.windows?.update?.(tab.windowId, { focused: true });
+        }
+      }
+    } else if (message.type === "connect") {
+      await connect();
+    }
+    return popupState();
   })().then(respond, () => respond({ ok: false }));
   return true;
 });

@@ -8,11 +8,16 @@ import {
 } from '@heroicons/react/24/outline';
 
 import { useI18n } from '../../i18n';
+import type { BrowserActionEvent } from '../../lib/browserPreview';
 import { invoke, listen } from '../../lib/desktop';
 import { isImeComposing } from '../../lib/ime';
+import { BrowserActionStatusBar } from './BrowserActionStatusBar';
 
 interface AgentBrowserPaneProps {
   visible: boolean;
+  action?: BrowserActionEvent | null;
+  acting?: boolean;
+  onHasTabChange?: (hasTab: boolean) => void;
 }
 
 export interface AgentTab {
@@ -47,7 +52,12 @@ const ICON_BUTTON =
  * scroll, click and type in it while the agent works, and the agent acts on
  * whichever tab the user picks here.
  */
-export function AgentBrowserPane({ visible }: AgentBrowserPaneProps): React.ReactElement {
+export function AgentBrowserPane({
+  visible,
+  action = null,
+  acting = false,
+  onHasTabChange,
+}: AgentBrowserPaneProps): React.ReactElement {
   const { t } = useI18n();
   const containerRef = useRef<HTMLDivElement>(null);
   const [browser, setBrowser] = useState<AgentBrowserState>({ tabs: [], selected: null });
@@ -55,6 +65,13 @@ export function AgentBrowserPane({ visible }: AgentBrowserPaneProps): React.Reac
   const editing = useRef(false);
 
   const current = browser.tabs.find((tab) => tab.id === browser.selected);
+  const hasTab = Boolean(current);
+
+  useEffect(() => {
+    onHasTabChange?.(hasTab);
+  }, [hasTab, onHasTabChange]);
+
+  useEffect(() => () => onHasTabChange?.(false), [onHasTabChange]);
 
   useEffect(() => {
     let unlisten: (() => void) | undefined;
@@ -152,12 +169,18 @@ export function AgentBrowserPane({ visible }: AgentBrowserPaneProps): React.Reac
                 key={tab.id}
                 className={`group flex min-w-0 max-w-48 shrink-0 items-center border-r border-neutral-200 dark:border-zinc-700 ${selected ? 'bg-white font-bold text-brutal-black dark:bg-zinc-800 dark:text-white' : 'bg-neutral-100 text-neutral-500 dark:bg-zinc-900 dark:text-zinc-400'}`}
               >
+                {selected && (
+                  <span
+                    aria-hidden="true"
+                    className={`ml-2 h-1.5 w-1.5 shrink-0 border border-brutal-black bg-brutal-yellow ${acting ? 'animate-pulse' : ''}`}
+                  />
+                )}
                 <button
                   type="button"
                   role="tab"
                   aria-selected={selected}
                   title={label}
-                  className="min-w-0 flex-1 truncate py-1.5 pl-2.5 pr-1 text-left text-[11px]"
+                  className={`min-w-0 flex-1 truncate py-1.5 pr-1 text-left text-[11px] ${selected ? 'pl-1.5' : 'pl-2.5'}`}
                   onClick={() => command('select', { id: tab.id })}
                 >
                   {label}
@@ -240,6 +263,12 @@ export function AgentBrowserPane({ visible }: AgentBrowserPaneProps): React.Reac
           />
         </div>
       </div>
+      <BrowserActionStatusBar
+        action={action}
+        acting={acting}
+        idleLabel={t('browser.agentReady')}
+        hint={t('browser.followsTab')}
+      />
       <div
         ref={containerRef}
         className="relative flex min-h-0 min-w-0 flex-1 items-center justify-center bg-white dark:bg-zinc-900"
