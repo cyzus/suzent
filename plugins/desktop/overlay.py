@@ -336,8 +336,8 @@ async def _present_batch(
     run_cli_fn: RunCliFn,
     parse_envelope_fn: Callable[[str], dict[str, Any]],
 ) -> bool:
-    emitted = False
-    for entry in entries[:4]:
+    emitted_count = 0
+    for entry in entries:
         if not isinstance(entry, dict):
             continue
         cmd = str(entry.get("command") or "").strip()
@@ -354,8 +354,11 @@ async def _present_batch(
             run_cli_fn=run_cli_fn,
             parse_envelope_fn=parse_envelope_fn,
         )
-        emitted = emitted or ok
-    return emitted
+        if ok:
+            emitted_count += 1
+            if emitted_count >= 4:
+                break
+    return emitted_count > 0
 
 
 def _options_from_batch_args(args: dict[str, Any]) -> DesktopOptions:

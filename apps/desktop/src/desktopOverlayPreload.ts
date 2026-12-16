@@ -15,7 +15,7 @@ contextBridge.exposeInMainWorld('suzentOverlay', {
       ipcRenderer.removeListener('suzent:overlay-command', handler);
     };
   },
-  notifyIdle: (): void => {
-    ipcRenderer.send('suzent:overlay-idle');
+  notifyIdle: (seq: number): void => {
+    ipcRenderer.send('suzent:overlay-idle', seq);
   },
 });

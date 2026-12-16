@@ -10,6 +10,7 @@ import path from 'node:path';
 import {
   parseOverlayEvent,
   resolveOverlayCommand,
+  shouldAcceptIdle,
   type DisplayMetrics,
   type OverlayRect,
   type ResolvedOverlayCommand,
@@ -48,13 +49,12 @@ export class DesktopOverlay {
   private currentBounds: OverlayRect | null = null;
   private pending: ResolvedOverlayCommand[] = [];
   private lastDispatchSeq = 0;
-  private idleSeq = 0;
   private fallbackHideTimer: ReturnType<typeof setTimeout> | null = null;
 
-  private readonly onIdle = (event: IpcMainEvent): void => {
+  private readonly onIdle = (event: IpcMainEvent, reportedSeq: unknown): void => {
     if (!this.window || this.window.isDestroyed()) return;
     if (event.sender !== this.window.webContents) return;
-    if (this.idleSeq !== this.lastDispatchSeq) return;
+    if (!shouldAcceptIdle(reportedSeq, this.lastDispatchSeq)) return;
     this.hideWindow();
   };
 
@@ -88,11 +88,12 @@ export class DesktopOverlay {
 
   /** Clears active visuals and hides the overlay without destroying the window. */
   reset(): void {
+    const seq = ++this.lastDispatchSeq;
     this.pending = [];
     this.clearFallbackTimer();
     if (!this.window || this.window.isDestroyed()) return;
     if (this.loaded) {
-      this.window.webContents.send('suzent:overlay-command', { type: 'clear' });
+      this.window.webContents.send('suzent:overlay-command', { type: 'clear', seq });
     }
     this.hideWindow();
   }
@@ -120,7 +121,7 @@ export class DesktopOverlay {
     }
 
     const seq = ++this.lastDispatchSeq;
-    this.idleSeq = seq;
+    const payload: ResolvedOverlayCommand = { ...command, seq };
     this.scheduleFallbackHide(seq, (command.durationMs ?? 380) + 3200);
 
     if (!this.loaded) {
@@ -128,7 +129,7 @@ export class DesktopOverlay {
       // showing an unloaded transparent BrowserWindow on Windows 11 latches an
       // opaque dark DWM backdrop onto the surface.
       if (this.pending.length >= 8) this.pending.shift();
-      this.pending.push(command);
+      this.pending.push(payload);
       return;
     }
     applyClickThrough(win);
@@ -136,7 +137,7 @@ export class DesktopOverlay {
     if (!win.isVisible()) {
       win.showInactive();
     }
-    win.webContents.send('suzent:overlay-command', command);
+    win.webContents.send('suzent:overlay-command', payload);
   }
 
   private ensureWindow(viewport: OverlayRect): BrowserWindow {

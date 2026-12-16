@@ -55,6 +55,7 @@ export interface DesktopOverlayEvent {
 export type OverlayBadge = 'CLICK' | 'TYPE' | 'KEY' | 'SCROLL' | 'DRAG' | 'MOVE';
 
 export interface ResolvedOverlayCommand {
+  seq?: number;
   kind: Exclude<OverlayActionKind, 'clear'>;
   badge: OverlayBadge;
   hudTag: string;
@@ -67,6 +68,16 @@ export interface ResolvedOverlayCommand {
   pulseCount: 1 | 2;
   direction?: ScrollDirection;
   durationMs?: number;
+}
+
+/** True only when an idle IPC notification belongs to the latest dispatched command. */
+export function shouldAcceptIdle(reportedSeq: unknown, latestSeq: number): boolean {
+  return (
+    typeof reportedSeq === 'number' &&
+    Number.isInteger(reportedSeq) &&
+    reportedSeq > 0 &&
+    reportedSeq === latestSeq
+  );
 }
 
 const VALID_KINDS = new Set<OverlayActionKind>([

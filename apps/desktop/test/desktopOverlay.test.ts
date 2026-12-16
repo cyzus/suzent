@@ -12,6 +12,7 @@ import {
   rectToDip,
   resolveOverlayCommand,
   sanitizeTypedPreview,
+  shouldAcceptIdle,
   type DisplayMetrics,
 } from '../src/desktopOverlayModel';
 import { buildOverlayHtml, OVERLAY_CSP } from '../src/desktopOverlayPage';
@@ -193,6 +194,14 @@ test('overlay renderer HTML carries strict offline CSP and NeoBrutalist visual e
   assert.match(html, /id="cursor"/);
   assert.match(html, /id="hud"/);
   assert.match(html, /brutal-ripple/);
+});
+
+test('shouldAcceptIdle rejects stale or untyped idle notifications', () => {
+  assert.equal(shouldAcceptIdle(3, 3), true);
+  assert.equal(shouldAcceptIdle(2, 3), false);
+  assert.equal(shouldAcceptIdle(undefined, 3), false);
+  assert.equal(shouldAcceptIdle(0, 0), false);
+  assert.equal(shouldAcceptIdle('3', 3), false);
 });
 
 test('AgentBrowserLink delivers overlay frames out-of-band only after authentication', async () => {

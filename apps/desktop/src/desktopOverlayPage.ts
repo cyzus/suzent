@@ -332,6 +332,7 @@ export function buildOverlayHtml(): string {
   let cursorX = null;
   let cursorY = null;
   let cursorVisible = false;
+  let activeSeq = 0;
   let animRaf = 0;
   let idleTimer = 0;
   let notifyTimer = 0;
@@ -430,10 +431,11 @@ export function buildOverlayHtml(): string {
     dragOrigin.setAttribute('y', String(fromY - 5));
   }
 
-  function scheduleIdleFade() {
+  function scheduleIdleFade(forSeq) {
     if (idleTimer) clearTimeout(idleTimer);
     if (notifyTimer) clearTimeout(notifyTimer);
     idleTimer = setTimeout(() => {
+      if (forSeq !== activeSeq) return;
       cursorEl.classList.remove('visible', 'pressed');
       cursorChip.classList.remove('visible');
       targetBox.classList.remove('visible');
@@ -441,8 +443,12 @@ export function buildOverlayHtml(): string {
       hudEl.classList.remove('visible');
       cursorVisible = false;
       notifyTimer = setTimeout(() => {
-        if (window.suzentOverlay && typeof window.suzentOverlay.notifyIdle === 'function') {
-          window.suzentOverlay.notifyIdle();
+        if (
+          forSeq === activeSeq &&
+          window.suzentOverlay &&
+          typeof window.suzentOverlay.notifyIdle === 'function'
+        ) {
+          window.suzentOverlay.notifyIdle(forSeq);
         }
       }, IDLE_NOTIFY_BUFFER_MS);
     }, IDLE_FADE_MS);
@@ -479,6 +485,12 @@ export function buildOverlayHtml(): string {
 
   function dispatchCommand(cmd) {
     if (!cmd || typeof cmd !== 'object') return;
+    if (typeof cmd.seq === 'number') {
+      activeSeq = cmd.seq;
+    } else {
+      activeSeq += 1;
+    }
+    const currentSeq = activeSeq;
     if (cmd.type === 'clear') {
       hideAllImmediate();
       return;
@@ -507,7 +519,7 @@ export function buildOverlayHtml(): string {
 
     if (!cmd.point) {
       dragSvg.classList.remove('visible');
-      scheduleIdleFade();
+      scheduleIdleFade(currentSeq);
       return;
     }
 
@@ -563,7 +575,7 @@ export function buildOverlayHtml(): string {
       ) {
         triggerPress(destX, destY, cmd.pulseCount === 2 ? 2 : 1);
       }
-      scheduleIdleFade();
+      scheduleIdleFade(currentSeq);
     };
 
     if (travelMs <= 0) {
