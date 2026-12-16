@@ -1,3 +1,4 @@
+import type { JSX } from 'react';
 import { useEffect, useMemo, useState } from 'react';
 import { useChatStore } from '../../hooks/useChatStore';
 import { useCompact, type CompactionStage } from '../../hooks/useCompact';

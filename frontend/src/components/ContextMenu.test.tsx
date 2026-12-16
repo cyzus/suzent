@@ -25,7 +25,12 @@ function setup(): {
   vi.stubGlobal('document', { body: {}, activeElement: buttons[0] });
   const onClose = vi.fn();
   const onEscape = vi.fn();
-  const element = ContextMenu({ anchor: { x: 0, y: 0 }, children: null, onClose, onEscape });
+  const element = ContextMenu({
+    anchor: { x: 0, y: 0 },
+    children: null,
+    onClose,
+    onEscape,
+  }) as React.ReactElement<{ onKeyDown: (event: unknown) => void }>;
   return {
     buttons,
     onClose,

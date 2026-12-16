@@ -87,8 +87,8 @@ interface ChatInputPanelProps {
   config: ChatConfig;
   setConfig: React.Dispatch<React.SetStateAction<ChatConfig>>;
   backendConfig: ConfigOptions | null;
-  fileInputRef: React.RefObject<HTMLInputElement>;
-  textareaRef: React.RefObject<HTMLTextAreaElement>;
+  fileInputRef: React.RefObject<HTMLInputElement | null>;
+  textareaRef: React.RefObject<HTMLTextAreaElement | null>;
   configReady: boolean;
   streamingForCurrentChat: boolean;
   stopStreaming?: () => void; // Optional because only used in footer sometimes

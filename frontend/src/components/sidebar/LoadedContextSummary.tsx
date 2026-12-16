@@ -1,3 +1,4 @@
+import type { JSX } from 'react';
 /**
  * Compact overview section showing what rules, project context, and skills are
  * loaded into the current normal Agent session, plus an inline-expandable

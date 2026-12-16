@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { Children, type MouseEvent, type ReactElement } from 'react';
+import { Children, type MouseEvent, type ReactElement, type ReactNode } from 'react';
 import { ImageContextMenu, showImageMenu } from './ImageContextMenu';
 
 const state = vi.hoisted(() => ({
@@ -16,8 +16,12 @@ vi.mock('react', async (original) => ({
 }));
 vi.mock('../i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }));
 
-function items(): ReactElement[] {
-  return Children.toArray(ImageContextMenu()!.props.children) as ReactElement[];
+type ItemProps = { children: ReactNode; onClick: () => unknown };
+
+function items(): ReactElement<ItemProps>[] {
+  return Children.toArray(
+    (ImageContextMenu() as ReactElement<{ children: ReactNode }>).props.children
+  ) as ReactElement<ItemProps>[];
 }
 
 it('preserves the native menu for images hosted outside the app and backend', () => {

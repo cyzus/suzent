@@ -158,7 +158,7 @@ export function useSurfaceSlot(
   enabled = true
 ): (node: HTMLDivElement | null) => void {
   const workspace = useInlineSurfaceContext()?.workspace;
-  const cleanup = useRef<(() => void) | undefined>();
+  const cleanup = useRef<(() => void) | undefined>(undefined);
   // Ref detachment happens before DOM removal, so move live iframes out while
   // their old slot is still connected (layout-effect cleanup can be too late).
   return useCallback(

@@ -1,3 +1,4 @@
+import type { JSX } from 'react';
 import { BrutalButton } from '../BrutalButton';
 import { getMonacoThemeName, makeBeforeMount } from '../chat/editorTheme';
 import { lazy, Suspense, useDeferredValue, useEffect, useRef, useState } from 'react';

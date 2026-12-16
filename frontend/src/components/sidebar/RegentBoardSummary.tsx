@@ -1,3 +1,4 @@
+import type { JSX } from 'react';
 import { useChatStates } from '../../hooks/useChatStates';
 import { useI18n } from '../../i18n';
 import {

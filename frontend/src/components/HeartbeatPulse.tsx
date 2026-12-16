@@ -1,3 +1,4 @@
+import type { JSX } from 'react';
 import type { HeartbeatPulse as Pulse } from '../hooks/useHeartbeatPulse';
 
 const EKG_CLASS: Record<Pulse['ekg'], string> = {

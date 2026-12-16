@@ -1,3 +1,4 @@
+import type { JSX } from 'react';
 import { ChevronRightIcon } from '@heroicons/react/24/outline';
 import { useContextUsageStats } from '../../hooks/useContextUsageStats';
 import { useI18n } from '../../i18n';

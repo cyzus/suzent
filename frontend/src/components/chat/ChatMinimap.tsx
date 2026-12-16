@@ -34,7 +34,7 @@ const HOVER_WAVE_PX = 30;
 
 interface ChatMinimapProps {
   messages: Message[];
-  scrollContainerRef: React.RefObject<HTMLDivElement>;
+  scrollContainerRef: React.RefObject<HTMLDivElement | null>;
   onJumpToMessage: (index: number) => void;
   /** Turns older than the loaded page, drawn ahead of the loaded ones. */
   outline?: ChatOutlineEntry[];

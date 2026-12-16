@@ -26,7 +26,7 @@ export function ZoomableImage({
 }: {
   src: string;
   alt: string;
-  imageRef: React.RefObject<HTMLImageElement>;
+  imageRef: React.RefObject<HTMLImageElement | null>;
 }): React.ReactElement {
   const viewport = useRef<HTMLDivElement>(null);
   const transform = useRef<ImageTransform>({ scale: 1, x: 0, y: 0 });

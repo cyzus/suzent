@@ -6,7 +6,7 @@ import {
   ChevronRightIcon,
   XMarkIcon,
 } from '@heroicons/react/24/outline';
-import { Dialog } from '@headlessui/react';
+import { Dialog, DialogPanel, DialogTitle } from '@headlessui/react';
 import React, { useEffect, useRef } from 'react';
 import { useI18n } from '../i18n';
 import { downloadFileFromUrl } from '../lib/api';
@@ -80,8 +80,8 @@ export const ImageViewer: React.FC<ImageViewerProps> = ({
     <Dialog open onClose={onClose} className="relative z-[1000]">
       <div className="fixed inset-0 bg-black/80 backdrop-blur-sm" aria-hidden="true" />
       <div className="fixed inset-0">
-        <Dialog.Panel data-image-viewer-panel className="relative h-full w-full overflow-hidden">
-          <Dialog.Title className="sr-only">{t('imageViewer.fullScreenAlt')}</Dialog.Title>
+        <DialogPanel data-image-viewer-panel className="relative h-full w-full overflow-hidden">
+          <DialogTitle className="sr-only">{t('imageViewer.fullScreenAlt')}</DialogTitle>
           <div className="absolute right-4 top-[calc(1rem_+_env(titlebar-area-height,0px))] z-10 flex items-center gap-2">
             <BrutalIconButton
               variant="ghost"
@@ -137,7 +137,7 @@ export const ImageViewer: React.FC<ImageViewerProps> = ({
               </div>
             )}
           </div>
-        </Dialog.Panel>
+        </DialogPanel>
       </div>
     </Dialog>
   );
