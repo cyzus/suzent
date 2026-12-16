@@ -3,7 +3,7 @@ import { useI18n } from '../i18n';
 import { startPanelResize, type PanelResizeAction } from '../lib/panelResize';
 
 interface PanelResizeHandleProps {
-  panelRef: React.RefObject<HTMLElement>;
+  panelRef: React.RefObject<HTMLElement | null>;
   side: 'left' | 'right';
   width: number;
   minWidth: number;
@@ -18,7 +18,7 @@ interface PanelResizeHandleProps {
   dockMaxWidth?: number;
   coverWidth?: number;
   initiallyCovering?: boolean;
-  spacerRef?: React.RefObject<HTMLElement>;
+  spacerRef?: React.RefObject<HTMLElement | null>;
   hint?: string;
   onDraggingChange?: (dragging: boolean) => void;
 }

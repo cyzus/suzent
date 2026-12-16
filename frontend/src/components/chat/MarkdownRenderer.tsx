@@ -316,7 +316,12 @@ export const MarkdownRenderer = React.memo<MarkdownRendererProps>(
               (node, i) => (typeof node === 'string' ? linkText(node, `${key}-t${i}`, link) : node)
             );
           }
-          if (React.isValidElement(child) && child.props?.children) {
+          if (
+            React.isValidElement<{ children?: React.ReactNode; node?: { tagName?: string } }>(
+              child
+            ) &&
+            child.props?.children
+          ) {
             if (child.type === 'code' || child.props?.node?.tagName === 'code') {
               return child;
             }

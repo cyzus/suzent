@@ -191,7 +191,7 @@ const AgentBadgeComponent: React.FC<AgentBadgeProps> = ({
   // doing now instead of staying frozen on the last failure.
   const [errorFlash, setErrorFlash] = useState(false);
   const seenErrorCountRef = React.useRef(errorCount);
-  const flashTimerRef = React.useRef<ReturnType<typeof setTimeout>>();
+  const flashTimerRef = React.useRef<ReturnType<typeof setTimeout>>(undefined);
 
   // The timer lives outside the effect's cleanup: a count that drops (parts
   // reconciled after a resume) re-runs the effect, and cancelling the timer

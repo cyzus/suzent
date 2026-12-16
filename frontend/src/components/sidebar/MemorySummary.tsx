@@ -1,3 +1,4 @@
+import type { JSX } from 'react';
 /**
  * The overview's memory section: what the latest turn recalled, what this chat
  * saved, and a light hint of the background organizing that spans every chat.
