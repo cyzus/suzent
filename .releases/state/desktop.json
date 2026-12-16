@@ -364,6 +364,7 @@
     ".releases/changes/onboarding-model-roles.json",
     ".releases/changes/online-skills-mcp-registry.json",
     ".releases/changes/page-loading-skeletons.json",
+    ".releases/changes/parallel-approval-review-and-nonblocking-inbox.json",
     ".releases/changes/per-chat-drafts-steer-images.json",
     ".releases/changes/perf-fork-acp-switching.json",
     ".releases/changes/persist-completed-stream-response.json",

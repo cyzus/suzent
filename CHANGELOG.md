@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Release notes
 - On Windows, the minimize, maximize and close buttons now dim along with the page while the full-screen image viewer is open.
 - Settings, chat and Plugins now show a preview of the page loading in, with the cube animation on top, instead of a bare spinner or text.
+- Evaluate parallel deferred tool approvals concurrently, offload agent inbox SQLite calls off the event loop to avoid 10s stalls, and log explicit decision-model timeouts.
 - Upgrade the app's interface to React 19, with fewer stutters while a reply streams in.
 - Long chats stay smoother: typing or a streaming reply no longer redraws every earlier message.
 - Move the desktop interface to Tailwind CSS 4 for faster builds, and show the light yellow hover and highlight tints that never appeared before.
