@@ -74,7 +74,12 @@ async def decide(
         try:
             model = create_decision_model(model_id)
         except Exception as exc:
-            logger.warning("Decision model {} is unavailable: {}", model_id, exc)
+            logger.warning(
+                "Decision model {} is unavailable ({}): {}",
+                model_id,
+                type(exc).__name__,
+                exc,
+            )
             return None
 
     agent = Agent(model, output_type=output_type, instructions=instructions)
@@ -82,8 +87,20 @@ async def decide(
         result = await asyncio.wait_for(
             agent.run(state), timeout=DECIDE_TIMEOUT_SECONDS
         )
+    except TimeoutError:
+        logger.warning(
+            "Decision model {} timed out after {:.1f}s",
+            model_id,
+            DECIDE_TIMEOUT_SECONDS,
+        )
+        return None
     except Exception as exc:
-        logger.warning("Decision model {} could not decide: {}", model_id, exc)
+        logger.warning(
+            "Decision model {} could not decide ({}): {}",
+            model_id,
+            type(exc).__name__,
+            exc,
+        )
         return None
     details = result.response.provider_details or {}
     raw_confidence = details.get("confidence") or {}

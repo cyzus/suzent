@@ -1030,3 +1030,39 @@ async def test_a_dispatcher_that_dies_logs_it_and_can_start_again(monkeypatch):
 
     assert errors and "boom" in errors[0]
     assert dispatcher._running is False
+
+
+@pytest.mark.asyncio
+async def test_drain_available_claims_off_the_event_loop_thread(monkeypatch):
+    import threading
+
+    loop_thread = threading.get_ident()
+    claim_threads: list[int] = []
+    claim_entered = threading.Event()
+    release_claim = threading.Event()
+
+    class BlockingDatabase:
+        def claim_next_agent_message(self, *, worker_id, lease_seconds):
+            claim_threads.append(threading.get_ident())
+            claim_entered.set()
+            release_claim.wait(timeout=2.0)
+            return None
+
+    dispatcher = AgentInboxDispatcher()
+    dispatcher._running = True
+    monkeypatch.setattr(
+        "suzent.core.agent_inbox.get_database", lambda: BlockingDatabase()
+    )
+
+    drain_task = asyncio.create_task(dispatcher._drain_available())
+    # Wait until the worker thread is blocked inside claim_next_agent_message,
+    # proving the event loop stays responsive while SQLite waits on a lock.
+    while not claim_entered.is_set():
+        await asyncio.sleep(0.005)
+    loop_responsive = True
+    release_claim.set()
+    started = await drain_task
+
+    assert loop_responsive is True
+    assert started is False
+    assert claim_threads and claim_threads[0] != loop_thread
