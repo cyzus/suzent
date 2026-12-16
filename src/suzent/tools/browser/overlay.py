@@ -684,13 +684,13 @@ OVERLAY_SHOW_SCRIPT = r"""
             { duration: 460, easing: 'cubic-bezier(0.16, 1, 0.3, 1)', fill: 'forwards' }
           );
           anim.onfinish = () => ring.remove();
-          state.later(() => ring.remove(), 520);
+          setTimeout(() => ring.remove(), 520);
           return;
         } catch {}
       }
-      state.later(() => ring.remove(), 400);
+      setTimeout(() => ring.remove(), 400);
     };
-    if (delayMs > 0) state.later(launch, delayMs);
+    if (delayMs > 0) setTimeout(launch, delayMs);
     else launch();
   };
 
@@ -773,6 +773,9 @@ OVERLAY_SHOW_SCRIPT = r"""
     }
 
     state.later(() => setStyles(state.cursor, { 'opacity': '0' }), 1550);
+  } else {
+    setStyles(state.cursor, { 'opacity': '0' });
+    setStyles(state.trailSvg, { 'opacity': '0' });
   }
 
   // 5. Scroll direction capsule.
@@ -797,6 +800,8 @@ OVERLAY_SHOW_SCRIPT = r"""
       } catch {}
     }
     state.later(() => setStyles(state.scrollPill, { 'opacity': '0' }), 520);
+  } else {
+    setStyles(state.scrollPill, { 'opacity': '0' });
   }
 
   return true;

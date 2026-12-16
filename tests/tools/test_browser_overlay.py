@@ -275,6 +275,33 @@ async def test_overlay_respects_strict_csp_trusted_types_hit_testing_and_snapsho
                 assert "SUZENT" not in snap["text"]
                 assert "CLICK" not in snap["text"]
 
+                # Follow click immediately with scroll: cursor & trail hide instead of sticking
+                scroll_ev = build_action_event("scroll", dx=0, dy=400)
+                await page.evaluate(
+                    f"(payload) => ({OVERLAY_SHOW_SCRIPT})(null, payload)", scroll_ev
+                )
+                after_scroll = await page.evaluate(
+                    """() => ({
+                        cursorOpacity: globalThis.__suzentOverlay.cursor.style.opacity,
+                        trailOpacity: globalThis.__suzentOverlay.trailSvg.style.opacity,
+                        scrollOpacity: globalThis.__suzentOverlay.scrollPill.style.opacity,
+                    })"""
+                )
+                assert after_scroll == {
+                    "cursorOpacity": "0",
+                    "trailOpacity": "0",
+                    "scrollOpacity": "1",
+                }
+
+                # Follow scroll immediately with click: scrollPill hides instead of sticking
+                await btn_handle.evaluate(OVERLAY_SHOW_SCRIPT, click_event)
+                assert (
+                    await page.evaluate(
+                        "globalThis.__suzentOverlay.scrollPill.style.opacity"
+                    )
+                    == "0"
+                )
+
                 # Clean up overlay completely
                 await page.evaluate(OVERLAY_DESTROY_SCRIPT)
                 assert await page.evaluate(
