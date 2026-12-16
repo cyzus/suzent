@@ -21,6 +21,7 @@ import { fetchAcpLogins, startAcpLogin, cancelAcpLogin, isLoginActive } from '..
 import type { AcpLoginState } from '../../lib/acpLogin';
 import { hoverText } from '../../lib/hoverText';
 import { invalidateAcpAgents } from '../../hooks/useAcpAgents';
+import { ListSkeleton } from '../PageLoading';
 
 // ---------------------------------------------------------------------------
 // Auth status badge
@@ -484,8 +485,8 @@ export function AcpAgentsTab(): React.ReactElement {
         )}
 
         {loading ? (
-          <div className="p-8 text-center font-bold uppercase text-neutral-500 dark:text-neutral-400">
-            {t('common.loading')}
+          <div role="status" aria-label={t('common.loading')}>
+            <ListSkeleton rows={3} />
           </div>
         ) : agents.length === 0 ? (
           <div className="text-center py-8 text-neutral-600 dark:text-neutral-300 font-bold uppercase">
