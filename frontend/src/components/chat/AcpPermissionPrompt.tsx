@@ -46,7 +46,7 @@ export const AcpPermissionPrompt: React.FC<Props> = ({ request, stale }) => {
         {t('acp.permission.header')}
       </div>
       <div className="p-3 flex flex-col gap-2">
-        <div className="font-mono text-sm break-words">{title}</div>
+        <div className="font-mono text-sm wrap-break-word">{title}</div>
         {request.toolCall?.kind && (
           <div className="text-[10px] font-mono uppercase text-neutral-500">
             {request.toolCall.kind}
@@ -86,7 +86,7 @@ export const AcpPermissionPrompt: React.FC<Props> = ({ request, stale }) => {
           </div>
         )}
 
-        {error && <div className="text-[11px] font-mono text-red-600 break-words">{error}</div>}
+        {error && <div className="text-[11px] font-mono text-red-600 wrap-break-word">{error}</div>}
       </div>
     </div>
   );

@@ -164,7 +164,7 @@ export function EmbeddedWebPage({ url, visible }: EmbeddedWebPageProps): React.R
       {error && (
         <p role="alert" className="p-4 text-sm text-red-700 dark:text-red-300">
           {t('webActivities.embedError')}
-          <span className="block mt-2 text-xs break-words">{error}</span>
+          <span className="block mt-2 text-xs wrap-break-word">{error}</span>
         </p>
       )}
     </div>

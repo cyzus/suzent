@@ -941,7 +941,7 @@ const MessageList: React.FC<{
         );
       })}
       {liveTurnStatus && (
-        <div className={chatId === FOCAL_CHAT_ID ? '!mt-2' : '!mt-2 pl-1 pr-4 md:pr-12'}>
+        <div className={chatId === FOCAL_CHAT_ID ? 'mt-2!' : 'mt-2! pl-1 pr-4 md:pr-12'}>
           {liveTurnStatus}
         </div>
       )}

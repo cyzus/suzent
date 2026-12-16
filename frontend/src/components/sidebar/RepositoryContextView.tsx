@@ -99,7 +99,7 @@ export function ContextFileCard({
   };
 
   const body = (
-    <div className="break-words px-3 py-2.5 text-[13px] leading-5 text-slate-700 dark:text-zinc-200 [&_blockquote]:my-2 [&_li]:my-0 [&_ol]:my-1.5 [&_p]:my-1.5 [&_pre]:my-2 [&_ul]:my-1.5">
+    <div className="wrap-break-word px-3 py-2.5 text-[13px] leading-5 text-slate-700 dark:text-zinc-200 [&_blockquote]:my-2 [&_li]:my-0 [&_ol]:my-1.5 [&_p]:my-1.5 [&_pre]:my-2 [&_ul]:my-1.5">
       <MarkdownRenderer content={content} compact />
     </div>
   );
@@ -204,7 +204,7 @@ export function ContextFileCard({
                 <textarea
                   value={draft}
                   onChange={(event) => setDraft(event.target.value)}
-                  className="min-h-0 w-full flex-1 resize-none border-2 border-brutal-black bg-white p-3 font-mono text-xs leading-5 text-brutal-black focus:outline-none focus:ring-2 focus:ring-brutal-black dark:bg-zinc-800 dark:text-white"
+                  className="min-h-0 w-full flex-1 resize-none border-2 border-brutal-black bg-white p-3 font-mono text-xs leading-5 text-brutal-black focus:outline-hidden focus:ring-2 focus:ring-brutal-black dark:bg-zinc-800 dark:text-white"
                   autoFocus
                 />
                 <div className="flex shrink-0 justify-end gap-2">

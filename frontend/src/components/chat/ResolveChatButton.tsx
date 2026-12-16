@@ -66,9 +66,9 @@ export function ResolveChatButton({ chatId }: { chatId: string }): React.ReactEl
             saving.current = false;
           });
       }}
-      className={`inline-flex h-6 w-6 shrink-0 items-center justify-center self-center border border-neutral-300 dark:border-zinc-600 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-brutal-blue disabled:opacity-60 ${failed ? 'bg-brutal-red text-white' : resolved ? 'bg-brutal-green text-brutal-black' : 'text-neutral-500 enabled:hover:bg-brutal-green enabled:hover:text-brutal-black dark:text-neutral-300'}`}
+      className={`inline-flex h-6 w-6 shrink-0 items-center justify-center self-center border border-neutral-300 dark:border-zinc-600 transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-brutal-blue disabled:opacity-60 ${failed ? 'bg-brutal-red text-white' : resolved ? 'bg-brutal-green text-brutal-black' : 'text-neutral-500 enabled:hover:bg-brutal-green enabled:hover:text-brutal-black dark:text-neutral-300'}`}
     >
-      <CheckIcon className="h-3.5 w-3.5 stroke-[3]" aria-hidden="true" />
+      <CheckIcon className="h-3.5 w-3.5 stroke-3" aria-hidden="true" />
     </button>
   );
 }

@@ -49,7 +49,7 @@ const hostPathOf = (volume: string): string =>
 const baseNameOf = (path: string): string => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 
 const ITEM_CLASS =
-  'w-full flex items-center gap-2.5 px-3 py-2 text-left text-sm font-medium text-brutal-black dark:text-white hover:bg-brutal-yellow/40 dark:hover:bg-zinc-700 focus:outline-none focus-visible:bg-brutal-yellow/40 disabled:opacity-40 disabled:hover:bg-transparent disabled:cursor-not-allowed';
+  'w-full flex items-center gap-2.5 px-3 py-2 text-left text-sm font-medium text-brutal-black dark:text-white hover:bg-brutal-yellow/40 dark:hover:bg-zinc-700 focus:outline-hidden focus-visible:bg-brutal-yellow/40 disabled:opacity-40 disabled:hover:bg-transparent disabled:cursor-not-allowed';
 const SECTION_LABEL_CLASS =
   'px-3 pt-2 pb-1 text-[11px] font-bold text-neutral-500 dark:text-neutral-400';
 
@@ -267,7 +267,7 @@ export const ComposerAddMenu: React.FC<ComposerAddMenuProps> = ({
               <button
                 type="button"
                 onClick={() => folders.onRemoveVolume(index)}
-                className="w-7 h-7 shrink-0 flex items-center justify-center text-neutral-500 dark:text-neutral-400 hover:bg-brutal-red hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-brutal-blue"
+                className="w-7 h-7 shrink-0 flex items-center justify-center text-neutral-500 dark:text-neutral-400 hover:bg-brutal-red hover:text-white focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brutal-blue"
                 title={`${t('folderContext.remove')}: ${baseNameOf(path)}`}
                 aria-label={`${t('folderContext.remove')}: ${baseNameOf(path)}`}
               >
@@ -284,7 +284,7 @@ export const ComposerAddMenu: React.FC<ComposerAddMenuProps> = ({
                 key={item.path}
                 type="button"
                 role="menuitem"
-                className={`${ITEM_CLASS} !py-1.5`}
+                className={`${ITEM_CLASS} py-1.5!`}
                 onClick={() => mountFolders([item.path])}
                 title={item.path}
               >
@@ -326,7 +326,7 @@ export const ComposerAddMenu: React.FC<ComposerAddMenuProps> = ({
         aria-expanded={menuOpen}
         aria-label={t('chatInput.addMenu')}
         title={t('chatInput.addMenu')}
-        className="w-9 h-9 shrink-0 flex items-center justify-center bg-transparent text-brutal-black dark:text-white hover:bg-neutral-200 dark:hover:bg-zinc-700 transition-colors disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-brutal-blue"
+        className="w-9 h-9 shrink-0 flex items-center justify-center bg-transparent text-brutal-black dark:text-white hover:bg-neutral-200 dark:hover:bg-zinc-700 transition-colors disabled:opacity-40 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brutal-blue"
       >
         <PlusIcon
           className={`w-5 h-5 stroke-2 transition-transform duration-150 ${menuOpen ? 'rotate-45' : ''}`}
@@ -346,7 +346,7 @@ export const ComposerAddMenu: React.FC<ComposerAddMenuProps> = ({
           disabled={disabled}
           aria-haspopup="menu"
           title={activePaths.join('\n')}
-          className="chat-composer-folder h-7 min-w-0 max-w-[10rem] flex items-center gap-1 px-1.5 text-xs font-medium text-neutral-600 dark:text-neutral-300 hover:bg-neutral-200 hover:text-brutal-black dark:hover:bg-zinc-700 dark:hover:text-white transition-colors disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-brutal-blue"
+          className="chat-composer-folder h-7 min-w-0 max-w-40 flex items-center gap-1 px-1.5 text-xs font-medium text-neutral-600 dark:text-neutral-300 hover:bg-neutral-200 hover:text-brutal-black dark:hover:bg-zinc-700 dark:hover:text-white transition-colors disabled:opacity-40 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brutal-blue"
         >
           <FolderIcon className="w-3.5 h-3.5 shrink-0" />
           <span className="chat-composer-folder-label truncate">{folderSummary}</span>
@@ -365,7 +365,7 @@ export const ComposerAddMenu: React.FC<ComposerAddMenuProps> = ({
               maxHeight: position?.maxHeight,
               visibility: position ? 'visible' : 'hidden',
             }}
-            className={`fixed z-[9999] ${view === 'folders' ? 'w-80' : 'w-60'} max-w-[calc(100vw-32px)] overflow-y-auto bg-white dark:bg-zinc-800 border-3 border-brutal-black shadow-brutal-overlay py-1.5 animate-brutal-drop`}
+            className={`fixed z-9999 ${view === 'folders' ? 'w-80' : 'w-60'} max-w-[calc(100vw-32px)] overflow-y-auto bg-white dark:bg-zinc-800 border-3 border-brutal-black shadow-brutal-overlay py-1.5 animate-brutal-drop`}
           >
             {view === 'folders' ? foldersView : rootView}
           </div>,

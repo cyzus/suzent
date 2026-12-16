@@ -278,7 +278,7 @@ export function EnvironmentGitPreviewLine({
         <span className="shrink-0 text-amber-700 dark:text-amber-300">●{totalChanged}</span>
       )}
       {extraCount > 0 && (
-        <span className="shrink-0 rounded bg-neutral-200/80 px-1 text-[10px] text-neutral-600 dark:bg-zinc-700 dark:text-neutral-300">
+        <span className="shrink-0 rounded-sm bg-neutral-200/80 px-1 text-[10px] text-neutral-600 dark:bg-zinc-700 dark:text-neutral-300">
           +{extraCount}
         </span>
       )}
@@ -362,7 +362,7 @@ export function EnvironmentGitCard({
   const hasFileList = repo.files.length > 0;
 
   return (
-    <div className="rounded border border-neutral-200 bg-neutral-50/70 p-2 text-xs dark:border-zinc-700/80 dark:bg-zinc-800/50">
+    <div className="rounded-sm border border-neutral-200 bg-neutral-50/70 p-2 text-xs dark:border-zinc-700/80 dark:bg-zinc-800/50">
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5 font-mono text-[11px] text-neutral-800 dark:text-neutral-100">
           <GitBranchIcon className="h-3.5 w-3.5 shrink-0 text-neutral-400 dark:text-neutral-500" />
@@ -394,7 +394,7 @@ export function EnvironmentGitCard({
         ) : (
           <span className="flex shrink-0 items-center gap-1 text-[11px] text-neutral-500 dark:text-neutral-400">
             {repo.primary && multiRepo && (
-              <span className="rounded border border-neutral-300 px-1 font-mono text-[9px] uppercase text-neutral-500 dark:border-zinc-600 dark:text-neutral-400">
+              <span className="rounded-sm border border-neutral-300 px-1 font-mono text-[9px] uppercase text-neutral-500 dark:border-zinc-600 dark:text-neutral-400">
                 {t('status.gitPrimaryCwd')}
               </span>
             )}
@@ -566,7 +566,7 @@ export function EnvironmentSummary({
               onClick={() => setSettingsOpen(true)}
               title={t('projectSettings.title')}
               aria-label={t('projectSettings.title')}
-              className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-neutral-400 transition-colors hover:bg-neutral-200 hover:text-brutal-black dark:hover:bg-zinc-700 dark:hover:text-white"
+              className="flex h-5 w-5 shrink-0 items-center justify-center rounded-sm text-neutral-400 transition-colors hover:bg-neutral-200 hover:text-brutal-black dark:hover:bg-zinc-700 dark:hover:text-white"
             >
               <Cog6ToothIcon className="h-3.5 w-3.5" />
             </button>

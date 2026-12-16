@@ -305,7 +305,7 @@ export const MemoryMarkdown: React.FC<MemoryMarkdownProps> = ({
 
   return (
     <div
-      className={`memory-md break-words ${variant === 'document' ? 'text-[14px] leading-6' : 'text-[15px] leading-7'} ${className}`}
+      className={`memory-md wrap-break-word ${variant === 'document' ? 'text-[14px] leading-6' : 'text-[15px] leading-7'} ${className}`}
     >
       <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={plugins} components={components}>
         {prepared}

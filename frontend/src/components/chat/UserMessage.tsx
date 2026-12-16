@@ -442,7 +442,7 @@ const UserMessageComponent: React.FC<UserMessageProps> = ({
                     size: Math.max(0.1, new Blob([promptContext]).size / 1024).toFixed(1),
                   })}
                 </summary>
-                <pre className="mt-2 max-h-80 w-full overflow-auto whitespace-pre-wrap break-words border-2 border-brutal-black bg-white px-3 py-2 text-left font-mono text-[11px] leading-relaxed text-neutral-600 dark:border-white/10 dark:bg-zinc-900 dark:text-zinc-400">
+                <pre className="mt-2 max-h-80 w-full overflow-auto whitespace-pre-wrap wrap-break-word border-2 border-brutal-black bg-white px-3 py-2 text-left font-mono text-[11px] leading-relaxed text-neutral-600 dark:border-white/10 dark:bg-zinc-900 dark:text-zinc-400">
                   {promptContext}
                 </pre>
               </details>
@@ -476,7 +476,7 @@ const UserMessageComponent: React.FC<UserMessageProps> = ({
                     <div className="flex gap-2">
                       <button
                         onClick={(e) => onFileClick?.(file.path, file.filename, e.shiftKey)}
-                        className="shrink-0 p-2 bg-brutal-yellow border-2 border-brutal-black text-brutal-black hover:translate-x-[1px] hover:translate-y-[1px] transition-all"
+                        className="shrink-0 p-2 bg-brutal-yellow border-2 border-brutal-black text-brutal-black hover:translate-x-px hover:translate-y-px transition-all"
                         title={t('chatMessage.viewFile')}
                       >
                         <EyeIcon className="w-4 h-4" />
@@ -484,7 +484,7 @@ const UserMessageComponent: React.FC<UserMessageProps> = ({
                       <a
                         href={downloadUrl}
                         download={file.filename}
-                        className="shrink-0 p-2 bg-brutal-blue border-2 border-brutal-black text-white hover:translate-x-[1px] hover:translate-y-[1px] transition-all"
+                        className="shrink-0 p-2 bg-brutal-blue border-2 border-brutal-black text-white hover:translate-x-px hover:translate-y-px transition-all"
                         title={t('chatMessage.downloadFile')}
                       >
                         <ArrowDownTrayIcon className="w-4 h-4" />
@@ -503,7 +503,7 @@ const UserMessageComponent: React.FC<UserMessageProps> = ({
             <div
               className={`relative min-w-0 max-w-full border-2 border-brutal-black bg-neutral-100 px-4 py-2.5 shadow-brutal-sm select-text dark:border-white/10 dark:bg-zinc-800 ${chatId === FOCAL_CHAT_ID ? 'regent-user-bubble' : ''}`}
             >
-              <div className="prose prose-sm max-w-none break-words text-brutal-black dark:text-zinc-200 font-sans font-normal leading-relaxed whitespace-pre-wrap">
+              <div className="prose prose-sm max-w-none wrap-break-word text-brutal-black dark:text-zinc-200 font-sans font-normal leading-relaxed whitespace-pre-wrap">
                 {splitQuotes(content).map((part, idx) =>
                   part.quote ? (
                     <QuoteBlock key={idx}>
@@ -569,7 +569,7 @@ const UserMessageComponent: React.FC<UserMessageProps> = ({
                 resendEditing();
               }
             }}
-            className="w-full resize-none bg-neutral-100 dark:bg-zinc-800 border-2 border-brutal-blue px-4 py-2.5 text-sm leading-relaxed font-sans text-brutal-black dark:text-zinc-200 focus:outline-none"
+            className="w-full resize-none bg-neutral-100 dark:bg-zinc-800 border-2 border-brutal-blue px-4 py-2.5 text-sm leading-relaxed font-sans text-brutal-black dark:text-zinc-200 focus:outline-hidden"
           />
           <div className="flex flex-wrap items-center justify-between gap-3">
             <span className="min-w-0 basis-40 text-xs text-neutral-500 dark:text-neutral-400 flex-1">

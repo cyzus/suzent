@@ -86,7 +86,7 @@ export function WorkspacePanel({
       ref={panel}
       tabIndex={-1}
       data-workspace-panel={id}
-      className={`relative flex h-full min-h-0 w-full min-w-0 overflow-hidden bg-white text-brutal-black outline-none dark:bg-zinc-900 dark:text-white ${className}`}
+      className={`relative flex h-full min-h-0 w-full min-w-0 overflow-hidden bg-white text-brutal-black outline-hidden dark:bg-zinc-900 dark:text-white ${className}`}
     >
       {children}
     </section>,

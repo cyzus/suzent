@@ -68,7 +68,7 @@ function getVariantStyles(
     case 'default':
     default:
       return isActive
-        ? 'border-2 border-brutal-black bg-brutal-black text-white shadow-none translate-x-[1px] translate-y-[1px] transition-all'
+        ? 'border-2 border-brutal-black bg-brutal-black text-white shadow-none translate-x-px translate-y-px transition-all'
         : 'border-2 border-brutal-black bg-white dark:bg-zinc-800 text-brutal-black dark:text-white hover:bg-neutral-100 dark:hover:bg-zinc-700 brutal-btn';
   }
 }
@@ -168,7 +168,7 @@ export const BrutalIconButton: React.FC<BrutalIconButtonProps> = ({
     size={size}
     title={title ?? label}
     aria-label={label}
-    className={`active:!translate-x-0 active:!translate-y-0 ${className}`}
+    className={`active:translate-x-0! active:translate-y-0! ${className}`}
     {...props}
   >
     {children}

@@ -16,7 +16,7 @@ export const ReadFileRenderer: React.FC<ToolRendererProps> = ({ parsedArgs, meta
 
   if (!parsed) {
     return (
-      <div className="max-h-[320px] w-full overflow-y-auto overflow-x-hidden rounded-sm bg-neutral-50/70 px-2.5 py-2 scrollbar-thin dark:bg-zinc-800/40">
+      <div className="max-h-[320px] w-full overflow-y-auto overflow-x-hidden rounded-xs bg-neutral-50/70 px-2.5 py-2 scrollbar-thin dark:bg-zinc-800/40">
         <pre className="tool-call-pre m-0 w-full font-mono text-[12px] leading-5 text-neutral-600 dark:text-neutral-300">
           {output || '(no preview available)'}
         </pre>

@@ -381,7 +381,7 @@ export const SkillsDiscoverPanel: React.FC<SkillsDiscoverPanelProps> = ({
                           void openPreview(item);
                         }
                       }}
-                      className="flex items-center gap-3 px-3 py-2 cursor-pointer transition-colors hover:bg-neutral-100 dark:hover:bg-zinc-700 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-brutal-yellow"
+                      className="flex items-center gap-3 px-3 py-2 cursor-pointer transition-colors hover:bg-neutral-100 dark:hover:bg-zinc-700 focus:outline-hidden focus:ring-2 focus:ring-inset focus:ring-brutal-yellow"
                     >
                       <SkillSourceIcon item={item} size="sm" />
 
@@ -453,7 +453,7 @@ export const SkillsDiscoverPanel: React.FC<SkillsDiscoverPanelProps> = ({
                   <div className="flex flex-wrap items-center gap-2">
                     <h3
                       id="discover-skill-detail-title"
-                      className="font-brutal text-2xl uppercase break-words leading-none"
+                      className="font-brutal text-2xl uppercase wrap-break-word leading-none"
                     >
                       {previewItem.name}
                     </h3>
@@ -485,7 +485,7 @@ export const SkillsDiscoverPanel: React.FC<SkillsDiscoverPanelProps> = ({
                 label={t('registry.common.close')}
                 className="shrink-0"
               >
-                <XMarkIcon className="h-5 w-5 stroke-[3]" />
+                <XMarkIcon className="h-5 w-5 stroke-3" />
               </BrutalIconButton>
             </div>
 

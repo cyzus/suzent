@@ -32,7 +32,7 @@ describe('CanvasActionMessage', () => {
     expect(html).not.toContain('regent-status-color-demo');
     expect(html).not.toContain('border-dashed');
     expect(html).not.toContain('break-all');
-    expect(html).toContain('break-words');
+    expect(html).toContain('wrap-break-word');
     expect(html).toContain('justify-end');
   });
 

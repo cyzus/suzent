@@ -48,9 +48,11 @@ export function SectionCardHeader({
           </div>
         )}
         <div className="min-w-0">
-          <h3 className="text-base font-black uppercase leading-tight sm:text-lg">{title}</h3>
+          <h3 className="text-base font-black uppercase leading-tight sm:text-lg sm:leading-7">
+            {title}
+          </h3>
           {description && (
-            <p className="mt-1 max-w-2xl text-xs leading-relaxed text-neutral-600 dark:text-neutral-400 sm:text-sm">
+            <p className="mt-1 max-w-2xl text-xs leading-relaxed text-neutral-600 dark:text-neutral-400 sm:text-sm sm:leading-5">
               {description}
             </p>
           )}
@@ -104,7 +106,7 @@ export function GridCard({
         {headerRight ??
           (active !== undefined && (
             <div
-              className={`w-3.5 h-3.5 border-2 border-brutal-black flex-shrink-0 ${active ? 'bg-brutal-green' : 'bg-transparent dark:border-zinc-500'}`}
+              className={`w-3.5 h-3.5 border-2 border-brutal-black shrink-0 ${active ? 'bg-brutal-green' : 'bg-transparent dark:border-zinc-500'}`}
             />
           ))}
       </div>
@@ -163,7 +165,7 @@ export function CollapsibleSettingsCard({
     <SettingsCard>
       <SectionCardHeader
         {...headerProps}
-        className={open ? headerProps.className : '!mb-0'}
+        className={open ? headerProps.className : 'mb-0!'}
         actions={
           <BrutalButton
             type="button"
@@ -302,7 +304,7 @@ export function SettingsListItem({
 }: SettingsListItemProps): React.ReactElement {
   return (
     <div
-      className={`group !animate-none relative overflow-hidden border-2 border-brutal-black bg-white text-neutral-900 dark:border-zinc-600 dark:bg-zinc-900 dark:text-neutral-100 ${className}`}
+      className={`group animate-none! relative overflow-hidden border-2 border-brutal-black bg-white text-neutral-900 dark:border-zinc-600 dark:bg-zinc-900 dark:text-neutral-100 ${className}`}
     >
       <div className="relative z-10 w-full h-full flex flex-col">{children}</div>
     </div>

@@ -35,7 +35,7 @@ interface ProjectSettingsDialogProps {
 const SECTION_LABEL_CLASS =
   'block text-[10px] font-black uppercase tracking-wider text-neutral-500 dark:text-neutral-400';
 const ADD_BUTTON_CLASS =
-  'flex items-center justify-center gap-1.5 w-full px-3 py-2.5 text-xs font-black uppercase border-2 border-dashed border-brutal-black dark:border-zinc-500 text-brutal-black dark:text-white bg-white dark:bg-zinc-900 hover:bg-brutal-yellow/40 dark:hover:bg-zinc-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-brutal-blue';
+  'flex items-center justify-center gap-1.5 w-full px-3 py-2.5 text-xs font-black uppercase border-2 border-dashed border-brutal-black dark:border-zinc-500 text-brutal-black dark:text-white bg-white dark:bg-zinc-900 hover:bg-brutal-yellow/40 dark:hover:bg-zinc-800 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brutal-blue';
 
 const MAX_SUGGESTIONS = 5;
 
@@ -149,7 +149,7 @@ export const ProjectSettingsDialog: React.FC<ProjectSettingsDialogProps> = ({
 
   const dialog = (
     <div
-      className="fixed inset-0 z-[9998] flex items-center justify-center p-4 animate-brutal-drop"
+      className="fixed inset-0 z-9998 flex items-center justify-center p-4 animate-brutal-drop"
       style={{ backgroundColor: 'rgba(0,0,0,0.4)' }}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -193,7 +193,7 @@ export const ProjectSettingsDialog: React.FC<ProjectSettingsDialogProps> = ({
                 ref={nameRef}
                 value={name}
                 onChange={(event) => setName(event.target.value)}
-                className="w-full min-w-0 px-3 py-2 text-sm font-bold bg-white dark:bg-zinc-800 dark:text-white border-2 border-brutal-black dark:border-zinc-500 focus:outline-none focus:ring-2 focus:ring-brutal-blue"
+                className="w-full min-w-0 px-3 py-2 text-sm font-bold bg-white dark:bg-zinc-800 dark:text-white border-2 border-brutal-black dark:border-zinc-500 focus:outline-hidden focus:ring-2 focus:ring-brutal-blue"
               />
             </label>
           )}
@@ -251,7 +251,7 @@ export const ProjectSettingsDialog: React.FC<ProjectSettingsDialogProps> = ({
                         <button
                           type="button"
                           onClick={() => makePrimary(index)}
-                          className="shrink-0 px-2 py-1 text-[10px] font-black uppercase text-neutral-600 dark:text-neutral-300 opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100 hover:bg-brutal-black hover:text-white dark:hover:bg-white dark:hover:text-brutal-black focus:outline-none focus-visible:ring-2 focus-visible:ring-brutal-blue"
+                          className="shrink-0 px-2 py-1 text-[10px] font-black uppercase text-neutral-600 dark:text-neutral-300 opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100 hover:bg-brutal-black hover:text-white dark:hover:bg-white dark:hover:text-brutal-black focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brutal-blue"
                         >
                           {t('projectSettings.makePrimary')}
                         </button>
@@ -261,7 +261,7 @@ export const ProjectSettingsDialog: React.FC<ProjectSettingsDialogProps> = ({
                         onClick={() => removeFolder(index)}
                         aria-label={`${t('projectSettings.removeFolder')}: ${folderName(path)}`}
                         title={t('projectSettings.removeFolder')}
-                        className="flex h-7 w-7 shrink-0 items-center justify-center text-neutral-500 dark:text-neutral-400 hover:bg-brutal-red hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-brutal-blue"
+                        className="flex h-7 w-7 shrink-0 items-center justify-center text-neutral-500 dark:text-neutral-400 hover:bg-brutal-red hover:text-white focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brutal-blue"
                       >
                         <XMarkIcon className="h-4 w-4" strokeWidth={2.5} />
                       </button>
@@ -287,7 +287,7 @@ export const ProjectSettingsDialog: React.FC<ProjectSettingsDialogProps> = ({
                               ? t('folderContext.recentFolders')
                               : t('folderContext.projectFolders')
                           }
-                          className="group flex w-full items-center gap-2.5 px-1 py-2 text-left hover:bg-brutal-yellow/40 dark:hover:bg-zinc-800 focus:outline-none focus-visible:bg-brutal-yellow/40"
+                          className="group flex w-full items-center gap-2.5 px-1 py-2 text-left hover:bg-brutal-yellow/40 dark:hover:bg-zinc-800 focus:outline-hidden focus-visible:bg-brutal-yellow/40"
                         >
                           <Icon className="h-4 w-4 shrink-0 text-neutral-400 group-hover:text-brutal-black dark:group-hover:text-white" />
                           <span className="shrink-0 text-xs font-bold text-brutal-black dark:text-white">

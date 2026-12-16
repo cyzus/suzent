@@ -597,7 +597,7 @@ export const ComposerEnginePicker: React.FC<ComposerEnginePickerProps> = ({
                   onClick={() => onThinkingChange(item.value)}
                   className={`h-7 px-2 text-xs transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
                     selected
-                      ? 'bg-white text-brutal-black font-bold shadow-sm ring-1 ring-brutal-black/15 dark:bg-brutal-yellow dark:text-brutal-black dark:ring-0'
+                      ? 'bg-white text-brutal-black font-bold shadow-xs ring-1 ring-brutal-black/15 dark:bg-brutal-yellow dark:text-brutal-black dark:ring-0'
                       : 'text-neutral-600 dark:text-neutral-300 font-semibold hover:text-brutal-black dark:hover:text-white'
                   }`}
                 >
@@ -646,7 +646,7 @@ export const ComposerEnginePicker: React.FC<ComposerEnginePickerProps> = ({
                 onClick={() => onThinkingChange(level)}
                 className={`h-7 px-1 text-xs truncate transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
                   selected
-                    ? 'bg-white text-brutal-black font-bold shadow-sm ring-1 ring-brutal-black/15 dark:bg-brutal-yellow dark:text-brutal-black dark:ring-0'
+                    ? 'bg-white text-brutal-black font-bold shadow-xs ring-1 ring-brutal-black/15 dark:bg-brutal-yellow dark:text-brutal-black dark:ring-0'
                     : 'text-neutral-600 dark:text-neutral-300 font-semibold hover:text-brutal-black dark:hover:text-white'
                 }`}
               >
@@ -697,7 +697,7 @@ export const ComposerEnginePicker: React.FC<ComposerEnginePickerProps> = ({
                     onClick={() => onAcpConfigOptionChange(opt.id, opt.currentValue, choice.value)}
                     className={`flex-1 h-7 px-1.5 text-xs truncate transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
                       selected
-                        ? 'bg-white text-brutal-black font-bold shadow-sm ring-1 ring-brutal-black/15 dark:bg-brutal-yellow dark:text-brutal-black dark:ring-0'
+                        ? 'bg-white text-brutal-black font-bold shadow-xs ring-1 ring-brutal-black/15 dark:bg-brutal-yellow dark:text-brutal-black dark:ring-0'
                         : 'text-neutral-600 dark:text-neutral-300 font-semibold hover:text-brutal-black dark:hover:text-white'
                     }`}
                   >
@@ -766,7 +766,7 @@ export const ComposerEnginePicker: React.FC<ComposerEnginePickerProps> = ({
         aria-label={triggerTooltip}
         title={triggerTooltip}
         onClick={() => (isOpen ? closePopover() : openPopover())}
-        className={`h-9 max-w-full min-w-0 overflow-hidden inline-flex items-center gap-1.5 px-2 py-1.5 text-sm font-bold text-brutal-black dark:text-white transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brutal-blue disabled:opacity-40 disabled:cursor-not-allowed ${
+        className={`h-9 max-w-full min-w-0 overflow-hidden inline-flex items-center gap-1.5 px-2 py-1.5 text-sm font-bold text-brutal-black dark:text-white transition-colors focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brutal-blue disabled:opacity-40 disabled:cursor-not-allowed ${
           isOpen
             ? 'bg-neutral-100 dark:bg-zinc-700/80'
             : 'bg-transparent hover:bg-neutral-100 dark:hover:bg-zinc-700/60'
@@ -825,7 +825,7 @@ export const ComposerEnginePicker: React.FC<ComposerEnginePickerProps> = ({
               bottom: pos.bottom,
               maxHeight: pos.maxHeight,
             }}
-            className="fixed z-[9999] w-[min(368px,calc(100vw-16px))] bg-white dark:bg-zinc-800 border-2 border-brutal-black shadow-brutal-overlay flex flex-col overflow-hidden animate-brutal-drop text-left"
+            className="fixed z-9999 w-[min(368px,calc(100vw-16px))] bg-white dark:bg-zinc-800 border-2 border-brutal-black shadow-brutal-overlay flex flex-col overflow-hidden animate-brutal-drop text-left"
           >
             {/* Upper split: bounded height so both Left Rail and Right List fill 100% with zero dead whitespace */}
             <div className="flex min-h-0 flex-1 h-[292px] overflow-hidden">
@@ -919,7 +919,7 @@ export const ComposerEnginePicker: React.FC<ComposerEnginePickerProps> = ({
                       {subBadge && (
                         <span
                           aria-hidden="true"
-                          className="absolute right-[1px] bottom-[1px] px-[2px] py-px font-mono text-[7px] font-bold leading-none bg-white/95 dark:bg-zinc-900 text-neutral-700 dark:text-neutral-200 border border-neutral-300 dark:border-zinc-600"
+                          className="absolute right-px bottom-px px-[2px] py-px font-mono text-[7px] font-bold leading-none bg-white/95 dark:bg-zinc-900 text-neutral-700 dark:text-neutral-200 border border-neutral-300 dark:border-zinc-600"
                         >
                           {subBadge}
                         </span>
@@ -943,7 +943,7 @@ export const ComposerEnginePicker: React.FC<ComposerEnginePickerProps> = ({
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder={t('chatInput.searchModelsPlaceholder')}
-                    className="flex-1 min-w-0 h-full bg-transparent font-mono text-xs font-medium text-brutal-black dark:text-white placeholder:text-neutral-400 dark:placeholder:text-neutral-500 focus:outline-none"
+                    className="flex-1 min-w-0 h-full bg-transparent font-mono text-xs font-medium text-brutal-black dark:text-white placeholder:text-neutral-400 dark:placeholder:text-neutral-500 focus:outline-hidden"
                   />
                   {onRefresh && (
                     <button
@@ -1147,7 +1147,7 @@ export const ComposerEnginePicker: React.FC<ComposerEnginePickerProps> = ({
                               className={`px-2.5 shrink-0 inline-flex items-center justify-center text-xs transition-opacity ${
                                 isStarred
                                   ? 'text-amber-500 dark:text-amber-400 opacity-100'
-                                  : 'text-neutral-400 opacity-0 group-hover:opacity-75 hover:!opacity-100'
+                                  : 'text-neutral-400 opacity-0 group-hover:opacity-75 hover:opacity-100!'
                               }`}
                             >
                               {isStarred ? '★' : '☆'}

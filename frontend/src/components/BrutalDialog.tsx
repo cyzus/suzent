@@ -90,7 +90,7 @@ export const BrutalDialog: React.FC<BrutalDialogProps> = ({
 
   const dialog = (
     <div
-      className="fixed inset-0 z-[9998] flex items-center justify-center p-4 animate-brutal-drop"
+      className="fixed inset-0 z-9998 flex items-center justify-center p-4 animate-brutal-drop"
       style={{ backgroundColor: 'rgba(0,0,0,0.4)' }}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget && !hideClose) onClose();

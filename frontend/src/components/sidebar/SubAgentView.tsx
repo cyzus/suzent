@@ -264,7 +264,7 @@ export const SubAgentView: React.FC<SubAgentViewProps> = ({ taskId, onClose }) =
           {isRunning && (
             <button
               onClick={stopAgent}
-              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-sm border border-transparent text-red-600 dark:text-red-400 hover:border-red-200 dark:hover:border-red-800 hover:bg-red-50 dark:hover:bg-red-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 disabled:opacity-50 disabled:cursor-wait transition-colors"
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-xs border border-transparent text-red-600 dark:text-red-400 hover:border-red-200 dark:hover:border-red-800 hover:bg-red-50 dark:hover:bg-red-950 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-red-500 disabled:opacity-50 disabled:cursor-wait transition-colors"
               type="button"
               disabled={stopping}
               title={t(stopping ? 'subAgents.stopping' : 'subAgents.stop')}
@@ -281,7 +281,7 @@ export const SubAgentView: React.FC<SubAgentViewProps> = ({ taskId, onClose }) =
           {onClose && (
             <button
               onClick={onClose}
-              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-sm border border-transparent text-neutral-400 hover:border-neutral-200 dark:hover:border-zinc-600 hover:bg-neutral-100 dark:hover:bg-zinc-700 hover:text-neutral-700 dark:hover:text-neutral-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brutal-blue transition-colors"
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-xs border border-transparent text-neutral-400 hover:border-neutral-200 dark:hover:border-zinc-600 hover:bg-neutral-100 dark:hover:bg-zinc-700 hover:text-neutral-700 dark:hover:text-neutral-200 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-brutal-blue transition-colors"
               type="button"
               aria-label={t('subAgents.close')}
               title={t('subAgents.close')}
@@ -337,7 +337,7 @@ export const SubAgentView: React.FC<SubAgentViewProps> = ({ taskId, onClose }) =
                   {task.tools_allowed.map((toolName) => (
                     <span
                       key={toolName}
-                      className="text-[10px] px-1.5 py-0.5 bg-neutral-100 dark:bg-zinc-700 rounded-sm border border-neutral-200 dark:border-zinc-600 text-neutral-600 dark:text-neutral-300"
+                      className="text-[10px] px-1.5 py-0.5 bg-neutral-100 dark:bg-zinc-700 rounded-xs border border-neutral-200 dark:border-zinc-600 text-neutral-600 dark:text-neutral-300"
                       title={toolName}
                     >
                       {toolLabel(toolName)}
@@ -351,12 +351,12 @@ export const SubAgentView: React.FC<SubAgentViewProps> = ({ taskId, onClose }) =
             {(task.inherit_context || (task.isolation && task.isolation !== 'none')) && (
               <div className="flex flex-wrap gap-1.5">
                 {task.inherit_context && (
-                  <span className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 bg-white dark:bg-zinc-900 border-2 border-neutral-400 dark:border-zinc-500 text-neutral-600 dark:text-neutral-300 rounded-sm font-bold uppercase tracking-wide">
+                  <span className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 bg-white dark:bg-zinc-900 border-2 border-neutral-400 dark:border-zinc-500 text-neutral-600 dark:text-neutral-300 rounded-xs font-bold uppercase tracking-wide">
                     {t('subAgents.contextForked')}
                   </span>
                 )}
                 {task.isolation === 'worktree' && (
-                  <span className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 bg-white dark:bg-zinc-900 border-2 border-neutral-400 dark:border-zinc-500 text-neutral-600 dark:text-neutral-300 rounded-sm font-bold uppercase tracking-wide">
+                  <span className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 bg-white dark:bg-zinc-900 border-2 border-neutral-400 dark:border-zinc-500 text-neutral-600 dark:text-neutral-300 rounded-xs font-bold uppercase tracking-wide">
                     {t('subAgents.worktreeIsolated')}
                   </span>
                 )}
@@ -374,7 +374,7 @@ export const SubAgentView: React.FC<SubAgentViewProps> = ({ taskId, onClose }) =
                     <span className="text-neutral-400 shrink-0 uppercase">
                       {t('subAgents.branch')}
                     </span>
-                    <code className="text-neutral-700 dark:text-neutral-200 bg-neutral-100 dark:bg-zinc-800 px-1 py-px rounded-sm border border-neutral-200 dark:border-zinc-600 truncate">
+                    <code className="text-neutral-700 dark:text-neutral-200 bg-neutral-100 dark:bg-zinc-800 px-1 py-px rounded-xs border border-neutral-200 dark:border-zinc-600 truncate">
                       {task.worktree_branch}
                     </code>
                   </div>
@@ -421,7 +421,7 @@ export const SubAgentView: React.FC<SubAgentViewProps> = ({ taskId, onClose }) =
                     return (
                       <details key={i} className="text-[10px] group">
                         <summary
-                          className="flex items-center gap-1.5 cursor-pointer list-none select-none py-0.5 px-1 rounded-sm bg-neutral-50 dark:bg-zinc-800 hover:bg-neutral-100 dark:hover:bg-zinc-700 min-w-0"
+                          className="flex items-center gap-1.5 cursor-pointer list-none select-none py-0.5 px-1 rounded-xs bg-neutral-50 dark:bg-zinc-800 hover:bg-neutral-100 dark:hover:bg-zinc-700 min-w-0"
                           title={summary.title ?? undefined}
                         >
                           {/* The panel is narrow and these verbs are long; let
@@ -465,7 +465,7 @@ export const SubAgentView: React.FC<SubAgentViewProps> = ({ taskId, onClose }) =
                             </pre>
                           )}
                           {entry.output !== undefined && (
-                            <pre className="text-[10px] text-neutral-600 dark:text-neutral-300 whitespace-pre-wrap break-all bg-neutral-50 dark:bg-zinc-800 p-1 rounded-sm">
+                            <pre className="text-[10px] text-neutral-600 dark:text-neutral-300 whitespace-pre-wrap break-all bg-neutral-50 dark:bg-zinc-800 p-1 rounded-xs">
                               {entry.output.length > 300
                                 ? entry.output.slice(0, 300) + '…'
                                 : entry.output}
@@ -499,11 +499,11 @@ export const SubAgentView: React.FC<SubAgentViewProps> = ({ taskId, onClose }) =
                     and reflowing it would destroy the alignment that makes it
                     readable, so that one keeps its <pre>. */}
                 {task.status === 'failed' ? (
-                  <pre className="text-[11px] leading-relaxed whitespace-pre-wrap p-2 rounded-sm border-2 max-h-[300px] overflow-y-auto scrollbar-thin text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950 border-red-600">
+                  <pre className="text-[11px] leading-relaxed whitespace-pre-wrap p-2 rounded-xs border-2 max-h-[300px] overflow-y-auto scrollbar-thin text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950 border-red-600">
                     {outcomeText}
                   </pre>
                 ) : (
-                  <div className="text-[11px] p-2 rounded-sm border-2 max-h-[300px] overflow-y-auto scrollbar-thin bg-neutral-50 dark:bg-zinc-800 border-neutral-200 dark:border-zinc-600 text-neutral-700 dark:text-neutral-300">
+                  <div className="text-[11px] p-2 rounded-xs border-2 max-h-[300px] overflow-y-auto scrollbar-thin bg-neutral-50 dark:bg-zinc-800 border-neutral-200 dark:border-zinc-600 text-neutral-700 dark:text-neutral-300">
                     <MarkdownRenderer content={outcomeText} compact />
                   </div>
                 )}

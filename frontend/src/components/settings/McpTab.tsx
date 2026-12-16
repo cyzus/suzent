@@ -357,7 +357,7 @@ export function McpTab({
               value={srvName}
               onChange={(e) => setSrvName(e.target.value)}
               placeholder={t('settings.mcp.nameOptionalPlaceholder')}
-              className="w-40 bg-white dark:bg-zinc-900 border-2 border-brutal-black px-3 py-2 font-mono text-xs focus:outline-none focus:bg-neutral-50 dark:focus:bg-zinc-800 dark:text-white dark:placeholder-neutral-500"
+              className="w-40 bg-white dark:bg-zinc-900 border-2 border-brutal-black px-3 py-2 font-mono text-xs focus:outline-hidden focus:bg-neutral-50 dark:focus:bg-zinc-800 dark:text-white dark:placeholder-neutral-500"
             />
           </div>
 
@@ -367,13 +367,13 @@ export function McpTab({
                 value={srvUrl}
                 onChange={(e) => setSrvUrl(e.target.value)}
                 placeholder="https://host/path"
-                className="w-full bg-white dark:bg-zinc-900 border-2 border-brutal-black px-3 py-2 font-mono text-xs focus:outline-none focus:bg-neutral-50 dark:focus:bg-zinc-800 dark:text-white dark:placeholder-neutral-500"
+                className="w-full bg-white dark:bg-zinc-900 border-2 border-brutal-black px-3 py-2 font-mono text-xs focus:outline-hidden focus:bg-neutral-50 dark:focus:bg-zinc-800 dark:text-white dark:placeholder-neutral-500"
               />
               <input
                 value={srvHeaders}
                 onChange={(e) => setSrvHeaders(e.target.value)}
                 placeholder={t('settings.mcp.headersPlaceholder')}
-                className="w-full bg-white dark:bg-zinc-900 border-2 border-brutal-black px-3 py-2 font-mono text-xs focus:outline-none focus:bg-neutral-50 dark:focus:bg-zinc-800 dark:text-white dark:placeholder-neutral-500"
+                className="w-full bg-white dark:bg-zinc-900 border-2 border-brutal-black px-3 py-2 font-mono text-xs focus:outline-hidden focus:bg-neutral-50 dark:focus:bg-zinc-800 dark:text-white dark:placeholder-neutral-500"
               />
             </div>
           ) : (
@@ -382,19 +382,19 @@ export function McpTab({
                 value={stdioCmd}
                 onChange={(e) => setStdioCmd(e.target.value)}
                 placeholder={t('settings.mcp.commandPlaceholder')}
-                className="w-full bg-white dark:bg-zinc-900 border-2 border-brutal-black px-3 py-2 font-mono text-xs focus:outline-none focus:bg-neutral-50 dark:focus:bg-zinc-800 dark:text-white dark:placeholder-neutral-500"
+                className="w-full bg-white dark:bg-zinc-900 border-2 border-brutal-black px-3 py-2 font-mono text-xs focus:outline-hidden focus:bg-neutral-50 dark:focus:bg-zinc-800 dark:text-white dark:placeholder-neutral-500"
               />
               <input
                 value={stdioArgs}
                 onChange={(e) => setStdioArgs(e.target.value)}
                 placeholder={t('settings.mcp.argsPlaceholder')}
-                className="w-full bg-white dark:bg-zinc-900 border-2 border-brutal-black px-3 py-2 font-mono text-xs focus:outline-none focus:bg-neutral-50 dark:focus:bg-zinc-800 dark:text-white dark:placeholder-neutral-500"
+                className="w-full bg-white dark:bg-zinc-900 border-2 border-brutal-black px-3 py-2 font-mono text-xs focus:outline-hidden focus:bg-neutral-50 dark:focus:bg-zinc-800 dark:text-white dark:placeholder-neutral-500"
               />
               <input
                 value={stdioEnv}
                 onChange={(e) => setStdioEnv(e.target.value)}
                 placeholder={t('settings.mcp.envPlaceholder')}
-                className="w-full bg-white dark:bg-zinc-900 border-2 border-brutal-black px-3 py-2 font-mono text-xs focus:outline-none focus:bg-neutral-50 dark:focus:bg-zinc-800 dark:text-white dark:placeholder-neutral-500"
+                className="w-full bg-white dark:bg-zinc-900 border-2 border-brutal-black px-3 py-2 font-mono text-xs focus:outline-hidden focus:bg-neutral-50 dark:focus:bg-zinc-800 dark:text-white dark:placeholder-neutral-500"
               />
             </div>
           )}
@@ -574,13 +574,13 @@ export function McpTab({
                           value={editDraft.url}
                           onChange={(e) => setEditDraft({ ...editDraft, url: e.target.value })}
                           placeholder="https://host/path"
-                          className="w-full border-2 border-brutal-black bg-white px-3 py-2 font-mono text-xs transition-colors focus:bg-neutral-50 focus:outline-none dark:bg-zinc-900 dark:text-white dark:placeholder-neutral-500 dark:focus:bg-zinc-800"
+                          className="w-full border-2 border-brutal-black bg-white px-3 py-2 font-mono text-xs transition-colors focus:bg-neutral-50 focus:outline-hidden dark:bg-zinc-900 dark:text-white dark:placeholder-neutral-500 dark:focus:bg-zinc-800"
                         />
                         <input
                           value={editDraft.headers}
                           onChange={(e) => setEditDraft({ ...editDraft, headers: e.target.value })}
                           placeholder={t('settings.mcp.headersPlaceholder')}
-                          className="w-full border-2 border-brutal-black bg-white px-3 py-2 font-mono text-xs transition-colors focus:bg-neutral-50 focus:outline-none dark:bg-zinc-900 dark:text-white dark:placeholder-neutral-500 dark:focus:bg-zinc-800"
+                          className="w-full border-2 border-brutal-black bg-white px-3 py-2 font-mono text-xs transition-colors focus:bg-neutral-50 focus:outline-hidden dark:bg-zinc-900 dark:text-white dark:placeholder-neutral-500 dark:focus:bg-zinc-800"
                         />
                       </div>
                     ) : (
@@ -589,19 +589,19 @@ export function McpTab({
                           value={editDraft.command}
                           onChange={(e) => setEditDraft({ ...editDraft, command: e.target.value })}
                           placeholder={t('settings.mcp.commandPlaceholder')}
-                          className="w-full border-2 border-brutal-black bg-white px-3 py-2 font-mono text-xs transition-colors focus:bg-neutral-50 focus:outline-none dark:bg-zinc-900 dark:text-white dark:placeholder-neutral-500 dark:focus:bg-zinc-800"
+                          className="w-full border-2 border-brutal-black bg-white px-3 py-2 font-mono text-xs transition-colors focus:bg-neutral-50 focus:outline-hidden dark:bg-zinc-900 dark:text-white dark:placeholder-neutral-500 dark:focus:bg-zinc-800"
                         />
                         <input
                           value={editDraft.args}
                           onChange={(e) => setEditDraft({ ...editDraft, args: e.target.value })}
                           placeholder={t('settings.mcp.argsPlaceholder')}
-                          className="w-full border-2 border-brutal-black bg-white px-3 py-2 font-mono text-xs transition-colors focus:bg-neutral-50 focus:outline-none dark:bg-zinc-900 dark:text-white dark:placeholder-neutral-500 dark:focus:bg-zinc-800"
+                          className="w-full border-2 border-brutal-black bg-white px-3 py-2 font-mono text-xs transition-colors focus:bg-neutral-50 focus:outline-hidden dark:bg-zinc-900 dark:text-white dark:placeholder-neutral-500 dark:focus:bg-zinc-800"
                         />
                         <input
                           value={editDraft.env}
                           onChange={(e) => setEditDraft({ ...editDraft, env: e.target.value })}
                           placeholder={t('settings.mcp.envPlaceholder')}
-                          className="w-full border-2 border-brutal-black bg-white px-3 py-2 font-mono text-xs transition-colors focus:bg-neutral-50 focus:outline-none dark:bg-zinc-900 dark:text-white dark:placeholder-neutral-500 dark:focus:bg-zinc-800"
+                          className="w-full border-2 border-brutal-black bg-white px-3 py-2 font-mono text-xs transition-colors focus:bg-neutral-50 focus:outline-hidden dark:bg-zinc-900 dark:text-white dark:placeholder-neutral-500 dark:focus:bg-zinc-800"
                         />
                       </div>
                     )}

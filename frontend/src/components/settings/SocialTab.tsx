@@ -317,7 +317,7 @@ export function SocialTab({
         onChange={(event) => setChannelQuery(event.target.value)}
         aria-label={t('settings.social.searchChannels')}
         placeholder={t('settings.social.searchChannels')}
-        className="w-full border-2 border-brutal-black bg-white px-3 py-2 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-brutal-blue dark:bg-zinc-800 dark:text-white"
+        className="w-full border-2 border-brutal-black bg-white px-3 py-2 text-sm focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-brutal-blue dark:bg-zinc-800 dark:text-white"
       />
       {!channels.some(([key]) =>
         `${socialPlatformLabel(key)} ${key}`
@@ -343,10 +343,10 @@ export function SocialTab({
               key={key}
               className={`${visible ? '' : 'hidden'} group border-2 border-brutal-black bg-white dark:border-zinc-600 dark:bg-zinc-900 dark:text-white`}
             >
-              <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-3.5 py-3 hover:bg-neutral-50/80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brutal-blue dark:hover:bg-zinc-800/60">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-3.5 py-3 hover:bg-neutral-50/80 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-brutal-blue dark:hover:bg-zinc-800/60">
                 <span className="flex min-w-0 flex-1 items-center gap-3">
                   <SocialPlatformBadge id={key} />
-                  <span className="break-words text-lg font-black uppercase leading-tight tracking-wide">
+                  <span className="wrap-break-word text-lg font-black uppercase leading-tight tracking-wide">
                     {socialPlatformLabel(key)}
                   </span>
                 </span>
@@ -375,7 +375,7 @@ export function SocialTab({
                     aria-pressed={section === item}
                     aria-controls={`${panelId}-${item}`}
                     onClick={() => setChannelSections((current) => ({ ...current, [key]: item }))}
-                    className={`flex-1 p-2 text-xs font-bold uppercase tracking-wider transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-brutal-blue ${item === 'connection' ? 'border-r-2 border-brutal-black' : ''} ${section === item ? 'bg-brutal-black text-white dark:bg-zinc-900' : 'bg-white text-brutal-black hover:bg-neutral-100 dark:bg-zinc-800 dark:text-white dark:hover:bg-zinc-700'}`}
+                    className={`flex-1 p-2 text-xs font-bold uppercase tracking-wider transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-brutal-blue ${item === 'connection' ? 'border-r-2 border-brutal-black' : ''} ${section === item ? 'bg-brutal-black text-white dark:bg-zinc-900' : 'bg-white text-brutal-black hover:bg-neutral-100 dark:bg-zinc-800 dark:text-white dark:hover:bg-zinc-700'}`}
                   >
                     {t(`settings.social.${item}Tab`)}
                   </button>
@@ -432,7 +432,7 @@ export function SocialTab({
                               [key]: { ...platformConfig, [fieldKey]: e.target.value },
                             })
                           }
-                          className="w-full bg-white dark:bg-zinc-900 border-2 border-brutal-black px-3 py-2 font-mono text-xs focus:outline-none focus:border-brutal-blue focus:ring-1 focus:ring-brutal-blue focus:bg-neutral-50 dark:focus:bg-zinc-800 dark:text-white dark:placeholder-neutral-500"
+                          className="w-full bg-white dark:bg-zinc-900 border-2 border-brutal-black px-3 py-2 font-mono text-xs focus:outline-hidden focus:border-brutal-blue focus:ring-1 focus:ring-brutal-blue focus:bg-neutral-50 dark:focus:bg-zinc-800 dark:text-white dark:placeholder-neutral-500"
                         />
                       </div>
                     );
@@ -465,7 +465,7 @@ export function SocialTab({
                       })
                     }
                     placeholder={t('settings.social.allowedUsersSpecificPlaceholder')}
-                    className="w-full bg-white dark:bg-zinc-900 border-2 border-brutal-black px-3 py-2 font-mono text-xs focus:outline-none focus:border-brutal-blue focus:ring-1 focus:ring-brutal-blue focus:bg-neutral-50 dark:focus:bg-zinc-800 dark:text-white dark:placeholder-neutral-500"
+                    className="w-full bg-white dark:bg-zinc-900 border-2 border-brutal-black px-3 py-2 font-mono text-xs focus:outline-hidden focus:border-brutal-blue focus:ring-1 focus:ring-brutal-blue focus:bg-neutral-50 dark:focus:bg-zinc-800 dark:text-white dark:placeholder-neutral-500"
                   />
                 </div>
               </div>

@@ -116,7 +116,7 @@ export const WebSearchRenderer: React.FC<WebSearchRendererProps> = ({ output }) 
   // Fallback to MarkdownRenderer if parsing fails or no results (e.g. error messages)
   if (!isSuccess) {
     return (
-      <div className="text-[11px] bg-neutral-50 dark:bg-zinc-800/50 p-2 border border-neutral-200 dark:border-zinc-700/50 rounded-sm">
+      <div className="text-[11px] bg-neutral-50 dark:bg-zinc-800/50 p-2 border border-neutral-200 dark:border-zinc-700/50 rounded-xs">
         <MarkdownRenderer content={output} />
       </div>
     );
@@ -142,7 +142,7 @@ export const WebSearchRenderer: React.FC<WebSearchRendererProps> = ({ output }) 
             href={result.url}
             target="_blank"
             rel="noopener noreferrer"
-            className="block bg-white dark:bg-zinc-800 border-2 border-brutal-black dark:border-zinc-500 p-2.5 no-underline shadow-brutal-sm hover:-translate-y-[2px] hover:-translate-x-[2px] hover:shadow-brutal hover:bg-brutal-yellow/10 dark:hover:bg-brutal-yellow/20 transition-all group"
+            className="block bg-white dark:bg-zinc-800 border-2 border-brutal-black dark:border-zinc-500 p-2.5 no-underline shadow-brutal-sm hover:translate-y-[-2px] hover:translate-x-[-2px] hover:shadow-brutal hover:bg-brutal-yellow/10 dark:hover:bg-brutal-yellow/20 transition-all group"
           >
             <span className="flex items-center gap-1.5 min-w-0">
               <ResultFavicon url={result.url} className="w-3.5 h-3.5" />

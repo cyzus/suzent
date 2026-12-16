@@ -197,7 +197,7 @@ function HeaderTitle({ text, onUnlock }: HeaderTitleProps): React.ReactElement {
       aria-label={text || backendConfig?.title || 'SUZENT'}
     >
       <div className="w-3 h-3 shrink-0 bg-brutal-black dark:bg-brutal-yellow"></div>
-      <h1 className="min-w-0 truncate whitespace-nowrap font-brutal text-2xl md:text-3xl text-brutal-black dark:text-white uppercase leading-none">
+      <h1 className="min-w-0 truncate whitespace-nowrap font-brutal text-2xl md:text-3xl text-brutal-black dark:text-white uppercase leading-none md:leading-9">
         {text || backendConfig?.title || 'SUZENT'}
       </h1>
       <div className="hidden h-3 w-3 shrink-0 bg-brutal-black dark:bg-brutal-yellow sm:block"></div>
@@ -873,7 +873,7 @@ function AppInner(): React.ReactElement {
             className={`${mobile && !mobileNavigation.detail && !isSettingsOpen ? 'hidden' : 'flex'} app-main flex-1 min-w-0 flex-col overflow-hidden w-full`}
           >
             <header
-              className={`app-header relative border-b-3 border-brutal-black px-4 md:px-6 flex items-center justify-between gap-4 md:gap-6 bg-brutal-white dark:bg-zinc-800 flex-shrink-0 h-12`}
+              className={`app-header relative border-b-3 border-brutal-black px-4 md:px-6 flex items-center justify-between gap-4 md:gap-6 bg-brutal-white dark:bg-zinc-800 shrink-0 h-12`}
               onMouseDown={handleHeaderMouseDown}
               data-window-drag={isWindowsDesktop || showMacWindowControls ? '' : undefined}
             >
@@ -938,7 +938,7 @@ function AppInner(): React.ReactElement {
                     <button
                       type="button"
                       onClick={() => setMainView('chat')}
-                      className="-ml-2 inline-flex h-7 shrink-0 items-center gap-1.5 rounded px-2 text-xs font-bold text-neutral-700 transition-colors hover:bg-neutral-100 hover:text-brutal-black dark:text-zinc-200 dark:hover:bg-zinc-700 dark:hover:text-white"
+                      className="-ml-2 inline-flex h-7 shrink-0 items-center gap-1.5 rounded-sm px-2 text-xs font-bold text-neutral-700 transition-colors hover:bg-neutral-100 hover:text-brutal-black dark:text-zinc-200 dark:hover:bg-zinc-700 dark:hover:text-white"
                       aria-label={
                         currentChatId === FOCAL_CHAT_ID
                           ? t('chatList.focal.back')

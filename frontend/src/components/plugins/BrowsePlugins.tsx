@@ -31,7 +31,7 @@ function PluginOffer({
       <button
         type="button"
         onClick={() => onOpen(item)}
-        className="flex min-w-0 flex-1 items-center gap-4 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-brutal-yellow"
+        className="flex min-w-0 flex-1 items-center gap-4 text-left focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brutal-yellow"
       >
         <CatalogIcon item={item} />
         <span className="min-w-0 flex-1">

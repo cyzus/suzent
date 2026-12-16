@@ -167,7 +167,7 @@ export const WebActivitiesView: React.FC<WebActivitiesViewProps> = ({
         {/* Right Side: Timeline Toggle */}
         <button
           onClick={() => setIsTimelineOpen(!isTimelineOpen)}
-          className={`shrink-0 px-4 flex flex-col justify-center items-center font-mono font-bold transition-all border-l-2 border-brutal-black dark:border-black ${isTimelineOpen ? 'bg-brutal-black text-white hover:bg-neutral-800 dark:bg-white dark:text-black hover:dark:bg-neutral-200' : 'bg-brutal-yellow text-brutal-black hover:brightness-95 dark:bg-brutal-yellow/80 hover:dark:bg-brutal-yellow'}`}
+          className={`shrink-0 px-4 flex flex-col justify-center items-center font-mono font-bold transition-all border-l-2 border-brutal-black dark:border-black ${isTimelineOpen ? 'bg-brutal-black text-white hover:bg-neutral-800 dark:bg-white dark:text-black dark:hover:bg-neutral-200' : 'bg-brutal-yellow text-brutal-black hover:brightness-95 dark:bg-brutal-yellow/80 dark:hover:bg-brutal-yellow'}`}
           disabled={!hasHistory}
         >
           <div className="text-[10px] uppercase tracking-widest opacity-80 mb-0.5">
@@ -202,13 +202,13 @@ export const WebActivitiesView: React.FC<WebActivitiesViewProps> = ({
                   >
                     {/* Node Mark */}
                     <div
-                      className={`absolute -left-[31px] top-1.5 w-3.5 h-3.5 transition-all border-2
+                      className={`absolute left-[-31px] top-1.5 w-3.5 h-3.5 transition-all border-2
                       ${isActive ? 'border-brutal-black bg-brutal-black dark:border-white dark:bg-white scale-[1.2]' : 'border-brutal-black bg-white dark:border-zinc-500 dark:bg-zinc-900 group-hover:bg-brutal-yellow dark:group-hover:bg-brutal-yellow dark:group-hover:border-brutal-black'}`}
                     />
 
                     {/* Minimalist Event Content */}
                     <div
-                      className={`flex flex-col gap-1 -mt-1 p-2 -ml-2 rounded-sm transition-all
+                      className={`flex flex-col gap-1 -mt-1 p-2 -ml-2 rounded-xs transition-all
                         ${
                           isActive
                             ? 'bg-neutral-100 dark:bg-zinc-800'

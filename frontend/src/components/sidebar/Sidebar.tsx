@@ -105,7 +105,7 @@ export function Sidebar({
         className={`
         ${isMobileHome ? 'mobile-home fixed inset-0 h-full' : isDrawer ? `fixed left-0 bottom-0 ${topOffset ? 'top-8' : 'top-0'}` : 'relative h-full'}
         z-50 shrink-0 flex flex-col bg-neutral-50 dark:bg-zinc-900
-        ${isDocked ? 'transition-none' : 'transform-gpu transition-transform duration-[160ms] ease-out motion-reduce:transition-none'}
+        ${isDocked ? 'transition-none' : 'transform-gpu transition-transform duration-160 ease-out motion-reduce:transition-none'}
         ${isDocked ? '' : isOpen ? 'translate-x-0' : '-translate-x-full pointer-events-none'}
       `}
       >

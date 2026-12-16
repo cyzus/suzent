@@ -18,7 +18,7 @@ export function SettingsHeader({
   return (
     <header className="relative flex flex-col gap-3 pb-2 text-brutal-black dark:text-white sm:flex-row sm:items-center sm:justify-between">
       <div className="min-w-0">
-        <h2 className="font-brutal text-xl uppercase leading-none tracking-tight sm:text-2xl">
+        <h2 className="font-brutal text-xl uppercase leading-none tracking-tight sm:text-2xl sm:leading-8">
           {title}
         </h2>
         {subtitle && (

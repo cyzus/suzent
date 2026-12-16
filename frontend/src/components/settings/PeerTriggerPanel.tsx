@@ -56,7 +56,7 @@ export function PeerTriggerPanel({
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
         <input
-          className="flex-1 min-w-[12rem] px-2 py-1 border-2 border-brutal-black bg-white dark:bg-zinc-900 text-sm"
+          className="flex-1 min-w-48 px-2 py-1 border-2 border-brutal-black bg-white dark:bg-zinc-900 text-sm"
           placeholder="Ask this device's agent to do something…"
           value={prompt}
           disabled={busy}

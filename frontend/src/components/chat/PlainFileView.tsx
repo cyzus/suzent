@@ -21,7 +21,7 @@ export const PlainFileView: React.FC<PlainFileViewProps> = ({ filePath, label, g
   const fileName = filePath.split(/[/\\]/).filter(Boolean).pop() || filePath;
 
   return (
-    <div className="w-full min-w-0 overflow-hidden rounded-sm bg-neutral-50/70 dark:bg-zinc-800/40">
+    <div className="w-full min-w-0 overflow-hidden rounded-xs bg-neutral-50/70 dark:bg-zinc-800/40">
       <div className="flex min-w-0 items-center gap-2 border-b border-neutral-200/70 px-2.5 py-1 font-mono text-[11px] text-neutral-500 dark:border-zinc-700/70 dark:text-neutral-400">
         {openFile && filePath ? (
           <button

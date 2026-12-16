@@ -39,8 +39,8 @@ export function WindowControls({ className = '' }: WindowControlsProps): React.R
   }
 
   const baseButton =
-    'flex h-full w-[46px] items-center justify-center motion-safe:transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-current';
-  const standardButton = `${baseButton} hover:bg-black/[0.06] active:bg-black/[0.1] dark:hover:bg-white/[0.08] dark:active:bg-white/[0.12]`;
+    'flex h-full w-[46px] items-center justify-center motion-safe:transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-current';
+  const standardButton = `${baseButton} hover:bg-black/6 active:bg-black/10 dark:hover:bg-white/8 dark:active:bg-white/12`;
   const closeButton = `${baseButton} hover:bg-[#c42b1c] hover:text-white active:bg-[#b22719] active:text-white`;
 
   return (
@@ -108,7 +108,7 @@ export function TitleBar({ startup = false, title }: TitleBarProps): React.React
   return (
     <header
       className={`${customHeader ? 'h-12' : 'h-8'} ${
-        startup ? 'shrink-0' : 'fixed inset-x-0 top-0 z-[9999]'
+        startup ? 'shrink-0' : 'fixed inset-x-0 top-0 z-9999'
       } flex select-none border-b-3 border-brutal-black bg-brutal-white dark:bg-zinc-800`}
     >
       <div

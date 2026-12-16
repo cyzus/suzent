@@ -59,7 +59,7 @@ export const SubAgentChatFooter: React.FC<SubAgentChatFooterProps> = ({
         </div>
       )}
       {errorText && (
-        <p className="max-h-24 overflow-y-auto break-words text-xs text-neutral-600 dark:text-neutral-300">
+        <p className="max-h-24 overflow-y-auto wrap-break-word text-xs text-neutral-600 dark:text-neutral-300">
           {errorText}
         </p>
       )}

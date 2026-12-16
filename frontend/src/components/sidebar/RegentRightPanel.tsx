@@ -614,7 +614,7 @@ export const RegentRightPanel: React.FC<RegentRightPanelProps> = ({
                           dot: (
                             <span
                               aria-hidden="true"
-                              className="inline-block h-2 w-2 shrink-0 rounded-sm border border-dashed border-neutral-400 dark:border-zinc-500"
+                              className="inline-block h-2 w-2 shrink-0 rounded-xs border border-dashed border-neutral-400 dark:border-zinc-500"
                             />
                           ),
                         },
@@ -669,7 +669,7 @@ export const RegentRightPanel: React.FC<RegentRightPanelProps> = ({
                               ) : (
                                 <span
                                   aria-hidden="true"
-                                  className="inline-block h-2 w-2 shrink-0 rounded-sm border border-dashed border-neutral-400 dark:border-zinc-500"
+                                  className="inline-block h-2 w-2 shrink-0 rounded-xs border border-dashed border-neutral-400 dark:border-zinc-500"
                                 />
                               )}
                               <button

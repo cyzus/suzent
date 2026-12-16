@@ -150,7 +150,7 @@ export function AgentBrowserPane({ visible }: AgentBrowserPaneProps): React.Reac
             return (
               <div
                 key={tab.id}
-                className={`group flex min-w-0 max-w-[12rem] shrink-0 items-center border-r border-neutral-200 dark:border-zinc-700 ${selected ? 'bg-white font-bold text-brutal-black dark:bg-zinc-800 dark:text-white' : 'bg-neutral-100 text-neutral-500 dark:bg-zinc-900 dark:text-zinc-400'}`}
+                className={`group flex min-w-0 max-w-48 shrink-0 items-center border-r border-neutral-200 dark:border-zinc-700 ${selected ? 'bg-white font-bold text-brutal-black dark:bg-zinc-800 dark:text-white' : 'bg-neutral-100 text-neutral-500 dark:bg-zinc-900 dark:text-zinc-400'}`}
               >
                 <button
                   type="button"
@@ -226,7 +226,7 @@ export function AgentBrowserPane({ visible }: AgentBrowserPaneProps): React.Reac
             spellCheck={false}
             autoCapitalize="off"
             autoCorrect="off"
-            className="ml-1 min-w-0 flex-1 border border-neutral-300 bg-white px-2 py-1 font-mono text-[11px] focus:border-brutal-black focus:outline-none dark:border-zinc-600 dark:bg-zinc-900 dark:text-white"
+            className="ml-1 min-w-0 flex-1 border border-neutral-300 bg-white px-2 py-1 font-mono text-[11px] focus:border-brutal-black focus:outline-hidden dark:border-zinc-600 dark:bg-zinc-900 dark:text-white"
             value={address}
             onChange={(event) => setAddress(event.target.value)}
             onFocus={(event) => {

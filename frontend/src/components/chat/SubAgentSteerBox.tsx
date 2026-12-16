@@ -86,12 +86,12 @@ export const SubAgentSteerBox: React.FC<SubAgentSteerBoxProps> = ({ taskId, canS
             }}
             placeholder={t('subAgents.steerPlaceholder')}
             disabled={busy}
-            className="flex-1 min-w-0 px-2 py-1 text-[11px] bg-white dark:bg-zinc-900 text-brutal-black dark:text-white border-2 border-neutral-200 dark:border-zinc-600 rounded-sm focus:outline-none focus:border-brutal-black dark:focus:border-white disabled:opacity-50"
+            className="flex-1 min-w-0 px-2 py-1 text-[11px] bg-white dark:bg-zinc-900 text-brutal-black dark:text-white border-2 border-neutral-200 dark:border-zinc-600 rounded-xs focus:outline-hidden focus:border-brutal-black dark:focus:border-white disabled:opacity-50"
           />
           <button
             onClick={() => void send()}
             disabled={busy || !text.trim()}
-            className="shrink-0 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide bg-white dark:bg-zinc-900 text-brutal-black dark:text-white border-2 border-brutal-black dark:border-white rounded-sm hover:bg-neutral-100 dark:hover:bg-zinc-800 transition-colors disabled:opacity-40"
+            className="shrink-0 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide bg-white dark:bg-zinc-900 text-brutal-black dark:text-white border-2 border-brutal-black dark:border-white rounded-xs hover:bg-neutral-100 dark:hover:bg-zinc-800 transition-colors disabled:opacity-40"
           >
             {t('subAgents.steer')}
           </button>
@@ -108,7 +108,7 @@ export const SubAgentSteerBox: React.FC<SubAgentSteerBoxProps> = ({ taskId, canS
           {sent.map((steer) => (
             <div key={steer.enqueueId} className="flex items-start gap-1.5 min-w-0">
               <span
-                className={`shrink-0 mt-[1px] font-mono text-[11px] leading-none ${
+                className={`shrink-0 mt-px font-mono text-[11px] leading-none ${
                   steer.absorbed
                     ? 'text-neutral-300 dark:text-neutral-600'
                     : 'text-brutal-black dark:text-white'
@@ -118,7 +118,7 @@ export const SubAgentSteerBox: React.FC<SubAgentSteerBoxProps> = ({ taskId, canS
                 &rarr;
               </span>
               <div className="min-w-0 flex-1">
-                <div className="text-[11px] text-neutral-600 dark:text-neutral-300 break-words leading-snug">
+                <div className="text-[11px] text-neutral-600 dark:text-neutral-300 wrap-break-word leading-snug">
                   {steer.text}
                 </div>
                 <div
