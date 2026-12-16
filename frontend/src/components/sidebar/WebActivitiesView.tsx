@@ -1,8 +1,10 @@
 import React, { useState, useEffect } from 'react';
+import { ArrowLeftIcon, GlobeAltIcon } from '@heroicons/react/24/outline';
 import { BrowserView } from './BrowserView';
 import { WebSearchSidebarView } from './WebSearchSidebarView';
 import { WebPageReaderView } from './WebPageReaderView';
 import type { WebHistoryLog } from '../../hooks/useWebHistory';
+import { ChatStatusMark } from '../ChatStatusMark';
 import { DisclosureChevron } from '../DisclosureChevron';
 import { useI18n } from '../../i18n';
 
@@ -108,56 +110,54 @@ export const WebActivitiesView: React.FC<WebActivitiesViewProps> = ({
   };
 
   const hasHistory = history.length > 0;
+  const isBrowserActiveView = activeViewId === 'browser_active';
 
   const getActiveTitle = () => {
-    if (activeViewId === 'browser_active') {
-      return isBrowserStreamActive ? '⚡ LIVE BROWSER' : '🌐 IDLE BROWSER';
+    if (isBrowserActiveView) {
+      return isBrowserStreamActive ? 'LIVE BROWSER' : 'IDLE BROWSER';
     }
     const log = history.find((h) => h.id === activeViewId);
-    return log ? log.title : '🌐 IDLE BROWSER';
+    return log ? log.title : 'IDLE BROWSER';
   };
 
   return (
     <div className="flex flex-col h-full bg-white dark:bg-zinc-900 w-full min-h-0 relative">
-      {/* Neo-brutalist Header Bar */}
-      <div className="shrink-0 flex items-stretch justify-between bg-white dark:bg-zinc-900 border-b-2 border-brutal-black dark:border-black w-full min-w-0 z-30">
+      {/* Calm L0 Header Bar */}
+      <div className="shrink-0 flex items-stretch justify-between bg-white dark:bg-zinc-900 border-b border-neutral-200 dark:border-zinc-700 w-full min-w-0 z-30">
         {/* Left Side: Current Context Button (Switches to Browser if clicked) */}
         <button
           onClick={() => {
             setActiveViewId('browser_active');
             setIsTimelineOpen(false);
           }}
-          className={`group flex-1 min-w-0 px-4 py-2 relative text-left transition-all hover:bg-neutral-100 dark:hover:bg-zinc-800 ${activeViewId === 'browser_active' ? 'bg-brutal-yellow/20 dark:bg-brutal-yellow/10 cursor-default' : 'cursor-pointer'}`}
-          disabled={activeViewId === 'browser_active'}
+          className={`group flex-1 min-w-0 px-3.5 py-2 relative text-left transition-colors ${isBrowserActiveView ? 'bg-white dark:bg-zinc-900 cursor-default' : 'cursor-pointer hover:bg-neutral-50 dark:hover:bg-zinc-800'}`}
+          disabled={isBrowserActiveView}
         >
           <div
-            className={`transition-opacity duration-200 ${activeViewId !== 'browser_active' ? 'group-hover:opacity-0' : ''}`}
+            className={`transition-opacity duration-150 ${!isBrowserActiveView ? 'group-hover:opacity-0' : ''}`}
           >
-            <div className="text-[10px] font-black uppercase text-neutral-500 dark:text-neutral-400 mb-0.5 tracking-wider">
+            <div className="text-[10px] font-bold uppercase text-neutral-400 dark:text-zinc-500 mb-0.5 tracking-wider">
               Current View
             </div>
-            <div className="text-xs font-mono font-bold text-brutal-black dark:text-neutral-200 uppercase truncate">
-              {getActiveTitle()}
+            <div className="flex items-center gap-1.5 text-xs font-mono font-bold text-brutal-black dark:text-neutral-200 uppercase min-w-0">
+              {isBrowserActiveView ? (
+                <>
+                  <ChatStatusMark status={isBrowserStreamActive ? 'running' : 'idle'} decorative />
+                  <GlobeAltIcon
+                    className="h-3.5 w-3.5 shrink-0 text-neutral-500 dark:text-zinc-400"
+                    aria-hidden="true"
+                  />
+                </>
+              ) : null}
+              <span className="truncate">{getActiveTitle()}</span>
             </div>
           </div>
 
           {/* Return to browser hover state */}
-          {activeViewId !== 'browser_active' && (
-            <div className="absolute inset-0 flex items-center gap-2 px-4 opacity-0 group-hover:opacity-100 transition-opacity duration-200 text-brutal-black dark:text-white bg-brutal-yellow dark:bg-brutal-yellow/20">
-              <svg
-                className="w-4 h-4 shrink-0"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-                strokeWidth={3}
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M10 19l-7-7m0 0l7-7m-7 7h18"
-                />
-              </svg>
-              <span className="text-xs font-black uppercase tracking-widest">
+          {!isBrowserActiveView && (
+            <div className="absolute inset-0 flex items-center gap-2 px-3.5 opacity-0 group-hover:opacity-100 transition-opacity duration-150 text-brutal-black dark:text-white bg-neutral-100 dark:bg-zinc-800">
+              <ArrowLeftIcon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span className="text-xs font-bold uppercase tracking-wider font-mono">
                 {t('webActivities.returnToBrowser')}
               </span>
             </div>
@@ -167,7 +167,7 @@ export const WebActivitiesView: React.FC<WebActivitiesViewProps> = ({
         {/* Right Side: Timeline Toggle */}
         <button
           onClick={() => setIsTimelineOpen(!isTimelineOpen)}
-          className={`shrink-0 px-4 flex flex-col justify-center items-center font-mono font-bold transition-all border-l-2 border-brutal-black dark:border-black ${isTimelineOpen ? 'bg-brutal-black text-white hover:bg-neutral-800 dark:bg-white dark:text-black dark:hover:bg-neutral-200' : 'bg-brutal-yellow text-brutal-black hover:brightness-95 dark:bg-brutal-yellow/80 dark:hover:bg-brutal-yellow'}`}
+          className={`shrink-0 px-3.5 flex flex-col justify-center items-center font-mono font-bold transition-colors border-l border-neutral-200 dark:border-zinc-700 disabled:opacity-45 disabled:cursor-default ${isTimelineOpen ? 'bg-brutal-black text-white hover:bg-neutral-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200' : 'bg-neutral-50 text-brutal-black hover:bg-neutral-100 dark:bg-zinc-800/60 dark:text-zinc-200 dark:hover:bg-zinc-800'}`}
           disabled={!hasHistory}
         >
           <div className="text-[10px] uppercase tracking-widest opacity-80 mb-0.5">

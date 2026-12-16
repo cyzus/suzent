@@ -5,12 +5,15 @@ document.getElementById("disconnect").textContent = msg(
   "disconnect",
   "Disconnect & unpair",
 );
-document.getElementById("release").textContent = msg(
+document.getElementById("release-label").textContent = msg(
   "release",
   "Release current tab",
 );
 document.getElementById("release-hint").textContent = msg("releaseHint");
-document.getElementById("show-tab").textContent = msg("showTab", "Jump to tab");
+document.getElementById("show-tab-label").textContent = msg(
+  "showTab",
+  "Jump to tab",
+);
 document.getElementById("controlled-label").textContent = msg(
   "controlledTabLabel",
   "Controlled tab",
@@ -32,6 +35,7 @@ function update(result) {
   const tab = result?.tab || null;
 
   const badge = document.getElementById("badge");
+  const badgeLabel = document.getElementById("badge-label");
   const statusEl = document.getElementById("status");
   const card = document.querySelector(".status-card");
   const tabSection = document.getElementById("tab-section");
@@ -44,15 +48,15 @@ function update(result) {
   badge.className = "badge";
   if (!connected) {
     badge.classList.add("badge-offline");
-    badge.textContent = msg("badgeOffline", "OFFLINE");
+    badgeLabel.textContent = msg("badgeOffline", "OFFLINE");
     statusEl.textContent = msg("disconnected", "Disconnected");
   } else if (controlling) {
     badge.classList.add("badge-active");
-    badge.textContent = msg("badgeActive", "LIVE");
+    badgeLabel.textContent = msg("badgeActive", "LIVE");
     statusEl.textContent = msg("controllingStatus", "Controlling active tab");
   } else {
     badge.classList.add("badge-idle");
-    badge.textContent = msg("badgeIdle", "IDLE");
+    badgeLabel.textContent = msg("badgeIdle", "IDLE");
     statusEl.textContent = msg("connected", "Connected to Suzent");
   }
 

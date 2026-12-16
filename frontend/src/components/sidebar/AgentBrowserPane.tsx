@@ -156,7 +156,7 @@ export function AgentBrowserPane({
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <div className="shrink-0 border-b-2 border-brutal-black bg-white dark:bg-zinc-800">
+      <div className="shrink-0 border-b border-neutral-200 bg-white dark:border-zinc-700 dark:bg-zinc-800">
         <div
           role="tablist"
           className="flex min-w-0 items-stretch overflow-x-auto bg-neutral-100 dark:bg-zinc-900"
@@ -167,12 +167,12 @@ export function AgentBrowserPane({
             return (
               <div
                 key={tab.id}
-                className={`group flex min-w-0 max-w-48 shrink-0 items-center border-r border-neutral-200 dark:border-zinc-700 ${selected ? 'bg-white font-bold text-brutal-black dark:bg-zinc-800 dark:text-white' : 'bg-neutral-100 text-neutral-500 dark:bg-zinc-900 dark:text-zinc-400'}`}
+                className={`group flex min-w-0 max-w-48 shrink-0 items-center border-r border-neutral-200 dark:border-zinc-700 ${selected ? 'bg-white font-semibold text-brutal-black dark:bg-zinc-800 dark:text-white' : 'bg-neutral-100 text-neutral-500 dark:bg-zinc-900 dark:text-zinc-400'}`}
               >
                 {selected && (
                   <span
                     aria-hidden="true"
-                    className={`ml-2 h-1.5 w-1.5 shrink-0 border border-brutal-black bg-brutal-yellow ${acting ? 'animate-pulse' : ''}`}
+                    className={`ml-2.5 h-1.5 w-1.5 shrink-0 ${acting ? 'bg-brutal-blue motion-safe:animate-pulse dark:bg-blue-400' : 'bg-neutral-400 dark:bg-zinc-500'}`}
                   />
                 )}
                 <button
@@ -249,7 +249,7 @@ export function AgentBrowserPane({
             spellCheck={false}
             autoCapitalize="off"
             autoCorrect="off"
-            className="ml-1 min-w-0 flex-1 border border-neutral-300 bg-white px-2 py-1 font-mono text-[11px] focus:border-brutal-black focus:outline-hidden dark:border-zinc-600 dark:bg-zinc-900 dark:text-white"
+            className="ml-1 min-w-0 flex-1 border border-neutral-300 bg-neutral-50 px-2 py-1 font-mono text-[11px] focus:border-brutal-blue focus:bg-white focus:outline-hidden dark:border-zinc-600 dark:bg-zinc-900 dark:text-white dark:focus:border-blue-400"
             value={address}
             onChange={(event) => setAddress(event.target.value)}
             onFocus={(event) => {

@@ -7,18 +7,67 @@
   <body>
     <header class="header">
       <div class="brand">
-        <span class="brand-mark" aria-hidden="true"></span>
+        <svg
+          class="brand-mark"
+          viewBox="0 0 16 16"
+          width="16"
+          height="16"
+          aria-hidden="true"
+        >
+          <rect x="0" y="0" width="16" height="16" class="brand-cube" />
+          <rect x="3" y="5" width="3" height="3" class="brand-eye" />
+          <rect x="10" y="5" width="3" height="3" class="brand-eye" />
+          <rect x="6" y="11" width="4" height="1.5" class="brand-eye" />
+        </svg>
         <h1>SUZENT</h1>
       </div>
-      <span id="badge" class="badge badge-offline"></span>
+      <span id="badge" class="badge badge-offline">
+        <span class="badge-dot" aria-hidden="true"></span>
+        <span id="badge-label"></span>
+      </span>
     </header>
 
     <section class="card status-card">
-      <p id="status" class="status-text"></p>
+      <div class="status-row">
+        <svg
+          class="status-icon"
+          viewBox="0 0 24 24"
+          width="15"
+          height="15"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          aria-hidden="true"
+        >
+          <path
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM3.6 9h16.8M3.6 15h16.8M12 3a14.5 14.5 0 0 1 0 18M12 3a14.5 14.5 0 0 0 0 18"
+          />
+        </svg>
+        <p id="status" class="status-text"></p>
+      </div>
       <div id="tab-section" class="tab-section">
         <div class="tab-header">
           <span id="controlled-label" class="section-label"></span>
-          <button id="show-tab" type="button" class="btn-inline" hidden></button>
+          <button id="show-tab" type="button" class="btn-inline" hidden>
+            <span id="show-tab-label"></span>
+            <svg
+              viewBox="0 0 24 24"
+              width="11"
+              height="11"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              aria-hidden="true"
+            >
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                d="M13.5 6H5.25A2.25 2.25 0 0 0 3 8.25v10.5A2.25 2.25 0 0 0 5.25 21h10.5A2.25 2.25 0 0 0 18 18.75V10.5m-10.5 6L21 3m0 0h-5.25M21 3v5.25"
+              />
+            </svg>
+          </button>
         </div>
         <p id="tab-title" class="tab-title"></p>
         <p id="tab-host" class="tab-host" hidden></p>
@@ -26,7 +75,24 @@
     </section>
 
     <div id="release-box" class="release-box" hidden>
-      <button id="release" type="button" class="btn btn-release"></button>
+      <button id="release" type="button" class="btn btn-release">
+        <svg
+          viewBox="0 0 24 24"
+          width="13"
+          height="13"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          aria-hidden="true"
+        >
+          <path
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            d="M5.25 7.5A2.25 2.25 0 0 1 7.5 5.25h9a2.25 2.25 0 0 1 2.25 2.25v9a2.25 2.25 0 0 1-2.25 2.25h-9a2.25 2.25 0 0 1-2.25-2.25v-9Z"
+          />
+        </svg>
+        <span id="release-label"></span>
+      </button>
       <p id="release-hint" class="release-hint"></p>
     </div>
 

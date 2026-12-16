@@ -336,13 +336,13 @@ export function BrowserView({ onStreamActive, visible = true }: BrowserViewProps
       className="flex flex-col h-full min-h-0 min-w-0 bg-neutral-100 dark:bg-zinc-900"
       ref={containerRef}
     >
-      <div className="px-3 pt-3 pb-3 bg-white dark:bg-zinc-800 border-b-2 border-brutal-black shrink-0">
+      <div className="px-3 pt-3 pb-3 bg-white dark:bg-zinc-800 border-b border-neutral-200 dark:border-zinc-700 shrink-0">
         <div className="flex flex-wrap items-center gap-2 pb-3 text-xs">
           <div className="flex-1 min-w-0 basis-32">
             <p className="flex items-center gap-2 font-bold">
               <span
                 aria-hidden="true"
-                className={`h-2 w-2 shrink-0 rounded-full ${details?.connected ? 'bg-green-500' : 'bg-neutral-400'}`}
+                className={`h-2 w-2 shrink-0 ${details?.connected ? 'border border-brutal-black bg-brutal-green' : 'bg-neutral-300 dark:bg-zinc-600'}`}
               />
               <span className="min-w-0 wrap-break-word">
                 {details?.mode === 'desktop'
@@ -400,7 +400,7 @@ export function BrowserView({ onStreamActive, visible = true }: BrowserViewProps
               onClick={toggleControl}
               size="sm"
               surface="flat"
-              variant={isControlling ? 'danger' : 'warning'}
+              variant={isControlling ? 'danger' : 'default'}
               aria-pressed={isControlling}
               className="min-w-0 flex-1 basis-36 wrap-break-word"
             >

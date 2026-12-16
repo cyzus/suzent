@@ -73,17 +73,17 @@ function syncBadge() {
   }
   badgedTabId = selected;
   chrome.action.setBadgeText({ text: "LIVE" });
-  chrome.action.setBadgeBackgroundColor?.({ color: "#FFE666" });
-  chrome.action.setBadgeTextColor?.({ color: "#111111" });
+  chrome.action.setBadgeBackgroundColor?.({ color: "#0066FF" });
+  chrome.action.setBadgeTextColor?.({ color: "#FFFFFF" });
   try {
     void chrome.action
       .setBadgeText({ tabId: selected, text: "LIVE" })
       ?.catch?.(() => {});
     chrome.action.setBadgeBackgroundColor?.({
       tabId: selected,
-      color: "#FFE666",
+      color: "#0066FF",
     });
-    chrome.action.setBadgeTextColor?.({ tabId: selected, color: "#111111" });
+    chrome.action.setBadgeTextColor?.({ tabId: selected, color: "#FFFFFF" });
   } catch {
     // Ignore per-tab badge errors if tab closed concurrently.
   }

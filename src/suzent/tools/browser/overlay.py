@@ -261,8 +261,9 @@ OVERLAY_SHOW_SCRIPT = r"""
     });
 
     const shadow = host.attachShadow({ mode: 'closed' });
-    const FONT = 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace';
+    const FONT = 'Consolas, "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, Monaco, monospace';
     const svgNS = 'http://www.w3.org/2000/svg';
+    const LIVE_BLUE = '#0066FF';
 
     const frame = document.createElement('div');
     setStyles(frame, {
@@ -271,8 +272,7 @@ OVERLAY_SHOW_SCRIPT = r"""
       'left': '0px',
       'width': '100vw',
       'height': '100vh',
-      'border': '3px solid #111111',
-      'box-shadow': 'inset 0 0 0 2px #FFE666',
+      'box-shadow': 'inset 0 0 0 2px rgba(0, 102, 255, 0.72), inset 0 0 0 3px rgba(255, 255, 255, 0.88)',
       'pointer-events': 'none',
       'box-sizing': 'border-box',
       'opacity': '0',
@@ -289,26 +289,24 @@ OVERLAY_SHOW_SCRIPT = r"""
       'overflow': 'visible',
       'pointer-events': 'none',
       'opacity': '0',
-      'transition': 'opacity 220ms ease-out',
+      'transition': 'opacity 200ms ease-out',
     });
     const trailOuter = document.createElementNS(svgNS, 'path');
     trailOuter.setAttribute('fill', 'none');
-    trailOuter.setAttribute('stroke', '#111111');
-    trailOuter.setAttribute('stroke-width', '3.5');
-    trailOuter.setAttribute('stroke-dasharray', '6 5');
-    trailOuter.setAttribute('stroke-linecap', 'square');
+    trailOuter.setAttribute('stroke', 'rgba(255, 255, 255, 0.88)');
+    trailOuter.setAttribute('stroke-width', '3');
+    trailOuter.setAttribute('stroke-linecap', 'round');
     const trailInner = document.createElementNS(svgNS, 'path');
     trailInner.setAttribute('fill', 'none');
-    trailInner.setAttribute('stroke', '#FFE666');
-    trailInner.setAttribute('stroke-width', '1.8');
-    trailInner.setAttribute('stroke-dasharray', '6 5');
-    trailInner.setAttribute('stroke-linecap', 'square');
+    trailInner.setAttribute('stroke', 'rgba(0, 102, 255, 0.62)');
+    trailInner.setAttribute('stroke-width', '1.5');
+    trailInner.setAttribute('stroke-linecap', 'round');
     const trailOrigin = document.createElementNS(svgNS, 'rect');
-    trailOrigin.setAttribute('width', '6');
-    trailOrigin.setAttribute('height', '6');
-    trailOrigin.setAttribute('fill', '#FFE666');
-    trailOrigin.setAttribute('stroke', '#111111');
-    trailOrigin.setAttribute('stroke-width', '1.5');
+    trailOrigin.setAttribute('width', '5');
+    trailOrigin.setAttribute('height', '5');
+    trailOrigin.setAttribute('fill', LIVE_BLUE);
+    trailOrigin.setAttribute('stroke', '#FFFFFF');
+    trailOrigin.setAttribute('stroke-width', '1');
     trailSvg.appendChild(trailOuter);
     trailSvg.appendChild(trailInner);
     trailSvg.appendChild(trailOrigin);
@@ -320,9 +318,10 @@ OVERLAY_SHOW_SCRIPT = r"""
       'left': '0px',
       'width': '0px',
       'height': '0px',
-      'border': '2px solid #111111',
-      'box-shadow': '0 0 0 2px #FFE666, 3px 3px 0 rgba(17, 17, 17, 0.42)',
-      'background': 'rgba(255, 230, 102, 0.10)',
+      'border': '1.5px solid ' + LIVE_BLUE,
+      'box-shadow': '0 0 0 1px rgba(255, 255, 255, 0.92)',
+      'background': 'rgba(0, 102, 255, 0.05)',
+      'border-radius': '0px',
       'pointer-events': 'none',
       'box-sizing': 'border-box',
       'opacity': '0',
@@ -332,21 +331,21 @@ OVERLAY_SHOW_SCRIPT = r"""
     const boxBadge = document.createElement('div');
     setStyles(boxBadge, {
       'position': 'absolute',
-      'right': '-2px',
-      'top': '-22px',
-      'background': '#111111',
-      'color': '#FFE666',
-      'border': '1.5px solid #FFE666',
-      'outline': '1px solid #111111',
-      'padding': '1px 5px',
+      'right': '-1.5px',
+      'top': '-17px',
+      'height': '17px',
+      'box-sizing': 'border-box',
+      'background': '#000000',
+      'color': '#FFFFFF',
+      'border-radius': '0px',
+      'padding': '0px 6px',
       'font-family': FONT,
-      'font-size': '10px',
-      'font-weight': '800',
-      'line-height': '14px',
+      'font-size': '9.5px',
+      'font-weight': '700',
+      'line-height': '17px',
       'letter-spacing': '0.04em',
       'white-space': 'nowrap',
       'pointer-events': 'none',
-      'box-shadow': '2px 2px 0 rgba(17, 17, 17, 0.55)',
     });
     box.appendChild(boxBadge);
 
@@ -366,8 +365,8 @@ OVERLAY_SHOW_SCRIPT = r"""
       'position': 'fixed',
       'top': '0px',
       'left': '0px',
-      'width': '24px',
-      'height': '24px',
+      'width': '22px',
+      'height': '22px',
       'pointer-events': 'none',
       'opacity': '0',
       'will-change': 'transform, opacity',
@@ -376,59 +375,38 @@ OVERLAY_SHOW_SCRIPT = r"""
 
     const svg = document.createElementNS(svgNS, 'svg');
     svg.setAttribute('viewBox', '0 0 24 24');
-    svg.setAttribute('width', '24');
-    svg.setAttribute('height', '24');
+    svg.setAttribute('width', '22');
+    svg.setAttribute('height', '22');
     setStyles(svg, {
       'display': 'block',
       'overflow': 'visible',
-      'filter': 'drop-shadow(2px 2px 0 rgba(17, 17, 17, 0.55))',
+      'filter': 'drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.28))',
     });
     const path = document.createElementNS(svgNS, 'path');
-    path.setAttribute('d', 'M2 2 L2 19 L6.8 14.6 L10.2 21.5 L13.4 20 L10 13.2 L16.8 13.2 Z');
-    path.setAttribute('fill', '#111111');
-    path.setAttribute('stroke', '#FFE666');
-    path.setAttribute('stroke-width', '1.8');
+    path.setAttribute('d', 'M2 2 L2 18.5 L6.6 14.3 L9.8 20.8 L12.7 19.4 L9.5 13 L16.2 13 Z');
+    path.setAttribute('fill', '#000000');
+    path.setAttribute('stroke', '#FFFFFF');
+    path.setAttribute('stroke-width', '1.6');
     path.setAttribute('stroke-linejoin', 'miter');
     svg.appendChild(path);
     cursor.appendChild(svg);
 
-    const cursorTag = document.createElement('div');
-    cursorTag.textContent = 'SUZENT';
-    setStyles(cursorTag, {
-      'position': 'absolute',
-      'left': '14px',
-      'top': '14px',
-      'background': '#FFE666',
-      'color': '#111111',
-      'border': '1.5px solid #111111',
-      'box-shadow': '2px 2px 0 #111111',
-      'padding': '0px 4px',
-      'font-family': FONT,
-      'font-size': '9px',
-      'font-weight': '900',
-      'line-height': '13px',
-      'letter-spacing': '0.06em',
-      'white-space': 'nowrap',
-      'pointer-events': 'none',
-    });
-    cursor.appendChild(cursorTag);
-
     const scrollPill = document.createElement('div');
     setStyles(scrollPill, {
       'position': 'fixed',
-      'right': '18px',
+      'right': '16px',
       'top': '50%',
       'transform': 'translateY(-50%)',
-      'background': '#111111',
-      'color': '#FFE666',
-      'border': '2px solid #FFE666',
-      'outline': '2px solid #111111',
-      'box-shadow': '3px 3px 0 #111111',
-      'padding': '4px 9px',
+      'background': '#FFFFFF',
+      'color': '#000000',
+      'border': '2px solid #000000',
+      'box-shadow': '2px 2px 0 #000000',
+      'border-radius': '0px',
+      'padding': '4px 8px',
       'font-family': FONT,
-      'font-size': '11px',
-      'font-weight': '800',
-      'letter-spacing': '0.05em',
+      'font-size': '10.5px',
+      'font-weight': '700',
+      'letter-spacing': '0.04em',
       'white-space': 'nowrap',
       'pointer-events': 'none',
       'opacity': '0',
@@ -437,18 +415,18 @@ OVERLAY_SHOW_SCRIPT = r"""
     const hud = document.createElement('div');
     setStyles(hud, {
       'position': 'fixed',
-      'right': '16px',
-      'bottom': '16px',
+      'right': '14px',
+      'bottom': '14px',
       'display': 'flex',
       'align-items': 'center',
       'gap': '7px',
-      'max-width': 'min(440px, calc(100vw - 32px))',
-      'background': '#111111',
-      'color': '#FFFFFF',
-      'border': '2px solid #FFE666',
-      'outline': '2px solid #111111',
-      'box-shadow': '3px 3px 0 #111111',
-      'padding': '5px 10px',
+      'max-width': 'min(420px, calc(100vw - 28px))',
+      'background': '#FFFFFF',
+      'color': '#000000',
+      'border': '2px solid #000000',
+      'box-shadow': '2px 2px 0 #000000',
+      'border-radius': '0px',
+      'padding': '4px 9px',
       'font-family': FONT,
       'font-size': '11px',
       'font-weight': '700',
@@ -458,25 +436,25 @@ OVERLAY_SHOW_SCRIPT = r"""
       'transition': 'opacity 150ms ease-out',
     });
 
-    const hudBrand = document.createElement('span');
-    hudBrand.textContent = 'SUZENT';
-    setStyles(hudBrand, {
-      'background': '#FFE666',
-      'color': '#111111',
-      'padding': '1px 5px',
-      'font-size': '9px',
-      'font-weight': '900',
-      'letter-spacing': '0.08em',
+    const hudMark = document.createElement('span');
+    setStyles(hudMark, {
+      'width': '7px',
+      'height': '7px',
+      'background': LIVE_BLUE,
+      'border-radius': '0px',
       'flex-shrink': '0',
     });
 
     const hudStep = document.createElement('span');
     setStyles(hudStep, {
-      'border': '1px solid #FFE666',
-      'color': '#FFE666',
+      'border': '1px solid #D4D4D8',
+      'background': '#F4F4F5',
+      'color': '#3F3F46',
+      'border-radius': '0px',
       'padding': '0px 4px',
-      'font-size': '9px',
-      'font-weight': '800',
+      'font-size': '9.5px',
+      'font-weight': '700',
+      'line-height': '13px',
       'display': 'none',
       'flex-shrink': '0',
     });
@@ -486,10 +464,10 @@ OVERLAY_SHOW_SCRIPT = r"""
       'overflow': 'hidden',
       'text-overflow': 'ellipsis',
       'white-space': 'nowrap',
-      'color': '#FFFFFF',
+      'color': '#000000',
     });
 
-    hud.appendChild(hudBrand);
+    hud.appendChild(hudMark);
     hud.appendChild(hudStep);
     hud.appendChild(hudText);
 
@@ -585,11 +563,11 @@ OVERLAY_SHOW_SCRIPT = r"""
     info.summary = parts.join(' · ');
   }
 
-  // 1. Controlled viewport frame: active immediately during action, fades out after 1.5s idle.
+  // 1. Controlled viewport frame: active immediately during action, fades out after 1.8s idle.
   setStyles(state.frame, { 'transition': 'none', 'opacity': '1' });
-  state.later(() => setStyles(state.frame, { 'transition': 'opacity 220ms ease-out', 'opacity': '0' }), 1500);
+  state.later(() => setStyles(state.frame, { 'transition': 'opacity 220ms ease-out', 'opacity': '0' }), 1800);
 
-  // 2. Action HUD pill in bottom-right.
+  // 2. Action HUD pill in bottom-right (or bottom-left if target occupies bottom-right).
   if (info.step) {
     state.hudStep.textContent = String(info.step);
     setStyles(state.hudStep, { 'display': 'inline-block' });
@@ -598,7 +576,7 @@ OVERLAY_SHOW_SCRIPT = r"""
   }
   state.hudText.textContent = String(info.summary || info.tag || cmd.toUpperCase());
   setStyles(state.hud, { 'transition': 'none', 'opacity': '1' });
-  state.later(() => setStyles(state.hud, { 'transition': 'opacity 200ms ease-out', 'opacity': '0' }), 1650);
+  state.later(() => setStyles(state.hud, { 'transition': 'opacity 200ms ease-out', 'opacity': '0' }), 1950);
 
   // Resolve target geometry if an element or rect was supplied.
   let rect = info.rect || null;
@@ -612,13 +590,19 @@ OVERLAY_SHOW_SCRIPT = r"""
   let targetX = typeof info.x === 'number' ? info.x : (rect ? rect.x + rect.width / 2 : null);
   let targetY = typeof info.y === 'number' ? info.y : (rect ? rect.y + rect.height / 2 : null);
 
-  // 3. Target highlight box + corner tag (unified NeoBrutalist black + yellow high contrast).
+  // Flip HUD to bottom-left when target sits near the bottom-right quadrant so it never occludes targets.
+  const vw = window.innerWidth || 1024;
+  const vh = window.innerHeight || 768;
+  const nearBottomRight =
+    (rect && rect.y + rect.height > vh - 88 && rect.x + rect.width > vw * 0.42) ||
+    (targetX !== null && targetY !== null && targetY > vh - 88 && targetX > vw * 0.42);
+  setStyles(state.hud, nearBottomRight ? { 'left': '14px', 'right': 'auto' } : { 'right': '14px', 'left': 'auto' });
+
+  // 3. Target highlight box + corner tag (Suzent restrained monochrome + active blue).
   const isInput = cmd === 'fill' || cmd === 'type' || cmd === 'press';
-  const accent = '#FFE666';
-  const tint = 'rgba(255, 230, 102, 0.12)';
 
   if (rect && rect.width > 0 && rect.height > 0) {
-    const pad = 3;
+    const pad = 2;
     const bx = Math.round(rect.x - pad);
     const by = Math.round(rect.y - pad);
     const bw = Math.round(rect.width + pad * 2);
@@ -629,39 +613,35 @@ OVERLAY_SHOW_SCRIPT = r"""
       'top': by + 'px',
       'width': bw + 'px',
       'height': bh + 'px',
-      'box-shadow': '0 0 0 2px ' + accent + ', 3px 3px 0 rgba(17, 17, 17, 0.45)',
-      'background': tint,
       'opacity': '1',
     });
     const badgeParts = [info.tag || cmd.toUpperCase()];
     if (info.ref) badgeParts.push(info.ref);
     state.boxBadge.textContent = badgeParts.join(' · ');
-    const flipBelow = by < 26;
+    const flipBelow = by < 20;
     const alignRight = bw >= 160;
     setStyles(state.boxBadge, {
-      'color': accent,
-      'border': '1.5px solid ' + accent,
-      'top': flipBelow ? (bh + 2) + 'px' : '-22px',
-      'right': alignRight ? '-2px' : 'auto',
-      'left': alignRight ? 'auto' : '-2px',
+      'top': flipBelow ? bh + 'px' : '-17px',
+      'right': alignRight ? '-1.5px' : 'auto',
+      'left': alignRight ? 'auto' : '-1.5px',
     });
     if (isInput && typeof state.box.animate === 'function') {
       try {
         state.box.animate(
-          [{ transform: 'scale(1.02)' }, { transform: 'scale(1)' }],
-          { duration: 220, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+          [{ transform: 'scale(1.012)' }, { transform: 'scale(1)' }],
+          { duration: 180, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
         );
       } catch {}
     }
     state.later(
       () => setStyles(state.box, { 'transition': 'opacity 200ms ease-out', 'opacity': '0' }),
-      isInput ? 1100 : 950
+      isInput ? 1450 : 1350
     );
   } else {
     setStyles(state.box, { 'opacity': '0' });
   }
 
-  // Helper to spawn a high-contrast dual-stroke geometric ripple ring (transparent center keeps text sharp).
+  // Helper to spawn a crisp dual-keylined pulse ring from click origin (visible over both dark and light buttons).
   const spawnRipple = (rx, ry, delayMs = 0) => {
     const launch = () => {
       const ring = document.createElement('div');
@@ -673,9 +653,8 @@ OVERLAY_SHOW_SCRIPT = r"""
         'height': '16px',
         'margin-left': '-8px',
         'margin-top': '-8px',
-        'border': '2.5px solid #FFE666',
-        'outline': '2px solid #111111',
-        'box-shadow': 'inset 0 0 0 1.5px #111111',
+        'border': '2px solid #0066FF',
+        'box-shadow': '0 0 0 1.5px rgba(255, 255, 255, 0.95), inset 0 0 0 1px rgba(255, 255, 255, 0.9)',
         'border-radius': '9999px',
         'background': 'transparent',
         'box-sizing': 'border-box',
@@ -687,22 +666,24 @@ OVERLAY_SHOW_SCRIPT = r"""
           const anim = ring.animate(
             [
               { transform: 'scale(0.55)', opacity: 1 },
-              { transform: 'scale(2.8)', opacity: 0 },
+              { transform: 'scale(2.6)', opacity: 0 },
             ],
-            { duration: 460, easing: 'cubic-bezier(0.16, 1, 0.3, 1)', fill: 'forwards' }
+            { duration: 420, easing: 'cubic-bezier(0.16, 1, 0.3, 1)', fill: 'forwards' }
           );
           anim.onfinish = () => ring.remove();
-          setTimeout(() => ring.remove(), 520);
+          setTimeout(() => {
+            if (anim.playState !== 'paused') ring.remove();
+          }, 520);
           return;
         } catch {}
       }
-      setTimeout(() => ring.remove(), 400);
+      setTimeout(() => ring.remove(), 380);
     };
     if (delayMs > 0) setTimeout(launch, delayMs);
     else launch();
   };
 
-  // 4. Simulated mouse cursor trajectory + visible motion trail + press micro-animation + ripple.
+  // 4. Simulated mouse cursor trajectory + hairline trail + press micro-animation + ripple.
   const usesPointer =
     targetX !== null &&
     targetY !== null &&
@@ -720,19 +701,19 @@ OVERLAY_SHOW_SCRIPT = r"""
     const toY = Math.round(targetY);
     const dist = Math.hypot(toX - fromX, toY - fromY);
     const glideMs = dist < 6 ? 0 : 115;
-    const midX = Math.round((fromX + toX) / 2 + (toY - fromY) * 0.12);
-    const midY = Math.round((fromY + toY) / 2 - (toX - fromX) * 0.12);
+    const midX = Math.round((fromX + toX) / 2 + (toY - fromY) * 0.08);
+    const midY = Math.round((fromY + toY) / 2 - (toX - fromX) * 0.08);
 
-    if (dist >= 16) {
+    if (dist >= 20) {
       const d = 'M ' + fromX + ' ' + fromY + ' Q ' + midX + ' ' + midY + ' ' + toX + ' ' + toY;
       state.trailOuter.setAttribute('d', d);
       state.trailInner.setAttribute('d', d);
-      state.trailOrigin.setAttribute('x', String(fromX - 3));
-      state.trailOrigin.setAttribute('y', String(fromY - 3));
-      setStyles(state.trailSvg, { 'opacity': '0.92' });
-      state.later(() => setStyles(state.trailSvg, { 'opacity': '0' }), 700);
+      state.trailOrigin.setAttribute('x', String(fromX - 2.5));
+      state.trailOrigin.setAttribute('y', String(fromY - 2.5));
+      setStyles(state.trailSvg, { 'transition': 'none', 'opacity': '1' });
+      state.later(() => setStyles(state.trailSvg, { 'transition': 'opacity 220ms ease-out', 'opacity': '0' }), 850);
     } else {
-      setStyles(state.trailSvg, { 'opacity': '0' });
+      setStyles(state.trailSvg, { 'transition': 'none', 'opacity': '0' });
     }
 
     if (typeof state.cursor.getAnimations === 'function') {
@@ -786,7 +767,7 @@ OVERLAY_SHOW_SCRIPT = r"""
       else impact();
     }
 
-    state.later(() => setStyles(state.cursor, { 'opacity': '0' }), 1550);
+    state.later(() => setStyles(state.cursor, { 'opacity': '0' }), 1800);
   } else {
     setStyles(state.cursor, { 'opacity': '0' });
     setStyles(state.trailSvg, { 'opacity': '0' });
