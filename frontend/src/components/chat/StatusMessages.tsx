@@ -111,8 +111,7 @@ export const ChatLoadSlow: React.FC<{ onRetry: () => void }> = ({ onRetry }) => 
   );
 };
 
-/** `bare` drops the label and padding so a page skeleton can host the cube. */
-export const LoadingIndicator: React.FC<{ bare?: boolean }> = ({ bare = false }) => {
+export const LoadingIndicator: React.FC = () => {
   const { t } = useI18n();
   const [slots, setSlots] = React.useState<number[]>(() => [0, 1, 2, 3, 4, 5, 7]);
   const emptyRef = React.useRef<{ current: number; prev: number }>({ current: 6, prev: -1 });
@@ -134,51 +133,47 @@ export const LoadingIndicator: React.FC<{ bare?: boolean }> = ({ bare = false })
     return () => window.clearInterval(timer);
   }, []);
 
-  const scene = (
-    <div className="core-connection-scene" aria-hidden="true">
-      <div className="core-connection-cluster">
-        {slots.map((slotIndex, index) => {
-          const [x, y, z] = KLOTSKI_VERTICES[slotIndex];
-          const isAccent = index === 5;
-          return (
-            <div
-              key={index}
-              className={`core-connection-part${isAccent ? ' core-connection-part-accent' : ''}`}
-              style={
-                {
-                  '--x': x,
-                  '--y': y,
-                  '--z': z,
-                } as React.CSSProperties
-              }
-            >
-              <div className="core-connection-cube">
-                {[
-                  '',
-                  'rotateY(180deg)',
-                  'rotateY(90deg)',
-                  'rotateY(-90deg)',
-                  'rotateX(90deg)',
-                  'rotateX(-90deg)',
-                ].map((rotation) => (
-                  <div
-                    key={rotation}
-                    className="core-connection-face"
-                    style={{ transform: `${rotation} translateZ(11px)` }}
-                  />
-                ))}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-      <div className="core-connection-shadow" />
-    </div>
-  );
-  if (bare) return scene;
   return (
     <div className="flex flex-col items-center justify-center gap-4 px-4 py-8" role="status">
-      {scene}
+      <div className="core-connection-scene" aria-hidden="true">
+        <div className="core-connection-cluster">
+          {slots.map((slotIndex, index) => {
+            const [x, y, z] = KLOTSKI_VERTICES[slotIndex];
+            const isAccent = index === 5;
+            return (
+              <div
+                key={index}
+                className={`core-connection-part${isAccent ? ' core-connection-part-accent' : ''}`}
+                style={
+                  {
+                    '--x': x,
+                    '--y': y,
+                    '--z': z,
+                  } as React.CSSProperties
+                }
+              >
+                <div className="core-connection-cube">
+                  {[
+                    '',
+                    'rotateY(180deg)',
+                    'rotateY(90deg)',
+                    'rotateY(-90deg)',
+                    'rotateX(90deg)',
+                    'rotateX(-90deg)',
+                  ].map((rotation) => (
+                    <div
+                      key={rotation}
+                      className="core-connection-face"
+                      style={{ transform: `${rotation} translateZ(11px)` }}
+                    />
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        <div className="core-connection-shadow" />
+      </div>
       <span className="text-xs font-medium tracking-wide text-neutral-500 dark:text-neutral-400">
         {t('chatWindow.connecting')}
       </span>

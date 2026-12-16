@@ -2,49 +2,35 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
-import { I18nProvider } from '../i18n';
-import { CubeLoadingIndicator } from './CubeLoadingIndicator';
 import { ListSkeleton, PageLoading } from './PageLoading';
 
 describe('PageLoading', () => {
-  it('puts the settings cube over a settings-shaped skeleton', () => {
+  it('shuffles three settings tiles, one of them yellow', () => {
     const html = renderToStaticMarkup(<PageLoading variant="settings" label="Loading config" />);
 
-    expect(html).toContain('page-loading-mark');
-    expect(html).toContain('cube-loading-settings');
-    expect(html).toContain('Loading config');
+    expect(html).toContain('aria-label="Loading config"');
+    expect(html.match(/skeleton-shuffle-tile/g)).toHaveLength(3);
+    expect(html.match(/skeleton-piece-accent/g)).toHaveLength(1);
   });
 
-  it('uses the conveyor cube and list rows for plugins', () => {
+  it('rolls conveyor cubes down six plugin rows', () => {
     const html = renderToStaticMarkup(<PageLoading variant="plugins" label="Loading plugins" />);
 
-    expect(html).toContain('cube-loading-skills');
-    expect(html.match(/h-10 w-10/g)).toHaveLength(6);
+    expect(html.match(/skeleton-list-row/g)).toHaveLength(6);
+    expect(html.match(/skeleton-roll-cube/g)).toHaveLength(3);
   });
 
-  it('uses the chat cube over message-shaped bars', () => {
-    const html = renderToStaticMarkup(
-      <I18nProvider>
-        <PageLoading variant="chat" label="Connecting" />
-      </I18nProvider>
-    );
+  it('cuts the first chat reply into sliding blocks with one gap', () => {
+    const html = renderToStaticMarkup(<PageLoading variant="chat" label="Connecting" />);
 
-    expect(html).toContain('core-connection-cluster');
+    expect(html.match(/skeleton-puzzle-piece/g)).toHaveLength(14);
     expect(html).toContain('justify-end');
-    expect(html).toContain('Connecting');
-    expect(html).not.toContain('chatWindow.connecting');
   });
 
-  it('keeps the standalone cubes labelled unless asked for bare', () => {
-    const bare = renderToStaticMarkup(<CubeLoadingIndicator variant="settings" bare />);
-
-    expect(bare).not.toContain('role="status"');
-    expect(bare).toContain('cube-loading-settings');
-  });
-
-  it('staggers list skeleton rows', () => {
+  it('leaves plain list skeletons still', () => {
     const html = renderToStaticMarkup(<ListSkeleton rows={3} />);
 
+    expect(html).not.toContain('skeleton-roll-cube');
     expect(html).toContain('--row:2');
   });
 });
