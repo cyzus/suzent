@@ -12,6 +12,7 @@ import {
   readAppearancePreferences,
 } from '../lib/appearancePreferences';
 import { desktopWindow } from '../lib/desktop';
+import { shadeHexColor, useTitleBarShadeValue } from '../lib/titleBarShade';
 
 export type Theme = 'light' | 'dark';
 /**
@@ -101,6 +102,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const [scheme, setSchemeState] = useState<Scheme>(getInitialScheme);
 
   const theme: Theme = mode === 'system' ? (systemDark ? 'dark' : 'light') : mode;
+  const titleBarShade = useTitleBarShadeValue();
 
   // Subscribed whatever the mode, so switching to `system` shows the OS
   // preference as it is now rather than as it was when the app started.
@@ -123,8 +125,14 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let cancelled = false;
+    const headerColor = getTitleBarOverlayColor(theme, scheme);
+    const shaded = titleBarShade > 0;
     void desktopWindow
-      .setTitleBarTheme(theme === 'dark', getTitleBarOverlayColor(theme, scheme), mode)
+      .setTitleBarTheme(
+        theme === 'dark' || shaded,
+        shaded ? shadeHexColor(headerColor, titleBarShade) : headerColor,
+        mode
+      )
       .then(() => {
         if (!cancelled && mode === 'system') {
           setSystemDark(prefersDark());
@@ -134,7 +142,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [theme, scheme, mode]);
+  }, [theme, scheme, mode, titleBarShade]);
 
   useEffect(() => {
     applyAppearancePreferencesToDocument(readAppearancePreferences());

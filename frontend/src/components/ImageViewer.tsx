@@ -11,6 +11,9 @@ import React, { useEffect, useRef } from 'react';
 import { useI18n } from '../i18n';
 import { downloadFileFromUrl } from '../lib/api';
 import { isImeComposing } from '../lib/ime';
+import { useTitleBarShade } from '../lib/titleBarShade';
+
+const BACKDROP_OPACITY = 0.8;
 
 const viewerButtonClass =
   '!h-9 !w-9 rounded-sm !border !border-white/20 !bg-zinc-900/70 !text-neutral-200 !shadow-none hover:!border-white/40 hover:!bg-zinc-800 hover:!text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brutal-blue focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-900';
@@ -38,6 +41,8 @@ export const ImageViewer: React.FC<ImageViewerProps> = ({
   const canNavigate = index >= 0 && images.length > 1 && Boolean(onNavigate);
   const previous = () => onNavigate?.(images[(index - 1 + images.length) % images.length]);
   const next = () => onNavigate?.(images[(index + 1) % images.length]);
+
+  useTitleBarShade(Boolean(src), BACKDROP_OPACITY);
 
   useEffect(() => {
     if (!src || !canNavigate) return;
