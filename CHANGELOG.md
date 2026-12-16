@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.32.2] - 2026-12-15
+
+### Release notes
+- Permission prompts stay compact: a long command scrolls in its own box, so the risk reason and the Allow and Decline buttons stay on screen.
+- Auto permission review now uses the configured Decision model first to fast-path safe actions, calling the lightweight reviewer model only to explain flagged or low-confidence actions for user approval.
+- Reduce delays when switching conversations while Suzent indexes project artifacts.
+- Switching chats no longer aborts or drops updated messages behind stale cache, connects immediately over localhost on Windows, and avoids lingering on the Connecting to Neural Core screen.
+- Chat minimap previews now render markdown and show background wake-ups (scheduled tasks, messages from other chats, goal mode, restarts) the way the chat does.
+- Speed up conversation forking and switching into Claude Code/Codex sessions with single-transaction forks, zero-wakeup local transcript import, cached CLI discovery, optimistic fork/adopt switching, and debounced sidebar refreshes.
+- A phone in your device list can connect directly to your other computers from My devices, without scanning their QR codes.
+- Session auto-titling and Regent dispatch naming now produce concise sidebar-friendly titles, protect explicit channel/dispatched/user-renamed titles from being overwritten, refine low-signal openers once real context arrives, sync renamed cron task titles, and show full title tooltips in Regent's queue.
+- A reply that started sub-agents now shows a sub-chat line under it, so you can open each sub-agent's chat beside the conversation in one click.
+- Fix WAITING ON YOU false negatives and stale false positives: raise judge max_tokens for reasoning models (chat_status, goals, mailbox), add structured 4-way turn_outcome classification with optional Decision-model confidence gating, strip reminder wrappers and include Regent dispatch/bound-task context, prioritize session-bound tasks in plan_reminder_hook so they survive the reminder budget, and expire soft reply waits after 48 hours while keeping hard waits explicit.
+
 ## [v0.32.1] - 2026-12-15
 
 ### Release notes
