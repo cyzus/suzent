@@ -105,7 +105,7 @@ function PermissionPicker({
             key={preset}
             className={`flex cursor-pointer items-start gap-2 border-2 p-2 text-sm ${
               selected === preset
-                ? 'border-brutal-black bg-brutal-yellow/30 dark:border-brutal-yellow'
+                ? 'border-brutal-black bg-brutal-yellow/30 dark:border-brutal-yellow dark:bg-zinc-800'
                 : 'border-neutral-300 dark:border-white/15'
             } ${busy ? 'cursor-not-allowed opacity-60' : ''}`}
           >
@@ -718,7 +718,7 @@ export function MobileAccessCard({
               {now / 1000 - device.approved_at < REPLACE_WINDOW_SECONDS &&
                 !settled.includes(device.device_id) &&
                 devices.some((other) => other.approved_at < device.approved_at) && (
-                  <div className="space-y-2 border-t-2 border-brutal-black bg-brutal-yellow/20 p-3 dark:border-white/15">
+                  <div className="space-y-2 border-t-2 border-brutal-black bg-brutal-yellow/20 p-3 dark:border-white/15 dark:bg-zinc-800">
                     <p className="text-xs font-bold">{t('mobileAccess.replaceAsk')}</p>
                     <div className="flex flex-wrap gap-2">
                       {devices

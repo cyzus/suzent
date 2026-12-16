@@ -6,13 +6,10 @@
 @config '../tailwind.config.cjs';
 
 /*
- * Classes Tailwind 3 never generated, so they were silently inert, that
- * Tailwind 4 now does: the opacity steps of the CSS-variable yellow and of
- * `currentColor`, and its own `scrollbar-thin` / `scrollbar-none`, which would
- * override the themed scrollbars below. Kept inert so nothing changes; delete
- * a line here to switch that class on.
+ * Tailwind 4 has its own `scrollbar-thin` / `scrollbar-none`, which would
+ * override the themed scrollbars below; Tailwind 3 never generated them.
+ * `border-current/50` was inert in Tailwind 3 too and stays that way.
  */
-@source not inline('{,hover:,focus:,focus-visible:,dark:,dark:hover:}bg-brutal-yellow/{5,10,15,20,30,40,70,80}');
 @source not inline('border-current/50');
 @source not inline('scrollbar-{thin,none}');
 

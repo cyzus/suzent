@@ -770,7 +770,7 @@ export const VaultBrowser: React.FC<VaultBrowserProps> = ({ openTarget }) => {
         )}
         <div>
           {selectedFile?.conflict && (
-            <p className="mb-4 border-2 border-brutal-black bg-brutal-yellow/40 p-2 text-sm">
+            <p className="mb-4 border-2 border-brutal-black bg-brutal-yellow/40 p-2 text-sm dark:bg-zinc-800">
               {t('memoryView.vault.conflictNote')}
             </p>
           )}
