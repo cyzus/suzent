@@ -2282,6 +2282,9 @@ if __name__ == "__main__":
 
     async def main():
         watch_event_loop(asyncio.get_running_loop())
+        from suzent.core.executor_watchdog import watch_default_executor
+
+        watch_default_executor(asyncio.get_running_loop())
         if port == 0 or desktop_child:
             # Start process-lifetime monitors only when launched by Tauri (port=0 mode).
             # These threads must be started inside the async loop so os._exit() doesn't
