@@ -96,7 +96,7 @@ export const AcpExtraOptionsPopover: React.FC<AcpExtraOptionsPopoverProps> = ({
         aria-expanded={open}
         title={options.map((o) => `${o.name}: ${o.currentValue}`).join(' · ')}
         onClick={() => setOpen((v) => !v)}
-        className={`inline-flex h-6 items-center gap-1 text-xs font-sans font-medium transition-colors focus:outline-none disabled:opacity-40 disabled:cursor-not-allowed ${
+        className={`inline-flex h-6 items-center gap-1 text-xs font-sans font-medium transition-colors focus:outline-hidden disabled:opacity-40 disabled:cursor-not-allowed ${
           open || activeBadges.length > 0
             ? 'text-brutal-black dark:text-white'
             : 'text-neutral-500 hover:text-brutal-black dark:text-neutral-400 dark:hover:text-white'
@@ -113,7 +113,7 @@ export const AcpExtraOptionsPopover: React.FC<AcpExtraOptionsPopoverProps> = ({
         createPortal(
           <div
             ref={panelRef}
-            className="fixed z-[9999] min-w-[230px] max-w-[290px] bg-white dark:bg-zinc-800 border-2 border-brutal-black shadow-brutal-overlay p-2.5 flex flex-col gap-2.5 animate-brutal-drop"
+            className="fixed z-9999 min-w-[230px] max-w-[290px] bg-white dark:bg-zinc-800 border-2 border-brutal-black shadow-brutal-overlay p-2.5 flex flex-col gap-2.5 animate-brutal-drop"
             style={{ right: pos.right, bottom: pos.bottom }}
           >
             {options.map((opt) => (

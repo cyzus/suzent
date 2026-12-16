@@ -113,11 +113,11 @@ function HostDirectoryPicker(props: {
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/50 p-4"
+      className="fixed inset-0 z-9999 flex items-center justify-center bg-black/50 p-4"
       onClick={() => props.onResolve(null)}
     >
       <div
-        className="flex h-[32rem] w-full max-w-lg flex-col border-4 border-brutal-black bg-white shadow-brutal"
+        className="flex h-128 w-full max-w-lg flex-col border-4 border-brutal-black bg-white shadow-brutal"
         onClick={(event) => event.stopPropagation()}
       >
         <div className="border-b-4 border-brutal-black px-4 py-3">

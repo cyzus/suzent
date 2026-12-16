@@ -94,7 +94,7 @@ const Field: React.FC<{ name: string; value: unknown }> = ({ name, value }) => {
       return (
         <div className="flex flex-col gap-1 min-w-0">
           {label}
-          <pre className="font-mono text-[12px] leading-5 text-neutral-700 dark:text-neutral-300 whitespace-pre-wrap break-words m-0">
+          <pre className="font-mono text-[12px] leading-5 text-neutral-700 dark:text-neutral-300 whitespace-pre-wrap wrap-break-word m-0">
             {text}
           </pre>
         </div>
@@ -103,7 +103,7 @@ const Field: React.FC<{ name: string; value: unknown }> = ({ name, value }) => {
     return (
       <div className="flex items-baseline gap-2 min-w-0">
         {label}
-        <span className="font-mono text-[12px] text-neutral-700 dark:text-neutral-300 break-words min-w-0">
+        <span className="font-mono text-[12px] text-neutral-700 dark:text-neutral-300 wrap-break-word min-w-0">
           {text}
         </span>
       </div>
@@ -114,7 +114,7 @@ const Field: React.FC<{ name: string; value: unknown }> = ({ name, value }) => {
   return (
     <div className="flex flex-col gap-1 min-w-0">
       {label}
-      <pre className="font-mono text-[12px] leading-5 text-neutral-700 dark:text-neutral-300 whitespace-pre-wrap break-words m-0">
+      <pre className="font-mono text-[12px] leading-5 text-neutral-700 dark:text-neutral-300 whitespace-pre-wrap wrap-break-word m-0">
         {JSON.stringify(value, null, 2)}
       </pre>
     </div>
@@ -131,7 +131,7 @@ export const ToolArgsRenderer: React.FC<ToolArgsRendererProps & { toolName?: str
   if (!parsedArgs) {
     return (
       <div
-        className="max-h-[220px] overflow-y-auto scrollbar-thin w-full rounded-sm bg-neutral-50/70 dark:bg-zinc-800/40 px-2.5 py-2"
+        className="max-h-[220px] overflow-y-auto scrollbar-thin w-full rounded-xs bg-neutral-50/70 dark:bg-zinc-800/40 px-2.5 py-2"
         style={{ overflowX: 'hidden' }}
       >
         <pre className="tool-call-pre font-mono text-[12px] leading-5 text-neutral-600 dark:text-neutral-300 w-full m-0">
@@ -164,7 +164,7 @@ export const ToolArgsRenderer: React.FC<ToolArgsRendererProps & { toolName?: str
               d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
             />
           </svg>
-          <span className="font-mono text-[12.5px] font-bold text-brutal-black dark:text-neutral-100 break-words min-w-0 leading-snug">
+          <span className="font-mono text-[12.5px] font-bold text-brutal-black dark:text-neutral-100 wrap-break-word min-w-0 leading-snug">
             {primaryValue}
           </span>
         </div>

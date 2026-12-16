@@ -69,7 +69,7 @@ export const SubAgentActivityFeed: React.FC<{ activity: SubAgentActivity }> = ({
                 {verb}
               </span>
               {summary?.detail && (
-                <span className="truncate min-w-0 shrink-[3] font-mono text-neutral-400 dark:text-neutral-500">
+                <span className="truncate min-w-0 shrink-3 font-mono text-neutral-400 dark:text-neutral-500">
                   {summary.detail}
                 </span>
               )}

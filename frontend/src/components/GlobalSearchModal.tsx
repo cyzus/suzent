@@ -546,7 +546,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={t('chatList.globalSearch.placeholder')}
-              className="flex-1 bg-transparent text-sm font-medium text-brutal-black dark:text-white placeholder-neutral-400 dark:placeholder-neutral-500 focus:outline-none"
+              className="flex-1 bg-transparent text-sm font-medium text-brutal-black dark:text-white placeholder-neutral-400 dark:placeholder-neutral-500 focus:outline-hidden"
             />
             {query && (
               <button

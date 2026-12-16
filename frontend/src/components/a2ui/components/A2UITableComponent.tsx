@@ -9,7 +9,7 @@ interface Props {
 export const A2UITableComponent: React.FC<Props> = ({ component }) => {
   const { columns = [], rows = [] } = component;
   return (
-    <div className="overflow-x-auto border border-brutal-black scrollbar-thin scrollbar-track-neutral-200 dark:scrollbar-track-zinc-700 scrollbar-thumb-brutal-black">
+    <div className="overflow-x-auto border border-brutal-black scrollbar-thin">
       <table className="w-max min-w-full text-sm border-collapse">
         <thead>
           <tr className="bg-neutral-800 dark:bg-zinc-950 text-white">

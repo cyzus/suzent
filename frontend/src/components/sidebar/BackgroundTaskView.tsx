@@ -75,7 +75,7 @@ function ShellCommandView({ taskId, onClose }: Props): React.ReactElement {
           <button
             disabled={stopping}
             onClick={() => void stop()}
-            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-sm border border-transparent text-red-600 dark:text-red-400 hover:border-red-200 dark:hover:border-red-800 hover:bg-red-50 dark:hover:bg-red-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 disabled:opacity-50 disabled:cursor-wait transition-colors"
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-xs border border-transparent text-red-600 dark:text-red-400 hover:border-red-200 dark:hover:border-red-800 hover:bg-red-50 dark:hover:bg-red-950 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-red-500 disabled:opacity-50 disabled:cursor-wait transition-colors"
             type="button"
             title={t(stopping ? 'subAgents.stopping' : 'subAgents.stop')}
             aria-label={t(stopping ? 'subAgents.stopping' : 'subAgents.stop')}
@@ -92,7 +92,7 @@ function ShellCommandView({ taskId, onClose }: Props): React.ReactElement {
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-sm border border-transparent text-neutral-400 hover:border-neutral-200 dark:hover:border-zinc-600 hover:bg-neutral-100 dark:hover:bg-zinc-700 hover:text-neutral-700 dark:hover:text-neutral-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brutal-blue transition-colors"
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-xs border border-transparent text-neutral-400 hover:border-neutral-200 dark:hover:border-zinc-600 hover:bg-neutral-100 dark:hover:bg-zinc-700 hover:text-neutral-700 dark:hover:text-neutral-200 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-brutal-blue transition-colors"
             title={t('subAgents.close')}
             aria-label={t('subAgents.close')}
           >
@@ -110,7 +110,7 @@ function ShellCommandView({ taskId, onClose }: Props): React.ReactElement {
         {task && (
           <>
             <section className="space-y-3 border-2 border-brutal-black bg-white p-3 dark:bg-zinc-800">
-              <h2 className="font-sans text-sm font-semibold leading-snug [overflow-wrap:anywhere]">
+              <h2 className="font-sans text-sm font-semibold leading-snug wrap-anywhere">
                 {task.description}
               </h2>
               <div className="flex flex-wrap items-center gap-2">
@@ -150,7 +150,7 @@ function ShellCommandView({ taskId, onClose }: Props): React.ReactElement {
               </dl>
             </section>
             {task.error && (
-              <p className="border-l-2 border-red-600 pl-2 text-red-600 dark:text-red-400 break-words">
+              <p className="border-l-2 border-red-600 pl-2 text-red-600 dark:text-red-400 wrap-break-word">
                 {task.error}
               </p>
             )}
@@ -159,7 +159,7 @@ function ShellCommandView({ taskId, onClose }: Props): React.ReactElement {
                 <CommandLineIcon className="h-4 w-4" />
                 {t('backgroundTasks.output')}
               </h3>
-              <pre className="whitespace-pre-wrap px-3 py-3 text-[11px] leading-relaxed [overflow-wrap:anywhere]">
+              <pre className="whitespace-pre-wrap px-3 py-3 text-[11px] leading-relaxed wrap-anywhere">
                 {task.result_summary || t('backgroundTasks.noOutput')}
               </pre>
             </section>

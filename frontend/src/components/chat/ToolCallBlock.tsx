@@ -607,7 +607,7 @@ const ToolCallBlockComponent: React.FC<ToolCallBlockProps> = ({
   const typesCommand = isRunningSurface && runningKind === 'command';
 
   const headerClassName = [
-    'group/tool-header hover-tint-text items-center gap-1.5 px-2.5 py-1 text-[11px] font-mono font-bold uppercase tracking-wide rounded-sm transition-colors select-none max-w-full min-w-0',
+    'group/tool-header hover-tint-text items-center gap-1.5 px-2.5 py-1 text-[11px] font-mono font-bold uppercase tracking-wide rounded-xs transition-colors select-none max-w-full min-w-0',
     inActivityRail || isRunningSurface ? 'flex w-full' : 'inline-flex',
     hasDetails ? 'cursor-pointer hover:bg-neutral-100 dark:hover:bg-zinc-700' : 'cursor-default',
     expanded
@@ -616,22 +616,22 @@ const ToolCallBlockComponent: React.FC<ToolCallBlockProps> = ({
     isPending && inActivityRail
       ? 'tool-call-header-pending'
       : isRunningSurface
-        ? `${runningSurfaceClass(runningKind)} !text-brutal-black dark:!text-white border-2 !border-brutal-black dark:!border-white !shadow-none dark:!shadow-none`
+        ? `${runningSurfaceClass(runningKind)} text-brutal-black! dark:text-white! border-2 border-brutal-black! dark:border-white! shadow-none! dark:shadow-none!`
         : 'border-2 border-transparent',
   ].join(' ');
 
   const approveButtonClass = inActivityRail
-    ? 'inline-flex items-center gap-1 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wide bg-brutal-black text-white dark:bg-white dark:text-brutal-black border-2 border-brutal-black dark:border-white rounded-sm hover:-translate-y-[1px] hover:shadow-brutal-sm active:translate-y-[1px] active:shadow-none transition-all'
-    : 'inline-flex items-center gap-1 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wide bg-green-50 text-green-700 border-2 border-green-600 rounded-sm hover:bg-green-100 transition-colors';
+    ? 'inline-flex items-center gap-1 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wide bg-brutal-black text-white dark:bg-white dark:text-brutal-black border-2 border-brutal-black dark:border-white rounded-xs hover:-translate-y-px hover:shadow-brutal-sm active:translate-y-px active:shadow-none transition-all'
+    : 'inline-flex items-center gap-1 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wide bg-green-50 text-green-700 border-2 border-green-600 rounded-xs hover:bg-green-100 transition-colors';
   const rememberSessionButtonClass = inActivityRail
-    ? 'inline-flex items-center gap-1 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wide bg-white dark:bg-zinc-900 text-brutal-black dark:text-white border-2 border-brutal-black dark:border-white rounded-sm hover:bg-neutral-100 dark:hover:bg-zinc-800 transition-colors'
-    : 'inline-flex items-center gap-1 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wide bg-blue-50 text-blue-700 border-2 border-blue-600 rounded-sm hover:bg-blue-100 transition-colors';
+    ? 'inline-flex items-center gap-1 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wide bg-white dark:bg-zinc-900 text-brutal-black dark:text-white border-2 border-brutal-black dark:border-white rounded-xs hover:bg-neutral-100 dark:hover:bg-zinc-800 transition-colors'
+    : 'inline-flex items-center gap-1 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wide bg-blue-50 text-blue-700 border-2 border-blue-600 rounded-xs hover:bg-blue-100 transition-colors';
   const rememberGlobalButtonClass = inActivityRail
-    ? 'inline-flex items-center gap-1 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wide bg-white dark:bg-zinc-900 text-brutal-black dark:text-white border-2 border-brutal-black dark:border-white rounded-sm hover:bg-neutral-100 dark:hover:bg-zinc-800 transition-colors'
-    : 'inline-flex items-center gap-1 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wide bg-violet-50 text-violet-700 border-2 border-violet-600 rounded-sm hover:bg-violet-100 transition-colors';
+    ? 'inline-flex items-center gap-1 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wide bg-white dark:bg-zinc-900 text-brutal-black dark:text-white border-2 border-brutal-black dark:border-white rounded-xs hover:bg-neutral-100 dark:hover:bg-zinc-800 transition-colors'
+    : 'inline-flex items-center gap-1 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wide bg-violet-50 text-violet-700 border-2 border-violet-600 rounded-xs hover:bg-violet-100 transition-colors';
   const denyButtonClass = inActivityRail
-    ? 'inline-flex items-center gap-1 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wide bg-white dark:bg-zinc-900 text-red-700 dark:text-red-300 border-2 border-red-700 dark:border-red-300 rounded-sm hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors'
-    : 'inline-flex items-center gap-1 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wide bg-red-50 text-red-700 border-2 border-red-600 rounded-sm hover:bg-red-100 transition-colors';
+    ? 'inline-flex items-center gap-1 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wide bg-white dark:bg-zinc-900 text-red-700 dark:text-red-300 border-2 border-red-700 dark:border-red-300 rounded-xs hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors'
+    : 'inline-flex items-center gap-1 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wide bg-red-50 text-red-700 border-2 border-red-600 rounded-xs hover:bg-red-100 transition-colors';
 
   return (
     <div
@@ -695,7 +695,7 @@ const ToolCallBlockComponent: React.FC<ToolCallBlockProps> = ({
                   }}
                   onKeyDown={(e) => e.stopPropagation()}
                   title={`${t('toolCallBlock.openChat')} · ${linkedChat.title ?? linkedChat.id}`}
-                  className="truncate min-w-0 shrink-[3] max-w-[320px] cursor-pointer text-left font-normal normal-case tracking-normal opacity-80 decoration-1 underline-offset-2 hover:underline hover:opacity-100"
+                  className="truncate min-w-0 shrink-3 max-w-[320px] cursor-pointer text-left font-normal normal-case tracking-normal opacity-80 decoration-1 underline-offset-2 hover:underline hover:opacity-100"
                 >
                   {headerDetail}
                 </button>
@@ -712,7 +712,7 @@ const ToolCallBlockComponent: React.FC<ToolCallBlockProps> = ({
                   }}
                   onKeyDown={(e) => e.stopPropagation()}
                   title={`${t('toolCallBlock.openInPreview')} · ${openableFilePath}`}
-                  className="inline-flex min-w-0 shrink-[3] max-w-[320px] cursor-pointer text-left font-normal normal-case tracking-normal opacity-80 decoration-1 underline-offset-2 hover:underline hover:opacity-100 overflow-hidden"
+                  className="inline-flex min-w-0 shrink-3 max-w-[320px] cursor-pointer text-left font-normal normal-case tracking-normal opacity-80 decoration-1 underline-offset-2 hover:underline hover:opacity-100 overflow-hidden"
                 >
                   <MiddleTruncateText text={headerDetail} />
                 </button>
@@ -720,7 +720,7 @@ const ToolCallBlockComponent: React.FC<ToolCallBlockProps> = ({
                 <MiddleTruncateText
                   text={headerDetail}
                   disabled={typesCommand}
-                  className="shrink-[3] max-w-[320px] font-normal normal-case tracking-normal opacity-80"
+                  className="shrink-3 max-w-[320px] font-normal normal-case tracking-normal opacity-80"
                 />
               ))}
 
@@ -791,7 +791,7 @@ const ToolCallBlockComponent: React.FC<ToolCallBlockProps> = ({
                 // cut off mid-word with no way to read it. Let it give ground and
                 // ellipsise instead.
                 title={decisionBadge.label}
-                className={`rounded-sm border px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide min-w-0 max-w-[40%] shrink-[2] truncate ${decisionBadge.className}`}
+                className={`rounded-xs border px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide min-w-0 max-w-[40%] shrink-2 truncate ${decisionBadge.className}`}
               >
                 {decisionBadge.label}
               </span>
@@ -804,7 +804,7 @@ const ToolCallBlockComponent: React.FC<ToolCallBlockProps> = ({
                   e.stopPropagation();
                   onRemovePolicy?.(toolName);
                 }}
-                className="flex items-center gap-1 px-1.5 py-0.5 bg-blue-50 border border-blue-600 rounded-sm hover:bg-blue-100 transition-colors shrink-0"
+                className="flex items-center gap-1 px-1.5 py-0.5 bg-blue-50 border border-blue-600 rounded-xs hover:bg-blue-100 transition-colors shrink-0"
                 title="This tool is auto-approved. Click to remove."
               >
                 <svg
@@ -875,7 +875,7 @@ const ToolCallBlockComponent: React.FC<ToolCallBlockProps> = ({
                     {permissionSummary.map((item, index) => (
                       <span
                         key={`${index}-${item}`}
-                        className={`inline-flex max-w-full items-center gap-1.5 rounded-sm border px-1.5 py-0.5 text-[10px] font-medium leading-4 ${
+                        className={`inline-flex max-w-full items-center gap-1.5 rounded-xs border px-1.5 py-0.5 text-[10px] font-medium leading-4 ${
                           item.startsWith(`${t('toolCallBlock.permissionRisk')}:`)
                             ? visibleDecision.risk === 'high' || visibleDecision.risk === 'critical'
                               ? 'border-red-200 bg-red-50 text-red-700 dark:border-red-400/20 dark:bg-red-400/10 dark:text-red-300'
@@ -885,12 +885,12 @@ const ToolCallBlockComponent: React.FC<ToolCallBlockProps> = ({
                             : 'border-neutral-200 bg-neutral-100 text-neutral-600 dark:border-zinc-700 dark:bg-zinc-800 dark:text-neutral-300'
                         }`}
                       >
-                        <span className="min-w-0 break-words [overflow-wrap:anywhere]">{item}</span>
+                        <span className="min-w-0 wrap-break-word wrap-anywhere">{item}</span>
                       </span>
                     ))}
                   </div>
                   {visibleDecision.reason && (
-                    <p className="m-0 break-words text-neutral-600 dark:text-neutral-400 [overflow-wrap:anywhere]">
+                    <p className="m-0 wrap-break-word text-neutral-600 dark:text-neutral-400 wrap-anywhere">
                       {visibleDecision.reason}
                     </p>
                   )}
@@ -946,14 +946,14 @@ const ToolCallBlockComponent: React.FC<ToolCallBlockProps> = ({
 
               {isPending && descriptionText && (
                 <div
-                  className={`${inActivityRail ? 'border-brutal-black bg-white dark:bg-zinc-900 text-brutal-black dark:text-neutral-100' : 'border-amber-500 bg-amber-50 text-amber-900'} w-full min-w-0 rounded-sm border-2 border-solid px-2.5 py-2 overflow-hidden`}
+                  className={`${inActivityRail ? 'border-brutal-black bg-white dark:bg-zinc-900 text-brutal-black dark:text-neutral-100' : 'border-amber-500 bg-amber-50 text-amber-900'} w-full min-w-0 rounded-xs border-2 border-solid px-2.5 py-2 overflow-hidden`}
                 >
                   <div
                     className={`${inActivityRail ? 'text-brutal-black dark:text-neutral-300' : 'text-amber-700'} text-[10px] font-mono font-bold uppercase tracking-wide`}
                   >
                     Requested Action
                   </div>
-                  <div className="mt-1 text-[12px] leading-relaxed break-words whitespace-pre-wrap">
+                  <div className="mt-1 text-[12px] leading-relaxed wrap-break-word whitespace-pre-wrap">
                     {descriptionText}
                   </div>
                 </div>
@@ -968,7 +968,7 @@ const ToolCallBlockComponent: React.FC<ToolCallBlockProps> = ({
                       onChange={(event) => setRejectFeedback(event.target.value)}
                       rows={2}
                       placeholder={t('toolCallBlock.permissionRejectPlaceholder')}
-                      className="w-full resize-y rounded-sm border border-neutral-300 bg-white px-2 py-1.5 text-[11px] text-neutral-800 focus:outline-none dark:border-zinc-700 dark:bg-zinc-900 dark:text-neutral-200"
+                      className="w-full resize-y rounded-xs border border-neutral-300 bg-white px-2 py-1.5 text-[11px] text-neutral-800 focus:outline-hidden dark:border-zinc-700 dark:bg-zinc-900 dark:text-neutral-200"
                     />
                   )}
                   {permissionActions.length === 0 && (
@@ -998,7 +998,7 @@ const ToolCallBlockComponent: React.FC<ToolCallBlockProps> = ({
                   {persistentActionExplanations.length > 0 && (
                     <div className="space-y-1 text-[10px] text-neutral-500 leading-tight min-w-0 w-full overflow-hidden">
                       {persistentActionExplanations.map((explanation) => (
-                        <div key={explanation} className="break-words">
+                        <div key={explanation} className="wrap-break-word">
                           {explanation}
                         </div>
                       ))}
@@ -1022,13 +1022,13 @@ const ToolCallBlockComponent: React.FC<ToolCallBlockProps> = ({
                     />
                   ) : (
                     <div
-                      className="max-h-[320px] overflow-y-auto scrollbar-thin w-full rounded-sm bg-neutral-50/70 dark:bg-zinc-800/40 px-2.5 py-2"
+                      className="max-h-[320px] overflow-y-auto scrollbar-thin w-full rounded-xs bg-neutral-50/70 dark:bg-zinc-800/40 px-2.5 py-2"
                       style={{ overflowX: 'hidden' }}
                     >
                       {canonicalToolName === 'web_search' ? (
                         <WebSearchRenderer output={output} />
                       ) : canonicalToolName === 'webpage_fetch' || toolResultMessage ? (
-                        <div className="tool-result-markdown text-[13px] leading-6 text-neutral-700 dark:text-neutral-300 break-words">
+                        <div className="tool-result-markdown text-[13px] leading-6 text-neutral-700 dark:text-neutral-300 wrap-break-word">
                           <MarkdownRenderer content={toolResultMessage ?? output} />
                         </div>
                       ) : toolName.includes('search') || toolName.includes('web') ? (

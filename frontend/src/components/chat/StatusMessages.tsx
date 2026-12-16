@@ -261,7 +261,7 @@ export const TriggerRow: React.FC<{ entries: TriggerEntry[] }> = ({ entries }) =
       <div className="flex w-full min-w-0 items-center gap-1">
         <button
           type="button"
-          className="group/trigger flex flex-1 min-w-0 items-center gap-2 rounded-sm py-1 text-left text-[13px] text-neutral-500 hover:text-neutral-800 dark:text-neutral-400 dark:hover:text-neutral-100"
+          className="group/trigger flex flex-1 min-w-0 items-center gap-2 rounded-xs py-1 text-left text-[13px] text-neutral-500 hover:text-neutral-800 dark:text-neutral-400 dark:hover:text-neutral-100"
           onClick={() => hasDetails && setExpanded((value) => !value)}
           aria-expanded={hasDetails ? expanded : undefined}
           title={t(`chatMessage.trigger.kind.${trigger.kind}`)}
@@ -289,7 +289,7 @@ export const TriggerRow: React.FC<{ entries: TriggerEntry[] }> = ({ entries }) =
         {chatId && (
           <button
             type="button"
-            className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-sm text-neutral-400 hover:bg-neutral-200/60 hover:text-neutral-700 dark:text-neutral-500 dark:hover:bg-white/10 dark:hover:text-neutral-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-current"
+            className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-xs text-neutral-400 hover:bg-neutral-200/60 hover:text-neutral-700 dark:text-neutral-500 dark:hover:bg-white/10 dark:hover:text-neutral-200 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-current"
             onClick={() => void openChat!(chatId)}
             aria-label={`${t('toolCallBlock.openChat')} · ${triggerSourceLabel(trigger, t)}`}
             title={`${t('toolCallBlock.openChat')} · ${triggerSourceLabel(trigger, t)}`}
@@ -326,7 +326,7 @@ export const TriggerReference: React.FC<{ entries: TriggerEntry[]; className?: s
         <div className="group/ref flex max-w-full min-w-0 items-center gap-1 py-0.5 text-[12px] text-neutral-400 dark:text-neutral-500">
           <button
             type="button"
-            className="flex min-w-0 items-center gap-1.5 text-left hover:text-neutral-700 hover:underline underline-offset-2 dark:hover:text-neutral-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-current"
+            className="flex min-w-0 items-center gap-1.5 text-left hover:text-neutral-700 hover:underline underline-offset-2 dark:hover:text-neutral-200 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-current"
             onClick={() => void openChat!(chatId)}
             title={`${t('toolCallBlock.openChat')} · ${sourceLabel}`}
           >
@@ -344,7 +344,7 @@ export const TriggerReference: React.FC<{ entries: TriggerEntry[]; className?: s
           {hasDetails && (
             <button
               type="button"
-              className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-sm text-neutral-400 hover:bg-neutral-200/60 hover:text-neutral-700 dark:text-neutral-500 dark:hover:bg-white/10 dark:hover:text-neutral-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-current"
+              className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-xs text-neutral-400 hover:bg-neutral-200/60 hover:text-neutral-700 dark:text-neutral-500 dark:hover:bg-white/10 dark:hover:text-neutral-200 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-current"
               onClick={() => setExpanded((value) => !value)}
               aria-expanded={expanded}
               aria-label={t(`chatMessage.trigger.kind.${trigger.kind}`)}

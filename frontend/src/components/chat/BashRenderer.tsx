@@ -28,12 +28,12 @@ export const BashCommandRenderer: React.FC<BashRendererProps> = ({ parsedArgs })
         Shell
       </span>
       <div className="relative flex-1 min-w-0 group">
-        <pre className="tool-call-pre font-mono text-[12px] leading-5 text-neutral-700 dark:text-neutral-200 bg-neutral-100 dark:bg-zinc-800 pl-2 pr-8 py-1.5 rounded-sm overflow-x-auto whitespace-pre-wrap break-all m-0">
+        <pre className="tool-call-pre font-mono text-[12px] leading-5 text-neutral-700 dark:text-neutral-200 bg-neutral-100 dark:bg-zinc-800 pl-2 pr-8 py-1.5 rounded-xs overflow-x-auto whitespace-pre-wrap break-all m-0">
           {command}
         </pre>
         <button
           onClick={handleCopy}
-          className="absolute top-1 right-1 p-1 rounded-sm opacity-0 group-hover:opacity-100 transition-opacity text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200"
+          className="absolute top-1 right-1 p-1 rounded-xs opacity-0 group-hover:opacity-100 transition-opacity text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200"
           title="Copy command"
         >
           {copied ? (
@@ -86,7 +86,7 @@ export const BashOutputRenderer: React.FC<BashRendererProps> = ({ metadata, outp
         {outLabel}
       </span>
       <pre
-        className={`tool-call-pre flex-1 font-mono text-[12px] leading-5 px-2 py-1.5 rounded-sm overflow-x-auto max-h-[240px] overflow-y-auto whitespace-pre-wrap break-all m-0 ${failed ? 'text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/30' : 'text-neutral-600 dark:text-neutral-300 bg-neutral-50 dark:bg-zinc-900'}`}
+        className={`tool-call-pre flex-1 font-mono text-[12px] leading-5 px-2 py-1.5 rounded-xs overflow-x-auto max-h-[240px] overflow-y-auto whitespace-pre-wrap break-all m-0 ${failed ? 'text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/30' : 'text-neutral-600 dark:text-neutral-300 bg-neutral-50 dark:bg-zinc-900'}`}
       >
         {outputText.trim() || '(no output)'}
       </pre>

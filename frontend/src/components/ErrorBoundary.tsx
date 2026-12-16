@@ -45,7 +45,7 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
                 <div className="text-brutal-red text-lg font-brutal uppercase mb-2">
                   {t('errorBoundary.systemFailure')}
                 </div>
-                <div className="text-brutal-black dark:text-neutral-100 text-sm mb-4 font-mono break-words max-w-full">
+                <div className="text-brutal-black dark:text-neutral-100 text-sm mb-4 font-mono wrap-break-word max-w-full">
                   {this.state.error?.message || t('errorBoundary.unexpected')}
                 </div>
                 <button
@@ -60,7 +60,7 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
                 <summary className="cursor-pointer font-bold uppercase">
                   {t('errorBoundary.details')}
                 </summary>
-                <pre className="mt-2 p-2 bg-neutral-100 dark:bg-zinc-900 border-2 border-brutal-black overflow-x-auto overflow-y-auto max-h-[50vh] font-mono text-[10px] whitespace-pre-wrap break-words">
+                <pre className="mt-2 p-2 bg-neutral-100 dark:bg-zinc-900 border-2 border-brutal-black overflow-x-auto overflow-y-auto max-h-[50vh] font-mono text-[10px] whitespace-pre-wrap wrap-break-word">
                   {this.state.error?.stack}
                 </pre>
               </details>

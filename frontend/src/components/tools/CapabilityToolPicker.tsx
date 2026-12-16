@@ -163,7 +163,7 @@ export function CapabilityToolPicker({
               className="flex w-full items-start gap-2 border-b border-brutal-black/20 bg-neutral-100 px-3 py-2 text-left hover:bg-neutral-200 dark:bg-zinc-800 dark:hover:bg-zinc-700"
             >
               <span
-                className={`mt-0.5 flex h-3.5 w-3.5 flex-shrink-0 items-center justify-center border-2 border-brutal-black ${allSelected ? 'bg-brutal-black' : someSelected ? 'bg-brutal-black/40' : 'bg-white dark:bg-zinc-900'}`}
+                className={`mt-0.5 flex h-3.5 w-3.5 shrink-0 items-center justify-center border-2 border-brutal-black ${allSelected ? 'bg-brutal-black' : someSelected ? 'bg-brutal-black/40' : 'bg-white dark:bg-zinc-900'}`}
               >
                 {allSelected && (
                   <svg
@@ -220,7 +220,7 @@ export function CapabilityToolPicker({
                       className={`flex min-w-0 flex-1 items-start gap-2.5 bg-transparent px-2.5 py-2 text-left ${isLocked ? 'cursor-default' : ''}`}
                     >
                       <span
-                        className={`mt-0.5 flex h-4 w-4 flex-shrink-0 items-center justify-center border-2 border-brutal-black ${active || aiActive ? 'bg-brutal-black' : 'bg-white dark:bg-zinc-900'}`}
+                        className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center border-2 border-brutal-black ${active || aiActive ? 'bg-brutal-black' : 'bg-white dark:bg-zinc-900'}`}
                       >
                         {active && (
                           <svg
@@ -306,7 +306,7 @@ export function CapabilityToolPicker({
                         )}
                         aria-pressed={isDenied}
                         onClick={() => toggleDenied(tool.id)}
-                        className={`flex w-8 flex-shrink-0 items-center justify-center border-l-2 border-brutal-black ${isDenied ? 'bg-brutal-red text-white' : 'opacity-60 hover:bg-black/10 hover:opacity-100'}`}
+                        className={`flex w-8 shrink-0 items-center justify-center border-l-2 border-brutal-black ${isDenied ? 'bg-brutal-red text-white' : 'opacity-60 hover:bg-black/10 hover:opacity-100'}`}
                       >
                         <svg
                           className="h-3 w-3"
@@ -327,7 +327,7 @@ export function CapabilityToolPicker({
                         title={t('config.toolCatalog.deactivate')}
                         aria-label={t('config.toolCatalog.deactivateTool', { name: toolName })}
                         onClick={() => onDeactivate(tool.id)}
-                        className="flex w-8 flex-shrink-0 items-center justify-center border-l-2 border-brutal-black hover:bg-black/10"
+                        className="flex w-8 shrink-0 items-center justify-center border-l-2 border-brutal-black hover:bg-black/10"
                       >
                         <svg
                           className="h-3 w-3"

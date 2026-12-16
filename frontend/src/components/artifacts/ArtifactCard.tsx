@@ -254,11 +254,11 @@ export const ArtifactCard: React.FC<
         kind === 'image' && src && showImageMenu(e, { src, name, open: onOpen })
       }
       aria-label={name}
-      className={`relative block aspect-[4/3] w-full overflow-hidden border-b-2 border-brutal-black bg-neutral-100 dark:bg-zinc-900 ${kind === 'image' ? 'cursor-zoom-in' : ''}`}
+      className={`relative block aspect-4/3 w-full overflow-hidden border-b-2 border-brutal-black bg-neutral-100 dark:bg-zinc-900 ${kind === 'image' ? 'cursor-zoom-in' : ''}`}
     >
       <ArtifactCover kind={kind} name={name} src={src} />
     </button>
-    <div className="absolute right-2 top-2 flex items-center gap-0.5 border border-neutral-300 bg-white/95 p-0.5 text-brutal-black opacity-0 backdrop-blur-xs transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 dark:border-zinc-600 dark:bg-zinc-900/95 dark:text-zinc-100">
+    <div className="absolute right-2 top-2 flex items-center gap-0.5 border border-neutral-300 bg-white/95 p-0.5 text-brutal-black opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 dark:border-zinc-600 dark:bg-zinc-900/95 dark:text-zinc-100">
       {actions}
     </div>
     <div className="flex min-w-0 flex-1 flex-col gap-1 px-3 py-2.5">

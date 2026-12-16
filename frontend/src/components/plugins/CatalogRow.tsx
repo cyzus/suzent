@@ -53,7 +53,7 @@ export function CatalogRow({
           onOpen();
         }
       }}
-      className="flex cursor-pointer items-center gap-4 px-3 py-4 transition-colors hover:bg-neutral-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brutal-yellow dark:hover:bg-zinc-800"
+      className="flex cursor-pointer items-center gap-4 px-3 py-4 transition-colors hover:bg-neutral-100 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brutal-yellow dark:hover:bg-zinc-800"
     >
       <CatalogIcon item={item} />
       <div className={`min-w-0 flex-1 ${item.enabled ? '' : 'opacity-60'}`}>

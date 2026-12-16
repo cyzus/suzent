@@ -843,11 +843,11 @@ const ReasoningRailItemComponent: React.FC<{
           />
         </button>
         <div
-          className={`grid transition-[grid-template-rows] duration-300 ease-[cubic-bezier(0.4,0,0.2,1)] overflow-hidden ${expanded ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'}`}
+          className={`grid transition-[grid-template-rows] duration-300 ease-in-out overflow-hidden ${expanded ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'}`}
         >
           <div className="min-h-0 overflow-hidden">
             <div className="mt-2 pt-1">
-              <div className="text-[13px] md:text-sm text-brutal-black/85 dark:text-neutral-300 leading-relaxed break-words opacity-90">
+              <div className="text-[13px] md:text-sm text-brutal-black/85 dark:text-neutral-300 leading-relaxed md:leading-5 wrap-break-word opacity-90">
                 <MarkdownRenderer
                   content={revealedText}
                   onFileClick={onFileClick}

@@ -221,7 +221,7 @@ export function TextFileEditor({
     bracketPairColorization: { enabled: false },
     scrollbar: { verticalScrollbarSize: 8, horizontalScrollbarSize: 8 },
   };
-  const toggleClass = '!px-2 !py-0.5 !text-[11px] !font-semibold whitespace-nowrap';
+  const toggleClass = 'px-2! py-0.5! text-[11px]! font-semibold! whitespace-nowrap';
   const conflictActionClass =
     'border border-neutral-400 bg-white px-2 py-0.5 font-mono text-[11px] font-semibold text-neutral-900 hover:border-brutal-black hover:bg-neutral-100 disabled:opacity-40 aria-pressed:border-brutal-black aria-pressed:bg-brutal-black aria-pressed:text-white dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:border-zinc-300 dark:hover:bg-zinc-700';
   const toolbarControls = (
@@ -293,7 +293,7 @@ export function TextFileEditor({
         <BrutalButton
           size="xs"
           variant="dark"
-          className="!px-2.5 !py-0.5 !text-[11px] whitespace-nowrap"
+          className="px-2.5! py-0.5! text-[11px]! whitespace-nowrap"
           disabled={!draft || saving || conflict || loadError || binary}
           onClick={() => void save()}
         >

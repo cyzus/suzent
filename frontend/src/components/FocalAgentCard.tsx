@@ -121,7 +121,7 @@ export function FocalAgentCardView({
             onClick={onReturn ?? onToggleCollapsed}
             aria-label={onReturn ? t('chatList.focal.open') : t('chatList.regentQueue.backToTop')}
             title={onReturn ? t('chatList.focal.open') : t('chatList.regentQueue.backToTop')}
-            className="absolute inset-0 z-10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brutal-blue"
+            className="absolute inset-0 z-10 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-brutal-blue"
           />
         )}
 
@@ -132,7 +132,7 @@ export function FocalAgentCardView({
             onClick={onExit}
             aria-label={t('chatList.focal.exit')}
             title={`${t('chatList.focal.exit')} (Esc)`}
-            className={`absolute left-1 z-20 flex h-6 items-center gap-1 px-1 text-neutral-400 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-neutral-100 hover:text-brutal-black group-hover/regent:text-neutral-600 focus-visible:text-brutal-black focus-visible:outline focus-visible:outline-2 focus-visible:outline-brutal-blue dark:text-zinc-500 dark:hover:bg-zinc-700 dark:hover:text-white dark:group-hover/regent:text-neutral-300 ${
+            className={`absolute left-1 z-20 flex h-6 items-center gap-1 px-1 text-neutral-400 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-neutral-100 hover:text-brutal-black group-hover/regent:text-neutral-600 focus-visible:text-brutal-black focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-brutal-blue dark:text-zinc-500 dark:hover:bg-zinc-700 dark:hover:text-white dark:group-hover/regent:text-neutral-300 ${
               collapsed ? 'top-1/2 -translate-y-1/2' : 'top-1.5'
             }`}
           >
@@ -196,7 +196,7 @@ export function FocalAgentCardView({
         <span
           className={`regent-hero-text pointer-events-none absolute flex items-center gap-1.5 whitespace-nowrap transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
             collapsed
-              ? 'left-[66px] top-[22px] -translate-x-0 -translate-y-1/2'
+              ? 'left-[66px] top-[22px] translate-x-0 -translate-y-1/2'
               : 'left-1/2 top-[92px] max-w-[calc(100%-16px)] -translate-x-1/2 translate-y-0'
           }`}
         >
@@ -241,7 +241,7 @@ export function FocalAgentCardView({
         {waiting > 0 && (
           <span
             aria-hidden={!collapsed}
-            className={`pointer-events-none absolute right-[32px] top-1/2 -translate-y-1/2 rounded-sm bg-neutral-100 px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums text-neutral-700 transition-all duration-200 dark:bg-zinc-700 dark:text-zinc-200 ${
+            className={`pointer-events-none absolute right-[32px] top-1/2 -translate-y-1/2 rounded-xs bg-neutral-100 px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums text-neutral-700 transition-all duration-200 dark:bg-zinc-700 dark:text-zinc-200 ${
               collapsed ? 'scale-100 opacity-100' : 'scale-90 opacity-0'
             }`}
           >
@@ -258,7 +258,7 @@ export function FocalAgentCardView({
       onClick={() => onOpen(status?.chatId ?? FOCAL_CHAT_ID)}
       aria-current={active ? 'page' : undefined}
       aria-label={t('chatList.focal.open')}
-      className={`regent-crown-on-hover w-full px-2 py-2 min-h-9 flex items-center gap-2 text-left transition-colors text-brutal-black dark:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-brutal-blue ${active ? 'bg-neutral-200/70 dark:bg-zinc-700' : 'hover:bg-neutral-100 dark:hover:bg-zinc-700'}`}
+      className={`regent-crown-on-hover w-full px-2 py-2 min-h-9 flex items-center gap-2 text-left transition-colors text-brutal-black dark:text-white focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-brutal-blue ${active ? 'bg-neutral-200/70 dark:bg-zinc-700' : 'hover:bg-neutral-100 dark:hover:bg-zinc-700'}`}
     >
       {/* The mark itself shows Regent's state: scanning, a lit gem, or a nod. */}
       <span

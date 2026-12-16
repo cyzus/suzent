@@ -28,7 +28,7 @@ import { isImeComposing } from '../../lib/ime';
 // Shared styling for the trailing action buttons attached to credential inputs
 // (Change / Save / Cancel). Color denotes hierarchy; everything else stays consistent.
 const FIELD_ACTION_BASE =
-  'shrink-0 min-w-[5rem] px-3 text-[10px] font-black uppercase text-center border-2 border-brutal-black whitespace-nowrap transition-colors';
+  'shrink-0 min-w-20 px-3 text-[10px] font-black uppercase text-center border-2 border-brutal-black whitespace-nowrap transition-colors';
 const FIELD_ACTION_OUTLINE =
   'bg-white dark:bg-zinc-900 text-brutal-black dark:text-white hover:bg-neutral-100 dark:hover:bg-zinc-700';
 const FIELD_ACTION_PRIMARY =
@@ -107,7 +107,7 @@ export function ProviderIcon({ provider }: { provider: ApiProvider }) {
   const initials = getProviderInitials(provider.label);
   return (
     <div
-      className="w-9 h-9 border-2 border-brutal-black dark:border-zinc-500 flex items-center justify-center flex-shrink-0"
+      className="w-9 h-9 border-2 border-brutal-black dark:border-zinc-500 flex items-center justify-center shrink-0"
       style={{ backgroundColor: `#${color}` }}
     >
       {logoUrl && !imgFailed ? (
@@ -273,7 +273,7 @@ function AddProviderForm({ onSave, onCancel }: AddProviderFormProps) {
 
   const providerId = idEdited ? id : slugifyProviderId(label);
   const inputClass =
-    'w-full bg-white dark:bg-zinc-900 border-2 border-brutal-black px-3 py-2 font-mono text-xs focus:outline-none dark:text-white dark:placeholder-neutral-500';
+    'w-full bg-white dark:bg-zinc-900 border-2 border-brutal-black px-3 py-2 font-mono text-xs focus:outline-hidden dark:text-white dark:placeholder-neutral-500';
   const labelClass =
     'block text-[10px] font-bold uppercase text-neutral-500 dark:text-neutral-400 tracking-wider';
 
@@ -338,7 +338,7 @@ function AddProviderForm({ onSave, onCancel }: AddProviderFormProps) {
               setId(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '_'));
             }}
             placeholder="my_relay"
-            className="min-w-0 flex-1 border-b border-dashed border-neutral-400 bg-transparent font-mono text-[10px] focus:outline-none dark:text-white"
+            className="min-w-0 flex-1 border-b border-dashed border-neutral-400 bg-transparent font-mono text-[10px] focus:outline-hidden dark:text-white"
           />
         </p>
       </div>
@@ -569,12 +569,12 @@ function ChatGPTProviderCard({
 
   return (
     <details className="group border-2 border-brutal-black bg-white dark:border-zinc-600 dark:bg-zinc-900 dark:text-white">
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-3.5 py-3 hover:bg-neutral-50/80 dark:hover:bg-zinc-800/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brutal-blue">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-3.5 py-3 hover:bg-neutral-50/80 dark:hover:bg-zinc-800/60 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-brutal-blue">
         <div className="flex min-w-0 flex-1 items-center gap-3">
           <ProviderIcon provider={provider} />
           <div className="flex flex-col min-w-0">
             <span
-              className={`font-black uppercase tracking-wide leading-tight dark:text-white whitespace-normal break-normal [overflow-wrap:normal] ${getProviderTitleClass(provider.label)}`}
+              className={`font-black uppercase tracking-wide leading-tight dark:text-white whitespace-normal break-normal wrap-normal ${getProviderTitleClass(provider.label)}`}
             >
               {provider.label}
             </span>
@@ -745,7 +745,7 @@ const ProviderCatalog = React.forwardRef<HTMLElement, ProviderCatalogProps>(
     // The backend already puts China first for Chinese users.
     const order = [...new Set([...providers.map((p) => p.group ?? 'global'), ...CATALOG_GROUPS])];
     const tile =
-      'flex min-w-0 cursor-pointer items-center gap-3 border-2 border-brutal-black bg-white p-2.5 text-left hover:bg-neutral-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brutal-black dark:border-zinc-600 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800 dark:focus-visible:outline-white';
+      'flex min-w-0 cursor-pointer items-center gap-3 border-2 border-brutal-black bg-white p-2.5 text-left hover:bg-neutral-50 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-brutal-black dark:border-zinc-600 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800 dark:focus-visible:outline-white';
     return (
       <section
         ref={ref}
@@ -996,12 +996,12 @@ export function ProvidersTab({
         className={`${visible ? '' : 'hidden'} group border-2 border-brutal-black bg-white dark:border-zinc-600 dark:bg-zinc-900 dark:text-white`}
       >
         {/* Provider Header */}
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-3.5 py-3 hover:bg-neutral-50/80 dark:hover:bg-zinc-800/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brutal-blue">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-3.5 py-3 hover:bg-neutral-50/80 dark:hover:bg-zinc-800/60 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-brutal-blue">
           <div className="flex flex-1 items-center gap-3 min-w-0">
             <ProviderIcon provider={provider} />
             <div className="flex flex-col min-w-0">
               <span
-                className={`block max-w-full whitespace-normal break-normal [overflow-wrap:normal] font-black uppercase tracking-wide leading-tight dark:text-white ${getProviderTitleClass(provider.label)}`}
+                className={`block max-w-full whitespace-normal break-normal wrap-normal font-black uppercase tracking-wide leading-tight dark:text-white ${getProviderTitleClass(provider.label)}`}
                 title={provider.label}
               >
                 {provider.label}
@@ -1157,7 +1157,7 @@ export function ProvidersTab({
                                 }}
                                 placeholder={field.placeholder}
                                 autoFocus={isEditing}
-                                className={`w-full bg-white dark:bg-zinc-900 border-2 border-brutal-black px-3 py-2 font-mono text-xs focus:outline-none focus:bg-neutral-50 dark:focus:bg-zinc-800 transition-all dark:text-white ${hasRight ? 'border-r-0' : ''}`}
+                                className={`w-full bg-white dark:bg-zinc-900 border-2 border-brutal-black px-3 py-2 font-mono text-xs focus:outline-hidden focus:bg-neutral-50 dark:focus:bg-zinc-800 transition-all dark:text-white ${hasRight ? 'border-r-0' : ''}`}
                               />
                             </div>
                             {showToggle && (
@@ -1258,7 +1258,7 @@ export function ProvidersTab({
                       }))
                     }
                     placeholder={t('settings.providers.addModelIdPlaceholder')}
-                    className="flex-1 min-w-0 bg-white dark:bg-zinc-900 border-2 border-brutal-black px-3 py-2 font-mono text-xs focus:outline-none focus:bg-neutral-50 dark:focus:bg-zinc-800 dark:text-white dark:placeholder-neutral-500"
+                    className="flex-1 min-w-0 bg-white dark:bg-zinc-900 border-2 border-brutal-black px-3 py-2 font-mono text-xs focus:outline-hidden focus:bg-neutral-50 dark:focus:bg-zinc-800 dark:text-white dark:placeholder-neutral-500"
                     onKeyDown={(e) => {
                       if (isImeComposing(e)) return;
                       if (e.key === 'Enter') {
@@ -1387,7 +1387,7 @@ export function ProvidersTab({
       {!onboarding && <SettingsHeader title={t('settings.providers.title')} />}
 
       <details className="border-2 border-brutal-black bg-white dark:border-zinc-600 dark:bg-zinc-900 dark:text-white">
-        <summary className="cursor-pointer px-3.5 py-3 text-sm font-bold hover:bg-neutral-50/80 dark:hover:bg-zinc-800/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brutal-blue">
+        <summary className="cursor-pointer px-3.5 py-3 text-sm font-bold hover:bg-neutral-50/80 dark:hover:bg-zinc-800/60 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-brutal-blue">
           {t('settings.providers.enabledSummary', {
             models: enabledCount,
             providers: enabledGroups.length,
@@ -1437,7 +1437,7 @@ export function ProvidersTab({
         onChange={(event) => setQuery(event.target.value)}
         aria-label={t('settings.providers.searchProviders')}
         placeholder={t('settings.providers.searchProviders')}
-        className="w-full border-2 border-brutal-black focus:outline-none bg-white px-3 py-2 text-sm dark:border-zinc-600 dark:bg-zinc-800 dark:text-white dark:placeholder-zinc-400"
+        className="w-full border-2 border-brutal-black focus:outline-hidden bg-white px-3 py-2 text-sm dark:border-zinc-600 dark:bg-zinc-800 dark:text-white dark:placeholder-zinc-400"
       />
       {!providers.some(matches) && (
         <p className="text-sm dark:text-white">{t('settings.providers.noMatchingProviders')}</p>

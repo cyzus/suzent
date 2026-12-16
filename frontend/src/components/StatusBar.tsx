@@ -215,7 +215,7 @@ function HeartbeatWidget() {
   return (
     <div
       ref={rootRef}
-      className="relative flex-shrink-0 ml-3"
+      className="relative shrink-0 ml-3"
       onBlur={handleBlur}
       onMouseEnter={currentChatId ? openPopover : undefined}
       onMouseLeave={closePopoverWithDelay}
@@ -278,7 +278,7 @@ function HeartbeatWidget() {
                   }))
                 }
                 onBlur={(e) => handleSetInterval(parseInt(e.target.value, 10) || 1)}
-                className="w-14 bg-white dark:bg-zinc-800 border border-brutal-black dark:border-neutral-400 px-1.5 py-0.5 font-mono text-[11px] focus:outline-none dark:text-white"
+                className="w-14 bg-white dark:bg-zinc-800 border border-brutal-black dark:border-neutral-400 px-1.5 py-0.5 font-mono text-[11px] focus:outline-hidden dark:text-white"
               />
               <span className="text-neutral-500 dark:text-neutral-400">
                 {t('chatWindow.heartbeatMinutesUnit')}
@@ -316,7 +316,7 @@ function HeartbeatWidget() {
                       onChange={(e) => setMdDraft(e.target.value)}
                       rows={5}
                       placeholder={t('chatWindow.heartbeatInstructionsPlaceholder')}
-                      className="w-full bg-white dark:bg-zinc-800 border border-brutal-black dark:border-neutral-400 px-1.5 py-1 font-mono text-[11px] leading-relaxed resize-y focus:outline-none dark:text-white dark:placeholder-neutral-500"
+                      className="w-full bg-white dark:bg-zinc-800 border border-brutal-black dark:border-neutral-400 px-1.5 py-1 font-mono text-[11px] leading-relaxed resize-y focus:outline-hidden dark:text-white dark:placeholder-neutral-500"
                     />
                     <div className="flex justify-end mt-1.5">
                       <button
@@ -346,7 +346,7 @@ function SubAgentWidget() {
 
   return (
     <div
-      className="flex items-center gap-1.5 flex-shrink-0 ml-3 running-surface running-surface--generic !shadow-none dark:!shadow-none px-1.5 py-0.5 border-2 border-brutal-black dark:border-white text-brutal-black dark:text-white font-bold"
+      className="flex items-center gap-1.5 shrink-0 ml-3 running-surface running-surface--generic shadow-none! dark:shadow-none! px-1.5 py-0.5 border-2 border-brutal-black dark:border-white text-brutal-black dark:text-white font-bold"
       title={t('backgroundTasks.running', { count: activeTasks.length })}
     >
       <span className="text-[10px]">🤖</span>
@@ -385,11 +385,11 @@ function DreamWidget({ onOpenMemorySettings }: { onOpenMemorySettings?: () => vo
           : t('settings.memoryConfig.statusBarIdle');
 
   const badgeClass = running
-    ? 'rounded bg-brutal-blue text-white animate-pulse'
+    ? 'rounded-sm bg-brutal-blue text-white animate-pulse'
     : failed
-      ? 'rounded bg-brutal-red text-white'
+      ? 'rounded-sm bg-brutal-red text-white'
       : pending > 0
-        ? 'rounded bg-brutal-yellow text-brutal-black'
+        ? 'rounded-sm bg-brutal-yellow text-brutal-black'
         : 'text-neutral-600 dark:text-neutral-300';
 
   const title =
@@ -402,7 +402,7 @@ function DreamWidget({ onOpenMemorySettings }: { onOpenMemorySettings?: () => vo
   return (
     <div
       ref={rootRef}
-      className="relative ml-3 flex-shrink-0"
+      className="relative ml-3 shrink-0"
       onBlur={handleBlur}
       onMouseEnter={openPopover}
       onMouseLeave={closePopoverWithDelay}
@@ -440,7 +440,7 @@ function DreamWidget({ onOpenMemorySettings }: { onOpenMemorySettings?: () => vo
             </div>
           )}
           {(error || (status?.active && status.reason)) && (
-            <div role={error ? 'alert' : undefined} className="break-words">
+            <div role={error ? 'alert' : undefined} className="wrap-break-word">
               {error || status?.reason}
             </div>
           )}
@@ -522,7 +522,7 @@ function BackendServiceWidget() {
       className="flex min-w-0 items-center gap-2 text-neutral-500 dark:text-neutral-400"
       title={details}
     >
-      <span className={`h-2 w-2 flex-shrink-0 rounded-full ${dotClass}`} aria-hidden="true" />
+      <span className={`h-2 w-2 shrink-0 rounded-full ${dotClass}`} aria-hidden="true" />
       <span className={state === 'online' ? 'sr-only' : 'hidden truncate lg:inline'}>{label}</span>
     </div>
   );
@@ -542,7 +542,7 @@ function ActiveChatTitle() {
       title={activeTitle}
     >
       <span
-        className="relative flex h-3 w-3 flex-shrink-0 items-center justify-center border border-current/50"
+        className="relative flex h-3 w-3 shrink-0 items-center justify-center border border-current/50"
         aria-hidden="true"
       >
         <span className="h-1 w-1 bg-current" />
@@ -611,7 +611,7 @@ export function ChatIdentity({
         onClick={onBackToRegent}
         title={t('chatList.focal.back')}
         aria-label={t('chatList.focal.back')}
-        className="regent-back -ml-1 inline-flex items-center gap-1.5 px-1 py-0.5 text-sm font-bold text-neutral-500 transition-colors hover:bg-brutal-yellow hover:text-brutal-black dark:text-neutral-400 dark:hover:text-brutal-black focus-visible:outline focus-visible:outline-2 focus-visible:outline-brutal-blue"
+        className="regent-back -ml-1 inline-flex items-center gap-1.5 px-1 py-0.5 text-sm font-bold text-neutral-500 transition-colors hover:bg-brutal-yellow hover:text-brutal-black dark:text-neutral-400 dark:hover:text-brutal-black focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-brutal-blue"
       >
         <RegentMark size={14} />
         <span className="hidden sm:inline">{t('chatList.focal.name')}</span>
@@ -675,7 +675,7 @@ export const StatusBar: React.FC<StatusBarProps> = ({
     >
       {/* Left: service followed by the selected conversation. */}
       <div className="flex min-w-0 flex-1 items-center gap-4 pr-4">
-        <div className="flex min-w-0 flex-shrink-0 items-center gap-2.5">
+        <div className="flex min-w-0 shrink-0 items-center gap-2.5">
           <BackendServiceWidget />
         </div>
 
@@ -685,7 +685,7 @@ export const StatusBar: React.FC<StatusBarProps> = ({
       </div>
 
       {/* Right: context usage + sub-agent indicator + heartbeat */}
-      <div className="flex flex-shrink-0 items-center justify-end">
+      <div className="flex shrink-0 items-center justify-end">
         <SubAgentWidget />
         <DreamWidget onOpenMemorySettings={onOpenMemorySettings} />
         <HeartbeatWidget />

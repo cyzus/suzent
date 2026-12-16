@@ -150,7 +150,7 @@ export const StreamingPeekButton: React.FC<StreamingPeekButtonProps> = React.mem
           onClick={onClick}
           title={label}
           aria-label={label}
-          className={`suzent-peek-btn flex flex-col items-center px-4 pt-1.5 pb-0 overflow-hidden text-brutal-black dark:text-white focus:outline-none ${
+          className={`suzent-peek-btn flex flex-col items-center px-4 pt-1.5 pb-0 overflow-hidden text-brutal-black dark:text-white focus:outline-hidden ${
             actuallyVisible
               ? 'is-visible pointer-events-auto cursor-pointer'
               : 'pointer-events-none'

@@ -1,21 +1,44 @@
 import { build } from 'vite';
 import react from '@vitejs/plugin-react';
 import postcss from 'postcss';
-import tailwindcss from 'tailwindcss';
 import { createRequire } from 'node:module';
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = new URL('../', import.meta.url);
 const require = createRequire(import.meta.url);
-const tailwindConfig = require('../tailwind.config.cjs');
-const chart = fileURLToPath(new URL('src/components/identity/IdentityStarChart.tsx', root));
+const tailwindcss = require('@tailwindcss/postcss');
+// The app's PostCSS steps, with Tailwind always lowering nesting and modern
+// syntax, which older phone web views do not read.
+const [, ...appPlugins] = require('../postcss.config.cjs').plugins;
+const plugins = [tailwindcss({ optimize: true }), ...appPlugins];
 
-// Only the classes the chart uses, so the phones carry a small stylesheet.
-const { css } = await postcss([tailwindcss({ ...tailwindConfig, content: [chart] })]).process(
-  '@tailwind base;@tailwind utilities;',
-  { from: undefined }
+// Only the classes the chart uses, so the phones carry a small stylesheet. The
+// app's config also names every source file as content, so the chart gets a
+// copy of it without that list.
+const configDir = await mkdtemp(join(tmpdir(), 'star-chart-'));
+const config = join(configDir, 'tailwind.config.cjs');
+await writeFile(
+  config,
+  `module.exports = { ...require(${JSON.stringify(require.resolve('../tailwind.config.cjs'))}), content: [] };`
 );
+let css;
+try {
+  ({ css } = await postcss(plugins).process(
+    `@layer theme, base, components, utilities;
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/preflight.css' layer(base);
+@import 'tailwindcss/utilities.css' layer(utilities) source(none);
+@import './src/tailwind3-compat.css';
+@config ${JSON.stringify(config)};
+@source './src/components/identity/IdentityStarChart.tsx';`,
+    { from: fileURLToPath(new URL('star-chart.css', root)) }
+  ));
+} finally {
+  await rm(configDir, { recursive: true, force: true });
+}
 
 const flat = (identity) =>
   Object.fromEntries(

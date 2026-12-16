@@ -33,8 +33,8 @@ describe('BrutalIconButton', () => {
 
     expect(html).toContain('aria-label="Copy"');
     expect(html).toContain('title="Copy"');
-    expect(html).toContain('active:!translate-x-0');
-    expect(html).toContain('active:!translate-y-0');
+    expect(html).toContain('active:translate-x-0!');
+    expect(html).toContain('active:translate-y-0!');
     expect(html).toContain('shadow-none');
     expect(html).not.toContain('brutal-btn');
     expect(html).not.toContain('border-brutal-black');
@@ -49,7 +49,7 @@ describe('BrutalIconButton', () => {
 
     expect(html).toContain('border-2 border-brutal-black');
     expect(html).toContain('shadow-none');
-    expect(html).not.toContain('!border-transparent');
+    expect(html).not.toContain('border-transparent!');
     expect(html).not.toContain('brutal-btn');
   });
 });

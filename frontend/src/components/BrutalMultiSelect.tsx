@@ -235,7 +235,7 @@ export const BrutalMultiSelect: React.FC<BrutalMultiSelectProps> = ({
     createPortal(
       <div
         ref={dropdownRef}
-        className={`fixed z-[9999] bg-white dark:bg-zinc-800 dark:text-zinc-200 border-3 border-brutal-black shadow-brutal-overlay max-h-60 overflow-y-auto overflow-x-hidden animate-brutal-drop scrollbar-thin ${dropdownClassName}`}
+        className={`fixed z-9999 bg-white dark:bg-zinc-800 dark:text-zinc-200 border-3 border-brutal-black shadow-brutal-overlay max-h-60 overflow-y-auto overflow-x-hidden animate-brutal-drop scrollbar-thin ${dropdownClassName}`}
         style={{
           top: effectiveDropUp ? 'auto' : dropdownPosition.top,
           bottom: effectiveDropUp
@@ -299,7 +299,7 @@ export const BrutalMultiSelect: React.FC<BrutalMultiSelectProps> = ({
         type="button"
         disabled={disabled}
         onClick={() => setIsOpen(!isOpen)}
-        className={`w-full bg-white dark:bg-zinc-800 dark:text-zinc-200 border-2 border-brutal-black px-3 py-2 font-bold text-sm text-left flex items-center justify-between transition-colors duration-150 hover:bg-brutal-yellow dark:hover:bg-zinc-700 shadow-none focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 ${isOpen ? 'bg-brutal-yellow dark:bg-zinc-700' : ''}`}
+        className={`w-full bg-white dark:bg-zinc-800 dark:text-zinc-200 border-2 border-brutal-black px-3 py-2 font-bold text-sm text-left flex items-center justify-between transition-colors duration-150 hover:bg-brutal-yellow dark:hover:bg-zinc-700 shadow-none focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-50 ${isOpen ? 'bg-brutal-yellow dark:bg-zinc-700' : ''}`}
       >
         <span className="truncate">{displayLabel}</span>
         <svg

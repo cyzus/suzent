@@ -75,7 +75,7 @@ export function VideoResultPlayer({
             <BrutalIconButton
               size="icon-lg"
               variant="primary"
-              className="pointer-events-auto !border !border-white/30 !shadow-none"
+              className="pointer-events-auto border! border-white/30! shadow-none!"
               label={t('speech.play')}
               onClick={() => {
                 void video.current?.play().catch(() => setPlayBlocked(true));

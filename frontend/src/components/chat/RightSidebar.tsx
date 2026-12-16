@@ -1342,7 +1342,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
             }}
           >
             <div className="flex flex-col h-full min-h-0 min-w-0 overflow-hidden">
-              <div className="flex-1 overflow-y-auto bg-neutral-50/50 dark:bg-zinc-900 scrollbar-thin scrollbar-track-neutral-200 dark:scrollbar-track-zinc-700 scrollbar-thumb-brutal-black flex flex-col min-h-0">
+              <div className="flex-1 overflow-y-auto bg-neutral-50/50 dark:bg-zinc-900 scrollbar-thin flex flex-col min-h-0">
                 {overviewPanel}
                 <div className={`flex-1 h-full ${activeTab === 'files' ? 'block' : 'hidden'}`}>
                   <SandboxFiles
@@ -1456,7 +1456,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
             <div
               className={`flex flex-col min-h-0 min-w-0 flex-1 overflow-hidden transform-gpu will-change-transform transition-[opacity,transform] duration-200 ease-out ${effectiveOpen ? 'opacity-100 translate-x-0' : 'opacity-0 translate-x-3 pointer-events-none'}`}
             >
-              <div className="flex-1 overflow-y-auto bg-neutral-50/50 dark:bg-zinc-900 scrollbar-thin scrollbar-track-neutral-200 dark:scrollbar-track-zinc-700 scrollbar-thumb-brutal-black flex flex-col min-h-0">
+              <div className="flex-1 overflow-y-auto bg-neutral-50/50 dark:bg-zinc-900 scrollbar-thin flex flex-col min-h-0">
                 {overviewPanel}
                 <div className={`flex-1 h-full ${activeTab === 'files' ? 'block' : 'hidden'}`}>
                   <SandboxFiles
@@ -1778,7 +1778,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                   title={t('sidebar.toggleRightSidebar')}
                   aria-label={t('sidebar.toggleRightSidebar')}
                   aria-pressed={workspaceSidebarOpen}
-                  className="relative flex h-7 w-7 items-center justify-center rounded text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-brutal-black dark:text-neutral-400 dark:hover:bg-zinc-700 dark:hover:text-white"
+                  className="relative flex h-7 w-7 items-center justify-center rounded-sm text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-brutal-black dark:text-neutral-400 dark:hover:bg-zinc-700 dark:hover:text-white"
                 >
                   <SidebarToggleIcon side="right" open={workspaceSidebarOpen} className="h-4 w-4" />
                 </button>

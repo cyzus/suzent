@@ -229,7 +229,7 @@ function BrowsePane({
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        <div className="relative min-w-[12rem] flex-1">
+        <div className="relative min-w-48 flex-1">
           <MagnifyingGlassIcon className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" />
           <input
             type="search"
@@ -244,7 +244,7 @@ function BrowsePane({
             }}
             placeholder={t(SEARCH_PLACEHOLDERS[tab])}
             aria-label={t(SEARCH_PLACEHOLDERS[tab])}
-            className="w-full border-2 border-brutal-black bg-white py-2 pl-8 pr-2 font-mono text-xs focus:outline-none focus:ring-2 focus:ring-brutal-yellow dark:bg-zinc-900"
+            className="w-full border-2 border-brutal-black bg-white py-2 pl-8 pr-2 font-mono text-xs focus:outline-hidden focus:ring-2 focus:ring-brutal-yellow dark:bg-zinc-900"
           />
         </div>
         {sources.map((source) => (
@@ -501,7 +501,7 @@ export function PluginsView({ chatId, onOpenSettings }: PluginsViewProps): React
                     }}
                     placeholder={t('pluginsView.searchPlaceholder')}
                     aria-label={t('pluginsView.searchPlaceholder')}
-                    className="w-40 border-2 border-brutal-black bg-white py-1 pl-7 pr-2 font-mono text-xs focus:outline-none focus:ring-2 focus:ring-brutal-yellow dark:bg-zinc-900 sm:w-52"
+                    className="w-40 border-2 border-brutal-black bg-white py-1 pl-7 pr-2 font-mono text-xs focus:outline-hidden focus:ring-2 focus:ring-brutal-yellow dark:bg-zinc-900 sm:w-52"
                   />
                 </div>
               ) : (

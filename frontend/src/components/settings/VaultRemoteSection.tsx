@@ -274,7 +274,7 @@ export function VaultRemoteSection({ cloudProvider }: Props): React.ReactElement
           role="status"
           className={`border-2 border-brutal-black p-3 text-sm ${notice.tone === 'error' ? 'bg-red-100 dark:bg-red-400/10 dark:text-red-300 dark:border-red-400/25' : 'bg-green-100 dark:bg-emerald-400/10 dark:text-emerald-300 dark:border-emerald-400/25'}`}
         >
-          <p className="break-words">{notice.text}</p>
+          <p className="wrap-break-word">{notice.text}</p>
           {notice.installUrl && (
             <BrutalButton
               type="button"
@@ -345,7 +345,9 @@ export function ConnectedRemote({
       </div>
 
       {status.lastError && !status.syncing && (
-        <p className="break-words text-xs text-brutal-red dark:text-red-300">{status.lastError}</p>
+        <p className="wrap-break-word text-xs text-brutal-red dark:text-red-300">
+          {status.lastError}
+        </p>
       )}
 
       {blocked.length > 0 && (

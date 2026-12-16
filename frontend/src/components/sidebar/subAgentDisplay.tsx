@@ -25,7 +25,7 @@ export const AgentAvatar: React.FC<{
   return (
     <div className="relative shrink-0">
       <div
-        className={`flex items-center justify-center border-2 border-brutal-black dark:border-white rounded-sm font-bold tracking-tight text-white ${className}`}
+        className={`flex items-center justify-center border-2 border-brutal-black dark:border-white rounded-xs font-bold tracking-tight text-white ${className}`}
         style={{ backgroundColor: background }}
         aria-hidden="true"
       >

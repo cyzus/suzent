@@ -30,7 +30,7 @@ export function SettingsChoiceGroup<T extends string>({
             type="button"
             aria-pressed={selected}
             onClick={() => onChange(option.value)}
-            className={`overflow-hidden border-2 border-brutal-black text-sm font-bold transition-colors shadow-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 dark:focus-visible:outline-white ${selected ? 'bg-brutal-yellow text-brutal-black' : 'bg-white text-neutral-700 hover:bg-neutral-100 dark:bg-zinc-900 dark:text-neutral-200 dark:hover:bg-zinc-700'}`}
+            className={`overflow-hidden border-2 border-brutal-black text-sm font-bold transition-colors shadow-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-4 dark:focus-visible:outline-white ${selected ? 'bg-brutal-yellow text-brutal-black' : 'bg-white text-neutral-700 hover:bg-neutral-100 dark:bg-zinc-900 dark:text-neutral-200 dark:hover:bg-zinc-700'}`}
           >
             {option.preview && (
               <div className="h-24 w-36 border-b-2 border-brutal-black" aria-hidden="true">

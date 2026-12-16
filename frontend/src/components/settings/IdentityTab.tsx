@@ -29,7 +29,7 @@ import { SectionCardHeader, SettingsCard, SettingsPage } from './SettingsCard';
 
 const CHECK_COUNT = 3;
 const inputClass =
-  'w-full border-2 border-brutal-black bg-white px-3 py-2 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-brutal-blue dark:bg-zinc-800 dark:text-white';
+  'w-full border-2 border-brutal-black bg-white px-3 py-2 text-sm focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-brutal-blue dark:bg-zinc-800 dark:text-white';
 
 const CLIPBOARD_CLEAR_MS = 30_000;
 

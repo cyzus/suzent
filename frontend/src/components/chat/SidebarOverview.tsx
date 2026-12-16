@@ -169,7 +169,7 @@ export function OverviewList<T>({
               {renderMarker(item)}
             </span>
             <span
-              className={`min-w-0 flex-1 ${wrap ? 'line-clamp-2 break-words' : 'truncate'} ${
+              className={`min-w-0 flex-1 ${wrap ? 'line-clamp-2 wrap-break-word' : 'truncate'} ${
                 muted?.(item)
                   ? 'text-neutral-400 dark:text-neutral-500'
                   : 'text-neutral-600 dark:text-neutral-300'
@@ -185,7 +185,7 @@ export function OverviewList<T>({
               <button
                 type="button"
                 onClick={() => onSelect(item)}
-                className={`flex w-full ${wrap ? 'items-start' : 'items-center'} gap-2 rounded px-1 py-1 text-left text-xs hover:bg-neutral-100 dark:hover:bg-zinc-800`}
+                className={`flex w-full ${wrap ? 'items-start' : 'items-center'} gap-2 rounded-sm px-1 py-1 text-left text-xs hover:bg-neutral-100 dark:hover:bg-zinc-800`}
               >
                 {content}
               </button>
@@ -314,7 +314,7 @@ export function HeaderMoreMenu({
       {open && (
         <div
           role="menu"
-          className="absolute right-0 top-full z-50 mt-1 min-w-[10rem] rounded-md border border-neutral-200 bg-white py-1 shadow-lg dark:border-zinc-700 dark:bg-zinc-800"
+          className="absolute right-0 top-full z-50 mt-1 min-w-40 rounded-md border border-neutral-200 bg-white py-1 shadow-lg dark:border-zinc-700 dark:bg-zinc-800"
         >
           {items.map((item) => {
             const ItemIcon = item.icon;

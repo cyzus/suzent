@@ -131,7 +131,7 @@ export const VoiceBar: React.FC<VoiceBarProps> = ({ voice }) => {
             <div className="flex gap-2">
               <dt className="w-12 shrink-0 font-bold uppercase">{t('voice.transcript.you')}</dt>
               <dd
-                className={`line-clamp-2 min-w-0 flex-1 break-words ${
+                className={`line-clamp-2 min-w-0 flex-1 wrap-break-word ${
                   user && user.final && !waitingForWords
                     ? ''
                     : 'text-neutral-500 dark:text-neutral-400'
@@ -147,7 +147,7 @@ export const VoiceBar: React.FC<VoiceBarProps> = ({ voice }) => {
                 {t('voice.transcript.assistant')}
               </dt>
               <dd
-                className={`line-clamp-2 min-w-0 flex-1 break-words ${
+                className={`line-clamp-2 min-w-0 flex-1 wrap-break-word ${
                   assistant.final ? '' : 'text-neutral-500 dark:text-neutral-400'
                 }`}
               >

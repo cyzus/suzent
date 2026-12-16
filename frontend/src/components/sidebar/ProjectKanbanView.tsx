@@ -99,7 +99,7 @@ export const ProjectKanbanView: React.FC<ProjectKanbanViewProps> = ({
       }}
       className="group/task-section border-2 border-brutal-black bg-white dark:bg-zinc-900"
     >
-      <summary className="flex items-center gap-2 cursor-pointer select-none list-none [&::-webkit-details-marker]:hidden bg-neutral-50 dark:bg-zinc-800 px-3 py-2 text-xs font-semibold text-brutal-black dark:text-white hover:bg-neutral-200 dark:hover:bg-zinc-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brutal-blue">
+      <summary className="flex items-center gap-2 cursor-pointer select-none list-none [&::-webkit-details-marker]:hidden bg-neutral-50 dark:bg-zinc-800 px-3 py-2 text-xs font-semibold text-brutal-black dark:text-white hover:bg-neutral-200 dark:hover:bg-zinc-700 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-brutal-blue">
         <span
           aria-hidden="true"
           className="inline-block transition-transform group-open/task-section:rotate-90"
@@ -139,7 +139,7 @@ export const ProjectKanbanView: React.FC<ProjectKanbanViewProps> = ({
         </div>
         {headerControls}
       </header>
-      <div className="task-scroll flex-1 overflow-auto [scrollbar-gutter:stable] p-4 md:p-6 min-h-0">
+      <div className="task-scroll flex-1 overflow-auto scrollbar-gutter-stable p-4 md:p-6 min-h-0">
         {summary && <div className="max-w-5xl mx-auto mb-4">{summary}</div>}
         {error ? (
           <div role="alert" className="text-sm space-y-3">

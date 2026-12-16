@@ -329,7 +329,7 @@ export const BrutalSelect: React.FC<BrutalSelectProps> = ({
     createPortal(
       <div
         ref={dropdownRef}
-        className={`fixed z-[9999] bg-white dark:bg-zinc-800 border-3 border-brutal-black shadow-brutal-overlay flex flex-col overflow-hidden animate-brutal-drop ${dropdownClassName}`}
+        className={`fixed z-9999 bg-white dark:bg-zinc-800 border-3 border-brutal-black shadow-brutal-overlay flex flex-col overflow-hidden animate-brutal-drop ${dropdownClassName}`}
         style={{
           top: dropdownPosition?.top,
           bottom: dropdownPosition?.bottom,
@@ -360,7 +360,7 @@ export const BrutalSelect: React.FC<BrutalSelectProps> = ({
                 }}
                 placeholder={searchPlaceholder ?? t('chatInput.searchModelsPlaceholder')}
                 aria-label={searchPlaceholder ?? t('chatInput.searchModelsPlaceholder')}
-                className="flex-1 min-w-0 bg-white dark:bg-zinc-800 border-2 border-brutal-black dark:border-zinc-600 px-2 py-1 font-mono text-xs text-brutal-black dark:text-white placeholder:text-neutral-400 focus:outline-none focus:border-brutal-blue"
+                className="flex-1 min-w-0 bg-white dark:bg-zinc-800 border-2 border-brutal-black dark:border-zinc-600 px-2 py-1 font-mono text-xs text-brutal-black dark:text-white placeholder:text-neutral-400 focus:outline-hidden focus:border-brutal-blue"
               />
             )}
             {onRefresh && (
@@ -544,7 +544,7 @@ export const BrutalSelect: React.FC<BrutalSelectProps> = ({
                             ? value === option.value
                               ? 'text-brutal-yellow dark:text-brutal-black opacity-100'
                               : 'text-amber-500 dark:text-amber-400 opacity-100'
-                            : 'opacity-30 group-hover:opacity-90 hover:!opacity-100'
+                            : 'opacity-30 group-hover:opacity-90 hover:opacity-100!'
                         }`}
                       >
                         {isStarred ? '★' : '☆'}
@@ -577,7 +577,7 @@ export const BrutalSelect: React.FC<BrutalSelectProps> = ({
         onClick={() => {
           if (!disabled) setOpenState(!isOpen);
         }}
-        className={`w-full dark:text-white px-3 py-2 font-bold text-sm text-left flex items-center justify-between transition-colors duration-150 focus:outline-none disabled:cursor-not-allowed disabled:opacity-40 ${
+        className={`w-full dark:text-white px-3 py-2 font-bold text-sm text-left flex items-center justify-between transition-colors duration-150 focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-40 ${
           variant === 'ghost'
             ? 'bg-transparent'
             : `bg-white dark:bg-zinc-800 border-2 border-brutal-black hover:bg-brutal-yellow dark:hover:bg-zinc-700 disabled:hover:bg-white dark:disabled:hover:bg-zinc-800 shadow-none ${isOpen ? 'bg-brutal-yellow dark:bg-zinc-700' : ''}`

@@ -94,7 +94,7 @@ function PluginAction({
       onClick={onClick}
       className={`inline-flex shrink-0 items-center gap-1.5 self-start ${
         tone === 'blue'
-          ? '!border-brutal-blue !text-brutal-blue dark:!border-blue-400 dark:!text-blue-400'
+          ? 'border-brutal-blue! text-brutal-blue! dark:border-blue-400! dark:text-blue-400!'
           : ''
       }`}
     >
@@ -126,7 +126,7 @@ function StatusBadge({
 }
 
 const INPUT_CLASS =
-  'w-full min-w-0 bg-white dark:bg-zinc-900 border-2 border-brutal-black px-3 py-2 font-mono text-xs focus:outline-none dark:text-white dark:placeholder-neutral-500';
+  'w-full min-w-0 bg-white dark:bg-zinc-900 border-2 border-brutal-black px-3 py-2 font-mono text-xs focus:outline-hidden dark:text-white dark:placeholder-neutral-500';
 
 async function openExternal(url: string, popup: Window | null): Promise<void> {
   if (isDesktop()) {
@@ -621,7 +621,7 @@ export function PluginsTab({
       {error && (
         <p
           role="alert"
-          className="whitespace-pre-wrap rounded border border-red-300 bg-red-50 p-3 text-sm text-red-800 dark:bg-red-950 dark:text-red-200"
+          className="whitespace-pre-wrap rounded-sm border border-red-300 bg-red-50 p-3 text-sm text-red-800 dark:bg-red-950 dark:text-red-200"
         >
           {error}
         </p>

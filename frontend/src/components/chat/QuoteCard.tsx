@@ -48,7 +48,7 @@ export function QuoteCard({
   return (
     <div className="group/quote flex items-start gap-2 border-l-[3px] border-brutal-black bg-neutral-100 py-1.5 pl-2.5 pr-1 dark:border-zinc-400 dark:bg-zinc-700/60">
       <p
-        className="min-w-0 flex-1 whitespace-pre-wrap break-words text-xs leading-relaxed text-neutral-600 line-clamp-3 dark:text-zinc-300"
+        className="min-w-0 flex-1 whitespace-pre-wrap wrap-break-word text-xs leading-relaxed text-neutral-600 line-clamp-3 dark:text-zinc-300"
         title={text}
       >
         <QuoteText text={text} />
@@ -56,7 +56,7 @@ export function QuoteCard({
       <button
         type="button"
         onClick={onRemove}
-        className="shrink-0 p-0.5 text-neutral-500 hover:bg-neutral-200 hover:text-brutal-black focus:outline-none focus-visible:ring-2 focus-visible:ring-brutal-blue dark:text-zinc-400 dark:hover:bg-zinc-600 dark:hover:text-white"
+        className="shrink-0 p-0.5 text-neutral-500 hover:bg-neutral-200 hover:text-brutal-black focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brutal-blue dark:text-zinc-400 dark:hover:bg-zinc-600 dark:hover:text-white"
         title={t('chatInput.removeQuote')}
         aria-label={t('chatInput.removeQuote')}
       >
