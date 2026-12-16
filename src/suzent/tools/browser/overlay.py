@@ -224,9 +224,17 @@ OVERLAY_SHOW_SCRIPT = r"""
     return SENSITIVE_RE.test(bag);
   };
 
-  const setStyles = (node, styles) => {
+  const setHostStyles = (node, styles) => {
     for (const [k, v] of Object.entries(styles)) {
       node.style.setProperty(k, v, 'important');
+    }
+  };
+
+  // Inside the closed Shadow Root, external page CSS cannot reach elements, and
+  // avoiding !important lets Web Animations API smoothly animate transform/opacity.
+  const setStyles = (node, styles) => {
+    for (const [k, v] of Object.entries(styles)) {
+      node.style.setProperty(k, v);
     }
   };
 
@@ -240,7 +248,7 @@ OVERLAY_SHOW_SCRIPT = r"""
     host.setAttribute('data-suzent-overlay', '1');
     host.setAttribute('aria-hidden', 'true');
     host.setAttribute('role', 'presentation');
-    setStyles(host, {
+    setHostStyles(host, {
       'all': 'initial',
       'position': 'fixed',
       'top': '0px',
@@ -727,6 +735,12 @@ OVERLAY_SHOW_SCRIPT = r"""
       setStyles(state.trailSvg, { 'opacity': '0' });
     }
 
+    if (typeof state.cursor.getAnimations === 'function') {
+      for (const anim of state.cursor.getAnimations()) {
+        try { anim.cancel(); } catch {}
+      }
+    }
+
     setStyles(state.cursor, {
       'opacity': '1',
       'transform': 'translate3d(' + toX + 'px, ' + toY + 'px, 0)',
@@ -740,7 +754,7 @@ OVERLAY_SHOW_SCRIPT = r"""
             { transform: 'translate3d(' + midX + 'px, ' + midY + 'px, 0) scale(1)', offset: 0.55 },
             { transform: 'translate3d(' + toX + 'px, ' + toY + 'px, 0) scale(1)' },
           ],
-          { duration: glideMs, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' }
+          { duration: glideMs, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
         );
       } catch {}
     }
@@ -784,6 +798,11 @@ OVERLAY_SHOW_SCRIPT = r"""
     const dx = Number(info.dx || 0);
     const label = info.value || (dy >= 0 ? '↓ ' + Math.abs(dy) + 'px' : '↑ ' + Math.abs(dy) + 'px');
     state.scrollPill.textContent = 'SCROLL ' + label;
+    if (typeof state.scrollPill.getAnimations === 'function') {
+      for (const anim of state.scrollPill.getAnimations()) {
+        try { anim.cancel(); } catch {}
+      }
+    }
     setStyles(state.scrollPill, { 'opacity': '1' });
     if (typeof state.scrollPill.animate === 'function') {
       const shiftY = dy === 0 ? 0 : (dy > 0 ? 10 : -10);

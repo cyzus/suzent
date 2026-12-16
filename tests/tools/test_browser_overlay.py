@@ -293,14 +293,33 @@ async def test_overlay_respects_strict_csp_trusted_types_hit_testing_and_snapsho
                     "scrollOpacity": "1",
                 }
 
-                # Follow scroll immediately with click: scrollPill hides instead of sticking
-                await btn_handle.evaluate(OVERLAY_SHOW_SCRIPT, click_event)
-                assert (
-                    await page.evaluate(
-                        "globalThis.__suzentOverlay.scrollPill.style.opacity"
-                    )
-                    == "0"
+                # Follow scroll immediately with click: scrollPill hides and cursor interpolates mid-glide
+                glide_check = await page.evaluate(
+                    f"""() => {{
+                        globalThis.__suzentOverlay.lastX = 100;
+                        globalThis.__suzentOverlay.lastY = 100;
+                        ({OVERLAY_SHOW_SCRIPT})(null, {{
+                            type: 'action',
+                            command: 'click_coords',
+                            tag: 'CLICK',
+                            summary: 'CLICK · (500, 400)',
+                            x: 500,
+                            y: 400,
+                        }});
+                        const anims = globalThis.__suzentOverlay.cursor.getAnimations();
+                        if (anims.length > 0) anims[0].currentTime = 35;
+                        const matrix = getComputedStyle(globalThis.__suzentOverlay.cursor).transform;
+                        return {{
+                            scrollOpacity: globalThis.__suzentOverlay.scrollPill.style.opacity,
+                            animCount: anims.length,
+                            matrix,
+                        }};
+                    }}"""
                 )
+                assert glide_check["scrollOpacity"] == "0"
+                assert glide_check["animCount"] == 1
+                # At t=35ms of 115ms glide from (100,100) to (500,400), computed transform is mid-flight, not teleported to 500
+                assert "500" not in glide_check["matrix"]
 
                 # Clean up overlay completely
                 await page.evaluate(OVERLAY_DESTROY_SCRIPT)
