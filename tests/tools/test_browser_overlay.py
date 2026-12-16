@@ -286,3 +286,79 @@ async def test_overlay_respects_strict_csp_trusted_types_hit_testing_and_snapsho
         server.should_exit = True
         await serving
         listener.close()
+
+
+async def test_live_dom_id_and_autocomplete_mask_broadcast_before_emit() -> None:
+    # 1. Managed BrowserSessionManager with <input type="text" id="otp" autocomplete="one-time-code">
+    manager = BrowserSessionManager(BrowserSettings(headless=True))
+    try:
+        await manager.ensure_session()
+    except PlaywrightError as exc:
+        if "Executable doesn't exist" in str(exc):
+            pytest.skip("Playwright Chromium is not installed")
+        raise
+    try:
+        await manager._page.set_content(
+            '<input type="text" id="otp" autocomplete="one-time-code" aria-label="Code">'
+        )
+        snap = await manager.get_snapshot()
+        assert snap.success
+        ref = next(iter(manager._selector_map))
+        res = await manager.interact("fill", ref, "984512")
+        assert res.success
+        assert "984512" not in res.model_dump_json()
+        assert manager._actions.last_action is not None
+        assert manager._actions.last_action["sensitive"] is True
+        assert manager._actions.last_action["value"] == "••••••"
+        assert "984512" not in manager._actions.last_action["summary"]
+    finally:
+        await manager.close_session()
+
+    # 2. Bridged BridgeSession with live state containing autocomplete="one-time-code"
+    connection = bridge_module.ExtensionBridge()
+    connection.socket = AsyncMock()
+    bridged = session_module.BridgeSession(connection)
+    bridged.connection_generation = connection.generation
+    bridged.selected = "tab-1"
+    bridged.world = 7
+    bridged.refs["@g0e0"] = (
+        0,
+        {"tag": "input", "type": "text", "name": None, "href": None, "label": "Code"},
+    )
+
+    async def fake_cdp(method: str, **params):
+        if method == "Runtime.evaluate":
+            expr = params.get("expression", "")
+            if "scrollIntoView" in expr:
+                return {
+                    "result": {
+                        "value": {
+                            "x": 50,
+                            "y": 30,
+                            "state": {
+                                "connected": True,
+                                "tag": "input",
+                                "type": "text",
+                                "dom_type": "text",
+                                "id": "otp",
+                                "autocomplete": "one-time-code",
+                                "placeholder": None,
+                                "label": "Code",
+                            },
+                            "rect": {"x": 10, "y": 15, "width": 80, "height": 30},
+                        }
+                    }
+                }
+            return {"result": {"value": True}}
+        return {}
+
+    bridged.cdp = AsyncMock(side_effect=fake_cdp)
+    out = await bridged.execute(
+        tool_module.BrowserCommand(command="fill", arguments=["@g0e0", "984512"])
+    )
+    assert out.success
+    assert "984512" not in out.model_dump_json()
+    assert bridged.actions.last_action is not None
+    assert bridged.actions.last_action["sensitive"] is True
+    assert bridged.actions.last_action["value"] == "••••••"
+    assert "984512" not in bridged.actions.last_action["summary"]

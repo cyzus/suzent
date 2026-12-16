@@ -85,11 +85,20 @@ def is_sensitive_field(item: dict[str, Any] | None) -> bool:
     if not item:
         return False
     field_type = str(item.get("type") or "").strip().lower()
-    if field_type == "password":
+    dom_type = str(item.get("dom_type") or "").strip().lower()
+    if field_type == "password" or dom_type == "password":
         return True
     haystack = " ".join(
         str(item.get(key) or "")
-        for key in ("type", "name", "label", "autocomplete", "id", "placeholder")
+        for key in (
+            "type",
+            "dom_type",
+            "name",
+            "label",
+            "autocomplete",
+            "id",
+            "placeholder",
+        )
     ).lower()
     return any(token in haystack for token in SENSITIVE_TOKENS)
 

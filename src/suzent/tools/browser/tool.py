@@ -749,10 +749,15 @@ class BrowserSessionManager:
                             cy = raw_box["y"] + raw_box["height"] / 2
                     except Exception:
                         pass
+                    live_item = (
+                        {**observed, **current}
+                        if isinstance(current, dict)
+                        else observed
+                    )
                     event = build_action_event(
                         action,
                         ref=ref,
-                        item=observed,
+                        item=live_item,
                         value=value,
                         x=cx,
                         y=cy,
@@ -789,7 +794,6 @@ class BrowserSessionManager:
                             "action": action,
                             "ref": ref,
                             "target": event["target"],
-                            "summary": event["summary"],
                         },
                     )
                 except PlaywrightTimeoutError:
@@ -1194,6 +1198,11 @@ class BrowsingTool(Tool):
             return ToolResult.error_result(ToolErrorCode.INVALID_ARGUMENT, details)
         args = request.arguments
         step_index, step_total = self._batch_step or (None, None)
+        step_kw = (
+            {"step_index": step_index, "step_total": step_total}
+            if self._batch_step
+            else {}
+        )
         try:
             if (
                 isinstance(self.session_mgr, BrowserSessionManager)
@@ -1245,7 +1254,9 @@ class BrowsingTool(Tool):
                     return await self.session_mgr.tabs()
                 case "select_tab":
                     res = await self.session_mgr.select_tab(args[0])
-                    if res.success:
+                    if res.success and isinstance(
+                        self.session_mgr, BrowserSessionManager
+                    ):
                         self.session_mgr._actions.emit(
                             build_action_event(
                                 "select_tab",
@@ -1257,7 +1268,9 @@ class BrowsingTool(Tool):
                     return res
                 case "new_tab":
                     res = await self.session_mgr.new_tab(args[0])
-                    if res.success:
+                    if res.success and isinstance(
+                        self.session_mgr, BrowserSessionManager
+                    ):
                         self.session_mgr._actions.emit(
                             build_action_event(
                                 "new_tab",
@@ -1269,7 +1282,9 @@ class BrowsingTool(Tool):
                     return res
                 case "close_tab":
                     res = await self.session_mgr.close_tab(args[0])
-                    if res.success:
+                    if res.success and isinstance(
+                        self.session_mgr, BrowserSessionManager
+                    ):
                         self.session_mgr._actions.emit(
                             build_action_event(
                                 "close_tab",
@@ -1280,9 +1295,10 @@ class BrowsingTool(Tool):
                         )
                     return res
                 case "run_js":
-                    self.session_mgr._actions.emit(
-                        build_action_event("run_js", url=str(request.site))
-                    )
+                    if isinstance(self.session_mgr, BrowserSessionManager):
+                        self.session_mgr._actions.emit(
+                            build_action_event("run_js", url=str(request.site))
+                        )
                     return await self.session_mgr.run_script(str(request.site), args[0])
                 case "snapshot":
                     snap = await self.session_mgr.get_snapshot(
@@ -1290,7 +1306,9 @@ class BrowsingTool(Tool):
                         offset=int(args[0]) if args else 0,
                         limit=int(args[1]) if len(args) > 1 else 80,
                     )
-                    if snap.success:
+                    if snap.success and isinstance(
+                        self.session_mgr, BrowserSessionManager
+                    ):
                         self.session_mgr._actions.emit(build_action_event("snapshot"))
                     return snap
                 case "click" | "dblclick" | "hover" | "fill" | "type" | "press":
@@ -1298,41 +1316,31 @@ class BrowsingTool(Tool):
                         command,
                         args[0],
                         args[1] if len(args) > 1 else None,
-                        step_index=step_index,
-                        step_total=step_total,
+                        **step_kw,
                     )
                 case "open":
-                    await self.session_mgr.goto(
-                        args[0], step_index=step_index, step_total=step_total
-                    )
+                    await self.session_mgr.goto(args[0], **step_kw)
                 case "back":
-                    await self.session_mgr.back(
-                        step_index=step_index, step_total=step_total
-                    )
+                    await self.session_mgr.back(**step_kw)
                 case "forward":
-                    await self.session_mgr.forward(
-                        step_index=step_index, step_total=step_total
-                    )
+                    await self.session_mgr.forward(**step_kw)
                 case "reload" | "refresh":
-                    await self.session_mgr.reload(
-                        step_index=step_index, step_total=step_total
-                    )
+                    await self.session_mgr.reload(**step_kw)
                 case "click_coords":
                     ev = await self.session_mgr.click(
-                        int(args[0]),
-                        int(args[1]),
-                        step_index=step_index,
-                        step_total=step_total,
+                        int(args[0]), int(args[1]), **step_kw
                     )
-                    extra_meta = {"target": ev["target"], "summary": ev["summary"]}
+                    if isinstance(ev, dict):
+                        extra_meta = {
+                            "target": ev["target"],
+                            "summary": ev["summary"],
+                        }
                 case "scroll":
                     ev = await self.session_mgr.scroll(
-                        int(args[0]),
-                        int(args[1]),
-                        step_index=step_index,
-                        step_total=step_total,
+                        int(args[0]), int(args[1]), **step_kw
                     )
-                    extra_meta = {"summary": ev["summary"]}
+                    if isinstance(ev, dict):
+                        extra_meta = {"summary": ev["summary"]}
             return ToolResult.success_result(
                 f"{command} completed.",
                 metadata={"command": command, **extra_meta},

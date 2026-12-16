@@ -308,7 +308,7 @@ class BridgeSession:
           const x = r.x + r.width/2, y = r.y + r.height/2;
           const hit = document.elementFromPoint(x,y);
           if (!r.width || !r.height || !hit || !(hit === el || el.contains(hit))) return null;
-          return {{x, y, rect: {{x: r.left, y: r.top, width: r.width, height: r.height}}}};
+          return {{x, y, state: current, rect: {{x: r.left, y: r.top, width: r.width, height: r.height}}}};
         }})()"""
         deadline = asyncio.get_running_loop().time() + 5
         while True:
@@ -323,10 +323,14 @@ class BridgeSession:
         if generation != self.generation:
             raise ValueError("Page changed. Take a fresh snapshot.")
         coords = {"x": point["x"], "y": point["y"]}
+        live_item = {
+            **expected,
+            **(point.get("state") if isinstance(point.get("state"), dict) else {}),
+        }
         event = build_action_event(
             command,
             ref=args[0],
-            item=expected,
+            item=live_item,
             value=args[1] if len(args) > 1 else None,
             x=point["x"],
             y=point["y"],
@@ -529,7 +533,6 @@ class BridgeSession:
                     "action": command,
                     "ref": args[0],
                     "target": event["target"],
-                    "summary": event["summary"],
                 }
             elif command == "click_coords":
                 cx, cy = int(args[0]), int(args[1])
