@@ -1,0 +1,6 @@
+{
+  "products": {
+    "desktop": "patch"
+  },
+  "summary": "Long chats stay smoother: typing or a streaming reply no longer redraws every earlier message."
+}
