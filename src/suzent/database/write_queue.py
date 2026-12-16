@@ -21,6 +21,9 @@ logger = get_logger(__name__)
 
 _WRITER_KEY = "suzent_sqlite_writer"
 _NOTICE_SECONDS = 1.0
+# A writer that never releases would otherwise pin every thread that writes
+# next, until the shared executor has no workers left for any route.
+_WAIT_LIMIT_SECONDS = 120.0
 _queues: WeakValueDictionary[str, SQLiteWriteQueue] = WeakValueDictionary()
 _queues_lock = threading.Lock()
 
@@ -62,6 +65,23 @@ class SQLiteWriteQueue:
             try:
                 while self._owner is not None or self._waiting[0] is not token:
                     self._condition.wait(_NOTICE_SECONDS)
+                    waited = time.monotonic() - started
+                    if waited >= _WAIT_LIMIT_SECONDS:
+                        logger.error(
+                            "[SQLiteWrite] gave up pid={} thread={} caller={} "
+                            "wait_s={:.3f} owner_thread={} owner_caller={} held_s={:.3f}",
+                            os.getpid(),
+                            threading.get_ident(),
+                            origin,
+                            waited,
+                            self._thread,
+                            self._origin,
+                            time.monotonic() - self._started,
+                        )
+                        raise sqlite3.OperationalError(
+                            f"database is locked: waited {waited:.0f}s for "
+                            f"another SQLite writer ({self._origin})"
+                        )
                     if self._owner is not None and not noticed:
                         logger.warning(
                             "[SQLiteWrite] queued pid={} thread={} caller={} "
