@@ -75,6 +75,7 @@ async def test_dispatcher_acks_marker_without_redelivering(monkeypatch):
 @pytest.mark.asyncio
 async def test_dispatcher_releases_failed_delivery_for_retry(monkeypatch):
     retried = []
+    errors = []
 
     class FakeDatabase:
         def get_chat(self, chat_id):
@@ -91,12 +92,19 @@ async def test_dispatcher_releases_failed_delivery_for_retry(monkeypatch):
 
     monkeypatch.setattr("suzent.core.agent_inbox.get_database", lambda: FakeDatabase())
     monkeypatch.setattr(dispatcher, "_run_target_turn", fail_delivery)
+    monkeypatch.setattr(
+        "suzent.core.agent_inbox.logger.error",
+        lambda message, *args: errors.append(message.format(*args)),
+    )
 
     await dispatcher._deliver_claimed(_message(attempts=2))
 
     assert retried[0][0] == "msg-1"
     assert retried[0][1]["worker_id"] == dispatcher.worker_id
     assert retried[0][1]["retry_delay_seconds"] == 4
+    assert errors
+    assert "fail_delivery" in errors[0]
+    assert "NoneType: None" not in errors[0]
 
 
 @pytest.mark.asyncio

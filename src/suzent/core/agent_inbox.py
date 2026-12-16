@@ -413,7 +413,7 @@ class AgentInboxDispatcher:
             "Agent inbox delivery {} failed: {}\n{}",
             message_id,
             exc,
-            traceback.format_exc(),
+            "".join(traceback.format_exception(exc)),
         )
 
     async def _deliver_claimed_leased(self, batch: list[dict[str, Any]]) -> None:
