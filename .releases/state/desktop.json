@@ -412,6 +412,7 @@
     ".releases/changes/quote-latex-formulas.json",
     ".releases/changes/r2-desktop-mirror.json",
     ".releases/changes/rail-images-zoom.json",
+    ".releases/changes/react-19.json",
     ".releases/changes/realtime-dashscope.json",
     ".releases/changes/realtime-model-list.json",
     ".releases/changes/realtime-voice.json",
