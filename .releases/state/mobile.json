@@ -1,5 +1,5 @@
 {
-  "version": "0.15.1",
+  "version": "0.15.2",
   "consumed": [
     ".releases/changes/activity-rail-narrow-layout.json",
     ".releases/changes/activity-rail-streaming.json",
@@ -154,6 +154,7 @@
     ".releases/changes/phone-alerts-suzent-app.json",
     ".releases/changes/phone-alerts.json",
     ".releases/changes/phone-ml-dsa-keys.json",
+    ".releases/changes/phone-switch-computers.json",
     ".releases/changes/phones-join-identity.json",
     ".releases/changes/pq-phone-relay-sessions.json",
     ".releases/changes/product-release-plans.json",
