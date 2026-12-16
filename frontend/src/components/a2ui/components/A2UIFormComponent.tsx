@@ -24,7 +24,7 @@ function shortcutIndex(e: React.KeyboardEvent, count: number): number | null {
   return n - 1;
 }
 
-function useFocusOnMount(autoFocus: boolean | undefined): React.RefObject<HTMLDivElement> {
+function useFocusOnMount(autoFocus: boolean | undefined): React.RefObject<HTMLDivElement | null> {
   const ref = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
     if (autoFocus) ref.current?.focus({ preventScroll: true });
@@ -38,7 +38,7 @@ function OtherInput({
   onChange,
   onEscape,
 }: {
-  inputRef: React.RefObject<HTMLInputElement>;
+  inputRef: React.RefObject<HTMLInputElement | null>;
   value: string;
   onChange: (v: string) => void;
   onEscape: () => void;

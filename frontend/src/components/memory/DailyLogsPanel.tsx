@@ -1,3 +1,4 @@
+import type { JSX } from 'react';
 /**
  * Daily Logs Panel Component
  * Displays daily memory log dates and their markdown content

@@ -5,13 +5,9 @@ import { ImageViewer } from './ImageViewer';
 
 vi.mock('../i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }));
 vi.mock('@headlessui/react', () => ({
-  Dialog: Object.assign(
-    ({ children }: { children: React.ReactNode }) => <div role="dialog">{children}</div>,
-    {
-      Panel: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-      Title: ({ children }: { children: React.ReactNode }) => <h2>{children}</h2>,
-    }
-  ),
+  Dialog: ({ children }: { children: React.ReactNode }) => <div role="dialog">{children}</div>,
+  DialogPanel: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  DialogTitle: ({ children }: { children: React.ReactNode }) => <h2>{children}</h2>,
 }));
 
 describe('image viewer navigation', () => {

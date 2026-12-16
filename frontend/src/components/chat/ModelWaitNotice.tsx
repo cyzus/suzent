@@ -1,3 +1,4 @@
+import type { JSX } from 'react';
 import { ClockIcon } from '@heroicons/react/24/outline';
 import { useEffect, useState } from 'react';
 import { useI18n } from '../../i18n';
