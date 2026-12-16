@@ -51,6 +51,7 @@ import {
 } from '../lib/chatScrollAnchor';
 import { ChatGoalTasksScope, useGoalTasks } from '../hooks/useGoalTasks';
 import { useMemory } from '../hooks/useMemory';
+import { useStableCallback } from '../hooks/useStableCallback';
 import { useCanvas } from '../hooks/useCanvas';
 import { InlineSurfaceProvider } from './a2ui/InlineSurfaceContext';
 import type { A2UISurface } from '../types/a2ui';
@@ -4171,6 +4172,14 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     ]
   );
 
+  // The message list is memoised; these handlers' deps move on every keystroke
+  // and streamed token, and passing them through directly re-rendered every
+  // message in the chat each time.
+  const stableOpenSubAgentSidebar = useStableCallback(handleOpenSubAgentSidebar);
+  const stableRetry = useStableCallback(handleRetry);
+  const stableFork = useStableCallback(requestFork);
+  const stableEditUserMessage = useStableCallback(handleEditUserMessage);
+
   // Tear the stream down from the client. This is the old stop: it throws away
   // the connection and guesses at when the backend will have written the
   // partial turn. Kept as the fallback for the cases where the stream cannot
@@ -4633,15 +4642,15 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                             onRemoveApprovalPolicy={handleRemoveApprovalPolicy}
                             onInlineAction={handleInlineAction}
                             subAgentTasks={subAgentTasks}
-                            onOpenSubAgentSidebar={handleOpenSubAgentSidebar}
+                            onOpenSubAgentSidebar={stableOpenSubAgentSidebar}
                             onStopSubAgent={handleStopSubAgent}
                             onForceWebContext={handleForceWebContext}
-                            onRetry={!isStreaming ? handleRetry : undefined}
-                            onFork={!isStreaming ? requestFork : undefined}
+                            onRetry={!isStreaming ? stableRetry : undefined}
+                            onFork={!isStreaming ? stableFork : undefined}
                             forkingMessageIndex={forkingMessageIndex}
                             forkOrigin={forkOrigin}
                             onOpenForkOrigin={handleOpenForkOrigin}
-                            onEditUserMessage={!isStreaming ? handleEditUserMessage : undefined}
+                            onEditUserMessage={!isStreaming ? stableEditUserMessage : undefined}
                             fallbackModel={fallbackModelSignature}
                           />
                         )}
