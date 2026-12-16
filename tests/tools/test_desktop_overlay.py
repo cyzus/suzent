@@ -376,3 +376,160 @@ async def test_desktop_plugin_resolves_live_bounds_when_connected_and_degrades_g
     )
     assert sent[-1]["kind"] == "scroll"
     assert sent[-1]["direction"] == "down"
+
+
+@pytest.mark.asyncio
+async def test_evicted_or_unobserved_type_refs_retrieve_states_and_fail_closed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sent: list[dict] = []
+
+    async def capture_notify(payload: dict, *, timeout: float = 0.15) -> bool:
+        sent.append(payload)
+        return True
+
+    bridge = browser_desktop.desktop_bridge
+    bridge.socket = SimpleNamespace()  # type: ignore[assignment]
+    monkeypatch.setattr(bridge, "notify_overlay", capture_notify)
+
+    async def fake_run(
+        _binary: str, argv: list[str], *, timeout: float
+    ) -> tuple[int, str, str]:
+        if argv == ["version"]:
+            return (
+                0,
+                json.dumps(
+                    {"ok": True, "command": "version", "data": {"version": "1.2.0"}}
+                ),
+                "",
+            )
+        if argv[0] == "batch":
+            entries = json.loads(argv[1])
+            ref_id = entries[0]["args"]["ref_id"]
+            if ref_id == "@s300:e1":
+                # Evicted secure password field: live batch read recovers states=['secure']
+                return (
+                    0,
+                    json.dumps(
+                        {
+                            "ok": True,
+                            "command": "batch",
+                            "data": {
+                                "results": [
+                                    {
+                                        "ok": True,
+                                        "command": "get",
+                                        "data": {
+                                            "property": "bounds",
+                                            "ref": ref_id,
+                                            "value": {
+                                                "x": 100,
+                                                "y": 100,
+                                                "width": 160,
+                                                "height": 32,
+                                            },
+                                        },
+                                    },
+                                    {
+                                        "ok": True,
+                                        "command": "get",
+                                        "data": {
+                                            "property": "states",
+                                            "ref": ref_id,
+                                            "value": ["secure"],
+                                        },
+                                    },
+                                ]
+                            },
+                        }
+                    ),
+                    "",
+                )
+            if ref_id == "@s300:e2":
+                # Live metadata read fails completely -> must fail closed and redact!
+                raise runner.DesktopTimeout("timed out reading metadata")
+            if ref_id == "@s300:e3":
+                # Evicted ordinary non-secure field -> verified safe to display preview
+                return (
+                    0,
+                    json.dumps(
+                        {
+                            "ok": True,
+                            "command": "batch",
+                            "data": {
+                                "results": [
+                                    {
+                                        "ok": True,
+                                        "command": "get",
+                                        "data": {
+                                            "property": "bounds",
+                                            "ref": ref_id,
+                                            "value": {
+                                                "x": 100,
+                                                "y": 200,
+                                                "width": 160,
+                                                "height": 32,
+                                            },
+                                        },
+                                    },
+                                    {
+                                        "ok": True,
+                                        "command": "get",
+                                        "data": {
+                                            "property": "states",
+                                            "ref": ref_id,
+                                            "value": ["focused"],
+                                        },
+                                    },
+                                    {
+                                        "ok": True,
+                                        "command": "get",
+                                        "data": {
+                                            "property": "role",
+                                            "ref": ref_id,
+                                            "value": "textfield",
+                                        },
+                                    },
+                                    {
+                                        "ok": True,
+                                        "command": "get",
+                                        "data": {
+                                            "property": "title",
+                                            "ref": ref_id,
+                                            "value": "Project Name",
+                                        },
+                                    },
+                                ]
+                            },
+                        }
+                    ),
+                    "",
+                )
+        return (
+            0,
+            json.dumps({"ok": True, "command": argv[0], "data": {}}),
+            "",
+        )
+
+    monkeypatch.setattr(runner, "resolve_binary", lambda: "/usr/bin/agent-desktop")
+    monkeypatch.setattr(runner, "run_cli", fake_run)
+
+    tool = DesktopTool()
+    await tool.forward(
+        _ctx(), "type", catalog.DesktopOptions(ref="@s300:e1", text="hunter2")
+    )
+    assert sent[0]["redacted"] is True
+    assert sent[0]["text"] == "[REDACTED]"
+
+    await tool.forward(
+        _ctx(), "set-value", catalog.DesktopOptions(ref="@s300:e2", value="hunter2")
+    )
+    assert sent[1]["redacted"] is True
+    assert sent[1]["text"] == "[REDACTED]"
+
+    await tool.forward(
+        _ctx(), "type", catalog.DesktopOptions(ref="@s300:e3", text="suzent-demo")
+    )
+    assert sent[2].get("redacted") is not True
+    assert sent[2]["text"] == "suzent-demo"
+    assert "@e3 Project Name" in sent[2]["label"]

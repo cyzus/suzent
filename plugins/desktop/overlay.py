@@ -10,6 +10,7 @@ desktop shell is actively connected, resolves missing ref bounds best-effort via
 
 from __future__ import annotations
 
+import json
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -38,6 +39,7 @@ class RefMeta:
     description: str | None = None
     native_id: str | None = None
     secure: bool = False
+    states_known: bool = False
 
     def display_label(self, ref_id: str) -> str:
         short_ref = ref_id.split(":", 1)[-1] if ":" in ref_id else ref_id
@@ -95,6 +97,7 @@ class DesktopRefTracker:
                 description=meta.description or existing.description,
                 native_id=meta.native_id or existing.native_id,
                 secure=meta.secure or existing.secure,
+                states_known=meta.states_known or existing.states_known,
             )
             self._entries[key] = merged
             self._entries.move_to_end(key)
@@ -127,10 +130,39 @@ class DesktopRefTracker:
                 if isinstance(item, dict):
                     self._record_node(item, session=session)
 
-        if data.get("property") == "bounds" and isinstance(data.get("ref"), str):
-            bounds = normalize_bounds(data.get("value"))
-            if bounds is not None:
-                self.put(data["ref"], RefMeta(bounds=bounds), session=session)
+        results = data.get("results")
+        if isinstance(results, list):
+            for sub in results:
+                if isinstance(sub, dict):
+                    self.observe_envelope(sub, session=session)
+
+        prop = data.get("property")
+        ref = data.get("ref")
+        if isinstance(prop, str) and isinstance(ref, str) and ref.startswith("@"):
+            val = data.get("value")
+            if prop == "bounds":
+                bounds = normalize_bounds(val)
+                if bounds is not None:
+                    self.put(ref, RefMeta(bounds=bounds), session=session)
+            elif prop == "states" and isinstance(val, list):
+                self.put(
+                    ref,
+                    RefMeta(secure="secure" in val, states_known=True),
+                    session=session,
+                )
+            elif prop == "role" and isinstance(val, str):
+                role_secure = val.lower() in {
+                    "password",
+                    "passwordtext",
+                    "securetextfield",
+                }
+                self.put(
+                    ref,
+                    RefMeta(role=val, secure=role_secure),
+                    session=session,
+                )
+            elif prop in {"title", "text"} and isinstance(val, str) and val:
+                self.put(ref, RefMeta(name=val), session=session)
 
     def _walk_node(self, node: dict[str, Any], *, session: str | None) -> None:
         self._record_node(node, session=session)
@@ -175,6 +207,7 @@ class DesktopRefTracker:
                 description=description,
                 native_id=native_val,
                 secure=secure,
+                states_known=True,
             ),
             session=session,
         )
@@ -208,16 +241,34 @@ async def _ensure_ref_bounds(
     binary: str,
     run_cli_fn: RunCliFn,
     parse_envelope_fn: Callable[[str], dict[str, Any]],
+    require_security: bool = False,
 ) -> RefMeta | None:
     if not ref_id:
         return None
     cached = ref_tracker.get(ref_id, session=session)
-    if cached is not None and cached.bounds is not None:
+    has_bounds = cached is not None and cached.bounds is not None
+    has_security = cached is not None and cached.states_known
+    if has_bounds and (not require_security or has_security):
         return cached
+
     argv: list[str] = []
     if session:
         argv.extend(["--session", session])
-    argv.extend(["get", ref_id, "--property", "bounds"])
+
+    if require_security and not has_security:
+        props = (
+            ("states", "role", "title")
+            if has_bounds
+            else ("bounds", "states", "role", "title")
+        )
+        batch_entries = [
+            {"command": "get", "args": {"ref_id": ref_id, "property": prop}}
+            for prop in props
+        ]
+        argv.extend(["batch", json.dumps(batch_entries)])
+    else:
+        argv.extend(["get", ref_id, "--property", "bounds"])
+
     try:
         _code, stdout, _stderr = await run_cli_fn(
             binary, argv, timeout=_LIVE_BOUNDS_TIMEOUT_S
@@ -422,17 +473,25 @@ async def _present_single(
             )
 
         case "type" | "set-value" | "clear":
+            is_secret_candidate = command in {"type", "set-value"}
             meta = await _ensure_ref_bounds(
                 opts.ref,
                 session=session,
                 binary=binary,
                 run_cli_fn=run_cli_fn,
                 parse_envelope_fn=parse_envelope_fn,
+                require_security=is_secret_candidate,
             )
             raw_text = (
                 "[CLEAR]"
                 if command == "clear"
                 else (opts.text if command == "type" else opts.value)
+            )
+            # Fail closed when typing into an evicted/unobserved ref whose
+            # security state could not be verified as non-secure.
+            secure = bool(
+                is_secret_candidate
+                and (meta is None or not meta.states_known or meta.secure)
             )
             return await emit_desktop_overlay(
                 "type",
@@ -440,7 +499,7 @@ async def _present_single(
                 label=_short_ref_label(opts.ref, meta),
                 text=raw_text,
                 field_hint=meta.field_hint() if meta else None,
-                secure=bool(meta and meta.secure),
+                secure=secure,
             )
 
         case "press":
