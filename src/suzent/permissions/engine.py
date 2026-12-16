@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -230,7 +231,11 @@ class PermissionEngine:
         context: PermissionContext,
         fallback: PermissionDecision,
     ) -> PermissionDecision:
-        brief = _delegated_task(context)
+        brief = (
+            await asyncio.to_thread(_delegated_task, context)
+            if context.delegator_chat_ids
+            else None
+        )
         try:
             result = await self.classifier.classify(
                 tool_name=request.tool_name,
