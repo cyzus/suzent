@@ -28,7 +28,7 @@ export function ChatStatusMark({
   decorative?: boolean;
 }): React.ReactElement {
   const { t } = useI18n();
-  const className = `inline-block h-2 w-2 shrink-0 rounded-sm ${colors[status]}`;
+  const className = `inline-block h-2 w-2 shrink-0 rounded-xs ${colors[status]}`;
   if (decorative) {
     return <span className={className} aria-hidden="true" />;
   }
@@ -92,7 +92,7 @@ export function CurrentChatStatusMark({
     (anyRunning ? 'running' : null);
   if (!status) return null;
   return (
-    <span className="absolute bottom-1 right-1 flex rounded-sm ring-2 ring-white dark:ring-zinc-800">
+    <span className="absolute bottom-1 right-1 flex rounded-xs ring-2 ring-white dark:ring-zinc-800">
       <ChatStatusMark status={status} />
     </span>
   );

@@ -285,7 +285,7 @@ export function BrowserView({ onStreamActive, visible = true }: BrowserViewProps
                 aria-hidden="true"
                 className={`h-2 w-2 shrink-0 rounded-full ${details?.connected ? 'bg-green-500' : 'bg-neutral-400'}`}
               />
-              <span className="min-w-0 break-words">
+              <span className="min-w-0 wrap-break-word">
                 {details?.mode === 'desktop'
                   ? t('browser.builtIn')
                   : details?.browser === 'msedge'
@@ -324,7 +324,7 @@ export function BrowserView({ onStreamActive, visible = true }: BrowserViewProps
           <BrutalButton
             size="sm"
             surface="flat"
-            className="min-w-0 flex-1 basis-36 break-words"
+            className="min-w-0 flex-1 basis-36 wrap-break-word"
             aria-pressed={previewEnabled}
             disabled={!details || (details.mode === 'extension' && !details.connected)}
             onClick={() => void togglePreview()}
@@ -343,7 +343,7 @@ export function BrowserView({ onStreamActive, visible = true }: BrowserViewProps
               surface="flat"
               variant={isControlling ? 'danger' : 'warning'}
               aria-pressed={isControlling}
-              className="min-w-0 flex-1 basis-36 break-words"
+              className="min-w-0 flex-1 basis-36 wrap-break-word"
             >
               <CursorArrowRaysIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
               {t(isControlling ? 'browser.exitControl' : 'browser.takeControl')}
@@ -386,7 +386,7 @@ export function BrowserView({ onStreamActive, visible = true }: BrowserViewProps
             >
               <img
                 src={imageSrc}
-                className="block max-w-full max-h-full w-auto h-auto shadow-sm cursor-default"
+                className="block max-w-full max-h-full w-auto h-auto shadow-xs cursor-default"
                 onMouseDown={handleMouseDown}
                 onMouseUp={handleMouseUp}
                 onMouseMove={handleMouseMove}

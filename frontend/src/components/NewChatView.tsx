@@ -189,7 +189,7 @@ const ProjectPicker: React.FC<{
         ref={menuRef}
         role="dialog"
         aria-label={t('newChat.creatingIn')}
-        className="fixed z-[9999] flex flex-col bg-white dark:bg-zinc-800 border-2 border-brutal-black shadow-brutal-overlay"
+        className="fixed z-9999 flex flex-col bg-white dark:bg-zinc-800 border-2 border-brutal-black shadow-brutal-overlay"
         style={{
           // A drop-up menu hangs from its bottom edge so a short list stays
           // tucked against the trigger instead of floating above it.
@@ -231,7 +231,7 @@ const ProjectPicker: React.FC<{
                   if (e.key === 'Escape') setCreating(false);
                 }}
                 placeholder={t('chatList.newProjectPlaceholder')}
-                className="flex-1 min-w-0 px-2 py-1 text-xs font-bold bg-white dark:bg-zinc-700 dark:text-white border-2 border-brutal-black focus:outline-none"
+                className="flex-1 min-w-0 px-2 py-1 text-xs font-bold bg-white dark:bg-zinc-700 dark:text-white border-2 border-brutal-black focus:outline-hidden"
               />
               <button
                 type="submit"
@@ -450,7 +450,7 @@ const ExternalSessionDiscoveryTray: React.FC<{
               }
             }}
             placeholder={t('newChat.acp.manualPlaceholder')}
-            className="flex-1 min-w-0 px-2 py-1 text-xs font-mono border border-brutal-black dark:border-zinc-600 bg-white dark:bg-zinc-800 text-brutal-black dark:text-white focus:outline-none"
+            className="flex-1 min-w-0 px-2 py-1 text-xs font-mono border border-brutal-black dark:border-zinc-600 bg-white dark:bg-zinc-800 text-brutal-black dark:text-white focus:outline-hidden"
           />
           <button
             type="button"

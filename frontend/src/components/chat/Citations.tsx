@@ -381,7 +381,7 @@ const SourceCardRow: React.FC<{ source: CitationSource }> = ({ source: s }) => {
     >
       <Favicon src={s.favicon} type={s.type} url={s.url} className="w-4 h-4 mt-0.5" />
       <span className="min-w-0 flex flex-col leading-tight">
-        <span className="text-[12px] font-bold text-brutal-black dark:text-neutral-100 line-clamp-2 break-words group-hover/srow:underline">
+        <span className="text-[12px] font-bold text-brutal-black dark:text-neutral-100 line-clamp-2 wrap-break-word group-hover/srow:underline">
           {sourceLabel(s)}
         </span>
         {domain && (
@@ -390,7 +390,7 @@ const SourceCardRow: React.FC<{ source: CitationSource }> = ({ source: s }) => {
           </span>
         )}
         {s.snippet && (
-          <span className="mt-1 text-[10px] text-neutral-500 dark:text-neutral-400 line-clamp-2 break-words">
+          <span className="mt-1 text-[10px] text-neutral-500 dark:text-neutral-400 line-clamp-2 wrap-break-word">
             {s.snippet}
           </span>
         )}
@@ -525,7 +525,7 @@ export const CitationBadge: React.FC<{ sourceIds: string[] }> = ({ sourceIds }) 
         className="inline-flex items-center gap-1 max-w-[180px] h-[18px] pl-1 pr-1.5
           align-[-0.2em] rounded-full border border-neutral-300 dark:border-zinc-600
           bg-neutral-50 dark:bg-zinc-800 text-neutral-700 dark:text-neutral-200
-          hover:border-brutal-black dark:hover:border-white hover:bg-brutal-yellow/40
+          hover:border-brutal-black dark:hover:border-white hover:bg-brutal-yellow/40 dark:hover:bg-zinc-700
           transition-colors cursor-pointer no-underline"
         title={[...sources.map(sourceName), ...unresolvedIds].join(', ')}
       >
@@ -720,7 +720,7 @@ export const SourcesPanel: React.FC<{ sources: CitationSource[] }> = ({ sources 
         createPortal(
           <div
             ref={panelRef}
-            className="fixed z-[9999] flex flex-col gap-0.5
+            className="fixed z-9999 flex flex-col gap-0.5
             bg-white dark:bg-zinc-800 border-2 border-brutal-black dark:border-zinc-500
             rounded-[3px] p-1.5 overflow-y-auto"
             style={panelStyle ?? { left: -9999, top: -9999, width: 360 }}

@@ -63,7 +63,7 @@ export function PanelResizeHandle({
       aria-valuenow={Math.round(width)}
       tabIndex={0}
       title={hint ?? t('sidebar.resizeHint')}
-      className={`absolute inset-y-0 ${side === 'left' ? '-right-1' : '-left-1'} z-50 w-2 cursor-col-resize touch-none hover:bg-brutal-blue/30 focus-visible:bg-brutal-blue/30 focus-visible:outline-none active:bg-brutal-blue/50`}
+      className={`absolute inset-y-0 ${side === 'left' ? '-right-1' : '-left-1'} z-50 w-2 cursor-col-resize touch-none hover:bg-brutal-blue/30 focus-visible:bg-brutal-blue/30 focus-visible:outline-hidden active:bg-brutal-blue/50`}
       onPointerDown={(event) => {
         if (event.button !== 0 || !event.isPrimary || !panelRef.current) return;
         event.preventDefault();

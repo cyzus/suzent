@@ -321,9 +321,9 @@ const ApprovalCard: React.FC<{
   };
 
   return (
-    <section className="mx-auto w-full max-w-5xl animate-brutal-drop overflow-hidden rounded-sm border-2 border-brutal-black bg-white font-mono text-brutal-black shadow-brutal-overlay dark:border-neutral-500 dark:bg-zinc-900 dark:text-white">
+    <section className="mx-auto w-full max-w-5xl animate-brutal-drop overflow-hidden rounded-xs border-2 border-brutal-black bg-white font-mono text-brutal-black shadow-brutal-overlay dark:border-neutral-500 dark:bg-zinc-900 dark:text-white">
       <div className="flex items-start gap-2.5 px-4 pt-3">
-        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-sm bg-brutal-yellow text-brutal-black">
+        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xs bg-brutal-yellow text-brutal-black">
           <ShieldCheckIcon className="h-4 w-4" aria-hidden="true" />
         </span>
         <div className="min-w-0 flex-1 text-[13px] font-medium leading-6">
@@ -346,7 +346,7 @@ const ApprovalCard: React.FC<{
       {/* Only the command scrolls: it is what runs long, and capping it keeps
           the reason and the decision buttons on screen. */}
       {detail && (
-        <pre className="scrollbar-on-hover mx-4 mt-3 max-h-28 overflow-y-auto whitespace-pre-wrap break-words rounded-sm border border-neutral-200 bg-neutral-50 px-3 py-2.5 font-mono text-[12px] leading-5 text-neutral-800 dark:border-zinc-700 dark:bg-zinc-800 dark:text-neutral-200">
+        <pre className="scrollbar-on-hover mx-4 mt-3 max-h-28 overflow-y-auto whitespace-pre-wrap wrap-break-word rounded-xs border border-neutral-200 bg-neutral-50 px-3 py-2.5 font-mono text-[12px] leading-5 text-neutral-800 dark:border-zinc-700 dark:bg-zinc-800 dark:text-neutral-200">
           {detail}
         </pre>
       )}
@@ -363,7 +363,7 @@ const ApprovalCard: React.FC<{
               </span>
             )}
           </div>
-          <p className="mt-1.5 whitespace-pre-wrap break-words text-[12px] leading-5 text-neutral-800 dark:text-neutral-100">
+          <p className="mt-1.5 whitespace-pre-wrap wrap-break-word text-[12px] leading-5 text-neutral-800 dark:text-neutral-100">
             {reason}
           </p>
         </div>
@@ -390,7 +390,7 @@ const ApprovalCard: React.FC<{
                 }
               }}
               placeholder={t('permissionDock.feedbackPlaceholder')}
-              className="h-9 min-w-0 flex-1 border border-brutal-black bg-white px-2.5 text-xs outline-none focus:bg-brutal-yellow/10 focus:ring-2 focus:ring-brutal-yellow dark:border-neutral-500 dark:bg-zinc-800 dark:text-white"
+              className="h-9 min-w-0 flex-1 border border-brutal-black bg-white px-2.5 text-xs outline-hidden focus:bg-brutal-yellow/10 focus:ring-2 focus:ring-brutal-yellow dark:border-neutral-500 dark:bg-zinc-800 dark:text-white"
             />
           )}
           <div className="permission-dock-action-slot ml-auto flex shrink-0 justify-end">
@@ -459,8 +459,8 @@ const ApprovalCard: React.FC<{
                         variant="ghost"
                         dropUp
                         className="w-9 shrink-0 border-l border-brutal-black/30"
-                        buttonClassName="!h-full !px-2 !py-1.5 !text-brutal-black [&>span]:sr-only hover:!bg-black/5"
-                        dropdownClassName="permission-scope-menu !min-w-64"
+                        buttonClassName="h-full! px-2! py-1.5! text-brutal-black! [&>span]:sr-only hover:bg-black/5!"
+                        dropdownClassName="permission-scope-menu min-w-64!"
                       />
                     )}
                   </div>

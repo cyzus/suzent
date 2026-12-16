@@ -82,7 +82,7 @@ describe('RegentIdentity', () => {
     const ordinary = renderToStaticMarkup(
       <RegentIdentity status={status({ waiting: 2 })} state="waiting" />
     );
-    expect(ordinary).toContain('rounded-sm border-2 border-neutral-500');
+    expect(ordinary).toContain('rounded-xs border-2 border-neutral-500');
     expect(ordinary).not.toContain('bg-brutal-yellow');
 
     const blocking = renderToStaticMarkup(

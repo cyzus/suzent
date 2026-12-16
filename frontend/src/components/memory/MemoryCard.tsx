@@ -315,7 +315,7 @@ export const MemoryCard: React.FC<MemoryCardProps> = ({
         <div className="p-2 flex items-center gap-3">
           {/* Importance Indicator */}
           <div
-            className={`w-1.5 h-8 flex-shrink-0 ${spineClass}`}
+            className={`w-1.5 h-8 shrink-0 ${spineClass}`}
             title={t('memoryCard.importance.tooltip', { value: memory.importance.toFixed(2) })}
           ></div>
 
@@ -461,7 +461,7 @@ export const MemoryCard: React.FC<MemoryCardProps> = ({
         >
           <MemoryMarkdown content={memory.content} searchQuery={searchQuery} />
           {!isExpanded && shouldTruncate && (
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-white to-transparent dark:from-zinc-800" />
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-linear-to-t from-white to-transparent dark:from-zinc-800" />
           )}
         </div>
         {shouldTruncate && (

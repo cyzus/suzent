@@ -392,7 +392,7 @@ export const McpRegistryPanel: React.FC<McpRegistryPanelProps> = ({ onInstalled,
                   if (e.key === 'Enter') setDebouncedQuery(query.trim());
                 }}
                 placeholder={t('registry.common.searchMcpPlaceholder')}
-                className="w-full border-2 border-brutal-black bg-white dark:bg-zinc-900 py-1.5 pl-8 pr-3 font-mono text-xs focus:outline-none focus:ring-2 focus:ring-brutal-yellow"
+                className="w-full border-2 border-brutal-black bg-white dark:bg-zinc-900 py-1.5 pl-8 pr-3 font-mono text-xs focus:outline-hidden focus:ring-2 focus:ring-brutal-yellow"
               />
             </div>
 
@@ -575,7 +575,7 @@ export const McpRegistryPanel: React.FC<McpRegistryPanelProps> = ({ onInstalled,
                 onClick={() => setSelected(null)}
                 label={t('registry.common.close')}
               >
-                <XMarkIcon className="h-5 w-5 stroke-[3]" />
+                <XMarkIcon className="h-5 w-5 stroke-3" />
               </BrutalIconButton>
             </div>
 

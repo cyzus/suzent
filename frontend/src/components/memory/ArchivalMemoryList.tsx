@@ -362,7 +362,7 @@ export const ArchivalMemoryList: React.FC<ArchivalMemoryListProps> = ({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder={t('archival.searchPlaceholder')}
-            className="w-full pl-3 pr-10 py-2 border-3 border-brutal-black rounded-none focus:outline-none focus:ring-4 focus:ring-brutal-black text-sm font-sans transition-all bg-white dark:bg-zinc-700 text-brutal-black dark:text-white placeholder:text-neutral-400"
+            className="w-full pl-3 pr-10 py-2 border-3 border-brutal-black rounded-none focus:outline-hidden focus:ring-4 focus:ring-brutal-black text-sm font-sans transition-all bg-white dark:bg-zinc-700 text-brutal-black dark:text-white placeholder:text-neutral-400"
           />
           {searchQuery && (
             <button
@@ -565,7 +565,7 @@ export const ArchivalMemoryList: React.FC<ArchivalMemoryListProps> = ({
         <div className="space-y-6">
           {groupedMemories.map((group) => (
             <section key={group.key} className="space-y-2">
-              <div className="sticky top-0 z-10 -mx-1 flex items-baseline gap-2 bg-neutral-100/95 px-1 py-1 backdrop-blur dark:bg-zinc-900/95">
+              <div className="sticky top-0 z-10 -mx-1 flex items-baseline gap-2 bg-neutral-100/95 px-1 py-1 backdrop-blur-sm dark:bg-zinc-900/95">
                 <h4 className="font-brutal text-sm uppercase tracking-tight text-brutal-black dark:text-white">
                   {group.label}
                 </h4>

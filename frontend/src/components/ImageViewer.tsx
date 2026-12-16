@@ -16,10 +16,10 @@ import { useTitleBarShade } from '../lib/titleBarShade';
 const BACKDROP_OPACITY = 0.8;
 
 const viewerButtonClass =
-  '!h-9 !w-9 rounded-sm !border !border-white/20 !bg-zinc-900/70 !text-neutral-200 !shadow-none hover:!border-white/40 hover:!bg-zinc-800 hover:!text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brutal-blue focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-900';
+  'h-9! w-9! rounded-xs border! border-white/20! bg-zinc-900/70! text-neutral-200! shadow-none! hover:border-white/40! hover:bg-zinc-800! hover:text-white! focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-brutal-blue focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-900';
 
 const navigationButtonClass =
-  '!h-8 !w-8 rounded-sm !border-0 !bg-transparent !text-neutral-300 !shadow-none hover:!bg-white/10 hover:!text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/60';
+  'h-8! w-8! rounded-xs border-0! bg-transparent! text-neutral-300! shadow-none! hover:bg-white/10! hover:text-white! focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-white/60';
 
 interface ImageViewerProps {
   src: string | null;
@@ -77,12 +77,12 @@ export const ImageViewer: React.FC<ImageViewerProps> = ({
   };
 
   return (
-    <Dialog open onClose={onClose} className="relative z-[1000]">
-      <div className="fixed inset-0 bg-black/80 backdrop-blur-sm" aria-hidden="true" />
+    <Dialog open onClose={onClose} className="relative z-1000">
+      <div className="fixed inset-0 bg-black/80 backdrop-blur-xs" aria-hidden="true" />
       <div className="fixed inset-0">
         <DialogPanel data-image-viewer-panel className="relative h-full w-full overflow-hidden">
           <DialogTitle className="sr-only">{t('imageViewer.fullScreenAlt')}</DialogTitle>
-          <div className="absolute right-4 top-[calc(1rem_+_env(titlebar-area-height,0px))] z-10 flex items-center gap-2">
+          <div className="absolute right-4 top-[calc(1rem+env(titlebar-area-height,0px))] z-10 flex items-center gap-2">
             <BrutalIconButton
               variant="ghost"
               onClick={handleDownload}

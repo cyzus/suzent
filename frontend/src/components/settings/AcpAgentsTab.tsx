@@ -249,7 +249,7 @@ export function AcpAgentsTab(): React.ReactElement {
             <div className="min-w-0 flex-1 space-y-1">
               <div className="flex items-start justify-between gap-2 flex-wrap">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <span className="font-black uppercase tracking-wide text-base text-brutal-black dark:text-white break-words">
+                  <span className="font-black uppercase tracking-wide text-base text-brutal-black dark:text-white wrap-break-word">
                     {agent.name}
                   </span>
                   <span className="text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 border border-brutal-black/20 dark:border-white/20 text-neutral-500 dark:text-neutral-400">
@@ -429,12 +429,12 @@ export function AcpAgentsTab(): React.ReactElement {
             </p>
           )}
           {probe?.status === 'error' && (
-            <p role="alert" className="text-xs text-red-600 dark:text-red-400 break-words">
+            <p role="alert" className="text-xs text-red-600 dark:text-red-400 wrap-break-word">
               {probe.message}
             </p>
           )}
           {installErr && (
-            <p role="alert" className="text-xs text-red-600 dark:text-red-400 break-words">
+            <p role="alert" className="text-xs text-red-600 dark:text-red-400 wrap-break-word">
               {installErr}
             </p>
           )}
@@ -469,7 +469,7 @@ export function AcpAgentsTab(): React.ReactElement {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={t('settings.acp.searchPlaceholder')}
-              className="w-full px-3 py-2 text-xs font-medium border-2 border-brutal-black bg-white dark:border-zinc-600 dark:bg-zinc-800 text-brutal-black dark:text-white placeholder:text-neutral-400 focus:outline-none"
+              className="w-full px-3 py-2 text-xs font-medium border-2 border-brutal-black bg-white dark:border-zinc-600 dark:bg-zinc-800 text-brutal-black dark:text-white placeholder:text-neutral-400 focus:outline-hidden"
             />
           </div>
         )}
@@ -477,7 +477,7 @@ export function AcpAgentsTab(): React.ReactElement {
         {loginError && (
           <p
             role="alert"
-            className="rounded border border-red-300 bg-red-50 p-3 text-sm text-red-800 dark:bg-red-950 dark:text-red-200"
+            className="rounded-sm border border-red-300 bg-red-50 p-3 text-sm text-red-800 dark:bg-red-950 dark:text-red-200"
           >
             {t('settings.acp.loginRequestError')}
           </p>

@@ -91,7 +91,7 @@ export function ShortcutRecorder({
           onKeyDown={onKeyDown}
           onKeyUp={onKeyUp}
           onBlur={stop}
-          className={`flex min-h-[2.75rem] flex-1 items-center border-2 bg-white px-3 py-2 text-left text-sm font-normal focus:outline-none dark:bg-zinc-800 ${
+          className={`flex min-h-11 flex-1 items-center border-2 bg-white px-3 py-2 text-left text-sm font-normal focus:outline-hidden dark:bg-zinc-800 ${
             recording
               ? 'border-brutal-blue'
               : 'border-brutal-black hover:bg-neutral-50 dark:hover:bg-zinc-700'

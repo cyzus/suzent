@@ -49,7 +49,7 @@ export function WakePhraseEditor({
     <div
       role="group"
       aria-labelledby={labelledBy}
-      className="mt-1 flex min-h-[2.75rem] flex-wrap items-center gap-1.5 border-2 border-brutal-black bg-white px-2 py-1.5 focus-within:border-brutal-blue dark:bg-zinc-800"
+      className="mt-1 flex min-h-11 flex-wrap items-center gap-1.5 border-2 border-brutal-black bg-white px-2 py-1.5 focus-within:border-brutal-blue dark:bg-zinc-800"
     >
       {phrases.map((phrase, index) => {
         const bad = flagged.some((word) => phrase.toLowerCase().split(' ').includes(word));
@@ -82,7 +82,7 @@ export function WakePhraseEditor({
           onKeyDown={onKeyDown}
           onBlur={commit}
           placeholder={phrases.length ? t('voice.wake.addPhrase') : t('voice.wake.firstPhrase')}
-          className="min-w-[8rem] flex-1 bg-transparent px-1 py-1 text-sm font-normal placeholder:text-neutral-400 focus:outline-none"
+          className="min-w-32 flex-1 bg-transparent px-1 py-1 text-sm font-normal placeholder:text-neutral-400 focus:outline-hidden"
         />
       )}
     </div>

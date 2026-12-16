@@ -380,7 +380,7 @@ export function ScheduleBuilder({ value, onChange }: ScheduleBuilderProps): Reac
 
   // Keep schedule fields crisp without adding another heavy shadow layer.
   const brutalInput =
-    'bg-white dark:bg-zinc-800 dark:text-white border-2 border-brutal-black px-3 py-2 font-bold text-sm focus:outline-none';
+    'bg-white dark:bg-zinc-800 dark:text-white border-2 border-brutal-black px-3 py-2 font-bold text-sm focus:outline-hidden';
 
   const numberInput = (
     val: number,
@@ -548,7 +548,7 @@ export function ScheduleBuilder({ value, onChange }: ScheduleBuilderProps): Reac
             value={state.advancedCron}
             onChange={(e) => update({ advancedCron: e.target.value })}
             placeholder={t('settings.automation.cronExprPlaceholder')}
-            className="w-full bg-white dark:bg-zinc-900 border-2 border-brutal-black px-3 py-2 font-mono text-xs focus:outline-none dark:text-white dark:placeholder-neutral-500"
+            className="w-full bg-white dark:bg-zinc-900 border-2 border-brutal-black px-3 py-2 font-mono text-xs focus:outline-hidden dark:text-white dark:placeholder-neutral-500"
           />
           <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
             {t('settings.automation.advancedHint')}

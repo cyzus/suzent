@@ -547,7 +547,7 @@ export function AutomationTab({
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder={t('settings.automation.jobNamePlaceholder')}
-            className="w-full bg-white dark:bg-zinc-900 border-2 border-brutal-black px-3 py-2 font-mono text-xs focus:outline-none focus:bg-neutral-50 dark:focus:bg-zinc-800 dark:text-white dark:placeholder-neutral-500"
+            className="w-full bg-white dark:bg-zinc-900 border-2 border-brutal-black px-3 py-2 font-mono text-xs focus:outline-hidden focus:bg-neutral-50 dark:focus:bg-zinc-800 dark:text-white dark:placeholder-neutral-500"
           />
 
           <ScheduleBuilder value={schedule} onChange={setSchedule} />
@@ -567,7 +567,7 @@ export function AutomationTab({
             onChange={(e) => setPrompt(e.target.value)}
             placeholder={t('settings.automation.promptPlaceholder')}
             rows={3}
-            className="w-full bg-white dark:bg-zinc-900 border-2 border-brutal-black px-3 py-2 font-mono text-xs focus:outline-none focus:bg-neutral-50 dark:focus:bg-zinc-800 dark:text-white dark:placeholder-neutral-500 resize-y"
+            className="w-full bg-white dark:bg-zinc-900 border-2 border-brutal-black px-3 py-2 font-mono text-xs focus:outline-hidden focus:bg-neutral-50 dark:focus:bg-zinc-800 dark:text-white dark:placeholder-neutral-500 resize-y"
           />
 
           <div className="flex flex-wrap gap-4 items-center">
@@ -650,7 +650,7 @@ export function AutomationTab({
                         value={editFields.name || ''}
                         onChange={(e) => setEditFields({ ...editFields, name: e.target.value })}
                         placeholder={t('settings.automation.jobNamePlaceholder')}
-                        className="w-full bg-white dark:bg-zinc-900 border-2 border-brutal-black px-3 py-2 font-mono text-xs focus:outline-none focus:bg-neutral-50 dark:focus:bg-zinc-800 dark:text-white dark:placeholder-neutral-500"
+                        className="w-full bg-white dark:bg-zinc-900 border-2 border-brutal-black px-3 py-2 font-mono text-xs focus:outline-hidden focus:bg-neutral-50 dark:focus:bg-zinc-800 dark:text-white dark:placeholder-neutral-500"
                       />
                       <ScheduleBuilder
                         value={editSchedule()}
@@ -678,7 +678,7 @@ export function AutomationTab({
                         value={editFields.prompt || ''}
                         onChange={(e) => setEditFields({ ...editFields, prompt: e.target.value })}
                         rows={3}
-                        className="w-full bg-white dark:bg-zinc-900 border-2 border-brutal-black px-3 py-2 font-mono text-xs focus:outline-none focus:bg-neutral-50 dark:focus:bg-zinc-800 dark:text-white dark:placeholder-neutral-500 resize-y"
+                        className="w-full bg-white dark:bg-zinc-900 border-2 border-brutal-black px-3 py-2 font-mono text-xs focus:outline-hidden focus:bg-neutral-50 dark:focus:bg-zinc-800 dark:text-white dark:placeholder-neutral-500 resize-y"
                       />
                       <div className="flex flex-wrap gap-4 items-center">
                         <BrutalSelect
@@ -833,7 +833,7 @@ export function AutomationTab({
                                   readOnly
                                   value={url}
                                   onFocus={(e) => e.target.select()}
-                                  className="flex-1 min-w-0 bg-white dark:bg-zinc-800 dark:text-white border-2 border-brutal-black px-2 py-1 font-mono text-xs focus:outline-none"
+                                  className="flex-1 min-w-0 bg-white dark:bg-zinc-800 dark:text-white border-2 border-brutal-black px-2 py-1 font-mono text-xs focus:outline-hidden"
                                 />
                                 <BrutalIconButton
                                   variant="primary"

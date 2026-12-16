@@ -319,7 +319,7 @@ export const ArtifactsPage: React.FC<ArtifactsPageProps> = ({ onOpenChat }) => {
               }}
               placeholder={t('artifactsPage.search')}
               aria-label={t('artifactsPage.search')}
-              className="w-full border-2 border-brutal-black bg-white py-1.5 pl-8 pr-2 font-mono text-xs focus:outline-none focus:ring-2 focus:ring-brutal-yellow dark:bg-zinc-900 sm:w-64"
+              className="w-full border-2 border-brutal-black bg-white py-1.5 pl-8 pr-2 font-mono text-xs focus:outline-hidden focus:ring-2 focus:ring-brutal-yellow dark:bg-zinc-900 sm:w-64"
             />
           </div>
           <div

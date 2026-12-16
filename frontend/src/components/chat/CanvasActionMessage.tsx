@@ -49,7 +49,7 @@ export const CanvasActionMessage: React.FC<CanvasActionMessageProps> = ({ action
             className="h-3.5 w-3.5 shrink-0 text-neutral-400 dark:text-zinc-500"
             aria-hidden="true"
           />
-          <span className="min-w-0 font-medium leading-snug text-neutral-800 break-words dark:text-zinc-100">
+          <span className="min-w-0 font-medium leading-snug text-neutral-800 wrap-break-word dark:text-zinc-100">
             {title}
           </span>
         </div>
@@ -68,7 +68,7 @@ export const CanvasActionMessage: React.FC<CanvasActionMessageProps> = ({ action
             className="mt-0.5 h-3.5 w-3.5 shrink-0 text-neutral-400 dark:text-zinc-500"
             aria-hidden="true"
           />
-          <span className="min-w-0 font-semibold leading-snug text-neutral-800 break-words dark:text-zinc-100">
+          <span className="min-w-0 font-semibold leading-snug text-neutral-800 wrap-break-word dark:text-zinc-100">
             {title}
           </span>
         </div>
@@ -83,11 +83,11 @@ export const CanvasActionMessage: React.FC<CanvasActionMessageProps> = ({ action
                   key={field.rawKey}
                   className="inline-flex max-w-full min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5 border border-neutral-200/90 bg-white px-2 py-0.5 dark:border-zinc-700 dark:bg-zinc-900/70"
                 >
-                  <dt className="min-w-0 text-[11px] text-neutral-500 break-words dark:text-zinc-400">
+                  <dt className="min-w-0 text-[11px] text-neutral-500 wrap-break-word dark:text-zinc-400">
                     {field.label}
                   </dt>
                   <dd
-                    className={`min-w-0 whitespace-pre-wrap font-medium break-words ${
+                    className={`min-w-0 whitespace-pre-wrap font-medium wrap-break-word ${
                       isFalseBool
                         ? 'text-neutral-500 dark:text-zinc-400'
                         : 'text-neutral-800 dark:text-zinc-100'
@@ -115,7 +115,7 @@ export const CanvasActionMessage: React.FC<CanvasActionMessageProps> = ({ action
         )}
 
         {action.fallbackText && (
-          <div className="mt-2 whitespace-pre-wrap border-t border-neutral-200/80 pt-2 text-xs leading-relaxed text-neutral-600 break-words dark:border-zinc-700/70 dark:text-zinc-300">
+          <div className="mt-2 whitespace-pre-wrap border-t border-neutral-200/80 pt-2 text-xs leading-relaxed text-neutral-600 wrap-break-word dark:border-zinc-700/70 dark:text-zinc-300">
             {action.fallbackText}
           </div>
         )}

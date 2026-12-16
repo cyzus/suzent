@@ -311,7 +311,7 @@ export function RegentQueueView({
             onContextMenu={(event) => openMenu(event, row)}
             title={row.title}
             aria-current={isSelected ? 'true' : undefined}
-            className={`flex w-full items-center gap-2 px-2 py-1.5 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-brutal-blue ${
+            className={`flex w-full items-center gap-2 px-2 py-1.5 text-left transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-brutal-blue ${
               isSelected
                 ? 'bg-neutral-100 shadow-[inset_3px_0_0_var(--brutal-yellow)] dark:bg-zinc-700/80'
                 : 'hover:bg-neutral-100/80 dark:hover:bg-zinc-700/60'
@@ -357,7 +357,7 @@ export function RegentQueueView({
           }}
           onContextMenu={(event) => openMenu(event, row)}
           aria-current={isSelected ? 'true' : undefined}
-          className={`grid w-full cursor-pointer grid-cols-[16px_minmax(0,1fr)] gap-x-2 px-2 py-2 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-brutal-blue ${
+          className={`grid w-full cursor-pointer grid-cols-[16px_minmax(0,1fr)] gap-x-2 px-2 py-2 text-left transition-colors focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-brutal-blue ${
             isSelected
               ? 'bg-neutral-100 shadow-[inset_3px_0_0_var(--brutal-yellow)] dark:bg-zinc-700/80'
               : 'hover:bg-neutral-100/80 dark:hover:bg-zinc-700/60'
@@ -370,7 +370,7 @@ export function RegentQueueView({
             ) : (
               <span
                 aria-hidden="true"
-                className={`inline-block h-2 w-2 shrink-0 rounded-sm ${
+                className={`inline-block h-2 w-2 shrink-0 rounded-xs ${
                   isResolved
                     ? 'bg-brutal-green border border-brutal-black'
                     : 'border border-dashed border-neutral-400 dark:border-zinc-500'
@@ -478,7 +478,7 @@ export function RegentQueueView({
             }}
             title={t('chatBoard.resolve')}
             aria-label={t('chatBoard.resolve')}
-            className="absolute right-1.5 bottom-1.5 hidden h-5 w-5 items-center justify-center rounded border border-neutral-300 bg-white text-neutral-500 hover:border-brutal-black hover:text-brutal-black group-hover/thread:inline-flex dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:border-white dark:hover:text-white"
+            className="absolute right-1.5 bottom-1.5 hidden h-5 w-5 items-center justify-center rounded-sm border border-neutral-300 bg-white text-neutral-500 hover:border-brutal-black hover:text-brutal-black group-hover/thread:inline-flex dark:border-zinc-600 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:border-white dark:hover:text-white"
           >
             <CheckIcon className="h-3 w-3 stroke-2" aria-hidden="true" />
           </button>
@@ -495,7 +495,7 @@ export function RegentQueueView({
   );
 
   const controls = showControls ? (
-    <div className="sticky top-0 z-20 border-b border-neutral-200 bg-white/95 backdrop-blur-sm dark:border-zinc-700 dark:bg-zinc-800/95">
+    <div className="sticky top-0 z-20 border-b border-neutral-200 bg-white/95 backdrop-blur-xs dark:border-zinc-700 dark:bg-zinc-800/95">
       {stickyHeaderSlot}
       <div className="flex items-center gap-1 px-2 py-1.5">
         <label className="relative flex min-w-0 flex-1 items-center">
@@ -509,7 +509,7 @@ export function RegentQueueView({
             onChange={(event) => setQuery(event.target.value)}
             placeholder={t('chatList.regentQueue.searchPlaceholder')}
             aria-label={t('chatList.regentQueue.searchPlaceholder')}
-            className="h-7 w-full border border-neutral-300 bg-neutral-50 pl-7 pr-6 text-xs text-brutal-black placeholder:text-neutral-400 focus:border-brutal-black focus:bg-white focus:outline-none dark:border-zinc-600 dark:bg-zinc-900 dark:text-white dark:placeholder:text-zinc-500 dark:focus:border-white"
+            className="h-7 w-full border border-neutral-300 bg-neutral-50 pl-7 pr-6 text-xs text-brutal-black placeholder:text-neutral-400 focus:border-brutal-black focus:bg-white focus:outline-hidden dark:border-zinc-600 dark:bg-zinc-900 dark:text-white dark:placeholder:text-zinc-500 dark:focus:border-white"
           />
           {query && (
             <button

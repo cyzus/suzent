@@ -18,7 +18,7 @@ import { BrutalSelect } from '../BrutalSelect';
 import { Badge, SettingsListAction } from './SettingsCard';
 
 const INPUT_CLASS =
-  'w-full min-w-0 bg-white dark:bg-zinc-900 border-2 border-brutal-black px-3 py-2 font-mono text-xs focus:outline-none dark:text-white dark:placeholder-neutral-500';
+  'w-full min-w-0 bg-white dark:bg-zinc-900 border-2 border-brutal-black px-3 py-2 font-mono text-xs focus:outline-hidden dark:text-white dark:placeholder-neutral-500';
 
 type Form = {
   provider: string;
@@ -344,7 +344,10 @@ export function MailAccounts({
                   </form>
                 )}
                 {probe && !probe.ok && !probe.testing && probe.error && (
-                  <p role="alert" className="break-words text-xs text-red-700 dark:text-red-300">
+                  <p
+                    role="alert"
+                    className="wrap-break-word text-xs text-red-700 dark:text-red-300"
+                  >
                     {probe.error}
                   </p>
                 )}
@@ -412,7 +415,7 @@ export function MailAccounts({
           </p>
         )}
         {(error || oauthError) && (
-          <p role="alert" className="break-words text-xs text-red-700 dark:text-red-300">
+          <p role="alert" className="wrap-break-word text-xs text-red-700 dark:text-red-300">
             {error || oauthError}
           </p>
         )}

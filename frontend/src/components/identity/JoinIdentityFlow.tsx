@@ -16,7 +16,7 @@ import { confirmSensitive } from './identityEvents';
 const POLL_MS = 1000;
 const ACTIVE = new Set(['waiting', 'confirm', 'sending']);
 const inputClass =
-  'w-full border-2 border-brutal-black bg-white px-3 py-2 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-brutal-blue dark:bg-zinc-800 dark:text-white';
+  'w-full border-2 border-brutal-black bg-white px-3 py-2 text-sm focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-brutal-blue dark:bg-zinc-800 dark:text-white';
 
 /** "Join from another device": wait to be picked nearby, or type the four words. */
 export function JoinIdentityFlow({

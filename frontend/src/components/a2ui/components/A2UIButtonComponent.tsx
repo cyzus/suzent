@@ -28,7 +28,7 @@ export const A2UIButtonComponent: React.FC<Props> = ({ component, onAction }) =>
         onAction(action, context);
       }}
       className={`border-2 px-4 py-2 text-sm font-bold uppercase tracking-wide transition-transform
-        active:translate-x-[1px] active:translate-y-[1px]
+        active:translate-x-px active:translate-y-px
         disabled:opacity-50 disabled:cursor-not-allowed ${cls}`}
     >
       {component.label || (component as any).text}

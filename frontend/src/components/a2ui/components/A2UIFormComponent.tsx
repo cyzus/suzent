@@ -10,7 +10,7 @@ interface Props {
 }
 
 const inputBase =
-  'w-full border-2 border-brutal-black px-3 py-2 text-sm bg-white dark:bg-zinc-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-brutal-yellow';
+  'w-full border-2 border-brutal-black px-3 py-2 text-sm bg-white dark:bg-zinc-800 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-brutal-yellow';
 
 function isTypingTarget(target: EventTarget): boolean {
   return target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement;
@@ -50,7 +50,7 @@ function OtherInput({
         ref={inputRef}
         autoFocus
         type="text"
-        className="w-full border-2 border-brutal-black px-3 py-2 text-sm bg-white dark:bg-zinc-800 dark:text-white focus:outline-none focus:ring-2 focus:ring-brutal-black"
+        className="w-full border-2 border-brutal-black px-3 py-2 text-sm bg-white dark:bg-zinc-800 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-brutal-black"
         placeholder={t('a2uiForm.otherPlaceholder')}
         value={value}
         onChange={(e) => onChange(e.target.value)}
@@ -108,7 +108,7 @@ function SelectOptionList({
         e.preventDefault();
         choose(i);
       }}
-      className="flex flex-col border-2 border-brutal-black overflow-hidden focus:outline-none"
+      className="flex flex-col border-2 border-brutal-black overflow-hidden focus:outline-hidden"
     >
       {options.map((opt, i) => (
         <button
@@ -225,7 +225,7 @@ function MultiSelectList({
         if (i < options.length) toggle(options[i]);
         else toggleOther();
       }}
-      className="flex flex-col border-2 border-brutal-black overflow-hidden focus:outline-none"
+      className="flex flex-col border-2 border-brutal-black overflow-hidden focus:outline-hidden"
     >
       {options.map((opt, i) => {
         const active = value.includes(opt);

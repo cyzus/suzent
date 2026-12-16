@@ -62,7 +62,7 @@ function CategoryRow({
   return (
     <details className="group">
       <summary
-        className={`${GRID} cursor-pointer list-none py-1.5 hover:bg-neutral-100 dark:hover:bg-zinc-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brutal-blue [&::-webkit-details-marker]:hidden`}
+        className={`${GRID} cursor-pointer list-none py-1.5 hover:bg-neutral-100 dark:hover:bg-zinc-700 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-brutal-blue [&::-webkit-details-marker]:hidden`}
       >
         {content}
       </summary>
@@ -75,7 +75,7 @@ function CategoryRow({
               key={item.name}
               className="flex items-baseline justify-between gap-3 text-neutral-500 dark:text-neutral-400"
             >
-              <span className="min-w-0 break-words">
+              <span className="min-w-0 wrap-break-word">
                 {translated === key ? item.name : translated}
               </span>
               <span className="shrink-0 tabular-nums">≈{formatTokens(item.tokens)}</span>

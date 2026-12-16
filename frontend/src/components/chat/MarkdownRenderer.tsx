@@ -134,7 +134,7 @@ const FileButton: React.FC<{
         }
       }}
     >
-      <DocumentTextIcon className="w-3 h-3 stroke-[3] shrink-0" />
+      <DocumentTextIcon className="w-3 h-3 stroke-3 shrink-0" />
       <span className="truncate">{displayName}</span>
     </span>
   );
@@ -391,7 +391,7 @@ export const MarkdownRenderer = React.memo<MarkdownRendererProps>(
           }
           return (
             <div className="my-3 border border-neutral-300/90 dark:border-white/15 bg-white dark:bg-black/25 p-3.5 overflow-x-auto">
-              <pre className="font-mono text-xs text-neutral-800 dark:text-neutral-200 leading-relaxed whitespace-pre-wrap break-words m-0">
+              <pre className="font-mono text-xs text-neutral-800 dark:text-neutral-200 leading-relaxed whitespace-pre-wrap wrap-break-word m-0">
                 {p.children}
               </pre>
             </div>
@@ -442,7 +442,7 @@ export const MarkdownRenderer = React.memo<MarkdownRendererProps>(
           }
           return (
             <code
-              className="bg-neutral-200/70 dark:bg-zinc-800 px-1.5 py-0.5 border border-neutral-300/90 dark:border-white/10 text-[0.85em] font-mono text-neutral-800 dark:text-neutral-200 font-medium break-words [overflow-wrap:anywhere] whitespace-pre-wrap box-decoration-clone before:content-none after:content-none"
+              className="bg-neutral-200/70 dark:bg-zinc-800 px-1.5 py-0.5 border border-neutral-300/90 dark:border-white/10 text-[0.85em] font-mono text-neutral-800 dark:text-neutral-200 font-medium wrap-break-word wrap-anywhere whitespace-pre-wrap box-decoration-clone before:content-none after:content-none"
               {...rest}
             >
               {children}
@@ -485,7 +485,7 @@ export const MarkdownRenderer = React.memo<MarkdownRendererProps>(
                 e.stopPropagation();
                 void openExternalLink(hrefStr);
               }}
-              className="text-brutal-blue hover:bg-brutal-yellow font-bold underline break-words transition-colors duration-100"
+              className="text-brutal-blue hover:bg-brutal-yellow font-bold underline wrap-break-word transition-colors duration-100"
             >
               {applyCitations(children, 'a')}
             </a>
@@ -508,7 +508,7 @@ export const MarkdownRenderer = React.memo<MarkdownRendererProps>(
           );
         },
         table: (p: any) => (
-          <div className="my-3 overflow-x-auto border border-neutral-300/90 dark:border-white/15 bg-white dark:bg-white/[0.02]">
+          <div className="my-3 overflow-x-auto border border-neutral-300/90 dark:border-white/15 bg-white dark:bg-white/2">
             <table className="m-0 w-full border-collapse text-xs">{p.children}</table>
           </div>
         ),
@@ -518,7 +518,7 @@ export const MarkdownRenderer = React.memo<MarkdownRendererProps>(
           </thead>
         ),
         tbody: (p: any) => (
-          <tbody className="divide-y divide-neutral-200 dark:divide-white/[0.08] [&_tr:nth-child(even)]:bg-neutral-50/80 dark:[&_tr:nth-child(even)]:bg-white/[0.03]">
+          <tbody className="divide-y divide-neutral-200 dark:divide-white/8 [&_tr:nth-child(even)]:bg-neutral-50/80 dark:[&_tr:nth-child(even)]:bg-white/3">
             {p.children}
           </tbody>
         ),
@@ -534,7 +534,7 @@ export const MarkdownRenderer = React.memo<MarkdownRendererProps>(
         td: (p: any) => (
           <td
             style={p.style}
-            className="border-r last:border-r-0 border-neutral-200/80 dark:border-white/[0.08] px-2.5 py-1.5 align-top text-neutral-800 dark:text-neutral-200 break-normal"
+            className="border-r last:border-r-0 border-neutral-200/80 dark:border-white/8 px-2.5 py-1.5 align-top text-neutral-800 dark:text-neutral-200 break-normal"
           >
             {applyCitations(p.children, 'td')}
           </td>
@@ -543,17 +543,17 @@ export const MarkdownRenderer = React.memo<MarkdownRendererProps>(
         ol: (p: any) => <ol className="list-decimal pl-5">{p.children}</ol>,
         li: (p: any) => <li>{applyCitations(p.children, 'li')}</li>,
         h1: (p: any) => (
-          <h1 className="text-xl font-brutal font-bold mb-2 break-words uppercase">
+          <h1 className="text-xl font-brutal font-bold mb-2 wrap-break-word uppercase">
             {applyCitations(p.children, 'h1')}
           </h1>
         ),
         h2: (p: any) => (
-          <h2 className="text-lg font-brutal font-bold mb-2 break-words uppercase">
+          <h2 className="text-lg font-brutal font-bold mb-2 wrap-break-word uppercase">
             {applyCitations(p.children, 'h2')}
           </h2>
         ),
         h3: (p: any) => (
-          <h3 className="text-base font-bold mb-1 break-words uppercase">
+          <h3 className="text-base font-bold mb-1 wrap-break-word uppercase">
             {applyCitations(p.children, 'h3')}
           </h3>
         ),
@@ -561,7 +561,7 @@ export const MarkdownRenderer = React.memo<MarkdownRendererProps>(
           const text = String(pArg.children?.[0] || '');
           if (text.startsWith('Step: ') && text.includes('tokens')) {
             return (
-              <p className="flex items-center gap-3 text-xs sm:text-sm text-brutal-black border-4 border-brutal-black pt-4 pb-3 mt-6 font-mono font-black break-words whitespace-pre-wrap m-0 bg-brutal-yellow -mx-5 px-5 uppercase tracking-wider">
+              <p className="flex items-center gap-3 text-xs sm:text-sm text-brutal-black border-4 border-brutal-black pt-4 pb-3 mt-6 font-mono font-black wrap-break-word whitespace-pre-wrap m-0 bg-brutal-yellow -mx-5 px-5 uppercase tracking-wider">
                 <span aria-hidden="true" className="text-lg leading-none">
                   ▣
                 </span>
@@ -574,13 +574,13 @@ export const MarkdownRenderer = React.memo<MarkdownRendererProps>(
           // paragraph: flattening dropped bold/italic and left citation markers
           // nested inside them as raw private-use glyphs.
           return (
-            <p className="leading-relaxed break-words whitespace-pre-wrap m-0">
+            <p className="leading-relaxed wrap-break-word whitespace-pre-wrap m-0">
               {applyCitations(pArg.children, 'p', true)}
             </p>
           );
         },
         blockquote: (p: any) => (
-          <blockquote className="border-l-4 border-brutal-black pl-3 italic text-neutral-600 dark:text-neutral-400 break-words bg-neutral-50 dark:bg-zinc-800 py-1 pr-2">
+          <blockquote className="border-l-4 border-brutal-black pl-3 italic text-neutral-600 dark:text-neutral-400 wrap-break-word bg-neutral-50 dark:bg-zinc-800 py-1 pr-2">
             {p.children}
           </blockquote>
         ),
@@ -592,7 +592,7 @@ export const MarkdownRenderer = React.memo<MarkdownRendererProps>(
     return (
       <MarkdownStreamingContext.Provider value={isStreaming}>
         <div
-          className={`prose dark:prose-invert tight-lists prose-sm max-w-none break-words select-text${compact ? ' markdown-compact' : ''}${isStreaming && caret ? ' streaming-caret' : ''}`}
+          className={`prose dark:prose-invert tight-lists prose-sm max-w-none wrap-break-word select-text${compact ? ' markdown-compact' : ''}${isStreaming && caret ? ' streaming-caret' : ''}`}
         >
           {blocks.map((block, index) => (
             <React.Fragment key={index}>

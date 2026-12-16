@@ -854,7 +854,7 @@ export const RobotAvatar: React.FC<RobotAvatarProps> = ({ variant = 'idle', clas
     return (
       <div className={`relative w-full h-full ${className}`} style={{ perspective: '150px' }}>
         <div
-          className="absolute inset-0 bg-gradient-to-r from-transparent via-white/50 to-transparent z-20 pointer-events-none"
+          className="absolute inset-0 bg-linear-to-r from-transparent via-white/50 to-transparent z-20 pointer-events-none"
           style={{ animation: 'robot-scan-pass 2s infinite linear' }}
         />
         <div

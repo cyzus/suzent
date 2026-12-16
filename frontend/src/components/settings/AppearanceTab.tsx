@@ -31,7 +31,7 @@ const LOCAL_FONT_ACTION_VALUE = '__choose_local_font__';
 const LOCAL_FONT_PREFIX = 'local:';
 
 const ROW_SELECT_BUTTON_CLASS =
-  '!w-auto !min-w-[6.5rem] !border-2 !border-brutal-black dark:!border-zinc-600 !bg-white dark:!bg-zinc-800 !px-2.5 !py-1 !gap-2 !font-medium !text-xs !normal-case !text-brutal-black dark:!text-neutral-200 hover:!bg-neutral-100 dark:hover:!bg-zinc-700 [&>svg]:!w-3.5 [&>svg]:!h-3.5 [&>svg]:!stroke-2 [&>svg]:text-neutral-500 dark:[&>svg]:text-neutral-400';
+  'w-auto! min-w-26! border-2! border-brutal-black! dark:border-zinc-600! bg-white! dark:bg-zinc-800! px-2.5! py-1! gap-2! font-medium! text-xs! normal-case! text-brutal-black! dark:text-neutral-200! hover:bg-neutral-100! dark:hover:bg-zinc-700! [&>svg]:w-3.5! [&>svg]:h-3.5! [&>svg]:stroke-2! [&>svg]:text-neutral-500 dark:[&>svg]:text-neutral-400';
 
 /** Mini split preview: left = light half, right = dark half */
 function CardPreview({ s }: { s: Scheme }): React.ReactElement {
@@ -42,11 +42,11 @@ function CardPreview({ s }: { s: Scheme }): React.ReactElement {
     <div className="flex h-full">
       {/* Light half */}
       <div className="flex-1 bg-white flex flex-col gap-1.5 p-2">
-        <div className="h-2 w-full rounded-sm" style={{ backgroundColor: light }} />
-        <div className="h-1.5 w-4/5 bg-neutral-200 rounded-sm" />
-        <div className="h-1.5 w-3/5 bg-neutral-200 rounded-sm" />
+        <div className="h-2 w-full rounded-xs" style={{ backgroundColor: light }} />
+        <div className="h-1.5 w-4/5 bg-neutral-200 rounded-xs" />
+        <div className="h-1.5 w-3/5 bg-neutral-200 rounded-xs" />
         <div
-          className="mt-auto h-3.5 w-3/4 rounded-sm border border-neutral-200"
+          className="mt-auto h-3.5 w-3/4 rounded-xs border border-neutral-200"
           style={{ backgroundColor: light }}
         />
       </div>
@@ -55,11 +55,11 @@ function CardPreview({ s }: { s: Scheme }): React.ReactElement {
 
       {/* Dark half */}
       <div className="flex-1 flex flex-col gap-1.5 p-2" style={{ backgroundColor: bg2 }}>
-        <div className="h-2 w-full rounded-sm" style={{ backgroundColor: dark }} />
-        <div className="h-1.5 w-4/5 rounded-sm" style={{ backgroundColor: bg3 }} />
-        <div className="h-1.5 w-3/5 rounded-sm" style={{ backgroundColor: bg3 }} />
+        <div className="h-2 w-full rounded-xs" style={{ backgroundColor: dark }} />
+        <div className="h-1.5 w-4/5 rounded-xs" style={{ backgroundColor: bg3 }} />
+        <div className="h-1.5 w-3/5 rounded-xs" style={{ backgroundColor: bg3 }} />
         <div
-          className="mt-auto h-3.5 w-3/4 rounded-sm"
+          className="mt-auto h-3.5 w-3/4 rounded-xs"
           style={{ backgroundColor: dark, border: `1px solid ${bg3}` }}
         />
       </div>
@@ -74,16 +74,16 @@ function ModePreview({ mode, scheme }: { mode: ThemeMode; scheme: Scheme }): Rea
 
   const lightHalf = (
     <div className="flex-1 bg-white flex flex-col gap-1.5 p-2">
-      <div className="h-2 w-full rounded-sm" style={{ backgroundColor: light }} />
-      <div className="h-1.5 w-4/5 bg-neutral-200 rounded-sm" />
-      <div className="h-1.5 w-3/5 bg-neutral-200 rounded-sm" />
+      <div className="h-2 w-full rounded-xs" style={{ backgroundColor: light }} />
+      <div className="h-1.5 w-4/5 bg-neutral-200 rounded-xs" />
+      <div className="h-1.5 w-3/5 bg-neutral-200 rounded-xs" />
     </div>
   );
   const darkHalf = (
     <div className="flex-1 flex flex-col gap-1.5 p-2" style={{ backgroundColor: bg2 }}>
-      <div className="h-2 w-full rounded-sm" style={{ backgroundColor: dark }} />
-      <div className="h-1.5 w-4/5 rounded-sm" style={{ backgroundColor: bg3 }} />
-      <div className="h-1.5 w-3/5 rounded-sm" style={{ backgroundColor: bg3 }} />
+      <div className="h-2 w-full rounded-xs" style={{ backgroundColor: dark }} />
+      <div className="h-1.5 w-4/5 rounded-xs" style={{ backgroundColor: bg3 }} />
+      <div className="h-1.5 w-3/5 rounded-xs" style={{ backgroundColor: bg3 }} />
     </div>
   );
 
@@ -255,7 +255,7 @@ export function AppearanceTab(): React.ReactElement {
               menuAlign="end"
               variant="ghost"
               buttonClassName={ROW_SELECT_BUTTON_CLASS}
-              dropdownClassName="min-w-[200px] [&_button]:!normal-case"
+              dropdownClassName="min-w-[200px] [&_button]:normal-case!"
               keepOpenOnSelect={(val) => val === LOCAL_FONT_ACTION_VALUE}
               onChange={handleUiFontChange}
               options={uiFontOptions}
@@ -269,7 +269,7 @@ export function AppearanceTab(): React.ReactElement {
               menuAlign="end"
               variant="ghost"
               buttonClassName={ROW_SELECT_BUTTON_CLASS}
-              dropdownClassName="min-w-[160px] [&_button]:!normal-case"
+              dropdownClassName="min-w-[160px] [&_button]:normal-case!"
               onChange={(val) => setReplyFont(val as ReplyFontPreset)}
               options={REPLY_FONT_OPTIONS.map((key) => ({
                 value: key,
@@ -285,7 +285,7 @@ export function AppearanceTab(): React.ReactElement {
               menuAlign="end"
               variant="ghost"
               buttonClassName={ROW_SELECT_BUTTON_CLASS}
-              dropdownClassName="min-w-[140px] [&_button]:!normal-case"
+              dropdownClassName="min-w-[140px] [&_button]:normal-case!"
               onChange={(val) => setChatFontSize(val as ChatFontSize)}
               options={CHAT_FONT_SIZE_OPTIONS.map((key) => ({
                 value: key,
@@ -301,7 +301,7 @@ export function AppearanceTab(): React.ReactElement {
               menuAlign="end"
               variant="ghost"
               buttonClassName={ROW_SELECT_BUTTON_CLASS}
-              dropdownClassName="min-w-[140px] [&_button]:!normal-case"
+              dropdownClassName="min-w-[140px] [&_button]:normal-case!"
               onChange={(val) => setChatWidth(val as ChatWidth)}
               options={CHAT_WIDTH_OPTIONS.map((key) => ({
                 value: key,
@@ -317,7 +317,7 @@ export function AppearanceTab(): React.ReactElement {
               menuAlign="end"
               variant="ghost"
               buttonClassName={ROW_SELECT_BUTTON_CLASS}
-              dropdownClassName="min-w-[150px] [&_button]:!normal-case"
+              dropdownClassName="min-w-[150px] [&_button]:normal-case!"
               onChange={(val) => setMotion(val as MotionMode)}
               options={MOTION_OPTIONS.map((key) => ({
                 value: key,

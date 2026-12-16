@@ -61,7 +61,7 @@ export function TaskProgressCard({
             aria-current={selected ? 'true' : undefined}
             onClick={() => openTask(task)}
             aria-label={`${task.title} · ${t(task.chatId ? 'taskFlow.openChat' : 'taskFlow.start')}`}
-            className="absolute inset-0 w-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600 focus-visible:outline-offset-[-2px]"
+            className="absolute inset-0 w-full focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-blue-600 focus-visible:-outline-offset-2"
           />
         )}
         {checklist && (
@@ -137,15 +137,15 @@ export function TaskProgressCard({
             disabled={disabled}
             aria-current={selected ? 'true' : undefined}
             onClick={() => openTask?.(task)}
-            className="block text-left text-sm font-bold leading-snug hover:underline focus-visible:outline-offset-4 break-words"
+            className="block text-left text-sm font-bold leading-snug hover:underline focus-visible:outline-offset-4 wrap-break-word"
           >
             {task.title}
           </button>
         ) : (
-          <h3 className="text-sm font-bold leading-snug break-words">{task.title}</h3>
+          <h3 className="text-sm font-bold leading-snug wrap-break-word">{task.title}</h3>
         )}
         {detail && (
-          <p className="text-xs leading-relaxed text-neutral-600 dark:text-zinc-300 break-words whitespace-pre-wrap">
+          <p className="text-xs leading-relaxed text-neutral-600 dark:text-zinc-300 wrap-break-word whitespace-pre-wrap">
             {detail}
           </p>
         )}
@@ -175,7 +175,7 @@ export function TaskProgressCard({
               disabled={disabled}
               aria-current={selected ? 'true' : undefined}
               onClick={() => openTask?.(task)}
-              className="max-w-full text-left break-words font-bold underline underline-offset-4"
+              className="max-w-full text-left wrap-break-word font-bold underline underline-offset-4"
             >
               {task.chatId
                 ? chatTitle || t('taskFlow.openChat')

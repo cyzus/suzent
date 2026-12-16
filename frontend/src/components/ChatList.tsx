@@ -419,7 +419,7 @@ const ChatRowItem: React.FC<ChatRowItemProps> = React.memo(
         {chat.projectName && (
           <span
             title={chat.projectName}
-            className="max-w-[4.5rem] truncate text-[9px] font-medium text-neutral-400 dark:text-neutral-500"
+            className="max-w-18 truncate text-[9px] font-medium text-neutral-400 dark:text-neutral-500"
           >
             {chat.projectName}
           </span>
@@ -479,15 +479,15 @@ const ChatRowItem: React.FC<ChatRowItemProps> = React.memo(
         }
         className={`group relative transition-colors ${
           compact
-            ? 'min-h-9 px-2.5 py-2 rounded-sm'
+            ? 'min-h-9 px-2.5 py-2 rounded-xs'
             : isAttached
               ? nested
-                ? 'py-1.5 rounded-sm pr-2'
+                ? 'py-1.5 rounded-xs pr-2'
                 : isLastRowInGroup
                   ? 'py-1.5 pr-3.5 border-b last:border-b-0'
                   : 'py-1.5 pr-3.5'
               : nested
-                ? 'py-2 rounded-sm border-transparent pl-7 pr-2'
+                ? 'py-2 rounded-xs border-transparent pl-7 pr-2'
                 : childrenExpanded && hasChildren && !hasSearchQuery
                   ? 'py-2 px-3.5'
                   : 'py-2 px-3.5 border-b last:border-b-0'
@@ -554,7 +554,7 @@ const ExternalSessionRowItem: React.FC<ExternalSessionRowItemProps> = React.memo
         title={`${formatAcpAgentName(ext.agent_id)} · ${ext.title}${ext.cwd ? `\n${ext.cwd}` : ''}`}
         className={`group relative w-full text-left transition-colors hover:bg-neutral-100 dark:hover:bg-zinc-700/80 disabled:opacity-50 ${
           nested
-            ? 'pl-7 pr-2 py-2 rounded-sm border-transparent'
+            ? 'pl-7 pr-2 py-2 rounded-xs border-transparent'
             : 'px-3.5 py-2 border-b border-neutral-200 dark:border-zinc-700 last:border-b-0'
         }`}
       >
@@ -568,7 +568,7 @@ const ExternalSessionRowItem: React.FC<ExternalSessionRowItemProps> = React.memo
             {ext.title}
           </span>
           {!targetProjectId && folder && (
-            <span className="max-w-[4.5rem] truncate text-[9px] font-medium text-neutral-400 dark:text-neutral-500">
+            <span className="max-w-18 truncate text-[9px] font-medium text-neutral-400 dark:text-neutral-500">
               {folder}
             </span>
           )}
@@ -2450,7 +2450,7 @@ export const ChatList: React.FC<ChatListProps> = ({
       ref={sidebarBoundsRef}
       // Focusable so clicks in the sidebar give it keyboard focus for select-all.
       tabIndex={-1}
-      className="flex flex-col h-full min-h-0 overflow-hidden relative outline-none"
+      className="flex flex-col h-full min-h-0 overflow-hidden relative outline-hidden"
     >
       {showRefreshIndicator && (
         <div className="absolute top-0 left-0 right-0 z-20 pointer-events-none">
@@ -2512,7 +2512,7 @@ export const ChatList: React.FC<ChatListProps> = ({
                 <span className="flex-1 truncate">{t('nav.mailbox')}</span>
                 {mailboxUnread > 0 ? (
                   <span
-                    className="min-w-[1.25rem] border border-brutal-black bg-brutal-yellow px-1 text-center text-[10px] font-bold tabular-nums text-brutal-black"
+                    className="min-w-5 border border-brutal-black bg-brutal-yellow px-1 text-center text-[10px] font-bold tabular-nums text-brutal-black"
                     aria-label={t('mailboxView.unreadCount', { count: String(mailboxUnread) })}
                   >
                     {mailboxUnread}
@@ -2569,7 +2569,7 @@ export const ChatList: React.FC<ChatListProps> = ({
               onClick={() => onSearchOpenChange?.(true)}
               aria-label={t('chatList.search')}
               title={mobile ? t('chatList.search') : `${t('chatList.search')} (Ctrl+K)`}
-              className={`${sidebarNavRowClass(searchOpen)} !w-auto shrink-0 justify-center`}
+              className={`${sidebarNavRowClass(searchOpen)} w-auto! shrink-0 justify-center`}
             >
               <MagnifyingGlassIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
             </button>
@@ -2746,7 +2746,7 @@ export const ChatList: React.FC<ChatListProps> = ({
                           : t('chatList.newProject')
                       }
                     >
-                      <PlusIcon className="w-4 h-4 stroke-[3]" />
+                      <PlusIcon className="w-4 h-4 stroke-3" />
                     </button>
                   </div>
                   {organizationMenuOpen && (
@@ -2871,7 +2871,7 @@ export const ChatList: React.FC<ChatListProps> = ({
                                         ? setFilterId(ALL_PROJECTS_FILTER)
                                         : handleSelectFilter(project.id)
                                     }
-                                    className="min-w-0 flex items-center gap-1.5 px-2 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brutal-blue"
+                                    className="min-w-0 flex items-center gap-1.5 px-2 py-1.5 text-left outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brutal-blue"
                                   >
                                     {isOpen ? (
                                       <FolderOpenIcon
@@ -2895,7 +2895,7 @@ export const ChatList: React.FC<ChatListProps> = ({
                                           count: unread,
                                         })}
                                         title={t('chatList.labels.unreadCount', { count: unread })}
-                                        className="shrink-0 rounded-sm bg-neutral-100 px-1 text-[10px] font-bold tabular-nums text-neutral-700 dark:bg-zinc-700 dark:text-neutral-200"
+                                        className="shrink-0 rounded-xs bg-neutral-100 px-1 text-[10px] font-bold tabular-nums text-neutral-700 dark:bg-zinc-700 dark:text-neutral-200"
                                       >
                                         {unread}
                                       </span>
@@ -2976,7 +2976,7 @@ export const ChatList: React.FC<ChatListProps> = ({
                                       className="mt-3 inline-flex items-center gap-1 border-2 border-brutal-black bg-brutal-yellow px-2.5 py-1.5 text-[10px] font-extrabold uppercase text-brutal-black hover:brightness-95"
                                     >
                                       <PlusIcon
-                                        className="h-3.5 w-3.5 stroke-[3]"
+                                        className="h-3.5 w-3.5 stroke-3"
                                         aria-hidden="true"
                                       />
                                       {t('chatList.newChat')}
@@ -3335,7 +3335,7 @@ export const ChatList: React.FC<ChatListProps> = ({
                 aria-label={label}
                 aria-current={selected ? 'page' : undefined}
                 title={label}
-                className={`relative flex h-8 w-8 items-center justify-center transition-colors hover:bg-neutral-100 hover:text-brutal-black focus-visible:outline focus-visible:outline-2 focus-visible:outline-brutal-blue dark:hover:bg-zinc-700 dark:hover:text-white ${selected ? 'bg-neutral-200/70 text-brutal-black dark:bg-zinc-700 dark:text-white' : 'text-neutral-500 dark:text-neutral-400'}`}
+                className={`relative flex h-8 w-8 items-center justify-center transition-colors hover:bg-neutral-100 hover:text-brutal-black focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-brutal-blue dark:hover:bg-zinc-700 dark:hover:text-white ${selected ? 'bg-neutral-200/70 text-brutal-black dark:bg-zinc-700 dark:text-white' : 'text-neutral-500 dark:text-neutral-400'}`}
               >
                 <Icon className="h-4 w-4" aria-hidden="true" />
                 {badge !== undefined && (

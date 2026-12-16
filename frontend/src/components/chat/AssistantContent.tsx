@@ -96,7 +96,7 @@ export const ToolSequenceGroup: React.FC<{
           hasPending ? 'active-approval' : ''
         } ${
           isAnyRunning
-            ? `${runningSurfaceClass(runningSurfaceKind)} flex w-full border-2 !border-brutal-black dark:!border-white`
+            ? `${runningSurfaceClass(runningSurfaceKind)} flex w-full border-2 border-brutal-black! dark:border-white!`
             : 'border-2 border-transparent'
         }`}
       >
@@ -145,7 +145,7 @@ export const ToolSequenceGroup: React.FC<{
 
       <div
         className={`
-        grid transition-[grid-template-rows] duration-300 ease-[cubic-bezier(0.4,0,0.2,1)] overflow-hidden w-full
+        grid transition-[grid-template-rows] duration-300 ease-in-out overflow-hidden w-full
         ${expanded ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'}
       `}
       >

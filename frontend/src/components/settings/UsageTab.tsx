@@ -135,7 +135,7 @@ export function CompactSummaryStrip({
           )}
         </div>
         <div className="flex items-baseline justify-between gap-2 mt-0.5">
-          <span className="font-mono text-base sm:text-lg font-black tabular-nums text-brutal-black dark:text-white leading-tight">
+          <span className="font-mono text-base sm:text-lg font-black tabular-nums text-brutal-black dark:text-white leading-tight sm:leading-7">
             {formatCost(global.total_cost_usd)}
           </span>
           <span className="font-mono text-[10px] text-neutral-500 dark:text-neutral-400 truncate">
@@ -157,7 +157,7 @@ export function CompactSummaryStrip({
           )}
         </div>
         <div className="flex items-baseline justify-between gap-2 mt-0.5">
-          <span className="font-mono text-base sm:text-lg font-black tabular-nums text-brutal-black dark:text-white leading-tight">
+          <span className="font-mono text-base sm:text-lg font-black tabular-nums text-brutal-black dark:text-white leading-tight sm:leading-7">
             {formatTokens(totalTokens)}
           </span>
           <span className="font-mono text-[10px] text-neutral-500 dark:text-neutral-400 truncate">
@@ -179,7 +179,7 @@ export function CompactSummaryStrip({
           )}
         </div>
         <div className="flex items-baseline justify-between gap-2 mt-0.5">
-          <span className="font-mono text-base sm:text-lg font-black tabular-nums text-brutal-black dark:text-white leading-tight">
+          <span className="font-mono text-base sm:text-lg font-black tabular-nums text-brutal-black dark:text-white leading-tight sm:leading-7">
             {totalIn > 0 ? `${cacheHitPct.toFixed(1)}%` : '—'}
           </span>
           <span className="font-mono text-[10px] text-neutral-500 dark:text-neutral-400 truncate">
@@ -210,7 +210,7 @@ export function CompactSummaryStrip({
           )}
         </div>
         <div className="flex items-baseline justify-between gap-2 mt-0.5">
-          <span className="font-mono text-base sm:text-lg font-black tabular-nums text-brutal-black dark:text-white leading-tight">
+          <span className="font-mono text-base sm:text-lg font-black tabular-nums text-brutal-black dark:text-white leading-tight sm:leading-7">
             {global.total_calls.toLocaleString()}
           </span>
           <span className="font-mono text-[10px] text-neutral-500 dark:text-neutral-400 truncate">

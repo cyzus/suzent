@@ -62,7 +62,7 @@ export const FilePreview: React.FC<FilePreviewProps> = ({
           className={
             expanded
               ? 'max-w-full max-h-full object-contain'
-              : 'max-w-full max-h-full object-contain drop-shadow-md rounded-sm'
+              : 'max-w-full max-h-full object-contain drop-shadow-md rounded-xs'
           }
         />
       </div>

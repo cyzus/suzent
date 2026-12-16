@@ -53,24 +53,22 @@ interface ServiceLogCardProps {
 function LogRow({ entry }: { entry: LogEntry }): React.ReactElement {
   const level = entry.level;
   return (
-    <div className={`flex gap-2 px-2 py-[1px] ${level ? (ROW_STYLE[level] ?? '') : 'bg-white/5'}`}>
+    <div className={`flex gap-2 px-2 py-px ${level ? (ROW_STYLE[level] ?? '') : 'bg-white/5'}`}>
       {entry.time && (
         <span className="shrink-0 text-neutral-500 dark:text-neutral-400">{entry.time}</span>
       )}
-      {level && (
-        <span className={`w-[4.5rem] shrink-0 font-bold ${LEVEL_STYLE[level]}`}>{level}</span>
-      )}
+      {level && <span className={`w-18 shrink-0 font-bold ${LEVEL_STYLE[level]}`}>{level}</span>}
       <div className="min-w-0 flex-1">
         {entry.source && (
           <span className="mr-2 text-cyan-500/80" title={entry.source}>
             {entry.source}
           </span>
         )}
-        <span className={`whitespace-pre-wrap break-words ${level ? '' : 'text-neutral-400'}`}>
+        <span className={`whitespace-pre-wrap wrap-break-word ${level ? '' : 'text-neutral-400'}`}>
           {entry.message}
         </span>
         {entry.continuation.length > 0 && (
-          <pre className="mt-1 whitespace-pre-wrap break-words border-l-2 border-neutral-700 pl-2 text-neutral-400">
+          <pre className="mt-1 whitespace-pre-wrap wrap-break-word border-l-2 border-neutral-700 pl-2 text-neutral-400">
             {entry.continuation.join('\n')}
           </pre>
         )}

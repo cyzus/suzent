@@ -71,7 +71,7 @@ describe('RegentBoardSummary status marks', () => {
       counts: { waiting: 2, running: 0, idle: 1, resolved: 0 },
     };
     const html = renderToStaticMarkup(<RegentBoardCounts />);
-    expect(html).toContain('rounded-sm border-2 border-neutral-500');
+    expect(html).toContain('rounded-xs border-2 border-neutral-500');
     expect(html).toContain('bg-neutral-300');
     expect(html).not.toContain('bg-brutal-yellow');
     expect(html).not.toContain('rounded-full');

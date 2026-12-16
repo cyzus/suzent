@@ -36,7 +36,7 @@ export function FocalRequestMessage({
       {request.note && (
         <div
           data-regent-note
-          className="mt-1 max-w-[85%] text-right text-xs text-neutral-500 dark:text-neutral-400 whitespace-pre-wrap break-words"
+          className="mt-1 max-w-[85%] text-right text-xs text-neutral-500 dark:text-neutral-400 whitespace-pre-wrap wrap-break-word"
         >
           {t('chatMessage.regentNote', { note: request.note })}
         </div>

@@ -24,7 +24,7 @@ interface RateProps {
 
 /** A rate read-out: label, percentage, raw counts, and a hairline bar. */
 const Rate: React.FC<RateProps> = ({ label, value, detail, ratio }) => (
-  <div className="min-w-[7.5rem]">
+  <div className="min-w-30">
     <div className="text-[10px] font-bold uppercase tracking-wide text-neutral-600 dark:text-neutral-400">
       {label}
     </div>

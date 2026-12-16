@@ -104,7 +104,7 @@ export function NetworkAccessCard(): React.ReactElement {
       />
 
       {restarting && (
-        <div className="border-2 border-brutal-black bg-brutal-yellow/40 px-3 py-2 text-xs font-bold uppercase mb-3">
+        <div className="border-2 border-brutal-black bg-brutal-yellow/40 px-3 py-2 text-xs font-bold uppercase mb-3 dark:bg-zinc-800">
           Restarting Suzent to apply network access…
         </div>
       )}
@@ -149,7 +149,7 @@ export function NetworkAccessCard(): React.ReactElement {
         </p>
       )}
 
-      <p className="mt-3 border-l-4 border-brutal-yellow bg-brutal-yellow/20 px-3 py-2 text-[11px] text-neutral-600 dark:text-neutral-300 font-mono">
+      <p className="mt-3 border-l-4 border-brutal-yellow bg-brutal-yellow/20 dark:bg-zinc-800 px-3 py-2 text-[11px] text-neutral-600 dark:text-neutral-300 font-mono">
         Use only on a trusted LAN or Tailscale network.
       </p>
     </SettingsCard>

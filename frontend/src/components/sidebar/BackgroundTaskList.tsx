@@ -97,7 +97,7 @@ export const BackgroundTaskList: React.FC<BackgroundTaskListProps> = ({
                 )}
                 <div className="flex-1 min-w-0">
                   {/* What this agent was sent to do -- its name, in effect. */}
-                  <div className="font-sans text-xs font-semibold break-words text-neutral-800 dark:text-neutral-100 leading-snug line-clamp-2 group-hover:text-neutral-900 dark:group-hover:text-white">
+                  <div className="font-sans text-xs font-semibold wrap-break-word text-neutral-800 dark:text-neutral-100 leading-snug line-clamp-2 group-hover:text-neutral-900 dark:group-hover:text-white">
                     {task.description}
                   </div>
 
@@ -138,7 +138,7 @@ export const BackgroundTaskList: React.FC<BackgroundTaskListProps> = ({
                             );
                         }}
                         disabled={stopping.has(task.task_id)}
-                        className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-sm border border-transparent text-red-600 dark:text-red-400 hover:border-red-200 dark:hover:border-red-800 hover:bg-red-50 dark:hover:bg-red-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 disabled:opacity-50 disabled:cursor-wait transition-colors"
+                        className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-xs border border-transparent text-red-600 dark:text-red-400 hover:border-red-200 dark:hover:border-red-800 hover:bg-red-50 dark:hover:bg-red-950 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-red-500 disabled:opacity-50 disabled:cursor-wait transition-colors"
                         type="button"
                         title={t(
                           stopping.has(task.task_id) ? 'subAgents.stopping' : 'subAgents.stop'
@@ -173,7 +173,7 @@ export const BackgroundTaskList: React.FC<BackgroundTaskListProps> = ({
                       {task.tools_allowed.slice(0, 3).map((tool) => (
                         <span
                           key={tool}
-                          className="text-[9px] px-1 py-px bg-neutral-100 dark:bg-zinc-900 border border-neutral-300 dark:border-zinc-600 text-neutral-600 dark:text-neutral-300 rounded-sm truncate max-w-[7.5rem]"
+                          className="text-[9px] px-1 py-px bg-neutral-100 dark:bg-zinc-900 border border-neutral-300 dark:border-zinc-600 text-neutral-600 dark:text-neutral-300 rounded-xs truncate max-w-30"
                           title={tool}
                         >
                           {toolLabel(tool)}
@@ -204,12 +204,12 @@ export const BackgroundTaskList: React.FC<BackgroundTaskListProps> = ({
                   {(task.inherit_context || hasWorktree) && (
                     <div className="flex items-center gap-1 mt-1 flex-wrap">
                       {task.inherit_context && (
-                        <span className="text-[9px] px-1 py-px bg-white dark:bg-zinc-900 border-2 border-neutral-400 dark:border-zinc-500 text-neutral-600 dark:text-neutral-300 rounded-sm font-bold uppercase tracking-wide">
+                        <span className="text-[9px] px-1 py-px bg-white dark:bg-zinc-900 border-2 border-neutral-400 dark:border-zinc-500 text-neutral-600 dark:text-neutral-300 rounded-xs font-bold uppercase tracking-wide">
                           {t('subAgents.contextForked')}
                         </span>
                       )}
                       {hasWorktree && (
-                        <span className="text-[9px] px-1 py-px bg-white dark:bg-zinc-900 border-2 border-neutral-400 dark:border-zinc-500 text-neutral-600 dark:text-neutral-300 rounded-sm font-bold uppercase tracking-wide truncate max-w-full">
+                        <span className="text-[9px] px-1 py-px bg-white dark:bg-zinc-900 border-2 border-neutral-400 dark:border-zinc-500 text-neutral-600 dark:text-neutral-300 rounded-xs font-bold uppercase tracking-wide truncate max-w-full">
                           {task.worktree_branch ?? t('subAgents.worktree')}
                         </span>
                       )}

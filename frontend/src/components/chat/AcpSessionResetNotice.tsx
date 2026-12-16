@@ -14,7 +14,7 @@ export const AcpSessionResetNotice: React.FC<{ notice: AcpNotice }> = ({ notice 
       <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-neutral-500">
         {t('acp.sessionReset.header')}
       </div>
-      <div className="text-[11px] font-mono text-neutral-600 dark:text-neutral-400 break-words">
+      <div className="text-[11px] font-mono text-neutral-600 dark:text-neutral-400 wrap-break-word">
         {t('acp.sessionReset.body', { agent: notice.agentId || 'agent' })}
       </div>
     </div>

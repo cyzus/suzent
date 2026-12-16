@@ -173,18 +173,18 @@ const SubAgentCallBlockComponent: React.FC<SubAgentCallBlockProps> = ({
   const activity = useSubAgentActivity(childChatId, isBlocking && isRunning);
 
   const headerClassName = [
-    'group/agent-header hover-tint-text items-center gap-1.5 px-2.5 py-1 text-[11px] font-mono font-bold uppercase tracking-wide rounded-sm cursor-pointer hover:bg-neutral-100 dark:hover:bg-zinc-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 transition-colors select-none max-w-full min-w-0',
+    'group/agent-header hover-tint-text items-center gap-1.5 px-2.5 py-1 text-[11px] font-mono font-bold uppercase tracking-wide rounded-xs cursor-pointer hover:bg-neutral-100 dark:hover:bg-zinc-700 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 transition-colors select-none max-w-full min-w-0',
     isRunning ? 'flex flex-1' : 'inline-flex',
     expanded
       ? 'bg-neutral-100 dark:bg-zinc-700 text-brutal-black dark:text-white'
       : 'bg-transparent text-neutral-500 dark:text-neutral-400 hover:text-brutal-black dark:hover:text-white',
     isRunning
-      ? 'running-surface running-surface--delegate !text-brutal-black dark:!text-white border-2 !border-brutal-black dark:!border-white !shadow-none dark:!shadow-none'
+      ? 'running-surface running-surface--delegate text-brutal-black! dark:text-white! border-2 border-brutal-black! dark:border-white! shadow-none! dark:shadow-none!'
       : 'border-2 border-transparent',
   ].join(' ');
 
   return (
-    <div className="my-1.5 [.activity-rail_&]:my-0 min-w-0 w-full">
+    <div className="my-1.5 in-[.activity-rail]:my-0 min-w-0 w-full">
       {/* The pill plus a way into the child's own chat. It sat behind the
           expanded body only, so a delegated run looked like a dead end. */}
       <div className="flex items-center gap-0.5 min-w-0 max-w-full">
@@ -229,7 +229,7 @@ const SubAgentCallBlockComponent: React.FC<SubAgentCallBlockProps> = ({
             onClick={() => onOpenSidebar(taskId)}
             title={t('subAgents.openChat')}
             aria-label={t('subAgents.openChat')}
-            className="shrink-0 inline-flex items-center justify-center w-6 h-6 rounded-sm text-neutral-400 dark:text-neutral-500 hover:bg-neutral-100 dark:hover:bg-zinc-700 hover:text-brutal-black dark:hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 transition-colors"
+            className="shrink-0 inline-flex items-center justify-center w-6 h-6 rounded-xs text-neutral-400 dark:text-neutral-500 hover:bg-neutral-100 dark:hover:bg-zinc-700 hover:text-brutal-black dark:hover:text-white focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 transition-colors"
           >
             <ArrowTopRightOnSquareIcon className="w-3.5 h-3.5" />
           </button>
@@ -255,7 +255,7 @@ const SubAgentCallBlockComponent: React.FC<SubAgentCallBlockProps> = ({
                 <button
                   onClick={() => onOpenSidebar(taskId)}
                   title={taskId}
-                  className="inline-flex items-center gap-1 px-1.5 py-1 text-[10px] font-mono text-neutral-500 dark:text-neutral-400 rounded-sm hover:bg-neutral-100 dark:hover:bg-zinc-800 hover:text-brutal-black dark:hover:text-white transition-colors"
+                  className="inline-flex items-center gap-1 px-1.5 py-1 text-[10px] font-mono text-neutral-500 dark:text-neutral-400 rounded-xs hover:bg-neutral-100 dark:hover:bg-zinc-800 hover:text-brutal-black dark:hover:text-white transition-colors"
                 >
                   <ArrowTopRightOnSquareIcon className="w-3 h-3" />
                   {t('subAgents.openChat')}
@@ -264,7 +264,7 @@ const SubAgentCallBlockComponent: React.FC<SubAgentCallBlockProps> = ({
               {taskId && isRunning && onStop && (
                 <button
                   onClick={() => onStop(taskId)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-red-700 dark:text-red-300 border border-transparent rounded-sm hover:bg-red-100 dark:hover:bg-red-900 transition-colors"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-red-700 dark:text-red-300 border border-transparent rounded-xs hover:bg-red-100 dark:hover:bg-red-900 transition-colors"
                 >
                   <svg
                     className="w-3 h-3"
@@ -302,7 +302,7 @@ const SubAgentCallBlockComponent: React.FC<SubAgentCallBlockProps> = ({
                 </div>
                 <div className="min-w-0">
                   <div
-                    className={`break-words text-xs leading-relaxed w-full ${
+                    className={`wrap-break-word text-xs leading-relaxed w-full ${
                       status === 'failed'
                         ? 'text-red-600 dark:text-red-400'
                         : 'text-neutral-600 dark:text-neutral-300'
@@ -315,7 +315,7 @@ const SubAgentCallBlockComponent: React.FC<SubAgentCallBlockProps> = ({
             )}
 
             {description && headline(description, '') !== description.trim() && (
-              <div className="min-w-0 rounded-sm bg-neutral-100/60 dark:bg-zinc-800/50 px-3 py-2.5">
+              <div className="min-w-0 rounded-xs bg-neutral-100/60 dark:bg-zinc-800/50 px-3 py-2.5">
                 <div className="flex items-center justify-between gap-3 mb-1.5">
                   <span className="text-[10px] font-mono font-bold text-neutral-400 dark:text-neutral-500 uppercase tracking-wide">
                     {t('subAgents.task')}
@@ -331,7 +331,7 @@ const SubAgentCallBlockComponent: React.FC<SubAgentCallBlockProps> = ({
                     </button>
                   )}
                 </div>
-                <p className="m-0 whitespace-pre-wrap break-words text-xs text-neutral-600 dark:text-neutral-400 leading-relaxed [overflow-wrap:anywhere]">
+                <p className="m-0 whitespace-pre-wrap wrap-break-word text-xs text-neutral-600 dark:text-neutral-400 leading-relaxed wrap-anywhere">
                   {showFullTask ? description : taskPreview}
                 </p>
               </div>

@@ -169,9 +169,9 @@ const FileTreeNode: React.FC<FileTreeNodeProps> = ({
             (isLoading ? (
               <span className="w-2.5 h-2.5 border border-current border-t-transparent rounded-full animate-spin block" />
             ) : isExpanded ? (
-              <ChevronDownIcon className="w-2.5 h-2.5 stroke-[3]" />
+              <ChevronDownIcon className="w-2.5 h-2.5 stroke-3" />
             ) : (
-              <ChevronRightIcon className="w-2.5 h-2.5 stroke-[3]" />
+              <ChevronRightIcon className="w-2.5 h-2.5 stroke-3" />
             ))}
         </span>
 
@@ -251,7 +251,7 @@ export const FilePreviewHeader: React.FC<FilePreviewHeaderProps> = ({
   onMaximize,
 }) => {
   const { t } = useI18n();
-  const iconButtonClass = 'shrink-0 !h-7 !w-7 !p-1 text-neutral-600 dark:text-zinc-300';
+  const iconButtonClass = 'shrink-0 h-7! w-7! p-1! text-neutral-600 dark:text-zinc-300';
   return (
     <div className="flex items-center gap-1 px-3 py-1.5 border-b-2 border-brutal-black bg-white dark:bg-zinc-800 shrink-0 sticky top-0 z-20">
       <div className="flex-1 min-w-0 pr-1 flex min-h-7 items-center gap-1.5">
@@ -858,7 +858,7 @@ export const SandboxFiles: React.FC<SandboxFilesProps> = ({
       {/* Tree */}
       <div
         data-file-tree=""
-        className="flex-1 overflow-y-auto bg-white dark:bg-zinc-900 py-1 scrollbar-thin scrollbar-track-neutral-200 dark:scrollbar-track-zinc-700 scrollbar-thumb-brutal-black"
+        className="flex-1 overflow-y-auto bg-white dark:bg-zinc-900 py-1 scrollbar-thin"
       >
         {isRootLoading && !dirContents.has(activeRoot) ? (
           <div className="flex flex-col items-center justify-center h-full opacity-50 space-y-4">

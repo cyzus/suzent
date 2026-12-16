@@ -89,7 +89,7 @@ function InvokeForm({
           className="min-w-0"
         />
 
-        <div className="grid min-w-0 gap-2 [grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr))]">
+        <div className="grid min-w-0 gap-2 grid-cols-[repeat(auto-fit,minmax(min(100%,12rem),1fr))]">
           {fields.map(([name, type]) => (
             <input
               key={`${command}:${name}`}

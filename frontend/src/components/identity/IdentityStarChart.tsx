@@ -934,12 +934,12 @@ export function IdentityStarChart({
             <button
               type="button"
               onClick={onOpenDevices}
-              className="absolute bottom-2 right-2.5 border border-brutal-black bg-[var(--identity-chart-bg)] px-1.5 py-0.5 font-mono text-[10px] font-bold tracking-tight transition-colors hover:bg-brutal-yellow hover:text-brutal-black dark:border-zinc-500"
+              className="absolute bottom-2 right-2.5 border border-brutal-black bg-(--identity-chart-bg) px-1.5 py-0.5 font-mono text-[10px] font-bold tracking-tight transition-colors hover:bg-brutal-yellow hover:text-brutal-black dark:border-zinc-500"
             >
               {t('identity.moreDevices', { count: overflowCount })}
             </button>
           ) : (
-            <span className="pointer-events-none absolute bottom-2 right-2.5 border border-brutal-black bg-[var(--identity-chart-bg)] px-1.5 py-0.5 font-mono text-[10px] font-bold tracking-tight dark:border-zinc-500">
+            <span className="pointer-events-none absolute bottom-2 right-2.5 border border-brutal-black bg-(--identity-chart-bg) px-1.5 py-0.5 font-mono text-[10px] font-bold tracking-tight dark:border-zinc-500">
               {t('identity.moreDevices', { count: overflowCount })}
             </span>
           ))}
@@ -960,7 +960,7 @@ export function IdentityStarChart({
                   if (event.key === 'Enter') save();
                   if (event.key === 'Escape') setEditing(false);
                 }}
-                className="w-full border-2 border-brutal-black bg-white px-2 py-1 text-xl font-black focus-visible:outline focus-visible:outline-2 focus-visible:outline-brutal-blue dark:bg-zinc-900"
+                className="w-full border-2 border-brutal-black bg-white px-2 py-1 text-xl font-black focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-brutal-blue dark:bg-zinc-900"
                 aria-label={t('identity.name')}
               />
             ) : (
@@ -983,7 +983,7 @@ export function IdentityStarChart({
               </div>
             )}
             <div
-              className="mt-1 inline-block cursor-default rounded-sm px-1 -mx-1 font-mono text-xs opacity-60 transition-opacity hover:opacity-100"
+              className="mt-1 inline-block cursor-default rounded-xs px-1 -mx-1 font-mono text-xs opacity-60 transition-opacity hover:opacity-100"
               title={t('identity.fingerprint')}
               onPointerEnter={() => {
                 fpHoveredRef.current = true;

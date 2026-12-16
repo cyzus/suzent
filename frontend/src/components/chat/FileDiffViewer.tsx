@@ -284,7 +284,7 @@ export const FileDiffViewer: React.FC<FileDiffViewerProps> = ({
   if (!canPreview) {
     return (
       <div
-        className="max-h-[320px] overflow-y-auto scrollbar-thin w-full rounded-sm bg-neutral-50/70 dark:bg-zinc-800/40 px-2.5 py-2"
+        className="max-h-[320px] overflow-y-auto scrollbar-thin w-full rounded-xs bg-neutral-50/70 dark:bg-zinc-800/40 px-2.5 py-2"
         style={{ overflowX: 'hidden' }}
       >
         <pre className="tool-call-pre font-mono text-[12px] leading-5 text-neutral-600 dark:text-neutral-300 w-full m-0">
