@@ -1,5 +1,5 @@
 {
-  "version": "0.32.2",
+  "version": "0.32.3",
   "consumed": [
     ".releases/changes/3d-loading-redesign.json",
     ".releases/changes/about-install-identity.json",
@@ -225,6 +225,7 @@
     ".releases/changes/image-edit-support.json",
     ".releases/changes/image-viewer-close-position.json",
     ".releases/changes/image-viewer-slideshow.json",
+    ".releases/changes/image-viewer-titlebar-shade.json",
     ".releases/changes/image-zoom-frame-updates.json",
     ".releases/changes/ime-safe-keyboard.json",
     ".releases/changes/inbound-webhooks.json",
