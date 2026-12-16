@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [v0.32.3] - 2026-12-16
 
 ### Release notes
+- A stuck database write no longer freezes the whole backend: it now fails after two minutes, and the log names whatever is holding up background work.
 - On Windows, the minimize, maximize and close buttons now dim along with the page while the full-screen image viewer is open.
 - Settings, chat and Plugins now show a preview of the page loading in, with the cube animation on top, instead of a bare spinner or text.
 - Evaluate parallel deferred tool approvals concurrently, offload agent inbox SQLite calls off the event loop to avoid 10s stalls, and log explicit decision-model timeouts.
