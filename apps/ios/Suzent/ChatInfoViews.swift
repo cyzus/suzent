@@ -201,8 +201,11 @@ private struct RegentQueueRow: View {
         }
     }
 
+    private func present(_ text: String?) -> String? {
+        text.flatMap { $0.isEmpty ? nil : $0 }
+    }
+
     var body: some View {
-        func present(_ text: String?) -> String? { text.flatMap { $0.isEmpty ? nil : $0 } }
         let reason = chat.state == "waiting"
             ? present(chat.waitingReason) ?? kindReason(chat.waitingKind == "reply" ? nil : chat.waitingKind)
                 ?? present(chat.summary) ?? kindReason(chat.waitingKind)
