@@ -451,7 +451,7 @@ export function VoiceSettingsCard({
                 {t('voice.settings.sensitivity')}
                 <BrutalSelect
                   className="mt-1"
-                  value={settings.realtime_start_sensitivity ?? 'low'}
+                  value={settings.realtime_start_sensitivity ?? 'auto'}
                   onChange={(value) =>
                     update({
                       realtime_start_sensitivity:
@@ -459,8 +459,8 @@ export function VoiceSettingsCard({
                     })
                   }
                   options={[
-                    { value: 'low', label: t('voice.settings.sensitivityLow') },
                     { value: 'auto', label: t('voice.settings.sensitivityAuto') },
+                    { value: 'low', label: t('voice.settings.sensitivityLow') },
                     { value: 'high', label: t('voice.settings.sensitivityHigh') },
                   ]}
                 />
