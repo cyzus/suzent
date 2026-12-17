@@ -28,8 +28,11 @@ class _FakeDB:
         self._chat = _FakeChat(platform)
         self.persisted = {}
 
-    def get_chat(self, chat_id):
+    def get_chat(self, chat_id, **_):
         return self._chat
+
+    def get_chat_config(self, chat_id):
+        return self._chat.config
 
     def update_chat(self, chat_id, agent_state=None, messages=None):
         self.persisted["agent_state"] = agent_state
@@ -55,7 +58,7 @@ async def test_persist_state_agent_state_by_platform(
     db = _FakeDB(platform)
     monkeypatch.setattr(cp, "get_database", lambda: db)
     # Make serialization deterministic and non-empty for the "normal chat" case.
-    monkeypatch.setattr(cp, "serialize_state", lambda *a, **k: b"real-state")
+    monkeypatch.setattr(cp, "dump_state", lambda *a, **k: b"real-state")
     monkeypatch.setattr(
         cp, "_rebuild_display_messages", lambda msgs, *a, **k: [{"role": "x"}]
     )

@@ -219,8 +219,10 @@ struct MailboxThreadDetail: View {
                         ForEach(Array(thread.items.enumerated()), id: \.element.id) { index, item in timelineRow(item, first: index == 0) }
                     }
                 }
-                if !latest.payload.isEmpty && latest.payload != "{}" {
-                    MailboxRawPayload(payload: latest.payload, collapsed: true).padding(.top, 24)
+                if latest.hasRawPayload {
+                    MailboxRawPayload(item: latest, collapsed: true) {
+                        await model.loadMailboxPayload(latest)
+                    }.padding(.top, 24)
                 }
             }.padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 24)
         }
@@ -347,11 +349,16 @@ private struct MailboxBadgeChip: View {
     }
 }
 
-/// The payload as sent, behind a toggle when the summary above already reads it out; it can be copied.
+/// The payload as sent, behind a toggle when the summary above already reads it out; loads on demand when shortened.
 private struct MailboxRawPayload: View {
-    let payload: String
+    let item: MailboxItem
     let collapsed: Bool
+    let loadFull: () async -> String?
     @State private var open: Bool?
+    @State private var fullPayload: String?
+    @State private var loading = false
+
+    private var displayedPayload: String { fullPayload ?? item.payload }
 
     var body: some View {
         let shown = open ?? !collapsed
@@ -359,15 +366,30 @@ private struct MailboxRawPayload: View {
             HStack {
                 Button(shown ? String(localized: "Hide raw payload") : String(localized: "Raw payload")) { open = !shown }
                 Spacer()
-                if shown { Button(String(localized: "Copy")) { UIPasteboard.general.string = payload } }
+                if shown && !loading {
+                    Button(String(localized: "Copy")) { UIPasteboard.general.string = displayedPayload }
+                }
             }.suzentFont(12, design: .monospaced).foregroundStyle(Color.suzentMuted).buttonStyle(.plain).frame(minHeight: 32)
             if shown {
-                ScrollView {
-                    Text(payload).font(.system(size: 12, design: .monospaced)).lineSpacing(3)
-                        .foregroundStyle(Color(presentation: PresentationTokens.text_dark)).textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading).padding(12)
-                }.frame(maxHeight: 320).fixedSize(horizontal: false, vertical: true)
-                    .background(Color(presentation: PresentationTokens.background_dark))
+                if loading {
+                    ProgressView().frame(maxWidth: .infinity, minHeight: 56)
+                        .background(Color(presentation: PresentationTokens.background_dark))
+                } else {
+                    ScrollView {
+                        Text(displayedPayload).font(.system(size: 12, design: .monospaced)).lineSpacing(3)
+                            .foregroundStyle(Color(presentation: PresentationTokens.text_dark)).textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                    }.frame(maxHeight: 320).fixedSize(horizontal: false, vertical: true)
+                        .background(Color(presentation: PresentationTokens.background_dark))
+                }
+            }
+        }
+        .task(id: "\(item.id):\(shown)") {
+            guard shown, item.needsPayloadFetch, fullPayload == nil else { return }
+            loading = true
+            defer { loading = false }
+            if let loaded = await loadFull() {
+                fullPayload = loaded
             }
         }
     }

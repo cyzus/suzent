@@ -13,8 +13,9 @@ public protocol MobileClient: Sendable {
     func chatStatuses(_ ids: [String]) async throws -> [Chat]
     func projects() async throws -> [Project]
     func mailboxPage(category: String, offset: Int) async throws -> MailboxPage
-    func readMailbox(ids: [Int]?, all: Bool) async throws
-    func unreadMailbox(ids: [Int]) async throws
+    func mailboxItemPayload(_ id: Int) async throws -> String
+    @discardableResult func readMailbox(ids: [Int]?, all: Bool) async throws -> Int?
+    @discardableResult func unreadMailbox(ids: [Int]) async throws -> Int?
     func scheduledTasks() async throws -> [ScheduledTask]
     func modelCatalog(refresh: Bool) async throws -> ModelCatalog
     func starModel(_ model: String, starred: Bool) async throws -> ModelCatalog
@@ -46,8 +47,15 @@ public protocol MobileClient: Sendable {
     func toolDetail(_ chatID: String, toolCallID: String) async throws -> ToolDetail
     /// The files the agent made that this phone may see, newest first.
     func desktopFiles() async throws -> [DesktopFile]
-    /// Downloads one listed file to `destination`, reporting the fraction received when the size is known.
-    func desktopFile(_ id: String, to destination: URL, progress: @escaping @Sendable (Double) -> Void) async throws
+    /// Conditional fetch for desktop files using ETag / If-None-Match.
+    func fetchDesktopFiles(ifNoneMatch: String?) async throws -> ArtifactsFetch
+    /// Downloads one listed file (or resized image thumbnail when `maxWidth` is set) to `destination`.
+    func desktopFile(_ id: String, to destination: URL, maxWidth: Int?, progress: @escaping @Sendable (Double) -> Void) async throws
+}
+
+public enum ArtifactsFetch: Sendable {
+    case updated([DesktopFile], etag: String?)
+    case notModified
 }
 
 public struct ToolDetail: Sendable, Equatable {
@@ -73,16 +81,23 @@ public extension MobileClient {
     func modelCatalog(refresh: Bool) async throws -> ModelCatalog { throw ClientError.invalidResponse }
     func starModel(_ model: String, starred: Bool) async throws -> ModelCatalog { throw ClientError.invalidResponse }
     func mailboxPage(category: String, offset: Int) async throws -> MailboxPage { .empty }
-    func readMailbox(ids: [Int]?, all: Bool) async throws { throw ClientError.invalidResponse }
-    func unreadMailbox(ids: [Int]) async throws { throw ClientError.invalidResponse }
+    func mailboxItemPayload(_ id: Int) async throws -> String { throw ClientError.invalidResponse }
+    @discardableResult func readMailbox(ids: [Int]?, all: Bool) async throws -> Int? { throw ClientError.invalidResponse }
+    @discardableResult func unreadMailbox(ids: [Int]) async throws -> Int? { throw ClientError.invalidResponse }
     func setRegentHeartbeat(_ enabled: Bool) async throws { throw ClientError.invalidResponse }
     func cancelRegentWakeup(_ jobID: Int) async throws { throw ClientError.invalidResponse }
 
     func media(_ chatID: String, mediaID: String, to destination: URL) async throws { throw ClientError.invalidResponse }
     func toolDetail(_ chatID: String, toolCallID: String) async throws -> ToolDetail { throw ClientError.invalidResponse }
     func desktopFiles() async throws -> [DesktopFile] { throw ClientError.invalidResponse }
+    func fetchDesktopFiles(ifNoneMatch: String?) async throws -> ArtifactsFetch {
+        .updated(try await desktopFiles(), etag: nil)
+    }
     func chatBoard() async throws -> [ChatBoardRow] { throw ClientError.invalidResponse }
-    func desktopFile(_ id: String, to destination: URL, progress: @escaping @Sendable (Double) -> Void) async throws { throw ClientError.invalidResponse }
+    func desktopFile(_ id: String, to destination: URL, maxWidth: Int?, progress: @escaping @Sendable (Double) -> Void) async throws { throw ClientError.invalidResponse }
+    func desktopFile(_ id: String, to destination: URL, progress: @escaping @Sendable (Double) -> Void) async throws {
+        try await desktopFile(id, to: destination, maxWidth: nil, progress: progress)
+    }
 }
 
 extension SuzentClient: MobileClient {}

@@ -840,6 +840,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "full",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Full",
+              "type": "boolean"
+            }
           }
         ]
       }
@@ -992,6 +1002,25 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "w",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 2048,
+                  "minimum": 64,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "W"
             }
           }
         ]
@@ -1244,6 +1273,39 @@
             }
           }
         }
+      }
+    },
+    "/api/v1/mailbox/{item_id}": {
+      "get": {
+        "operationId": "mailboxItem",
+        "x-legacy-path": "/mobile/client/mailbox/{item_id}",
+        "x-actions": [],
+        "x-chat-scope": null,
+        "x-host-only": false,
+        "x-transport": "json",
+        "x-read-only": true,
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiMailboxItem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "item_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
       }
     },
     "/api/v1/mailbox/read": {
@@ -2884,6 +2946,17 @@
         "title": "ApiToolDetail",
         "type": "object"
       },
+      "ToolDetailQuery": {
+        "properties": {
+          "full": {
+            "default": false,
+            "title": "Full",
+            "type": "boolean"
+          }
+        },
+        "title": "ToolDetailQuery",
+        "type": "object"
+      },
       "ApiProjects": {
         "properties": {
           "projects": {
@@ -3006,6 +3079,26 @@
         "title": "ApiArtifacts",
         "type": "object"
       },
+      "ArtifactFileQuery": {
+        "properties": {
+          "w": {
+            "anyOf": [
+              {
+                "maximum": 2048,
+                "minimum": 64,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "W"
+          }
+        },
+        "title": "ArtifactFileQuery",
+        "type": "object"
+      },
       "ApiTasks": {
         "properties": {
           "tasks": {
@@ -3071,6 +3164,21 @@
           "hasMore": {
             "title": "Hasmore",
             "type": "boolean"
+          },
+          "chats": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ApiChat"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Chats"
           }
         },
         "required": [
@@ -3079,6 +3187,24 @@
           "hasMore"
         ],
         "title": "ApiMailboxPage",
+        "type": "object"
+      },
+      "ApiMailboxItem": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "payload": {
+            "title": "Payload",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "payload"
+        ],
+        "title": "ApiMailboxItem",
         "type": "object"
       },
       "MailboxReadRequest": {

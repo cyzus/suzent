@@ -1,12 +1,10 @@
-"""Opt-in desktop computer use via the agent-desktop CLI."""
+"""Opt-in desktop computer use powered by in-process cua-driver and Freefall 3-tier grounding."""
 
 from suzent.plugins import PluginContext
 
-from . import runner
 from .tool import DesktopTool
 
 
 def register(ctx: PluginContext) -> None:
-    runner.use_binary(ctx.binary("agent-desktop"))
     ctx.register_tool(DesktopTool)
     ctx.register_skills("skills")

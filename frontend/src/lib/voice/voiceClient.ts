@@ -66,6 +66,11 @@ export class VoiceClient {
     this.sendJson({ type: 'client_info', info });
   }
 
+  /** Enable or disable host-side ~1fps live screen watching + UI element tracking. */
+  setScreenWatch(enabled: boolean, app?: string): void {
+    this.sendJson({ type: 'screen_watch', enabled, ...(app ? { app } : {}) });
+  }
+
   stop(): void {
     this.stopping = true;
     this.sendJson({ type: 'stop' });
@@ -83,6 +88,7 @@ export class VoiceClient {
     message:
       | { type: 'interrupt'; played_ms: number }
       | { type: 'stop' }
+      | { type: 'screen_watch'; enabled: boolean; app?: string }
       | { type: 'client_info'; info: Record<string, string | number | boolean | null> }
   ): void {
     if (!this.ready || this.socket?.readyState !== WebSocket.OPEN) return;

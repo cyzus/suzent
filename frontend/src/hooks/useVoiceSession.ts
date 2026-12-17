@@ -28,6 +28,12 @@ export interface VoiceSessionState {
   transcripts: VoiceTranscript[];
   /** Suzent (the main agent) is working on a delegated task. */
   working: boolean;
+  /** Current tool/stage name while a delegated task is running. */
+  workingStep?: string | null;
+  /** Whether host-side live screen watching is active for this voice call. */
+  watchingScreen: boolean;
+  /** Latest live desktop CUA action status line (auto-clears after ~3.5s). */
+  desktopAction: string | null;
   /** Whether the model streams the user's words while they speak (null: unknown). */
   liveCaptions: boolean | null;
   errorKey: string | null;
@@ -39,6 +45,9 @@ export type VoiceSessionAction =
   | { type: 'ready'; liveCaptions: boolean | null; working: boolean }
   | { type: 'state'; state: VoiceServerState }
   | { type: 'working'; active: boolean }
+  | { type: 'working_step'; step: string | null }
+  | { type: 'screen_watch'; enabled: boolean }
+  | { type: 'desktop_action'; summary: string | null }
   | { type: 'transcript'; transcript: VoiceTranscript }
   | { type: 'interrupted' }
   | { type: 'playback'; playing: boolean }
@@ -50,6 +59,9 @@ export const initialVoiceSessionState: VoiceSessionState = {
   status: 'idle',
   transcripts: [],
   working: false,
+  workingStep: null,
+  watchingScreen: false,
+  desktopAction: null,
   liveCaptions: null,
   errorKey: null,
   playing: false,
@@ -77,11 +89,32 @@ export function voiceSessionReducer(
       if (state.status === 'idle' || state.status === 'error') return state;
       return { ...state, status: action.state };
     case 'working':
-      return { ...state, working: action.active };
+      return {
+        ...state,
+        working: action.active,
+        workingStep: action.active ? state.workingStep : null,
+      };
+    case 'working_step':
+      return state.workingStep === action.step ? state : { ...state, workingStep: action.step };
+    case 'screen_watch':
+      return state.watchingScreen === action.enabled
+        ? state
+        : { ...state, watchingScreen: action.enabled };
+    case 'desktop_action':
+      return state.desktopAction === action.summary
+        ? state
+        : { ...state, desktopAction: action.summary };
     case 'playback':
       return state.playing === action.playing ? state : { ...state, playing: action.playing };
     case 'error':
-      return { ...state, status: 'error', errorKey: action.key, working: false };
+      return {
+        ...state,
+        status: 'error',
+        errorKey: action.key,
+        working: false,
+        workingStep: null,
+        watchingScreen: false,
+      };
     case 'interrupted':
       // The cut-off reply gets no end-of-part event: settle its caption.
       if (!state.transcripts.some((line) => line.speaker === 'assistant' && !line.final))
@@ -179,6 +212,7 @@ export function useVoiceSession(onChatBound: (chatId: string) => void) {
   // meter reads it every animation frame without re-rendering the chat.
   const micLevelRef = useRef(0);
   const gateRef = useRef<EchoGate | null>(null);
+  const desktopActionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const onChatBoundRef = useRef(onChatBound);
   onChatBoundRef.current = onChatBound;
   // Bumped by every cleanup, so a capture still awaiting the mic permission
@@ -308,7 +342,21 @@ export function useVoiceSession(onChatBound: (chatId: string) => void) {
           },
         });
       } else if (message.type === 'working') dispatch({ type: 'working', active: message.active });
-      else if (message.type === 'interrupted') {
+      else if (message.type === 'working_step') {
+        dispatch({ type: 'working_step', step: message.step ?? null });
+      } else if (message.type === 'screen_watch') {
+        dispatch({ type: 'screen_watch', enabled: !!message.enabled });
+      } else if (message.type === 'desktop_action') {
+        const text = (message.summary || '').trim() || null;
+        dispatch({ type: 'desktop_action', summary: text });
+        if (desktopActionTimerRef.current) clearTimeout(desktopActionTimerRef.current);
+        if (text) {
+          desktopActionTimerRef.current = setTimeout(() => {
+            desktopActionTimerRef.current = null;
+            dispatch({ type: 'desktop_action', summary: null });
+          }, 3800);
+        }
+      } else if (message.type === 'interrupted') {
         playerRef.current?.flush();
         dispatch({ type: 'interrupted' });
       } else if (message.type === 'error') dispatch({ type: 'error', key: errorKey(message.code) });
@@ -367,6 +415,11 @@ export function useVoiceSession(onChatBound: (chatId: string) => void) {
     playerRef.current?.flush();
   }, []);
 
+  const toggleScreenWatch = useCallback(() => {
+    const next = !state.watchingScreen;
+    clientRef.current?.setScreenWatch(next);
+  }, [state.watchingScreen]);
+
   const stop = useCallback(() => {
     reportEchoGate(gateRef, clientRef.current);
     clientRef.current?.stop();
@@ -386,6 +439,7 @@ export function useVoiceSession(onChatBound: (chatId: string) => void) {
     start,
     stop,
     interrupt,
+    toggleScreenWatch,
   };
 }
 

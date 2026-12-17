@@ -7,6 +7,8 @@ transcripts. Transcripts also tell which chat produced a library file.
 
 import asyncio
 import json
+import time
+from dataclasses import dataclass
 from itertools import batched
 from pathlib import Path
 from threading import Lock
@@ -18,6 +20,7 @@ from pydantic import BaseModel
 from suzent.config import CONFIG
 from suzent.core.library_index import ARTIFACTS_DIRNAME
 from suzent.logger import get_logger
+from suzent.mobile.media import media_id
 
 logger = get_logger(__name__)
 
@@ -26,6 +29,7 @@ type ArtifactKind = Literal["image", "video", "audio", "file"]
 OUTPUT_TOOLS = {"generate_image", "edit_image", "check_video", "speak", "send_file"}
 FILE_WRITE_TOOLS = {"write_file", "edit_file"}
 MAX_FILES_PER_PROJECT = 2000
+ARTIFACT_INDEX_TTL_S = 8.0
 
 _KINDS: dict[str, ArtifactKind] = {
     **dict.fromkeys(("png", "jpg", "jpeg", "gif", "webp", "svg"), "image"),
@@ -210,18 +214,117 @@ def _outputs_by_chat(
     return cached | fresh
 
 
+@dataclass(frozen=True)
+class _CachedArtifactIndex:
+    index: ArtifactIndex
+    built_at: float
+    by_id: dict[str, ArtifactEntry]
+
+
 _builds: dict[asyncio.AbstractEventLoop, asyncio.Task[ArtifactIndex]] = {}
+_index_cache_lock = Lock()
+_cached_index: _CachedArtifactIndex | None = None
 
 
-async def load_artifact_index() -> ArtifactIndex:
-    """Share a cold scan across startup, sidebar refreshes and retries."""
+def artifact_entry_id(item: ArtifactEntry) -> str:
+    """Stable opaque id tied to path, mtime and size so rewritten files never show stale."""
+    return media_id(item.path, f"{item.modified}:{item.size}")
+
+
+def invalidate_artifact_index() -> None:
+    """Drop the cached index snapshot so the next read rescans immediately."""
+    global _cached_index
+    with _index_cache_lock:
+        _cached_index = None
+
+
+def _store_cached_index(index: ArtifactIndex) -> _CachedArtifactIndex:
+    global _cached_index
+    snapshot = _CachedArtifactIndex(
+        index=index,
+        built_at=time.monotonic(),
+        by_id={artifact_entry_id(item): item for item in index.items},
+    )
+    with _index_cache_lock:
+        _cached_index = snapshot
+    return snapshot
+
+
+def _fresh_cached_index(max_age: float) -> _CachedArtifactIndex | None:
+    if max_age <= 0:
+        return None
+    with _index_cache_lock:
+        snapshot = _cached_index
+    if snapshot is None:
+        return None
+    if time.monotonic() - snapshot.built_at < max_age:
+        return snapshot
+    return None
+
+
+def _build_and_cache_artifact_index() -> ArtifactIndex:
+    index = build_artifact_index()
+    _store_cached_index(index)
+    return index
+
+
+async def load_artifact_index(*, max_age: float = 0.0) -> ArtifactIndex:
+    """Share a cold scan across startup, sidebar refreshes and retries.
+
+    When ``max_age > 0``, returns the cached snapshot directly if it is younger
+    than ``max_age`` seconds; otherwise coalesces concurrent rebuilds on the
+    running event loop.
+    """
+    cached = _fresh_cached_index(max_age)
+    if cached is not None:
+        return cached.index
     loop = asyncio.get_running_loop()
     task = _builds.get(loop)
     if task is None:
-        task = loop.create_task(asyncio.to_thread(build_artifact_index))
+        task = loop.create_task(asyncio.to_thread(_build_and_cache_artifact_index))
         _builds[loop] = task
         task.add_done_callback(lambda _: _builds.pop(loop, None))
     return await asyncio.shield(task)
+
+
+def _entry_matches_disk(entry: ArtifactEntry) -> bool:
+    try:
+        stat = Path(entry.path).stat()
+    except OSError:
+        return False
+    return stat.st_mtime == entry.modified and stat.st_size == entry.size
+
+
+async def lookup_artifact_entry(
+    wanted_id: str, *, max_age: float = ARTIFACT_INDEX_TTL_S
+) -> ArtifactEntry | None:
+    """O(1) artifact lookup by opaque id, rebuilding at most once on cache miss."""
+    with _index_cache_lock:
+        snapshot = _cached_index
+    if snapshot is not None:
+        entry = snapshot.by_id.get(wanted_id)
+        if entry is not None:
+            if await asyncio.to_thread(_entry_matches_disk, entry):
+                return entry
+            invalidate_artifact_index()
+            snapshot = None
+
+    was_fresh = (
+        snapshot is not None and (time.monotonic() - snapshot.built_at) < max_age
+    )
+    await load_artifact_index(max_age=0.0 if was_fresh else max_age)
+    with _index_cache_lock:
+        updated = _cached_index
+    if updated is not None and (entry := updated.by_id.get(wanted_id)) is not None:
+        return entry
+    if not was_fresh and max_age > 0:
+        # The first load may have served an existing TTL snapshot that predated a brand-new file.
+        await load_artifact_index(max_age=0.0)
+        with _index_cache_lock:
+            refreshed = _cached_index
+        if refreshed is not None:
+            return refreshed.by_id.get(wanted_id)
+    return None
 
 
 def build_artifact_index() -> ArtifactIndex:

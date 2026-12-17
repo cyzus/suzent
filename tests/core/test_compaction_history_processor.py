@@ -561,3 +561,22 @@ async def test_compaction_time_is_tracked_per_chat():
         assert cc.compaction_seconds("c-track") - before >= 0.04
     assert cc.compaction_seconds("c-track") - before >= 0.05
     assert cc.compaction_seconds("other") == 0.0
+
+
+@pytest.mark.asyncio
+async def test_reports_the_uncompacted_history_before_compacting(monkeypatch):
+    """A tool batch is checkpointed from pydantic-ai's own messages, not a summary."""
+    monkeypatch.setattr(CONFIG, "max_context_tokens", 100, raising=False)
+    monkeypatch.setattr(CONFIG, "context_compaction_trigger", 0.01, raising=False)
+    _fake_compaction(monkeypatch)
+    seen: list[list] = []
+    ctx = _ctx()
+    ctx.deps.on_request_history = seen.append
+
+    hist = _history(12)
+    hist[1] = ModelResponse(parts=[TextPart(content="old work " * 1000)])
+    out = await make_compaction_history_processor()(ctx, hist)
+
+    assert seen == [hist]
+    assert seen[0][1] is hist[1]
+    assert len(out) < len(hist)

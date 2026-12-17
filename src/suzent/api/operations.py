@@ -202,6 +202,7 @@ OPERATIONS = (
         "tool_detail",
         response=c.ApiToolDetail,
         chat="path",
+        query=c.ToolDetailQuery,
     ),
     Operation(
         "media",
@@ -219,6 +220,7 @@ OPERATIONS = (
         "/artifacts/{artifact_id}",
         "artifact_file",
         transport="binary",
+        query=c.ArtifactFileQuery,
     ),
     Operation(
         "createProject",
@@ -283,6 +285,14 @@ OPERATIONS = (
         "mailbox_page",
         c.MailboxPageRequest,
         c.ApiMailboxPage,
+        read_only=True,
+    ),
+    Operation(
+        "mailboxItem",
+        "GET",
+        "/mailbox/{item_id}",
+        "mailbox_item",
+        response=c.ApiMailboxItem,
         read_only=True,
     ),
     Operation(

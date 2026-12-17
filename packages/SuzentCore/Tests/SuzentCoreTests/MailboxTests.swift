@@ -156,3 +156,58 @@ func demoInboxKeepsEveryDayAroundMidnight(zone: String, at stamp: String) async 
     #expect(sections.map(\.day) == [.today, .yesterday, .earlier])
     #expect(items.allSatisfy { mailboxDate($0.createdAt).map { $0 <= now } == true })
 }
+
+@Test func mergeMailboxPageAppendsOnlyUnseenItemsAndPreservesInlineChats() {
+    let first = MailboxItem(id: 10, source: "github", eventType: "push", summary: "A", payload: "short",
+                            status: "notified", chatId: "c1", createdAt: "2026-12-11T09:00:00Z", readAt: nil,
+                            hasPayload: true, payloadTruncated: true)
+    let overlap = MailboxItem(id: 9, source: "github", eventType: "push", summary: "B", payload: "{}",
+                              status: "routed", chatId: "c1", createdAt: "2026-12-11T08:00:00Z", readAt: nil)
+    let older = MailboxItem(id: 8, source: "github", eventType: "push", summary: "C", payload: "ok",
+                            status: "routed", chatId: "c2", createdAt: "2026-12-11T07:00:00Z", readAt: nil)
+    let c1 = Chat(id: "c1", title: "One")
+    let c2 = Chat(id: "c2", title: "Two")
+    let p1 = MailboxPage(items: [first, overlap], unread: 3, hasMore: true, chats: [c1])
+    let p2 = MailboxPage(items: [overlap, older], unread: 2, hasMore: false, chats: [c2])
+    let merged = mergeMailboxPage(p1, appending: p2)
+    #expect(merged.items.map(\.id) == [10, 9, 8])
+    #expect(merged.unread == 2)
+    #expect(!merged.hasMore)
+    #expect(Set((merged.chats ?? []).map(\.id)) == ["c1", "c2"])
+    #expect(first.hasRawPayload && first.needsPayloadFetch)
+    #expect(!overlap.hasRawPayload && !overlap.needsPayloadFetch)
+    #expect(first.withPayload("full").needsPayloadFetch == false)
+    #expect(first.withReadAt("2026-12-11T10:00:00Z").unread == false)
+}
+
+@Test func sessionDecodesNewPerformanceCapabilitiesAndUnreadCount() throws {
+    let decoder = JSONDecoder()
+    decoder.keyDecodingStrategy = .convertFromSnakeCase
+    let raw = #"{"device":{"device_id":"phone","display_name":"Phone","platform":"ios","permissions":{"chat_ids":[],"all_chats":true,"create_chats":false,"send":false,"stop":false}},"client_protocol":1,"stream_protocols":[1],"mailbox":1,"mailbox_unread":1,"mailbox_item":1,"mailbox_unread_count":4,"artifact_thumbs":1}"#
+    let session = try decoder.decode(ClientSession.self, from: Data(raw.utf8))
+    #expect(session.supportsMailboxItem)
+    #expect(session.supportsArtifactThumbs)
+    #expect(session.mailboxUnreadCount == 4)
+}
+
+@Test func mergeMailboxRefreshRetainsTailOnlyWhenOverlapping() {
+    func item(_ id: Int) -> MailboxItem {
+        MailboxItem(id: id, source: "github", eventType: "push", summary: "Item \(id)", payload: "{}",
+                    status: "routed", chatId: nil, createdAt: "2026-12-11T09:00:00Z", readAt: nil)
+    }
+    let existing = MailboxPage(items: [item(100), item(99), item(50), item(1)], unread: 0, hasMore: false)
+
+    // Overlapping refresh (5 new items arrived on top of existing window) retains cached tail cleanly.
+    let overlappingFresh = MailboxPage(items: [item(105), item(100), item(99)], unread: 2, hasMore: true)
+    let kept = mergeMailboxRefresh(existing, with: overlappingFresh)
+    #expect(kept.items.map(\.id) == [105, 100, 99, 50, 1])
+    #expect(kept.unread == 2)
+    #expect(!kept.hasMore)
+
+    // Non-overlapping refresh (gap of >1 page) resets to fresh page so intervening events stay reachable.
+    let gappedFresh = MailboxPage(items: [item(160), item(111)], unread: 5, hasMore: true)
+    let reset = mergeMailboxRefresh(existing, with: gappedFresh)
+    #expect(reset.items.map(\.id) == [160, 111])
+    #expect(reset.unread == 5)
+    #expect(reset.hasMore)
+}

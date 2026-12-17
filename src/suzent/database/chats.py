@@ -18,14 +18,17 @@ from suzent.logger import get_logger
 from .chat_log import (
     ChatEventLog,
     ChatLogError,
+    DumpedState,
     PendingAppend,
     Projection,
     RetryCheckpoint,
+    dumped_state,
     normalize_json,
     project_chat,
     project_meta,
     project_state,
     projection_differences,
+    share_unchanged_items,
     state_bytes,
     visible_messages,
 )
@@ -462,7 +465,7 @@ class ChatOperationsMixin:
         title: str,
         config: Dict[str, Any],
         messages: List[Dict[str, Any]] = None,
-        agent_state: bytes = None,
+        agent_state: bytes | DumpedState | None = None,
         chat_id: str = None,
         working_directory: str = None,
         context_usage: Dict[str, Any] = None,
@@ -522,14 +525,22 @@ class ChatOperationsMixin:
         *,
         include_agent_state: bool = True,
         copy_messages: bool = True,
+        dumped_state: bool = False,
     ) -> Optional[ChatModel]:
-        """Get a chat, optionally excluding the agent state for transcript reads."""
+        """Get a chat, optionally excluding the agent state for transcript reads.
+
+        With *dumped_state*, a chat whose state is JSON gets ``agent_state`` as a
+        :class:`DumpedState` sharing the log's cached items instead of bytes,
+        which saves encoding the whole history only for the caller to decode
+        it. Callers must not mutate it.
+        """
         with self._session() as session:
             return self._load_chat(
                 session,
                 chat_id,
                 state=include_agent_state,
                 copy_messages=copy_messages,
+                dumped=dumped_state,
             )
 
     def _load_chat(
@@ -539,6 +550,7 @@ class ChatOperationsMixin:
         *,
         state: bool = True,
         copy_messages: bool = True,
+        dumped: bool = False,
     ) -> Optional[ChatModel]:
         """Load a chat with its messages (and state) read from its log."""
         options = [] if state else [defer(ChatModel.agent_state)]
@@ -565,7 +577,12 @@ class ChatOperationsMixin:
                 if copy_messages
                 else list(logged["messages"])
             )
-            agent_state = state_bytes(logged["state"]) if state else None
+            if not state:
+                agent_state = None
+            elif dumped:
+                agent_state = dumped_state(logged["state"])
+            else:
+                agent_state = state_bytes(logged["state"])
         set_committed_value(chat, "messages", messages)
         if state:
             set_committed_value(chat, "agent_state", agent_state)
@@ -637,6 +654,21 @@ class ChatOperationsMixin:
             "project_working_directory": row[5],
             "project_extra_folders": row[6] or [],
         }
+
+    def _settle_chat_log(self, chat_id: str, *, fold: bool = True) -> None:
+        """Do a write's slow log work before it takes SQLite's write lock.
+
+        :meth:`commit_chat_changes` takes the chat's log lock while SQLite's
+        write lock is already held, and then folds the log when it is not
+        cached. A reader opening a long chat holds that log lock for the whole
+        fold, so every writer in the process queued behind one chat being
+        opened. Waiting for the reader and folding here, with no SQLite lock
+        held, leaves the locked section a cache hit. *fold* is False for writes
+        that change only meta and config, which never fold.
+        """
+        with self.chat_log.lock(chat_id):
+            if fold:
+                self.chat_log.logged(chat_id)
 
     def commit_chat_changes(
         self,
@@ -719,6 +751,9 @@ class ChatOperationsMixin:
                 raise
             for append in pending:
                 self.chat_log.confirm(append)
+            from suzent.core.artifact_index import invalidate_artifact_index
+
+            invalidate_artifact_index()
 
     def _logged_meta_only(
         self, session: Session, chat_id: str
@@ -783,7 +818,15 @@ class ChatOperationsMixin:
         else:
             projection["messages"] = visible_messages(row.messages)
         if "agent_state" in assigned:
-            projection["state"] = project_state(assigned["agent_state"])
+            value = assigned["agent_state"]
+            projection["state"] = project_state(value)
+            if logged is not None and projection["state"]["kind"] == "json":
+                history = projection["state"]["history"]
+                share_unchanged_items(logged["state"]["history"], history)
+                if isinstance(value, DumpedState):
+                    # The writer's next dump starts from these items, so it
+                    # compares against the log by identity too.
+                    value.history[:] = history
         elif logged is not None:
             projection["state"] = logged["state"]
         else:
@@ -1030,7 +1073,7 @@ class ChatOperationsMixin:
         chat_id: str,
         *,
         checkpoint_id: str,
-        agent_state_before: Optional[bytes],
+        agent_state_before: Optional[bytes | DumpedState],
         messages_before: List[Dict[str, Any]],
         user_message: str,
         user_files: List[Any],
@@ -1043,6 +1086,7 @@ class ChatOperationsMixin:
         position instead of carrying a copy, so a checkpoint per turn costs a
         few hundred bytes rather than the whole conversation.
         """
+        self._settle_chat_log(chat_id)
         with self._session() as session:
             # Hold SQLite's write lock so the row cannot move between the
             # comparison below and the checkpoint's position in the log.
@@ -1173,7 +1217,7 @@ class ChatOperationsMixin:
         title: str = None,
         config: Dict[str, Any] = None,
         messages: List[Dict[str, Any]] = None,
-        agent_state: bytes = None,
+        agent_state: bytes | DumpedState | None = None,
         working_directory: str = None,
         context_usage: Dict[str, Any] = None,
         reindex: bool = True,
@@ -1187,6 +1231,9 @@ class ChatOperationsMixin:
         row for the chat. Use it only for writes a later write supersedes,
         never for content that must be findable.
         """
+        self._settle_chat_log(
+            chat_id, fold=messages is not None or agent_state is not None
+        )
         with self._session() as session:
             chat = session.get(ChatModel, chat_id)
             if not chat:
@@ -1254,6 +1301,7 @@ class ChatOperationsMixin:
 
     def append_chat_message(self, chat_id: str, message: Dict[str, Any]) -> bool:
         """Append one display message to a chat."""
+        self._settle_chat_log(chat_id)
         with self._session() as session:
             chat = self._load_chat(session, chat_id, state=False)
             if not chat:
@@ -1275,6 +1323,7 @@ class ChatOperationsMixin:
         """Upsert one run's assistant row, as the turn's own write would."""
         from suzent.core.display_log import merge_streamed_message
 
+        self._settle_chat_log(chat_id)
         with self._session() as session:
             chat = self._load_chat(session, chat_id, state=False)
             if not chat:
@@ -1317,6 +1366,7 @@ class ChatOperationsMixin:
         self, chat_id: str, message: Dict[str, Any], client_message_id: str
     ) -> str:
         """Append a client-authored message once, returning its claim status."""
+        self._settle_chat_log(chat_id)
         with self._session() as session:
             chat = self._load_chat(session, chat_id, state=False)
             if not chat:
@@ -1374,6 +1424,7 @@ class ChatOperationsMixin:
                 stored state untouched, as the heartbeat rollback does.
             turn_count_delta: Added to ``turn_count`` (e.g. -1 for a heartbeat rollback).
         """
+        self._settle_chat_log(chat_id)
         with self._session() as session:
             if agent_state is not _UNSET:
                 claim = update(ChatModel).where(ChatModel.id == chat_id)
@@ -1417,6 +1468,7 @@ class ChatOperationsMixin:
         Like ``update_chat(config=...)``, config-only merges preserve ``chat.updated_at``
         unless an explicit ``updated_at`` is supplied.
         """
+        self._settle_chat_log(chat_id, fold=False)
         with self._session() as session:
             chat = session.get(ChatModel, chat_id)
             if not chat:
@@ -1432,7 +1484,7 @@ class ChatOperationsMixin:
     def commit_snapshot_state(
         self,
         chat_id: str,
-        agent_state: bytes,
+        agent_state: bytes | DumpedState,
         append_display_messages: Optional[List[Dict[str, Any]]] = None,
         draft_run_id: Optional[str] = None,
         streamed_message: Optional[dict[str, Any]] = None,
@@ -1455,6 +1507,7 @@ class ChatOperationsMixin:
             revision no longer matches.
         """
         now = datetime.now()
+        self._settle_chat_log(chat_id)
         with self._session() as session:
             if expected_revision is not None:
                 claimed = session.execute(
@@ -1543,6 +1596,7 @@ class ChatOperationsMixin:
         Returns:
             True when the chat exists.
         """
+        self._settle_chat_log(chat_id)
         with self._session() as session:
             chat = self._load_chat(session, chat_id, state=False)
             if not chat:
@@ -1566,7 +1620,7 @@ class ChatOperationsMixin:
         self,
         chat_id: str,
         expected_revision: int,
-        agent_state: bytes,
+        agent_state: bytes | DumpedState,
         messages: Optional[List[Dict[str, Any]]] = None,
         update_lifecycle: bool = True,
         count_unread: bool = True,
@@ -1580,6 +1634,7 @@ class ChatOperationsMixin:
             True when finalized commit succeeds, False when stale/not found.
         """
         now = datetime.now()
+        self._settle_chat_log(chat_id)
         with self._session() as session:
             # Claim the revision before reading so replay cannot race finalization.
             result = session.execute(
@@ -1743,6 +1798,7 @@ class ChatOperationsMixin:
 
     def mark_chat_read(self, chat_id: str) -> None:
         """Reset unread count to zero when the user views a chat."""
+        self._settle_chat_log(chat_id, fold=False)
         with self._session() as session:
             chat = session.get(ChatModel, chat_id)
             if not chat:

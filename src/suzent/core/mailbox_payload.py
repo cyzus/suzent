@@ -353,19 +353,18 @@ def _generic(summary: str, data: dict) -> dict:
             "moreCommits": 0, "body": body, "link": link}  # fmt: skip
 
 
-def inspect_mailbox_payload(
-    *,
-    source_name: str,
-    source_kind: str,
-    event_type: str,
-    summary: str,
-    payload: str,
-    headers: dict[str, str] | None = None,
-) -> dict:
-    """The card for one inbox event, plus `raw`: the payload without its wrapper and headers."""
+def parse_mailbox_payload(
+    payload: str, headers_json: str = "{}"
+) -> tuple[dict[str, str], str, Any]:
+    """Unwrap, merge headers, and parse JSON payload once for shared consumers."""
+    try:
+        raw_headers = json.loads(headers_json or "{}")
+    except ValueError:
+        raw_headers = {}
+    headers = raw_headers if isinstance(raw_headers, dict) else {}
     inline_headers, body_text = unwrap_webhook_payload(payload)
     merged = {
-        **{k.lower(): str(v) for k, v in (headers or {}).items() if v},
+        **{k.lower(): str(v) for k, v in headers.items() if v},
         **inline_headers,
     }
     parsed: Any = None
@@ -374,6 +373,34 @@ def inspect_mailbox_payload(
             parsed = json.loads(body_text)
         except ValueError:
             parsed = None
+    return merged, body_text, parsed
+
+
+def inspect_mailbox_payload(
+    *,
+    source_name: str,
+    source_kind: str,
+    event_type: str,
+    summary: str,
+    payload: str,
+    headers: dict[str, str] | None = None,
+    pre_parsed: tuple[dict[str, str], str, Any] | None = None,
+) -> dict:
+    """The card for one inbox event, plus `raw`: the payload without its wrapper and headers."""
+    if pre_parsed is not None:
+        merged, body_text, parsed = pre_parsed
+    else:
+        inline_headers, body_text = unwrap_webhook_payload(payload)
+        merged = {
+            **{k.lower(): str(v) for k, v in (headers or {}).items() if v},
+            **inline_headers,
+        }
+        parsed = None
+        if body_text.startswith(("{", "[")):
+            try:
+                parsed = json.loads(body_text)
+            except ValueError:
+                parsed = None
     if isinstance(parsed, dict):
         if source_name.lower() == "github" or "x-github-event" in merged:
             card = _github(event_type, parsed, merged)

@@ -394,15 +394,27 @@ public final class SuzentClient: Sendable {
     }
 
     public func mailboxPage(category: String, offset: Int) async throws -> MailboxPage {
-        try JSONDecoder().decode(MailboxPage.self, from: await data(ResourceRequests.mailboxPage(body: .init(offset: offset, limit: 50, category: category))))
+        let raw = try await data(ResourceRequests.mailboxPage(body: .init(offset: offset, limit: 50, category: category)))
+        return try await Task.detached(priority: .userInitiated) {
+            try JSONDecoder().decode(MailboxPage.self, from: raw)
+        }.value
     }
 
-    public func readMailbox(ids: [Int]?, all: Bool) async throws {
-        _ = try await data(ResourceRequests.readMailbox(body: .init(ids: ids ?? [], all: all)))
+    public func mailboxItemPayload(_ id: Int) async throws -> String {
+        let raw = try await data(ResourceRequests.mailboxItem(itemId: String(id)))
+        return try JSONDecoder().decode(WireApiMailboxItem.self, from: raw).payload
     }
 
-    public func unreadMailbox(ids: [Int]) async throws {
-        _ = try await data(ResourceRequests.unreadMailbox(body: .init(ids: ids)))
+    @discardableResult
+    public func readMailbox(ids: [Int]?, all: Bool) async throws -> Int? {
+        let raw = try await data(ResourceRequests.readMailbox(body: .init(ids: ids ?? [], all: all)))
+        return (try? JSONDecoder().decode(WireApiMailboxRead.self, from: raw))?.unread
+    }
+
+    @discardableResult
+    public func unreadMailbox(ids: [Int]) async throws -> Int? {
+        let raw = try await data(ResourceRequests.unreadMailbox(body: .init(ids: ids)))
+        return (try? JSONDecoder().decode(WireApiMailboxRead.self, from: raw))?.unread
     }
 
     public func scheduledTasks() async throws -> [ScheduledTask] {
@@ -504,13 +516,30 @@ public final class SuzentClient: Sendable {
     }
 
     public func desktopFiles() async throws -> [DesktopFile] {
-        try JSONDecoder().decode(WireApiArtifacts.self, from: await data(ResourceRequests.artifacts()))
-            .items.map(DesktopFile.init).filter(\.media.isValid)
+        switch try await fetchDesktopFiles(ifNoneMatch: nil) {
+        case .updated(let files, _): return files
+        case .notModified: throw ClientError.invalidResponse
+        }
     }
 
-    public func desktopFile(_ id: String, to destination: URL, progress: @escaping @Sendable (Double) -> Void) async throws {
+    public func fetchDesktopFiles(ifNoneMatch: String? = nil) async throws -> ArtifactsFetch {
+        var req = try request(ResourceRequests.artifacts())
+        if let ifNoneMatch { req.setValue(ifNoneMatch, forHTTPHeaderField: "If-None-Match") }
+        let (data, response) = try await session.data(for: req)
+        guard let http = response as? HTTPURLResponse else { throw ClientError.invalidResponse }
+        if ifNoneMatch != nil && http.statusCode == 304 { return .notModified }
+        try validate(response)
+        let etag = http.value(forHTTPHeaderField: "ETag")
+        let files = try await Task.detached(priority: .userInitiated) {
+            try JSONDecoder().decode(WireApiArtifacts.self, from: data)
+                .items.map(DesktopFile.init).filter(\.media.isValid)
+        }.value
+        return .updated(files, etag: etag)
+    }
+
+    public func desktopFile(_ id: String, to destination: URL, maxWidth: Int? = nil, progress: @escaping @Sendable (Double) -> Void) async throws {
         guard MediaItem(id: id, kind: "file", name: "").isValid else { throw ClientError.invalidResponse }
-        let request = try request(ResourceRequests.artifactFile(artifactId: id))
+        let request = try request(ResourceRequests.artifactFile(artifactId: id, query: .init(w: maxWidth)))
         let fileManager = FileManager.default
         try? fileManager.removeItem(at: destination)
         if tunnel != nil {

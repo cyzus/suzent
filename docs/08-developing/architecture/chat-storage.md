@@ -46,7 +46,11 @@ chat logs are reconciled, any journal left by a crash is folded into an
 assistant row: a run that never finished is marked `interrupted`, its running
 or pending tools become errors with `outcome: "interrupted"`, and its end time
 is the last journal line. Journals for chats that are gone, or whose run
-already has a finished row, are deleted.
+already has a finished row, are deleted. `turn.started` records the writing
+process's pid, and a journal whose process is still running is left alone:
+every process that opens the database runs this recovery (a test run or CLI
+command against the same data folder too), and recovering a turn the app was
+still streaming wrote it as interrupted and then saved it a second time.
 
 Before this, the draft was rewritten into the SQLite row every 0.75s. Rows with
 `_streaming_draft` written by older versions are still read as before.
@@ -163,6 +167,16 @@ directly (heartbeat config, the heartbeat route, the turn-end file snapshot).
 5. SQLite commits. If the commit fails, the log is truncated back to its old
    size; if the process dies first, the log is ahead of SQLite.
 
+Step 2 runs with SQLite's write lock held, and a reader opening a chat holds
+that chat's lock while it folds the log, which takes seconds for a log of tens
+of megabytes. So the write methods first call `_settle_chat_log`, before their
+first write statement: it waits for the chat's lock and, for a write that
+changes messages or state, folds the log into the cache. The locked section is
+then a cache hit, and one chat being opened no longer stalls the writes of
+every other chat. On a copy of a real 52 MB chat log, a write to an unrelated
+chat while that chat was being opened went from about 0.94s to under 1ms, and
+`append_display_rows` held the lock for 0.02s instead of 0.66s.
+
 Because the difference is taken against the row, a write that reached the row
 some other way is recorded by the next logged write to that chat.
 
@@ -187,6 +201,62 @@ finds the lines naming a meta event, only those are parsed, and the diff
 against the row appends `meta.set` and `config.merge`. A broken message event
 then goes unnoticed until the next fold. A `PUT /chats/{id}` that sets only
 `pinned` or `archived` answers with the flags instead of the whole chat.
+
+### Agent-state saves
+
+A turn saves its agent state several times: a checkpoint after each tool
+batch (`_save_mid_run_checkpoint` in `streaming.py`), the turn-end snapshot
+(`ChatProcessor._persist_agent_state_snapshot`) and the post-process finalize
+(`_persist_state`). The log only ever recorded the change, but every save used
+to encode the whole history to bytes (`serialize_state`), and the projection
+decoded it again to diff it. Restoring the next turn encoded the projection to
+bytes and decoded those. On a long chat that was 100–250 ms of CPU and GIL per
+save.
+
+Writers now pass a `DumpedState` (`chat_log.py`) instead of bytes: the meta and
+the history as JSON values, never encoded. `agent_serializer.dump_state`
+builds it and remembers, for the last few chats, the message objects each
+item came from. The next dump of the same chat reuses the item of every
+message object it has seen and converts only the new ones.
+`_project_in_session` points every item equal to the log's at the log's own
+item, so the cached projection and the next base share one copy, and the
+prefix diff is mostly identity checks. Bytes still work everywhere (imports,
+fork, sub-agents, `b""` to clear a stateless chat), and the events written are
+the same as before: appends at the tail, one splice for a compaction, a
+rollback or the run-id stamp on the last message.
+
+`get_chat(..., dumped_state=True)` returns the state as a `DumpedState`
+sharing the log's items, and `deserialize_state` validates a pickled copy of
+them, since pydantic shares nested values with its input. The restored
+messages become the chat's dump base, and the same value goes to the retry
+checkpoint, which compares it with the stored state without encoding it.
+
+Reusing a dump by object identity assumes a message is not changed in place
+once dumped, which history processors can do (the reminder sanitizer rewrites
+part content). Checkpoints and the turn-end snapshot reuse; the finalize dumps
+everything (`reuse=False`), so any such change is recorded by the end of the
+turn. A crash between a save's log append and its commit replays through
+`reconcile_chat_logs` like any other write.
+
+A tool batch's checkpoint used to be built from stream events: the batch's
+`ModelResponse` and tool-result `ModelRequest` were stand-ins without usage,
+model name, timestamps or run ids. The next save replaced both, tool output
+included, which is why nearly every history change in a long log was a splice
+deleting the last two items. The parts themselves are the run's own objects,
+and pydantic-ai has its own response and request in history by the time it
+asks the model again. The compaction history processor now calls
+`deps.on_request_history` with that history before compacting it, and a
+finished batch is checkpointed from it. If no model request follows within
+`_BATCH_CHECKPOINT_GRACE_SECONDS` (a run that ends on a deferred approval), or
+the run ends first, the stand-ins are saved as before.
+
+`scripts/benchmark_agent_state.py` times one turn (restore, one checkpoint,
+snapshot, finalize) in a temporary database:
+
+| History | Before | After |
+|---|---|---|
+| Synthetic, 2,400 messages, 13.5 MB | 789 ms | 119 ms |
+| Copy of a real log, 257 messages, 8.0 MB | 480 ms | 75 ms |
 
 ## Starting up
 

@@ -124,9 +124,10 @@ private struct FileCard: View {
         .accessibilityAddTraits(.isButton)
         .task(id: file.id) {
             guard file.isImage, thumbnail == nil else { return }
-            guard let url = await model.desktopFileURL(file), !Task.isCancelled else { failed = true; return }
-            thumbnail = await Task.detached(priority: .utility) { downsampledImage(url, maxSide: 420) }.value
-            failed = thumbnail == nil
+            let loaded = await model.desktopThumbnail(file, maxSide: 480)
+            guard !Task.isCancelled else { return }
+            thumbnail = loaded
+            failed = loaded == nil
         }
     }
 

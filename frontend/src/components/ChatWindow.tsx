@@ -118,6 +118,7 @@ import type { SubAgentStatus } from './chat/SubAgentCallBlock';
 import type { CitationSourcesMap } from './chat/Citations';
 import { OpenFileContext } from './chat/openFileContext';
 import { OpenChatContext } from './chat/openChatContext';
+import { ToolDetailContext } from './chat/toolDetailContext';
 import { ChatPeekPanel } from './chat/ChatPeekPanel';
 import { ChatPeekPopup, type PeekPopupContent } from './chat/ChatPeekPopup';
 import { SelectionQuoteButton } from './chat/SelectionQuoteButton';
@@ -4374,6 +4375,36 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     []
   );
 
+  // Whole-file diffs reopen often while someone reviews a turn; keep the last few.
+  const toolMetadataCacheRef = useRef(new Map<string, Record<string, unknown> | null>());
+  const loadToolMetadata = useCallback(
+    async (toolCallId: string): Promise<Record<string, unknown> | null> => {
+      const chatId = currentChatId;
+      if (!chatId) return null;
+      const key = `${chatId}:${toolCallId}`;
+      const cache = toolMetadataCacheRef.current;
+      if (cache.has(key)) return cache.get(key) ?? null;
+      try {
+        const res = await fetch(
+          `${getApiBase()}${resourcePaths.toolDetail(chatId, toolCallId)}?full=true`
+        );
+        if (!res.ok) return null;
+        const detail: { output?: string } = await res.json();
+        const metadata = parseToolResultEnvelope(detail.output)?.metadata;
+        const result =
+          metadata && typeof metadata === 'object' && !Array.isArray(metadata)
+            ? (metadata as Record<string, unknown>)
+            : null;
+        cache.set(key, result);
+        if (cache.size > 8) cache.delete(cache.keys().next().value as string);
+        return result;
+      } catch {
+        return null;
+      }
+    },
+    [currentChatId]
+  );
+
   // Handle file click from chat messages
   const handleFileClick = useCallback(
     (
@@ -4468,448 +4499,450 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     >
       <OpenFileContext.Provider value={handleFileClick}>
         <OpenChatContext.Provider value={handleOpenChat}>
-          <div
-            ref={attachRow}
-            {...{ [CHAT_WINDOW_ATTR]: embedded ? 'embedded' : 'main' }}
-            className="flex flex-row flex-1 h-full min-h-0 overflow-x-hidden bg-neutral-50 dark:bg-zinc-900 relative"
-            onDragEnter={handleDragEnter}
-            onDragLeave={handleDragLeave}
-            onDragOver={(event) => {
-              handleDragOver(event);
-              if (hasFileReference(event.dataTransfer)) event.dataTransfer.dropEffect = 'copy';
-            }}
-            onDrop={(event) => {
-              const reference = readFileReference(event.dataTransfer);
-              if (reference && (event.target as Element).closest?.('[data-file-tree]')) {
-                event.preventDefault();
-                return;
-              }
-              if (!reference) {
-                handleDrop(event);
-                return;
-              }
-              event.preventDefault();
-              event.stopPropagation();
-              requestComposerInsert(
-                { kind: 'file', ...reference, point: { x: event.clientX, y: event.clientY } },
-                event.target
-              );
-            }}
-          >
-            {isDragging && <DragOverlay />}
-            <BrutalDialog
-              open={pendingFork !== null}
-              title={
-                forkError
-                  ? t('conversationFork.errorTitle')
-                  : pendingFork?.targetLabel
-                    ? t('conversationFork.switchEngineTitle', { target: pendingFork.targetLabel })
-                    : t('conversationFork.title')
-              }
-              message={
-                forkError ||
-                (pendingFork?.targetLabel
-                  ? t('conversationFork.switchEngineMessage', { target: pendingFork.targetLabel })
-                  : t('conversationFork.message'))
-              }
-              onClose={() => {
-                if (!forkBusy) {
-                  setPendingFork(null);
-                  setForkError(null);
-                }
+          <ToolDetailContext.Provider value={loadToolMetadata}>
+            <div
+              ref={attachRow}
+              {...{ [CHAT_WINDOW_ATTR]: embedded ? 'embedded' : 'main' }}
+              className="flex flex-row flex-1 h-full min-h-0 overflow-x-hidden bg-neutral-50 dark:bg-zinc-900 relative"
+              onDragEnter={handleDragEnter}
+              onDragLeave={handleDragLeave}
+              onDragOver={(event) => {
+                handleDragOver(event);
+                if (hasFileReference(event.dataTransfer)) event.dataTransfer.dropEffect = 'copy';
               }}
-              actions={
-                forkError
-                  ? [
-                      {
-                        label: t('common.close'),
-                        onClick: () => {
-                          setPendingFork(null);
-                          setForkError(null);
+              onDrop={(event) => {
+                const reference = readFileReference(event.dataTransfer);
+                if (reference && (event.target as Element).closest?.('[data-file-tree]')) {
+                  event.preventDefault();
+                  return;
+                }
+                if (!reference) {
+                  handleDrop(event);
+                  return;
+                }
+                event.preventDefault();
+                event.stopPropagation();
+                requestComposerInsert(
+                  { kind: 'file', ...reference, point: { x: event.clientX, y: event.clientY } },
+                  event.target
+                );
+              }}
+            >
+              {isDragging && <DragOverlay />}
+              <BrutalDialog
+                open={pendingFork !== null}
+                title={
+                  forkError
+                    ? t('conversationFork.errorTitle')
+                    : pendingFork?.targetLabel
+                      ? t('conversationFork.switchEngineTitle', { target: pendingFork.targetLabel })
+                      : t('conversationFork.title')
+                }
+                message={
+                  forkError ||
+                  (pendingFork?.targetLabel
+                    ? t('conversationFork.switchEngineMessage', { target: pendingFork.targetLabel })
+                    : t('conversationFork.message'))
+                }
+                onClose={() => {
+                  if (!forkBusy) {
+                    setPendingFork(null);
+                    setForkError(null);
+                  }
+                }}
+                actions={
+                  forkError
+                    ? [
+                        {
+                          label: t('common.close'),
+                          onClick: () => {
+                            setPendingFork(null);
+                            setForkError(null);
+                          },
                         },
-                      },
-                    ]
-                  : [
-                      {
-                        label: t('conversationFork.cancel'),
-                        onClick: () => setPendingFork(null),
-                      },
-                      {
-                        label: forkBusy
-                          ? t('conversationFork.creating')
-                          : t('conversationFork.confirm'),
-                        tone: 'primary',
-                        preventDismiss: true,
-                        onClick: confirmFork,
-                      },
-                    ]
-              }
-            />
+                      ]
+                    : [
+                        {
+                          label: t('conversationFork.cancel'),
+                          onClick: () => setPendingFork(null),
+                        },
+                        {
+                          label: forkBusy
+                            ? t('conversationFork.creating')
+                            : t('conversationFork.confirm'),
+                          tone: 'primary',
+                          preventDismiss: true,
+                          onClick: confirmFork,
+                        },
+                      ]
+                }
+              />
 
-            <ChatImageGallery key={currentChatId || 'new'}>
-              {/* Main Chat Column */}
-              <div className="chat-column flex flex-col flex-1 min-w-0 min-h-0 h-full relative">
-                {showConnectionOverlay && (
-                  <div className="absolute inset-0 z-20 bg-neutral-50 dark:bg-zinc-900">
-                    <PageLoading variant="chat" label={t('chatWindow.connecting')} />
-                    {loadSlow && (
-                      <div className="absolute inset-x-0 bottom-12 flex justify-center px-4">
-                        <ChatLoadSlow onRetry={retrySlowLoad} />
-                      </div>
-                    )}
-                  </div>
-                )}
-                {showChatLoadFailed && (
-                  <div className="absolute inset-0 z-20 flex items-center justify-center bg-neutral-50 dark:bg-zinc-900">
-                    <ChatLoadFailed
-                      onRetry={() => {
-                        if (currentChatId) void loadChat(currentChatId, { force: true });
-                      }}
-                    />
-                  </div>
-                )}
-                {/* Keep the content mounted and sized while the loading layer covers it. */}
-                <div
-                  className={`relative z-0 isolate flex-1 min-h-0 ${showConnectionOverlay || showChatLoadFailed ? 'invisible' : 'page-reveal'}`}
-                >
-                  <div
-                    ref={attachScrollContainer}
-                    data-quote-scope=""
-                    className={
-                      safeMessages.length === 0
-                        ? 'h-full overflow-y-auto overflow-x-hidden p-3 md:p-6 pb-2 scrollbar-thin bg-neutral-50 dark:bg-zinc-900'
-                        : 'h-full overflow-y-auto overflow-x-hidden px-4 md:px-6 pt-3 pb-6 scrollbar-thin bg-neutral-50 dark:bg-zinc-900'
-                    }
-                  >
-                    {!childTaskId && safeMessages.length === 0 && !showTransientAssistant ? (
-                      <NewChatView
-                        input={input}
-                        setInput={setInput}
-                        selectedFiles={selectedFiles}
-                        handleFileSelect={handleFileSelect}
-                        removeFile={removeFile}
-                        uploadProgress={uploadProgress}
-                        isUploading={isUploading}
-                        fileError={fileError}
-                        send={send}
-                        config={safeConfig}
-                        setConfig={setConfig}
-                        backendConfig={safeBackendConfig}
-                        fileInputRef={fileInputRef}
-                        textareaRef={textareaRef}
-                        configReady={configReady}
-                        streamingForCurrentChat={streamingForCurrentChat}
-                        onPaste={handlePaste}
-                        onImageClick={setViewingImage}
-                        currentChatId={currentChatId}
-                        briefing={currentChatId === FOCAL_CHAT_ID ? <FocalBriefing /> : undefined}
-                        voice={voice}
-                        onAdoptSession={async (adoptedChatId, adoptResponse) => {
-                          const adoptSeed = adoptResponse
-                            ? buildAdoptChatSnapshot(adoptResponse)
-                            : null;
-                          const hasInitialMessages = Array.isArray(adoptResponse?.messages);
-                          if (adoptSeed) {
-                            seedChatSnapshot(adoptedChatId, adoptSeed);
-                          }
-                          if (!adoptResponse?.chat_summary) {
-                            void refreshChatListSilently(undefined, true);
-                          }
-                          await loadChat(adoptedChatId, { force: !hasInitialMessages });
-                        }}
-                        onFileMentionSelected={(mention) =>
-                          setFileMentions((prev) => [
-                            ...prev.filter((item) => item.name !== mention.name),
-                            mention,
-                          ])
-                        }
-                      />
-                    ) : (
-                      <>
-                        {/* Background rows (a reminder, a session report) arrive before
-                      the user ever writes; keep Regent's briefing up until they do. */}
-                        {currentChatId === FOCAL_CHAT_ID &&
-                          !currentChatHasMoreMessages &&
-                          !safeMessages.some((message) => message.role === 'user') && (
-                            <div className="flex justify-center pt-4 pb-2">
-                              <FocalBriefing />
-                            </div>
-                          )}
-                        {(safeMessages.length > 0 || liveTurn) && (
-                          <MessageListMemo
-                            liveTurn={liveTurn}
-                            liveTurnStatus={liveTurnStatus}
-                            messages={visibleMessages}
-                            reactionParts={showTransientAssistant ? streamingParts : undefined}
-                            turnWorkedSeconds={turnWorkedSecondsByMessageIndex}
-                            streamingForCurrentChat={false}
-                            chatCitationSources={chatCitationSources}
-                            messageIndexOffset={visibleMessageStartIndex}
-                            messageKeyShift={messageKeyShift}
-                            chatId={currentChatId ?? undefined}
-                            onImageClick={setViewingImage}
-                            onFileClick={handleFileClick}
-                            onToolApproval={handleToolApproval}
-                            toolApprovalPolicy={stableToolApprovalPolicy}
-                            onRemoveApprovalPolicy={handleRemoveApprovalPolicy}
-                            onInlineAction={handleInlineAction}
-                            subAgentTasks={subAgentTasks}
-                            onOpenSubAgentSidebar={stableOpenSubAgentSidebar}
-                            onStopSubAgent={handleStopSubAgent}
-                            onForceWebContext={handleForceWebContext}
-                            onRetry={!isStreaming ? stableRetry : undefined}
-                            onFork={!isStreaming ? stableFork : undefined}
-                            forkingMessageIndex={forkingMessageIndex}
-                            forkOrigin={forkOrigin}
-                            onOpenForkOrigin={handleOpenForkOrigin}
-                            onEditUserMessage={!isStreaming ? stableEditUserMessage : undefined}
-                            fallbackModel={fallbackModelSignature}
-                          />
-                        )}
-                      </>
-                    )}
-
-                    <div ref={bottomRef} className="h-0" />
-                  </div>
-
-                  {/* The board overlay covers the chat, so the rail would otherwise
-              float on top of a view it cannot scroll. */}
-                  {safeMessages.length > 0 && (
-                    <ChatMinimap
-                      messages={safeMessages}
-                      scrollContainerRef={scrollContainerRef}
-                      onJumpToMessage={jumpToMinimapMessage}
-                      outline={unloadedOutline}
-                      onJumpToOutline={jumpToOutlineEntry}
-                    />
-                  )}
-                  <SelectionQuoteButton containerRef={scrollContainerRef} />
-                </div>
-
-                {childTaskId && (
-                  <SubAgentChatFooter
-                    taskId={childTaskId}
-                    task={childTask}
-                    streamingForCurrentChat={streamingForCurrentChat}
-                    onStop={(taskId) => void handleStopSubAgent(taskId)}
-                  />
-                )}
-                {(childTaskId
-                  ? isSubAgentTerminal(childTask?.status)
-                  : safeMessages.length > 0 || showTransientAssistant) && (
-                  <div
-                    className={`px-2 pt-2 pb-6 flex flex-col gap-2 bg-neutral-50 dark:bg-zinc-900 relative z-10 shrink-0 ${showConnectionOverlay || showChatLoadFailed ? 'invisible' : ''}`}
-                  >
-                    <div className="chat-transcript-column mx-auto flex flex-col gap-2">
-                      {hasPendingTransientApprovals && (
-                        <PermissionApprovalDock
-                          parts={streamingParts}
-                          onDecision={handleToolApproval}
-                        />
-                      )}
-                      {currentChatId && memoryChats.has(currentChatId) && (
-                        <div
-                          role="status"
-                          className="px-2 text-xs text-neutral-500 dark:text-neutral-400"
-                        >
-                          {t('backgroundTasks.memoryProcessing')}
+              <ChatImageGallery key={currentChatId || 'new'}>
+                {/* Main Chat Column */}
+                <div className="chat-column flex flex-col flex-1 min-w-0 min-h-0 h-full relative">
+                  {showConnectionOverlay && (
+                    <div className="absolute inset-0 z-20 bg-neutral-50 dark:bg-zinc-900">
+                      <PageLoading variant="chat" label={t('chatWindow.connecting')} />
+                      {loadSlow && (
+                        <div className="absolute inset-x-0 bottom-12 flex justify-center px-4">
+                          <ChatLoadSlow onRetry={retrySlowLoad} />
                         </div>
                       )}
-                      {currentQueue && currentQueue.length > 0 && (
-                        <QueuedMessages
-                          items={currentQueue}
-                          onSteer={steerQueuedMessage}
-                          onRemove={removeQueuedMessage}
-                          onClear={clearQueuedMessages}
-                          onMove={moveQueuedMessage}
-                        />
-                      )}
-                      <ChatInputPanel
-                        input={input}
-                        setInput={setInput}
-                        selectedFiles={selectedFiles}
-                        handleFileSelect={handleFileSelect}
-                        removeFile={removeFile}
-                        uploadProgress={uploadProgress}
-                        isUploading={isUploading}
-                        fileError={fileError}
-                        send={send}
-                        queue={queueMessage}
-                        config={safeConfig}
-                        setConfig={setConfig}
-                        backendConfig={safeBackendConfig}
-                        fileInputRef={fileInputRef}
-                        textareaRef={textareaRef}
-                        configReady={configReady}
-                        streamingForCurrentChat={streamingForCurrentChat}
-                        stopStreaming={stopStreaming}
-                        stopInFlight={isStopping}
-                        modelSelectDropUp={true}
-                        modelValue={safeConfig.model}
-                        onModelChange={handleInputModelChange}
-                        onRequestForkToEngine={(sel) => {
-                          setForkError(null);
-                          setPendingFork({
-                            targetRuntime: sel.targetRuntime,
-                            targetModel: sel.targetModel,
-                            targetAcpAgentId: sel.targetAcpAgentId,
-                            targetAcpAgentName: sel.targetAcpAgentName,
-                            targetLabel: sel.targetLabel,
-                          });
+                    </div>
+                  )}
+                  {showChatLoadFailed && (
+                    <div className="absolute inset-0 z-20 flex items-center justify-center bg-neutral-50 dark:bg-zinc-900">
+                      <ChatLoadFailed
+                        onRetry={() => {
+                          if (currentChatId) void loadChat(currentChatId, { force: true });
                         }}
-                        onPaste={handlePaste}
-                        onImageClick={setViewingImage}
-                        currentChatId={currentChatId}
-                        inputSuggestion={inputSuggestion}
-                        voice={voice}
-                        showScrollToBottom={showScrollButton}
-                        scrollContainerRef={scrollContainerRef}
-                        onScrollToBottom={scrollToBottom}
-                        onFileMentionSelected={(mention) =>
-                          setFileMentions((prev) => [
-                            ...prev.filter((item) => item.name !== mention.name),
-                            mention,
-                          ])
-                        }
                       />
                     </div>
-                  </div>
-                )}
-              </div>
-            </ChatImageGallery>
-
-            {peekChatId && (
-              <ChatPeekPanel
-                key="chat-peek"
-                chatId={peekChatId}
-                title={
-                  peekSummary?.title?.trim() ||
-                  loadedChatMetadata[peekChatId]?.title?.trim() ||
-                  (peekChatId.startsWith('subagent-') ? t('subAgents.title') : undefined)
-                }
-                projectName={peekSummary?.projectName}
-                maxWidthPx={peekMaxWidthPx}
-                onClose={closePeekChat}
-                onExpand={(chatId) => {
-                  expandedPeek.current = chatId;
-                  void switchToChat(chatId);
-                }}
-                renderChat={(chatId) => (
-                  <ChatScopeProvider
-                    key={chatId}
-                    chatId={chatId}
-                    fallback={(failed) => (
-                      <p className="w-full pt-6 text-center text-xs text-neutral-400 dark:text-neutral-500">
-                        {t(
-                          failed
-                            ? 'chatMessage.dispatch.peekError'
-                            : 'chatMessage.dispatch.peekLoading'
-                        )}
-                      </p>
-                    )}
+                  )}
+                  {/* Keep the content mounted and sized while the loading layer covers it. */}
+                  <div
+                    className={`relative z-0 isolate flex-1 min-h-0 ${showConnectionOverlay || showChatLoadFailed ? 'invisible' : 'page-reveal'}`}
                   >
-                    <ScopedGoalTasks chatId={chatId}>
-                      <ChatWindow embedded onPeekChild={openChild} />
-                    </ScopedGoalTasks>
-                  </ChatScopeProvider>
-                )}
-              />
-            )}
+                    <div
+                      ref={attachScrollContainer}
+                      data-quote-scope=""
+                      className={
+                        safeMessages.length === 0
+                          ? 'h-full overflow-y-auto overflow-x-hidden p-3 md:p-6 pb-2 scrollbar-thin bg-neutral-50 dark:bg-zinc-900'
+                          : 'h-full overflow-y-auto overflow-x-hidden px-4 md:px-6 pt-3 pb-6 scrollbar-thin bg-neutral-50 dark:bg-zinc-900'
+                      }
+                    >
+                      {!childTaskId && safeMessages.length === 0 && !showTransientAssistant ? (
+                        <NewChatView
+                          input={input}
+                          setInput={setInput}
+                          selectedFiles={selectedFiles}
+                          handleFileSelect={handleFileSelect}
+                          removeFile={removeFile}
+                          uploadProgress={uploadProgress}
+                          isUploading={isUploading}
+                          fileError={fileError}
+                          send={send}
+                          config={safeConfig}
+                          setConfig={setConfig}
+                          backendConfig={safeBackendConfig}
+                          fileInputRef={fileInputRef}
+                          textareaRef={textareaRef}
+                          configReady={configReady}
+                          streamingForCurrentChat={streamingForCurrentChat}
+                          onPaste={handlePaste}
+                          onImageClick={setViewingImage}
+                          currentChatId={currentChatId}
+                          briefing={currentChatId === FOCAL_CHAT_ID ? <FocalBriefing /> : undefined}
+                          voice={voice}
+                          onAdoptSession={async (adoptedChatId, adoptResponse) => {
+                            const adoptSeed = adoptResponse
+                              ? buildAdoptChatSnapshot(adoptResponse)
+                              : null;
+                            const hasInitialMessages = Array.isArray(adoptResponse?.messages);
+                            if (adoptSeed) {
+                              seedChatSnapshot(adoptedChatId, adoptSeed);
+                            }
+                            if (!adoptResponse?.chat_summary) {
+                              void refreshChatListSilently(undefined, true);
+                            }
+                            await loadChat(adoptedChatId, { force: !hasInitialMessages });
+                          }}
+                          onFileMentionSelected={(mention) =>
+                            setFileMentions((prev) => [
+                              ...prev.filter((item) => item.name !== mention.name),
+                              mention,
+                            ])
+                          }
+                        />
+                      ) : (
+                        <>
+                          {/* Background rows (a reminder, a session report) arrive before
+                      the user ever writes; keep Regent's briefing up until they do. */}
+                          {currentChatId === FOCAL_CHAT_ID &&
+                            !currentChatHasMoreMessages &&
+                            !safeMessages.some((message) => message.role === 'user') && (
+                              <div className="flex justify-center pt-4 pb-2">
+                                <FocalBriefing />
+                              </div>
+                            )}
+                          {(safeMessages.length > 0 || liveTurn) && (
+                            <MessageListMemo
+                              liveTurn={liveTurn}
+                              liveTurnStatus={liveTurnStatus}
+                              messages={visibleMessages}
+                              reactionParts={showTransientAssistant ? streamingParts : undefined}
+                              turnWorkedSeconds={turnWorkedSecondsByMessageIndex}
+                              streamingForCurrentChat={false}
+                              chatCitationSources={chatCitationSources}
+                              messageIndexOffset={visibleMessageStartIndex}
+                              messageKeyShift={messageKeyShift}
+                              chatId={currentChatId ?? undefined}
+                              onImageClick={setViewingImage}
+                              onFileClick={handleFileClick}
+                              onToolApproval={handleToolApproval}
+                              toolApprovalPolicy={stableToolApprovalPolicy}
+                              onRemoveApprovalPolicy={handleRemoveApprovalPolicy}
+                              onInlineAction={handleInlineAction}
+                              subAgentTasks={subAgentTasks}
+                              onOpenSubAgentSidebar={stableOpenSubAgentSidebar}
+                              onStopSubAgent={handleStopSubAgent}
+                              onForceWebContext={handleForceWebContext}
+                              onRetry={!isStreaming ? stableRetry : undefined}
+                              onFork={!isStreaming ? stableFork : undefined}
+                              forkingMessageIndex={forkingMessageIndex}
+                              forkOrigin={forkOrigin}
+                              onOpenForkOrigin={handleOpenForkOrigin}
+                              onEditUserMessage={!isStreaming ? stableEditUserMessage : undefined}
+                              fallbackModel={fallbackModelSignature}
+                            />
+                          )}
+                        </>
+                      )}
 
-            {/* Right Sidebar */}
-            {!embedded && (
-              <RightSidebar
-                isOpen={isRightSidebarOpen && !peekChatId}
-                headerSlot={rightSidebarHeaderSlot}
-                onClose={() => onRightSidebarToggle(false)}
-                onOpen={() => onRightSidebarToggle(true)}
-                onWidthChange={onRightSidebarWidthChange}
-                maxWidthPx={rightSidebarMaxWidthPx}
-                wideContentDefaultWidthPx={rightSidebarWideDefaultWidthPx}
-                viewportWidthPx={viewportWidthPx}
-                forceFullView={rightSidebarForceFullView}
-                goal={goal}
-                tasks={tasks}
-                goalChatId={goalChatId}
-                kanban={kanban}
-                currentProjectName={
-                  (
-                    chats.find((c) => c.id === currentChatId) ??
-                    pinnedChats.find((c) => c.id === currentChatId)
-                  )?.projectName ?? null
-                }
-                currentProjectId={
-                  (
-                    chats.find((c) => c.id === currentChatId) ??
-                    pinnedChats.find((c) => c.id === currentChatId)
-                  )?.projectId ?? null
-                }
-                chatTitles={Object.fromEntries(
-                  [...pinnedChats, ...chats].map((c) => [c.id, c.title])
-                )}
-                onOpenTask={handleOpenTask}
+                      <div ref={bottomRef} className="h-0" />
+                    </div>
 
-                taskNavigationError={taskNavigationError}
-                onDismissTaskError={() => setTaskNavigationError(null)}
-                onTaskChat={async (chatId) => {
-                  setTaskNavigationError(null);
-                  if (showsRegent && chatId !== FOCAL_CHAT_ID) {
-                    openPeekChat(chatId);
-                    return true;
+                    {/* The board overlay covers the chat, so the rail would otherwise
+              float on top of a view it cannot scroll. */}
+                    {safeMessages.length > 0 && (
+                      <ChatMinimap
+                        messages={safeMessages}
+                        scrollContainerRef={scrollContainerRef}
+                        onJumpToMessage={jumpToMinimapMessage}
+                        outline={unloadedOutline}
+                        onJumpToOutline={jumpToOutlineEntry}
+                      />
+                    )}
+                    <SelectionQuoteButton containerRef={scrollContainerRef} />
+                  </div>
+
+                  {childTaskId && (
+                    <SubAgentChatFooter
+                      taskId={childTaskId}
+                      task={childTask}
+                      streamingForCurrentChat={streamingForCurrentChat}
+                      onStop={(taskId) => void handleStopSubAgent(taskId)}
+                    />
+                  )}
+                  {(childTaskId
+                    ? isSubAgentTerminal(childTask?.status)
+                    : safeMessages.length > 0 || showTransientAssistant) && (
+                    <div
+                      className={`px-2 pt-2 pb-6 flex flex-col gap-2 bg-neutral-50 dark:bg-zinc-900 relative z-10 shrink-0 ${showConnectionOverlay || showChatLoadFailed ? 'invisible' : ''}`}
+                    >
+                      <div className="chat-transcript-column mx-auto flex flex-col gap-2">
+                        {hasPendingTransientApprovals && (
+                          <PermissionApprovalDock
+                            parts={streamingParts}
+                            onDecision={handleToolApproval}
+                          />
+                        )}
+                        {currentChatId && memoryChats.has(currentChatId) && (
+                          <div
+                            role="status"
+                            className="px-2 text-xs text-neutral-500 dark:text-neutral-400"
+                          >
+                            {t('backgroundTasks.memoryProcessing')}
+                          </div>
+                        )}
+                        {currentQueue && currentQueue.length > 0 && (
+                          <QueuedMessages
+                            items={currentQueue}
+                            onSteer={steerQueuedMessage}
+                            onRemove={removeQueuedMessage}
+                            onClear={clearQueuedMessages}
+                            onMove={moveQueuedMessage}
+                          />
+                        )}
+                        <ChatInputPanel
+                          input={input}
+                          setInput={setInput}
+                          selectedFiles={selectedFiles}
+                          handleFileSelect={handleFileSelect}
+                          removeFile={removeFile}
+                          uploadProgress={uploadProgress}
+                          isUploading={isUploading}
+                          fileError={fileError}
+                          send={send}
+                          queue={queueMessage}
+                          config={safeConfig}
+                          setConfig={setConfig}
+                          backendConfig={safeBackendConfig}
+                          fileInputRef={fileInputRef}
+                          textareaRef={textareaRef}
+                          configReady={configReady}
+                          streamingForCurrentChat={streamingForCurrentChat}
+                          stopStreaming={stopStreaming}
+                          stopInFlight={isStopping}
+                          modelSelectDropUp={true}
+                          modelValue={safeConfig.model}
+                          onModelChange={handleInputModelChange}
+                          onRequestForkToEngine={(sel) => {
+                            setForkError(null);
+                            setPendingFork({
+                              targetRuntime: sel.targetRuntime,
+                              targetModel: sel.targetModel,
+                              targetAcpAgentId: sel.targetAcpAgentId,
+                              targetAcpAgentName: sel.targetAcpAgentName,
+                              targetLabel: sel.targetLabel,
+                            });
+                          }}
+                          onPaste={handlePaste}
+                          onImageClick={setViewingImage}
+                          currentChatId={currentChatId}
+                          inputSuggestion={inputSuggestion}
+                          voice={voice}
+                          showScrollToBottom={showScrollButton}
+                          scrollContainerRef={scrollContainerRef}
+                          onScrollToBottom={scrollToBottom}
+                          onFileMentionSelected={(mention) =>
+                            setFileMentions((prev) => [
+                              ...prev.filter((item) => item.name !== mention.name),
+                              mention,
+                            ])
+                          }
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </ChatImageGallery>
+
+              {peekChatId && (
+                <ChatPeekPanel
+                  key="chat-peek"
+                  chatId={peekChatId}
+                  title={
+                    peekSummary?.title?.trim() ||
+                    loadedChatMetadata[peekChatId]?.title?.trim() ||
+                    (peekChatId.startsWith('subagent-') ? t('subAgents.title') : undefined)
                   }
-                  if (openBesideRegent(chatId)) return true;
-                  try {
-                    await loadChat(chatId, { throwOnError: true, validateBeforeSwitch: true });
-                    return true;
-                  } catch {
-                    setTaskNavigationError(t('taskFlow.openError'));
-                    return false;
+                  projectName={peekSummary?.projectName}
+                  maxWidthPx={peekMaxWidthPx}
+                  onClose={closePeekChat}
+                  onExpand={(chatId) => {
+                    expandedPeek.current = chatId;
+                    void switchToChat(chatId);
+                  }}
+                  renderChat={(chatId) => (
+                    <ChatScopeProvider
+                      key={chatId}
+                      chatId={chatId}
+                      fallback={(failed) => (
+                        <p className="w-full pt-6 text-center text-xs text-neutral-400 dark:text-neutral-500">
+                          {t(
+                            failed
+                              ? 'chatMessage.dispatch.peekError'
+                              : 'chatMessage.dispatch.peekLoading'
+                          )}
+                        </p>
+                      )}
+                    >
+                      <ScopedGoalTasks chatId={chatId}>
+                        <ChatWindow embedded onPeekChild={openChild} />
+                      </ScopedGoalTasks>
+                    </ChatScopeProvider>
+                  )}
+                />
+              )}
+
+              {/* Right Sidebar */}
+              {!embedded && (
+                <RightSidebar
+                  isOpen={isRightSidebarOpen && !peekChatId}
+                  headerSlot={rightSidebarHeaderSlot}
+                  onClose={() => onRightSidebarToggle(false)}
+                  onOpen={() => onRightSidebarToggle(true)}
+                  onWidthChange={onRightSidebarWidthChange}
+                  maxWidthPx={rightSidebarMaxWidthPx}
+                  wideContentDefaultWidthPx={rightSidebarWideDefaultWidthPx}
+                  viewportWidthPx={viewportWidthPx}
+                  forceFullView={rightSidebarForceFullView}
+                  goal={goal}
+                  tasks={tasks}
+                  goalChatId={goalChatId}
+                  kanban={kanban}
+                  currentProjectName={
+                    (
+                      chats.find((c) => c.id === currentChatId) ??
+                      pinnedChats.find((c) => c.id === currentChatId)
+                    )?.projectName ?? null
                   }
-                }}
-                // Only an unsaved chat is "new". A saved chat whose messages are still
-                // loading must not count, or the sidebar collapses for a frame on every
-                // switch and re-expands once the transcript lands.
-                isNewChat={!currentChatId && safeMessages.length === 0 && !showTransientAssistant}
-                fileToPreview={sidebarFilePreview}
-                onClearFileToPreview={() => setSidebarFilePreview(null)}
-                onMaximizeFile={handleMaximizeFile}
-                canvas={canvas}
-                onCanvasDispatch={handleCanvasDispatch}
-                viewingSubAgentTaskId={viewingSubAgentTaskId}
-                onCloseSubAgent={() => setViewingSubAgentTaskId(null)}
-                onSelectSubAgent={handleOpenSubAgentSidebar}
-                currentChatId={currentChatId}
-                messages={safeMessages}
-                onOpenFile={handleFileClick}
-                forcedWebContextId={forcedWebContextId}
-                canvasRequestNonce={canvasRequestNonce}
-                canvasExpandNonce={canvasExpandNonce}
-                onClearForcedWebContext={() => setForcedWebContextId(null)}
-              />
-            )}
-            {embedded && (
-              <ChatPeekPopup
-                content={peekPopup}
-                onClose={() => setPeekPopup(null)}
-                canvas={canvas}
-                onCanvasDispatch={handleCanvasDispatch}
-                messages={safeMessages}
-              />
-            )}
+                  currentProjectId={
+                    (
+                      chats.find((c) => c.id === currentChatId) ??
+                      pinnedChats.find((c) => c.id === currentChatId)
+                    )?.projectId ?? null
+                  }
+                  chatTitles={Object.fromEntries(
+                    [...pinnedChats, ...chats].map((c) => [c.id, c.title])
+                  )}
+                  onOpenTask={handleOpenTask}
 
-            <ImageViewer src={viewingImage} onClose={() => setViewingImage(null)} />
+                  taskNavigationError={taskNavigationError}
+                  onDismissTaskError={() => setTaskNavigationError(null)}
+                  onTaskChat={async (chatId) => {
+                    setTaskNavigationError(null);
+                    if (showsRegent && chatId !== FOCAL_CHAT_ID) {
+                      openPeekChat(chatId);
+                      return true;
+                    }
+                    if (openBesideRegent(chatId)) return true;
+                    try {
+                      await loadChat(chatId, { throwOnError: true, validateBeforeSwitch: true });
+                      return true;
+                    } catch {
+                      setTaskNavigationError(t('taskFlow.openError'));
+                      return false;
+                    }
+                  }}
+                  // Only an unsaved chat is "new". A saved chat whose messages are still
+                  // loading must not count, or the sidebar collapses for a frame on every
+                  // switch and re-expands once the transcript lands.
+                  isNewChat={!currentChatId && safeMessages.length === 0 && !showTransientAssistant}
+                  fileToPreview={sidebarFilePreview}
+                  onClearFileToPreview={() => setSidebarFilePreview(null)}
+                  onMaximizeFile={handleMaximizeFile}
+                  canvas={canvas}
+                  onCanvasDispatch={handleCanvasDispatch}
+                  viewingSubAgentTaskId={viewingSubAgentTaskId}
+                  onCloseSubAgent={() => setViewingSubAgentTaskId(null)}
+                  onSelectSubAgent={handleOpenSubAgentSidebar}
+                  currentChatId={currentChatId}
+                  messages={safeMessages}
+                  onOpenFile={handleFileClick}
+                  forcedWebContextId={forcedWebContextId}
+                  canvasRequestNonce={canvasRequestNonce}
+                  canvasExpandNonce={canvasExpandNonce}
+                  onClearForcedWebContext={() => setForcedWebContextId(null)}
+                />
+              )}
+              {embedded && (
+                <ChatPeekPopup
+                  content={peekPopup}
+                  onClose={() => setPeekPopup(null)}
+                  canvas={canvas}
+                  onCanvasDispatch={handleCanvasDispatch}
+                  messages={safeMessages}
+                />
+              )}
 
-            <FileViewer
-              filePath={viewingFile?.path ?? null}
-              fileName={viewingFile?.name ?? null}
-              controlAnchor={viewingFile?.anchor}
-              line={viewingFile?.line}
-              snapshot={viewingFile?.snapshot}
-              version={viewingFile?.version}
-              chatId={currentChatId}
-              onClose={() => setViewingFile(null)}
-            />
-          </div>
+              <ImageViewer src={viewingImage} onClose={() => setViewingImage(null)} />
+
+              <FileViewer
+                filePath={viewingFile?.path ?? null}
+                fileName={viewingFile?.name ?? null}
+                controlAnchor={viewingFile?.anchor}
+                line={viewingFile?.line}
+                snapshot={viewingFile?.snapshot}
+                version={viewingFile?.version}
+                chatId={currentChatId}
+                onClose={() => setViewingFile(null)}
+              />
+            </div>
+          </ToolDetailContext.Provider>
         </OpenChatContext.Provider>
       </OpenFileContext.Provider>
     </InlineSurfaceProvider>

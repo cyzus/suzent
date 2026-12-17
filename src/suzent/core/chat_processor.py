@@ -40,7 +40,7 @@ from suzent.permissions.audit import record_permission_audit
 from suzent.core.context_injection import build_agent_deps
 from suzent.core.heartbeat import is_quiet_reply
 from suzent.core.prompt_cache import record_turn_config
-from suzent.core.agent_serializer import serialize_state, deserialize_state
+from suzent.core.agent_serializer import deserialize_state, dump_state
 from suzent.streaming import (
     MODEL_STALLED_CODE,
     remove_pending_approvals,
@@ -646,8 +646,9 @@ class ChatProcessor:
             return
         title = ""
         try:
-            chat = get_database().get_chat(chat_id)
-            title = (getattr(chat, "title", "") or "").strip()
+            title = (
+                get_database().get_chat_titles([chat_id]).get(chat_id) or ""
+            ).strip()
         except Exception:
             pass
         await history.commit(
@@ -808,7 +809,10 @@ class ChatProcessor:
 
                 def _restore_history():
                     db = get_database()
-                    chat = db.get_chat(chat_id)
+                    # The state comes back as the log's JSON values, not bytes,
+                    # and the restored messages become the base the turn's saves
+                    # dump only their new tail against.
+                    chat = db.get_chat(chat_id, dumped_state=True)
                     if not chat:
                         return None, [], [], None, False
                     agent_state_before = chat.agent_state
@@ -817,7 +821,7 @@ class ChatProcessor:
                     restored_history = None
                     synthesized_used = False
                     if chat.agent_state:
-                        state = deserialize_state(chat.agent_state)
+                        state = deserialize_state(chat.agent_state, chat_id=chat_id)
                         if state and state.get("message_history"):
                             restored_history = _drop_unanswered_scheduled_triggers(
                                 state["message_history"]
@@ -1023,7 +1027,8 @@ class ChatProcessor:
             except Exception as e:
                 logger.error(f"Failed to process attachments: {e}")
                 if chat_id:
-                    try:
+
+                    def _persist_attachment_error() -> None:
                         db = get_database()
                         chat = db.get_chat(chat_id)
                         if chat is not None:
@@ -1033,6 +1038,9 @@ class ChatProcessor:
                                 ATTACHMENT_PROCESSING_ERROR_NOTICE,
                             )
                             db.update_chat(chat_id, messages=updated_messages)
+
+                    try:
+                        await asyncio.to_thread(_persist_attachment_error)
                     except Exception as persist_error:
                         logger.debug(
                             "Failed to persist attachment error notice for {}: {}",
@@ -1491,12 +1499,15 @@ class ChatProcessor:
                         message_history or [], "its approval expired"
                     )
                 )
-                try:
+
+                def _persist_expired_approvals(
+                    history: list, expired_ids: list[str], cancelled: bool
+                ) -> None:
                     db = get_database()
                     chat = db.get_chat(chat_id)
                     display_messages = _expire_display_tool_parts(
                         list(chat.messages or []) if chat else [],
-                        set(requested_tool_call_ids),
+                        set(expired_ids),
                         APPROVAL_EXPIRED_NOTICE,
                     )
                     display_messages.append(
@@ -1505,13 +1516,22 @@ class ChatProcessor:
                     db.update_chat(
                         chat_id,
                         messages=display_messages,
-                        agent_state=serialize_state(
-                            message_history,
+                        agent_state=dump_state(
+                            history,
                             model_id=getattr(agent, "_model_id", None),
                             tool_names=getattr(agent, "_tool_names", []),
+                            chat_id=chat_id,
                         )
-                        if cancelled_tool_call_ids
+                        if cancelled
                         else None,
+                    )
+
+                try:
+                    await asyncio.to_thread(
+                        _persist_expired_approvals,
+                        message_history,
+                        list(requested_tool_call_ids),
+                        bool(cancelled_tool_call_ids),
                     )
                     if cancelled_tool_call_ids:
                         await remove_pending_approvals(chat_id, cancelled_tool_call_ids)
@@ -1922,14 +1942,15 @@ class ChatProcessor:
         job_id = postprocess_job_id
 
         try:
-            job_data = db.create_postprocess_job(
+            job_data = await asyncio.to_thread(
+                db.create_postprocess_job,
                 job_id=job_id,
                 chat_id=chat_id,
                 assigned_revision=snapshot_revision or 0,
                 max_attempts=3,
             )
             if job_data:
-                db.start_postprocess_job(job_id)
+                await asyncio.to_thread(db.start_postprocess_job, job_id)
         except Exception as e:
             logger.warning(f"Failed to create postprocess job {job_id}: {e}")
 
@@ -1955,11 +1976,17 @@ class ChatProcessor:
                     logger.debug(
                         f"[ChatProcessor] Skipping memory extraction for suspended run {chat_id}."
                     )
-                    db.update_job_step_status(
-                        job_id, PostProcessStep.MEMORY, StepStatus.SUCCESS
+                    await asyncio.to_thread(
+                        db.update_job_step_status,
+                        job_id,
+                        PostProcessStep.MEMORY,
+                        StepStatus.SUCCESS,
                     )
-                db.update_job_step_status(
-                    job_id, PostProcessStep.COMPRESS, StepStatus.SUCCESS
+                await asyncio.to_thread(
+                    db.update_job_step_status,
+                    job_id,
+                    PostProcessStep.COMPRESS,
+                    StepStatus.SUCCESS,
                 )
             except Exception:
                 pass
@@ -1982,33 +2009,43 @@ class ChatProcessor:
                     streamed_message=getattr(deps, "streamed_message", None),
                 )
                 if not persisted:
-                    db.finalize_postprocess_job(
-                        job_id, PostProcessOutcome.SKIPPED_STALE
+                    await asyncio.to_thread(
+                        db.finalize_postprocess_job,
+                        job_id,
+                        PostProcessOutcome.SKIPPED_STALE,
                     )
                     return False
-                db.update_job_step_status(
-                    job_id, PostProcessStep.PERSIST, StepStatus.SUCCESS
+                await asyncio.to_thread(
+                    db.update_job_step_status,
+                    job_id,
+                    PostProcessStep.PERSIST,
+                    StepStatus.SUCCESS,
                 )
-                db.update_job_step_status(
-                    job_id, PostProcessStep.DISPLAY, StepStatus.SUCCESS
+                await asyncio.to_thread(
+                    db.update_job_step_status,
+                    job_id,
+                    PostProcessStep.DISPLAY,
+                    StepStatus.SUCCESS,
                 )
 
             except Exception as e:
                 logger.error(f"State persistence failed: {e}")
-                db.update_job_step_status(
+                await asyncio.to_thread(
+                    db.update_job_step_status,
                     job_id,
                     PostProcessStep.PERSIST,
                     StepStatus.FAILED,
                     error=str(e),
                 )
-                db.update_job_step_status(
+                await asyncio.to_thread(
+                    db.update_job_step_status,
                     job_id,
                     PostProcessStep.DISPLAY,
                     StepStatus.FAILED,
                     error=str(e),
                 )
 
-            if persisted and not self._is_system_chat(chat_id):
+            if persisted and not await asyncio.to_thread(self._is_system_chat, chat_id):
                 await self._commit_vault_changes(chat_id)
 
             if persisted and not is_suspended:
@@ -2018,7 +2055,7 @@ class ChatProcessor:
                     memory_db = get_database()
                     try:
                         # The queue decides whether this is the moment to extract.
-                        if not self._is_system_chat(chat_id):
+                        if not await asyncio.to_thread(self._is_system_chat, chat_id):
                             from suzent.memory.extraction_queue import (
                                 get_extraction_queue,
                             )
@@ -2030,12 +2067,16 @@ class ChatProcessor:
                                 # Turning memory on later must not sweep up
                                 # what was said while it was off.
                                 await queue.skip_pending(chat_id)
-                        memory_db.update_job_step_status(
-                            job_id, PostProcessStep.MEMORY, StepStatus.SUCCESS
+                        await asyncio.to_thread(
+                            memory_db.update_job_step_status,
+                            job_id,
+                            PostProcessStep.MEMORY,
+                            StepStatus.SUCCESS,
                         )
                     except Exception as e:
                         logger.warning(f"Memory extraction failed: {e}")
-                        memory_db.update_job_step_status(
+                        await asyncio.to_thread(
+                            memory_db.update_job_step_status,
                             job_id,
                             PostProcessStep.MEMORY,
                             StepStatus.FAILED,
@@ -2057,7 +2098,8 @@ class ChatProcessor:
                     logger.warning(
                         f"Failed to schedule memory extraction for {chat_id}: {e}"
                     )
-                    db.update_job_step_status(
+                    await asyncio.to_thread(
+                        db.update_job_step_status,
                         job_id,
                         PostProcessStep.MEMORY,
                         StepStatus.FAILED,
@@ -2067,14 +2109,16 @@ class ChatProcessor:
             logger.info(
                 f"[ChatProcessor] Background post-processing complete for {chat_id}"
             )
-            db.finalize_postprocess_job(
+            await asyncio.to_thread(
+                db.finalize_postprocess_job,
                 job_id,
                 PostProcessOutcome.SUCCESS if persisted else PostProcessOutcome.FAILED,
             )
             return persisted
         except Exception as e:
             logger.error(f"Post-processing background task failed: {e}")
-            db.finalize_postprocess_job(
+            await asyncio.to_thread(
+                db.finalize_postprocess_job,
                 job_id,
                 PostProcessOutcome.FAILED,
                 error_class=type(e).__name__,
@@ -2212,15 +2256,18 @@ class ChatProcessor:
 
         # 2. Load persisted state from DB
         message_history = None
-        try:
-            db = get_database()
-            chat = db.get_chat(chat_id)
-            if chat and chat.agent_state:
-                from suzent.core.agent_serializer import deserialize_state
 
-                state = deserialize_state(chat.agent_state)
-                if state and state.get("message_history"):
-                    message_history = state["message_history"]
+        def _restore_steer_history() -> Any:
+            from suzent.core.agent_serializer import deserialize_state
+
+            chat = get_database().get_chat(chat_id)
+            if not (chat and chat.agent_state):
+                return None
+            state = deserialize_state(chat.agent_state)
+            return state.get("message_history") if state else None
+
+        try:
+            message_history = await asyncio.to_thread(_restore_steer_history) or None
         except Exception as e:
             logger.error(f"Error restoring history for steer: {e}")
 
@@ -2511,17 +2558,18 @@ class ChatProcessor:
         turns must NOT feed memory extraction or transcript indexing — otherwise the
         consolidation agent's housekeeping chatter would re-enter memory (plan NEW-7).
         """
+        # Config only: these run on the event loop several times a turn, and a
+        # full get_chat projects and serializes the whole history (issue #1087).
         try:
-            chat = get_database().get_chat(chat_id)
-            platform = (chat.config or {}).get("platform") if chat else None
-            return platform in ("dream", "subagent", "subagent_wakeup")
+            config = get_database().get_chat_config(chat_id) or {}
+            return config.get("platform") in ("dream", "subagent", "subagent_wakeup")
         except Exception:
             return False
 
     def _is_subagent_chat(self, chat_id: str) -> bool:
         try:
-            chat = get_database().get_chat(chat_id)
-            return bool(chat) and (chat.config or {}).get("platform") == "subagent"
+            config = get_database().get_chat_config(chat_id)
+            return config is not None and config.get("platform") == "subagent"
         except Exception:
             return False
 
@@ -2554,15 +2602,22 @@ class ChatProcessor:
                 # can resurrect it after the next run's reset. Keep agent_state empty so each
                 # run starts clean (display messages are still rebuilt below for inspection).
                 stateless = self._is_system_chat(chat_id)
+                # The turn's last save dumps every message rather than reusing
+                # earlier dumps, so a message a history processor changed in
+                # place after it was checkpointed is recorded too.
                 agent_state = (
                     b""
                     if stateless
-                    else serialize_state(
-                        messages, model_id=model_id, tool_names=tool_names
+                    else dump_state(
+                        messages,
+                        model_id=model_id,
+                        tool_names=tool_names,
+                        chat_id=chat_id,
+                        reuse=False,
                     )
                 )
 
-                current_chat = db.get_chat(chat_id)
+                current_chat = db.get_chat(chat_id, include_agent_state=False)
                 chat_messages = current_chat.messages if current_chat else []
 
                 if skip_messages:
@@ -2676,8 +2731,8 @@ class ChatProcessor:
 
         def _sync() -> Optional[int]:
             db = get_database()
-            agent_state = serialize_state(
-                messages, model_id=model_id, tool_names=tool_names
+            agent_state = dump_state(
+                messages, model_id=model_id, tool_names=tool_names, chat_id=chat_id
             )
             revision = db.commit_snapshot_state(
                 chat_id,

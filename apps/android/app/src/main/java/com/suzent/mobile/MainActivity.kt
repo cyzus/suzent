@@ -195,7 +195,7 @@ private fun MobileScreen(model: MobileModel) {
                     if (wide) Column {
                         val inboxLabel = stringResource(R.string.mailbox_title)
                         SuzentSegmentedTabs(listOf(false, true), mailboxWide, { mailboxWide = it },
-                            { if (!it) stringResource(R.string.tab_chats) else if (model.mailbox.unread > 0) "$inboxLabel · ${model.mailbox.unread}" else inboxLabel },
+                            { if (!it) stringResource(R.string.tab_chats) else if (model.mailboxUnreadCount > 0) "$inboxLabel · ${model.mailboxUnreadCount}" else inboxLabel },
                             Modifier.statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp))
                         Box(Modifier.weight(1f).consumeWindowInsets(WindowInsets.statusBars)) { if (mailboxWide) MailboxView(model, openChat) else sidebar() }
                     }
@@ -205,7 +205,7 @@ private fun MobileScreen(model: MobileModel) {
                             SettingsSubpageView(model, settingsSubpage!!, back = { settingsSubpage = null }, open = { settingsSubpage = it })
                         }
                     }
-                    else TabHome(tab, { focus.clearFocus(); tab = it; settingsSubpage = null }, model.mailbox.unread) {
+                    else TabHome(tab, { focus.clearFocus(); tab = it; settingsSubpage = null }, model.mailboxUnreadCount) {
                         when (it) {
                             HomeTab.CHATS -> sidebar()
                             HomeTab.INBOX -> MailboxView(model, openChat)
