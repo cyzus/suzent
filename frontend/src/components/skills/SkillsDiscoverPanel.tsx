@@ -21,6 +21,7 @@ import { MarkdownRenderer } from '../chat/MarkdownRenderer';
 import { useI18n } from '../../i18n';
 import { AddButton } from '../plugins/AddButton';
 import { isImeComposing } from '../../lib/ime';
+import { TitleBarShade } from '../../lib/titleBarShade';
 
 export type SkillRegistrySource = 'all' | 'curated' | 'skills_sh';
 
@@ -442,6 +443,7 @@ export const SkillsDiscoverPanel: React.FC<SkillsDiscoverPanelProps> = ({
             setPreviewDetail(null);
           }}
         >
+          <TitleBarShade opacity={0.45} />
           <div
             className="w-full max-w-5xl max-h-[88vh] overflow-hidden bg-white dark:bg-zinc-900 border-3 border-brutal-black shadow-brutal-overlay flex flex-col"
             onClick={(event) => event.stopPropagation()}

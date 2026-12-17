@@ -24,6 +24,7 @@ import {
 import { memoryApi } from '../lib/memoryApi';
 import { resourcePaths } from '../lib/resourceAPI.generated';
 import { isImeComposing } from '../lib/ime';
+import { useTitleBarShade } from '../lib/titleBarShade';
 import type { ChatSummary, DiscoveredExternalSession, Project } from '../types/api';
 import type { ArchivalMemory } from '../types/memory';
 import { AcpAgentIcon } from './AcpAgentIcon';
@@ -506,6 +507,8 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
       void items[activeIndex].onSelect();
     }
   };
+
+  useTitleBarShade(open, 0.35);
 
   if (!open) return null;
 

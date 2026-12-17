@@ -6,6 +6,7 @@ import { getApiBase, shownComputer } from '../../lib/api';
 import { isDesktop, openExternal, openUrl } from '../../lib/desktop';
 import { pickHostDirectory } from '../../lib/hostPathPicker';
 import { isImeComposing } from '../../lib/ime';
+import { useTitleBarShade } from '../../lib/titleBarShade';
 import { BrutalButton } from '../BrutalButton';
 import { Badge, SectionCardHeader, SettingsCard } from './SettingsCard';
 import { VaultRemoteSection } from './VaultRemoteSection';
@@ -451,6 +452,7 @@ export function NotebookMoveDialog({
   const { t } = useI18n();
   const [mode, setMode] = useState<MergeMode>('merge');
   const cardRef = useRef<HTMLDivElement | null>(null);
+  useTitleBarShade(true, 0.4);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
