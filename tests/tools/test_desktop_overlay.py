@@ -374,3 +374,15 @@ async def test_voice_bridge_streams_status_transcript_and_clear_to_overlay_only_
     assert tr_events[0]["transcriptFinal"] is True
     step_events = [ev for ev in sent if ev.get("step") == "agent · web_search"]
     assert len(step_events) >= 1
+
+    # 3. Silent active call renews the Electron overlay session lease via heartbeat
+    sent.clear()
+    vb_on._overlay_heartbeat_interval = 0.02
+    hb_task = asyncio.create_task(vb_on._overlay_heartbeat_loop())
+    await asyncio.sleep(0.055)
+    vb_on._stopping.set()
+    hb_task.cancel()
+    await asyncio.gather(hb_task, return_exceptions=True)
+    assert len(sent) >= 1
+    assert sent[0]["kind"] == "status"
+    assert sent[0]["sessionActive"] is True

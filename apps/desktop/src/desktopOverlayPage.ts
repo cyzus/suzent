@@ -542,6 +542,7 @@ export function buildOverlayHtml(): string {
   let cursorY = null;
   let cursorVisible = false;
   let activeSeq = 0;
+  let activeActionSeq = 0;
   let animRaf = 0;
   let idleTimer = 0;
   let quietCardTimer = 0;
@@ -709,7 +710,7 @@ export function buildOverlayHtml(): string {
     }
   }
 
-  function syncCardVisibility() {
+  function syncCardVisibility(wakeCard) {
     const hasTr =
       trUserRow.classList.contains('visible') || trAgentRow.classList.contains('visible');
     if (hasTr) hudTranscript.classList.add('visible');
@@ -725,11 +726,12 @@ export function buildOverlayHtml(): string {
     }
 
     if (
-      hasTr ||
-      hasSummary ||
-      choreo.phase !== 'listening' ||
-      choreo.locatingActive ||
-      choreo.working
+      wakeCard &&
+      (hasTr ||
+        hasSummary ||
+        choreo.phase !== 'listening' ||
+        choreo.locatingActive ||
+        choreo.working)
     ) {
       hudCard.classList.remove('quiet-rest');
     }
@@ -760,17 +762,20 @@ export function buildOverlayHtml(): string {
     updateDodgeClass();
   }
 
-  function schedulePostActionSettle(forSeq) {
+  function schedulePostActionSettle(forSeq, forActionSeq) {
     if (idleTimer) clearTimeout(idleTimer);
     if (transientClearTimer) clearTimeout(transientClearTimer);
     if (notifyTimer) clearTimeout(notifyTimer);
 
     if (sessionPinned) {
       transientClearTimer = setTimeout(() => {
-        if (forSeq !== activeSeq) return;
+        transientClearTimer = 0;
+        if (forActionSeq !== activeActionSeq) return;
         clearTransientPointerVisuals();
-        hudSummary.textContent = '';
-        syncCardVisibility();
+        if (!choreo.working && !choreo.locatingActive) {
+          hudSummary.textContent = '';
+        }
+        syncCardVisibility(false);
         scheduleQuietCardRest();
       }, IDLE_FADE_MS);
       return;
@@ -794,6 +799,7 @@ export function buildOverlayHtml(): string {
   }
 
   function hideAllImmediate() {
+    activeActionSeq += 1;
     clearActionTimers();
     if (quietCardTimer) clearTimeout(quietCardTimer);
     quietCardTimer = 0;
@@ -1650,6 +1656,7 @@ export function buildOverlayHtml(): string {
           choreo.observeAt = nowSec;
           choreo.locatingActive = false;
         } else if (cmd.phase === 'locating') {
+          activeActionSeq = currentSeq;
           if (!choreo.locatingActive) choreo.locateAt = nowSec;
           choreo.locatingActive = true;
           if (cmd.point) {
@@ -1666,7 +1673,8 @@ export function buildOverlayHtml(): string {
       hudIcon.innerHTML = ACTION_SVGS.status;
       hudTag.textContent = cmd.hudTag || 'LISTENING';
 
-      if (typeof cmd.transcript === 'string' && cmd.transcript) {
+      const hasNewTranscript = typeof cmd.transcript === 'string' && cmd.transcript.length > 0;
+      if (hasNewTranscript) {
         if (cmd.speaker === 'user') {
           renderRichRedacted(trUserText, cmd.transcript);
           trUserRow.classList.add('visible');
@@ -1676,22 +1684,41 @@ export function buildOverlayHtml(): string {
         }
       }
 
+      const hasNewStep = typeof cmd.step === 'string' && cmd.step.length > 0;
       if (typeof cmd.step === 'string') {
         renderRichRedacted(hudSummary, cmd.step);
-      } else if (!choreo.locatingActive && !choreo.working && cmd.phase === 'listening') {
+      } else if (
+        !choreo.locatingActive &&
+        !choreo.working &&
+        cmd.phase === 'listening' &&
+        !transientClearTimer
+      ) {
         hudSummary.textContent = '';
       }
 
-      syncCardVisibility();
+      const foregroundActivity = Boolean(
+        hasNewTranscript ||
+          hasNewStep ||
+          choreo.phase !== 'listening' ||
+          choreo.locatingActive ||
+          choreo.working
+      );
+      syncCardVisibility(foregroundActivity);
       if (sessionPinned) {
-        scheduleQuietCardRest();
+        if (foregroundActivity) {
+          scheduleQuietCardRest();
+        } else if (!quietCardTimer && !hudCard.classList.contains('quiet-rest')) {
+          scheduleQuietCardRest();
+        }
       } else if (cmd.phase !== 'observing' && cmd.phase !== 'locating') {
-        schedulePostActionSettle(currentSeq);
+        schedulePostActionSettle(currentSeq, activeActionSeq);
       }
       return;
     }
 
     // Physical CUA action command (click / double / right / type / key / scroll / drag / move)
+    activeActionSeq = currentSeq;
+    const currentActionSeq = activeActionSeq;
     clearActionTimers();
     showHudContainer(cmd.hudInset);
     choreo.locatingActive = false;
@@ -1700,7 +1727,7 @@ export function buildOverlayHtml(): string {
     const actionLabel = cmd.hudTag || cmd.badge || 'ACTION';
     hudTag.textContent = actionLabel;
     renderRichRedacted(hudSummary, cmd.hudSummary || '');
-    syncCardVisibility();
+    syncCardVisibility(true);
 
     applyTargetBounds(cmd.bounds, actionLabel, cmd.kind, false);
 
@@ -1740,7 +1767,7 @@ export function buildOverlayHtml(): string {
         for (let i = 0; i < taps; i++) choreo.typeTaps.push(nowSec + i * 0.075);
       }
       dragSvg.classList.remove('visible');
-      schedulePostActionSettle(currentSeq);
+      schedulePostActionSettle(currentSeq, currentActionSeq);
       return;
     }
 
@@ -1835,7 +1862,7 @@ export function buildOverlayHtml(): string {
       ) {
         triggerPress(destX, destY, cmd.pulseCount === 2 ? 2 : 1);
       }
-      schedulePostActionSettle(currentSeq);
+      schedulePostActionSettle(currentSeq, currentActionSeq);
     };
 
     if (travelMs <= 0) {

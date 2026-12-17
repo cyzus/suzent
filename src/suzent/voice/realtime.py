@@ -637,6 +637,7 @@ class VoiceBridge:
         self._overlay_step: str | None = None
         self._overlay_shown: bool = False
         self._last_overlay_tr_at: float = 0.0
+        self._overlay_heartbeat_interval: float = 20.0
         self.router = HandoffRouter(
             chat_id,
             send_context=self._send_context,
@@ -883,6 +884,7 @@ class VoiceBridge:
                     asyncio.create_task(self._audio_loop(session)),
                     asyncio.create_task(self._event_loop(session)),
                     asyncio.create_task(self._transcript_loop(session)),
+                    asyncio.create_task(self._overlay_heartbeat_loop()),
                 ]
                 stop_task = asyncio.create_task(self._stopping.wait())
                 tasks.append(stop_task)  # cancelled and awaited in `finally`
@@ -911,7 +913,12 @@ class VoiceBridge:
                         self._screen_watch_task, return_exceptions=True
                     )
                 self._screen_watch_task = None
+            for task in tasks:
+                task.cancel()
+            # Shielded: a cancel scope re-cancels a task still waiting on
+            # gather, and that extra cancel outlives the scope that sent it.
             with anyio.CancelScope(shield=True):
+                await asyncio.gather(*tasks, return_exceptions=True)
                 if self._overlay_shown:
                     try:
                         await emit_desktop_overlay("clear")
@@ -922,12 +929,6 @@ class VoiceBridge:
                 except Exception:
                     pass
             self._session = None
-            for task in tasks:
-                task.cancel()
-            # Shielded: a cancel scope re-cancels a task still waiting on
-            # gather, and that extra cancel outlives the scope that sent it.
-            with anyio.CancelScope(shield=True):
-                await asyncio.gather(*tasks, return_exceptions=True)
             try:
                 await self._send_json({"type": "closed"})
             except Exception:
@@ -1172,6 +1173,14 @@ class VoiceBridge:
             self._cut_upto = max(self._cut_upto, _cut_boundary(session, self))
         await self._send_json({"type": "interrupted"})
         await self._set_state("listening")
+
+    async def _overlay_heartbeat_loop(self) -> None:
+        """Keep the Electron overlay's 45s session lease alive during silent calls."""
+        while not self._stopping.is_set():
+            await asyncio.sleep(self._overlay_heartbeat_interval)
+            if self._stopping.is_set() or not self._desktop_enabled():
+                continue
+            self._emit_voice_overlay()
 
     async def _audio_loop(self, session: Any) -> None:
         async for chunk in session.stream_audio():

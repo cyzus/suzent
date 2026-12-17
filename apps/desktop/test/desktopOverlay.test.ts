@@ -263,6 +263,244 @@ test('status events carry live voice transcripts, locating phases, redaction, an
   );
 });
 
+test('pinned voice status events preserve 2.4s action pointer cleanup and background watch ticks do not wake resting captions', () => {
+  const vm = require('node:vm') as typeof import('node:vm');
+  const html = buildOverlayHtml();
+  const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>/);
+  assert.ok(scriptMatch);
+
+  class FakeClassList {
+    private set = new Set<string>();
+    constructor(initial: string[] = []) {
+      for (const c of initial) this.set.add(c);
+    }
+    add(...names: string[]) {
+      for (const n of names) this.set.add(n);
+    }
+    remove(...names: string[]) {
+      for (const n of names) this.set.delete(n);
+    }
+    toggle(name: string, force?: boolean) {
+      const next = force === undefined ? !this.set.has(name) : Boolean(force);
+      if (next) this.set.add(name);
+      else this.set.delete(name);
+      return next;
+    }
+    contains(name: string) {
+      return this.set.has(name);
+    }
+  }
+
+  class FakeEl {
+    id: string;
+    classList: FakeClassList;
+    style: Record<string, string> = {};
+    children: FakeEl[] = [];
+    parentNode: FakeEl | null = null;
+    private _text = '';
+    private _html = '';
+    width = 0;
+    height = 0;
+    constructor(id = '', initialClasses: string[] = []) {
+      this.id = id;
+      this.classList = new FakeClassList(initialClasses);
+    }
+    get textContent() {
+      return this._text;
+    }
+    set textContent(v: string) {
+      this._text = String(v ?? '');
+      if (this._text === '') this.children = [];
+    }
+    get innerHTML() {
+      return this._html;
+    }
+    set innerHTML(v: string) {
+      this._html = String(v ?? '');
+    }
+    appendChild(child: FakeEl) {
+      child.parentNode = this;
+      this.children.push(child);
+      return child;
+    }
+    removeChild(child: FakeEl) {
+      this.children = this.children.filter((c) => c !== child);
+      child.parentNode = null;
+    }
+    setAttribute() {}
+    getContext() {
+      return null;
+    }
+  }
+
+  const elements = new Map<string, FakeEl>();
+  for (const id of [
+    'target-box',
+    'target-badge-icon',
+    'target-badge-text',
+    'ripple-layer',
+    'cursor',
+    'cursor-chip',
+    'hud',
+    'hud-card',
+    'hud-icon',
+    'hud-tag',
+    'hud-watch-pill',
+    'hud-transcript',
+    'tr-user-row',
+    'tr-user-text',
+    'tr-agent-row',
+    'tr-agent-text',
+    'hud-summary',
+    'drag-svg',
+    'drag-line-bg',
+    'drag-line-fg',
+    'drag-origin',
+    'voxel-canvas',
+    'voxel-fallback',
+  ]) {
+    elements.set(id, new FakeEl(id, id === 'hud-card' ? ['quiet-rest'] : []));
+  }
+
+  let nowMs = 1000;
+  let nextTimerId = 1;
+  const timers = new Map<number, { due: number; fn: () => void }>();
+  const advanceMs = (delta: number) => {
+    const target = nowMs + delta;
+    while (true) {
+      let earliestId = 0;
+      let earliestDue = Infinity;
+      for (const [id, entry] of timers) {
+        if (entry.due <= target && entry.due < earliestDue) {
+          earliestDue = entry.due;
+          earliestId = id;
+        }
+      }
+      if (!earliestId) break;
+      nowMs = earliestDue;
+      const entry = timers.get(earliestId)!;
+      timers.delete(earliestId);
+      entry.fn();
+    }
+    nowMs = target;
+  };
+
+  const win: Record<string, any> = {
+    innerWidth: 1440,
+    innerHeight: 900,
+    suzentOverlay: { onCommand() {}, notifyIdle() {} },
+  };
+  const ctx = vm.createContext({
+    window: win,
+    performance: { now: () => nowMs },
+    document: {
+      getElementById: (id: string) => elements.get(id) ?? new FakeEl(id),
+      createElement: (tag: string) => new FakeEl(tag),
+    },
+    setTimeout: (fn: () => void, ms = 0) => {
+      const id = nextTimerId++;
+      timers.set(id, { due: nowMs + Math.max(0, Number(ms) || 0), fn });
+      return id;
+    },
+    clearTimeout: (id: number) => {
+      timers.delete(id);
+    },
+    requestAnimationFrame: (fn: (t: number) => void) => {
+      const id = nextTimerId++;
+      timers.set(id, { due: nowMs + 16, fn: () => fn(nowMs) });
+      return id;
+    },
+    cancelAnimationFrame: (id: number) => {
+      timers.delete(id);
+    },
+  });
+  vm.runInContext(scriptMatch[1], ctx);
+  const dispatch = win.__suzentOverlayDispatch as (cmd: Record<string, unknown>) => void;
+  assert.equal(typeof dispatch, 'function');
+
+  // 1. Start pinned voice session with spoken caption
+  dispatch({
+    seq: 1,
+    type: 'action',
+    kind: 'status',
+    phase: 'user_speaking',
+    sessionActive: true,
+    watchingScreen: true,
+    hudTag: 'HEARING YOU',
+    hudInset: { right: 20, bottom: 20 },
+    speaker: 'user',
+    transcript: '双击晴天',
+  });
+  assert.equal(elements.get('hud-card')!.classList.contains('quiet-rest'), false);
+
+  // 2. Dispatch CUA click action with bounds (instant travelMs: 0)
+  dispatch({
+    seq: 2,
+    type: 'action',
+    kind: 'click',
+    point: { x: 400, y: 300 },
+    bounds: { x: 360, y: 284, width: 80, height: 32 },
+    durationMs: 0,
+    badge: 'CLICK',
+    hudTag: 'CLICK',
+    hudSummary: '02 晴天',
+    hudInset: { right: 20, bottom: 20 },
+    pulseCount: 1,
+  });
+  assert.equal(elements.get('cursor')!.classList.contains('visible'), true);
+  assert.equal(elements.get('target-box')!.classList.contains('visible'), true);
+
+  // 3. 300ms later (well before 2.4s), assistant speaks & enters listening (`seq: 3` & `seq: 4`)
+  advanceMs(300);
+  dispatch({
+    seq: 3,
+    type: 'action',
+    kind: 'status',
+    phase: 'speaking',
+    sessionActive: true,
+    watchingScreen: true,
+    hudTag: 'SPEAKING',
+    hudInset: { right: 20, bottom: 20 },
+    speaker: 'assistant',
+    transcript: '好的，已播放晴天',
+  });
+  advanceMs(400);
+  dispatch({
+    seq: 4,
+    type: 'action',
+    kind: 'status',
+    phase: 'listening',
+    sessionActive: true,
+    watchingScreen: true,
+    hudTag: 'LISTENING',
+    hudInset: { right: 20, bottom: 20 },
+  });
+
+  // After 2.4s total from click, cursor & target-box MUST have cleaned up despite seq 3 & 4!
+  advanceMs(1800);
+  assert.equal(elements.get('cursor')!.classList.contains('visible'), false);
+  assert.equal(elements.get('target-box')!.classList.contains('visible'), false);
+  assert.equal(elements.get('hud')!.classList.contains('visible'), true);
+
+  // 4. Advance past 3.6s quiet-rest deadline -> caption card rests cleanly
+  advanceMs(3700);
+  assert.equal(elements.get('hud-card')!.classList.contains('quiet-rest'), true);
+
+  // 5. Background 1fps watchTick and silent listening heartbeat MUST NOT wake the resting caption card!
+  dispatch({
+    seq: 5,
+    type: 'action',
+    kind: 'status',
+    phase: 'listening',
+    sessionActive: true,
+    watchingScreen: true,
+    watchTick: true,
+    hudTag: 'WATCHING SCREEN',
+    hudInset: { right: 20, bottom: 20 },
+  });
+  assert.equal(elements.get('hud-card')!.classList.contains('quiet-rest'), true);
+});
+
 test('shouldAcceptIdle rejects stale or untyped idle notifications', () => {
   assert.equal(shouldAcceptIdle(3, 3), true);
   assert.equal(shouldAcceptIdle(2, 3), false);
