@@ -1938,14 +1938,15 @@ class ChatProcessor:
         job_id = postprocess_job_id
 
         try:
-            job_data = db.create_postprocess_job(
+            job_data = await asyncio.to_thread(
+                db.create_postprocess_job,
                 job_id=job_id,
                 chat_id=chat_id,
                 assigned_revision=snapshot_revision or 0,
                 max_attempts=3,
             )
             if job_data:
-                db.start_postprocess_job(job_id)
+                await asyncio.to_thread(db.start_postprocess_job, job_id)
         except Exception as e:
             logger.warning(f"Failed to create postprocess job {job_id}: {e}")
 
@@ -1971,11 +1972,17 @@ class ChatProcessor:
                     logger.debug(
                         f"[ChatProcessor] Skipping memory extraction for suspended run {chat_id}."
                     )
-                    db.update_job_step_status(
-                        job_id, PostProcessStep.MEMORY, StepStatus.SUCCESS
+                    await asyncio.to_thread(
+                        db.update_job_step_status,
+                        job_id,
+                        PostProcessStep.MEMORY,
+                        StepStatus.SUCCESS,
                     )
-                db.update_job_step_status(
-                    job_id, PostProcessStep.COMPRESS, StepStatus.SUCCESS
+                await asyncio.to_thread(
+                    db.update_job_step_status,
+                    job_id,
+                    PostProcessStep.COMPRESS,
+                    StepStatus.SUCCESS,
                 )
             except Exception:
                 pass
@@ -1998,33 +2005,43 @@ class ChatProcessor:
                     streamed_message=getattr(deps, "streamed_message", None),
                 )
                 if not persisted:
-                    db.finalize_postprocess_job(
-                        job_id, PostProcessOutcome.SKIPPED_STALE
+                    await asyncio.to_thread(
+                        db.finalize_postprocess_job,
+                        job_id,
+                        PostProcessOutcome.SKIPPED_STALE,
                     )
                     return False
-                db.update_job_step_status(
-                    job_id, PostProcessStep.PERSIST, StepStatus.SUCCESS
+                await asyncio.to_thread(
+                    db.update_job_step_status,
+                    job_id,
+                    PostProcessStep.PERSIST,
+                    StepStatus.SUCCESS,
                 )
-                db.update_job_step_status(
-                    job_id, PostProcessStep.DISPLAY, StepStatus.SUCCESS
+                await asyncio.to_thread(
+                    db.update_job_step_status,
+                    job_id,
+                    PostProcessStep.DISPLAY,
+                    StepStatus.SUCCESS,
                 )
 
             except Exception as e:
                 logger.error(f"State persistence failed: {e}")
-                db.update_job_step_status(
+                await asyncio.to_thread(
+                    db.update_job_step_status,
                     job_id,
                     PostProcessStep.PERSIST,
                     StepStatus.FAILED,
                     error=str(e),
                 )
-                db.update_job_step_status(
+                await asyncio.to_thread(
+                    db.update_job_step_status,
                     job_id,
                     PostProcessStep.DISPLAY,
                     StepStatus.FAILED,
                     error=str(e),
                 )
 
-            if persisted and not self._is_system_chat(chat_id):
+            if persisted and not await asyncio.to_thread(self._is_system_chat, chat_id):
                 await self._commit_vault_changes(chat_id)
 
             if persisted and not is_suspended:
@@ -2034,7 +2051,7 @@ class ChatProcessor:
                     memory_db = get_database()
                     try:
                         # The queue decides whether this is the moment to extract.
-                        if not self._is_system_chat(chat_id):
+                        if not await asyncio.to_thread(self._is_system_chat, chat_id):
                             from suzent.memory.extraction_queue import (
                                 get_extraction_queue,
                             )
@@ -2046,12 +2063,16 @@ class ChatProcessor:
                                 # Turning memory on later must not sweep up
                                 # what was said while it was off.
                                 await queue.skip_pending(chat_id)
-                        memory_db.update_job_step_status(
-                            job_id, PostProcessStep.MEMORY, StepStatus.SUCCESS
+                        await asyncio.to_thread(
+                            memory_db.update_job_step_status,
+                            job_id,
+                            PostProcessStep.MEMORY,
+                            StepStatus.SUCCESS,
                         )
                     except Exception as e:
                         logger.warning(f"Memory extraction failed: {e}")
-                        memory_db.update_job_step_status(
+                        await asyncio.to_thread(
+                            memory_db.update_job_step_status,
                             job_id,
                             PostProcessStep.MEMORY,
                             StepStatus.FAILED,
@@ -2073,7 +2094,8 @@ class ChatProcessor:
                     logger.warning(
                         f"Failed to schedule memory extraction for {chat_id}: {e}"
                     )
-                    db.update_job_step_status(
+                    await asyncio.to_thread(
+                        db.update_job_step_status,
                         job_id,
                         PostProcessStep.MEMORY,
                         StepStatus.FAILED,
@@ -2083,14 +2105,16 @@ class ChatProcessor:
             logger.info(
                 f"[ChatProcessor] Background post-processing complete for {chat_id}"
             )
-            db.finalize_postprocess_job(
+            await asyncio.to_thread(
+                db.finalize_postprocess_job,
                 job_id,
                 PostProcessOutcome.SUCCESS if persisted else PostProcessOutcome.FAILED,
             )
             return persisted
         except Exception as e:
             logger.error(f"Post-processing background task failed: {e}")
-            db.finalize_postprocess_job(
+            await asyncio.to_thread(
+                db.finalize_postprocess_job,
                 job_id,
                 PostProcessOutcome.FAILED,
                 error_class=type(e).__name__,

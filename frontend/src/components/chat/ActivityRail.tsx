@@ -278,6 +278,49 @@ export function hasAguiPendingApproval(
   );
 }
 
+export type ApprovalPause = 'waiting' | 'stopped' | 'continued';
+
+/**
+ * How a settled turn with no reply of its own ended at a tool approval.
+ *
+ * A run that needs approval stops there and is saved without text; the run
+ * that carries on after the decision is a separate one. Without saying so the
+ * stopped turn reads as a finished reply that came back empty. *answered*
+ * means the user has written since, so an approval still open on this turn is
+ * no longer the one they are being asked about.
+ */
+export function getApprovalPause(parts: AGUIPart[], answered: boolean): ApprovalPause | undefined {
+  if (parts.some((part) => part.type === 'text' && (part.text || '').trim())) return undefined;
+  const tools = parts.filter((part) => part.type === 'tool');
+  if (tools.some(isActionableAguiApproval)) return answered ? 'stopped' : 'waiting';
+  const last = tools.at(-1);
+  if (
+    last?.state === 'completed' &&
+    (last.permissionResolution?.source === 'user' || last.permission?.behavior === 'ask')
+  )
+    return 'continued';
+  return undefined;
+}
+
+const APPROVAL_PAUSE_KEYS: Record<ApprovalPause, string> = {
+  waiting: 'activityRail.approvalWaiting',
+  stopped: 'activityRail.approvalStopped',
+  continued: 'activityRail.approvalContinued',
+};
+
+export const ApprovalPauseNote: React.FC<{ pause: ApprovalPause }> = ({ pause }) => {
+  const { t } = useI18n();
+  return (
+    <p
+      role="status"
+      data-approval-pause={pause}
+      className="px-1 py-1 text-xs font-mono text-neutral-500 dark:text-neutral-400"
+    >
+      {t(APPROVAL_PAUSE_KEYS[pause])}
+    </p>
+  );
+};
+
 /**
  * Whether the user was asked to approve a call in these chunks. The rail stays
  * open over that call for the rest of the live turn: folding it the moment the
@@ -425,7 +468,14 @@ export const TurnActivity: React.FC<{
   isStreaming: boolean;
   durationSeconds?: number;
   startedAtMs?: number;
+  /**
+   * Children kept out of the folded work. A rail waiting on an approval
+   * belongs here: folded away, nothing in the transcript said the turn was
+   * waiting on the user.
+   */
   persistentIndices?: number[];
+  /** The settled turn stopped on an approval nobody has answered yet. */
+  approvalPending?: boolean;
 }> = ({
   identity,
   regent = false,
@@ -435,6 +485,7 @@ export const TurnActivity: React.FC<{
   durationSeconds,
   startedAtMs,
   persistentIndices = [],
+  approvalPending = false,
 }) => {
   const { t } = useI18n();
   const bodyId = React.useId();
@@ -466,9 +517,11 @@ export const TurnActivity: React.FC<{
                 onClick={() => setExpanded(!expanded)}
                 className="regent-activity-toggle"
               >
-                {durationSeconds !== undefined &&
-                Number.isFinite(durationSeconds) &&
-                durationSeconds >= 0 ? (
+                {approvalPending ? (
+                  <span>{t('activityRail.approvalNeeded')}</span>
+                ) : durationSeconds !== undefined &&
+                  Number.isFinite(durationSeconds) &&
+                  durationSeconds >= 0 ? (
                   <WorkedDuration durationSeconds={durationSeconds} />
                 ) : (
                   <span>{t('activityRail.activity')}</span>
@@ -507,7 +560,7 @@ export const TurnActivity: React.FC<{
     );
   return (
     <>
-      {finalStart > 0 && (
+      {finalStart > 0 && (work.length > 0 || !approvalPending) && (
         <div className="min-w-0 w-full">
           <button
             type="button"
@@ -516,9 +569,13 @@ export const TurnActivity: React.FC<{
             onClick={() => setExpanded(!expanded)}
             className="activity-rail-header activity-turn-duration"
           >
-            {durationSeconds !== undefined &&
-            Number.isFinite(durationSeconds) &&
-            durationSeconds >= 0 ? (
+            {approvalPending ? (
+              <span className="shrink-0 whitespace-nowrap py-1 text-xs font-mono text-neutral-500 dark:text-neutral-400">
+                {t('activityRail.approvalNeeded')}
+              </span>
+            ) : durationSeconds !== undefined &&
+              Number.isFinite(durationSeconds) &&
+              durationSeconds >= 0 ? (
               <WorkedDuration durationSeconds={durationSeconds} startedAtMs={startedAtMs} />
             ) : (
               <span className="shrink-0 whitespace-nowrap py-1 text-xs font-mono text-neutral-500 dark:text-neutral-400">
