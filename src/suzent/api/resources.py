@@ -297,6 +297,18 @@ def chat_summaries(
             else None,
             **(
                 {
+                    "runtime": "acp",
+                    **(
+                        {"acpAgentName": acp_name}
+                        if (acp_name := navigation.get(chat_id, {}).get("acpAgentName"))
+                        else {}
+                    ),
+                }
+                if navigation.get(chat_id, {}).get("runtime") == "acp"
+                else {}
+            ),
+            **(
+                {
                     "forkedFromChatId": source,
                     "forkedFromChatTitle": navigation.get(chat_id, {}).get(
                         "forkedFromChatTitle"
