@@ -227,6 +227,7 @@
     ".releases/changes/identity-star-chart.json",
     ".releases/changes/image-context-menu.json",
     ".releases/changes/image-edit-support.json",
+    ".releases/changes/image-viewer-below-caption.json",
     ".releases/changes/image-viewer-close-position.json",
     ".releases/changes/image-viewer-slideshow.json",
     ".releases/changes/image-viewer-titlebar-shade.json",
