@@ -26,8 +26,39 @@ OverlayKind = Literal[
     "key",
     "scroll",
     "drag",
+    "status",
     "clear",
 ]
+
+OverlayPhase = Literal[
+    "idle",
+    "connecting",
+    "listening",
+    "user_speaking",
+    "thinking",
+    "speaking",
+    "observing",
+    "locating",
+    "acting",
+    "working",
+    "error",
+]
+
+_VALID_PHASES: frozenset[str] = frozenset(
+    {
+        "idle",
+        "connecting",
+        "listening",
+        "user_speaking",
+        "thinking",
+        "speaking",
+        "observing",
+        "locating",
+        "acting",
+        "working",
+        "error",
+    }
+)
 
 CoordinateSpace = Literal["auto", "physical", "dip"]
 ScrollDirection = Literal["up", "down", "left", "right"]
@@ -166,6 +197,15 @@ def build_overlay_event(
     count: int | None = None,
     duration_ms: int | None = None,
     space: CoordinateSpace = "auto",
+    phase: OverlayPhase | str | None = None,
+    session_active: bool | None = None,
+    watching_screen: bool | None = None,
+    watch_tick: bool | None = None,
+    working: bool | None = None,
+    speaker: Literal["user", "assistant"] | str | None = None,
+    transcript: str | None = None,
+    transcript_final: bool | None = None,
+    step: str | None = None,
 ) -> dict[str, Any]:
     """Construct a sanitized JSON-serializable desktop overlay payload."""
     if kind == "clear":
@@ -236,6 +276,29 @@ def build_overlay_event(
     ):
         event["durationMs"] = max(80, min(2500, duration_ms))
 
+    if isinstance(phase, str) and phase in _VALID_PHASES:
+        event["phase"] = phase
+    if isinstance(session_active, bool):
+        event["sessionActive"] = session_active
+    if isinstance(watching_screen, bool):
+        event["watchingScreen"] = watching_screen
+    if isinstance(watch_tick, bool) and watch_tick:
+        event["watchTick"] = True
+    if isinstance(working, bool):
+        event["working"] = working
+    if speaker in ("user", "assistant"):
+        event["speaker"] = speaker
+    if transcript is not None:
+        safe_tr, _ = redact_overlay_text(transcript, max_length=160)
+        if safe_tr is not None:
+            event["transcript"] = safe_tr
+    if isinstance(transcript_final, bool):
+        event["transcriptFinal"] = transcript_final
+    if step is not None:
+        safe_step, _ = redact_overlay_text(step, max_length=96)
+        if safe_step is not None:
+            event["step"] = safe_step
+
     return event
 
 
@@ -258,6 +321,15 @@ async def emit_desktop_overlay(
     count: int | None = None,
     duration_ms: int | None = None,
     space: CoordinateSpace = "auto",
+    phase: OverlayPhase | str | None = None,
+    session_active: bool | None = None,
+    watching_screen: bool | None = None,
+    watch_tick: bool | None = None,
+    working: bool | None = None,
+    speaker: Literal["user", "assistant"] | str | None = None,
+    transcript: str | None = None,
+    transcript_final: bool | None = None,
+    step: str | None = None,
     timeout: float = 0.15,
 ) -> bool:
     """Emit one desktop CUA overlay event if the Electron shell is connected.
@@ -289,6 +361,15 @@ async def emit_desktop_overlay(
             count=count,
             duration_ms=duration_ms,
             space=space,
+            phase=phase,
+            session_active=session_active,
+            watching_screen=watching_screen,
+            watch_tick=watch_tick,
+            working=working,
+            speaker=speaker,
+            transcript=transcript,
+            transcript_final=transcript_final,
+            step=step,
         )
         return await bridge.notify_overlay(payload, timeout=timeout)
     except Exception:
