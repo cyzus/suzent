@@ -2496,6 +2496,42 @@ def test_tool_detail_returns_the_whole_call_for_shared_chats(
     assert client.get("/mobile/client/chats/private/tools/call-1").status_code == 403
 
 
+def test_tool_detail_caps_the_result_unless_full_is_asked_for(
+    setup_client: tuple[TestClient, PairingStore],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from suzent.api.resources import MAX_TOOL_DETAIL
+
+    client, store = setup_client
+    output = json.dumps({"success": True, "metadata": {"new_content": "x" * 300_000}})
+    part = {
+        "type": "tool",
+        "toolName": "edit_file",
+        "toolCallId": "call-1",
+        "args": "{}",
+        "output": output,
+    }
+
+    async def detail(chat_id, *, include_runtime=True):
+        return {
+            "id": chat_id,
+            "title": chat_id,
+            "messages": [{"role": "assistant", "parts": [part]}],
+        }
+
+    monkeypatch.setattr("suzent.routes.chat_routes.load_chat_payload", detail)
+    result = grant(store, chat_ids=["shared"])
+    client.headers["Authorization"] = f"Bearer {result['token']}"
+
+    capped = client.get("/mobile/client/chats/shared/tools/call-1").json()
+    assert len(capped["output"]) == MAX_TOOL_DETAIL
+    assert capped["truncated"] is True
+
+    full = client.get("/mobile/client/chats/shared/tools/call-1?full=true").json()
+    assert full["output"] == output
+    assert full["truncated"] is False
+
+
 def test_detail_names_the_external_agent_and_a_permitted_fork_source(
     setup_client: tuple[TestClient, PairingStore],
     monkeypatch: pytest.MonkeyPatch,
