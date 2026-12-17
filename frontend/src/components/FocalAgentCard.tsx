@@ -8,6 +8,7 @@ import { useI18n } from '../i18n';
 import { useFocalStatus } from '../hooks/useFocalStatus';
 import { FOCAL_CHAT_ID, type FocalAgentStatus } from '../lib/focalAgent';
 import { hoverText } from '../lib/hoverText';
+import { CountBadge } from './CountBadge';
 
 interface FocalAgentCardProps {
   active: boolean;
@@ -239,14 +240,14 @@ export function FocalAgentCardView({
 
         {/* Compact waiting badge fades in smoothly on the right when folded. */}
         {waiting > 0 && (
-          <span
+          <CountBadge
+            count={waiting}
+            tone="attention"
             aria-hidden={!collapsed}
-            className={`pointer-events-none absolute right-[32px] top-1/2 -translate-y-1/2 rounded-xs bg-neutral-100 px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums text-neutral-700 transition-all duration-200 dark:bg-zinc-700 dark:text-zinc-200 ${
+            className={`pointer-events-none absolute right-[32px] top-1/2 -translate-y-1/2 transition-all duration-200 ${
               collapsed ? 'scale-100 opacity-100' : 'scale-90 opacity-0'
             }`}
-          >
-            {waiting}
-          </span>
+          />
         )}
       </section>
     );
@@ -286,11 +287,7 @@ export function FocalAgentCardView({
           >
             {statusLine}
           </span>
-          {hasNews && (
-            <span className="inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-[3px] bg-neutral-900 px-1 text-[9px] font-extrabold tabular-nums text-white dark:bg-neutral-100 dark:text-neutral-900">
-              {unread > 99 ? '99+' : unread}
-            </span>
-          )}
+          {hasNews && <CountBadge count={unread} />}
         </span>
       </span>
     </button>
@@ -338,11 +335,7 @@ export function FocalCollapsedStickyBar({
         <span className="truncate font-mono text-xs font-extrabold tracking-tight text-brutal-black dark:text-white">
           {t('chatList.focal.name')}
         </span>
-        {waiting > 0 && (
-          <span className="ml-auto shrink-0 border border-brutal-black bg-brutal-yellow px-1 font-mono text-[9.5px] font-extrabold tabular-nums text-brutal-black">
-            {waiting}
-          </span>
-        )}
+        {waiting > 0 && <CountBadge count={waiting} tone="attention" className="ml-auto" />}
       </button>
     </div>
   );

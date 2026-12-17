@@ -495,7 +495,7 @@ struct ContentView: View {
                             ToolbarItem(placement: .topBarTrailing) {
                                 Button { mailboxPath = []; mailboxOpen = true } label: {
                                     Image(systemName: "tray").overlay(alignment: .topTrailing) {
-                                        if model.mailboxUnreadCount > 0 { SuzentCountBadge(count: model.mailboxUnreadCount).offset(x: 12, y: -8) }
+                                        if model.mailboxUnreadCount > 0 { SuzentCountBadge(count: model.mailboxUnreadCount, ring: Color.suzentBackground).offset(x: 13.5, y: -9.5) }
                                     }
                                 }.accessibilityLabel("Inbox")
                             }

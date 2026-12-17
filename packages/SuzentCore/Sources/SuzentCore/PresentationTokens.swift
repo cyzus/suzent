@@ -6,6 +6,10 @@ public enum PresentationTokens {
     public static let green: UInt32 = 0xA8E6A3
     public static let yellow: UInt32 = 0xFFE666
     public static let yellow_dark: UInt32 = 0xE8C200
+    public static let count_badge_light: UInt32 = 0x171717
+    public static let count_badge_ink_light: UInt32 = 0xFFFFFF
+    public static let count_badge_dark: UInt32 = 0xF5F5F5
+    public static let count_badge_ink_dark: UInt32 = 0x171717
     public static let red: UInt32 = 0xFF0000
     public static let gray: UInt32 = 0x333333
     public static let code_bg: UInt32 = 0xf5f5f5

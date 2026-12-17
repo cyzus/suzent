@@ -177,15 +177,11 @@ fun RegentIdentity(working: Boolean = false, waiting: Int = 0, unread: Int = 0, 
     }
 }
 
-/** Regent's unread count: a square yellow tag with an ink border, pinned to the mark's corner. */
+/** Regent's unread count in the shared count style; [ring] separates it from the mark it is pinned to. */
 @Composable
-fun RegentUnreadBadge(count: Int, modifier: Modifier = Modifier) {
+fun RegentUnreadBadge(count: Int, modifier: Modifier = Modifier, ring: Color? = null) {
     val label = stringResource(R.string.regent_unread, count)
-    Box(modifier.heightIn(min = 20.dp).widthIn(min = 20.dp).background(suzentYellow()).border(1.5.dp, Color.Black)
-        .padding(horizontal = 4.dp).clearAndSetSemantics { contentDescription = label }, contentAlignment = Alignment.Center) {
-        Text(if (count > 99) "99+" else count.toString(), fontSize = 11.sp, lineHeight = 12.sp, fontWeight = FontWeight.Black,
-            color = Color.Black, maxLines = 1, style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"))
-    }
+    SuzentCountBadge(count, modifier.clearAndSetSemantics { contentDescription = label }, minSize = if (ring != null) 17.dp else 20.dp, ring = ring)
 }
 
 @Composable
@@ -284,7 +280,7 @@ fun RegentStage(activity: RegentActivity, unread: Int, pressed: Boolean, size: D
         }
         if (unread > 0) {
             RegentUnreadBadge(unread, Modifier.offset(unit * (RegentGeometry.BADGE_X.toFloat() + REGENT_MARGIN) - 10.dp, unit * RegentGeometry.BADGE_Y.toFloat() - 10.dp)
-                .graphicsLayer { rotationZ = shown.badgeRotation.toFloat() })
+                .graphicsLayer { rotationZ = shown.badgeRotation.toFloat() }, ring = face)
         }
     }
 }
