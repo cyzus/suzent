@@ -172,7 +172,7 @@ export function AgentBrowserPane({
                 {selected && (
                   <span
                     aria-hidden="true"
-                    className={`ml-2.5 h-1.5 w-1.5 shrink-0 ${acting ? 'bg-brutal-blue motion-safe:animate-pulse dark:bg-blue-400' : 'bg-neutral-400 dark:bg-zinc-500'}`}
+                    className={`ml-2.5 h-1.5 w-1.5 shrink-0 ${acting ? 'bg-zinc-900 motion-safe:animate-pulse dark:bg-zinc-100' : 'bg-neutral-400 dark:bg-zinc-500'}`}
                   />
                 )}
                 <button
@@ -249,7 +249,7 @@ export function AgentBrowserPane({
             spellCheck={false}
             autoCapitalize="off"
             autoCorrect="off"
-            className="ml-1 min-w-0 flex-1 border border-neutral-300 bg-neutral-50 px-2 py-1 font-mono text-[11px] focus:border-brutal-blue focus:bg-white focus:outline-hidden dark:border-zinc-600 dark:bg-zinc-900 dark:text-white dark:focus:border-blue-400"
+            className="ml-1 min-w-0 flex-1 border border-neutral-300 bg-neutral-50 px-2 py-1 font-mono text-[11px] focus:border-zinc-900 focus:bg-white focus:outline-hidden dark:border-zinc-600 dark:bg-zinc-900 dark:text-white dark:focus:border-zinc-300"
             value={address}
             onChange={(event) => setAddress(event.target.value)}
             onFocus={(event) => {

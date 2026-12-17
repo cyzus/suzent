@@ -64,7 +64,7 @@ function syncBadge() {
     clearTabBadge(badgedTabId);
     badgedTabId = undefined;
     chrome.action.setBadgeText({ text: "ON" });
-    chrome.action.setBadgeBackgroundColor?.({ color: "#27272A" });
+    chrome.action.setBadgeBackgroundColor?.({ color: "#71717A" });
     chrome.action.setBadgeTextColor?.({ color: "#FFFFFF" });
     return;
   }
@@ -73,7 +73,7 @@ function syncBadge() {
   }
   badgedTabId = selected;
   chrome.action.setBadgeText({ text: "LIVE" });
-  chrome.action.setBadgeBackgroundColor?.({ color: "#0066FF" });
+  chrome.action.setBadgeBackgroundColor?.({ color: "#141417" });
   chrome.action.setBadgeTextColor?.({ color: "#FFFFFF" });
   try {
     void chrome.action
@@ -81,7 +81,7 @@ function syncBadge() {
       ?.catch?.(() => {});
     chrome.action.setBadgeBackgroundColor?.({
       tabId: selected,
-      color: "#0066FF",
+      color: "#141417",
     });
     chrome.action.setBadgeTextColor?.({ tabId: selected, color: "#FFFFFF" });
   } catch {

@@ -4,7 +4,6 @@ import { BrowserView } from './BrowserView';
 import { WebSearchSidebarView } from './WebSearchSidebarView';
 import { WebPageReaderView } from './WebPageReaderView';
 import type { WebHistoryLog } from '../../hooks/useWebHistory';
-import { ChatStatusMark } from '../ChatStatusMark';
 import { DisclosureChevron } from '../DisclosureChevron';
 import { useI18n } from '../../i18n';
 
@@ -139,10 +138,13 @@ export const WebActivitiesView: React.FC<WebActivitiesViewProps> = ({
             <div className="text-[10px] font-bold uppercase text-neutral-400 dark:text-zinc-500 mb-0.5 tracking-wider">
               Current View
             </div>
-            <div className="flex items-center gap-1.5 text-xs font-mono font-bold text-brutal-black dark:text-neutral-200 uppercase min-w-0">
+            <div className="flex items-center gap-1.5 text-xs font-mono font-semibold text-zinc-900 dark:text-neutral-200 uppercase min-w-0">
               {isBrowserActiveView ? (
                 <>
-                  <ChatStatusMark status={isBrowserStreamActive ? 'running' : 'idle'} decorative />
+                  <span
+                    aria-hidden="true"
+                    className={`h-1.5 w-1.5 shrink-0 ${isBrowserStreamActive ? 'bg-zinc-900 motion-safe:animate-pulse dark:bg-zinc-100' : 'bg-neutral-300 dark:bg-zinc-600'}`}
+                  />
                   <GlobeAltIcon
                     className="h-3.5 w-3.5 shrink-0 text-neutral-500 dark:text-zinc-400"
                     aria-hidden="true"

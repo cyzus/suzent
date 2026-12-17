@@ -255,7 +255,7 @@ async def test_overlay_respects_strict_csp_trusted_types_hit_testing_and_snapsho
                 assert dom_check["ariaHidden"] == "true"
                 assert dom_check["hitId"] == "go"
                 assert "leaked-secret" not in dom_check["hudMasked"]
-                assert "••••••" in dom_check["hudMasked"]
+                assert "REDACTED" in dom_check["hudMasked"]
                 assert dom_check["frameVisible"] is True
                 assert dom_check["hudInViewport"] is True
 
@@ -318,7 +318,8 @@ async def test_overlay_respects_strict_csp_trusted_types_hit_testing_and_snapsho
                 )
                 assert glide_check["scrollOpacity"] == "0"
                 assert glide_check["animCount"] == 1
-                # At t=35ms of 115ms glide from (100,100) to (500,400), computed transform is mid-flight, not teleported to 500
+                # At t=35ms of 130ms glide from (100,100) to (500,400), computed transform is mid-flight, not teleported to destination
+                assert "498.5" not in glide_check["matrix"]
                 assert "500" not in glide_check["matrix"]
 
                 # Clean up overlay completely
