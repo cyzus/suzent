@@ -166,3 +166,22 @@ describe('parseTrigger for background commands', () => {
     expect(trigger.command?.output).toBe('');
   });
 });
+
+describe('buildTriggerPlan for background commands', () => {
+  it('keeps different commands on their own rows even after a quiet reply', () => {
+    const result = (id: string, task: string): Message => ({
+      role: 'system_triggered',
+      content: `Background shell command ${id} completed.\nTask: ${task}\nExit code: 0\nElapsed: 1s\n\nOutput (last 4000 characters):\nok`,
+    });
+    const rows: Message[] = [
+      result('a1', 'First'),
+      { role: 'assistant', content: '' },
+      result('b2', 'Second'),
+    ];
+    const plan = buildTriggerPlan(rows, new Set());
+    expect([...plan.rows.values()].map((run) => run.map((e) => e.trigger.source))).toEqual([
+      ['First'],
+      ['Second'],
+    ]);
+  });
+});

@@ -132,7 +132,7 @@ export function parseTrigger(content: string | undefined | null): ParsedTrigger 
       source: task || command[1],
       reference: command[1],
       body: result.output,
-      key: 'command',
+      key: `command:${command[1]}`,
       command: { status: command[2] as CommandResult['status'], ...result },
     };
   }
