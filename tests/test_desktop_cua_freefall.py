@@ -2672,3 +2672,119 @@ async def test_find_preserves_existing_ref_identities_and_confirmation_binds_com
     )
     assert legit_confirm.startswith("ok: dragged")
     assert len(dragged_pairs) == 1 and "Archive" in dragged_pairs[0]
+
+
+@pytest.mark.asyncio
+async def test_focus_changing_minimized_observe_serializes_with_physical_input_batch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import suzent.desktop.driver as drv_mod
+    from suzent.desktop.driver import WindowSummary
+
+    monkeypatch.setattr(drv_mod, "_restore_win32_hwnd_if_minimized", lambda _wid: None)
+    monkeypatch.setattr(drv_mod, "_is_win32_hwnd_foreground", lambda _wid: True)
+
+    timeline: list[str] = []
+
+    class _RawObsLockStub:
+        async def call_tool(self, name: str, _payload: str):
+            if name == "bring_to_front":
+                timeline.append("B:focus_minimized")
+            return SimpleNamespace(is_error=False, text="{}", structured_json="{}")
+
+        async def get_screen_size(self, _inp):
+            return SimpleNamespace(
+                is_error=False,
+                structured_json='{"width":1920,"height":1080,"scale_factor":1.0}',
+            )
+
+        async def get_window_state(self, _inp):
+            return SimpleNamespace(
+                is_error=False,
+                snapshot_id="s-min",
+                app_name="slack.exe",
+                window_title="Slack",
+                window_bounds=SimpleNamespace(x=0, y=0, width=800, height=600),
+                screenshot_width=800,
+                screenshot_height=600,
+                screenshot_scale=1.0,
+                elements=[],
+                images=[],
+                truncated=False,
+            )
+
+    class _BatchDriverA(CuaDesktopDriver):
+        def __init__(self) -> None:
+            super().__init__(raw_driver=object())
+
+        async def find_window(self, query=None, **_kw):
+            return None
+
+        async def press_combo(self, combo: str, **_kw) -> str:
+            timeline.append(f"A:press:{combo}:start")
+            await asyncio.sleep(0.08)
+            timeline.append(f"A:press:{combo}:end")
+            return f"ok: pressed {combo}"
+
+        async def type_text(self, text: str, **_kw) -> str:
+            timeline.append(f"A:type:{text}")
+            return f"ok: typed {text}"
+
+    class _MinimizedObsDriverB(CuaDesktopDriver):
+        def __init__(self) -> None:
+            super().__init__(raw_driver=_RawObsLockStub())
+            self._screen_size_cache = (1920.0, 1080.0, 1.0)
+            self._restored = False
+
+        async def find_window(self, query=None, *, window_id=None, **_kw):
+            return WindowSummary(
+                40,
+                444,
+                "slack.exe",
+                "Slack",
+                0,
+                0,
+                800,
+                600,
+                minimized=not self._restored,
+            )
+
+        async def _focus_window_handle(
+            self, pid: int, window_id: int, *, restore: bool = False
+        ) -> None:
+            await super()._focus_window_handle(pid, window_id, restore=restore)
+            self._restored = True
+
+        async def _fetch_window_state_with_electron_wakeup(
+            self, target_win, *, include_screenshot: bool = True
+        ):
+            return await self._driver.get_window_state(None)
+
+    sess_a = DesktopSession(
+        "batch-session-a",
+        driver=_BatchDriverA(),
+        permission_mode_resolver=lambda _c: PermissionMode.FULL_ACCESS,
+    )
+    sess_b = DesktopSession(
+        "obs-session-b",
+        driver=_MinimizedObsDriverB(),
+        permission_mode_resolver=lambda _c: PermissionMode.FULL_ACCESS,
+    )
+
+    async def _delayed_minimized_observe() -> None:
+        await asyncio.sleep(0.02)
+        await sess_b.observe_for_planner(app="Slack", include_screenshot=False)
+
+    await asyncio.gather(
+        sess_a.execute_lines(["press tab", 'type "safe"']),
+        _delayed_minimized_observe(),
+    )
+
+    # Session B's focus-stealing restore (`B:focus_minimized`) MUST wait until Session A's
+    # entire batch (`A:press:tab:start`, `A:press:tab:end`, `A:type:safe`) finishes!
+    assert timeline == [
+        "A:press:tab:start",
+        "A:press:tab:end",
+        "A:type:safe",
+        "B:focus_minimized",
+    ]

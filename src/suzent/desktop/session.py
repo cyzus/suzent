@@ -20,6 +20,8 @@ from suzent.desktop.driver import (
     DesktopUnavailableError,
     _is_win32_hwnd_foreground,
     _resolve_web_url,
+    acquire_physical_input_lock,
+    get_physical_input_lock as get_physical_input_lock,
     is_blocked_shell_identity,
     is_blocked_shell_spec,
     is_blocked_shell_window,
@@ -42,15 +44,6 @@ logger = get_logger(__name__)
 ACT_LINE_LIMIT = 12
 MAX_WAIT_MS = 5000
 DECISION_MIN_CONFIDENCE = 0.6
-
-# Process-wide mutex serializing physical OS mouse/keyboard batches across sessions
-# so concurrent sub-agents never steal foreground HWND focus or interleave keystrokes.
-_GLOBAL_PHYSICAL_INPUT_LOCK = asyncio.Lock()
-
-
-def get_physical_input_lock() -> asyncio.Lock:
-    """Return the process-wide lock guarding physical OS mouse/keyboard batches."""
-    return _GLOBAL_PHYSICAL_INPUT_LOCK
 
 
 _VERB_ALIASES: dict[str, str] = {
@@ -1556,7 +1549,7 @@ class DesktopSession:
         done_steps: list[str] = []
 
         explicit_app = app.strip() if isinstance(app, str) and app.strip() else None
-        async with self._lock, _GLOBAL_PHYSICAL_INPUT_LOCK:
+        async with self._lock, acquire_physical_input_lock():
             batch_preview = " -> ".join(
                 redact_command_for_log(c, force_redact_text=True) for c in parsed[:2]
             )

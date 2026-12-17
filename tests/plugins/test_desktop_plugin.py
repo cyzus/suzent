@@ -223,6 +223,16 @@ def test_enabled_desktop_plugin_registers_the_tool_and_skill(tmp_path: Path) -> 
 
 def test_desktop_reads_are_read_only_and_act_requires_approval() -> None:
     assert DesktopTool.is_readonly_call({"action": "observe"}) is True
+    assert (
+        DesktopTool.is_readonly_call({"action": "observe", "screenshot_path": ""})
+        is True
+    )
+    assert (
+        DesktopTool.is_readonly_call(
+            {"action": "observe", "screenshot_path": "shot.jpg"}
+        )
+        is False
+    )
     assert DesktopTool.is_readonly_call({"action": "windows"}) is True
     assert DesktopTool.is_readonly_call({"action": "find", "target": "搜索"}) is True
     assert (
@@ -230,6 +240,12 @@ def test_desktop_reads_are_read_only_and_act_requires_approval() -> None:
         is False
     )
 
+    assert (
+        DesktopTool.remember_as(
+            {"action": "observe", "screenshot_path": "shot.jpg"}
+        ).match
+        is None
+    )
     remember = DesktopTool.remember_as({"action": "act", "lines": ["press enter"]})
     assert remember.label == "desktop act"
     assert remember.match == {"action": "act"}
@@ -415,3 +431,27 @@ async def test_desktop_tool_connects_planner_approval_for_risky_labels_while_kee
     )
     assert plan_res.success is False
     assert plan_res.error_code == ToolErrorCode.PERMISSION_DENIED
+
+    # Saving an observation screenshot is a file mutation and must be denied in strict_readonly mode
+    # without overwriting existing files!
+    existing = Path(__file__).resolve().parent / "_tmp_readonly_guard.txt"
+    try:
+        existing.write_text("do-not-overwrite", encoding="utf-8")
+        strict_ctx = SimpleNamespace(
+            deps=SimpleNamespace(
+                chat_id="chat-risky",
+                permission_mode="strict_readonly",
+                tool_approval_policy={},
+            )
+        )
+        shot_deny = await tool.forward(
+            strict_ctx,
+            action="observe",
+            app="Mail",
+            screenshot_path=str(existing),
+        )
+        assert shot_deny.success is False
+        assert shot_deny.error_code == ToolErrorCode.PERMISSION_DENIED
+        assert existing.read_text(encoding="utf-8") == "do-not-overwrite"
+    finally:
+        existing.unlink(missing_ok=True)

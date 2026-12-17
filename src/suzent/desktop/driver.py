@@ -14,7 +14,11 @@ import struct
 import subprocess
 import sys
 import time
+import weakref
 import webbrowser
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -39,6 +43,45 @@ logger = get_logger(__name__)
 
 _APP_CATALOG_TTL_SECONDS = 120.0
 _UNINSTALL_WORDS = ("uninstall", "uninst", "卸载", "移除")
+
+# Process-wide per-event-loop mutex serializing physical OS focus/mouse/keyboard
+# operations across sessions (including focus-changing observations of minimized windows).
+# Re-entrant within the same asyncio Task context via `_PHYSICAL_LOCK_HELD`.
+_PHYSICAL_INPUT_LOCKS: weakref.WeakKeyDictionary[
+    asyncio.AbstractEventLoop, asyncio.Lock
+] = weakref.WeakKeyDictionary()
+_FALLBACK_PHYSICAL_INPUT_LOCK = asyncio.Lock()
+_PHYSICAL_LOCK_HELD: ContextVar[bool] = ContextVar(
+    "_suzent_physical_input_lock_held", default=False
+)
+
+
+def get_physical_input_lock() -> asyncio.Lock:
+    """Return the shared lock guarding physical OS focus/mouse/keyboard operations on the running loop."""
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return _FALLBACK_PHYSICAL_INPUT_LOCK
+    lock = _PHYSICAL_INPUT_LOCKS.get(loop)
+    if lock is None:
+        lock = asyncio.Lock()
+        _PHYSICAL_INPUT_LOCKS[loop] = lock
+    return lock
+
+
+@asynccontextmanager
+async def acquire_physical_input_lock() -> AsyncIterator[None]:
+    """Acquire the process-wide physical input lock (re-entrant within the current task)."""
+    if _PHYSICAL_LOCK_HELD.get():
+        yield
+        return
+    async with get_physical_input_lock():
+        tok = _PHYSICAL_LOCK_HELD.set(True)
+        try:
+            yield
+        finally:
+            _PHYSICAL_LOCK_HELD.reset(tok)
+
 
 _BLOCKED_SHELL_STEMS: frozenset[str] = frozenset(
     {
@@ -981,33 +1024,35 @@ class CuaDesktopDriver:
         self, pid: int, window_id: int, *, restore: bool = False
     ) -> None:
         """Bring ``(pid, window_id)`` to the foreground, raising if native focus fails."""
-        if restore:
-            await asyncio.to_thread(_restore_win32_hwnd_if_minimized, window_id)
-        res = await self._call_tool_json(
-            "bring_to_front",
-            {
-                "pid": pid,
-                "window_id": window_id,
-                "session": self._session_name,
-            },
-        )
-        if not res["ok"]:
-            detail = res["text"] or res["error_code"] or f"window_id={window_id}"
-            raise RuntimeError(f"Failed to bring target window to front: {detail}")
+        async with acquire_physical_input_lock():
+            if restore:
+                await asyncio.to_thread(_restore_win32_hwnd_if_minimized, window_id)
+            res = await self._call_tool_json(
+                "bring_to_front",
+                {
+                    "pid": pid,
+                    "window_id": window_id,
+                    "session": self._session_name,
+                },
+            )
+            if not res["ok"]:
+                detail = res["text"] or res["error_code"] or f"window_id={window_id}"
+                raise RuntimeError(f"Failed to bring target window to front: {detail}")
 
     async def bring_to_front(self, win: WindowSummary) -> WindowSummary:
         """Restore if minimized and bring ``win`` to the foreground."""
-        await self._focus_window_handle(
-            win.pid, win.window_id, restore=bool(win.minimized)
-        )
-        if win.minimized:
-            await asyncio.sleep(0.18)
-            refreshed = await self.find_window(
-                window_id=win.window_id, include_minimized=True
+        async with acquire_physical_input_lock():
+            await self._focus_window_handle(
+                win.pid, win.window_id, restore=bool(win.minimized)
             )
-            if refreshed is not None:
-                return refreshed
-        return win
+            if win.minimized:
+                await asyncio.sleep(0.18)
+                refreshed = await self.find_window(
+                    window_id=win.window_id, include_minimized=True
+                )
+                if refreshed is not None:
+                    return refreshed
+            return win
 
     async def launch_or_focus(self, app_query: str) -> WindowSummary:
         """Focus an already-running app window, open a web URL/service, or launch an installed app."""
@@ -1487,7 +1532,8 @@ class CuaDesktopDriver:
             and target_win.minimized
             and (app or window_id is not None)
         ):
-            target_win = await self.bring_to_front(target_win)
+            async with acquire_physical_input_lock():
+                target_win = await self.bring_to_front(target_win)
 
         seq = store.next_seq()
         frame: DesktopFrame | None = None

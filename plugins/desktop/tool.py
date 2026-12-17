@@ -18,6 +18,10 @@ from suzent.desktop.session import ACT_LINE_LIMIT
 from suzent.logger import get_logger
 from suzent.permissions.models import PermissionMode
 from suzent.tools.base import RememberAs, Tool, ToolErrorCode, ToolResult
+from suzent.tools.filesystem.file_tool_utils import (
+    get_or_create_path_resolver,
+    is_windows_unc_path,
+)
 
 logger = get_logger(__name__)
 
@@ -76,7 +80,14 @@ class DesktopTool(Tool):
 
     @classmethod
     def is_readonly_call(cls, args: dict[str, Any]) -> bool:
-        return str(args.get("action") or "").strip() in _READONLY_ACTIONS
+        action = str(args.get("action") or "").strip()
+        if action not in _READONLY_ACTIONS:
+            return False
+        if action == "observe":
+            shot_path = args.get("screenshot_path")
+            if shot_path is not None and str(shot_path).strip():
+                return False
+        return True
 
     @classmethod
     def invalid_call_reason(cls, args: dict[str, Any]) -> str | None:
@@ -110,6 +121,8 @@ class DesktopTool(Tool):
     def remember_as(cls, args: dict[str, Any]) -> RememberAs:
         action = str(args.get("action") or "").strip()
         if not action:
+            return RememberAs(None)
+        if action == "observe" and str(args.get("screenshot_path") or "").strip():
             return RememberAs(None)
         return RememberAs({"action": action}, f"desktop {action}")
 
@@ -193,7 +206,46 @@ class DesktopTool(Tool):
                 return ToolResult.success_result(text)
 
             if action == "observe":
-                need_shot = bool(screenshot_path) or True
+                saving_shot = bool(
+                    screenshot_path is not None and str(screenshot_path).strip()
+                )
+                if saving_shot:
+                    policy = getattr(ctx.deps, "tool_approval_policy", None) or {}
+                    if (
+                        policy.get(self.name) == "always_deny"
+                        or policy.get(self.tool_name) == "always_deny"
+                    ):
+                        Tool.audit_operation(
+                            "desktop", "observe", ToolErrorCode.PERMISSION_DENIED.value
+                        )
+                        return ToolResult.error_result(
+                            ToolErrorCode.PERMISSION_DENIED,
+                            "denied: Desktop tool is denied by tool approval policy.",
+                        )
+                    eff_mode = _resolve_deps_permission_mode(ctx.deps)
+                    if eff_mode in {
+                        PermissionMode.PLAN,
+                        PermissionMode.STRICT_READONLY,
+                    }:
+                        Tool.audit_operation(
+                            "desktop", "observe", ToolErrorCode.PERMISSION_DENIED.value
+                        )
+                        return ToolResult.error_result(
+                            ToolErrorCode.PERMISSION_DENIED,
+                            f"denied: Saving observation screenshots is not allowed in '{eff_mode.value}' mode.",
+                        )
+                if saving_shot and screenshot_path is not None:
+                    if is_windows_unc_path(screenshot_path):
+                        Tool.audit_operation(
+                            "desktop",
+                            "observe",
+                            ToolErrorCode.UNC_PATH_NOT_SUPPORTED.value,
+                        )
+                        return ToolResult.error_result(
+                            ToolErrorCode.UNC_PATH_NOT_SUPPORTED,
+                            "UNC paths are not supported for screenshot_path.",
+                        )
+                need_shot = saving_shot or True
                 frame, table, summary = await session.observe_for_planner(
                     app=app,
                     window_id=window_id,
@@ -212,12 +264,23 @@ class DesktopTool(Tool):
                     )
                     return ToolResult.error_result(ToolErrorCode.NOT_FOUND, summary)
                 saved_to: str | None = None
-                if screenshot_path and frame is not None:
-                    out_path = Path(screenshot_path)
-                    if not out_path.is_absolute():
-                        custom_ws = getattr(ctx.deps, "custom_workspace", None)
-                        if custom_ws:
-                            out_path = Path(custom_ws) / out_path
+                if saving_shot and screenshot_path and frame is not None:
+                    if getattr(ctx.deps, "path_resolver", None) is not None or getattr(
+                        ctx.deps, "sandbox_enabled", False
+                    ):
+                        out_path = get_or_create_path_resolver(ctx.deps).resolve(
+                            screenshot_path
+                        )
+                    else:
+                        out_path = Path(screenshot_path)
+                        if not out_path.is_absolute():
+                            base_ws = (
+                                getattr(ctx.deps, "custom_workspace", None)
+                                or getattr(ctx.deps, "cwd", None)
+                                or getattr(ctx.deps, "workspace_root", None)
+                            )
+                            if base_ws:
+                                out_path = Path(base_ws) / out_path
                     out_path.parent.mkdir(parents=True, exist_ok=True)
                     out_path.write_bytes(frame.jpeg)
                     saved_to = str(out_path)
