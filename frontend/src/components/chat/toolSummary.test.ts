@@ -162,6 +162,12 @@ describe('getToolSummary', () => {
     expect(line('browser_action', { command: 'press', arguments: ['@g2e1', 'Enter'] })).toBe(
       'Browser press · @g2e1 Enter'
     );
+    expect(line('browser_action', { command: 'press', arguments: ['@g2e1', '7'] })).toBe(
+      'Browser press · @g2e1'
+    );
+    expect(line('browser_action', { command: 'press', arguments: ['@g2e1', 'Shift+A'] })).toBe(
+      'Browser press · @g2e1'
+    );
     expect(line('browser_action', { command: 'click_coords', arguments: ['320', '480'] })).toBe(
       'Browser click_coords · (320, 480)'
     );

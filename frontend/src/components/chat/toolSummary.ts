@@ -394,7 +394,28 @@ const BUILDERS: Record<string, Builder> = {
     ) {
       shown = str(list[0]);
     } else if (command === 'press') {
-      const parts = [str(list[0]), str(list[1])].filter(Boolean);
+      const ref = str(list[0]);
+      const key = str(list[1]);
+      const isPrintable = (() => {
+        if (!key) return false;
+        const trimmed = key.trim();
+        if (trimmed.length === 1) return true;
+        const low = trimmed.toLowerCase();
+        if (low === 'space') return true;
+        const parts = low
+          .split('+')
+          .map((p) => p.trim())
+          .filter(Boolean);
+        if (
+          parts
+            .slice(0, -1)
+            .some((m) => ['control', 'ctrl', 'alt', 'meta', 'command', 'cmd'].includes(m))
+        ) {
+          return false;
+        }
+        return parts.length > 1 && parts[parts.length - 1].length === 1;
+      })();
+      const parts = [ref, isPrintable ? null : key].filter(Boolean);
       shown = parts.length ? parts.join(' ') : null;
     } else if (command === 'click_coords') {
       const x = int(list[0]);
