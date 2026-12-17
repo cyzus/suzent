@@ -1498,3 +1498,114 @@ async def test_launch_or_focus_url_selects_browser_that_opened_url_not_hardcoded
     assert chosen.window_id == 202
     assert chosen.app_name == "chrome.exe"
     assert focused_ids == [202]
+
+
+@pytest.mark.asyncio
+async def test_observe_after_invalidates_stale_frame_and_targetless_type_focuses_app(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import time
+    import suzent.desktop.session as sess_mod
+    from suzent.desktop.driver import WindowSummary
+    from suzent.desktop.resolver import DesktopResolver
+
+    monkeypatch.setattr(sess_mod, "_is_win32_hwnd_foreground", lambda _wid: False)
+
+    vision_frames_seen: list[bytes] = []
+    focused_windows: list[int] = []
+    typed_texts: list[str] = []
+    page_version = 1
+
+    region = CaptureRegion(0, 0, 1000, 800, 1000, 800)
+
+    class _PageDriver(CuaDesktopDriver):
+        def __init__(self) -> None:
+            super().__init__(raw_driver=object())
+
+        async def find_window(self, query=None, **_kw):
+            if query == "MissingApp":
+                return None
+            return WindowSummary(10, 555, "notepad.exe", "Notepad", 0, 0, 1000, 800)
+
+        async def bring_to_front(self, win: WindowSummary) -> WindowSummary:
+            focused_windows.append(win.window_id)
+            return win
+
+        async def observe(self, store, *, include_screenshot: bool = True, **_kw):
+            seq = store.next_seq()
+            frm = (
+                DesktopFrame(
+                    seq=seq,
+                    jpeg=f"jpeg-v{page_version}".encode("utf-8"),
+                    region=region,
+                    captured_at=time.monotonic(),
+                )
+                if include_screenshot
+                else None
+            )
+            tbl = ElementTable(
+                f"s{seq}",
+                seq,
+                10,
+                555,
+                "notepad.exe",
+                f"Notepad-v{page_version}",
+                region,
+                {},
+            )
+            store.update(frame=frm, table=tbl)
+            return frm, tbl
+
+        async def click_phys_point(self, px: int, py: int, **_kw) -> str:
+            return f"ok: clicked ({px},{py})"
+
+        async def type_text(self, text: str, **_kw) -> str:
+            typed_texts.append(text)
+            return f"ok: typed {text}"
+
+        async def press_combo(self, combo: str, **_kw) -> str:
+            nonlocal page_version
+            page_version += 1
+            return f"ok: pressed {combo}"
+
+    async def _vision_grounder(
+        _target: str, frame: DesktopFrame
+    ) -> tuple[int, int] | None:
+        vision_frames_seen.append(frame.jpeg)
+        return (400, 300)
+
+    async def _no_decide(*_a, **_kw):
+        return None
+
+    sess = DesktopSession(
+        "frame-and-focus-test",
+        driver=_PageDriver(),
+        resolver=DesktopResolver(
+            decide_fn=_no_decide, vision_grounder=_vision_grounder
+        ),
+        permission_mode_resolver=lambda _c: PermissionMode.FULL_ACCESS,
+    )
+
+    # 1. Initial observe captures jpeg-v1; act with observe_after=True advances page to v2
+    # using include_screenshot=False. Immediate Vision grounding (<1s) MUST recapture jpeg-v2!
+    await sess.observe_for_planner(app="Notepad")
+    assert sess.store.latest_frame is not None
+    assert sess.store.latest_frame.jpeg == b"jpeg-v1"
+
+    await sess.execute_lines(["press enter"], app="Notepad", observe_after=True)
+    assert sess.store.latest_frame is None
+
+    await sess.execute_lines(['click @"Custom Canvas Button"'], app="Notepad")
+    assert vision_frames_seen == [b"jpeg-v2"]
+
+    # 2. Targetless `type "hello"` with `app="Notepad"` must focus Notepad before typing,
+    # and fail with `not_found:` when `app="MissingApp"` cannot be found!
+    focused_windows.clear()
+    out_type = await sess.execute_lines(['type "hello world"'], app="Notepad")
+    assert "ok: typed hello world" in out_type
+    assert focused_windows == [555]
+    assert typed_texts == ["hello world"]
+
+    out_missing = await sess.execute_lines(['type "should not type"'], app="MissingApp")
+    assert out_missing.startswith("not_found:")
+    assert typed_texts == ["hello world"]

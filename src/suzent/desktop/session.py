@@ -19,6 +19,7 @@ from suzent.core.decisions import decide
 from suzent.desktop.driver import (
     CuaDesktopDriver,
     DesktopUnavailableError,
+    _is_win32_hwnd_foreground,
 )
 from suzent.desktop.elements import (
     DesktopFrame,
@@ -594,6 +595,10 @@ def _revalidate_tracked_element(
     return None
 
 
+class _TargetWindowNotFoundError(LookupError):
+    """Raised when an explicit ``app`` scope cannot be resolved to an open window."""
+
+
 class DesktopSession:
     """Per-chat / per-voice-call desktop session combining CuaDriver, ElementStore, and Resolver."""
 
@@ -883,12 +888,13 @@ class DesktopSession:
                 return fast
 
         # 2. Refresh co-captured frame + ElementTable once before escalating to L2 / L3 Vision!
-        if (
-            table is None
-            or age > 1.0
-            or window_mismatch
-            or self.store.latest_frame is None
-        ):
+        cached_frame = self.store.latest_frame
+        frame_stale_or_mismatched = (
+            cached_frame is None
+            or (table is not None and cached_frame.seq != table.frame_seq)
+            or (time.monotonic() - cached_frame.captured_at) > 2.2
+        )
+        if table is None or age > 1.0 or window_mismatch or frame_stale_or_mismatched:
             await self.driver.observe(
                 self.store,
                 app=effective_app,
@@ -1222,6 +1228,7 @@ class DesktopSession:
                 # - Cross-target UI mutation (e.g. click @"标签页" -> type @"页码" "19") invalidates
                 #   the pre-click snapshot so step 2 observes the newly rendered UI.
                 focused_target: tuple[str, ResolvedTarget] | None = None
+                window_focused_in_batch = False
                 ui_mutated_since_observe = False
 
                 for cmd in parsed:
@@ -1313,6 +1320,7 @@ class DesktopSession:
                                 await asyncio.sleep(0.12)
                                 if self.store.latest_table is not None:
                                     self.store.latest_table.captured_at = 0.0
+                                self.store.latest_frame = None
                                 ui_mutated_since_observe = False
                             resolved = await self._resolve_cmd_endpoint(
                                 cmd.target, cmd.coords, app=app
@@ -1414,37 +1422,51 @@ class DesktopSession:
                         )
                         return self._summarize_partial(done_steps, msg)
 
+                    step_already_focused = reused_focus or (
+                        cmd.verb == "type"
+                        and resolved is None
+                        and (focused_target is not None or window_focused_in_batch)
+                    )
                     step_out = await self._run_single(
                         cmd,
                         resolved,
                         resolved_to,
-                        already_focused=reused_focus,
+                        already_focused=step_already_focused,
+                        explicit_app=app,
                     )
                     done_steps.append(step_out)
 
                     if cmd.verb == "click" and cmd.target and resolved is not None:
                         focused_target = (cmd.target, resolved)
+                        window_focused_in_batch = True
                         ui_mutated_since_observe = True
                     elif cmd.verb in {"open", "focus"}:
                         focused_target = None
+                        window_focused_in_batch = True
                         ui_mutated_since_observe = (
                             False  # open/focus already re-observed
                         )
                     elif cmd.verb in {"double", "right", "drag", "scroll"}:
                         focused_target = None
+                        window_focused_in_batch = True
+                        ui_mutated_since_observe = True
+                    elif cmd.verb == "type":
+                        window_focused_in_batch = True
                         ui_mutated_since_observe = True
                     elif cmd.verb == "press":
                         combo_low = (cmd.combo or "").strip().lower()
                         if combo_low in {"ctrl+a", "cmd+a", "backspace", "delete"}:
                             # Keep focused_target alive across select-all / backspace!
-                            pass
+                            ui_mutated_since_observe = True
                         else:
                             focused_target = None
                             if combo_low in {"enter", "return", "escape", "esc", "tab"}:
                                 ui_mutated_since_observe = True
 
-                if ui_mutated_since_observe and self.store.latest_table is not None:
-                    self.store.latest_table.captured_at = 0.0
+                if ui_mutated_since_observe:
+                    if self.store.latest_table is not None:
+                        self.store.latest_table.captured_at = 0.0
+                    self.store.latest_frame = None
 
                 tail = ""
                 if observe_after:
@@ -1465,6 +1487,10 @@ class DesktopSession:
                     redact_sensitive_text(summary[:220]),
                 )
                 return summary
+            except _TargetWindowNotFoundError as exc:
+                safe_msg = f"not_found: {redact_sensitive_text(str(exc))}"
+                logger.info("DesktopSession act stopped: {}", safe_msg)
+                return self._summarize_partial(done_steps, safe_msg)
             except DesktopUnavailableError as exc:
                 return f"desktop_unavailable: {redact_sensitive_text(str(exc))}"
             except Exception as exc:
@@ -1528,6 +1554,7 @@ class DesktopSession:
         resolved_to: ResolvedTarget | None = None,
         *,
         already_focused: bool = False,
+        explicit_app: str | None = None,
     ) -> str:
         if cmd.verb == "wait":
             await asyncio.sleep(cmd.wait_ms / 1000.0)
@@ -1645,15 +1672,31 @@ class DesktopSession:
                     await self.driver.click_phys_point(resolved.phys_x, resolved.phys_y)
                     await asyncio.sleep(0.05)
                 return await self.driver.type_text(cmd.text, clear_first=True)
+            scope_app = explicit_app or self._active_app_hint
+            if scope_app and hasattr(self.driver, "find_window"):
+                win = await self.driver.find_window(scope_app, include_minimized=True)
+                if win is None:
+                    if explicit_app:
+                        raise _TargetWindowNotFoundError(
+                            f"Could not locate application window '{explicit_app}'."
+                        )
+                elif not already_focused and (
+                    win.minimized or not _is_win32_hwnd_foreground(win.window_id)
+                ):
+                    await self.driver.bring_to_front(win)
+                    await asyncio.sleep(0.05)
             return await self.driver.type_text(cmd.text)
 
         if cmd.verb == "press":
             assert cmd.combo is not None
-            win = (
-                await self.driver.find_window(self._active_app_hint)
-                if self._active_app_hint
-                else None
-            )
+            scope_app = explicit_app or self._active_app_hint
+            win = None
+            if scope_app and hasattr(self.driver, "find_window"):
+                win = await self.driver.find_window(scope_app, include_minimized=True)
+                if win is None and explicit_app:
+                    raise _TargetWindowNotFoundError(
+                        f"Could not locate application window '{explicit_app}'."
+                    )
             return await self.driver.press_combo(cmd.combo, win=win)
 
         if cmd.verb == "scroll":

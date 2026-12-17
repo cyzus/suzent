@@ -358,6 +358,15 @@ class ElementStore:
     ) -> None:
         if frame is not None:
             self.latest_frame = frame
+        elif (
+            table is not None
+            and self.latest_frame is not None
+            and self.latest_frame.seq != table.frame_seq
+        ):
+            # A table-only refresh (include_screenshot=False) supersedes any older
+            # pre-mutation screenshot so vision grounding never pairs a fresh table
+            # with a stale frame from an earlier UI state.
+            self.latest_frame = None
         if table is not None:
             self.latest_table = table
             if self.exposed_table is None:
