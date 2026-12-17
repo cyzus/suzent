@@ -523,6 +523,36 @@ def _is_win32_hwnd_foreground(window_id: int) -> bool:
         return False
 
 
+def normalize_key_combo(combo: str) -> list[str]:
+    """Normalize a key combo into the exact canonical key tokens delivered to ``cua_driver``.
+
+    Shared by both ``DesktopSession`` safety gating and ``CuaDesktopDriver.press_combo`` so
+    modifier aliases (e.g. ``cmd+r`` -> ``win+r`` on Windows) cannot bypass Tier 0 blocks.
+    """
+    parts = [p.strip().lower() for p in (combo or "").split("+") if p.strip()]
+    if not parts:
+        return []
+    os_super = "meta" if sys.platform == "darwin" else "win"
+    key_aliases = {
+        "return": "enter",
+        "esc": "escape",
+        "del": "delete",
+        "pgdn": "pagedown",
+        "pgup": "pageup",
+        "cmd": os_super,
+        "command": os_super,
+        "windows": os_super,
+        "win": os_super,
+        "super": os_super,
+        "meta": os_super,
+        "control": "ctrl",
+        "ctl": "ctrl",
+        "option": "alt",
+        "opt": "alt",
+    }
+    return [key_aliases.get(p, p) for p in parts]
+
+
 def _detect_default_browser_hint() -> str | None:
     """Best-effort detection of the OS default HTTPS browser stem (e.g. 'chrome', 'msedge', 'firefox')."""
     token_map = (
@@ -1974,21 +2004,9 @@ class CuaDesktopDriver:
             label=win.title or win.app_name if win is not None else None,
             space="physical",
         )
-        parts = [p.strip().lower() for p in combo.split("+") if p.strip()]
-        if not parts:
+        mapped = normalize_key_combo(combo)
+        if not mapped:
             raise ValueError("Empty key combo")
-        key_aliases = {
-            "return": "enter",
-            "esc": "escape",
-            "del": "delete",
-            "pgdn": "pagedown",
-            "pgup": "pageup",
-            "cmd": "meta" if sys.platform == "darwin" else "win",
-            "command": "meta" if sys.platform == "darwin" else "win",
-            "control": "ctrl",
-            "option": "alt",
-        }
-        mapped = [key_aliases.get(p, p) for p in parts]
         drv = await self.ensure_driver()
         cd = self._load_cua_module()
         target_desktop = cd.ActionTarget.DESKTOP("primary")
@@ -2022,7 +2040,24 @@ class CuaDesktopDriver:
         *,
         point: tuple[int, int] | None = None,
         win: WindowSummary | None = None,
+        window_target: tuple[int, int] | None = None,
     ) -> str:
+        if win is not None and (
+            win.minimized or not _is_win32_hwnd_foreground(win.window_id)
+        ):
+            win = await self.bring_to_front(win)
+        elif window_target is not None and not _is_win32_hwnd_foreground(
+            window_target[1]
+        ):
+            await self._call_tool_json(
+                "bring_to_front",
+                {
+                    "pid": window_target[0],
+                    "window_id": window_target[1],
+                    "session": self._session_name,
+                },
+            )
+
         drv = await self.ensure_driver()
         cd = self._load_cua_module()
         dir_map = {

@@ -1844,3 +1844,136 @@ async def test_shortcut_press_invalidates_observations_and_coord_type_extracts_t
     res_type = await sess.execute_lines(['type 500 500 "hello"'], allow_raw_coords=True)
     assert "ok: typed hello" in res_type
     assert clicked == ["pt:500,400", "typed:hello"]
+
+
+@pytest.mark.asyncio
+async def test_shortcut_alias_tier0_block_scroll_focus_and_window_id_scope_switch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import sys
+    import time
+    import suzent.desktop.driver as drv_mod
+    from suzent.desktop.driver import WindowSummary
+
+    # 1. On Windows/Linux (`sys.platform != "darwin"`), `cmd+r` / `command+r` / `cmd+x`
+    # normalize to `win+r` / `win+x` and MUST be blocked by Tier 0 (`0:shortcut`)!
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(drv_mod, "_is_win32_hwnd_foreground", lambda _wid: False)
+
+    region = CaptureRegion(0, 0, 1000, 800, 1000, 800)
+    brought_to_front: list[int] = []
+    clicked_wins: list[tuple[int, str]] = []
+    scrolled_points: list[tuple[float, float]] = []
+
+    win_a = WindowSummary(10, 111, "appa.exe", "App A", 0, 0, 1000, 800)
+    win_b = WindowSummary(20, 222, "appb.exe", "App B", 100, 50, 800, 600)
+
+    class _FakeScrollCD:
+        class ScrollDirection:
+            UP = "up"
+            DOWN = "down"
+            LEFT = "left"
+            RIGHT = "right"
+
+        class DesktopScope:
+            DESKTOP = "desktop"
+
+        class ScrollBy:
+            LINE = "line"
+
+        class ScrollInput:
+            def __init__(self, *, x, y, **_kw):
+                self.x, self.y = x, y
+
+    class _RawScrollDriver:
+        async def call_tool(self, name: str, payload: str):
+            return SimpleNamespace(is_error=False, text="{}", structured_json="{}")
+
+        async def scroll(self, inp):
+            scrolled_points.append((inp.x, inp.y))
+            return SimpleNamespace(is_error=False, text="ok")
+
+    class _TwoWindowDriver(CuaDesktopDriver):
+        def __init__(self) -> None:
+            super().__init__(raw_driver=_RawScrollDriver())
+
+        def _load_cua_module(self):
+            return _FakeScrollCD
+
+        async def find_window(self, query=None, *, window_id=None, **_kw):
+            if window_id == 111 or query in ("App A", "appa.exe"):
+                return win_a
+            if window_id == 222 or query in ("App B", "appb.exe"):
+                return win_b
+            return None
+
+        async def bring_to_front(self, win: WindowSummary) -> WindowSummary:
+            brought_to_front.append(win.window_id)
+            return win
+
+        async def observe(self, store, *, app=None, window_id=None, **_kw):
+            seq = store.next_seq()
+            w = win_b if (window_id == 222 or app in ("App B", "appb.exe")) else win_a
+            lbl = "Button in B" if w.window_id == 222 else "Button in A"
+            el = TrackedElement(
+                num=1,
+                token=f"tok-{w.window_id}",
+                pid=w.pid,
+                window_id=w.window_id,
+                snapshot_id=f"s-{w.window_id}-{seq}",
+                role="button",
+                label=lbl,
+                value="",
+                actions=("click",),
+                is_password=False,
+                in_web_content=True,
+                enabled=True,
+                phys_rect=(w.x + 100.0, w.y + 80.0, 120.0, 36.0),
+                norm_center=(200, 160),
+            )
+            tbl = ElementTable(
+                f"s-{w.window_id}-{seq}",
+                seq,
+                w.pid,
+                w.window_id,
+                w.app_name,
+                w.title,
+                region,
+                {1: el},
+            )
+            frm = DesktopFrame(seq, b"jpg", region, time.monotonic())
+            store.update(frame=frm, table=tbl)
+            return frm, tbl
+
+        async def click_element(self, el, **_kw) -> str:
+            clicked_wins.append((el.window_id, el.label))
+            return f"ok: clicked #{el.num} ({el.describe()})"
+
+    sess = DesktopSession(
+        "round6-test",
+        driver=_TwoWindowDriver(),
+        permission_mode_resolver=lambda _c: PermissionMode.FULL_ACCESS,
+    )
+
+    # 1. `press cmd+r` and `press command+x` on Windows are blocked by Tier 0!
+    deny_cmd_r = await sess.execute_lines(["press cmd+r"])
+    deny_cmd_x = await sess.execute_lines(["press command+x"])
+    assert deny_cmd_r.startswith("denied:")
+    assert deny_cmd_x.startswith("denied:")
+
+    # 2. Observe App A first, then observe Window B by explicit `window_id=222`.
+    # Subsequent `click #1` (even when stale) and `click @"Button in B"` must use Window B, NOT App A!
+    await sess.observe_for_planner(app="App A")
+    await sess.observe_for_planner(window_id=222)
+    sess.store.latest_table.captured_at = time.monotonic() - 5.0
+
+    res_click_b = await sess.execute_lines(["click #1"])
+    assert "ok: clicked #1" in res_click_b
+    assert clicked_wins == [(222, "Button in B")]
+
+    # 3. `scroll down 3` with `app="App B"` brings App B to the front before scrolling its center!
+    brought_to_front.clear()
+    res_scroll = await sess.execute_lines(["scroll down 3"], app="App B")
+    assert "ok: scrolled down" in res_scroll
+    assert brought_to_front == [222]
+    assert scrolled_points == [(500.0, 350.0)]
