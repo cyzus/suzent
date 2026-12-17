@@ -308,6 +308,7 @@
     ".releases/changes/mobile-chat-management.json",
     ".releases/changes/mobile-chat-model-source.json",
     ".releases/changes/mobile-chat-pagination.json",
+    ".releases/changes/mobile-chatlist-tree-parity.json",
     ".releases/changes/mobile-chats-home-board.json",
     ".releases/changes/mobile-component-parity.json",
     ".releases/changes/mobile-conversation-home.json",
