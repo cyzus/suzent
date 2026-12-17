@@ -4491,3 +4491,52 @@ async def test_post_action_preview_does_not_rebind_omitted_references() -> None:
     )
     assert "ok: clicked Item 24" in res_24
     assert clicked == ["Item 24"]
+
+
+@pytest.mark.asyncio
+async def test_platform_scoped_system_shortcuts_allow_macos_cmd_r_while_blocking_windows_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import sys
+
+    pressed: list[str] = []
+
+    class _ShortcutDriver(CuaDesktopDriver):
+        def __init__(self) -> None:
+            super().__init__(raw_driver=object())
+
+        async def find_window(self, query=None, **_kw):
+            return None
+
+        async def press_combo(self, combo: str, **_kw) -> str:
+            pressed.append(combo)
+            return f"ok: pressed {combo}"
+
+    sess = DesktopSession(
+        "plat-shortcut-gate",
+        driver=_ShortcutDriver(),
+        permission_mode_resolver=lambda _c: PermissionMode.AUTO,
+    )
+
+    # 1. On macOS (`darwin`), `cmd+r` (`meta+r`, browser refresh) is allowed, while Force Quit (`cmd+alt+esc`) is blocked!
+    monkeypatch.setattr(sys, "platform", "darwin")
+    mac_refresh = await sess.execute_lines(["press cmd+r"])
+    assert "ok: pressed cmd+r" in mac_refresh
+    assert pressed == ["cmd+r"]
+    mac_force_quit = await sess.execute_lines(["press cmd+alt+esc"])
+    assert mac_force_quit.startswith("denied:")
+
+    # 2. On Windows (`win32`), `cmd+r` and `win+r` map to the Run launcher and remain blocked!
+    pressed.clear()
+    monkeypatch.setattr(sys, "platform", "win32")
+    win_cmd_r = await sess.execute_lines(["press cmd+r"])
+    win_win_r = await sess.execute_lines(["press win+r"])
+    assert win_cmd_r.startswith("denied:")
+    assert win_win_r.startswith("denied:")
+    assert pressed == []
+
+    # 3. On Linux (`linux`), `alt+f2` (Run command dialog) is blocked!
+    monkeypatch.setattr(sys, "platform", "linux")
+    linux_run = await sess.execute_lines(["press alt+f2"])
+    assert linux_run.startswith("denied:")
+    assert pressed == []

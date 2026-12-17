@@ -8,6 +8,7 @@ import json
 import math
 import os
 import re
+import sys
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -68,18 +69,35 @@ _VERB_ALIASES: dict[str, str] = {
     "sleep": "wait",
 }
 
-_TIER0_BLOCKED_COMBOS: frozenset[tuple[frozenset[str], str]] = frozenset(
+_TIER0_COMMON_BLOCKED_COMBOS: frozenset[tuple[frozenset[str], str]] = frozenset(
     {
-        (frozenset({"win"}), "r"),
-        (frozenset({"meta"}), "r"),
-        (frozenset({"super"}), "r"),
-        (frozenset({"win"}), "x"),
-        (frozenset({"meta"}), "x"),
-        (frozenset({"alt"}), "f2"),
         (frozenset({"ctrl", "alt"}), "del"),
         (frozenset({"ctrl", "alt"}), "delete"),
         (frozenset({"ctrl", "shift"}), "esc"),
         (frozenset({"ctrl", "shift"}), "escape"),
+    }
+)
+_TIER0_WINDOWS_BLOCKED_COMBOS: frozenset[tuple[frozenset[str], str]] = frozenset(
+    {
+        (frozenset({"win"}), "r"),
+        (frozenset({"super"}), "r"),
+        (frozenset({"win"}), "x"),
+    }
+)
+_TIER0_LINUX_BLOCKED_COMBOS: frozenset[tuple[frozenset[str], str]] = frozenset(
+    {
+        (frozenset({"alt"}), "f2"),
+        (frozenset({"ctrl", "alt"}), "t"),
+        (frozenset({"win"}), "r"),
+        (frozenset({"super"}), "r"),
+    }
+)
+_TIER0_MACOS_BLOCKED_COMBOS: frozenset[tuple[frozenset[str], str]] = frozenset(
+    {
+        (frozenset({"meta", "alt"}), "esc"),
+        (frozenset({"meta", "alt"}), "escape"),
+        (frozenset({"ctrl", "meta"}), "q"),
+        (frozenset({"meta", "shift"}), "q"),
     }
 )
 
@@ -489,6 +507,19 @@ def _parse_normalized_combo(combo: str) -> tuple[frozenset[str], str]:
     if not mapped:
         return frozenset(), ""
     return frozenset(mapped[:-1]), mapped[-1]
+
+
+def _is_tier0_blocked_combo(combo: str) -> bool:
+    """Platform-aware Tier 0 check for OS command-launcher and session-disrupting shortcuts."""
+    parsed = _parse_normalized_combo(combo)
+    if parsed in _TIER0_COMMON_BLOCKED_COMBOS:
+        return True
+    plat = sys.platform
+    if plat == "darwin":
+        return parsed in _TIER0_MACOS_BLOCKED_COMBOS
+    if plat.startswith("linux"):
+        return parsed in _TIER0_LINUX_BLOCKED_COMBOS
+    return parsed in _TIER0_WINDOWS_BLOCKED_COMBOS
 
 
 def _canonical_combo_str(combo: str) -> str:
@@ -1688,8 +1719,7 @@ class DesktopSession:
                             if focused_lbl:
                                 spatial_labels.append(focused_lbl)
         if cmd.verb == "press" and cmd.combo:
-            mods, key = _parse_normalized_combo(cmd.combo)
-            if (mods, key) in _TIER0_BLOCKED_COMBOS:
+            if _is_tier0_blocked_combo(cmd.combo):
                 return GateVerdict(
                     "deny", "0:shortcut", f"System shortcut '{cmd.combo}' is blocked."
                 )
@@ -1997,7 +2027,7 @@ class DesktopSession:
                     elif (
                         cmd.verb == "press"
                         and cmd.combo
-                        and _parse_normalized_combo(cmd.combo) in _TIER0_BLOCKED_COMBOS
+                        and _is_tier0_blocked_combo(cmd.combo)
                     ):
                         pre_verdict = GateVerdict(
                             "deny",
