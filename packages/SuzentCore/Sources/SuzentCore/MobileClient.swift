@@ -27,6 +27,8 @@ public protocol MobileClient: Sendable {
     func overview(_ id: String) async throws -> ChatOverview
     /// Regent's board: the shared chats that are waiting, running or recently active, newest first.
     func chatBoard() async throws -> [ChatBoardRow]
+    func setRegentHeartbeat(_ enabled: Bool) async throws
+    func cancelRegentWakeup(_ jobID: Int) async throws
     func manageChat(_ id: String, action: String, value: String?) async throws
     func messageAction(_ id: String, index: Int, action: String, text: String?, model: String?) async throws -> String
     func upload(_ attachments: [PendingAttachment], chatID: String) async throws -> [String]
@@ -73,6 +75,8 @@ public extension MobileClient {
     func mailboxPage(category: String, offset: Int) async throws -> MailboxPage { .empty }
     func readMailbox(ids: [Int]?, all: Bool) async throws { throw ClientError.invalidResponse }
     func unreadMailbox(ids: [Int]) async throws { throw ClientError.invalidResponse }
+    func setRegentHeartbeat(_ enabled: Bool) async throws { throw ClientError.invalidResponse }
+    func cancelRegentWakeup(_ jobID: Int) async throws { throw ClientError.invalidResponse }
 
     func media(_ chatID: String, mediaID: String, to destination: URL) async throws { throw ClientError.invalidResponse }
     func toolDetail(_ chatID: String, toolCallID: String) async throws -> ToolDetail { throw ClientError.invalidResponse }

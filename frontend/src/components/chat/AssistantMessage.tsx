@@ -702,8 +702,8 @@ const AGUIPartsContent: React.FC<{
             text={fullText}
             isStreaming={Boolean(
               isStreaming &&
-                isLastChunk &&
-                (!chunk.items[0]?.regentBubble || chunk.items[0]?.regentStreaming)
+              isLastChunk &&
+              (!chunk.items[0]?.regentBubble || chunk.items[0]?.regentStreaming)
             )}
             onFileClick={onFileClick}
           />

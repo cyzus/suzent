@@ -55,6 +55,8 @@ interface MobileClient {
     ): ChatFetch = ChatFetch.Updated(chat(id, includeModels), null)
     suspend fun markRead(id: String)
     suspend fun overview(id: String): ChatOverview
+    suspend fun setRegentHeartbeat(enabled: Boolean): Unit = throw UnsupportedOperationException()
+    suspend fun cancelRegentWakeup(jobId: Int): Unit = throw UnsupportedOperationException()
     suspend fun manageChat(id: String, action: String, value: String? = null)
     suspend fun messageAction(id: String, index: Int, action: String, text: String? = null, model: String? = null): String
     suspend fun upload(id: String, attachments: List<PendingAttachment>): List<String>

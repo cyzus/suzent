@@ -7,10 +7,19 @@ struct ChatInfoPanel: View {
     let chatID: String
     /// Opens a chat from Regent's work queue in place of Regent's.
     var openChat: (String, String) -> Void = { _, _ in }
+    /// Jumps to the Inbox tab from Regent's unread mailbox preview.
+    var openInbox: (() -> Void)? = nil
     @State private var overview: ChatOverview?
     @State private var loaded = false
+    @State private var refreshNonce = 0
 
     private var running: Bool { model.streaming || model.selected?.isRunning == true }
+    private var canManage: Bool { model.device?.permissions.manageChats == true }
+
+    private func reloadNow() async {
+        if let next = await model.overview(chatID) { overview = next }
+        loaded = true
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -24,7 +33,35 @@ struct ChatInfoPanel: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: PresentationTokens.spaceLarge) {
                     if let overview {
-                        if model.selected?.isRegent == true { RegentWorkQueue(rows: overview.workQueue, openChat: openChat) }
+                        if model.selected?.isRegent == true {
+                            RegentWorkQueue(
+                                rows: overview.workQueue,
+                                canManage: canManage,
+                                openChat: openChat,
+                                onResolve: { targetID in
+                                    if await model.resolveQueuedChat(targetID) { await reloadNow() }
+                                }
+                            )
+                            if let panel = overview.regentPanel {
+                                RegentAutomationSection(
+                                    panel: panel,
+                                    canManage: canManage,
+                                    onToggleHeartbeat: { enabled in
+                                        if await model.setRegentHeartbeat(enabled) { await reloadNow() }
+                                    },
+                                    onCancelWakeup: { jobID in
+                                        if await model.cancelRegentWakeup(jobID) { await reloadNow() }
+                                    }
+                                )
+                                RegentMailboxSection(
+                                    panel: panel,
+                                    openInbox: openInbox,
+                                    onMarkRead: { itemID in
+                                        if await model.markMailboxItemRead(itemID) { await reloadNow() }
+                                    }
+                                )
+                            }
+                        }
                         else { PlanSection(overview: overview) }
                         ContextSection(context: overview.context)
                     } else if loaded {
@@ -37,8 +74,8 @@ struct ChatInfoPanel: View {
         }
         .background(Color.suzentBackground)
         .foregroundStyle(Color.suzentText)
-        .task(id: chatID) {
-            overview = nil; loaded = false
+        .task(id: "\(chatID):\(refreshNonce)") {
+            if overview == nil { loaded = false }
             while !Task.isCancelled {
                 let next = await model.overview(chatID)
                 if Task.isCancelled { return }
@@ -48,31 +85,54 @@ struct ChatInfoPanel: View {
                 try? await Task.sleep(for: .seconds(running || model.selected?.isRegent == true ? 4 : 15))
             }
         }
+        .onChange(of: chatID) { _, _ in overview = nil; loaded = false }
     }
 }
 
-/// Desktop's RegentQueue: the chats waiting on you, blocking questions and approvals first, then the ones still
-/// running. Each row opens its chat.
+/// Desktop's RegentQueue: project filter, waiting chats (blocking first), expandable running chats,
+/// task progress, relative timestamps, and inline Resolve action.
 private struct RegentWorkQueue: View {
     let rows: [ChatOverview.WorkChat]?
+    let canManage: Bool
     let openChat: (String, String) -> Void
+    let onResolve: (String) async -> Void
+    @State private var selectedProject: String? = nil
     @State private var showAllWaiting = false
+    @State private var showAllRunning = false
+    @State private var resolvingID: String? = nil
     private static let waitingPreview = 4, runningPreview = 3
 
     var body: some View {
         VStack(alignment: .leading, spacing: PresentationTokens.spaceSmall) {
-            InfoSectionHeader(title: "Work queue")
+            InfoSectionHeader(title: "Work queue", trailing: rows.map { $0.isEmpty ? nil : "\($0.count)" } ?? nil)
             if let rows {
-                if rows.isEmpty {
+                let projectNames = Array(Set(rows.compactMap { $0.projectName?.isEmpty == false ? $0.projectName : nil })).sorted()
+                if projectNames.count > 1 {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            filterChip(label: String(localized: "All"), count: rows.count, active: selectedProject == nil) {
+                                selectedProject = nil
+                            }
+                            ForEach(projectNames, id: \.self) { name in
+                                let count = rows.filter { $0.projectName == name }.count
+                                filterChip(label: name, count: count, active: selectedProject == name) {
+                                    selectedProject = selectedProject == name ? nil : name
+                                }
+                            }
+                        }
+                    }
+                }
+                let filtered = selectedProject == nil ? rows : rows.filter { $0.projectName == selectedProject }
+                if filtered.isEmpty {
                     Text("No conversations are waiting or running.").foregroundStyle(Color.suzentMuted)
                 }
-                let waiting = rows.filter { $0.state == "waiting" }
+                let waiting = filtered.filter { $0.state == "waiting" }
                     .sorted { blocking($0) < blocking($1) }
-                let running = rows.filter { $0.state == "running" }
+                let running = filtered.filter { $0.state == "running" }
                 if !waiting.isEmpty {
                     Text("Needs your attention · \(waiting.count)").font(.subheadline.weight(.semibold))
-                    ForEach(showAllWaiting ? waiting : Array(waiting.prefix(Self.waitingPreview))) { row($0) }
-                    if waiting.count > Self.waitingPreview {
+                    ForEach(showAllWaiting || selectedProject != nil ? waiting : Array(waiting.prefix(Self.waitingPreview))) { row($0) }
+                    if selectedProject == nil && waiting.count > Self.waitingPreview {
                         Button(showAllWaiting ? String(localized: "Show less") : String(localized: "Show \(waiting.count - Self.waitingPreview) more")) {
                             showAllWaiting.toggle()
                         }
@@ -82,7 +142,14 @@ private struct RegentWorkQueue: View {
                 }
                 if !running.isEmpty {
                     Text("Running · \(running.count)").font(.subheadline.weight(.semibold)).padding(.top, 4)
-                    ForEach(Array(running.prefix(Self.runningPreview))) { row($0) }
+                    ForEach(showAllRunning || selectedProject != nil ? running : Array(running.prefix(Self.runningPreview))) { row($0) }
+                    if selectedProject == nil && running.count > Self.runningPreview {
+                        Button(showAllRunning ? String(localized: "Show less") : String(localized: "Show \(running.count - Self.runningPreview) more")) {
+                            showAllRunning.toggle()
+                        }
+                        .suzentFont(PresentationTokens.typeMeta, weight: .bold).foregroundStyle(Color.suzentMuted)
+                        .buttonStyle(.plain).frame(minHeight: 32)
+                    }
                 }
             } else {
                 Text("Work queue is unavailable. Update the connected desktop to view it.").foregroundStyle(Color.suzentMuted)
@@ -90,9 +157,22 @@ private struct RegentWorkQueue: View {
         }
     }
 
+    private func filterChip(label: String, count: Int, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text("\(label) · \(count)")
+                .suzentFont(PresentationTokens.typeMeta, weight: active ? .bold : .medium)
+                .monospacedDigit()
+                .foregroundStyle(active ? Color.suzentTabBlockText : Color.suzentText)
+                .padding(.horizontal, 10).padding(.vertical, 6)
+                .background(active ? Color.suzentTabBlock : Color.suzentSurface)
+                .overlay(Rectangle().strokeBorder(active ? Color.suzentTabBlock : Color.suzentLine, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+    }
+
     /// An open question or approval blocks the chat outright, so it comes first.
     private func blocking(_ chat: ChatOverview.WorkChat) -> Int {
-        chat.waitingKind == "question" || chat.waitingKind == "approval" ? 0 : 1
+        chat.blocksChat ? 0 : 1
     }
 
     private func kindReason(_ kind: String?) -> String? {
@@ -106,26 +186,225 @@ private struct RegentWorkQueue: View {
 
     private func row(_ chat: ChatOverview.WorkChat) -> some View {
         func present(_ text: String?) -> String? { text.flatMap { $0.isEmpty ? nil : $0 } }
-        // Desktop's order: the stated reason, then a blocking kind, then the summary, then any kind at all.
         let reason = chat.state == "waiting"
             ? present(chat.waitingReason) ?? kindReason(chat.waitingKind == "reply" ? nil : chat.waitingKind)
                 ?? present(chat.summary) ?? kindReason(chat.waitingKind)
             : present(chat.summary)
-        let detail = [present(chat.projectName), reason].compactMap { $0 }.joined(separator: " · ")
-        return Button { openChat(chat.chatId, chat.title) } label: {
-            HStack(alignment: .top, spacing: 10) {
-                ChatStatusMark(kind: chat.state == "running" ? "running" : chat.waitingKind ?? "reply").padding(.top, 5)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(chat.title).suzentFont(PresentationTokens.typeLabel, weight: .medium).lineLimit(1)
-                    if !detail.isEmpty {
-                        Text(detail).suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted).lineLimit(2)
+        let totalTasks = (chat.openTasks ?? 0) + (chat.doneTasks ?? 0)
+        var metaParts: [String] = []
+        if let project = present(chat.projectName) { metaParts.append(project) }
+        if totalTasks > 0 { metaParts.append(String(localized: "\(chat.doneTasks ?? 0)/\(totalTasks) tasks")) }
+        let meta = metaParts.joined(separator: " · ")
+        let stamp = chat.lastActiveAt.flatMap(suzentParseDate).map(mailboxRelativeStamp)
+        let resolvable = canManage && !chat.blocksChat
+        return HStack(alignment: .top, spacing: 8) {
+            Button { openChat(chat.chatId, chat.title) } label: {
+                HStack(alignment: .top, spacing: 10) {
+                    ChatStatusMark(kind: chat.state == "running" ? "running" : chat.waitingKind ?? "reply").padding(.top, 5)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text(chat.title).suzentFont(PresentationTokens.typeLabel, weight: .medium).lineLimit(1)
+                            Spacer(minLength: 0)
+                            if let stamp {
+                                Text(stamp).suzentFont(PresentationTokens.typeMeta).monospacedDigit()
+                                    .foregroundStyle(Color.suzentMuted).lineLimit(1)
+                            }
+                        }
+                        if let reason {
+                            Text(reason).suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted).lineLimit(2)
+                        }
+                        if !meta.isEmpty {
+                            Text(meta).suzentFont(PresentationTokens.typeMeta).monospacedDigit()
+                                .foregroundStyle(Color.suzentMuted).lineLimit(1)
+                        }
                     }
                 }
-                Spacer(minLength: 0)
+                .padding(.vertical, 6).contentShape(Rectangle())
             }
-            .padding(.vertical, 6).contentShape(Rectangle())
+            .buttonStyle(.plain)
+            if resolvable {
+                Button {
+                    resolvingID = chat.chatId
+                    Task {
+                        await onResolve(chat.chatId)
+                        resolvingID = nil
+                    }
+                } label: {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(Color.suzentMuted)
+                        .frame(width: 30, height: 30)
+                        .overlay(Rectangle().strokeBorder(Color.suzentLine, lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .disabled(resolvingID == chat.chatId)
+                .opacity(resolvingID == chat.chatId ? PresentationTokens.disabledAlpha : 1)
+                .padding(.top, 2)
+                .accessibilityLabel("Mark resolved")
+            }
         }
-        .buttonStyle(.plain)
+    }
+}
+
+/// Heartbeat toggle and scheduled wake-ups for Regent, mirroring desktop's RegentRightPanel.
+private struct RegentAutomationSection: View {
+    let panel: ChatOverview.RegentPanel
+    let canManage: Bool
+    let onToggleHeartbeat: (Bool) async -> Void
+    let onCancelWakeup: (Int) async -> Void
+    @State private var heartbeatBusy = false
+    @State private var cancellingID: Int? = nil
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PresentationTokens.spaceMedium) {
+            InfoSectionHeader(title: "Heartbeat & wake-ups")
+            if let hb = panel.heartbeat {
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Heartbeat").suzentFont(PresentationTokens.typeLabel, weight: .semibold)
+                        Text(heartbeatStatusText(hb)).suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted)
+                    }
+                    Spacer()
+                    if canManage {
+                        Button {
+                            guard !heartbeatBusy else { return }
+                            heartbeatBusy = true
+                            Task {
+                                await onToggleHeartbeat(!hb.enabled)
+                                heartbeatBusy = false
+                            }
+                        } label: {
+                            Text(hb.enabled ? String(localized: "On") : String(localized: "Off"))
+                                .suzentFont(PresentationTokens.typeMeta, weight: .bold)
+                                .foregroundStyle(hb.enabled ? Color.suzentTabBlockText : Color.suzentText)
+                                .padding(.horizontal, 12).padding(.vertical, 6)
+                                .background(hb.enabled ? Color.suzentTabBlock : Color.suzentSurface)
+                                .overlay(Rectangle().strokeBorder(hb.enabled ? Color.suzentTabBlock : Color.suzentOutline, lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(heartbeatBusy)
+                        .opacity(heartbeatBusy ? PresentationTokens.disabledAlpha : 1)
+                    }
+                }
+            }
+            if panel.wakeups.isEmpty {
+                Text("No scheduled wake-ups.").suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted)
+            } else {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(panel.wakeups) { wakeup in
+                        HStack(alignment: .top, spacing: 8) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(wakeupTime(wakeup)).suzentFont(PresentationTokens.typeMeta, weight: .bold, design: .monospaced)
+                                Text(wakeup.name).suzentFont(PresentationTokens.typeLabel).lineLimit(2)
+                                if let err = wakeup.lastError, !err.isEmpty {
+                                    Text(err).suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentDanger).lineLimit(2)
+                                }
+                            }
+                            Spacer(minLength: 0)
+                            if canManage {
+                                Button {
+                                    cancellingID = wakeup.id
+                                    Task {
+                                        await onCancelWakeup(wakeup.id)
+                                        cancellingID = nil
+                                    }
+                                } label: {
+                                    Image(systemName: "xmark")
+                                        .font(.system(size: 11, weight: .bold))
+                                        .foregroundStyle(Color.suzentMuted)
+                                        .frame(width: 28, height: 28)
+                                        .overlay(Rectangle().strokeBorder(Color.suzentLine, lineWidth: 1))
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(cancellingID == wakeup.id)
+                                .opacity(cancellingID == wakeup.id ? PresentationTokens.disabledAlpha : 1)
+                                .accessibilityLabel("Cancel wake-up")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func heartbeatStatusText(_ hb: ChatOverview.RegentPanel.Heartbeat) -> String {
+        if !hb.enabled { return String(localized: "Off") }
+        if let mins = hb.intervalMinutes, mins > 0 {
+            return String(format: String(localized: "On · %lldm"), mins)
+        }
+        return String(localized: "On")
+    }
+
+    private func wakeupTime(_ wakeup: ChatOverview.RegentPanel.Wakeup) -> String {
+        if let raw = wakeup.nextRunAt, let date = suzentParseDate(raw) { return date.suzentStamp }
+        return wakeup.schedule
+    }
+}
+
+/// Unread inbox preview inside Regent's console drawer, with inline mark-read and jump to Inbox.
+private struct RegentMailboxSection: View {
+    let panel: ChatOverview.RegentPanel
+    let openInbox: (() -> Void)?
+    let onMarkRead: (Int) async -> Void
+    @State private var readingID: Int? = nil
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PresentationTokens.spaceSmall) {
+            HStack(alignment: .center) {
+                InfoSectionHeader(title: "Unread inbox", trailing: panel.mailboxUnread > 0 ? "\(panel.mailboxUnread)" : nil)
+            }
+            if panel.mailboxPreview.isEmpty {
+                Text("No unread notifications.").suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted)
+            } else {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(panel.mailboxPreview) { item in
+                        HStack(alignment: .top, spacing: 8) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                    Text(item.title).suzentFont(PresentationTokens.typeLabel, weight: .semibold).lineLimit(1)
+                                    Spacer(minLength: 0)
+                                    if let raw = item.createdAt, let date = suzentParseDate(raw) {
+                                        Text(mailboxRelativeStamp(date)).suzentFont(PresentationTokens.typeMeta).monospacedDigit()
+                                            .foregroundStyle(Color.suzentMuted)
+                                    }
+                                }
+                                if let summary = item.summary, !summary.isEmpty {
+                                    Text(summary).suzentFont(PresentationTokens.typeMeta).foregroundStyle(Color.suzentMuted).lineLimit(2)
+                                }
+                            }
+                            Button {
+                                readingID = item.id
+                                Task {
+                                    await onMarkRead(item.id)
+                                    readingID = nil
+                                }
+                            } label: {
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundStyle(Color.suzentMuted)
+                                    .frame(width: 28, height: 28)
+                                    .overlay(Rectangle().strokeBorder(Color.suzentLine, lineWidth: 1))
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(readingID == item.id)
+                            .opacity(readingID == item.id ? PresentationTokens.disabledAlpha : 1)
+                            .accessibilityLabel("Mark read")
+                        }
+                    }
+                }
+            }
+            if let openInbox {
+                Button(action: openInbox) {
+                    HStack(spacing: 4) {
+                        Text("Open inbox").suzentFont(PresentationTokens.typeMeta, weight: .bold)
+                        Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold))
+                    }
+                    .foregroundStyle(Color.suzentMuted)
+                    .frame(minHeight: 28)
+                }
+                .buttonStyle(.plain)
+            }
+        }
     }
 }
 

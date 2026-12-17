@@ -193,6 +193,53 @@ import UserNotifications
         return try? await client.overview(chatID)
     }
 
+    func setRegentHeartbeat(_ enabled: Bool) async -> Bool {
+        guard let client, device?.permissions.manageChats == true else { return false }
+        do {
+            try await client.setRegentHeartbeat(enabled)
+            return true
+        } catch {
+            handle(error)
+            return false
+        }
+    }
+
+    func cancelRegentWakeup(_ jobID: Int) async -> Bool {
+        guard let client, device?.permissions.manageChats == true else { return false }
+        do {
+            try await client.cancelRegentWakeup(jobID)
+            return true
+        } catch {
+            handle(error)
+            return false
+        }
+    }
+
+    func markMailboxItemRead(_ id: Int) async -> Bool {
+        guard let client else { return false }
+        do {
+            try await client.readMailbox(ids: [id], all: false)
+            await refreshMailbox()
+            return true
+        } catch {
+            handle(error)
+            return false
+        }
+    }
+
+    func resolveQueuedChat(_ chatID: String) async -> Bool {
+        guard let client, device?.permissions.manageChats == true else { return false }
+        let current = generation
+        do {
+            try await client.manageChat(chatID, action: "resolve", value: nil)
+            if boardSupported, let rows = try? await client.chatBoard(), generation == current { board = rows }
+            return true
+        } catch {
+            if generation == current { handle(error) }
+            return false
+        }
+    }
+
     @ObservationIgnored private var toolDetails: [String: ToolDetail] = [:]
     @ObservationIgnored private var toolDetailOrder: [String] = []
 

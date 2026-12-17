@@ -39,7 +39,10 @@ export function extractStreamingRegentMessages(rawArgs: string | undefined): str
   let i = 0;
 
   const skipWs = (): void => {
-    while (i < len && (rawArgs[i] === ' ' || rawArgs[i] === '\t' || rawArgs[i] === '\n' || rawArgs[i] === '\r')) {
+    while (
+      i < len &&
+      (rawArgs[i] === ' ' || rawArgs[i] === '\t' || rawArgs[i] === '\n' || rawArgs[i] === '\r')
+    ) {
       i += 1;
     }
   };

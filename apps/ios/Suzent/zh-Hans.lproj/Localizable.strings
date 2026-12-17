@@ -600,3 +600,14 @@
 "What needs my attention right now?" = "现在有哪些事项需要我处理？";
 "Summarize progress across active projects" = "汇总当前活跃项目的进度";
 "Check recent updates and notifications" = "检查最近的更新与通知";
+"All" = "全部";
+"Heartbeat & wake-ups" = "心跳与定时唤醒";
+"Heartbeat" = "心跳检查";
+"On" = "已开启";
+"On · %lldm" = "已开启 · 每 %lld 分钟";
+"No scheduled wake-ups." = "暂无定时唤醒。";
+"Cancel wake-up" = "取消唤醒";
+"Unread inbox" = "未读收件箱";
+"No unread notifications." = "暂无未读通知。";
+"Mark read" = "标为已读";
+"Open inbox" = "打开收件箱";

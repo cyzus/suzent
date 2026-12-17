@@ -561,4 +561,16 @@
     <string name="regent_prompt_attention">现在有哪些事项需要我处理？</string>
     <string name="regent_prompt_projects">汇总当前活跃项目的进度</string>
     <string name="regent_prompt_updates">检查最近的更新与通知</string>
+    <string name="regent_filter_all">全部</string>
+    <string name="regent_automation_title">心跳与定时唤醒</string>
+    <string name="regent_heartbeat">心跳检查</string>
+    <string name="regent_heartbeat_on">已开启</string>
+    <string name="regent_heartbeat_off">已关闭</string>
+    <string name="regent_heartbeat_on_interval">已开启 · 每 %1$d 分钟</string>
+    <string name="regent_wakeups_empty">暂无定时唤醒。</string>
+    <string name="regent_cancel_wakeup">取消唤醒</string>
+    <string name="regent_unread_inbox">未读收件箱</string>
+    <string name="regent_unread_inbox_empty">暂无未读通知。</string>
+    <string name="regent_mark_read">标为已读</string>
+    <string name="regent_open_inbox">打开收件箱</string>
 </resources>

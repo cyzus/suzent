@@ -226,7 +226,13 @@ private fun MobileScreen(model: MobileModel) {
                 repair = { model.error = null; model.beginPairing(repairActive = true); repairScanner = true },
                 returnToRegent = returnToRegent,
                 onReturnToRegent = returnBackToRegent,
-                onOpenFromRegent = openFromRegent)
+                onOpenFromRegent = openFromRegent,
+                onOpenInbox = {
+                    focus.clearFocus()
+                    returnToRegent = false
+                    if (wide) mailboxWide = true
+                    else { tab = HomeTab.INBOX; showHome = true }
+                })
         }
         // Back from the results closes search; back from a chat opened there returns to the results.
         androidx.activity.compose.BackHandler(enabled = !wide && searching && showHome) { focus.clearFocus(); searching = false }
@@ -286,7 +292,8 @@ private fun DetailPane(model: MobileModel, showSettings: Boolean, settingsSubpag
                        back: (() -> Unit)?, newChat: () -> Unit, repair: () -> Unit,
                        returnToRegent: Boolean = false,
                        onReturnToRegent: () -> Unit = {},
-                       onOpenFromRegent: (String, String) -> Unit = { _, _ -> }) {
+                       onOpenFromRegent: (String, String) -> Unit = { _, _ -> },
+                       onOpenInbox: (() -> Unit)? = null) {
     val selected = model.selected
     val infoAvailable = model.connected && !showSettings && model.overviewSupported &&
         selected != null && selected.id.isNotEmpty()
@@ -297,9 +304,10 @@ private fun DetailPane(model: MobileModel, showSettings: Boolean, settingsSubpag
         infoOpen = false
         onOpenFromRegent(id, title)
     }
+    val openInboxFromInfo: (() -> Unit)? = onOpenInbox?.let { jump -> { infoOpen = false; jump() } }
     if (infoOpen && infoAvailable && !wide && selected != null) ModalBottomSheet(onDismissRequest = { infoOpen = false },
         shape = suzentSheetShape(), containerColor = MaterialTheme.colorScheme.surface) {
-        ChatInfoPanel(model, selected.id, Modifier.fillMaxWidth(), openQueued)
+        ChatInfoPanel(model, selected.id, Modifier.fillMaxWidth(), openQueued, openInboxFromInfo)
     }
     Scaffold(containerColor = MaterialTheme.colorScheme.background, topBar = {
         Column(Modifier.statusBarsPadding()) {
@@ -355,7 +363,7 @@ private fun DetailPane(model: MobileModel, showSettings: Boolean, settingsSubpag
                             Conversation(model, returnToRegent = returnToRegent, onReturnToRegent = onReturnToRegent, onOpenFromRegent = onOpenFromRegent)
                         }
                     }
-                    ChatInfoColumn(model, selected.id, openQueued)
+                    ChatInfoColumn(model, selected.id, openQueued, openInboxFromInfo)
                 }
                 selected != null -> ProvideSurfaceHandler(surfaceHandler(model, selected)) {
                     Conversation(model, returnToRegent = returnToRegent, onReturnToRegent = onReturnToRegent, onOpenFromRegent = onOpenFromRegent)

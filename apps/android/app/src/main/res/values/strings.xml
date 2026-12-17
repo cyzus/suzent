@@ -564,4 +564,16 @@
     <string name="regent_prompt_attention">What needs my attention right now?</string>
     <string name="regent_prompt_projects">Summarize progress across active projects</string>
     <string name="regent_prompt_updates">Check recent updates and notifications</string>
+    <string name="regent_filter_all">All</string>
+    <string name="regent_automation_title">Heartbeat &amp; wake-ups</string>
+    <string name="regent_heartbeat">Heartbeat</string>
+    <string name="regent_heartbeat_on">On</string>
+    <string name="regent_heartbeat_off">Off</string>
+    <string name="regent_heartbeat_on_interval">On · %1$dm</string>
+    <string name="regent_wakeups_empty">No scheduled wake-ups.</string>
+    <string name="regent_cancel_wakeup">Cancel wake-up</string>
+    <string name="regent_unread_inbox">Unread inbox</string>
+    <string name="regent_unread_inbox_empty">No unread notifications.</string>
+    <string name="regent_mark_read">Mark read</string>
+    <string name="regent_open_inbox">Open inbox</string>
 </resources>

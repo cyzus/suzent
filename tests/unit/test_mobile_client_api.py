@@ -1478,7 +1478,14 @@ def test_regent_discovery_requires_all_chats_and_does_not_activate(
         "title": "Regent",
         "platform": "focal",
         "isRunning": False,
-        "regent": {"waiting": 0, "unread": 0, "lastMessageAt": None},
+        "regent": {
+            "waiting": 0,
+            "running": 0,
+            "unread": 0,
+            "lastMessage": None,
+            "lastMessageAt": None,
+            "hasBlockingWait": False,
+        },
     }
     assert sum(row["id"] == "focal-suzent" for row in rows) == 1
     from suzent.api.resources import get_database
@@ -1558,8 +1565,11 @@ def test_regent_status_and_read_receipt_use_existing_singleton(
     assert row["isRunning"] is True
     assert row["regent"] == {
         "waiting": 2,
+        "running": 0,
         "unread": 3,
+        "lastMessage": None,
         "lastMessageAt": "2026-10-29T12:00:00Z",
+        "hasBlockingWait": False,
     }
     assert marked == []
     assert client.post("/mobile/client/chats/focal-suzent/read").status_code == 200
@@ -2212,11 +2222,61 @@ def test_regent_overview_uses_global_queue_and_requires_global_scope(
     assert body["workQueue"][1]["waitingReason"] == "Need access"
     assert "internal" not in body["workQueue"][1]
     assert body["context"]["usedTokens"] == 123
+    assert "regentPanel" in body
+    assert isinstance(body["regentPanel"]["wakeups"], list)
+    assert body["regentPanel"]["heartbeat"]["enabled"] is False
     monkeypatch.setattr("suzent.core.chat_status.list_chat_states", lambda: [])
     assert (
         client.get(f"/mobile/client/chats/{focal.id}/overview").json()["workQueue"]
         == []
     )
+
+
+def test_regent_console_heartbeat_and_wakeup_cancel(setup_client, monkeypatch):
+    from suzent.core.focal_agent import get_or_create_focal_chat
+
+    client, store = setup_client
+    get_or_create_focal_chat()
+
+    # Without manage_chats permission, both mutations must be rejected.
+    readonly = grant(store, all_chats=True, manage_chats=False)
+    client.headers["Authorization"] = f"Bearer {readonly['token']}"
+    assert (
+        client.post(
+            "/mobile/client/regent/heartbeat", json={"enabled": True}
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            "/mobile/client/regent/wakeups/cancel", json={"job_id": 7}
+        ).status_code
+        == 403
+    )
+
+    manager = grant(store, all_chats=True, manage_chats=True)
+    client.headers["Authorization"] = f"Bearer {manager['token']}"
+
+    hb_res = client.post("/mobile/client/regent/heartbeat", json={"enabled": True})
+    assert hb_res.status_code == 200
+    assert hb_res.json()["enabled"] is True
+
+    hb_off = client.post("/mobile/client/regent/heartbeat", json={"enabled": False})
+    assert hb_off.status_code == 200
+    assert hb_off.json()["enabled"] is False
+
+    cancelled_ids = []
+    monkeypatch.setattr(
+        "suzent.api.resources.cancel_focal_wakeup",
+        lambda job_id: (
+            (cancelled_ids.append(job_id) or True) if job_id == 42 else False
+        ),
+    )
+    ok = client.post("/mobile/client/regent/wakeups/cancel", json={"job_id": 42})
+    assert ok.status_code == 200
+    assert cancelled_ids == [42]
+    missing = client.post("/mobile/client/regent/wakeups/cancel", json={"job_id": 99})
+    assert missing.status_code == 404
 
 
 def test_model_catalog_is_shared_and_filters_unavailable_stars(

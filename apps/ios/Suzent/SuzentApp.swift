@@ -623,10 +623,20 @@ struct ContentView: View {
         // A trailing column on iPad and a resizable sheet on iPhone, from the same panel.
         .inspector(isPresented: Binding(get: { showInfo && infoAvailable }, set: { showInfo = $0 })) {
             if let id = model.selected?.id {
-                ChatInfoPanel(model: model, chatID: id) { queued, title in
-                    showInfo = false
-                    openFromRegent(chatID: queued, title: title)
-                }
+                ChatInfoPanel(
+                    model: model,
+                    chatID: id,
+                    openChat: { queued, title in
+                        showInfo = false
+                        openFromRegent(chatID: queued, title: title)
+                    },
+                    openInbox: {
+                        showInfo = false
+                        returnToRegent = false
+                        if wide { mailboxOpen = true; sidebarVisibility = .all }
+                        else { path = []; tab = .inbox }
+                    }
+                )
                     .presentationDetents([.medium, .large])
                     .presentationDragIndicator(.visible)
                     .inspectorColumnWidth(min: 280, ideal: PresentationTokens.sidebarWidth, max: 420)

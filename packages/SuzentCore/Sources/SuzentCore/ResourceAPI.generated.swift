@@ -316,17 +316,20 @@ public struct WireApiOverview: Codable, Sendable {
     public var tasks: [[String: JSONValue]]
     public var context: [String: JSONValue]
     public var workQueue: [[String: JSONValue]]?
-    public init(goal: [String: JSONValue]? = nil, tasks: [[String: JSONValue]], context: [String: JSONValue], workQueue: [[String: JSONValue]]? = nil) {
+    public var regentPanel: [String: JSONValue]?
+    public init(goal: [String: JSONValue]? = nil, tasks: [[String: JSONValue]], context: [String: JSONValue], workQueue: [[String: JSONValue]]? = nil, regentPanel: [String: JSONValue]? = nil) {
         self.goal = goal
         self.tasks = tasks
         self.context = context
         self.workQueue = workQueue
+        self.regentPanel = regentPanel
     }
     enum CodingKeys: String, CodingKey {
         case goal = "goal"
         case tasks = "tasks"
         case context = "context"
         case workQueue = "workQueue"
+        case regentPanel = "regentPanel"
     }
 }
 
@@ -703,6 +706,26 @@ public struct WireObserveRequest: Codable, Sendable {
     }
 }
 
+public struct WireRegentHeartbeatRequest: Codable, Sendable {
+    public var enabled: Bool
+    public init(enabled: Bool) {
+        self.enabled = enabled
+    }
+    enum CodingKeys: String, CodingKey {
+        case enabled = "enabled"
+    }
+}
+
+public struct WireRegentWakeupCancelRequest: Codable, Sendable {
+    public var jobId: Int
+    public init(jobId: Int) {
+        self.jobId = jobId
+    }
+    enum CodingKeys: String, CodingKey {
+        case jobId = "job_id"
+    }
+}
+
 public struct WireSendRequest: Codable, Sendable {
     public var chatId: String
     public var message: String?
@@ -919,6 +942,12 @@ public enum ResourceRequests {
     public static func chatStates() throws -> ResourceRequest {
         ResourceRequest(path: try path("api/v1/chat-states", [:]), legacyPath: try path("mobile/client/chat-states", [:]), method: "GET", body: nil, readOnly: true)
     }
+    public static func setRegentHeartbeat(body: WireRegentHeartbeatRequest) throws -> ResourceRequest {
+        ResourceRequest(path: try path("api/v1/regent/heartbeat", [:]), legacyPath: try path("mobile/client/regent/heartbeat", [:]), method: "POST", body: try JSONEncoder().encode(body), readOnly: false)
+    }
+    public static func cancelRegentWakeup(body: WireRegentWakeupCancelRequest) throws -> ResourceRequest {
+        ResourceRequest(path: try path("api/v1/regent/wakeups/cancel", [:]), legacyPath: try path("mobile/client/regent/wakeups/cancel", [:]), method: "POST", body: try JSONEncoder().encode(body), readOnly: false)
+    }
     public static func setResolved(chatId: String, body: WireHostFieldsRequest) throws -> ResourceRequest {
         ResourceRequest(path: try path("api/v1/chats/{chat_id}/resolved", ["chat_id": chatId]), legacyPath: nil, method: "POST", body: try JSONEncoder().encode(body), readOnly: false)
     }
@@ -1056,6 +1085,12 @@ public struct ResourceClient: Sendable {
     }
     public func chatStates() async throws -> WireApiChatStates {
         try JSONDecoder().decode(WireApiChatStates.self, from: await transport(ResourceRequests.chatStates()))
+    }
+    public func setRegentHeartbeat(body: WireRegentHeartbeatRequest) async throws -> WireApiResult {
+        try JSONDecoder().decode(WireApiResult.self, from: await transport(ResourceRequests.setRegentHeartbeat(body: body)))
+    }
+    public func cancelRegentWakeup(body: WireRegentWakeupCancelRequest) async throws -> WireApiResult {
+        try JSONDecoder().decode(WireApiResult.self, from: await transport(ResourceRequests.cancelRegentWakeup(body: body)))
     }
     public func setResolved(chatId: String, body: WireHostFieldsRequest) async throws -> WireApiResult {
         try JSONDecoder().decode(WireApiResult.self, from: await transport(ResourceRequests.setResolved(chatId: chatId, body: body)))

@@ -97,7 +97,9 @@ describe('Regent conversation delivery', () => {
       args: '{"messages": ["Checking now\\nLine 2", "Almost \\"done\\"',
     };
     const liveParts = regentDisplayParts([running], true);
-    expect(liveParts.map((p) => ({ text: p.text, id: p.messageId, streaming: p.regentStreaming }))).toEqual([
+    expect(
+      liveParts.map((p) => ({ text: p.text, id: p.messageId, streaming: p.regentStreaming }))
+    ).toEqual([
       { text: 'Checking now\nLine 2', id: 'send-1:0', streaming: true },
       { text: 'Almost "done"', id: 'send-1:1', streaming: true },
     ]);
@@ -105,7 +107,9 @@ describe('Regent conversation delivery', () => {
       regent_messages: ['Checking now\nLine 2', 'Almost "done"'],
     });
     const settled = regentDisplayParts([running, completed], true);
-    expect(settled.map((p) => ({ text: p.text, id: p.messageId, streaming: p.regentStreaming }))).toEqual([
+    expect(
+      settled.map((p) => ({ text: p.text, id: p.messageId, streaming: p.regentStreaming }))
+    ).toEqual([
       { text: 'Checking now\nLine 2', id: 'send-1:0', streaming: undefined },
       { text: 'Almost "done"', id: 'send-1:1', streaming: undefined },
     ]);

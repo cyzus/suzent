@@ -273,6 +273,51 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         return try { api.overview(chatId) } catch (failure: CancellationException) { throw failure } catch (_: Exception) { null }
     }
 
+    suspend fun setRegentHeartbeat(enabled: Boolean): Boolean {
+        val api = client?.takeIf { device?.permissions?.manageChats == true } ?: return false
+        return try {
+            api.setRegentHeartbeat(enabled)
+            true
+        } catch (failure: CancellationException) { throw failure }
+        catch (failure: Exception) { handle(failure); false }
+    }
+
+    suspend fun cancelRegentWakeup(jobId: Int): Boolean {
+        val api = client?.takeIf { device?.permissions?.manageChats == true } ?: return false
+        return try {
+            api.cancelRegentWakeup(jobId)
+            true
+        } catch (failure: CancellationException) { throw failure }
+        catch (failure: Exception) { handle(failure); false }
+    }
+
+    suspend fun markMailboxItemRead(id: Int): Boolean {
+        val api = client ?: return false
+        return try {
+            api.readMailbox(listOf(id), all = false)
+            mailbox = mailbox.copy(
+                items = mailbox.items.map { if (it.id == id) it.copy(readAt = it.readAt ?: "read") else it },
+                unread = (mailbox.unread - 1).coerceAtLeast(0),
+            )
+            true
+        } catch (failure: CancellationException) { throw failure }
+        catch (failure: Exception) { handle(failure); false }
+    }
+
+    suspend fun resolveQueuedChat(chatId: String): Boolean {
+        val api = client?.takeIf { device?.permissions?.manageChats == true } ?: return false
+        val current = generation
+        return try {
+            api.manageChat(chatId, "resolve")
+            if (boardSupported) {
+                val rows = runCatching { api.chatBoard() }.getOrNull()
+                if (rows != null && generation == current) board = rows
+            }
+            true
+        } catch (failure: CancellationException) { throw failure }
+        catch (failure: Exception) { if (generation == current) handle(failure); false }
+    }
+
     private val mediaDownloads = mutableMapOf<String, kotlinx.coroutines.Deferred<java.io.File?>>()
 
     /** A tool's image, video or audio, downloaded once into the cache; null when it can't be fetched. */

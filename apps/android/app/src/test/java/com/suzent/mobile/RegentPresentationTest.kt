@@ -54,4 +54,19 @@ class RegentPresentationTest {
         val mailbox = MessagePart("tool", toolName = "mailbox", output = """{"success":true,"metadata":{"agent_id":"chat-2","agent_title":"Inbox review"}}""", toolCallId = "d4", state = "completed")
         assertEquals(listOf(LinkedChat("chat-1", "Fix CI"), LinkedChat("chat-2", "Inbox review")), linkedChatsFromParts(listOf(dispatch1, dispatchDup, remote, mailbox)))
     }
+
+    @Test fun regentOverviewAndEnrichedStatusDecodeCleanly() {
+        val regent = Chat.parse(JSONObject("""{"id":"focal-suzent","title":"Regent","platform":"focal","regent":{"waiting":2,"running":1,"unread":3,"lastMessage":"CI passed","hasBlockingWait":true}}"""))
+        assertEquals(1, regent.regent?.running)
+        assertEquals("CI passed", regent.regent?.lastMessage)
+        assertEquals(true, regent.regent?.hasBlockingWait)
+
+        val overview = ChatOverview.parse(JSONObject("""{"goal":null,"tasks":[],"context":{"categories":[]},"workQueue":[{"chatId":"c1","title":"Build","projectId":"p1","projectName":"Suzent","state":"waiting","waitingKind":"approval","openTasks":1,"doneTasks":2}],"regentPanel":{"heartbeat":{"enabled":true,"intervalMinutes":30,"running":false},"wakeups":[{"id":5,"name":"Check CI","kind":"check","schedule":"every 30m"}],"mailboxUnread":2,"mailboxPreview":[{"id":9,"title":"PR merged","summary":"All green"}]}}"""))
+        assertEquals(true, overview.workQueue?.first()?.blocksChat)
+        assertEquals(2, overview.workQueue?.first()?.doneTasks)
+        assertEquals(true, overview.regentPanel?.heartbeat?.enabled)
+        assertEquals(5, overview.regentPanel?.wakeups?.first()?.id)
+        assertEquals(2, overview.regentPanel?.mailboxUnread)
+        assertEquals("PR merged", overview.regentPanel?.mailboxPreview?.first()?.title)
+    }
 }
