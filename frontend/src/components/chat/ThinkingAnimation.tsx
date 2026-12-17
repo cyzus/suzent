@@ -57,9 +57,13 @@ const ThinkingAnimationComponent: React.FC<ThinkingAnimationProps> = ({ isThinki
       context.clearRect(0, 0, w, h);
       const scale = Math.min(w / 320, h / 108);
       context.setTransform(scale, 0, 0, scale, (w - 320 * scale) / 2, (h - 108 * scale) / 2);
+      context.lineJoin = 'miter';
+      context.lineCap = 'square';
+      const dark = document.documentElement.classList.contains('dark');
       for (const mark of assemblyFrame(
         seconds,
-        motion.matches || document.documentElement.dataset.motion === 'reduced'
+        motion.matches || document.documentElement.dataset.motion === 'reduced',
+        dark
       )) {
         context.beginPath();
         mark.points.forEach(([x, y], i) => {
@@ -70,7 +74,7 @@ const ThinkingAnimationComponent: React.FC<ThinkingAnimationProps> = ({ isThinki
         context.globalAlpha = mark.alpha;
         if (mark.stroke) {
           context.strokeStyle = mark.color;
-          context.lineWidth = mark.width ?? 0.65;
+          context.lineWidth = mark.width ?? 0.75;
           context.stroke();
         } else {
           context.fillStyle = mark.color;
@@ -93,12 +97,18 @@ const ThinkingAnimationComponent: React.FC<ThinkingAnimationProps> = ({ isThinki
     };
     const observer = new ResizeObserver(draw);
     observer.observe(canvas);
+    const themeObserver = new MutationObserver(draw);
+    themeObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['class', 'data-motion'],
+    });
     motion.addEventListener('change', sync);
     document.addEventListener('visibilitychange', sync);
     sync();
     return () => {
       cancelAnimationFrame(frame);
       observer.disconnect();
+      themeObserver.disconnect();
       motion.removeEventListener('change', sync);
       document.removeEventListener('visibilitychange', sync);
     };

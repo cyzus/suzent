@@ -95,7 +95,8 @@ export const ImageViewer: React.FC<ImageViewerProps> = ({
               <XMarkIcon className="h-5 w-5" strokeWidth={1.5} />
             </BrutalIconButton>
           </div>
-          <div className="h-full w-full">
+          {/* Kept below the Windows caption buttons, so they sit on the plain backdrop. */}
+          <div className="absolute inset-x-0 bottom-0 top-[env(titlebar-area-height,0px)] overflow-hidden">
             <ZoomableImage
               key={src}
               src={src}
