@@ -43,6 +43,34 @@ const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout
 /** The exit code an owned backend uses to ask to be started again, e.g. after the agent changed its code. */
 export const RESTART_EXIT_CODE = 75;
 
+/** The exit code a backend uses when another live backend already holds its data dir. */
+export const DATA_DIR_IN_USE_EXIT_CODE = 73;
+
+interface DataDirOwner {
+  pid?: number;
+  version?: string;
+  run_mode?: string;
+  source_root?: string | null;
+  executable?: string;
+}
+
+/** Explains a refused start from the holder that backend.owner.json names. */
+export function dataDirInUseMessage(runtimeDir: string, dataDir: string): string {
+  let owner: DataDirOwner | null = null;
+  try {
+    owner = JSON.parse(fs.readFileSync(path.join(runtimeDir, 'backend.owner.json'), 'utf8'));
+  } catch {
+    // The holder left no details.
+  }
+  const holder = owner?.pid
+    ? `PID ${owner.pid}, version ${owner.version ?? 'unknown'}, ${owner.run_mode ?? 'standalone'}, from ${owner.source_root ?? owner.executable ?? 'an unknown install'}`
+    : 'a process that left no details';
+  return (
+    `Another Suzent backend is already using ${dataDir} (${holder}). ` +
+    'Quit that backend, or stop the Suzent service it belongs to, then start Suzent again.'
+  );
+}
+
 export interface BackendOptions {
   layout: Layout;
   appVersion: string;
@@ -182,7 +210,9 @@ export class Backend {
       );
     });
     const backendPromise = (async () => {
-      const port = await waitForPortFile(portFile, child, logFile);
+      const port = await waitForPortFile(portFile, child, logFile, () =>
+        dataDirInUseMessage(runtimeDir, layout.dataDir)
+      );
       console.log(`Backend (pid ${child.pid}) reported port ${port}; waiting for /health`);
       const backend = new Backend(port, child, controlToken);
       await waitForHealth(backend, options, platform);
@@ -241,7 +271,8 @@ export function backendCommand(layout: Layout, uv: string): [string, string[], s
 async function waitForPortFile(
   portFile: string,
   child: ChildProcess,
-  logFile: string
+  logFile: string,
+  dataDirInUse: () => string
 ): Promise<number> {
   const deadline = Date.now() + PORT_FILE_TIMEOUT_MS;
   while (Date.now() < deadline) {
@@ -250,6 +281,9 @@ async function waitForPortFile(
       if (Number.isInteger(port) && port > 0 && port < 65536) return port;
     } catch {
       // Not written yet.
+    }
+    if (child.exitCode === DATA_DIR_IN_USE_EXIT_CODE) {
+      throw new StartupFailure(dataDirInUse(), false);
     }
     if (child.exitCode !== null || child.signalCode !== null) {
       throw new StartupFailure(

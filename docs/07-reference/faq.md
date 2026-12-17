@@ -31,6 +31,15 @@ Suzent uses port `25314`. If an older Suzent is still running, `suzent stop`
 ends it. Otherwise start Suzent on another port with `suzent start --port <port>`,
 or set `SUZENT_PORT`. See [Command line](./cli.md#running-suzent).
 
+### Suzent says another Suzent is already using my data folder.
+
+Only one Suzent can run on a data folder (`~/.suzent`) at a time, because two
+would write to the same chats and logs. The message names the one that is
+running: its process ID, version and where it was installed from. Quit that
+Suzent, or stop it with `suzent stop` or Task Manager (Activity Monitor on
+macOS), then start Suzent again. It is often an older copy started from a
+shortcut or the command line that was never closed.
+
 ### How much am I spending?
 
 Open **Settings → Usage** to see your spending, API calls, and tokens per day.
