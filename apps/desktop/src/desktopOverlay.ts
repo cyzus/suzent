@@ -48,6 +48,7 @@ export class DesktopOverlay {
   private loaded = false;
   private destroyed = false;
   private currentBounds: OverlayRect | null = null;
+  private currentDisplayId: string | number | null = null;
   private pending: ResolvedOverlayCommand[] = [];
   private lastDispatchSeq = 0;
   private fallbackHideTimer: ReturnType<typeof setTimeout> | null = null;
@@ -86,7 +87,19 @@ export class DesktopOverlay {
         ? (pt: { x: number; y: number }) => screen.screenToDipPoint(pt)
         : undefined;
 
-    const resolved = resolveOverlayCommand(event, displays, primary, process.platform, screenToDip);
+    const preferredDisplay =
+      this.currentDisplayId !== null
+        ? displays.find((d) => d.id === this.currentDisplayId)
+        : undefined;
+
+    const resolved = resolveOverlayCommand(
+      event,
+      displays,
+      primary,
+      process.platform,
+      screenToDip,
+      preferredDisplay
+    );
     if (!resolved) return false;
 
     this.dispatch(resolved);
@@ -98,6 +111,7 @@ export class DesktopOverlay {
     const seq = ++this.lastDispatchSeq;
     this.pending = [];
     this.sessionPinned = false;
+    this.currentDisplayId = null;
     this.clearSessionLease();
     this.clearFallbackTimer();
     this.stopDodgeMonitor();
@@ -113,6 +127,7 @@ export class DesktopOverlay {
     this.destroyed = true;
     this.pending = [];
     this.sessionPinned = false;
+    this.currentDisplayId = null;
     this.clearSessionLease();
     this.clearFallbackTimer();
     this.stopDodgeMonitor();
@@ -121,6 +136,7 @@ export class DesktopOverlay {
     this.window = null;
     this.loaded = false;
     this.currentBounds = null;
+    this.currentDisplayId = null;
     if (win && !win.isDestroyed()) {
       win.destroy();
     }
@@ -141,6 +157,7 @@ export class DesktopOverlay {
       this.armSessionLease(45_000);
     }
 
+    this.currentDisplayId = command.displayId ?? null;
     this.latestHudInset = command.hudInset;
     const win = this.ensureWindow(command.viewport);
     if (!sameRect(this.currentBounds, command.viewport)) {
@@ -270,6 +287,7 @@ export class DesktopOverlay {
   private hideWindow(): void {
     this.clearFallbackTimer();
     this.stopDodgeMonitor();
+    this.currentDisplayId = null;
     if (this.window && !this.window.isDestroyed() && this.window.isVisible()) {
       this.window.hide();
     }

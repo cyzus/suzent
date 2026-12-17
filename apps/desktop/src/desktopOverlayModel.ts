@@ -91,6 +91,7 @@ export interface ResolvedOverlayCommand {
   badge: OverlayBadge;
   hudTag: string;
   hudSummary: string;
+  displayId?: string | number;
   viewport: OverlayRect;
   hudInset: { right: number; bottom: number };
   point?: OverlayPoint;
@@ -629,7 +630,8 @@ export function resolveOverlayCommand(
   displays: readonly DisplayMetrics[],
   primaryDisplay: DisplayMetrics,
   platform: NodeJS.Platform,
-  screenToDip?: (pt: OverlayPoint) => OverlayPoint
+  screenToDip?: (pt: OverlayPoint) => OverlayPoint,
+  preferredDisplay?: DisplayMetrics
 ): ResolvedOverlayCommand | null {
   if (event.kind === 'clear') return null;
   const allDisplays = displays.length > 0 ? displays : [primaryDisplay];
@@ -661,7 +663,8 @@ export function resolveOverlayCommand(
           })()
         : undefined;
 
-  const activeDisplay = findDisplayForDipPoint(dipPoint, allDisplays, primaryDisplay);
+  const fallbackDisplay = preferredDisplay ?? primaryDisplay;
+  const activeDisplay = findDisplayForDipPoint(dipPoint, allDisplays, fallbackDisplay);
   // On Windows, a single transparent BrowserWindow spanning monitors with
   // different DPI scale factors triggers Chromium per-monitor rescaling shifts.
   // Snap to the active display when scale factors differ; span all displays
@@ -707,6 +710,7 @@ export function resolveOverlayCommand(
     badge: badgeForKind(event.kind),
     hudTag: hudTagForEvent(event),
     hudSummary: formatHudSummary(event),
+    displayId: activeDisplay.id,
     viewport,
     hudInset,
     point: localPoint,

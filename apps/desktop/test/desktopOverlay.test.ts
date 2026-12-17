@@ -261,6 +261,39 @@ test('status events carry live voice transcripts, locating phases, redaction, an
     isPointInsideHudRegion({ x: 200, y: 200 }, resolved.viewport, resolved.hudInset),
     false
   );
+
+  // Mixed-DPI secondary monitor preservation for positionless voice status events
+  const secondary: DisplayMetrics = {
+    id: 2,
+    bounds: { x: 1440, y: 0, width: 1920, height: 1080 },
+    workArea: { x: 1440, y: 0, width: 1920, height: 1040 },
+    scaleFactor: 1,
+  };
+  const clickOnSecondary = parseOverlayEvent({
+    kind: 'click',
+    space: 'dip',
+    x: 2000,
+    y: 400,
+  })!;
+  const resolvedSecondary = resolveOverlayCommand(
+    clickOnSecondary,
+    [primary, secondary],
+    primary,
+    'win32'
+  )!;
+  assert.equal(resolvedSecondary.displayId, 2);
+  assert.deepEqual(resolvedSecondary.viewport, secondary.bounds);
+
+  const followUpStatus = resolveOverlayCommand(
+    voiceStatus,
+    [primary, secondary],
+    primary,
+    'win32',
+    undefined,
+    secondary
+  )!;
+  assert.equal(followUpStatus.displayId, 2);
+  assert.deepEqual(followUpStatus.viewport, secondary.bounds);
 });
 
 test('pinned voice status events preserve 2.4s action pointer cleanup and background watch ticks do not wake resting captions', () => {
