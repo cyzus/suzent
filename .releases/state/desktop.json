@@ -1,5 +1,5 @@
 {
-  "version": "0.32.3",
+  "version": "0.32.4",
   "consumed": [
     ".releases/changes/3d-loading-redesign.json",
     ".releases/changes/about-install-identity.json",
@@ -149,6 +149,7 @@
     ".releases/changes/desktop-quit-and-notification-clicks.json",
     ".releases/changes/desktop-self-update-and-migration.json",
     ".releases/changes/desktop-shorter-results.json",
+    ".releases/changes/desktop-stale-backend-port.json",
     ".releases/changes/desktop-standard-installers.json",
     ".releases/changes/desktop-startup-window-controls.json",
     ".releases/changes/desktop-system-notifications.json",
