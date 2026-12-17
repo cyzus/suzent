@@ -193,6 +193,12 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
     var startingDemo by mutableStateOf(false)
         private set
     var streaming by mutableStateOf(false)
+    /**
+     * Following a turn that was already running, before its snapshot has landed. Its parts are not
+     * known yet, so the reply must not read as "nothing streamed" and replay the opening animation.
+     */
+    var attaching by mutableStateOf(false)
+        private set
     var isDemo by mutableStateOf(false)
         private set
     var demoPrompts by mutableStateOf<List<String>>(emptyList())
@@ -1661,7 +1667,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                     cacheDesktopId?.let { chatCache.putMemory(it, id, updated, etag = null) }
                 }
                 chats = chats.map { if (it.id == id) it.copy(running = true) else it }
-                if (foreground) observe(id)
+                if (foreground) observe(id, attaching = false)
             } catch (failure: CancellationException) { throw failure }
             catch (failure: Exception) { if (current == generation) handle(failure, R.string.send_unknown) }
             finally { if (current == generation) busy = false; done(delivered) }
@@ -1729,22 +1735,31 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                 }
                 chats = chats.map { if (it.id == id) it.copy(running = true) else it }
                 delivered = true
-                if (foreground) observe(id)
+                if (foreground) observe(id, attaching = false)
             } catch (failure: CancellationException) { throw failure }
             catch (failure: Exception) { if (current == generation) handle(failure, R.string.send_unknown) }
             finally { if (current == generation) { busy = false; pairingStatus = null }; done(delivered) }
         }
     }
 
-    private fun observe(id: String) {
+    private fun observe(id: String, attaching: Boolean = true) {
         val api = client ?: return
         if (streaming || !foreground) return
         val current = generation
         streaming = true
         liveParts = emptyList()
+        this.attaching = attaching
         streamJob = viewModelScope.launch {
             val buffer = LiveActivityBuffer()
-            fun publishActivity() { buffer.drain()?.let { liveParts = it } }
+            val received = java.util.concurrent.atomic.AtomicBoolean(false)
+            fun publishActivity() {
+                val seen = received.get()
+                val next = buffer.drain()
+                next?.let { liveParts = it }
+                // An empty drain can be a snapshot caught between its reset and its events; a quiet
+                // tick after it means the run really has nothing to show yet.
+                if (seen && next?.isEmpty() != true) this@MobileModel.attaching = false
+            }
             val publisher = launch {
                 while (isActive) {
                     delay(50)
@@ -1754,11 +1769,10 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             try {
                 // The local demo owns main-thread state; the network client can collect
                 // into the synchronized buffer without a UI-thread hop for every token.
-                val received = java.util.concurrent.atomic.AtomicBoolean(false)
                 withContext(if (api is DemoClient) Dispatchers.Main.immediate else Dispatchers.Default) {
                     api.observe(id) { event ->
-                        received.set(true)
                         buffer.consume(event)
+                        received.set(true)
                         if (event.optString("type") == "RUN_ERROR") withContext(Dispatchers.Main) {
                             if (current == generation && foreground) error = text(R.string.task_error)
                         }
@@ -1789,6 +1803,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                 if (current == generation) {
                     if (foreground) publishActivity()
                     streaming = false
+                    this@MobileModel.attaching = false
                 }
             }
         }

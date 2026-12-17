@@ -45,6 +45,7 @@ import { installShim } from './cliShim';
 import { resolveLayout, type Layout } from './layout';
 import { dismissMigrationNotice, readMigrationNotice } from './migrationNotice';
 import { extractJsonPayload, runServiceCli } from './service';
+import { decideSecondInstance } from './secondInstance';
 import { keepShellLog } from './shellLog';
 import {
   runStartupTask,
@@ -102,6 +103,8 @@ let backend: Backend | null = null;
 let startup: Promise<void> | null = null;
 let startupError: StartupError | null = null;
 let exiting = false;
+/** A restart or update will open the app again once it has quit. */
+let relaunching = false;
 let backendStopped = false;
 let promptSeq = 0;
 let promptAcked = 0;
@@ -172,7 +175,7 @@ async function publishPort(port: number): Promise<void> {
   await window.webContents.executeJavaScript(
     `window.__SUZENT_BACKEND_PORT__ = ${port};
 try { sessionStorage.setItem('SUZENT_PORT', '${port}'); } catch (e) {}
-try { localStorage.setItem('SUZENT_PORT', '${port}'); } catch (e) {}`
+try { localStorage.removeItem('SUZENT_PORT'); } catch (e) {}`
   );
   emit('backend-ready', port);
   agentLink?.reconnect();
@@ -337,6 +340,9 @@ function createUpdater(): DesktopUpdater | null {
     env: process.env,
     beforeInstall: async () => {
       exiting = true;
+      // Before the first await: a launch while the backend stops must not
+      // schedule a relaunch of the executable the installer is replacing.
+      relaunching = true;
       // The service runs from this install's runtime, which the installer
       // replaces: stop it now and start it again from the new version.
       if (backend && !backend.owned) {
@@ -438,6 +444,7 @@ const commands: Record<string, Handler> = {
   }),
   restart_app: async () => {
     exiting = true;
+    relaunching = true;
     await stopBackend();
     backendStopped = true;
     app.relaunch();
@@ -726,8 +733,18 @@ if (!app.requestSingleInstanceLock()) {
   app.exit(0);
 } else {
   app.on('second-instance', () => {
-    reveal();
-    void startBackend();
+    switch (decideSecondInstance(exiting, relaunching)) {
+      case 'reveal':
+        reveal();
+        void startBackend();
+        return;
+      case 'relaunch-after-quit':
+        relaunching = true;
+        app.relaunch();
+        return;
+      case 'ignore':
+        return;
+    }
   });
 
   app.setAppUserModelId(APP_ID);
