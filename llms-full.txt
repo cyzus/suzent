@@ -725,8 +725,9 @@ Under **Settings → Voice & audio → Hands-free start**:
 | The model stopped responding or the connection dropped | Usually nothing: Suzent sends the request again by itself, up to three times, and says so in the reply. Work the agent already finished is kept. If it still fails, the message under the reply says why; fix that and press **Retry**. |
 
 Only the most recent turn can be retried or edited. If the chat's folder is a
-Git repository, the chat's right side panel under **Overview → Environment**
-shows its branch and how many files have changed; click it to see which. See
+Git repository, the chat's right side panel shows its branch under
+**Environment**, and the **Git Status** card at the bottom shows how many files
+have changed; click it to see which. See
 [Retrying the last turn](https://suzent.com/docs/features/filesystem#undoing-the-last-turn-retry).
 
 ## Bring in another coding agent
@@ -864,6 +865,22 @@ Create a project from the **Projects** list in the sidebar, or pick one on the
 new-chat screen. To start a chat in a project straight away, hover over the
 project in the sidebar and click the pencil button next to its name. A chat can be moved to another project later; deleting a
 project moves its chats to **Home**.
+
+In the sidebar, branches you make with **Branch from here** or `/fork`, and
+chats the agent's [helpers](https://suzent.com/docs/features/tools/sub-agents) work in, sit
+under the chat they came from. A chat with branches starts expanded; one with
+only helper chats starts folded, and its status mark shows if a helper needs
+you. Deleting a chat also deletes its helper chats, but never its branches.
+
+When the project's working directory is a Git repository, the new-chat screen
+shows a **Worktree** switch beside the project picker. Turn it on to give the
+chat its own branch in a separate copy of the repository (a Git worktree under
+`~/.suzent/worktrees`), so its changes stay out of your main checkout. The
+chat's side panel then shows **Worktree** next to the branch, **Worktree ·
+merged** once the branch is merged, and the branch's pull request if it has
+one. When you archive or delete the chat, Suzent removes its copy only if
+nothing in it is left unmerged; otherwise the copy and branch stay for you to
+review.
 
 To move or delete several chats at once, select them the way you would select
 files on your computer:
@@ -1039,12 +1056,19 @@ ask it what came in, and it can send an event on to a project or to you.
 
 Regent sits at the very top of the sidebar, above everything else, like a
 pinned contact; **New chat** and **Search** sit just above your projects. Open
-Regent and the left sidebar switches to Regent's console and queue: an expanded
-hero card with **Back** (or `Esc`), a **Waiting on you** and **Running** queue,
-and **Projects** folded underneath. Clicking a session lets you peek it beside
-Regent or switch to it. The header shows Regent's name and a small tag for what
+Regent and the left sidebar switches to Regent's console: a hero card with
+**Back** (or `Esc`) that shrinks as you scroll, and two tabs. **Threads** lists
+the chats in your projects in the same groups as [the board](#the-board), with
+search and a project filter; each row shows its task progress and any
+artifacts it made. **Projects** lists your projects. Clicking a session lets
+you peek it beside Regent or switch to it. The header shows Regent's name and a small tag for what
 needs you; with the sidebar collapsed, Regent's picture takes the logo's place
 in the header.
+
+Regent's side panel has two tabs. **Activity & Assets** shows what Regent is
+watching, stalled sessions, recent artifacts across your projects, unread
+Mailbox notifications, and scheduled wake-ups. **Runtime & Context** shows
+Regent's workspace, instructions, memory, and context window.
 
 ### The board
 
@@ -1181,8 +1205,8 @@ you** and **Running**, with **Resolved** folded at the end of the list.
 Phones restricted to selected conversations cannot open Regent, because Regent
 can read and coordinate work across projects. Sending, stopping and approving
 still require their corresponding phone permissions. Your computer must be
-running and reachable. Background phone push notifications are not provided by
-this integration; return to the app to refresh progress.
+running and reachable. To hear about chats that wait on you while the app is
+closed, turn on [alerts on your phone](https://suzent.com/docs/features/mobile#get-alerts-on-your-phone).
 
 Regent's phone conversation accepts text. Attachments and ordinary conversation
 actions such as moving, deleting or branching Regent are unavailable. Use the
@@ -1938,6 +1962,11 @@ networks, set up your [relay](https://suzent.com/docs/features/relay) on the exi
    - On different networks, click **Can't find the other device? Type its
      address or your relay's** and paste the [relay](https://suzent.com/docs/features/relay) address shown
      on the existing computer (or its direct address).
+   - On different networks with no relay, turn on **Use the public pairing
+     server** under the words on the existing computer, and **Also look on the
+     public pairing server** on the new one. The server
+     (relay.enoxian.com) only passes sealed data along, but it sees both
+     computers' IP addresses. It's off unless you turn it on.
 3. Check that both screens show the same 6-digit confirmation number, then
    click **Numbers match, add it** on the existing computer and confirm.
 
@@ -2240,22 +2269,29 @@ the service.
 ## On your phone
 
 Open **Inbox** in the iOS or Android app to see events from the connected
-desktop. The filters at the top are **All** (where the inbox opens),
-**Notifications** (with the unread count), **External**, and **Agent** (on
-desktop, this filter is labeled **Agents** and there is also an **Unrouted**
-filter). Tap the clock in the top right to check scheduled tasks, their next run
-and current status; the check mark in the top left marks everything read.
+desktop, grouped under **Today**, **Yesterday** and **Earlier**. The tabs at the
+top are **Unread**, **All** (where the inbox opens) and **Needs you**: unread
+events, events that failed to reach their conversation, and events no rule
+picked up. The **⋯** menu in the top right filters by source (**Notifications**,
+**External** or **Agent**), and has **Mark all read**, **Refresh** and
+**Scheduled tasks**, which shows your scheduled tasks with their next run and
+current status.
 
 Each row shows where the event came from (GitHub, email, a schedule, an agent or
-another device), its title, the time and where it went: the conversation it was
-handed to, or **Notified**, **Queued**, **Error** or **Unrouted**. Unread rows
-have a yellow marker and a bold title. Older events load as you scroll.
+another device), its title, a two-line preview and the time. Unread rows have a
+dot and a bold title. Swipe a row right to mark it read or unread, or left to
+archive it, with **Undo** for a few seconds; touch and hold a row for the same
+actions. Archiving hides the thread on this phone only, until something new
+arrives in it; the desktop keeps every event. Older events load as you scroll.
 
 Related updates are grouped into threads using the same rules on desktop and
 mobile. GitHub updates group by pull request or issue; other sources group by
-their topic or event rule. Tap a thread to open it: the page shows the
-**Related conversation** card, the thread's activity (including the specific
-label for label changes) and the latest event's **Original content**. Opening a
+their topic or event rule. Tap a thread to open it: the page shows where it
+came from and the conversation it went to, the thread's activity (including the
+specific label for label changes) and the latest event's **Original content**.
+At the bottom, **Open conversation** (**Reply in conversation** for messages
+from an agent) opens the linked chat, and **Open on GitHub** or **Open source**
+opens where the event came from. Opening a
 thread marks its unread notifications read together, and going back from its
 conversation returns you to the thread.
 On iPad, use the Inbox button above the sidebar; on an Android tablet, switch
@@ -2274,8 +2310,9 @@ global notifications without a linked conversation, the desktop must grant it
 access to all conversations. If the app asks you to update the desktop, update
 Suzent on that desktop before using the inbox.
 
-This inbox refreshes while the app is open and connected. It does not yet send
-system push notifications while the phone app is closed.
+This inbox refreshes while the app is open and connected. To hear about new
+inbox events while the app is closed, turn on **Inbox** under
+[alerts on your phone](https://suzent.com/docs/features/mobile#get-alerts-on-your-phone).
 
 
 ---
@@ -3079,9 +3116,9 @@ old one; pair the phone again afterwards. The same relay also gives
 
 ## What you can do on the phone
 
-- **Find a chat.** On a phone, the bar at the bottom has **Chats**, **Inbox**,
-  and **Me** (where **Settings** lives; scheduled tasks live inside **Inbox**
-  behind the top-right clock icon). **Chats** opens on your conversations, with
+- **Find a chat.** On a phone, the icons at the bottom open **Chats**,
+  **Inbox**, **Files**, and **Me** (where the settings live; scheduled tasks
+  are in the Inbox's **⋯** menu). **Chats** opens on your conversations, with
   a search icon and a yellow **New conversation** icon at the top right and
   **SUZENT Regent** below them. Switch between **Recent** and **Projects** (tap
   one to open it). **Recent** starts with your pinned chats, marked with a pin,
@@ -3159,13 +3196,15 @@ old one; pair the phone again afterwards. The same relay also gives
   updates while the agent works. Regent's chat doesn't have it; its board stays
   on the computer.
 - **Follow background work.** Sub-agent chats fold under the chat that
-  started them. To check scheduled tasks on a phone or tablet, open **Inbox**
-  and tap the clock icon in the top right: it shows failed tasks first, then
+  started them. To check scheduled tasks on a phone or tablet, open **Inbox**,
+  tap **⋯** in the top right and choose **Scheduled tasks**: it shows failed tasks first, then
   active and paused ones, with their status and next run. You can open a task's
   chat but not change the task from the phone.
 
-The app is in English and Simplified Chinese. Under **Settings → Preferences**
-you can choose **Appearance** (match the phone, light, or dark), **Text size**,
+The app is in English and Simplified Chinese. On a phone, **Me** has three
+pages: **This desktop** for the computer you're connected to, **Preferences**,
+and **About**; tap the card at the top to see your identity and switch
+computers. On a tablet they're under **Settings**. Under **Preferences** you can choose **Appearance** (match the phone, light, or dark), **Text size**,
 whether to use **Haptics**, and the **Language** (on iPhone this opens iOS
 Settings for Suzent; on Android it needs Android 13 or later). These apply to
 the phone only. If the connection drops, it reconnects when you open it again and
@@ -3178,8 +3217,9 @@ computer you've paired.
 Your phone can buzz when a chat stops to wait for your approval or your answer,
 even when the Suzent app is closed.
 
-1. On the phone, open **Settings** in the Suzent app.
-2. Under **This desktop**, turn on **Alerts** and allow notifications when the
+1. In the Suzent app, open **Me** (**Settings** on a tablet) and tap **This
+   desktop**.
+2. Turn on **Alerts** and allow notifications when the
    phone asks.
 
 Under **Alerts** you can also choose what else to hear about from that computer:
@@ -7621,7 +7661,7 @@ server, start Suzent first with `suzent start` or the
 | `suzent start` | Open the desktop app. It runs in the background, so your terminal is free again once it has started. | `--port`, `--debug` |
 | `suzent stop` | Stop a Suzent server running on this computer. | `--port` |
 | `suzent restart` | Stop Suzent, then start it again. | `--port`, `--debug` |
-| `suzent serve` | Run the Suzent server in this terminal without the desktop window. Press Ctrl+C to stop it. | `--host`, `--port`, `--debug` |
+| `suzent serve` | Run the Suzent server in this terminal without the desktop window. Press Ctrl+C to stop it. It won't start while the desktop app's own server is running. | `--host`, `--port`, `--debug` |
 | `suzent web` | Open Suzent in your web browser. Uses the background service, and offers to install it if it isn't installed yet. | `--no-open`, `--install` / `--no-install`, `--foreground`, `--debug` |
 | `suzent ui` | Open only the desktop window, connecting to a server that is already running. | `--port`, `-p` |
 | `suzent logs` | Show the log of a Suzent process started from the terminal. | `--desktop`, `--follow` / `-f`, `--lines` / `-n` (default 200) |
