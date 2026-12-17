@@ -1395,7 +1395,7 @@ import UserNotifications
               let index = board.firstIndex(where: { $0.chatId == chatID }) else { return }
         let previous = board
         let row = board[index]
-        board[index] = ChatBoardRow(chatId: row.chatId, title: row.title, projectName: row.projectName,
+        board[index] = ChatBoardRow(chatId: row.chatId, title: row.title, projectId: row.projectId, projectName: row.projectName,
                                     state: resolved ? .resolved : .idle, summary: row.summary, lastActiveAt: row.lastActiveAt,
                                     openTasks: row.openTasks, doneTasks: row.doneTasks)
         let current = generation

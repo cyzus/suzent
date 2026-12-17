@@ -65,6 +65,30 @@ class TestChatOperations:
                 "forkedFromChatTitle": "Shared",
             }
         }
+        # Missing forked_from_chat_title falls back to live source title; ACP runtime is exposed.
+        acp_fork = db.create_chat(
+            "ACP Branch",
+            {
+                "runtime": "acp",
+                "acp_agent_id": "codex",
+                "acp_agent_name": "Codex",
+                "forked_from_chat_id": shared,
+            },
+        )
+        acp_nav = db.get_chat_navigation([acp_fork])
+        acp_nav[acp_fork].pop("updatedAt")
+        assert acp_nav == {
+            acp_fork: {
+                "platform": None,
+                "parentChatId": None,
+                "unreadCount": 0,
+                "runtime": "acp",
+                "acpAgentName": "Codex",
+                "forkedFromChatId": shared,
+                "forkedFromChatTitle": "Shared",
+            }
+        }
+        db.delete_chat(acp_fork)
         # Recursive subagent cascade excludes forked chats.
         grandchild_sub = db.create_chat(
             "Grandchild subagent",

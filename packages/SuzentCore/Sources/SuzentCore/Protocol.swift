@@ -102,6 +102,7 @@ public struct ChatBoardRow: Decodable, Identifiable, Sendable, Equatable {
     public enum State: String, Decodable, Sendable { case waiting, running, idle, resolved }
     public let chatId: String
     public let title: String
+    public let projectId: String?
     public let projectName: String?
     public let state: State
     /// question, approval, task (blocked) or reply.
@@ -113,9 +114,9 @@ public struct ChatBoardRow: Decodable, Identifiable, Sendable, Equatable {
     public let doneTasks: Int
     public var id: String { chatId }
 
-    public init(chatId: String, title: String, projectName: String? = nil, state: State, waitingKind: String? = nil,
+    public init(chatId: String, title: String, projectId: String? = nil, projectName: String? = nil, state: State, waitingKind: String? = nil,
                 waitingReason: String? = nil, summary: String? = nil, lastActiveAt: String? = nil, openTasks: Int = 0, doneTasks: Int = 0) {
-        self.chatId = chatId; self.title = title; self.projectName = projectName; self.state = state
+        self.chatId = chatId; self.title = title; self.projectId = projectId; self.projectName = projectName; self.state = state
         self.waitingKind = waitingKind; self.waitingReason = waitingReason; self.summary = summary
         self.lastActiveAt = lastActiveAt; self.openTasks = openTasks; self.doneTasks = doneTasks
     }
