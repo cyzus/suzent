@@ -21,7 +21,7 @@ export function mentionKind(path: string): MentionKind {
 }
 
 export const MENTION_CHIP_CLASS =
-  'mention-chip inline-flex max-w-[24em] items-center gap-[0.3em] mx-[0.15em] py-px pl-[0.35em] pr-[0.5em] ' +
+  'mention-chip inline-flex max-w-[min(24em,100%)] items-center gap-[0.3em] mx-[0.15em] py-px pl-[0.35em] pr-[0.5em] ' +
   'align-[-0.2em] rounded-[5px] border border-neutral-300 bg-white text-[0.9em] font-medium leading-[1.4] ' +
   'text-neutral-800 whitespace-nowrap dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100';
 
