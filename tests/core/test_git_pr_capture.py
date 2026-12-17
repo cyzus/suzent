@@ -121,6 +121,15 @@ def test_extract_created_worktrees_handles_flags_and_relative_paths(
     )
     assert with_git_c == [str((tmp_path / "wt-git-c").resolve())]
 
+    with_quoted_git_c = cap.extract_created_worktrees(
+        'git -C "my repo" worktree add -b feat/spaced "../wt spaced" main',
+        cwd=str(tmp_path),
+    )
+    assert with_quoted_git_c == [str((tmp_path / "wt spaced").resolve())]
+    assert cap.extract_pr_mutation('git -C "my repo" push origin HEAD') == {
+        "kind": "git_push"
+    }
+
 
 def test_extract_opened_prs_handles_windows_crlf_output() -> None:
     out = "Creating pull request...\r\nhttps://github.com/cyzus/suzent/pull/1108\r\n"

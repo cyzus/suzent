@@ -72,7 +72,10 @@ _PR_URL_LINE_RE = re.compile(
 _PR_URL_ANY_RE = re.compile(
     r"https?://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/pull/(\d+)"
 )
-_GIT_GLOBAL_OPTS = r"(?:\s+(?:-[cC]\s+\S+|--[a-z-]+=\S+|--no-pager|--bare))*"
+_SHELL_ARG = r"(?:'[^']*'|\"(?:\\.|[^\"\\])*\"|(?:\\.|[^\s'\"\\])+)+"
+_GIT_GLOBAL_OPTS = (
+    rf"(?:\s+(?:-[cC]\s+{_SHELL_ARG}|--[a-z-]+={_SHELL_ARG}|--no-pager|--bare))*"
+)
 _GIT_PUSH_RE = re.compile(
     rf"{_COMMAND_START}git{_GIT_GLOBAL_OPTS}\s+push(?=$|[\s;&|)])",
     re.MULTILINE,
