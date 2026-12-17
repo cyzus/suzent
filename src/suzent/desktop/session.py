@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import json
 import math
+import os
 import re
 import time
 from collections.abc import Callable
@@ -1360,6 +1361,19 @@ class DesktopSession:
                 include_screenshot=True,
             )
 
+    async def _is_window_foreground(self, win: Any) -> bool:
+        """Platform-aware check whether ``win`` currently owns foreground focus."""
+        if win is None or getattr(win, "minimized", False):
+            return False
+        wid = getattr(win, "window_id", None)
+        if os.name == "nt":
+            return bool(wid and _is_win32_hwnd_foreground(wid))
+        if hasattr(self.driver, "find_window"):
+            fg = await self.driver.find_window(None, include_minimized=False)
+            if fg is not None:
+                return getattr(fg, "window_id", None) == wid
+        return True
+
     async def _check_focused_typing_destination(
         self, win: Any | None
     ) -> tuple[GateVerdict | None, str]:
@@ -1501,37 +1515,47 @@ class DesktopSession:
                 and bool(cmd.combo)
                 and _canonical_combo_str(cmd.combo or "") not in _TIER1_SAFE_COMBOS
             )
-            press_focus_verified = focused_endpoint is not None
-            if (
-                (cmd.verb == "type" or is_non_nav_press)
-                and resolved is None
-                and focused_endpoint is None
-                and (
-                    active_win is None
-                    or (
-                        not getattr(active_win, "minimized", False)
-                        and _is_win32_hwnd_foreground(active_win.window_id)
+            press_focus_verified = False
+            if (cmd.verb == "type" or is_non_nav_press) and resolved is None:
+                if (
+                    is_non_nav_press
+                    and active_win is not None
+                    and not await self._is_window_foreground(active_win)
+                    and not approved_by_tool_gate
+                    and mode
+                    not in {
+                        PermissionMode.PLAN,
+                        PermissionMode.STRICT_READONLY,
+                        PermissionMode.DEFAULT,
+                        PermissionMode.ACCEPT_EDITS,
+                    }
+                    and hasattr(self.driver, "bring_to_front")
+                ):
+                    active_win = await self.driver.bring_to_front(active_win)
+                    await asyncio.sleep(0.04)
+
+                if active_win is None or await self._is_window_foreground(active_win):
+                    (
+                        focus_deny,
+                        focused_lbl,
+                    ) = await self._check_focused_typing_destination(
+                        active_win if active_win is not None else fg_win
                     )
-                )
-            ):
-                focus_deny, focused_lbl = await self._check_focused_typing_destination(
-                    active_win if active_win is not None else fg_win
-                )
-                if cmd.verb == "type":
-                    if focus_deny is not None:
-                        return focus_deny
-                    if focused_lbl:
-                        spatial_labels.append(focused_lbl)
-                else:
-                    if (
-                        focus_deny is not None
-                        and "password or secret field" in focus_deny.reason
-                    ):
-                        return focus_deny
-                    if focus_deny is None:
-                        press_focus_verified = True
+                    if cmd.verb == "type":
+                        if focus_deny is not None:
+                            return focus_deny
                         if focused_lbl:
                             spatial_labels.append(focused_lbl)
+                    else:
+                        if (
+                            focus_deny is not None
+                            and "password or secret field" in focus_deny.reason
+                        ):
+                            return focus_deny
+                        if focus_deny is None:
+                            press_focus_verified = True
+                            if focused_lbl:
+                                spatial_labels.append(focused_lbl)
         if cmd.verb == "press" and cmd.combo:
             mods, key = _parse_normalized_combo(cmd.combo)
             if (mods, key) in _TIER0_BLOCKED_COMBOS:
@@ -2049,21 +2073,27 @@ class DesktopSession:
                         resolved,
                         resolved_to,
                         already_focused=step_already_focused,
-                        verified_click_focus=(prior_click_focus is not None),
                         explicit_app=batch_app,
                         explicit_window_id=batch_window_id,
                     )
                     done_steps.append(step_out)
 
                     if cmd.verb == "click":
-                        click_key = cmd.target or (
-                            f"{cmd.coords[0]},{cmd.coords[1]}"
-                            if cmd.coords is not None
-                            else ""
+                        # Only editable text inputs preserve same-target typing focus (`click @"Field" -> type @"Field"`);
+                        # clicking buttons/links/tabs can navigate or open dialogs with new autofocus!
+                        is_editable_target = bool(
+                            resolved is not None
+                            and resolved.element is not None
+                            and resolved.element.role
+                            in {"textfield", "searchfield", "textarea", "combobox"}
                         )
                         focused_target = (
-                            (click_key, resolved)
-                            if (click_key and resolved is not None)
+                            (cmd.target, resolved)
+                            if (
+                                cmd.target
+                                and is_editable_target
+                                and resolved is not None
+                            )
                             else None
                         )
                         window_focused_in_batch = True
@@ -2219,7 +2249,6 @@ class DesktopSession:
         resolved_to: ResolvedTarget | None = None,
         *,
         already_focused: bool = False,
-        verified_click_focus: bool = False,
         explicit_app: str | None = None,
         explicit_window_id: int | None = None,
     ) -> str:
@@ -2278,7 +2307,7 @@ class DesktopSession:
                     None, window_id=el_wt[1], include_minimized=True
                 )
             if win is not None:
-                if win.minimized or not _is_win32_hwnd_foreground(win.window_id):
+                if win.minimized or not await self._is_window_foreground(win):
                     win = await self.driver.bring_to_front(win)
                 return (win.pid, win.window_id)
             return el_wt or table_win_target
@@ -2374,14 +2403,15 @@ class DesktopSession:
             if (
                 win is not None
                 and not already_focused
-                and (win.minimized or not _is_win32_hwnd_foreground(win.window_id))
+                and (win.minimized or not await self._is_window_foreground(win))
             ):
                 await self.driver.bring_to_front(win)
                 await asyncio.sleep(0.05)
-            if not verified_click_focus:
-                focus_deny, _ = await self._check_focused_typing_destination(win)
-                if focus_deny is not None:
-                    raise PermissionError(focus_deny.reason)
+            # Always inspect the live post-navigation/post-focus destination right before
+            # targetless typing, even if an earlier click ran in the same batch!
+            focus_deny, _ = await self._check_focused_typing_destination(win)
+            if focus_deny is not None:
+                raise PermissionError(focus_deny.reason)
             return await self.driver.type_text(cmd.text)
 
         if cmd.verb == "press":

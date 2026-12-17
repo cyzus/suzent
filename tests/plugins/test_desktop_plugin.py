@@ -175,6 +175,13 @@ class _FakeDriver(CuaDesktopDriver):
     async def press_combo(self, combo: str, *, win=None) -> str:
         return f"ok: pressed {combo}"
 
+    async def inspect_focused_control(self, *, win=None):
+        from suzent.desktop.driver import FocusedControlInfo
+
+        return FocusedControlInfo(
+            role="searchfield", label="搜索音乐", is_password=False
+        )
+
 
 @pytest.fixture(autouse=True)
 def _reset_sessions() -> None:

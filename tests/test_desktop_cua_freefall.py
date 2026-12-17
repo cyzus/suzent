@@ -3874,3 +3874,161 @@ async def test_vision_grounding_failure_logs_never_record_raw_target_pii(
     assert out is None
     assert warnings_logged
     assert all(pii_target not in w for w in warnings_logged)
+
+
+@pytest.mark.asyncio
+async def test_click_button_that_autofocuses_password_blocks_subsequent_targetless_type() -> (
+    None
+):
+    from suzent.desktop.driver import FocusedControlInfo
+
+    typed: list[str] = []
+    inspect_calls = 0
+    focus_state = {
+        "ctrl": FocusedControlInfo(role="button", label="Sign in", is_password=False)
+    }
+    region = CaptureRegion(0, 0, 800, 600, 800, 600, 1.0)
+    sign_in_btn = TrackedElement(
+        num=1,
+        token="btn-signin",
+        pid=10,
+        window_id=81,
+        snapshot_id="s-nav-pw",
+        role="button",
+        label="Sign in",
+        value="",
+        actions=("click",),
+        is_password=False,
+        in_web_content=True,
+        enabled=True,
+        phys_rect=(120.0, 140.0, 100.0, 36.0),
+        norm_center=(212, 263),
+    )
+
+    class _NavLoginDriver(CuaDesktopDriver):
+        def __init__(self) -> None:
+            super().__init__(raw_driver=object())
+
+        async def find_window(self, query=None, **_kw):
+            return None
+
+        async def observe(self, store, **_kw):
+            seq = store.next_seq()
+            tbl = ElementTable(
+                "s-nav-pw",
+                seq,
+                10,
+                81,
+                "browser.exe",
+                "Portal",
+                region,
+                {1: sign_in_btn},
+            )
+            frm = DesktopFrame(seq, b"jpg", region, 1e9)
+            store.update(frame=frm, table=tbl)
+            return frm, tbl
+
+        async def click_element(self, el: TrackedElement, **_kw) -> str:
+            # Clicking "Sign in" opens a modal that autofocuses a password field!
+            focus_state["ctrl"] = FocusedControlInfo(
+                role="securetextfield", label="Enter Password", is_password=True
+            )
+            return f"ok: clicked {el.label}"
+
+        async def type_text(self, text: str, **_kw) -> str:
+            typed.append(text)
+            return f"ok: typed {text}"
+
+        async def inspect_focused_control(self, *, win=None):
+            nonlocal inspect_calls
+            inspect_calls += 1
+            return focus_state["ctrl"]
+
+    sess = DesktopSession(
+        "nav-autofocus-pw",
+        driver=_NavLoginDriver(),
+        permission_mode_resolver=lambda _c: PermissionMode.AUTO,
+    )
+    await sess.observe_for_planner()
+    res = await sess.execute_lines(["click #1", 'type "hunter2"'])
+    assert "stopped -> denied:" in res
+    assert inspect_calls >= 1
+    assert typed == []
+
+
+@pytest.mark.asyncio
+async def test_non_windows_scoped_press_enter_inspects_focus_and_runs_decision(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import json
+    from types import SimpleNamespace
+    import suzent.desktop.session as sess_mod
+    from suzent.desktop.driver import FocusedControlInfo, WindowSummary
+
+    # Simulate Linux/macOS (`os.name == 'posix'`, `_is_win32_hwnd_foreground` always False)
+    monkeypatch.setattr(sess_mod.os, "name", "posix")
+    monkeypatch.setattr(sess_mod, "_is_win32_hwnd_foreground", lambda _wid: False)
+
+    inspect_calls = 0
+    decide_targets: list[str] = []
+    pressed: list[str] = []
+    firefox_win = WindowSummary(42, 4242, "firefox", "Mozilla Firefox", 0, 0, 1200, 800)
+    region = CaptureRegion(0, 0, 1200, 800, 1200, 800, 1.0)
+
+    async def _decide(_schema, state_str: str, **_kw):
+        obj = json.loads(state_str)
+        decide_targets.append(str(obj.get("target") or ""))
+        return SimpleNamespace(
+            output=SimpleNamespace(allow=True),
+            confidence=None,
+        )
+
+    class _PosixScopedDriver(CuaDesktopDriver):
+        def __init__(self) -> None:
+            super().__init__(raw_driver=object())
+
+        async def find_window(self, query=None, *, window_id=None, **_kw):
+            return firefox_win
+
+        async def bring_to_front(self, win):
+            return win
+
+        async def observe(self, store, **_kw):
+            seq = store.next_seq()
+            tbl = ElementTable(
+                "s-ff",
+                seq,
+                firefox_win.pid,
+                firefox_win.window_id,
+                firefox_win.app_name,
+                firefox_win.title,
+                region,
+                {},
+            )
+            frm = DesktopFrame(seq, b"jpg", region, 1e9)
+            store.update(frame=frm, table=tbl)
+            return frm, tbl
+
+        async def inspect_focused_control(self, *, win=None):
+            nonlocal inspect_calls
+            inspect_calls += 1
+            return FocusedControlInfo(
+                role="searchfield", label="Search the web", is_password=False
+            )
+
+        async def press_combo(self, combo: str, **_kw) -> str:
+            pressed.append(combo)
+            return f"ok: pressed {combo}"
+
+    sess = DesktopSession(
+        "posix-scoped-press",
+        driver=_PosixScopedDriver(),
+        decide_fn=_decide,
+        permission_mode_resolver=lambda _c: PermissionMode.AUTO,
+    )
+    await sess.observe_for_planner(app="Firefox")
+    out = await sess.execute_lines(["press enter"])
+    assert "ok: pressed enter" in out
+    assert inspect_calls >= 1
+    assert decide_targets == ["Search the web"]
+    assert pressed == ["enter"]
