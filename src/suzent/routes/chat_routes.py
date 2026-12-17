@@ -482,6 +482,7 @@ async def chat_send(request: Request) -> JSONResponse:
     from suzent.core.chat_processor import (
         ChatProcessor,
         _resolve_resume_approval_actions,
+        encode_permission_resolutions,
     )
     from suzent.agent_manager import build_agent_config
     from suzent.streaming import remove_pending_approvals
@@ -537,6 +538,8 @@ async def chat_send(request: Request) -> JSONResponse:
             if resolved_approvals:
                 resume_approvals = resolved_approvals
                 approvals_already_resolved = True
+            for frame in encode_permission_resolutions(resume_approvals):
+                await stream_queue.put(frame)
         except Exception:
             await stream_queue.put(None)
             raise

@@ -220,6 +220,32 @@ def _report_command_persistence(persisted: bool) -> None:
     replay.persistence = future
 
 
+def permission_resolution(app: dict[str, Any], tool_name: str = "") -> dict[str, Any]:
+    """The ``tool_permission_resolution`` payload for one answered approval."""
+    return {
+        "toolCallId": str(app.get("tool_call_id") or app.get("request_id")),
+        "toolName": tool_name or str(app.get("tool_name") or ""),
+        "behavior": "allow" if app.get("approved") else "deny",
+        "source": "user",
+        "actionId": str(app.get("action_id") or "legacy"),
+        "scope": str(app.get("remember") or "once"),
+    }
+
+
+def encode_permission_resolutions(approvals: list[dict[str, Any]]) -> list[str]:
+    """SSE frames telling the client each approval is answered.
+
+    Sent the moment a resume is accepted. The run sends the same events once
+    it starts, but only after history, the agent and MCP servers are ready,
+    and until then the call kept asking for the approval it already had.
+    """
+    return [
+        _encode_custom_event("tool_permission_resolution", permission_resolution(app))
+        for app in approvals
+        if app.get("tool_call_id") or app.get("request_id")
+    ]
+
+
 def _coerce_approval_args(raw_args: Any) -> dict[str, Any]:
     if isinstance(raw_args, dict):
         return raw_args
@@ -1456,14 +1482,7 @@ class ChatProcessor:
                 if tool_call_id:
                     approvals_dict[tool_call_id] = _deferred_approval_result(app)
                     permission_resolutions.append(
-                        {
-                            "toolCallId": str(tool_call_id),
-                            "toolName": tool_names.get(tool_call_id, ""),
-                            "behavior": "allow" if app.get("approved") else "deny",
-                            "source": "user",
-                            "actionId": str(app.get("action_id") or "legacy"),
-                            "scope": str(app.get("remember") or "once"),
-                        }
+                        permission_resolution(app, tool_names.get(tool_call_id, ""))
                     )
 
             pending_tool_call_ids = _collect_unprocessed_tool_call_ids(message_history)

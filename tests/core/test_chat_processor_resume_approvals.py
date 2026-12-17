@@ -447,6 +447,26 @@ def test_chat_send_clears_pending_approvals_before_returning_202(
         # even though process_turn is still blocked behind `gate`.
         stored_chat = temp_db.get_chat(chat_id)
         assert (stored_chat.config or {}).get("_pending_approvals") == []
+        # The client hears the approval is answered before the run starts,
+        # not once history, the agent and MCP servers are ready.
+        from suzent.core.stream_registry import get_background_queue
+
+        snapshot = get_background_queue(chat_id).replay.read(None, None)[0]
+        resolutions = [
+            event["value"]
+            for event in snapshot["events"]
+            if event.get("name") == "tool_permission_resolution"
+        ]
+        assert resolutions == [
+            {
+                "toolCallId": "call-1",
+                "toolName": "run_command",
+                "behavior": "allow",
+                "source": "user",
+                "actionId": "allow_once",
+                "scope": "once",
+            }
+        ]
         client.portal.call(gate.set)
 
     assert captured["approvals_already_resolved"] is True
