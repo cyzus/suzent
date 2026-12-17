@@ -109,6 +109,33 @@ def test_extract_created_worktrees_handles_flags_and_relative_paths(
     )
     assert rel == [str((tmp_path / "wt-rel").resolve())]
 
+    after_cd = cap.extract_created_worktrees(
+        "cd repo && git worktree add -b feat/cd ../wt-after-cd main",
+        cwd=str(tmp_path),
+    )
+    assert after_cd == [str((tmp_path / "wt-after-cd").resolve())]
+
+    with_git_c = cap.extract_created_worktrees(
+        "git -C repo worktree add -b feat/git-c ../wt-git-c main",
+        cwd=str(tmp_path),
+    )
+    assert with_git_c == [str((tmp_path / "wt-git-c").resolve())]
+
+
+def test_extract_opened_prs_handles_windows_crlf_output() -> None:
+    out = "Creating pull request...\r\nhttps://github.com/cyzus/suzent/pull/1108\r\n"
+    assert cap.extract_opened_prs("gh pr create --fill", out) == [
+        {
+            "owner": "cyzus",
+            "repo": "suzent",
+            "number": 1108,
+            "url": "https://github.com/cyzus/suzent/pull/1108",
+        }
+    ]
+    assert cap.extract_standalone_pr_url_lines(out) == [
+        "https://github.com/cyzus/suzent/pull/1108"
+    ]
+
 
 def test_observe_shell_pr_activity_records_pr_bubbles_to_parent_and_emits(
     monkeypatch,

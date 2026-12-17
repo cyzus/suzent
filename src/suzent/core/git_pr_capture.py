@@ -66,7 +66,7 @@ _QUOTED_OR_COMMENT_RE = re.compile(
 _COMMAND_SEP_RE = re.compile(r"&&|\|\||[;|\n]")
 _HEREDOC_START_RE = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
 _PR_URL_LINE_RE = re.compile(
-    r"^[ \t]*(https?://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/pull/(\d+)(?:/[^\s]*)?)[ \t]*$",
+    r"^[ \t]*(https?://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/pull/(\d+)(?:/[^\s]*)?)[ \t\r]*$",
     re.MULTILINE,
 )
 _PR_URL_ANY_RE = re.compile(
@@ -311,15 +311,84 @@ def _tokenize_simple(text: str) -> list[str]:
     return tokens
 
 
+def _apply_dir_change(base: Path | None, target: str) -> Path | None:
+    if not target or target == "-" or "$" in target:
+        return base
+    p = Path(target).expanduser()
+    if p.is_absolute():
+        return p
+    return (base / p) if base is not None else p
+
+
+def _update_cwd_from_segment(segment: str, current_cwd: Path | None) -> Path | None:
+    tokens = _tokenize_simple(segment.strip())
+    if not tokens:
+        return current_cwd
+    cmd = tokens[0].lower()
+    if cmd not in {"cd", "pushd", "set-location", "sl", "chdir"}:
+        return current_cwd
+    # Skip flags such as `cd -P`, `cd /d`, `Set-Location -Path`.
+    args: list[str] = []
+    i = 1
+    while i < len(tokens):
+        tok = tokens[i]
+        tok_l = tok.lower()
+        if tok == "--":
+            args.extend(tokens[i + 1 :])
+            break
+        if tok_l in {"-path", "-literalpath"} and i + 1 < len(tokens):
+            args.append(tokens[i + 1])
+            i += 2
+            continue
+        if tok_l in {"-l", "-p", "/d"} or tok.startswith("-"):
+            i += 1
+            continue
+        args.append(tok)
+        i += 1
+    if not args:
+        return Path.home() if cmd in {"cd", "set-location", "sl"} else current_cwd
+    return _apply_dir_change(current_cwd, args[0])
+
+
+def _effective_git_cwd(segment: str, current_cwd: Path | None) -> Path | None:
+    """Apply any `git -C <dir>` options preceding `worktree` on a single segment."""
+    tokens = _tokenize_simple(segment.strip())
+    git_cwd = current_cwd
+    try:
+        git_idx = next(i for i, tok in enumerate(tokens) if tok.lower() == "git")
+    except StopIteration:
+        return git_cwd
+    i = git_idx + 1
+    while i < len(tokens):
+        tok = tokens[i]
+        if tok == "worktree":
+            break
+        if tok == "-C" and i + 1 < len(tokens):
+            git_cwd = _apply_dir_change(git_cwd, tokens[i + 1])
+            i += 2
+            continue
+        if tok.startswith("-C") and len(tok) > 2:
+            git_cwd = _apply_dir_change(git_cwd, tok[2:])
+            i += 1
+            continue
+        if tok in {"-c", "--git-dir", "--work-tree"} and i + 1 < len(tokens):
+            i += 2
+            continue
+        i += 1
+    return git_cwd
+
+
 def extract_created_worktrees(command: str, cwd: str | None = None) -> list[str]:
     """Extract target directory paths from ``git worktree add`` invocations."""
     if not command or "worktree" not in command[:_MAX_COMMAND_SCAN]:
         return []
     script = _strip_heredocs(command[:_MAX_COMMAND_SCAN])
     paths: list[str] = []
+    current_cwd = Path(cwd) if cwd else None
     for segment in _split_segments(script):
         code_seg = _shell_code(segment)
         if not _GIT_WORKTREE_ADD_RE.search(code_seg):
+            current_cwd = _update_cwd_from_segment(segment, current_cwd)
             continue
         raw_match = _GIT_WORKTREE_ADD_RE.search(segment)
         if not raw_match:
@@ -342,9 +411,10 @@ def extract_created_worktrees(command: str, cwd: str | None = None) -> list[str]
             break
         if not target:
             continue
+        git_cwd = _effective_git_cwd(segment, current_cwd)
         candidate = Path(target).expanduser()
-        if not candidate.is_absolute() and cwd:
-            candidate = Path(cwd) / candidate
+        if not candidate.is_absolute() and git_cwd is not None:
+            candidate = git_cwd / candidate
         try:
             resolved = str(candidate.resolve())
         except OSError:
