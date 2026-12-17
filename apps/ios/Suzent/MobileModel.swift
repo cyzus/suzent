@@ -1263,7 +1263,7 @@ private actor DownloadGate {
         mailboxItemSupported = session.supportsMailboxItem
         if !mailboxSupported { mailbox = .empty; mailboxUnreadCount = 0 }
         else if let unread = session.mailboxUnreadCount { mailboxUnreadCount = unread }
-        let shouldSyncMailbox = mailboxSupported && (mailboxVisible || (!poll && session.mailboxUnreadCount == nil))
+        let shouldSyncMailbox = mailboxSupported && (mailboxVisible || session.mailboxUnreadCount == nil)
         async let mailboxSync: Void = shouldSyncMailbox ? refreshMailbox() : ()
         async let navSync: Void = refreshNavigation(client, poll: poll && !scopeChanged)
         async let taskListSync: [ScheduledTask] = session.supportsScheduledTasks ? client.scheduledTasks() : []
@@ -1356,11 +1356,8 @@ private actor DownloadGate {
             guard current == generation, revision == mailboxRevision else { return }
             let merged: MailboxPage
             if mailboxOffset > 0 && !mailbox.items.isEmpty && category == mailboxCategory {
-                let oldestFresh = page.items.map(\.id).min() ?? Int.max
-                let tail = mailbox.items.filter { $0.id < oldestFresh }
-                merged = MailboxPage(items: page.items + tail, unread: page.unread,
-                                     hasMore: tail.isEmpty ? page.hasMore : mailbox.hasMore,
-                                     chats: page.chats)
+                merged = mergeMailboxRefresh(mailbox, with: page)
+                mailboxOffset = merged.items.count > page.items.count ? merged.items.count : 0
             } else {
                 merged = page
                 mailboxOffset = 0
@@ -1383,7 +1380,7 @@ private actor DownloadGate {
         mailboxRevision = revision
         mailboxLoading = true
         defer { if mailboxRevision == revision { mailboxLoading = false } }
-        let nextOffset = mailboxOffset + 50
+        let nextOffset = mailbox.items.count
         do {
             let category = mailboxCategory
             let page = try await client.mailboxPage(category: category, offset: nextOffset)
@@ -1398,7 +1395,7 @@ private actor DownloadGate {
             guard current == generation, revision == mailboxRevision else { return }
             mailbox = mergeMailboxPage(mailbox, appending: page)
             mailboxUnreadCount = mailbox.unread
-            mailboxOffset = nextOffset
+            mailboxOffset = mailbox.items.count
             mailboxChats = mailboxChats.merging(targets) { _, latest in latest }
             mailboxError = nil
         } catch {

@@ -124,4 +124,20 @@ class MailboxTest {
         assertFalse(merged.hasMore)
         assertEquals(setOf("c1", "c2"), merged.chats?.map { it.id }?.toSet())
     }
+
+    @Test fun mergeMailboxRefreshRetainsTailOnlyWhenOverlapping() {
+        val existing = MailboxPage(listOf(inboxItem(100), inboxItem(99), inboxItem(50), inboxItem(1)), unread = 0, hasMore = false)
+
+        val overlappingFresh = MailboxPage(listOf(inboxItem(105), inboxItem(100), inboxItem(99)), unread = 2, hasMore = true)
+        val kept = mergeMailboxRefresh(existing, overlappingFresh)
+        assertEquals(listOf(105, 100, 99, 50, 1), kept.items.map { it.id })
+        assertEquals(2, kept.unread)
+        assertFalse(kept.hasMore)
+
+        val gappedFresh = MailboxPage(listOf(inboxItem(160), inboxItem(111)), unread = 5, hasMore = true)
+        val reset = mergeMailboxRefresh(existing, gappedFresh)
+        assertEquals(listOf(160, 111), reset.items.map { it.id })
+        assertEquals(5, reset.unread)
+        assertTrue(reset.hasMore)
+    }
 }

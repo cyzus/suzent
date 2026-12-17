@@ -63,6 +63,19 @@ internal fun mergeMailboxPage(existing: MailboxPage, next: MailboxPage): Mailbox
     return MailboxPage(combined, next.unread, next.hasMore, chats)
 }
 
+/**
+ * Retains older cached items after refreshing page 0 only when the fresh page overlaps the cached
+ * window; if more than one page of new events arrived, resets to the fresh page so nothing is skipped.
+ */
+internal fun mergeMailboxRefresh(existing: MailboxPage, fresh: MailboxPage): MailboxPage {
+    val oldestFresh = fresh.items.minOfOrNull { it.id } ?: return fresh
+    val newestExisting = existing.items.maxOfOrNull { it.id } ?: return fresh
+    if (oldestFresh > newestExisting) return fresh
+    val tail = existing.items.filter { it.id < oldestFresh }
+    val hasMore = if (tail.isEmpty()) fresh.hasMore else existing.hasMore
+    return MailboxPage(fresh.items + tail, fresh.unread, hasMore, fresh.chats)
+}
+
 internal suspend fun mailboxWindow(lastOffset: Int, fetch: suspend (Int) -> MailboxPage): MailboxPage {
     val items = linkedMapOf<Int, MailboxItem>()
     var chats: MutableMap<String, Chat>? = null

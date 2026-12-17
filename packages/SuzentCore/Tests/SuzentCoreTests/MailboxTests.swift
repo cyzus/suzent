@@ -189,3 +189,25 @@ func demoInboxKeepsEveryDayAroundMidnight(zone: String, at stamp: String) async 
     #expect(session.supportsArtifactThumbs)
     #expect(session.mailboxUnreadCount == 4)
 }
+
+@Test func mergeMailboxRefreshRetainsTailOnlyWhenOverlapping() {
+    func item(_ id: Int) -> MailboxItem {
+        MailboxItem(id: id, source: "github", eventType: "push", summary: "Item \(id)", payload: "{}",
+                    status: "routed", chatId: nil, createdAt: "2026-12-11T09:00:00Z", readAt: nil)
+    }
+    let existing = MailboxPage(items: [item(100), item(99), item(50), item(1)], unread: 0, hasMore: false)
+
+    // Overlapping refresh (5 new items arrived on top of existing window) retains cached tail cleanly.
+    let overlappingFresh = MailboxPage(items: [item(105), item(100), item(99)], unread: 2, hasMore: true)
+    let kept = mergeMailboxRefresh(existing, with: overlappingFresh)
+    #expect(kept.items.map(\.id) == [105, 100, 99, 50, 1])
+    #expect(kept.unread == 2)
+    #expect(!kept.hasMore)
+
+    // Non-overlapping refresh (gap of >1 page) resets to fresh page so intervening events stay reachable.
+    let gappedFresh = MailboxPage(items: [item(160), item(111)], unread: 5, hasMore: true)
+    let reset = mergeMailboxRefresh(existing, with: gappedFresh)
+    #expect(reset.items.map(\.id) == [160, 111])
+    #expect(reset.unread == 5)
+    #expect(reset.hasMore)
+}

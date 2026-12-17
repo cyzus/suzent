@@ -104,6 +104,20 @@ public func mergeMailboxPage(_ existing: MailboxPage, appending next: MailboxPag
     return MailboxPage(items: combined, unread: next.unread, hasMore: next.hasMore, chats: chats)
 }
 
+/// Retains older cached items after refreshing page 0 only when the fresh page overlaps the cached
+/// window; if more than one page of new events arrived, resets to the fresh page so nothing is skipped.
+public func mergeMailboxRefresh(_ existing: MailboxPage, with fresh: MailboxPage) -> MailboxPage {
+    guard !existing.items.isEmpty,
+          let oldestFresh = fresh.items.map(\.id).min(),
+          let newestExisting = existing.items.map(\.id).max(),
+          oldestFresh <= newestExisting else {
+        return fresh
+    }
+    let tail = existing.items.filter { $0.id < oldestFresh }
+    let hasMore = tail.isEmpty ? fresh.hasMore : existing.hasMore
+    return MailboxPage(items: fresh.items + tail, unread: fresh.unread, hasMore: hasMore, chats: fresh.chats)
+}
+
 public func mailboxWindow(lastOffset: Int, fetch: @Sendable (Int) async throws -> MailboxPage) async throws -> MailboxPage {
     var items: [MailboxItem] = []
     var seen: Set<Int> = []

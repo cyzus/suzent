@@ -1111,9 +1111,9 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
             val targets = resolveMailboxChats(page, api)
             if (current != generation || revision != mailboxRevision) return
             val merged = if (mailboxOffset > 0 && mailbox.items.isNotEmpty() && category == mailboxCategory) {
-                val oldestFresh = page.items.minOfOrNull { it.id } ?: Int.MAX_VALUE
-                val tail = mailbox.items.filter { it.id < oldestFresh }
-                MailboxPage(page.items + tail, page.unread, if (tail.isEmpty()) page.hasMore else mailbox.hasMore, page.chats)
+                mergeMailboxRefresh(mailbox, page).also { result ->
+                    mailboxOffset = if (result.items.size > page.items.size) result.items.size else 0
+                }
             } else {
                 mailboxOffset = 0
                 page
@@ -1133,7 +1133,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         val current = generation
         val revision = ++mailboxRevision
         mailboxLoading = true
-        val nextOffset = mailboxOffset + 50
+        val nextOffset = mailbox.items.size
         viewModelScope.launch {
             try {
                 val category = mailboxCategory
@@ -1145,7 +1145,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
                 if (current != generation || revision != mailboxRevision) return@launch
                 mailbox = mergeMailboxPage(mailbox, page)
                 mailboxUnreadCount = mailbox.unread
-                mailboxOffset = nextOffset
+                mailboxOffset = mailbox.items.size
                 mailboxChats = mailboxChats + targets
                 mailboxError = null
             } catch (failure: CancellationException) { throw failure }
@@ -1364,7 +1364,7 @@ class MobileModel(application: Application) : AndroidViewModel(application) {
         artifactThumbsSupported = api.supportsArtifactThumbs
         if (!mailboxSupported) { mailbox = MailboxPage(); mailboxUnreadCount = 0 }
         else api.sessionMailboxUnreadCount?.let { mailboxUnreadCount = it }
-        val shouldSyncMailbox = mailboxSupported && (mailboxVisible || (!poll && api.sessionMailboxUnreadCount == null))
+        val shouldSyncMailbox = mailboxSupported && (mailboxVisible || api.sessionMailboxUnreadCount == null)
         val taskList = coroutineScope {
             val mailboxJob = if (shouldSyncMailbox) launch { refreshMailboxNow() } else null
             val navJob = launch { refreshNavigation(api, poll && !scopeChanged) }
