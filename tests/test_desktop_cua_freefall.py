@@ -2145,3 +2145,75 @@ async def test_partial_batch_early_exit_invalidates_cache_and_drag_focuses_ownin
     assert followup.startswith("not_found:")
     assert "stale" in followup
     assert clicked_labels == []
+
+
+@pytest.mark.asyncio
+async def test_coordinate_click_invalidates_cached_observation_for_next_batch_step() -> (
+    None
+):
+    import time
+
+    region = CaptureRegion(0, 0, 1000, 800, 1000, 800)
+    page = 1
+    obs_count = 0
+    clicked_elements: list[str] = []
+
+    class _CoordNavDriver(CuaDesktopDriver):
+        def __init__(self) -> None:
+            super().__init__(raw_driver=object())
+
+        async def find_window(self, query=None, **_kw):
+            return None
+
+        async def observe(self, store, **_kw):
+            nonlocal obs_count
+            obs_count += 1
+            seq = store.next_seq()
+            lbl = "Page1 Action" if page == 1 else "Page2 Destructive"
+            el = TrackedElement(
+                num=1,
+                token=f"tok-{page}",
+                pid=10,
+                window_id=77,
+                snapshot_id=f"s-p{page}",
+                role="button",
+                label=lbl,
+                value="",
+                actions=("click",),
+                is_password=False,
+                in_web_content=True,
+                enabled=True,
+                phys_rect=(120.0, 100.0, 120.0, 36.0),
+                norm_center=(180, 148),
+            )
+            tbl = ElementTable(
+                f"s-p{page}", seq, 10, 77, "app.exe", f"Page{page}", region, {1: el}
+            )
+            frm = DesktopFrame(seq, b"jpg", region, time.monotonic())
+            store.update(frame=frm, table=tbl)
+            return frm, tbl
+
+        async def click_phys_point(self, px: int, py: int, **_kw) -> str:
+            nonlocal page
+            page = 2
+            return f"ok: clicked ({px},{py})"
+
+        async def click_element(self, el, **_kw) -> str:
+            clicked_elements.append(el.label)
+            return f"ok: clicked #{el.num}"
+
+    sess = DesktopSession(
+        "coord-click-invalidate-test",
+        driver=_CoordNavDriver(),
+        permission_mode_resolver=lambda _c: PermissionMode.FULL_ACCESS,
+    )
+
+    await sess.observe_for_planner()
+    assert obs_count == 1
+
+    # `click 500 500` navigates to page 2 (where #1 is "Page2 Destructive");
+    # `click #1` in the same batch MUST re-observe and reject stale #1!
+    out = await sess.execute_lines(["click 500 500", "click #1"], allow_raw_coords=True)
+    assert obs_count == 2
+    assert "not_found:" in out and "stale" in out
+    assert clicked_elements == []

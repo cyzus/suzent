@@ -1565,8 +1565,12 @@ class DesktopSession:
                     )
                     done_steps.append(step_out)
 
-                    if cmd.verb == "click" and cmd.target and resolved is not None:
-                        focused_target = (cmd.target, resolved)
+                    if cmd.verb == "click":
+                        focused_target = (
+                            (cmd.target, resolved)
+                            if (cmd.target and resolved is not None)
+                            else None
+                        )
                         window_focused_in_batch = True
                         ui_mutated_since_observe = True
                         _invalidate_observation_cache()
@@ -1576,7 +1580,7 @@ class DesktopSession:
                         ui_mutated_since_observe = (
                             False  # open/focus already re-observed
                         )
-                    elif cmd.verb in {"double", "right", "drag", "scroll"}:
+                    elif cmd.verb in {"double", "right", "hover", "drag", "scroll"}:
                         focused_target = None
                         window_focused_in_batch = True
                         ui_mutated_since_observe = True
