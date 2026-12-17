@@ -128,6 +128,7 @@
     ".releases/changes/context-only-rewind-and-git-status.json",
     ".releases/changes/conversation-task-checklist.json",
     ".releases/changes/cua-driver-freefall.json",
+    ".releases/changes/cua-voxel-overlay-hud.json",
     ".releases/changes/cube-loading-indicators.json",
     ".releases/changes/dark-yellow-inline-code.json",
     ".releases/changes/data-dir-single-backend.json",
