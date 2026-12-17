@@ -751,6 +751,9 @@ class ChatOperationsMixin:
                 raise
             for append in pending:
                 self.chat_log.confirm(append)
+            from suzent.core.artifact_index import invalidate_artifact_index
+
+            invalidate_artifact_index()
 
     def _logged_meta_only(
         self, session: Session, chat_id: str

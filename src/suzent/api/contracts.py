@@ -210,6 +210,12 @@ class ApiMailboxPage(BaseModel):
     items: list[dict]
     unread: int
     hasMore: bool
+    chats: list[ApiChat] | None = None
+
+
+class ApiMailboxItem(BaseModel):
+    id: int
+    payload: str
 
 
 class ApiMailboxRead(BaseModel):
@@ -290,3 +296,7 @@ class ChatDetailQuery(BaseModel):
     include_models: bool = True
     limit: Annotated[int, Field(ge=1, le=500)] | None = None
     before: Annotated[int, Field(ge=0)] | None = None
+
+
+class ArtifactFileQuery(BaseModel):
+    w: Annotated[int, Field(ge=64, le=2048)] | None = None

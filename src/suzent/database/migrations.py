@@ -160,6 +160,25 @@ class DatabaseMigrationMixin:
                             "WHERE delivery IN ('wake', 'notify')"
                         )
                     )
+                if table == "mailbox_items":
+                    conn.execute(
+                        text(
+                            "CREATE INDEX IF NOT EXISTS ix_mailbox_items_route_status_id "
+                            "ON mailbox_items(route_status, id DESC)"
+                        )
+                    )
+                    conn.execute(
+                        text(
+                            "CREATE INDEX IF NOT EXISTS ix_mailbox_items_route_status_read_at "
+                            "ON mailbox_items(route_status, read_at)"
+                        )
+                    )
+                    conn.execute(
+                        text(
+                            "CREATE INDEX IF NOT EXISTS ix_mailbox_items_source_kind_id "
+                            "ON mailbox_items(source_kind, id DESC)"
+                        )
+                    )
                 conn.commit()
 
         # Migration: goals gain a generation counter so a replacement can be

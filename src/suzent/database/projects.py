@@ -505,6 +505,9 @@ class ProjectOperationsMixin:
                 )
             session.delete(project)
             session.commit()
+            from suzent.core.artifact_index import invalidate_artifact_index
+
+            invalidate_artifact_index()
             return True, ""
 
     def get_chat_project_id(self, chat_id: str) -> Optional[str]:
