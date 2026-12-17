@@ -226,6 +226,295 @@ class InstalledAppSpec:
 
 
 @dataclass(frozen=True)
+class FocusedControlInfo:
+    """OS-reported keyboard-focused accessibility control for targetless typing validation."""
+
+    role: str
+    label: str
+    is_password: bool = False
+
+
+def _inspect_win32_focused_control(
+    expected_window_id: int | None = None,
+) -> FocusedControlInfo | None:
+    """Query Win32 UI Automation ``GetFocusedElement`` + ``ES_PASSWORD`` style bit."""
+    if os.name != "nt":
+        return None
+    try:
+        user32 = ctypes.windll.user32
+        fg_hwnd = int(user32.GetForegroundWindow() or 0)
+        if expected_window_id and fg_hwnd and fg_hwnd != int(expected_window_id):
+            return None
+
+        # Check Win32 GUIThreadInfo `hwndFocus` `ES_PASSWORD` (`0x0020`) bit as a baseline defense.
+        es_password = False
+        if fg_hwnd:
+
+            class _RECT(ctypes.Structure):
+                _fields_ = [
+                    ("left", ctypes.c_long),
+                    ("top", ctypes.c_long),
+                    ("right", ctypes.c_long),
+                    ("bottom", ctypes.c_long),
+                ]
+
+            class _GUITHREADINFO(ctypes.Structure):
+                _fields_ = [
+                    ("cbSize", ctypes.c_uint32),
+                    ("flags", ctypes.c_uint32),
+                    ("hwndActive", ctypes.c_void_p),
+                    ("hwndFocus", ctypes.c_void_p),
+                    ("hwndCapture", ctypes.c_void_p),
+                    ("hwndMenuOwner", ctypes.c_void_p),
+                    ("hwndMoveSize", ctypes.c_void_p),
+                    ("hwndCaret", ctypes.c_void_p),
+                    ("rcCaret", _RECT),
+                ]
+
+            tid = int(user32.GetWindowThreadProcessId(ctypes.c_void_p(fg_hwnd), None))
+            gti = _GUITHREADINFO()
+            gti.cbSize = ctypes.sizeof(_GUITHREADINFO)
+            if (
+                tid
+                and user32.GetGUIThreadInfo(tid, ctypes.byref(gti))
+                and gti.hwndFocus
+            ):
+                cls_buf = ctypes.create_unicode_buffer(64)
+                user32.GetClassNameW(ctypes.c_void_p(gti.hwndFocus), cls_buf, 64)
+                if "edit" in cls_buf.value.lower():
+                    style = int(
+                        user32.GetWindowLongW(ctypes.c_void_p(gti.hwndFocus), -16)
+                    )
+                    if style & 0x0020:
+                        es_password = True
+
+        class _GUID(ctypes.Structure):
+            _fields_ = [
+                ("Data1", ctypes.c_uint32),
+                ("Data2", ctypes.c_uint16),
+                ("Data3", ctypes.c_uint16),
+                ("Data4", ctypes.c_ubyte * 8),
+            ]
+
+        class _VARIANT(ctypes.Structure):
+            _fields_ = [
+                ("vt", ctypes.c_ushort),
+                ("r1", ctypes.c_ushort),
+                ("r2", ctypes.c_ushort),
+                ("r3", ctypes.c_ushort),
+                ("val", ctypes.c_longlong),
+                ("pad", ctypes.c_longlong),
+            ]
+
+        clsid_uia = _GUID(
+            0xFF48DBA4,
+            0x60EF,
+            0x4201,
+            (ctypes.c_ubyte * 8)(0xAA, 0x87, 0x54, 0x10, 0x3E, 0xEF, 0x59, 0x4E),
+        )
+        iid_uia = _GUID(
+            0x30CBE57D,
+            0xD9D0,
+            0x452A,
+            (ctypes.c_ubyte * 8)(0xAB, 0x13, 0x7A, 0xC5, 0xAC, 0x48, 0x25, 0xEE),
+        )
+        ole32 = ctypes.windll.ole32
+        oleaut32 = ctypes.windll.oleaut32
+        hr_init = int(ole32.CoInitializeEx(None, 2))
+        uia = ctypes.c_void_p()
+        try:
+            hr = int(
+                ole32.CoCreateInstance(
+                    ctypes.byref(clsid_uia),
+                    None,
+                    1,
+                    ctypes.byref(iid_uia),
+                    ctypes.byref(uia),
+                )
+            )
+            if hr != 0 or not uia.value:
+                return None
+            vt = ctypes.cast(
+                ctypes.cast(uia, ctypes.POINTER(ctypes.c_void_p))[0],
+                ctypes.POINTER(ctypes.c_void_p),
+            )
+            release_uia = ctypes.WINFUNCTYPE(ctypes.c_ulong, ctypes.c_void_p)(vt[2])
+            get_focused = ctypes.WINFUNCTYPE(
+                ctypes.c_long, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)
+            )(vt[8])
+            focused = ctypes.c_void_p()
+            try:
+                if (
+                    int(get_focused(uia, ctypes.byref(focused))) != 0
+                    or not focused.value
+                ):
+                    return None
+                ev = ctypes.cast(
+                    ctypes.cast(focused, ctypes.POINTER(ctypes.c_void_p))[0],
+                    ctypes.POINTER(ctypes.c_void_p),
+                )
+                release_el = ctypes.WINFUNCTYPE(ctypes.c_ulong, ctypes.c_void_p)(ev[2])
+                get_prop = ctypes.WINFUNCTYPE(
+                    ctypes.c_long,
+                    ctypes.c_void_p,
+                    ctypes.c_int,
+                    ctypes.POINTER(_VARIANT),
+                )(ev[10])
+                try:
+
+                    def _read_bstr(prop_id: int) -> str:
+                        v = _VARIANT()
+                        try:
+                            if (
+                                int(get_prop(focused, prop_id, ctypes.byref(v))) == 0
+                                and v.vt == 8
+                                and v.val
+                            ):
+                                return ctypes.wstring_at(v.val).strip()
+                            return ""
+                        finally:
+                            oleaut32.VariantClear(ctypes.byref(v))
+
+                    v_pw = _VARIANT()
+                    uia_pw = False
+                    try:
+                        if (
+                            int(get_prop(focused, 30019, ctypes.byref(v_pw))) == 0
+                            and v_pw.vt == 11
+                        ):
+                            uia_pw = bool(v_pw.val & 0xFFFF)
+                    finally:
+                        oleaut32.VariantClear(ctypes.byref(v_pw))
+
+                    v_ct = _VARIANT()
+                    ctrl_type = 0
+                    try:
+                        if int(get_prop(focused, 30003, ctypes.byref(v_ct))) == 0:
+                            ctrl_type = int(v_ct.val & 0xFFFFFFFF)
+                    finally:
+                        oleaut32.VariantClear(ctypes.byref(v_ct))
+
+                    name = _read_bstr(30005)
+                    auto_id = _read_bstr(30011)
+                    help_txt = _read_bstr(30013)
+                    loc_type = _read_bstr(30004)
+                    label = " ".join(p for p in (name, auto_id, help_txt) if p).strip()
+                    is_pw = es_password or uia_pw
+                    role = (
+                        "securetextfield"
+                        if is_pw
+                        else (
+                            "textfield"
+                            if ctrl_type == 50004
+                            else (loc_type or "control")
+                        )
+                    )
+                    return FocusedControlInfo(
+                        role=normalize_role(role),
+                        label=label,
+                        is_password=is_pw,
+                    )
+                finally:
+                    release_el(focused)
+            finally:
+                release_uia(uia)
+        finally:
+            if hr_init in (0, 1):
+                ole32.CoUninitialize()
+    except Exception:
+        return None
+
+
+def _inspect_macos_focused_control() -> FocusedControlInfo | None:
+    if sys.platform != "darwin":
+        return None
+    script = (
+        'tell application "System Events"\n'
+        "  set fp to first application process whose frontmost is true\n"
+        '  set fe to value of attribute "AXFocusedUIElement" of fp\n'
+        '  set r to ""\n'
+        '  set sr to ""\n'
+        '  set t to ""\n'
+        '  set d to ""\n'
+        '  try\n    set r to value of attribute "AXRole" of fe\n  end try\n'
+        '  try\n    set sr to value of attribute "AXSubrole" of fe\n  end try\n'
+        '  try\n    set t to value of attribute "AXTitle" of fe\n  end try\n'
+        '  try\n    set d to value of attribute "AXDescription" of fe\n  end try\n'
+        '  return r & "\\t" & sr & "\\t" & t & "\\t" & d\n'
+        "end tell"
+    )
+    try:
+        proc = subprocess.run(
+            ["osascript", "-e", script],
+            capture_output=True,
+            text=True,
+            timeout=1.5,
+            check=False,
+        )
+        if proc.returncode != 0 or not proc.stdout.strip():
+            return None
+        parts = proc.stdout.rstrip("\r\n").split("\t")
+        role_raw = parts[0] if len(parts) > 0 else ""
+        subrole_raw = parts[1] if len(parts) > 1 else ""
+        title_raw = parts[2] if len(parts) > 2 else ""
+        desc_raw = parts[3] if len(parts) > 3 else ""
+        is_pw = "securetextfield" in f"{role_raw} {subrole_raw}".lower()
+        label = " ".join(p.strip() for p in (title_raw, desc_raw) if p.strip())
+        return FocusedControlInfo(
+            role="securetextfield" if is_pw else normalize_role(role_raw),
+            label=label,
+            is_password=is_pw,
+        )
+    except Exception:
+        return None
+
+
+def _inspect_linux_focused_control() -> FocusedControlInfo | None:
+    if not sys.platform.startswith("linux"):
+        return None
+    try:
+        import gi  # type: ignore[import-not-found]
+
+        gi.require_version("Atspi", "2.0")
+        from gi.repository import Atspi  # type: ignore[import-not-found]
+
+        desktop = Atspi.get_desktop(0)
+        for i in range(desktop.get_child_count()):
+            app = desktop.get_child_at_index(i)
+            if app is None:
+                continue
+            stack = [app]
+            visited = 0
+            while stack and visited < 400:
+                node = stack.pop()
+                visited += 1
+                state = node.get_state_set()
+                if state and state.contains(Atspi.StateType.FOCUSED):
+                    role_name = (node.get_role_name() or "").lower()
+                    name = (node.get_name() or "").strip()
+                    desc = (node.get_description() or "").strip()
+                    is_pw = "password" in role_name
+                    return FocusedControlInfo(
+                        role="securetextfield" if is_pw else normalize_role(role_name),
+                        label=" ".join(p for p in (name, desc) if p),
+                        is_password=is_pw,
+                    )
+                if state and state.contains(Atspi.StateType.ACTIVE):
+                    for ci in range(node.get_child_count()):
+                        ch = node.get_child_at_index(ci)
+                        if ch is not None:
+                            stack.append(ch)
+                elif node == app:
+                    for ci in range(node.get_child_count()):
+                        ch = node.get_child_at_index(ci)
+                        if ch is not None:
+                            stack.append(ch)
+    except Exception:
+        return None
+    return None
+
+
+@dataclass(frozen=True)
 class WindowSummary:
     """Normalized live window entry from ``cua_driver.list_windows``."""
 
@@ -1704,6 +1993,19 @@ class CuaDesktopDriver:
         table = self._build_element_table(ws, target_win, region, frame_seq=seq)
         store.update(frame=frame, table=table)
         return frame, table
+
+    async def inspect_focused_control(
+        self, *, win: WindowSummary | None = None
+    ) -> FocusedControlInfo | None:
+        """Inspect the OS keyboard-focused accessibility element (returns None if unverifiable)."""
+        if not self._owns_driver:
+            return None
+        expected_wid = win.window_id if win is not None else None
+        if os.name == "nt":
+            return await asyncio.to_thread(_inspect_win32_focused_control, expected_wid)
+        if sys.platform == "darwin":
+            return await asyncio.to_thread(_inspect_macos_focused_control)
+        return await asyncio.to_thread(_inspect_linux_focused_control)
 
     async def _current_cursor_phys(self) -> tuple[float, float] | None:
         try:

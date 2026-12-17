@@ -1349,6 +1349,52 @@ class DesktopSession:
                 include_screenshot=True,
             )
 
+    async def _check_focused_typing_destination(
+        self, win: Any | None
+    ) -> tuple[GateVerdict | None, str]:
+        """Inspect and validate the OS-focused control before targetless typing.
+
+        Fails closed when the focused destination is a password field or cannot be checked.
+        """
+        inspector = getattr(self.driver, "inspect_focused_control", None)
+        if not callable(inspector):
+            return (
+                GateVerdict(
+                    "deny",
+                    "0:password",
+                    "Refusing targetless typing because the focused control cannot be verified.",
+                ),
+                "",
+            )
+        focused_ctrl = await inspector(win=win)
+        if focused_ctrl is None:
+            return (
+                GateVerdict(
+                    "deny",
+                    "0:password",
+                    "Refusing targetless typing because the focused control cannot be verified.",
+                ),
+                "",
+            )
+        f_role = str(getattr(focused_ctrl, "role", "") or "").lower()
+        f_label = str(getattr(focused_ctrl, "label", "") or "")
+        f_pw = bool(getattr(focused_ctrl, "is_password", False))
+        if (
+            f_pw
+            or "securetextfield" in f_role
+            or "password" in f_role
+            or bool(_PASSWORD_LABEL_RE.search(f_label))
+        ):
+            return (
+                GateVerdict(
+                    "deny",
+                    "0:password",
+                    "Refusing to act on a password or secret field.",
+                ),
+                f_label,
+            )
+        return None, f_label
+
     async def _evaluate_safety(
         self,
         cmd: DesktopCommand,
@@ -1360,6 +1406,7 @@ class DesktopSession:
         approved_by_tool_gate: bool = False,
         explicit_app: str | None = None,
         explicit_window_id: int | None = None,
+        focused_endpoint: ResolvedTarget | None = None,
     ) -> GateVerdict:
         # Tier 0: unconditional hard blocks (never bypassable, even with confirmed_by_user or tool gate).
         # Include containing accessibility elements hit spatially by raw coordinates or vision points
@@ -1367,7 +1414,7 @@ class DesktopSession:
         table = self.store.latest_table
         hit_elements: list[TrackedElement] = []
         spatial_labels: list[str] = []
-        for ep in (resolved, resolved_to):
+        for ep in (resolved, resolved_to, focused_endpoint):
             if ep is None:
                 continue
             if ep.element is not None:
@@ -1424,6 +1471,7 @@ class DesktopSession:
                 )
             except PermissionError as exc:
                 return GateVerdict("deny", "0:shell", str(exc))
+            fg_win: Any | None = None
             if (
                 active_win is None
                 and resolved is None
@@ -1437,6 +1485,25 @@ class DesktopSession:
                         "0:shell",
                         f"Acting on terminal or command interpreter '{fg_win.app_name}' is blocked.",
                     )
+            if (
+                cmd.verb == "type"
+                and resolved is None
+                and focused_endpoint is None
+                and (
+                    active_win is None
+                    or (
+                        not getattr(active_win, "minimized", False)
+                        and _is_win32_hwnd_foreground(active_win.window_id)
+                    )
+                )
+            ):
+                focus_deny, focused_lbl = await self._check_focused_typing_destination(
+                    active_win if active_win is not None else fg_win
+                )
+                if focus_deny is not None:
+                    return focus_deny
+                if focused_lbl:
+                    spatial_labels.append(focused_lbl)
         if cmd.verb == "press" and cmd.combo:
             mods, key = _parse_normalized_combo(cmd.combo)
             if (mods, key) in _TIER0_BLOCKED_COMBOS:
@@ -1848,7 +1915,7 @@ class DesktopSession:
                             )
                             logger.info(
                                 "DesktopSession act stopped: line={!r} -> {}",
-                                redact_command_for_log(cmd),
+                                redact_command_for_log(cmd, force_redact_text=True),
                                 msg,
                             )
                             return self._summarize_partial(done_steps, msg)
@@ -1867,11 +1934,20 @@ class DesktopSession:
                             msg = f"not_found: Could not locate drag destination '{safe_dest}'."
                             logger.info(
                                 "DesktopSession act stopped: line={!r} -> {}",
-                                redact_command_for_log(cmd),
+                                redact_command_for_log(cmd, force_redact_text=True),
                                 msg,
                             )
                             return self._summarize_partial(done_steps, msg)
 
+                    prior_click_focus = (
+                        focused_target[1]
+                        if (
+                            cmd.verb == "type"
+                            and resolved is None
+                            and focused_target is not None
+                        )
+                        else None
+                    )
                     verdict = await self._evaluate_safety(
                         cmd,
                         resolved,
@@ -1881,6 +1957,7 @@ class DesktopSession:
                         approved_by_tool_gate=approved_by_tool_gate,
                         explicit_app=batch_app,
                         explicit_window_id=batch_window_id,
+                        focused_endpoint=prior_click_focus,
                     )
                     if verdict.status == "deny":
                         msg = f"denied: {verdict.reason}"
@@ -1899,7 +1976,9 @@ class DesktopSession:
                         )
                         return self._summarize_partial(done_steps, msg)
                     if verdict.status == "confirm":
-                        safe_cmd_line = redact_command_for_log(cmd)
+                        safe_log_line = redact_command_for_log(
+                            cmd, force_redact_text=True
+                        )
                         msg = (
                             f"confirmation_required: {verdict.reason}. "
                             "Ask the user out loud to confirm before calling again with confirmed_by_user=True."
@@ -1907,14 +1986,14 @@ class DesktopSession:
                         await emit_desktop_overlay(
                             "key",
                             combo="ASK",
-                            label=f"Confirm: {safe_cmd_line[:60]}",
+                            label=f"Confirm: {safe_log_line[:60]}",
                             duration_ms=2600,
                             space="physical",
                         )
                         logger.info(
                             "DesktopSession gate confirm ({}): line={!r}",
                             verdict.tier,
-                            safe_cmd_line,
+                            safe_log_line,
                         )
                         return self._summarize_partial(done_steps, msg)
 
@@ -1928,15 +2007,21 @@ class DesktopSession:
                         resolved,
                         resolved_to,
                         already_focused=step_already_focused,
+                        verified_click_focus=(prior_click_focus is not None),
                         explicit_app=batch_app,
                         explicit_window_id=batch_window_id,
                     )
                     done_steps.append(step_out)
 
                     if cmd.verb == "click":
+                        click_key = cmd.target or (
+                            f"{cmd.coords[0]},{cmd.coords[1]}"
+                            if cmd.coords is not None
+                            else ""
+                        )
                         focused_target = (
-                            (cmd.target, resolved)
-                            if (cmd.target and resolved is not None)
+                            (click_key, resolved)
+                            if (click_key and resolved is not None)
                             else None
                         )
                         window_focused_in_batch = True
@@ -2075,6 +2160,7 @@ class DesktopSession:
         resolved_to: ResolvedTarget | None = None,
         *,
         already_focused: bool = False,
+        verified_click_focus: bool = False,
         explicit_app: str | None = None,
         explicit_window_id: int | None = None,
     ) -> str:
@@ -2233,6 +2319,10 @@ class DesktopSession:
             ):
                 await self.driver.bring_to_front(win)
                 await asyncio.sleep(0.05)
+            if not verified_click_focus:
+                focus_deny, _ = await self._check_focused_typing_destination(win)
+                if focus_deny is not None:
+                    raise PermissionError(focus_deny.reason)
             return await self.driver.type_text(cmd.text)
 
         if cmd.verb == "press":

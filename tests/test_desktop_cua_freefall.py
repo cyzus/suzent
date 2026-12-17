@@ -1569,6 +1569,13 @@ async def test_observe_after_invalidates_stale_frame_and_targetless_type_focuses
             typed_texts.append(text)
             return f"ok: typed {text}"
 
+        async def inspect_focused_control(self, *, win=None):
+            from suzent.desktop.driver import FocusedControlInfo
+
+            return FocusedControlInfo(
+                role="textfield", label="Notepad Editor", is_password=False
+            )
+
         async def press_combo(self, combo: str, **_kw) -> str:
             nonlocal page_version
             page_version += 1
@@ -2736,6 +2743,13 @@ async def test_focus_changing_minimized_observe_serializes_with_physical_input_b
             timeline.append(f"A:type:{text}")
             return f"ok: typed {text}"
 
+        async def inspect_focused_control(self, *, win=None):
+            from suzent.desktop.driver import FocusedControlInfo
+
+            return FocusedControlInfo(
+                role="textfield", label="Safe field", is_password=False
+            )
+
     class _MinimizedObsDriverB(CuaDesktopDriver):
         def __init__(self) -> None:
             super().__init__(raw_driver=_RawObsLockStub())
@@ -3230,3 +3244,154 @@ async def test_voice_gates_desktop_tools_and_live_screen_watch_on_plugin_enablem
     assert sent_midcall[-1]["type"] == "screen_watch"
     assert sent_midcall[-1]["enabled"] is False
     assert "disabled" in str(sent_midcall[-1].get("error", "")).lower()
+
+
+@pytest.mark.asyncio
+async def test_confirmation_logs_and_overlay_redact_typed_payloads(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import suzent.desktop.session as session_mod
+    from suzent.desktop.driver import FocusedControlInfo
+
+    logged_lines: list[str] = []
+    overlay_events: list[dict[str, object]] = []
+
+    def _capture_info(fmt: str, *args: object) -> None:
+        logged_lines.append(fmt.format(*args) if args else fmt)
+
+    async def _capture_overlay(action: str, **kwargs: object) -> None:
+        overlay_events.append({"action": action, **kwargs})
+
+    monkeypatch.setattr(session_mod.logger, "info", _capture_info)
+    monkeypatch.setattr(session_mod, "emit_desktop_overlay", _capture_overlay)
+
+    class _SafeFocusDriver(CuaDesktopDriver):
+        def __init__(self) -> None:
+            super().__init__(raw_driver=object())
+
+        async def find_window(self, query=None, **_kw):
+            return None
+
+        async def inspect_focused_control(self, *, win=None):
+            return FocusedControlInfo(
+                role="textfield", label="Email input", is_password=False
+            )
+
+    sess = DesktopSession(
+        "confirm-log-redaction",
+        driver=_SafeFocusDriver(),
+        permission_mode_resolver=lambda _c: PermissionMode.DEFAULT,
+    )
+
+    pii_email = "alice@example.com"
+    res = await sess.execute_lines([f'type "{pii_email}"'])
+    assert res.startswith("confirmation_required:")
+    assert all(pii_email not in ln for ln in logged_lines)
+    assert any("gate confirm" in ln and "[REDACTED]" in ln for ln in logged_lines)
+    assert all(pii_email not in str(ev) for ev in overlay_events)
+
+
+@pytest.mark.asyncio
+async def test_targetless_type_rejects_focused_password_after_tab_and_unverified_focus() -> (
+    None
+):
+    from suzent.desktop.driver import FocusedControlInfo
+
+    typed: list[str] = []
+    focus_state = {
+        "ctrl": FocusedControlInfo(
+            role="textfield", label="Account Password", is_password=True
+        )
+    }
+
+    region = CaptureRegion(0, 0, 800, 600, 800, 600, 1.0)
+    el_user = TrackedElement(
+        num=1,
+        token="u1",
+        pid=10,
+        window_id=77,
+        snapshot_id="s-login",
+        role="textfield",
+        label="Username",
+        value="",
+        actions=("click",),
+        is_password=False,
+        in_web_content=True,
+        enabled=True,
+        phys_rect=(100.0, 100.0, 200.0, 32.0),
+        norm_center=(250, 193),
+    )
+
+    class _LoginDriver(CuaDesktopDriver):
+        def __init__(self) -> None:
+            super().__init__(raw_driver=object())
+
+        async def find_window(self, query=None, **_kw):
+            return None
+
+        async def observe(self, store, **_kw):
+            seq = store.next_seq()
+            tbl = ElementTable(
+                "s-login",
+                seq,
+                10,
+                77,
+                "browser.exe",
+                "Sign In",
+                region,
+                {1: el_user},
+            )
+            frm = DesktopFrame(seq, b"jpg", region, 1e9)
+            store.update(frame=frm, table=tbl)
+            return frm, tbl
+
+        async def click_element(self, el: TrackedElement, **_kw) -> str:
+            focus_state["ctrl"] = FocusedControlInfo(
+                role=el.role, label=el.label, is_password=el.is_password
+            )
+            return f"ok: clicked {el.label}"
+
+        async def press_combo(self, combo: str, **_kw) -> str:
+            if combo == "tab":
+                focus_state["ctrl"] = FocusedControlInfo(
+                    role="textfield", label="Password", is_password=True
+                )
+            return f"ok: pressed {combo}"
+
+        async def type_text(self, text: str, **_kw) -> str:
+            typed.append(text)
+            return f"ok: typed {text}"
+
+        async def inspect_focused_control(self, *, win=None):
+            return focus_state["ctrl"]
+
+    sess = DesktopSession(
+        "targetless-pw-guard",
+        driver=_LoginDriver(),
+        permission_mode_resolver=lambda _c: PermissionMode.AUTO,
+    )
+
+    # 1. Password field already owns focus -> targetless `type` is denied unconditionally.
+    out_direct = await sess.execute_lines(['type "hunter2"'])
+    assert out_direct.startswith("denied:")
+    assert typed == []
+
+    # 2. Clicking Username then pressing Tab moves focus into Password -> denied before typing!
+    await sess.observe_for_planner()
+    out_tab = await sess.execute_lines(
+        ['click @"Username"', "press tab", 'type "hunter2"']
+    )
+    assert "stopped -> denied:" in out_tab
+    assert typed == []
+
+    # 3. Unverifiable focus destination (`inspect_focused_control` returns None) -> fails closed!
+    focus_state["ctrl"] = None  # type: ignore[assignment]
+    out_unknown = await sess.execute_lines(['type "hello"'])
+    assert out_unknown.startswith("denied:")
+    assert typed == []
+
+    # 4. Preceded directly by `click @"Username"` without Tab -> verified click focus succeeds!
+    await sess.observe_for_planner()
+    out_ok = await sess.execute_lines(['click @"Username"', 'type "alice"'])
+    assert "ok: typed alice" in out_ok
+    assert typed == ["alice"]

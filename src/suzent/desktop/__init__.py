@@ -3,6 +3,7 @@
 from suzent.desktop.driver import (
     CuaDesktopDriver,
     DesktopUnavailableError,
+    FocusedControlInfo,
     InstalledAppSpec,
     WindowSummary,
     resolve_installed_app,
@@ -29,6 +30,7 @@ __all__ = [
     "DesktopUnavailableError",
     "ElementStore",
     "ElementTable",
+    "FocusedControlInfo",
     "InstalledAppSpec",
     "ResolvedTarget",
     "TrackedElement",

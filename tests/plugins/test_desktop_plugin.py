@@ -549,6 +549,13 @@ async def test_desktop_tool_honors_explicit_window_id_for_act_and_find(
             self.typed_on_fg.append((fg_wid["id"], text))
             return f"ok: typed {len(text)} chars"
 
+        async def inspect_focused_control(self, *, win=None):
+            from suzent.desktop.driver import FocusedControlInfo
+
+            return FocusedControlInfo(
+                role="textfield", label="Notes input", is_password=False
+            )
+
         async def click_element(self, el: TrackedElement, **_kw) -> str:
             return f"ok: clicked {el.window_id}:{el.label}"
 
