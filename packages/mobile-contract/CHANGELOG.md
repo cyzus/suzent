@@ -6,6 +6,7 @@
 - Upgrade the thinking assembly-line animation to a faster 3-slab snap sequence with spring physics, dark-mode contrast, and uniform scaling.
 - The demo inbox keeps its today, yesterday and earlier sections when opened just after midnight.
 - Opening or switching back to a chat that is still running shows its progress instead of replaying the opening animation.
+- Speed up mobile Files and Inbox loading with cached O(1) artifact lookup, ETag/304, server-side image thumbnails, slimmed mailbox pages with on-demand raw payloads, inlined chat statuses, composite SQLite indexes, and lighter background polling.
 
 ## [mobile-v0.15.2] - 2026-12-16
 
