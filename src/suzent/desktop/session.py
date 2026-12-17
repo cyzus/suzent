@@ -2092,9 +2092,18 @@ class DesktopSession:
 
                 total_ms = (time.perf_counter() - t_batch) * 1000.0
                 summary = "; ".join(done_steps) + f" ({total_ms:.0f}ms)" + tail
+                verbs_meta = ",".join(c.verb for c in parsed)
+                obs_count = (
+                    len(self.store.exposed_table)
+                    if (observe_after and self.store.exposed_table is not None)
+                    else None
+                )
                 logger.info(
-                    "DesktopSession act ok: {}",
-                    redact_sensitive_text(summary[:220]),
+                    "DesktopSession act ok: steps={} verbs=[{}] elapsed_ms={:.0f} observed_controls={}",
+                    len(done_steps),
+                    verbs_meta,
+                    total_ms,
+                    obs_count,
                 )
                 return summary
             except PermissionError as exc:

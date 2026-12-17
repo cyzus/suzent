@@ -176,12 +176,16 @@ def is_blocked_shell_identity(*values: str | None) -> bool:
 def is_blocked_shell_spec(spec: InstalledAppSpec | None) -> bool:
     if spec is None:
         return False
+    arg_tails = [a.rsplit(".", 1)[-1] for a in spec.args if "." in a]
     return is_blocked_shell_identity(
         spec.process_stem,
         spec.path,
         spec.display_name,
         spec.aumid,
         spec.bundle_id,
+        spec.desktop_id,
+        *spec.args,
+        *arg_tails,
     )
 
 
@@ -221,6 +225,8 @@ class InstalledAppSpec:
     display_name: str
     process_stem: str
     path: str | None = None
+    args: tuple[str, ...] = ()
+    desktop_id: str | None = None
     aumid: str | None = None
     bundle_id: str | None = None
 
@@ -833,8 +839,31 @@ def _scan_macos_apps() -> list[InstalledAppSpec]:
     return items
 
 
-def _parse_linux_desktop_exec(exec_line: str) -> str | None:
-    """Extract the executable path/command from a freedesktop ``Exec=`` value."""
+_DESKTOP_EXEC_FIELD_CODES: frozenset[str] = frozenset(
+    {
+        "%f",
+        "%F",
+        "%u",
+        "%U",
+        "%d",
+        "%D",
+        "%n",
+        "%N",
+        "%i",
+        "%c",
+        "%k",
+        "%v",
+        "%m",
+        "@@",
+        "@@u",
+    }
+)
+
+
+def _parse_linux_desktop_exec_argv(
+    exec_line: str,
+) -> tuple[str, tuple[str, ...]] | None:
+    """Extract ``(executable, required_args)`` from a freedesktop ``Exec=`` value."""
     raw = exec_line.strip()
     if not raw:
         return None
@@ -842,9 +871,11 @@ def _parse_linux_desktop_exec(exec_line: str) -> str | None:
         tokens = shlex.split(raw, posix=True)
     except ValueError:
         if raw.startswith('"') and '"' in raw[1:]:
-            tokens = [raw[1 : raw.index('"', 1)]]
+            q_end = raw.index('"', 1)
+            tokens = [raw[1:q_end], *raw[q_end + 1 :].split()]
         elif raw.startswith("'") and "'" in raw[1:]:
-            tokens = [raw[1 : raw.index("'", 1)]]
+            q_end = raw.index("'", 1)
+            tokens = [raw[1:q_end], *raw[q_end + 1 :].split()]
         else:
             tokens = raw.split()
     idx = 0
@@ -855,13 +886,71 @@ def _parse_linux_desktop_exec(exec_line: str) -> str | None:
             or ("=" in tokens[idx] and not tokens[idx].startswith("/"))
         ):
             idx += 1
-    while idx < len(tokens):
-        tok = tokens[idx].replace("%%", "%")
-        if tok.startswith("%") and len(tok) == 2:
-            idx += 1
+    cleaned: list[str] = []
+    had_forwarding_marker = False
+    for tok in tokens[idx:]:
+        if tok in _DESKTOP_EXEC_FIELD_CODES or (
+            tok.startswith("%") and len(tok) == 2 and tok != "%%"
+        ):
+            if tok in {"@@", "@@u"}:
+                had_forwarding_marker = True
             continue
-        return tok or None
-    return None
+        cleaned.append(tok.replace("%%", "%"))
+    if had_forwarding_marker:
+        cleaned = [t for t in cleaned if t != "--file-forwarding"]
+    if not cleaned or not cleaned[0]:
+        return None
+    return cleaned[0], tuple(cleaned[1:])
+
+
+def _infer_linux_process_stem(
+    cmd_bin: str,
+    cmd_args: tuple[str, ...],
+    wm_class: str | None = None,
+) -> str:
+    """Derive the target application's process stem, unwrapping ``flatpak`` / ``snap`` launchers."""
+    bin_stem = PurePosixPath(cmd_bin).stem
+    low_stem = bin_stem.lower()
+    if low_stem == "flatpak" and cmd_args:
+        # e.g. `flatpak run [--branch=...] [--command=signal-desktop] org.signal.Signal`
+        pos_after_run: list[str] = []
+        seen_run = False
+        cmd_override: str | None = None
+        skip_next = False
+        for a in cmd_args:
+            if skip_next:
+                skip_next = False
+                continue
+            if not seen_run:
+                if a == "run":
+                    seen_run = True
+                continue
+            if a.startswith("--command="):
+                cmd_override = PurePosixPath(a.split("=", 1)[1]).stem
+            elif a in {"--branch", "--arch", "--command", "-p"}:
+                skip_next = True
+            elif not a.startswith("-"):
+                pos_after_run.append(a)
+        if pos_after_run:
+            app_id = pos_after_run[0]
+            tail = app_id.rsplit(".", 1)[-1] if "." in app_id else app_id
+            if tail:
+                return tail
+        if cmd_override:
+            return cmd_override
+    elif low_stem == "snap" and cmd_args:
+        # e.g. `snap run [--flags] spotify`
+        seen_run = False
+        for a in cmd_args:
+            if not seen_run:
+                if a == "run":
+                    seen_run = True
+                continue
+            if not a.startswith("-"):
+                return a.split(":", 1)[0]
+    if wm_class and low_stem in {"flatpak", "snap", "env", "sh", "bash"}:
+        return wm_class
+    return bin_stem
 
 
 def _scan_linux_apps(folders: list[Path] | None = None) -> list[InstalledAppSpec]:
@@ -889,11 +978,22 @@ def _scan_linux_apps(folders: list[Path] | None = None) -> list[InstalledAppSpec
             if not name_m or not exec_m:
                 continue
             disp = name_m.group(1).strip()
-            cmd_bin = _parse_linux_desktop_exec(exec_m.group(1))
-            if not cmd_bin:
+            parsed_exec = _parse_linux_desktop_exec_argv(exec_m.group(1))
+            if parsed_exec is None:
                 continue
-            stem = PurePosixPath(cmd_bin).stem
-            items.append(InstalledAppSpec(disp, stem, path=cmd_bin))
+            cmd_bin, cmd_args = parsed_exec
+            wmc_m = re.search(r"^StartupWMClass=(.+)$", entry_block, flags=re.MULTILINE)
+            wm_class = wmc_m.group(1).strip() if wmc_m else None
+            stem = _infer_linux_process_stem(cmd_bin, cmd_args, wm_class)
+            items.append(
+                InstalledAppSpec(
+                    disp,
+                    stem,
+                    path=cmd_bin,
+                    args=cmd_args,
+                    desktop_id=desktop_file.stem,
+                )
+            )
     return items
 
 
@@ -1586,6 +1686,8 @@ class CuaDesktopDriver:
                 payload["bundle_id"] = spec.bundle_id
             else:
                 payload["name"] = spec.display_name
+            if spec.args:
+                payload["additional_arguments"] = list(spec.args)
         else:
             payload["name"] = app_query.strip()
 
@@ -1598,6 +1700,29 @@ class CuaDesktopDriver:
                 capture_output=True,
                 timeout=5.0,
             )
+        elif (
+            not launch_res["ok"]
+            and sys.platform.startswith("linux")
+            and spec is not None
+            and (spec.desktop_id or spec.path)
+        ):
+            gtk_launch = shutil.which("gtk-launch") if spec.desktop_id else None
+            if gtk_launch and spec.desktop_id:
+                await asyncio.to_thread(
+                    subprocess.Popen,
+                    [gtk_launch, spec.desktop_id],
+                    start_new_session=True,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+            elif spec.path:
+                await asyncio.to_thread(
+                    subprocess.Popen,
+                    [spec.path, *spec.args],
+                    start_new_session=True,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
         elif not launch_res["ok"]:
             raise RuntimeError(
                 f"Failed to launch '{app_query}': {launch_res['text'] or launch_res['error_code']}"

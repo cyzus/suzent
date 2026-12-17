@@ -941,10 +941,10 @@ class DesktopResolver:
         chosen = table.get(int(choice_str))
         if chosen is not None and _is_active_browser_tab_hijack(target, chosen, table):
             logger.debug(
-                "Rejected active browser tab hijack: target={!r} -> #{} ({})",
+                "Rejected active browser tab hijack: target={!r} -> #{} (role={})",
                 target,
                 chosen.num,
-                chosen.describe(),
+                chosen.role,
             )
             return None
         return chosen

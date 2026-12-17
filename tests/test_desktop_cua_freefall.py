@@ -3584,3 +3584,140 @@ async def test_voice_desktop_act_post_action_state_captures_final_opened_window(
     )
     assert "[Updated window: firefox.exe — Mozilla Firefox" in out
     assert pushed_frames and pushed_frames[-1].window_id == 888
+
+
+@pytest.mark.asyncio
+async def test_successful_action_logs_exclude_observation_tail_and_field_values(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import suzent.desktop.session as session_mod
+
+    logged_lines: list[str] = []
+
+    def _capture_info(fmt: str, *args: object) -> None:
+        logged_lines.append(fmt.format(*args) if args else fmt)
+
+    monkeypatch.setattr(session_mod.logger, "info", _capture_info)
+
+    region = CaptureRegion(0, 0, 800, 600, 800, 600, 1.0)
+    pii_email = "alice@example.com"
+
+    class _PiiWindowDriver(CuaDesktopDriver):
+        def __init__(self) -> None:
+            super().__init__(raw_driver=object())
+
+        async def find_window(self, query=None, **_kw):
+            return None
+
+        async def press_combo(self, combo: str, **_kw) -> str:
+            return f"ok: pressed {combo}"
+
+        async def observe(self, store, **_kw):
+            seq = store.next_seq()
+            el = TrackedElement(
+                num=1,
+                token="em1",
+                pid=10,
+                window_id=91,
+                snapshot_id="s-pii",
+                role="textfield",
+                label="Email",
+                value=pii_email,
+                actions=("click",),
+                is_password=False,
+                in_web_content=True,
+                enabled=True,
+                phys_rect=(50.0, 80.0, 220.0, 32.0),
+                norm_center=(200, 160),
+            )
+            tbl = ElementTable(
+                "s-pii",
+                seq,
+                10,
+                91,
+                "mail.exe",
+                f"Inbox - {pii_email}",
+                region,
+                {1: el},
+            )
+            store.update(frame=None, table=tbl)
+            return None, tbl
+
+    sess = DesktopSession(
+        "no-obs-log-leak",
+        driver=_PiiWindowDriver(),
+        permission_mode_resolver=lambda _c: PermissionMode.FULL_ACCESS,
+    )
+
+    out = await sess.execute_lines(["press tab"], observe_after=True)
+    assert pii_email in out
+    assert all(pii_email not in ln for ln in logged_lines)
+    assert any("steps=1" in ln and "verbs=[press]" in ln for ln in logged_lines)
+
+
+@pytest.mark.asyncio
+async def test_linux_desktop_entries_preserve_flatpak_and_snap_arguments_on_launch(
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import suzent.desktop.driver as drv_mod
+    from suzent.desktop.driver import (
+        WindowSummary,
+        _scan_linux_apps,
+        is_blocked_shell_spec,
+    )
+
+    (tmp_path / "org.signal.Signal.desktop").write_text(
+        "[Desktop Entry]\n"
+        "Type=Application\n"
+        "Name=Signal\n"
+        "Exec=/usr/bin/flatpak run --branch=stable --file-forwarding org.signal.Signal @@u %U @@\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "org.kde.konsole.desktop").write_text(
+        "[Desktop Entry]\n"
+        "Type=Application\n"
+        "Name=KonsoleWrapper\n"
+        "Exec=/usr/bin/flatpak run org.kde.konsole\n",
+        encoding="utf-8",
+    )
+
+    specs = {s.display_name: s for s in _scan_linux_apps([tmp_path])}
+    sig = specs["Signal"]
+    assert sig.path == "/usr/bin/flatpak"
+    assert sig.args == ("run", "--branch=stable", "org.signal.Signal")
+    assert sig.process_stem == "Signal"
+    assert sig.desktop_id == "org.signal.Signal"
+    assert is_blocked_shell_spec(sig) is False
+    assert is_blocked_shell_spec(specs["KonsoleWrapper"]) is True
+
+    monkeypatch.setattr(drv_mod, "resolve_installed_app", lambda _q: sig)
+
+    launch_payloads: list[dict[str, object]] = []
+    launched = {"ready": False}
+
+    class _FlatpakLaunchDriver(CuaDesktopDriver):
+        def __init__(self) -> None:
+            super().__init__(raw_driver=object())
+
+        async def list_windows(self, **_kw):
+            if not launched["ready"]:
+                return []
+            return [WindowSummary(50, 909, "Signal", "Signal", 0, 0, 900, 700)]
+
+        async def _call_tool_json(self, name: str, payload: dict[str, object]):
+            if name == "launch_app":
+                launch_payloads.append(dict(payload))
+                launched["ready"] = True
+            return {"ok": True, "data": {}, "text": "{}", "error_code": None}
+
+    drv = _FlatpakLaunchDriver()
+    win = await drv.launch_or_focus("Signal")
+    assert win.window_id == 909
+    assert len(launch_payloads) == 1
+    assert launch_payloads[0]["path"] == "/usr/bin/flatpak"
+    assert launch_payloads[0]["additional_arguments"] == [
+        "run",
+        "--branch=stable",
+        "org.signal.Signal",
+    ]
