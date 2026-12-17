@@ -9,7 +9,7 @@ import math
 import re
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
@@ -1053,6 +1053,62 @@ class DesktopSession:
             frame=self.store.latest_frame,
         )
 
+    def _expose_single_found_element(self, el: TrackedElement) -> tuple[str, list[int]]:
+        """Expose a single found element's ``#N`` ref without overwriting existing exposed refs."""
+        table = self.store.latest_table
+        exposed = self.store.exposed_table
+        if (
+            exposed is not None
+            and table is not None
+            and exposed.snapshot_id == table.snapshot_id
+            and exposed.get(el.num) == el
+        ):
+            return f"#{el.num}", list(el.norm_center)
+
+        highest = max(
+            el.num,
+            max(table.elements.keys(), default=0) if table is not None else 0,
+            max(exposed.elements.keys(), default=0) if exposed is not None else 0,
+        )
+        if exposed is not None and (table is None or exposed.window_id == el.window_id):
+            # Reuse an existing exposed #K if the exact same control identity was already exposed;
+            # otherwise allocate a fresh non-colliding #N so prior #1..#K keep their identities.
+            for k, prev_el in list(exposed.elements.items()):
+                if (
+                    prev_el.window_id == el.window_id
+                    and prev_el.role == el.role
+                    and prev_el.is_password == el.is_password
+                    and prev_el.label.strip().lower() == el.label.strip().lower()
+                    and bool(el.label.strip())
+                ):
+                    updated = replace(el, num=k)
+                    exposed.elements[k] = updated
+                    return f"#{k}", list(updated.norm_center)
+            new_num = highest + 1
+            bound = replace(el, num=new_num)
+            exposed.elements[new_num] = bound
+            return f"#{new_num}", list(bound.norm_center)
+
+        # No prior exposed snapshot for this window: expose ONLY the single returned element
+        # (using a non-colliding number if an earlier window had exposed #1..#K).
+        new_num = el.num if exposed is None else (highest + 1)
+        bound = replace(el, num=new_num)
+        if table is not None:
+            single_table = ElementTable(
+                snapshot_id=table.snapshot_id,
+                frame_seq=table.frame_seq,
+                pid=table.pid,
+                window_id=table.window_id,
+                app_name=table.app_name,
+                window_title=table.window_title,
+                region=table.region,
+                elements={new_num: bound},
+                truncated=False,
+                captured_at=table.captured_at,
+            )
+            self.store.mark_exposed(single_table)
+        return f"#{new_num}", list(bound.norm_center)
+
     def _register_vision_point_ref(
         self, resolved: ResolvedTarget, target_label: str
     ) -> tuple[str, list[int]] | None:
@@ -1095,7 +1151,19 @@ class DesktopSession:
         if exposed is not None and exposed.window_id == table.window_id:
             exposed.elements[next_num] = synth
         else:
-            self.store.mark_exposed(table)
+            single_table = ElementTable(
+                snapshot_id=table.snapshot_id,
+                frame_seq=table.frame_seq,
+                pid=table.pid,
+                window_id=table.window_id,
+                app_name=table.app_name,
+                window_title=table.window_title,
+                region=table.region,
+                elements={next_num: synth},
+                truncated=False,
+                captured_at=table.captured_at,
+            )
+            self.store.mark_exposed(single_table)
         return f"#{next_num}", [norm_pt[0], norm_pt[1]]
 
     async def find_target(
@@ -1114,6 +1182,7 @@ class DesktopSession:
                 "target": target,
             }
         async with self._lock:
+            prev_exposed = self.store.exposed_table
             await emit_desktop_overlay(
                 "key",
                 combo="FIND",
@@ -1124,6 +1193,7 @@ class DesktopSession:
             try:
                 resolved = await self._resolve_target_smart(target, app=app)
             except _TargetWindowNotFoundError as exc:
+                self.store.exposed_table = prev_exposed
                 await emit_desktop_overlay(
                     "key",
                     combo="MISS",
@@ -1137,6 +1207,8 @@ class DesktopSession:
                     "target": target,
                     "error": f"not_found: {exc}",
                 }
+            # Restore prior exposed snapshot before selectively registering ONLY the returned ref.
+            self.store.exposed_table = prev_exposed
             if resolved is None:
                 await emit_desktop_overlay(
                     "key",
@@ -1154,10 +1226,9 @@ class DesktopSession:
                 "ms": round(resolved.elapsed_ms, 1),
             }
             if resolved.element is not None:
-                if self.store.latest_table is not None:
-                    self.store.mark_exposed(self.store.latest_table)
-                out["ref"] = f"#{resolved.element.num}"
-                out["at"] = list(resolved.element.norm_center)
+                out["ref"], out["at"] = self._expose_single_found_element(
+                    resolved.element
+                )
             else:
                 reg = self._register_vision_point_ref(resolved, target)
                 if reg is not None:
@@ -1201,6 +1272,7 @@ class DesktopSession:
         mode: PermissionMode,
         confirmed_by_user: bool,
         approved_by_tool_gate: bool = False,
+        explicit_app: str | None = None,
     ) -> GateVerdict:
         # Tier 0: unconditional hard blocks (never bypassable, even with confirmed_by_user or tool gate).
         # Include containing accessibility elements hit spatially by raw coordinates or vision points
@@ -1309,9 +1381,52 @@ class DesktopSession:
             if cmd.text
             else ""
         )
-        fingerprint = (
-            f"{cmd.verb}:{cmd.target or cmd.coords or cmd.combo or ''}:{text_digest}"
+
+        def _ep_identity(ep: ResolvedTarget | None) -> str:
+            if ep is None or ep.element is None:
+                return ""
+            e = ep.element
+            return f"{e.window_id}:{e.role}:{e.label}"
+
+        scope_wid = (
+            resolved.element.window_id
+            if (resolved is not None and resolved.element is not None)
+            else (
+                resolved_to.element.window_id
+                if (resolved_to is not None and resolved_to.element is not None)
+                else (
+                    table.window_id
+                    if table is not None
+                    else (self._active_window_id or 0)
+                )
+            )
         )
+        scope_app_id = (
+            explicit_app
+            or (table.app_name if table is not None else None)
+            or self._active_app_hint
+            or ""
+        ).lower()
+        fp_payload = json.dumps(
+            {
+                "verb": cmd.verb,
+                "app": scope_app_id,
+                "window_id": scope_wid,
+                "target": cmd.target,
+                "coords": cmd.coords,
+                "to_target": cmd.to_target,
+                "to_coords": cmd.to_coords,
+                "resolved_el": _ep_identity(resolved),
+                "resolved_to_el": _ep_identity(resolved_to),
+                "combo": _canonical_combo_str(cmd.combo) if cmd.combo else None,
+                "direction": cmd.direction if cmd.verb == "scroll" else None,
+                "amount": cmd.amount if cmd.verb == "scroll" else None,
+                "text_digest": text_digest,
+            },
+            sort_keys=True,
+            ensure_ascii=False,
+        )
+        fingerprint = hashlib.sha256(fp_payload.encode("utf-8")).hexdigest()
         if confirmed_by_user:
             challenged_at = self._pending_confirmations.get(fingerprint)
             if challenged_at is not None and self._utterance_seq > challenged_at:
@@ -1641,6 +1756,7 @@ class DesktopSession:
                         mode=mode,
                         confirmed_by_user=confirmed_by_user,
                         approved_by_tool_gate=approved_by_tool_gate,
+                        explicit_app=explicit_app,
                     )
                     if verdict.status == "deny":
                         msg = f"denied: {verdict.reason}"

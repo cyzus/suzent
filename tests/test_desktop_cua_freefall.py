@@ -2552,3 +2552,123 @@ async def test_observed_shell_window_blocks_mutations_and_focus_failure_stops_ph
         and "Failed to bring target window to front" in fail_click
     )
     assert sent_inputs == []
+
+
+@pytest.mark.asyncio
+async def test_find_preserves_existing_ref_identities_and_confirmation_binds_complete_action(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import time
+    import suzent.desktop.driver as drv_mod
+    import suzent.desktop.session as sess_mod
+
+    monkeypatch.setattr(drv_mod, "_is_win32_hwnd_foreground", lambda _wid: True)
+    monkeypatch.setattr(sess_mod, "_is_win32_hwnd_foreground", lambda _wid: True)
+
+    region = CaptureRegion(0, 0, 1000, 800, 1000, 800)
+    phase = 1
+    clicked_labels: list[str] = []
+    dragged_pairs: list[str] = []
+
+    def _btn(num: int, label: str, y: float, snap: str) -> TrackedElement:
+        return TrackedElement(
+            num=num,
+            token=f"tok-{snap}-{num}",
+            pid=10,
+            window_id=404,
+            snapshot_id=snap,
+            role="button",
+            label=label,
+            value="",
+            actions=("click",),
+            is_password=False,
+            in_web_content=True,
+            enabled=True,
+            phys_rect=(100.0, y, 160.0, 36.0),
+            norm_center=(180, round((y + 18.0) * 1000 / 800)),
+        )
+
+    class _FindAndConfirmDriver(CuaDesktopDriver):
+        def __init__(self) -> None:
+            super().__init__(raw_driver=object())
+
+        async def find_window(self, query=None, **_kw):
+            return None
+
+        async def observe(self, store, **_kw):
+            seq = store.next_seq()
+            if phase == 1:
+                els = {1: _btn(1, "Search", 80.0, "s1")}
+                snap = "s1"
+            else:
+                els = {
+                    1: _btn(1, "Delete", 80.0, "s2"),
+                    2: _btn(2, "Settings", 140.0, "s2"),
+                    3: _btn(3, "report.pdf", 200.0, "s2"),
+                    4: _btn(4, "Archive", 260.0, "s2"),
+                    5: _btn(5, "Trash", 320.0, "s2"),
+                }
+                snap = "s2"
+            tbl = ElementTable(snap, seq, 10, 404, "files.exe", "Files", region, els)
+            frm = DesktopFrame(seq, b"jpg", region, time.monotonic())
+            store.update(frame=frm, table=tbl)
+            return frm, tbl
+
+        async def click_element(self, el, **_kw) -> str:
+            clicked_labels.append(el.label)
+            return f"ok: clicked #{el.num} ({el.describe()})"
+
+        async def drag_phys_points(self, fx, fy, tx, ty, *, label=None, **_kw) -> str:
+            dragged_pairs.append(str(label))
+            return f"ok: dragged {label}"
+
+    sess = DesktopSession(
+        "find-and-confirm-test",
+        driver=_FindAndConfirmDriver(),
+        permission_mode_resolver=lambda _c: PermissionMode.DEFAULT,
+    )
+
+    # 1. Observe phase 1 (#1 = "Search"), then advance live state to phase 2 (#1 = "Delete", #2 = "Settings")
+    await sess.observe_for_planner()
+    phase = 2
+    await sess.capture_watch_frame()
+
+    found_settings = await sess.find_target("Settings")
+    assert found_settings["found"] is True
+    settings_ref = found_settings["ref"]
+    assert settings_ref != "#1"
+
+    # Clicking `#1` (which was "Search" in exposed s1, now gone in s2 while s2's #1 is "Delete")
+    # MUST NOT click "Delete"!
+    stale_click = await sess.execute_lines(
+        ["click #1"], mode_override=PermissionMode.FULL_ACCESS
+    )
+    assert stale_click.startswith("not_found:")
+    assert clicked_labels == []
+
+    # While clicking `settings_ref` returned by `find_target("Settings")` clicks "Settings"!
+    ok_settings = await sess.execute_lines(
+        [f"click {settings_ref}"], mode_override=PermissionMode.FULL_ACCESS
+    )
+    assert "Settings" in ok_settings
+    assert clicked_labels == ["Settings"]
+
+    # 2. Challenge `drag @"report.pdf" @"Archive"` in DEFAULT mode, note user utterance,
+    # and verify `confirmed_by_user=True` does NOT authorize `drag @"report.pdf" @"Trash"`!
+    await sess.observe_for_planner()
+    chal = await sess.execute_lines(['drag @"report.pdf" @"Archive"'])
+    assert chal.startswith("confirmation_required:")
+    sess.note_user_utterance()
+
+    bait_switch = await sess.execute_lines(
+        ['drag @"report.pdf" @"Trash"'], confirmed_by_user=True
+    )
+    assert bait_switch.startswith("confirmation_required:")
+    assert dragged_pairs == []
+
+    # Confirming the exact originally challenged `drag @"report.pdf" @"Archive"` succeeds!
+    legit_confirm = await sess.execute_lines(
+        ['drag @"report.pdf" @"Archive"'], confirmed_by_user=True
+    )
+    assert legit_confirm.startswith("ok: dragged")
+    assert len(dragged_pairs) == 1 and "Archive" in dragged_pairs[0]
