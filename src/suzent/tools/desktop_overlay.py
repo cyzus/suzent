@@ -390,3 +390,44 @@ def fire_desktop_overlay(
     task = loop.create_task(emit_desktop_overlay(kind, **kwargs))
     task.add_done_callback(lambda t: t.exception() if not t.cancelled() else None)
     return True
+
+
+async def handle_overlay_control(params: Mapping[str, Any] | None) -> dict[str, Any]:
+    """Handle user-initiated stop/close commands from the Electron overlay micro-controls."""
+    action = str((params or {}).get("action") or "").strip().lower()
+    if action not in {"stop", "close"}:
+        return {"ok": False, "error": f"unsupported overlay action: {action}"}
+
+    stopped_sessions = 0
+    controlled_bridges = 0
+    try:
+        from suzent.desktop.session import abort_all_active_desktop_sessions
+
+        stopped_sessions = abort_all_active_desktop_sessions(
+            reason="Stopped by user from overlay"
+        )
+    except Exception:
+        pass
+
+    try:
+        from suzent.voice.realtime import control_active_voice_overlays
+
+        controlled_bridges = await control_active_voice_overlays(action)
+    except Exception:
+        pass
+
+    if action == "close":
+        await emit_desktop_overlay("clear")
+    elif controlled_bridges == 0:
+        await emit_desktop_overlay(
+            "status",
+            phase="idle",
+            session_active=False,
+            step="Stopped by user",
+        )
+    return {
+        "ok": True,
+        "action": action,
+        "stopped_sessions": stopped_sessions,
+        "controlled_bridges": controlled_bridges,
+    }

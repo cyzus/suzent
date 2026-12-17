@@ -386,3 +386,142 @@ async def test_voice_bridge_streams_status_transcript_and_clear_to_overlay_only_
     assert len(sent) >= 1
     assert sent[0]["kind"] == "status"
     assert sent[0]["sessionActive"] is True
+
+
+@pytest.mark.asyncio
+async def test_cua_verify_adaptive_settle_no_change_repeat_guard_check_and_overlay_abort(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import time
+
+    from suzent.desktop.driver import CuaDesktopDriver
+    from suzent.desktop.elements import (
+        THUMB_HEIGHT,
+        THUMB_WIDTH,
+        CaptureRegion,
+        DesktopFrame,
+        ElementTable,
+        TrackedElement,
+    )
+    from suzent.desktop.session import DesktopSession
+    from suzent.permissions.models import PermissionMode
+    from suzent.tools.desktop_overlay import handle_overlay_control
+
+    region = CaptureRegion(0, 0, 1000, 1000, 1000, 1000, 1.0)
+    luma_a = bytes([40] * (THUMB_WIDTH * THUMB_HEIGHT))
+    # Change bottom playback bar tiles (rows 48..59)
+    luma_b_arr = bytearray(luma_a)
+    for idx in range(48 * THUMB_WIDTH, THUMB_HEIGHT * THUMB_WIDTH):
+        luma_b_arr[idx] = 180
+    luma_b = bytes(luma_b_arr)
+
+    btn = TrackedElement(
+        num=1,
+        token="b1",
+        pid=10,
+        window_id=55,
+        snapshot_id="s1",
+        role="row",
+        label="02 晴天",
+        value="",
+        actions=("click",),
+        is_password=False,
+        in_web_content=False,
+        enabled=True,
+        phys_rect=(100.0, 200.0, 500.0, 36.0),
+        norm_center=(200, 218),
+    )
+
+    class _VerifyDriver(CuaDesktopDriver):
+        def __init__(self) -> None:
+            super().__init__(raw_driver=object())
+            self.luma_queue: list[bytes] = [luma_a]
+
+        async def find_window(self, query=None, **_kw):
+            return None
+
+        async def observe(self, store, **_kw):
+            seq = store.next_seq()
+            cur_luma = (
+                self.luma_queue.pop(0)
+                if len(self.luma_queue) > 1
+                else self.luma_queue[0]
+            )
+            tbl = ElementTable(
+                "s-v", seq, 10, 55, "music.exe", "CloudMusic", region, {1: btn}
+            )
+            frm = DesktopFrame(
+                seq,
+                b"jpeg-bytes",
+                region,
+                time.monotonic(),
+                thumb_luma=cur_luma,
+                window_id=55,
+                app_name="music.exe",
+                window_title="CloudMusic",
+            )
+            store.update(frame=frm, table=tbl)
+            return frm, tbl
+
+        async def click_element(self, el: TrackedElement, **_kw) -> str:
+            return f"ok: double-clicked {el.label}"
+
+    drv = _VerifyDriver()
+
+    async def _fake_verifier(question: str, *, frame, table, decide_fn):
+        assert frame is not None and table is not None
+        return ("yes", 0.94, f"Verified playback for: {question}")
+
+    sess = DesktopSession(
+        "verify-and-abort",
+        driver=drv,
+        verifier_fn=_fake_verifier,
+        permission_mode_resolver=lambda _c: PermissionMode.FULL_ACCESS,
+    )
+    await sess.observe_for_planner()
+
+    # 1. No visual or AX change -> emits [NO_CHANGE]; 2nd repeat -> [REPEAT_WARNING]; 3rd repeat -> stuck!
+    await sess.execute_lines(["double #1"], observe_after=False)
+    _f1, _t1, post1 = await sess.capture_post_action_state(
+        settle_s=0.01, max_settle_s=0.03, poll_interval_s=0.01
+    )
+    assert "[NO_CHANGE:" in post1
+    assert "[REPEAT_WARNING:" not in post1
+
+    await sess.execute_lines(["double #1"], observe_after=False)
+    _f2, _t2, post2 = await sess.capture_post_action_state(
+        settle_s=0.01, max_settle_s=0.03, poll_interval_s=0.01
+    )
+    assert "[NO_CHANGE:" in post2
+    assert "[REPEAT_WARNING:" in post2
+
+    stuck_res = await sess.execute_lines(["double #1"], observe_after=False)
+    assert stuck_res.startswith("stuck:")
+
+    # 2. Delayed UI reaction (1st poll unchanged luma_a, 2nd poll changed luma_b) -> settles cleanly & reports region!
+    drv.luma_queue = [luma_a, luma_b]
+    await sess.execute_lines(["double #1"], observe_after=False)
+    _f3, _t3, post3 = await sess.capture_post_action_state(
+        settle_s=0.01, max_settle_s=0.25, poll_interval_s=0.02
+    )
+    assert "[NO_CHANGE:" not in post3
+    assert "[Screen updated in region @" in post3
+
+    # 3. Fast outcome check (`check_screen`)
+    verdict = await sess.check_screen("Is 02 晴天 playing?")
+    assert verdict["ok"] is True
+    assert verdict["answer"] == "yes"
+    assert verdict["verified"] is True
+    assert verdict["confidence"] == 0.94
+
+    # 4. Overlay interactive Stop control aborts an in-flight multi-step batch mid-execution
+    async def _trigger_stop_soon() -> None:
+        await asyncio.sleep(0.04)
+        await handle_overlay_control({"action": "stop"})
+
+    stopper = asyncio.create_task(_trigger_stop_soon())
+    aborted_out = await sess.execute_lines(
+        ["wait 120", "double #1"], observe_after=False
+    )
+    await stopper
+    assert "stopped:" in aborted_out

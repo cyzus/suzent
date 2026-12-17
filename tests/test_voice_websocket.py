@@ -233,6 +233,17 @@ def test_voice_call_that_delegated_keeps_its_chat(monkeypatch):
     assert len(app.state.fake_db.chats) == 1
 
 
+def test_voice_call_that_performed_desktop_actions_keeps_its_chat(monkeypatch):
+    app = _app(monkeypatch, FakeSession())
+
+    def acted_on_desktop(bridge, _db):
+        bridge.desktop_acted = True
+
+    app.state.during = acted_on_desktop
+    _call(app)
+    assert len(app.state.fake_db.chats) == 1
+
+
 def test_voice_call_keeps_a_chat_that_got_messages(monkeypatch):
     app = _app(monkeypatch, FakeSession())
 

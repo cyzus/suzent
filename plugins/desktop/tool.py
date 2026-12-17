@@ -25,8 +25,8 @@ from suzent.tools.filesystem.file_tool_utils import (
 
 logger = get_logger(__name__)
 
-DesktopAction = Literal["observe", "windows", "find", "act"]
-_READONLY_ACTIONS: frozenset[str] = frozenset({"observe", "windows", "find"})
+DesktopAction = Literal["observe", "windows", "find", "check", "act"]
+_READONLY_ACTIONS: frozenset[str] = frozenset({"observe", "windows", "find", "check"})
 
 _SESSIONS: dict[str, DesktopSession] = {}
 
@@ -62,9 +62,9 @@ class DesktopTool(Tool):
     tool_name = "desktop"
     display_name = "Desktop"
     description = (
-        "Observe and operate native desktop applications on this computer using "
+        "Observe, verify, and operate native desktop applications on this computer using "
         "projected #N accessibility tables and 3-tier grounding (AX -> Choice -> Vision). "
-        "Read-only actions (observe, windows, find) run immediately; act mutates the desktop."
+        "Read-only actions (observe, windows, find, check) run immediately; act mutates the desktop."
     )
     group = "Desktop"
     requires_approval = True
@@ -75,7 +75,8 @@ class DesktopTool(Tool):
         "Load `suzent-desktop` first. Observe an app (`action='observe', app='App Name'`) to get "
         "its `#N role \"label\" @x,y` element table, then batch 1-12 actions in one `action='act'` "
         "call (`lines=['click #14', 'type \"query\"', 'press enter']` or semantic `@\"target\"`). "
-        "`act` automatically returns an updated element table after execution."
+        "`act` automatically returns an updated element table and `[NO_CHANGE]` diagnostics after execution; "
+        "use `action='check'` with `question='...'` to verify visual outcomes instead of guessing."
     )
 
     @classmethod
@@ -92,12 +93,16 @@ class DesktopTool(Tool):
     @classmethod
     def invalid_call_reason(cls, args: dict[str, Any]) -> str | None:
         action = str(args.get("action") or "").strip()
-        if action not in {"observe", "windows", "find", "act"}:
-            return "action must be one of: observe, windows, find, act"
+        if action not in {"observe", "windows", "find", "check", "act"}:
+            return "action must be one of: observe, windows, find, check, act"
         if action == "find":
             target = args.get("target")
             if not isinstance(target, str) or not target.strip():
                 return "find requires a non-empty 'target' string"
+        if action == "check":
+            q = args.get("question") or args.get("target")
+            if not isinstance(q, str) or not q.strip():
+                return "check requires a non-empty 'question' string"
         if action == "act":
             lines = args.get("lines")
             if isinstance(lines, str):
@@ -135,6 +140,7 @@ class DesktopTool(Tool):
                 description=(
                     "'observe' (capture window/desktop #N element table + optional screenshot), "
                     "'windows' (list open windows), 'find' (locate a target via 3-tier grounding), "
+                    "'check' (verify a yes/no outcome question on the live screen), "
                     "or 'act' (execute 1-12 batched command lines)."
                 )
             ),
@@ -158,6 +164,12 @@ class DesktopTool(Tool):
             str | None,
             Field(
                 description="For `find`: UI control description or `#N` ref to locate."
+            ),
+        ] = None,
+        question: Annotated[
+            str | None,
+            Field(
+                description="For `check`: yes/no verification question about the current screen (e.g. 'Is track 02 currently playing?')."
             ),
         ] = None,
         lines: Annotated[
@@ -184,7 +196,12 @@ class DesktopTool(Tool):
         ] = None,
     ) -> ToolResult:
         reason = self.invalid_call_reason(
-            {"action": action, "target": target, "lines": lines}
+            {
+                "action": action,
+                "target": target,
+                "question": question,
+                "lines": lines,
+            }
         )
         if reason:
             return ToolResult.error_result(ToolErrorCode.INVALID_ARGUMENT, reason)
@@ -329,6 +346,36 @@ class DesktopTool(Tool):
                 )
                 return ToolResult.success_result(msg, metadata=found)
 
+            if action == "check":
+                q_str = str(question or target or "").strip()
+                checked = await session.check_screen(
+                    q_str, app=app, window_id=window_id
+                )
+                if checked.get("denied"):
+                    Tool.audit_operation(
+                        "desktop", "check", ToolErrorCode.PERMISSION_DENIED.value
+                    )
+                    return ToolResult.error_result(
+                        ToolErrorCode.PERMISSION_DENIED,
+                        str(checked.get("error") or "denied"),
+                        metadata=checked,
+                    )
+                if not checked.get("ok"):
+                    Tool.audit_operation("desktop", "check", "error")
+                    return ToolResult.error_result(
+                        ToolErrorCode.EXECUTION_FAILED,
+                        str(checked.get("error") or "Verification failed"),
+                        metadata=checked,
+                    )
+                Tool.audit_operation("desktop", "check", "ok")
+                reason_tail = f" — {checked['reason']}" if checked.get("reason") else ""
+                msg = (
+                    f"Check: {checked['answer']} "
+                    f"(confidence={checked.get('confidence', 0.0):.2f} in {checked.get('ms', 0)}ms)"
+                    f"{reason_tail}"
+                )
+                return ToolResult.success_result(msg, metadata=checked)
+
             # action == "act"
             assert lines is not None
             policy = getattr(ctx.deps, "tool_approval_policy", None) or {}
@@ -364,6 +411,8 @@ class DesktopTool(Tool):
                 "confirmation_required:",
                 "not_found:",
                 "desktop_unavailable:",
+                "stopped:",
+                "stuck:",
                 "error:",
             )
             first_line = result_text.splitlines()[0]

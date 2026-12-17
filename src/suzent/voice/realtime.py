@@ -7,6 +7,7 @@ import json
 import re
 import time
 import uuid
+import weakref
 from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager
 from datetime import datetime, timezone
@@ -298,7 +299,13 @@ only when appending at the already-active cursor without clearing.
   - `scroll down 3` / `scroll @"list area" down 5` / `wait 300`
   Never pass raw pixel coordinates; always describe targets with `@"..."` (or `#N` from `desktop_find`), \
 and pass `app="App Name"` when targeting a specific app. Batch predictable sequences into ONE `desktop_act` call.
-- Use `desktop_find` to check if a control is on screen or `desktop_windows` to list open windows.
+- Use `desktop_find` to check if a control is on screen, `desktop_check` to verify a yes/no outcome on the current screen, or `desktop_windows` to list open windows.
+- POST-ACTION VERIFICATION & ANTI-STALL PROTOCOL (CRITICAL):
+  - `desktop_act` returning `"ok:"` only means the mouse/keyboard event was sent — it does NOT guarantee the user's goal succeeded!
+  - Always inspect the returned post-action screenshot, `[Updated window: ...]`, and any `[NO_CHANGE: ...]`, `[REPEAT_WARNING: ...]`, or `[WARN: ...]` notices:
+    1. If `[NO_CHANGE: ...]` appears or the screenshot shows the goal is NOT yet complete (for example: you scrolled once and the target item is still further down, you opened/focused an app and still need to act inside it, or clicking did not start playback / submit the form), IMMEDIATELY continue with the next corrective `desktop_act` (or call `desktop_check(question=...)` to verify) rather than stopping silently!
+    2. Never repeat the exact same failed action more than twice; if `[REPEAT_WARNING]` or `stuck:` appears, switch to a different control/shortcut or tell the user out loud in one short sentence what is blocking you.
+    3. Never leave a half-finished task in silence: either keep acting until verified complete, delegate long multi-page/multi-app workflows via `delegate(request=...)`, or briefly tell the user the current status.
 - If `desktop_act` returns `confirmation_required`, ask the user out loud to confirm first; only pass \
 `confirmed_by_user=True` after the user explicitly says yes in a new spoken turn.
 """
@@ -523,10 +530,41 @@ def build_front_desk_agent(
             except Exception as exc:
                 return f"error: {exc}"
 
+        async def desktop_check(question: str, app: str | None = None) -> str:
+            """Verify a yes/no outcome question against the current live screen (e.g. 'Is track 02 currently playing?').
+
+            Use this to confirm whether an action achieved the user's goal instead of guessing.
+            """
+            denial = _voice_desktop_denial(
+                "observe", {"action": "check", "question": question, "app": app}
+            )
+            if denial:
+                return json.dumps(
+                    {"ok": False, "denied": True, "error": f"denied: {denial}"},
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                )
+            try:
+                res = await desktop.check_screen(question, app=app)
+                return json.dumps(res, ensure_ascii=False, separators=(",", ":"))
+            except DesktopUnavailableError as exc:
+                return json.dumps(
+                    {"ok": False, "error": f"desktop_unavailable: {exc}"},
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                )
+            except Exception as exc:
+                return json.dumps(
+                    {"ok": False, "error": str(exc)},
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                )
+
         agent.tool_plain(desktop_act)
         agent.tool_plain(desktop_find)
         agent.tool_plain(desktop_windows)
         agent.tool_plain(desktop_look)
+        agent.tool_plain(desktop_check)
 
     return agent
 
@@ -630,6 +668,20 @@ def _cut_boundary(session: Any, bridge: "VoiceBridge") -> int:
     return max(value for value in candidates if value is not None)
 
 
+_ACTIVE_VOICE_BRIDGES: weakref.WeakSet[VoiceBridge] = weakref.WeakSet()
+
+
+async def control_active_voice_overlays(action: str) -> int:
+    """Apply an interactive overlay control ('stop' or 'close') across active live voice sessions."""
+    count = 0
+    for bridge in list(_ACTIVE_VOICE_BRIDGES):
+        if bridge._stopping.is_set():
+            continue
+        await bridge.handle_overlay_control(action)
+        count += 1
+    return count
+
+
 class VoiceBridge:
     """Bridge one browser WebSocket to one realtime session bound to one chat.
 
@@ -691,8 +743,12 @@ class VoiceBridge:
         self._overlay_working: bool = False
         self._overlay_step: str | None = None
         self._overlay_shown: bool = False
+        self._overlay_dismissed: bool = False
         self._last_overlay_tr_at: float = 0.0
         self._overlay_heartbeat_interval: float = 20.0
+        self.desktop_acted: bool = False
+        self._last_desktop_act_at: float = 0.0
+        _ACTIVE_VOICE_BRIDGES.add(self)
         self.router = HandoffRouter(
             chat_id,
             send_context=self._send_context,
@@ -723,7 +779,11 @@ class VoiceBridge:
         transcript_final: bool | None = None,
         step: str | None = None,
     ) -> None:
-        if self._stopping.is_set() or not self._desktop_enabled():
+        if (
+            self._stopping.is_set()
+            or self._overlay_dismissed
+            or not self._desktop_enabled()
+        ):
             return
         self._overlay_shown = True
         effective_step = step if step is not None else self._overlay_step
@@ -855,12 +915,43 @@ class VoiceBridge:
     # -- session -----------------------------------------------------------------
 
     async def _send_desktop_action(self, summary: str) -> None:
-        self._last_activity_at = time.monotonic()
+        now = time.monotonic()
+        self.desktop_acted = True
+        self._last_desktop_act_at = now
+        self._last_activity_at = now
+        self._overlay_dismissed = False
         self._emit_voice_overlay(phase="acting", step=summary)
         try:
             await self._send_json({"type": "desktop_action", "summary": summary})
         except Exception:
             pass
+
+    async def handle_overlay_control(self, action: str) -> None:
+        """Respond to user-clicked Stop or Close micro-controls on the screen overlay."""
+        if hasattr(self.desktop, "request_abort"):
+            self.desktop.request_abort("Stopped by user from overlay")
+        if action == "stop":
+            try:
+                await self.router.cancel_task()
+            except Exception:
+                pass
+            if self._session is not None:
+                try:
+                    await self._interrupt(self._session, 0)
+                except Exception:
+                    pass
+            self._overlay_working = False
+            self._overlay_step = None
+            self._emit_voice_overlay(phase="listening", step="Stopped by user")
+        elif action == "close":
+            self._overlay_dismissed = True
+            self._overlay_shown = False
+            if self._screen_watch_enabled:
+                self._screen_watch_enabled = False
+                try:
+                    await self._send_json({"type": "screen_watch", "enabled": False})
+                except Exception:
+                    pass
 
     async def _send_desktop_frame(self, frame_or_jpeg: DesktopFrame | bytes) -> None:
         if self._session is None or not frame_or_jpeg:
@@ -1134,6 +1225,7 @@ class VoiceBridge:
             return
 
         self._screen_watch_enabled = True
+        self._overlay_dismissed = False
         self._last_activity_at = time.monotonic()
         if frame is not None:
             await self._push_watch_frame(session, frame, force=True)
@@ -1172,8 +1264,17 @@ class VoiceBridge:
 
         warned_error = False
         while self._screen_watch_enabled and not self._stopping.is_set():
-            idle_for = time.monotonic() - self._last_activity_at
-            interval = 1.0 if idle_for < 30.0 else 2.0
+            now_watch = time.monotonic()
+            since_act = now_watch - self._last_desktop_act_at
+            idle_for = now_watch - self._last_activity_at
+            # Post-action burst cadence (Freefall-style 2.5fps for 2.5s after an action)
+            # so delayed UI transitions reach the live model promptly.
+            if 0.0 <= since_act < 2.5:
+                interval = 0.4
+            elif idle_for < 30.0:
+                interval = 1.0
+            else:
+                interval = 2.0
             await asyncio.sleep(interval)
             if not self._screen_watch_enabled or self._stopping.is_set():
                 break
