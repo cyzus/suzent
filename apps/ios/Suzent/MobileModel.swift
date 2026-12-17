@@ -366,6 +366,9 @@ import UserNotifications
     /// Loading the demo keeps the welcome screen up instead of the pairing progress view.
     private(set) var startingDemo = false
     var streaming = false
+    /// Following a turn that was already running, before its snapshot has landed. Its parts are not
+    /// known yet, so the reply must not read as "nothing streamed" and replay the opening animation.
+    private(set) var attaching = false
     var stopInFlight = false
     var isDemo = false
     var demoPrompts: [String] = []
@@ -1763,7 +1766,7 @@ import UserNotifications
                 if let desktopID = cacheDesktopID { chatCache.putMemory(desktopID: desktopID, chatID: id, chat: chat, etag: nil) }
                 syncRunning(chat)
             }
-            if foreground { observe(id, client: client) }
+            if foreground { observe(id, client: client, attaching: false) }
             return true
         } catch {
             if case ClientError.http(401) = error { handle(error) }
@@ -1823,7 +1826,7 @@ import UserNotifications
                 if let desktopID = cacheDesktopID { chatCache.putMemory(desktopID: desktopID, chatID: id, chat: chat, etag: nil) }
                 syncRunning(chat)
             }
-            if foreground { observe(id, client: client) }
+            if foreground { observe(id, client: client, attaching: false) }
             return true
         } catch {
             if case ClientError.http(401) = error { handle(error) }
@@ -1832,10 +1835,11 @@ import UserNotifications
         }
     }
 
-    private func observe(_ id: String, client: any MobileClient) {
+    private func observe(_ id: String, client: any MobileClient, attaching: Bool = true) {
         guard !streaming, foreground else { return }
         streaming = true
         liveParts = []
+        self.attaching = attaching
         let current = generation
         let buffer = LiveActivityAccumulator()
         streamTask = Task {
@@ -1872,6 +1876,7 @@ import UserNotifications
             }
             guard generation == current, !Task.isCancelled else { return }
             streaming = false
+            self.attaching = false
         }
     }
 
@@ -1881,9 +1886,13 @@ import UserNotifications
     }
 
     private func publishActivity(from buffer: LiveActivityAccumulator, generation current: UUID) async {
+        let seen = await buffer.received
         let parts = await buffer.drain()
         guard generation == current, foreground, !Task.isCancelled else { return }
         if let parts { liveParts = parts }
+        // An empty drain can be a snapshot caught between its reset and its events; a quiet
+        // tick after it means the run really has nothing to show yet.
+        if seen, parts?.isEmpty != true { attaching = false }
     }
 
     /// Desktop counts each finished turn as unread until someone views the conversation.

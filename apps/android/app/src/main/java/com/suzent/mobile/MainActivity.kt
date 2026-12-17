@@ -1430,7 +1430,7 @@ private fun ColumnScope.Conversation(model: MobileModel) {
     Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
     Column(Modifier.fillMaxSize()) {
     val messages = remember(savedMessages, chat.isRegent, model.liveParts) { if (chat.isRegent) regentMessages(savedMessages, model.liveParts) else savedMessages }
-    val live = model.streaming || model.liveParts.isNotEmpty()
+    val live = model.streaming && !model.attaching || model.liveParts.isNotEmpty()
     lastItem = (if (chat.id.isEmpty()) 1 else 0) + (if (chat.hasOlderMessages && !loadingHistory) 1 else 0) +
         (if (!loadingHistory && chat.isRegent && messages.isEmpty() && !model.streaming) 1 else 0) +
         (if (chat.forkedFromId != null) 1 else 0) +
