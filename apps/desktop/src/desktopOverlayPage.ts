@@ -783,8 +783,9 @@ export function buildOverlayHtml(): string {
 
     idleTimer = setTimeout(() => {
       if (forSeq !== activeSeq) return;
+      cursorDodged = false;
       clearTransientPointerVisuals();
-      hudEl.classList.remove('visible');
+      hudEl.classList.remove('visible', 'dodged');
       hudVisible = false;
       notifyTimer = setTimeout(() => {
         if (

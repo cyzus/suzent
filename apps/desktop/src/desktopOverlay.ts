@@ -298,7 +298,7 @@ export class DesktopOverlay {
     this.fallbackHideTimer = setTimeout(() => {
       this.fallbackHideTimer = null;
       if (!this.sessionPinned && this.lastDispatchSeq === seq) {
-        this.hideWindow();
+        this.reset();
       }
     }, delayMs);
   }
@@ -327,8 +327,7 @@ export class DesktopOverlay {
   }
 
   private startDodgeMonitor(): void {
-    if (this.dodgeTimer) return;
-    this.dodgeTimer = setInterval(() => {
+    const syncCursorDodge = (forceSync = false): void => {
       const win = this.window;
       if (!win || win.isDestroyed() || !win.isVisible() || !this.currentBounds) {
         this.stopDodgeMonitor();
@@ -341,7 +340,7 @@ export class DesktopOverlay {
           y: cursor.y - this.currentBounds.y,
         };
         const inside = isPointInsideHudRegion(local, this.currentBounds, this.latestHudInset);
-        if (inside !== this.cursorDodged) {
+        if (forceSync || inside !== this.cursorDodged) {
           this.cursorDodged = inside;
           if (this.loaded) {
             win.webContents.send('suzent:overlay-command', { type: 'dodge', active: inside });
@@ -350,7 +349,10 @@ export class DesktopOverlay {
       } catch {
         // Ignore transient screen query errors during display reconfiguration.
       }
-    }, 120);
+    };
+    syncCursorDodge(true);
+    if (this.dodgeTimer) return;
+    this.dodgeTimer = setInterval(() => syncCursorDodge(false), 120);
   }
 
   private stopDodgeMonitor(): void {
@@ -358,6 +360,11 @@ export class DesktopOverlay {
       clearInterval(this.dodgeTimer);
       this.dodgeTimer = null;
     }
-    this.cursorDodged = false;
+    if (this.cursorDodged) {
+      this.cursorDodged = false;
+      if (this.loaded && this.window && !this.window.isDestroyed()) {
+        this.window.webContents.send('suzent:overlay-command', { type: 'dodge', active: false });
+      }
+    }
   }
 }
